@@ -7090,8 +7090,7 @@ fn restore_rejects_a_binary_child_its_parent_does_not_list() {
     worker.wait().unwrap();
 }
 
-/// Builds a root with two children under `name`, removes the first child, and
-/// returns the snapshot. The removed child's slot is the only tombstone.
+/// Returns a snapshot of a tree whose arena holds exactly one tombstone.
 fn snapshot_with_one_tombstone(
     worker: &mut std::process::Child,
     name: &str,

@@ -785,3 +785,20 @@ An overlay mutant lives in ignored scratch. Its JSON names absolute paths in one
 worktree. A PR body that cites those files gives a reviewer nothing to rerun.
 Write each anchor and replacement into the PR body itself. Do the same for any
 helper a mutant appends. Found in review for HEU-1114 on 2026-11-25.
+
+## A new error variant beside the old one is not a compile-time guard
+
+2026-11-29, HEU-1132.
+
+Splitting an error into a new variant looks like it makes a revert fail to
+build. It does not while the old variant survives for other callers. A site
+moved back to the old variant still compiles. An exhaustive match still
+covers it.
+
+Two mutants showed what catches the revert. The first put one matrix site back
+on the old variant. The second did the same to two binary sites. Both compiled.
+Each failed the unit tests that match the new variant by name. Each also failed
+a contract fixture on the message text.
+
+Give every site that builds the new variant a test that matches it by name.
+Pin the message text in a fixture as well.

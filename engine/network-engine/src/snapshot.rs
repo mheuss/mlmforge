@@ -58,6 +58,9 @@ pub enum SnapshotConsistencyError {
     #[error("the free list names node slot {slot} more than once")]
     FreeSlotRepeated { slot: usize },
 
+    #[error("node slot {slot} is a tombstone; the free list does not name it")]
+    TombstoneNotFree { slot: usize },
+
     #[error("node slot {slot} is a tombstone and still holds a {field}")]
     TombstoneNotCleared { slot: usize, field: &'static str },
 

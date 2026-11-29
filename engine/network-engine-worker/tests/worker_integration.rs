@@ -96,7 +96,7 @@ fn ping_returns_protocol_version() {
 
     let parsed: serde_json::Value = serde_json::from_str(&response).unwrap();
     assert_eq!(parsed["id"], "1");
-    assert_eq!(parsed["result"]["protocol_version"], 32);
+    assert_eq!(parsed["result"]["protocol_version"], 33);
 
     drop(child.stdin.take());
     child.wait().unwrap();
@@ -7084,6 +7084,120 @@ fn restore_rejects_a_binary_child_its_parent_does_not_list() {
             "parent on node slot 1 names node slot 0",
             "children on node slot 0 does not name node slot 1",
         ],
+    );
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+/// Returns a snapshot of a tree whose arena holds exactly one tombstone.
+fn snapshot_with_one_tombstone(
+    worker: &mut std::process::Child,
+    name: &str,
+    tree_type: &str,
+) -> serde_json::Value {
+    let root = "cccccccc-0000-0000-0000-000000000001";
+    let mut create = serde_json::json!({ "structure": name, "tree_type": tree_type });
+    if tree_type == "matrix" {
+        create["width"] = serde_json::json!(3);
+        create["spillover"] = serde_json::json!("breadth_first");
+    }
+    let mut requests = vec![
+        serde_json::json!({ "id": "t0", "op": "create_tree", "params": create }),
+        serde_json::json!({ "id": "t1", "op": "add_root",
+            "params": { "structure": name, "user_id": root, "enrolled_at": 100 } }),
+    ];
+    for (position, child) in [
+        "cccccccc-0000-0000-0000-000000000002",
+        "cccccccc-0000-0000-0000-000000000003",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut params = serde_json::json!({ "structure": name, "user_id": child,
+            "parent_id": root, "sponsor_id": root, "enrolled_at": 200 });
+        if tree_type == "binary" {
+            params["position"] = serde_json::json!(position);
+        }
+        requests.push(serde_json::json!({ "id": "t2", "op": "add_node", "params": params }));
+    }
+    let mut remove = serde_json::json!({ "structure": name,
+        "user_id": "cccccccc-0000-0000-0000-000000000002" });
+    if tree_type == "matrix" {
+        remove["pruning_mode"] = serde_json::json!("promote_earliest");
+    }
+    requests.push(serde_json::json!({ "id": "t3", "op": "remove_node", "params": remove }));
+    for req in requests {
+        let resp = common::send_receive(worker, &req.to_string());
+        assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
+    }
+
+    let data = take_snapshot_data(worker, name);
+    assert_eq!(
+        data["arena"]["free_list"],
+        serde_json::json!([1]),
+        "expected slot 1 as the only free slot in: {}",
+        data
+    );
+    data
+}
+
+#[test]
+fn restore_rejects_a_tombstone_the_free_list_leaves_out() {
+    for tree_type in ["unilevel", "binary", "matrix"] {
+        let mut worker = common::spawn_worker();
+        let mut data = snapshot_with_one_tombstone(&mut worker, "Freed", tree_type);
+
+        let resp = restore_under(&mut worker, "FreedCopy", tree_type, data.clone());
+        assert!(
+            resp.contains(r#""ok":true"#),
+            "{}: the unedited snapshot should restore, got: {}",
+            tree_type,
+            resp
+        );
+
+        data["arena"]["free_list"] = serde_json::json!([]);
+        let resp = restore_under(&mut worker, "FreedBad", tree_type, data);
+        assert_inconsistent(
+            &resp,
+            &["node slot 1 is a tombstone; the free list does not name it"],
+        );
+
+        drop(worker.stdin.take());
+        worker.wait().unwrap();
+    }
+}
+
+#[test]
+fn restore_rejects_a_streamline_stream_whose_free_list_leaves_out_a_tombstone() {
+    let mut worker = common::spawn_worker();
+    let mut data: serde_json::Value = serde_json::from_str(SL_MIXED_SNAPSHOT).unwrap();
+    data["streams"]["1"]["tree"]["arena"]["nodes"]
+        .as_array_mut()
+        .expect("stream 1 should carry arena.nodes")
+        .push(serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000000",
+            "parent": null,
+            "children": [],
+            "sponsor": null,
+            "sponsored": [],
+            "depth": 0,
+            "enrolled_at": 0
+        }));
+
+    let mut freed = data.clone();
+    freed["streams"]["1"]["tree"]["arena"]["free_list"] = serde_json::json!([2]);
+    let resp = restore_under(&mut worker, "SlFreed", "streamline", freed);
+    assert!(
+        resp.contains(r#""ok":true"#),
+        "the same snapshot with slot 2 on the free list should restore, got: {}",
+        resp
+    );
+
+    let resp = restore_under(&mut worker, SL_STRUCTURE, "streamline", data);
+    assert_inconsistent(
+        &resp,
+        &["stream 1 is inconsistent: node slot 2 is a tombstone; the free list does not name it"],
     );
 
     drop(worker.stdin.take());

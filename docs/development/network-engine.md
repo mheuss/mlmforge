@@ -1331,7 +1331,8 @@ HEU-750 closed the last of them.
 
 The arena proves one rooted tree. Parent and child edges name each other, and
 so do sponsor and sponsored edges. Exactly one live node has no parent, and it
-is the root. The root has no sponsor (HEU-916). Every sponsor chain ends. Binary
+is the root. The root has no sponsor (HEU-916). Every sponsor chain ends. Every
+free-list entry names a tombstone. Every tombstone is on the free list. Binary
 and matrix also prove each parent's occupied slots, in slot order, equal its
 `children`. HEU-732, HEU-712, HEU-744 and HEU-734 added these. Board plan keeps
 its sponsors in `sponsor_map`, not in an arena. The root check does not reach
@@ -1344,12 +1345,7 @@ the tree.
 A cycle through `parent` edges never needed its own check. The depth pass
 requires a child to sit one below its parent, so a parent chain cannot return.
 
-Two gaps remain. Both are recorded rather than fixed.
-
-The arena's free list is checked one way. Every free-list entry must name a
-tombstoned slot. No tombstone has to appear in the free list. A tombstone left
-out is leaked. `node_count` counts it live. Its reach today is three `Debug`
-impls.
+One gap remains. It is recorded rather than fixed.
 
 A restored board that is already full is accepted. A cascade that reaches
 `max_cascade_depth` leaves a full board standing until a later operation

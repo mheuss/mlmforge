@@ -122,10 +122,10 @@ impl BinaryTree {
     ) -> Result<(), TreeError> {
         Arena::check_user_id(user_id)?;
         if position > 1 {
-            return Err(TreeError::PositionOutOfRange {
+            return Err(TreeError::PositionBeyondWidth {
                 user_id: parent_id,
                 position,
-                child_count: 2,
+                width: 2,
             });
         }
         if self.arena.index.contains_key(&user_id) {
@@ -316,10 +316,10 @@ impl BinaryTree {
             .expect("slots entry missing for node -- arena and slots map out of sync");
 
         if position > 1 {
-            return Err(TreeError::PositionOutOfRange {
+            return Err(TreeError::PositionBeyondWidth {
                 user_id,
                 position,
-                child_count: 2,
+                width: 2,
             });
         }
 
@@ -341,10 +341,10 @@ impl BinaryTree {
             .expect("slots entry missing for node -- arena and slots map out of sync");
 
         if position > 1 {
-            return Err(TreeError::PositionOutOfRange {
+            return Err(TreeError::PositionBeyondWidth {
                 user_id,
                 position,
-                child_count: 2,
+                width: 2,
             });
         }
 
@@ -921,7 +921,7 @@ mod tests {
         let mut tree = BinaryTree::new();
         tree.add_root(test_uuid(1), 1000).unwrap();
         let result = tree.add_node(test_uuid(2), test_uuid(1), 2, test_uuid(1), 2000);
-        assert!(matches!(result, Err(TreeError::PositionOutOfRange { .. })));
+        assert!(matches!(result, Err(TreeError::PositionBeyondWidth { .. })));
     }
 
     #[test]
@@ -1335,10 +1335,10 @@ mod tests {
         );
         assert_eq!(
             tree.check_add_node(test_uuid(3), test_uuid(1), 2, test_uuid(1)),
-            Err(TreeError::PositionOutOfRange {
+            Err(TreeError::PositionBeyondWidth {
                 user_id: test_uuid(1),
                 position: 2,
-                child_count: 2
+                width: 2
             })
         );
         assert_eq!(
@@ -1355,10 +1355,10 @@ mod tests {
         );
         assert_eq!(
             tree.check_add_node(test_uuid(2), test_uuid(1), 2, test_uuid(1)),
-            Err(TreeError::PositionOutOfRange {
+            Err(TreeError::PositionBeyondWidth {
                 user_id: test_uuid(1),
                 position: 2,
-                child_count: 2
+                width: 2
             }),
             "the position check runs before the existing-user check"
         );

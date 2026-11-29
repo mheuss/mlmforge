@@ -109,10 +109,10 @@ func (t *fakeEngineTree) checkPlacement(op, userID, parentID, sponsorID string, 
 	case at && t.root == "":
 		return fakeEngineError("TREE_EMPTY", "tree has no root node")
 	case at && position >= t.width:
-		return fakeEngineError("INVALID_POSITION", "position %d out of range for user %s (has %d children)",
+		return fakeEngineError("INVALID_POSITION", "position %d out of range for user %s (width %d)",
 			position, parentID, t.width)
 	case binary && position > 1:
-		return fakeEngineError("INVALID_POSITION", "position %d out of range for user %s (has 2 children)",
+		return fakeEngineError("INVALID_POSITION", "position %d out of range for user %s (width 2)",
 			position, parentID)
 	}
 	if _, ok := t.nodes[userID]; ok {
@@ -1413,7 +1413,7 @@ func TestFakeWriterEngine_RestoresAMatrixWithItsWidth(t *testing.T) {
 
 	require.NoError(t, engine.CheckMutation(ctx, writerTree, CheckAddNodeAt(writerChild, writerRoot, writerRoot, 4, 2)))
 	err = engine.CheckMutation(ctx, writerTree, CheckAddNodeAt(writerChild, writerRoot, writerRoot, 5, 2))
-	requireEngineRefusal(t, err, "INVALID_POSITION", "position 5 out of range for user "+writerRoot+" (has 5 children)")
+	requireEngineRefusal(t, err, "INVALID_POSITION", "position 5 out of range for user "+writerRoot+" (width 5)")
 }
 
 func TestFakeWriterEngine_RefusesAMatrixSnapshotWithoutAUsableWidth(t *testing.T) {

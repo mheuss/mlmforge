@@ -181,8 +181,11 @@ impl Arena {
                 return Err(SnapshotConsistencyError::FreeSlotRepeated { slot: idx.0 });
             }
         }
-        if let Some(slot) = (0..node_count)
-            .find(|slot| self.nodes[*slot].user_id == Uuid::nil() && !seen.contains(slot))
+        if let Some((slot, _)) = self
+            .nodes
+            .iter()
+            .enumerate()
+            .find(|(slot, node)| node.user_id == Uuid::nil() && !seen.contains(slot))
         {
             return Err(SnapshotConsistencyError::TombstoneNotFree { slot });
         }
@@ -1593,12 +1596,26 @@ mod tests {
     fn validate_restored_rejects_a_tombstone_the_free_list_leaves_out() {
         let (mut arena, first, second) = arena_with_two_tombstones();
         arena.free_list.retain(|idx| *idx != second);
+        assert!(arena.free_list.contains(&first));
 
         assert_eq!(
             arena.validate_restored(),
             Err(SnapshotConsistencyError::TombstoneNotFree { slot: second.0 })
         );
-        assert!(arena.free_list.contains(&first));
+    }
+
+    #[test]
+    fn validate_restored_reports_a_missing_tombstone_before_a_tombstoned_root() {
+        let mut arena = live_arena();
+        let dead = arena.alloc_slot(make_node(test_uuid(2), None, 1));
+        arena.tombstone(dead);
+        arena.root = Some(dead);
+        arena.free_list.clear();
+
+        assert_eq!(
+            arena.validate_restored(),
+            Err(SnapshotConsistencyError::TombstoneNotFree { slot: dead.0 })
+        );
     }
 
     #[test]

@@ -1344,12 +1344,7 @@ the tree.
 A cycle through `parent` edges never needed its own check. The depth pass
 requires a child to sit one below its parent, so a parent chain cannot return.
 
-Two gaps remain. Both are recorded rather than fixed.
-
-The arena's free list is checked one way. Every free-list entry must name a
-tombstoned slot. No tombstone has to appear in the free list. A tombstone left
-out is leaked. `node_count` counts it live. Its reach today is three `Debug`
-impls.
+One gap remains. It is recorded rather than fixed.
 
 A restored board that is already full is accepted. A cascade that reaches
 `max_cascade_depth` leaves a full board standing until a later operation

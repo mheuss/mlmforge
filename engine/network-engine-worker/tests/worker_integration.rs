@@ -7185,6 +7185,15 @@ fn restore_rejects_a_streamline_stream_whose_free_list_leaves_out_a_tombstone() 
             "enrolled_at": 0
         }));
 
+    let mut freed = data.clone();
+    freed["streams"]["1"]["tree"]["arena"]["free_list"] = serde_json::json!([2]);
+    let resp = restore_under(&mut worker, "SlFreed", "streamline", freed);
+    assert!(
+        resp.contains(r#""ok":true"#),
+        "the same snapshot with slot 2 on the free list should restore, got: {}",
+        resp
+    );
+
     let resp = restore_under(&mut worker, SL_STRUCTURE, "streamline", data);
     assert_inconsistent(
         &resp,

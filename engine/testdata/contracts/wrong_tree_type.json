@@ -21,7 +21,7 @@
         "ok": false,
         "error": {
             "code": "INVALID_POSITION",
-            "message_contains": "position 5"
+            "message_contains": "position 5 out of range for user 00000000-0000-0000-0000-000000000001 (width 2)"
         }
     }
 }

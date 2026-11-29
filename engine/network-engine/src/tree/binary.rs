@@ -1177,6 +1177,34 @@ mod tests {
     }
 
     #[test]
+    fn get_branch_invalid_position_fails() {
+        let mut tree = BinaryTree::new();
+        tree.add_root(test_uuid(1), 1000).unwrap();
+        assert!(matches!(
+            tree.get_branch(test_uuid(1), 2),
+            Err(TreeError::PositionBeyondWidth {
+                position: 2,
+                width: 2,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn count_branch_invalid_position_fails() {
+        let mut tree = BinaryTree::new();
+        tree.add_root(test_uuid(1), 1000).unwrap();
+        assert!(matches!(
+            tree.count_branch(test_uuid(1), 2),
+            Err(TreeError::PositionBeyondWidth {
+                position: 2,
+                width: 2,
+                ..
+            })
+        ));
+    }
+
+    #[test]
     fn is_descendant_of_works() {
         let mut tree = BinaryTree::new();
         tree.add_root(test_uuid(1), 1000).unwrap();

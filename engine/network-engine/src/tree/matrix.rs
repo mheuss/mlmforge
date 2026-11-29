@@ -2367,6 +2367,20 @@ mod tests {
     }
 
     #[test]
+    fn count_branch_invalid_position_fails() {
+        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        tree.add_root(test_uuid(1), 1000).unwrap();
+        assert!(matches!(
+            tree.count_branch(test_uuid(1), 3),
+            Err(TreeError::PositionBeyondWidth {
+                position: 3,
+                width: 3,
+                ..
+            })
+        ));
+    }
+
+    #[test]
     fn count_branch_matches_get_branch_len() {
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();

@@ -1166,9 +1166,21 @@ func (f *fakeWriterEngine) DropStructure(_ context.Context, structure string) (b
 func checkRestored(snap fakeSnapshot) error {
 	ids := slices.Sorted(maps.Keys(snap.Nodes))
 	owners := slices.Sorted(maps.Keys(snap.Sponsored))
-	// One loop, not one per edge kind: a snapshot with faults on two nodes is
-	// refused for the earlier node's fault, whichever kind of edge it is.
-	for _, id := range ids {
+	users := slices.Clone(ids)
+	for _, owner := range owners {
+		if _, ok := snap.Nodes[owner]; !ok {
+			users = append(users, owner)
+		}
+	}
+	slices.Sort(users)
+	// One loop over nodes and absent recruit list owners together, not one per
+	// fault kind: a snapshot with faults on two users is refused for the earlier
+	// user's fault, whichever kind it is.
+	for _, id := range users {
+		if _, ok := snap.Nodes[id]; !ok {
+			return fakeEngineError("INCONSISTENT_SNAPSHOT", "a recruit list belongs to %s; the snapshot holds no such node",
+				id)
+		}
 		if parent := snap.Nodes[id].ParentUserID; parent != nil {
 			if _, ok := snap.Nodes[*parent]; !ok {
 				return fakeEngineError("INCONSISTENT_SNAPSHOT", "parent on node %s names %s; the snapshot holds no such node",
@@ -1186,12 +1198,6 @@ func checkRestored(snap fakeSnapshot) error {
 				return fakeEngineError("INCONSISTENT_SNAPSHOT",
 					"the recruit list of %s names %s; the snapshot holds no such node", id, recruit)
 			}
-		}
-	}
-	for _, owner := range owners {
-		if _, ok := snap.Nodes[owner]; !ok {
-			return fakeEngineError("INCONSISTENT_SNAPSHOT", "a recruit list belongs to %s; the snapshot holds no such node",
-				owner)
 		}
 	}
 	if err := checkRestoredDepths(snap, ids); err != nil {

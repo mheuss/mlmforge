@@ -819,3 +819,50 @@ func TestFakeWriterEngine_RefusesTheSnapshotsTheWorkerRefuses(t *testing.T) {
 		}
 	}
 }
+
+func TestFakeWriterEngine_RefusesAnEarlierAbsentOwnersRecruitListFirst(t *testing.T) {
+	ctx := context.Background()
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			mode := PruningMode("")
+			if treeType == treeTypeMatrix {
+				mode = PruningPromoteEarliest
+			}
+			for _, e := range []agreementEngine{client, fake} {
+				agreementRooted(treeType)(t, e)
+				placeInSlot(t, e, treeType, writerChild, writerRoot, writerRoot, 0, 200)
+				placeInSlot(t, e, treeType, writerOther, writerRoot, writerRoot, 1, 300)
+				_, err := removeUser(e, writerTree, writerChild, mode)
+				require.NoError(t, err)
+			}
+			workerTaken, err := client.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+				editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
+					tomb, y := a.tombstone(t), a.slot(t, writerOther)
+					require.Less(t, tomb, y, "the tombstone's slot against writerOther's slot")
+					a.Nodes[tomb].Sponsored = []int{y}
+					a.Nodes[y].Sponsor = &tomb
+				}))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+				editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
+					s.Sponsored[writerChild] = []string{writerOther}
+					setFakeSponsor(s, writerOther, writerChild)
+				}))
+
+			var workerRefusal *EngineError
+			require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
+			require.Equal(t, "INCONSISTENT_SNAPSHOT", workerRefusal.Code, "the worker's code")
+			require.Regexp(t, `^node slot \d+ is a tombstone and still holds a sponsored node$`, workerRefusal.Message,
+				"the worker's fault")
+			requireEngineRefusal(t, fakeErr, "INCONSISTENT_SNAPSHOT",
+				"a recruit list belongs to "+writerChild+"; the snapshot holds no such node")
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
+	}
+}

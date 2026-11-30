@@ -151,7 +151,7 @@ a fixed depth in Go is more predictable, so the twins keep it whatever the
 server allows. MLM-1149 records that ruling.
 
 jsonb also has size limits the validator does not check. Whether it should is
-open. MLM-1146 holds that question.
+open. MLM-1146, cited above as HEU-1146, holds that question.
 
 `utf8.Valid` does not catch the unpaired surrogate. The escape `\ud800` is six
 ASCII bytes, so the raw input is valid UTF-8. Go then decodes it to U+FFFD with

@@ -21,7 +21,7 @@ processing any other skill, command, or request.
 
 **Code style:**
 - No commented-out code — version control is the archive
-- No TODO comments without tracking — every TODO must be tracked in [Linear](https://linear.app/heuss-enterprises/team/HEU/active)
+- No TODO comments without tracking — every TODO must be tracked in [Linear](https://linear.app/heuss-enterprises/team/MLM/active)
 
 **Documentation voice:**
 - Short sentences. One idea per sentence.
@@ -207,7 +207,7 @@ See `docs/use-cases/FORMAT.md` for entry format and documentation guidelines.
 Read these at the start of every session:
 
 - `VERSION_HISTORY.md` — Current version and recent changes
-- [Linear backlog](https://linear.app/heuss-enterprises/team/HEU/active) — Bugs, todos, and in-flight technical items
+- [Linear backlog](https://linear.app/heuss-enterprises/team/MLM/active) — Bugs, todos, and in-flight technical items
 - `DEVELOPMENT.md` — Architectural decisions and patterns
 - `docs/standards/accessibility.md` — Accessibility and localization requirements
 
@@ -270,7 +270,7 @@ without linting anything.
 ## Linear
 
 - **Project:** MLMForge
-- **Team:** Heuss Enterprises (`HEU`)
+- **Team:** MLM Forge (`MLM`)
 
 ---
 
@@ -278,7 +278,7 @@ without linting anything.
 
 - **Versioning:** Semantic Versioning (major.minor.patch)
 - **Branching:** two patterns are in use. The choice matters.
-  - **Ticket work:** use the branch name Linear generates, `mrheuss/heu-NNN-slug`.
+  - **Ticket work:** use the branch name Linear generates, `mrheuss/mlm-NNN-slug`.
     It carries the identifier. That is what links the PR to the issue.
   - **Work spanning several tickets, or none:** use `type/description`.
     For example `docs/claude-md-and-index-drift` or `fix/binary-tree-calc`.
@@ -293,12 +293,12 @@ without linting anything.
     pull request, checked 2026-09-08, so every commit reaches it through one
     and there is no second path to watch.
   - **The parser does not read negations.** A sentence saying an issue is *not*
-    being closed still contains the word `close` beside `HEU-NNN`, and closes it.
+    being closed still contains the word `close` beside `MLM-NNN`, and closes it.
     Do not write a negated closing word next to an identifier. Reword it.
   - To link without closing, use `ref`, `refs`, `references`, `part of`,
     `contributes to`, `toward` or `towards`. For a pure relation with no status
     change, `relates to` or `related to`.
-  - To suppress linking entirely, put `skip HEU-NNN` or `ignore HEU-NNN` in the
+  - To suppress linking entirely, put `skip MLM-NNN` or `ignore MLM-NNN` in the
     PR body.
   - Whether a linked issue moves, and to which status, depends on the team's
     workflow settings. See HEU-655.

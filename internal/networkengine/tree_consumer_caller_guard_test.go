@@ -95,6 +95,8 @@ func TestFindHandleEventReferences_NamesEachReferenceOutsideItsFile(t *testing.T
 	write(handleEventWriterFile, `package networkengine
 
 func (w *TreeWriter) project() { _ = w.consumer.HandleEvent(nil, treeShape{}, platform.Event{}) }
+
+func (w *TreeWriter) bypass() { _ = w.consumer.handleNodePlaced() }
 `)
 	write("internal/networkengine/tree_consumer.go", `package networkengine
 
@@ -144,6 +146,7 @@ func main() { _ = consumer.HandleEvent(ctx, shape, ev) }
 		"internal/networkengine/tree_replay.go:5: handleNodePlaced",
 		"internal/networkengine/tree_replay.go:6: handleNodeRemoved",
 		"internal/networkengine/tree_replay.go:7: handleEventRejected",
+		"internal/networkengine/tree_writer.go:5: handleNodePlaced",
 	}, scan.others)
 	assert.Equal(t, 1, scan.inWriter)
 }

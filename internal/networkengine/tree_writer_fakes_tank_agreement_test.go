@@ -407,6 +407,39 @@ func TestFakeWriterEngine_TreeFieldListsMatchTheWorkersSnapshots(t *testing.T) {
 	}
 }
 
+func TestFakeWriterEngine_TreeFieldListsMatchTheWorkersPopulatedSnapshots(t *testing.T) {
+	ctx := context.Background()
+	for treeType, fields := range workerTreeFields {
+		t.Run(treeType, func(t *testing.T) {
+			client := startWorker(t)
+			agreementWithChild(treeType)(t, client)
+			wantTank := 0
+			if treeType == treeTypeMatrix {
+				require.NoError(t, client.AddNodeAt(ctx, writerTree, writerOther, writerRoot, writerRoot, 1, 300))
+				_, err := client.RemoveMatrixNode(ctx, writerTree, writerOther, PruningHoldingTank)
+				require.NoError(t, err)
+				wantTank = 1
+			}
+			taken, err := client.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+			var tree map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(taken.Data, &tree))
+			var arena struct {
+				Index map[string]int `json:"index"`
+			}
+			require.NoError(t, json.Unmarshal(tree["arena"], &arena), "the worker's %s arena", treeType)
+			assert.Len(t, arena.Index, 2, "live nodes in the worker's %s snapshot", treeType)
+			if wantTank > 0 {
+				var tank []json.RawMessage
+				require.NoError(t, json.Unmarshal(tree["holding_tank"], &tank), "the worker's holding_tank")
+				assert.Len(t, tank, wantTank, "holding tank entries in the worker's %s snapshot", treeType)
+			}
+			assert.Equal(t, slices.Sorted(slices.Values(fields)), slices.Sorted(maps.Keys(tree)),
+				"workerTreeFields against the top-level keys of the worker's populated %s snapshot", treeType)
+		})
+	}
+}
+
 func TestFakeWriterEngine_IgnoresAKeyNoTreeTypeOwnsAsTheWorkerDoes(t *testing.T) {
 	ctx := context.Background()
 	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {

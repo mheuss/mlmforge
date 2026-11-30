@@ -414,6 +414,21 @@ func restoreShapes() []restoreShape {
 			fakeMessage: "parent on node " + writerOther + " names " + writerRemoved + "; the snapshot holds no such node",
 		},
 		{
+			name: "a node whose sponsor and recruit list entry both name an absent node",
+			editWorker: func(t *testing.T, a *workerArena) {
+				tomb := a.tombstone(t)
+				x := a.slot(t, writerChild)
+				a.Nodes[x].Sponsor = &tomb
+				a.Nodes[x].Sponsored = append(a.Nodes[x].Sponsored, tomb)
+			},
+			editFake: func(s *fakeSnapshot) {
+				setFakeSponsor(s, writerChild, writerRemoved)
+				s.Sponsored[writerChild] = append(s.Sponsored[writerChild], writerRemoved)
+			},
+			workerFault: `^sponsor on node slot \d+ names node slot \d+; that slot is a tombstone$`,
+			fakeMessage: "sponsor on node " + writerChild + " names " + writerRemoved + "; the snapshot holds no such node",
+		},
+		{
 			name: "a recruit list entry naming an absent user",
 			editWorker: func(t *testing.T, a *workerArena) {
 				r := a.slot(t, writerRoot)
@@ -441,6 +456,20 @@ func restoreShapes() []restoreShape {
 			editFake:    func(s *fakeSnapshot) { s.Sponsored[writerRemoved] = []string{writerRemoved} },
 			workerFault: `^node slot \d+ is a tombstone and still holds a sponsored node$`,
 			fakeMessage: "a recruit list belongs to " + writerRemoved + "; the snapshot holds no such node",
+		},
+		{
+			name: "a recruit list owned by an absent user, and a live node's sponsor naming an absent node",
+			editWorker: func(t *testing.T, a *workerArena) {
+				tomb := a.tombstone(t)
+				a.Nodes[tomb].Sponsored = []int{a.slot(t, writerOther)}
+				a.Nodes[a.slot(t, writerChild)].Sponsor = &tomb
+			},
+			editFake: func(s *fakeSnapshot) {
+				s.Sponsored[writerRemoved] = []string{writerOther}
+				setFakeSponsor(s, writerChild, writerRemoved)
+			},
+			workerFault: `^sponsor on node slot \d+ names node slot \d+; that slot is a tombstone$`,
+			fakeMessage: "sponsor on node " + writerChild + " names " + writerRemoved + "; the snapshot holds no such node",
 		},
 		{
 			name: "a non-root node with no parent",
@@ -788,5 +817,52 @@ func TestFakeWriterEngine_RefusesTheSnapshotsTheWorkerRefuses(t *testing.T) {
 				assert.NotContains(t, fake.trees, restoredTree)
 			})
 		}
+	}
+}
+
+func TestFakeWriterEngine_RefusesAnEarlierAbsentOwnersRecruitListFirst(t *testing.T) {
+	ctx := context.Background()
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			mode := PruningMode("")
+			if treeType == treeTypeMatrix {
+				mode = PruningPromoteEarliest
+			}
+			for _, e := range []agreementEngine{client, fake} {
+				agreementRooted(treeType)(t, e)
+				placeInSlot(t, e, treeType, writerChild, writerRoot, writerRoot, 0, 200)
+				placeInSlot(t, e, treeType, writerOther, writerRoot, writerRoot, 1, 300)
+				_, err := removeUser(e, writerTree, writerChild, mode)
+				require.NoError(t, err)
+			}
+			workerTaken, err := client.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+				editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
+					tomb, y := a.tombstone(t), a.slot(t, writerOther)
+					require.Less(t, tomb, y, "the tombstone's slot against writerOther's slot")
+					a.Nodes[tomb].Sponsored = []int{y}
+					a.Nodes[y].Sponsor = &tomb
+				}))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+				editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
+					s.Sponsored[writerChild] = []string{writerOther}
+					setFakeSponsor(s, writerOther, writerChild)
+				}))
+
+			var workerRefusal *EngineError
+			require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
+			require.Equal(t, "INCONSISTENT_SNAPSHOT", workerRefusal.Code, "the worker's code")
+			require.Regexp(t, `^node slot \d+ is a tombstone and still holds a sponsored node$`, workerRefusal.Message,
+				"the worker's fault")
+			requireEngineRefusal(t, fakeErr, "INCONSISTENT_SNAPSHOT",
+				"a recruit list belongs to "+writerChild+"; the snapshot holds no such node")
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
 	}
 }

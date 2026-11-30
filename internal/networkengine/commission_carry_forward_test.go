@@ -119,7 +119,7 @@ func TestCarryForwardFromRefusesABadStructureName(t *testing.T) {
 	for _, tc := range []struct{ name, want string }{
 		{"", "structure name must be non-empty"},
 		{"bad\xff", `structure "bad\xff" is not valid UTF-8`},
-		{"nul\x00byte", `structure "nul\x00byte" contains a NUL byte`},
+		{"nul\x00byte", `structure "nul\x00byte" holds a NUL byte`},
 		{"bad\uFFFD", "structure \"bad\uFFFD\" contains U+FFFD"},
 	} {
 		_, err := CarryForwardFrom(map[string]map[string]LegVolumesDTO{tc.name: nil})
@@ -281,7 +281,7 @@ func TestParseCarryForwardRefusesMalformedEnvelopes(t *testing.T) {
 		{"right a string", withLeg(`{"left":1,"right":"2"}`), atKey + " right: "},
 		{"unknown leg field", withLeg(`{"left":1,"right":2,"extra":1}`), atKey + ` has unknown field "extra"`},
 		{"empty structure name", `{"v":1,"structures":{"":{"kind":"binary_legs","carry":{}}}}`, "structure name must be non-empty"},
-		{"NUL in structure name", `{"v":1,"structures":{"a\u0000b":{"kind":"binary_legs","carry":{}}}}`, `structure "a\x00b" contains a NUL byte`},
+		{"NUL in structure name", `{"v":1,"structures":{"a\u0000b":{"kind":"binary_legs","carry":{}}}}`, `structure "a\x00b" holds a NUL byte`},
 		{"invalid UTF-8 in structure name", "{\"v\":1,\"structures\":{\"bad\xff\":{\"kind\":\"binary_legs\",\"carry\":{}}}}", "envelope is not valid UTF-8"},
 		{"non-canonical key", entry(`{"kind":"binary_legs","carry":{"AAAAAAAA-1111-1111-1111-111111111111":` + leg + `}}`), `key "AAAAAAAA-1111-1111-1111-111111111111" is not canonical`},
 		{"non-UUID key", entry(`{"kind":"binary_legs","carry":{"nope":` + leg + `}}`), `key "nope" is not a UUID`},

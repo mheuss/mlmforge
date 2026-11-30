@@ -7,6 +7,7 @@ Use-cases for the Platform bounded context.
 - [UC-PLATFORM-001: Withhold a refused database connection string](#uc-platform-001-withhold-a-refused-database-connection-string)
 - [UC-PLATFORM-002: Guard a package against float types](#uc-platform-002-guard-a-package-against-float-types)
 - [UC-PLATFORM-003: Read a UUID the way Postgres does](#uc-platform-003-read-a-uuid-the-way-postgres-does)
+- [UC-PLATFORM-004: Refuse text a Postgres TEXT column cannot store](#uc-platform-004-refuse-text-a-postgres-text-column-cannot-store)
 
 ---
 
@@ -92,5 +93,25 @@ store[key] = widget
 ```
 
 **Notes:** The memory event store, the memory tree store and the memory snapshot store use it. The memory snapshot store refuses a rejected id on every method, reads included, as Postgres does. The memory tree store refuses a rejected id on its write methods. On reads it passes the id through unchanged. HEU-1018 asks whether reads should refuse too. HEU-1019 covers the tree consumer's gate, which does not check `tree_id`.
+
+---
+
+### UC-PLATFORM-004: Refuse text a Postgres TEXT column cannot store
+
+**Added:** Unreleased (MLM-1154)
+**Files:** `internal/platform/text.go` (`TextProblem`)
+
+**Problem:** A memory twin that accepts any Go string stores text that Postgres refuses, so the twin and the real store disagree.
+
+**Solution:** `TextProblem` returns why a string cannot go in a `TEXT` column, or an empty string when it can. Postgres refuses invalid UTF-8 and a NUL byte, both with SQLSTATE 22021. Invalid UTF-8 is reported first, as "is not valid UTF-8". A NUL byte is reported as "holds a NUL byte". The result is a fragment, so each caller adds its own context in front of it.
+
+**Usage:**
+```go
+if problem := platform.TextProblem(name); problem != "" {
+    return fmt.Errorf("save widget: name %q %s; nothing was written", name, problem)
+}
+```
+
+**Notes:** It checks a Go string bound for a `TEXT` column. Raw JSON bound for `jsonb` needs a different check, because a NUL arrives there as a `\u0000` escape rather than a byte. U+FFFD is valid UTF-8, so `TextProblem` accepts it.
 
 ---

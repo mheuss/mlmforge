@@ -83,6 +83,9 @@ func (t *fakeEngineTree) tanked(userID string) bool {
 
 // checkRoot refuses a root this tree cannot take.
 func (t *fakeEngineTree) checkRoot(userID string) error {
+	if userID == nilUserID {
+		return fakeEngineError("NIL_USER_ID", "user id is the nil UUID")
+	}
 	if t.root != "" {
 		return fakeEngineError(engineCodeRootAlreadyExists, "tree already has a root node")
 	}
@@ -104,6 +107,8 @@ func (t *fakeEngineTree) checkPlacement(op, userID, parentID, sponsorID string, 
 		return fakeEngineError("INVALID_PARAMS", "add_node_at is only supported for matrix trees")
 	case binary && (!hasPosition || position < 0):
 		return fakeEngineError("MISSING_PARAM", "missing position (required for binary)")
+	case userID == nilUserID:
+		return fakeEngineError("NIL_USER_ID", "user id is the nil UUID")
 	case at && t.root == "":
 		return fakeEngineError("TREE_EMPTY", "tree has no root node")
 	case at && position >= t.width:
@@ -129,6 +134,34 @@ func (t *fakeEngineTree) checkPlacement(op, userID, parentID, sponsorID string, 
 		return fakeEngineError("POSITION_OCCUPIED", "position %d already occupied for user %s", position, parentID)
 	}
 	return nil
+}
+
+// nilUserID is the canonical spelling of the nil UUID.
+const nilUserID = "00000000-0000-0000-0000-000000000000"
+
+// parseRequestUUID refuses a request ID field that is not a UUID, or returns its
+// canonical lowercase hyphenated spelling.
+func parseRequestUUID(field, value string) (string, error) {
+	s := value
+	switch {
+	case len(s) == 45 && strings.HasPrefix(s, "urn:uuid:"):
+		s = s[9:]
+	case len(s) == 38 && s[0] == '{' && s[37] == '}':
+		s = s[1:37]
+	}
+	if len(s) == 36 {
+		if s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
+			return "", fakeEngineError("INVALID_UUID", "invalid %s: %q is not a UUID", field, value)
+		}
+		s = s[:8] + s[9:13] + s[14:18] + s[19:23] + s[24:]
+	}
+	if len(s) != 32 || strings.IndexFunc(s, func(r rune) bool {
+		return !strings.ContainsRune("0123456789abcdefABCDEF", r)
+	}) >= 0 {
+		return "", fakeEngineError("INVALID_UUID", "invalid %s: %q is not a UUID", field, value)
+	}
+	s = strings.ToLower(s)
+	return s[:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:], nil
 }
 
 // checkAddNodeAtPosition refuses an add_node_at position below 0 or above a u8.
@@ -519,6 +552,10 @@ func (f *fakeWriterEngine) AddRoot(_ context.Context, structure, userID string, 
 	if err, ok := f.failAdd[userID]; ok {
 		return err
 	}
+	userID, err := parseRequestUUID("user_id", userID)
+	if err != nil {
+		return err
+	}
 	t, err := f.tree(structure)
 	if err != nil {
 		return err
@@ -539,12 +576,7 @@ func (f *fakeWriterEngine) place(op, structure, userID, parentID, sponsorID stri
 	if err, ok := f.failAdd[userID]; ok {
 		return err
 	}
-	if op == "add_node_at" {
-		if err := checkAddNodeAtPosition(position); err != nil {
-			return err
-		}
-	}
-	t, err := f.tree(structure)
+	t, userID, parentID, sponsorID, err := f.placementTree(op, structure, userID, parentID, sponsorID, position)
 	if err != nil {
 		return err
 	}
@@ -558,6 +590,37 @@ func (f *fakeWriterEngine) place(op, structure, userID, parentID, sponsorID stri
 	}
 	t.sponsored[sponsorID] = append(t.sponsored[sponsorID], userID)
 	return nil
+}
+
+// placementTree parses a placement's IDs and looks up its tree in the worker's
+// order, and returns the tree with the IDs in their canonical spelling.
+func (f *fakeWriterEngine) placementTree(op, structure, userID, parentID, sponsorID string, position int) (*fakeEngineTree, string, string, string, error) {
+	var err error
+	if userID, err = parseRequestUUID("user_id", userID); err != nil {
+		return nil, "", "", "", err
+	}
+	if sponsorID, err = parseRequestUUID("sponsor_id", sponsorID); err != nil {
+		return nil, "", "", "", err
+	}
+	if op == "add_node_at" {
+		if parentID, err = parseRequestUUID("parent_id", parentID); err != nil {
+			return nil, "", "", "", err
+		}
+		if err := checkAddNodeAtPosition(position); err != nil {
+			return nil, "", "", "", err
+		}
+	}
+	t, err := f.tree(structure)
+	if err != nil {
+		return nil, "", "", "", err
+	}
+	// A matrix add_node leaves its parent unparsed, so a malformed one is not refused here.
+	if op == "add_node" && t.treeType != treeTypeMatrix {
+		if parentID, err = parseRequestUUID("parent_id", parentID); err != nil {
+			return nil, "", "", "", err
+		}
+	}
+	return t, userID, parentID, sponsorID, nil
 }
 
 func (f *fakeWriterEngine) AddNode(_ context.Context, structure, userID, parentID, sponsorID string, enrolledAt int64, opts ...AddNodeOption) error {
@@ -576,6 +639,10 @@ func (f *fakeWriterEngine) AddNodeAt(_ context.Context, structure, userID, paren
 }
 
 func (f *fakeWriterEngine) RemoveNode(_ context.Context, structure, userID string) ([]Responsored, error) {
+	userID, err := parseRequestUUID("user_id", userID)
+	if err != nil {
+		return nil, err
+	}
 	t, err := f.tree(structure)
 	if err != nil {
 		return nil, err
@@ -596,6 +663,10 @@ func (f *fakeWriterEngine) RemoveNode(_ context.Context, structure, userID strin
 
 // RemoveMatrixNode removes a matrix node in mode.
 func (f *fakeWriterEngine) RemoveMatrixNode(_ context.Context, structure, userID string, mode PruningMode) (*MatrixRemovalResult, error) {
+	userID, err := parseRequestUUID("user_id", userID)
+	if err != nil {
+		return nil, err
+	}
 	t, err := f.tree(structure)
 	if err != nil {
 		return nil, err
@@ -623,6 +694,10 @@ func (f *fakeWriterEngine) GetPosition(_ context.Context, structure, userID stri
 	if f.positionErr != nil {
 		return nil, f.positionErr
 	}
+	userID, err := parseRequestUUID("user_id", userID)
+	if err != nil {
+		return nil, err
+	}
 	t, err := f.tree(structure)
 	if err != nil {
 		return nil, err
@@ -643,6 +718,10 @@ func (f *fakeWriterEngine) GetDownline(_ context.Context, structure, userID stri
 	}
 	if f.downlineErr != nil {
 		return nil, f.downlineErr
+	}
+	userID, err := parseRequestUUID("user_id", userID)
+	if err != nil {
+		return nil, err
 	}
 	t, err := f.tree(structure)
 	if err != nil {
@@ -682,27 +761,31 @@ func (f *fakeWriterEngine) GetDownline(_ context.Context, structure, userID stri
 func (f *fakeWriterEngine) CheckMutation(_ context.Context, structure string, m Mutation) error {
 	f.calls = append(f.calls, "check "+m.op)
 	f.checks = append(f.checks, m)
-	if m.op == "add_node_at" {
-		position, _ := m.params["position"].(int)
-		if err := checkAddNodeAtPosition(position); err != nil {
+	user, _ := m.params["user_id"].(string)
+	if m.op == "add_node" || m.op == "add_node_at" {
+		parent, _ := m.params["parent_id"].(string)
+		sponsor, _ := m.params["sponsor_id"].(string)
+		position, hasPosition := m.params["position"].(int)
+		t, user, parent, sponsor, err := f.placementTree(m.op, structure, user, parent, sponsor, position)
+		if err != nil {
 			return err
 		}
+		if err := t.checkPlacement(m.op, user, parent, sponsor, position, hasPosition); err != nil {
+			return err
+		}
+		return f.checkErr
+	}
+	user, err := parseRequestUUID("user_id", user)
+	if err != nil {
+		return err
 	}
 	t, err := f.tree(structure)
 	if err != nil {
 		return err
 	}
-	user, _ := m.params["user_id"].(string)
 	switch m.op {
 	case "add_root":
 		if err := t.checkRoot(user); err != nil {
-			return err
-		}
-	case "add_node", "add_node_at":
-		parent, _ := m.params["parent_id"].(string)
-		sponsor, _ := m.params["sponsor_id"].(string)
-		position, hasPosition := m.params["position"].(int)
-		if err := t.checkPlacement(m.op, user, parent, sponsor, position, hasPosition); err != nil {
 			return err
 		}
 	case "remove_node":

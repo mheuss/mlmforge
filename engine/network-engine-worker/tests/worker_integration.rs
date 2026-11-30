@@ -2229,6 +2229,46 @@ fn create_tree_duplicate_returns_error() {
     worker.wait().unwrap();
 }
 
+#[test]
+fn create_tree_matrix_spillover_refusals_name_the_condition() {
+    let mut worker = common::spawn_worker();
+    let cases = [
+        (
+            3,
+            "depth_first",
+            "UNSUPPORTED_SPILLOVER",
+            "spillover direction not supported",
+        ),
+        (3, "foo", "INVALID_PARAMS", "unsupported spillover: foo"),
+        (
+            1,
+            "depth_first",
+            "INVALID_WIDTH",
+            "invalid matrix width 1: must be at least 2",
+        ),
+    ];
+    for (i, (width, spillover, code, message)) in cases.iter().enumerate() {
+        let resp = common::send_receive(
+            &mut worker,
+            &format!(
+                r#"{{"id":"sp-{i}","op":"create_tree","params":{{"structure":"sp-{i}","tree_type":"matrix","width":{width},"spillover":"{spillover}"}}}}"#
+            ),
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+        assert_eq!(
+            parsed["error"]["code"], *code,
+            "width {width}, spillover {spillover}: {resp}"
+        );
+        assert_eq!(
+            parsed["error"]["message"], *message,
+            "width {width}, spillover {spillover}: {resp}"
+        );
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
 // --- Binary pairing commission integration tests ---
 
 /// A minimal compensation plan JSON with a single binary structure.

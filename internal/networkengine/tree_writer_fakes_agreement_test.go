@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -233,6 +234,39 @@ func TestFakeWriterEngine_AnswersAsTheWorkerDoes(t *testing.T) {
 			assert.Equal(t, engineErrorOf(workerCheck), engineErrorOf(workerApply), "the worker's apply against its check")
 			assert.Equal(t, engineErrorOf(workerCheck), engineErrorOf(fakeCheck), "check")
 			assert.Equal(t, engineErrorOf(workerApply), engineErrorOf(fakeApply), "apply")
+		})
+	}
+}
+
+func TestFakeWriterEngine_CreatesMatrixTreesAsTheWorkerDoes(t *testing.T) {
+	binary := findWorkerBinary(t)
+	ctx := context.Background()
+	cases := []struct {
+		width     int
+		spillover string
+		code      string
+	}{
+		{3, "breadth_first", ""},
+		{3, "depth_first", "UNSUPPORTED_SPILLOVER"},
+		{3, "foo", "INVALID_PARAMS"},
+		{3, "", "INVALID_PARAMS"},
+		{3, "Depth_First", "INVALID_PARAMS"},
+		{1, "breadth_first", "INVALID_WIDTH"},
+		{1, "depth_first", "INVALID_WIDTH"},
+		{300, "breadth_first", "MISSING_PARAM"},
+	}
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("width %d spillover %q", tc.width, tc.spillover), func(t *testing.T) {
+			client, err := NewEngineClient(ctx, binary)
+			require.NoError(t, err)
+			defer func() { _ = client.Stop() }()
+			fake := newFakeWriterEngine()
+
+			workerErr := client.CreateMatrixTree(ctx, writerTree, tc.width, tc.spillover)
+			fakeErr := fake.CreateMatrixTree(ctx, writerTree, tc.width, tc.spillover)
+
+			require.Equal(t, tc.code, engineCodeOf(workerErr), "the worker's answer")
+			assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr))
 		})
 	}
 }

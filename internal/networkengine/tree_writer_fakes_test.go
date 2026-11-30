@@ -482,6 +482,19 @@ func (f *fakeWriterEngine) createTree(structure, treeType string) error {
 
 func (f *fakeWriterEngine) CreateMatrixTree(_ context.Context, structure string, width int, spillover string) error {
 	f.calls = append(f.calls, fmt.Sprintf("create_matrix_tree %d %s", width, spillover))
+	if _, ok := f.trees[structure]; ok {
+		return fakeEngineError(engineCodeTreeExists, "tree '%s' already exists", structure)
+	}
+	switch {
+	case width < 0 || width > math.MaxUint8:
+		return fakeEngineError("MISSING_PARAM", "missing or invalid width (must be integer >= 2)")
+	case spillover != "breadth_first" && spillover != "depth_first":
+		return fakeEngineError("INVALID_PARAMS", "unsupported spillover: %s", spillover)
+	case width < 2:
+		return fakeEngineError("INVALID_WIDTH", "invalid matrix width %d: must be at least 2", width)
+	case spillover == "depth_first":
+		return fakeEngineError("UNSUPPORTED_SPILLOVER", "spillover direction not supported")
+	}
 	if err := f.createTree(structure, treeTypeMatrix); err != nil {
 		return err
 	}

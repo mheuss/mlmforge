@@ -23,9 +23,7 @@ var supportedTreeTypes = map[string]bool{
 	treeTypeMatrix:   true,
 }
 
-// supportedSpillover are the spillover values create_tree accepts. The worker
-// maps only "breadth_first", and MatrixTree::new rejects DepthFirst outright
-// (MatrixTree::new), so this set has one member today.
+// supportedSpillover are the spillover values a load may name.
 var supportedSpillover = map[string]bool{
 	"breadth_first": true,
 }

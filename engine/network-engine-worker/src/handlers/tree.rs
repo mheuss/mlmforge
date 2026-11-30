@@ -83,6 +83,7 @@ pub(crate) fn handle_create_tree(state: &mut WorkerState, request: &Request) -> 
             };
             let spillover = match spillover_str {
                 "breadth_first" => SpilloverDirection::BreadthFirst,
+                "depth_first" => SpilloverDirection::DepthFirst,
                 other => {
                     return Response::error(
                         request.id.clone(),

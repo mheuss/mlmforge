@@ -143,6 +143,16 @@ the validator should refuse it. The memory event store returns the bytes it was
 given. Postgres returns normalised jsonb. HEU-1147 asks how the two
 stores' readback should compare.
 
+The depth row is the contract, not a gap to close. Both event store twins
+refuse a Payload or Metadata nested past 10000 levels, because `json.Valid`
+does. Postgres stores deeper nesting until it hits a limit that moves with the
+server's `max_stack_depth` setting, so no fixed number mirrors it. A refusal at
+a fixed depth in Go is more predictable, so the twins keep it whatever the
+server allows. MLM-1149 records that ruling.
+
+jsonb also has size limits the validator does not check. Whether it should is
+open. MLM-1146 holds that question.
+
 `utf8.Valid` does not catch the unpaired surrogate. The escape `\ud800` is six
 ASCII bytes, so the raw input is valid UTF-8. Go then decodes it to U+FFFD with
 no error. Observed in HEU-594, where a structure name `"a\ud800"` decoded to

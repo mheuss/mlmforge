@@ -209,8 +209,21 @@ func agreementCases() []agreementCase {
 			agreementTanked, writerChild, writerRoot, writerRoot, 1),
 		addRootCase("add_root of a tanked user with a root held", engineCodeRootAlreadyExists,
 			agreementTanked, writerChild),
+		addNodeAtCase("matrix add_node_at at position 255", "INVALID_POSITION",
+			agreementRooted(treeTypeMatrix), writerOther, writerRoot, writerRoot, 255),
+		addNodeAtCase("matrix add_node_at at position 256", "INVALID_PARAMS",
+			agreementRooted(treeTypeMatrix), writerOther, writerRoot, writerRoot, 256),
+		addNodeAtCase("add_node_at on a unilevel tree at position 256", "INVALID_PARAMS",
+			agreementRooted(treeTypeUnilevel), writerOther, writerRoot, writerRoot, 256),
+		addNodeAtCase("add_node_at with no tree at position 256", "INVALID_PARAMS",
+			agreementNoTree, writerOther, writerRoot, writerRoot, 256),
+		addNodeAtCase("add_node_at with no tree at a negative position", "MISSING_PARAM",
+			agreementNoTree, writerOther, writerRoot, writerRoot, -1),
 	}
 }
+
+// agreementNoTree creates nothing.
+func agreementNoTree(*testing.T, agreementEngine) {}
 
 func TestFakeWriterEngine_AnswersAsTheWorkerDoes(t *testing.T) {
 	binary := findWorkerBinary(t)
@@ -258,6 +271,9 @@ func TestFakeWriterEngine_CreatesMatrixTreesAsTheWorkerDoes(t *testing.T) {
 		{false, 300, "breadth_first", "MISSING_PARAM"},
 		{false, 300, "foo", "MISSING_PARAM"},
 		{false, -1, "breadth_first", "MISSING_PARAM"},
+		{false, 2, "breadth_first", ""},
+		{false, 255, "breadth_first", ""},
+		{false, 256, "breadth_first", "MISSING_PARAM"},
 		{true, 300, "breadth_first", engineCodeTreeExists},
 	}
 	for _, tc := range cases {

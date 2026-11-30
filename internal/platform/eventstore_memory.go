@@ -21,6 +21,10 @@ var ErrEmptyAppend = errors.New("eventstore: cannot append zero events")
 // to check for this error.
 var ErrInvalidStreamName = errors.New("eventstore: invalid stream name")
 
+// ErrInvalidEvent is returned when ValidateNewEvent refuses an event. Use
+// errors.Is to check for this error.
+var ErrInvalidEvent = errors.New("eventstore: invalid event")
+
 // ValidateStreamName checks that a stream name is valid UTF-8 with no NUL
 // byte, in {category}-{id} form. The category is the part before the first
 // hyphen, and both parts must be non-empty.
@@ -56,23 +60,23 @@ func validateCategory(category string) error {
 // Returns an error describing the first field that fails.
 func ValidateNewEvent(e NewEvent, index int) error {
 	if e.ID == "" {
-		return fmt.Errorf("eventstore: event at index %d has empty ID", index)
+		return fmt.Errorf("%w: event at index %d has empty ID", ErrInvalidEvent, index)
 	}
 	if e.Type == "" {
-		return fmt.Errorf("eventstore: event at index %d has empty Type", index)
+		return fmt.Errorf("%w: event at index %d has empty Type", ErrInvalidEvent, index)
 	}
 	if problem := textProblem(e.Type); problem != "" {
-		return fmt.Errorf("eventstore: event at index %d has Type %q, which %s", index, e.Type, problem)
+		return fmt.Errorf("%w: event at index %d has Type %q, which %s", ErrInvalidEvent, index, e.Type, problem)
 	}
 	if e.Payload == nil {
-		return fmt.Errorf("eventstore: event at index %d has nil Payload", index)
+		return fmt.Errorf("%w: event at index %d has nil Payload", ErrInvalidEvent, index)
 	}
 	if problem := jsonbProblem(e.Payload); problem != "" {
-		return fmt.Errorf("eventstore: event at index %d has Payload that %s", index, problem)
+		return fmt.Errorf("%w: event at index %d has Payload that %s", ErrInvalidEvent, index, problem)
 	}
 	if e.Metadata != nil {
 		if problem := jsonbProblem(e.Metadata); problem != "" {
-			return fmt.Errorf("eventstore: event at index %d has Metadata that %s", index, problem)
+			return fmt.Errorf("%w: event at index %d has Metadata that %s", ErrInvalidEvent, index, problem)
 		}
 	}
 	return nil

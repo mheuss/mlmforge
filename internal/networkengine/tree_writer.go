@@ -1017,7 +1017,8 @@ func (w *TreeWriter) append(ctx context.Context, stream string, expected int64, 
 	if errors.As(appendErr, &conflict) {
 		return 0, &appendConflictError{stream: stream, expected: expected, err: appendErr}
 	}
-	if errors.Is(appendErr, platform.ErrInvalidStreamName) || errors.Is(appendErr, platform.ErrEmptyAppend) {
+	if errors.Is(appendErr, platform.ErrInvalidStreamName) || errors.Is(appendErr, platform.ErrEmptyAppend) ||
+		errors.Is(appendErr, platform.ErrInvalidEvent) {
 		return 0, fmt.Errorf("append event %s to stream %s: %w", event.ID, stream, appendErr)
 	}
 

@@ -938,6 +938,11 @@ func testUnstorableEvents(t *testing.T, newStore func(t *testing.T) EventStore) 
 			err := s.Append(ctx, tc.stream, 0, []NewEvent{tc.event})
 
 			require.ErrorContains(t, err, tc.want)
+			if tc.stream == "order-abc" {
+				assert.ErrorIs(t, err, ErrInvalidEvent)
+			} else {
+				assert.NotErrorIs(t, err, ErrInvalidEvent)
+			}
 			got, err := s.ReadCategory(ctx, "order", 0, 0)
 			require.NoError(t, err)
 			assert.Empty(t, got)

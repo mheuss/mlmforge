@@ -191,8 +191,8 @@ fn streamline_config(round_robin: bool, choice: bool, freeze: bool) -> Streamlin
     }
 }
 
-/// Asserts that a tree restored mid-sequence stays equal to the original under
-/// the remaining ops.
+/// Asserts that a structure restored mid-sequence stays equal to the original
+/// under the remaining ops.
 fn assert_restored_twin_tracks_original<T>(
     mut tree: T,
     ops: &[Op],

@@ -820,6 +820,42 @@ func TestFakeWriterEngine_RefusesTheSnapshotsTheWorkerRefuses(t *testing.T) {
 	}
 }
 
+func TestFakeWriterEngine_RestoresAnAbsentOwnersEmptyRecruitListAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			restoreSetup(t, client, treeType)
+			restoreSetup(t, fake, treeType)
+			workerTaken, err := client.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+				editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
+					tomb := a.tombstone(t)
+					require.Empty(t, a.Nodes[tomb].Sponsored, "the tombstone's recruit list")
+					a.Nodes[tomb].Sponsored = []int{}
+				}))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+				editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
+					_, held := s.Nodes[writerRemoved]
+					require.False(t, held, "the fake snapshot holds the removed user")
+					s.Sponsored[writerRemoved] = []string{}
+				}))
+
+			require.NoError(t, workerErr, "the worker's answer")
+			require.NoError(t, fakeErr, "the fake's answer")
+			require.Contains(t, fake.trees, restoredTree)
+			kept, held := fake.trees[restoredTree].sponsored[writerRemoved]
+			require.True(t, held, "the restored fake tree keeps the removed user's recruit list")
+			assert.Empty(t, kept, "the removed user's recruit list in the restored fake tree")
+		})
+	}
+}
+
 func TestFakeWriterEngine_RefusesAnEarlierAbsentOwnersRecruitListFirst(t *testing.T) {
 	ctx := context.Background()
 	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {

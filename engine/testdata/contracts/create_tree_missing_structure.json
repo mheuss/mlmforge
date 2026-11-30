@@ -1,0 +1,9 @@
+{
+    "description": "create_tree with no structure refuses with MISSING_PARAM",
+    "request": {
+        "id": "ct-missing-structure",
+        "op": "create_tree",
+        "params": {"tree_type": "unilevel"}
+    },
+    "expected_response": {"id": "ct-missing-structure", "ok": false, "error": {"code": "MISSING_PARAM", "message_contains": "missing structure name"}}
+}

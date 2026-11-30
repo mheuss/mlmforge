@@ -32,7 +32,7 @@ func ValidateStreamName(stream string) error {
 	if stream == "" {
 		return fmt.Errorf("%w: must not be empty", ErrInvalidStreamName)
 	}
-	if problem := textProblem(stream); problem != "" {
+	if problem := TextProblem(stream); problem != "" {
 		return fmt.Errorf("%w: %q %s", ErrInvalidStreamName, stream, problem)
 	}
 	cat, id, ok := strings.Cut(stream, "-")
@@ -50,7 +50,7 @@ func ValidateStreamName(stream string) error {
 
 // validateCategory checks that a category is storable text.
 func validateCategory(category string) error {
-	if problem := textProblem(category); problem != "" {
+	if problem := TextProblem(category); problem != "" {
 		return fmt.Errorf("eventstore: category %q %s", category, problem)
 	}
 	return nil
@@ -65,7 +65,7 @@ func ValidateNewEvent(e NewEvent, index int) error {
 	if e.Type == "" {
 		return fmt.Errorf("%w: event at index %d has empty Type", ErrInvalidEvent, index)
 	}
-	if problem := textProblem(e.Type); problem != "" {
+	if problem := TextProblem(e.Type); problem != "" {
 		return fmt.Errorf("%w: event at index %d has Type %q, which %s", ErrInvalidEvent, index, e.Type, problem)
 	}
 	if e.Payload == nil {
@@ -80,17 +80,6 @@ func ValidateNewEvent(e NewEvent, index int) error {
 		}
 	}
 	return nil
-}
-
-// textProblem describes why s is not storable text, or returns "".
-func textProblem(s string) string {
-	if !utf8.ValidString(s) {
-		return "is not valid UTF-8"
-	}
-	if strings.ContainsRune(s, 0) {
-		return "holds a NUL byte"
-	}
-	return ""
 }
 
 // jsonbProblem describes why raw is refused for storage, or returns "".

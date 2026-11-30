@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
@@ -120,9 +118,9 @@ func (s *MemorySnapshotStore) RecordAttempt(ctx context.Context, a SnapshotAttem
 		return fmt.Errorf("snapshot attempt of tree %s at version %d has stored %t and observed %q",
 			a.TreeID, a.Version, a.Stored, a.Observed)
 	}
-	if !utf8.ValidString(a.Observed) || strings.ContainsRune(a.Observed, 0) {
-		return fmt.Errorf("snapshot attempt of tree %s at version %d has observed %q, which is not valid UTF-8 or holds a NUL byte",
-			a.TreeID, a.Version, a.Observed)
+	if problem := platform.TextProblem(a.Observed); problem != "" {
+		return fmt.Errorf("snapshot attempt of tree %s at version %d has observed %q, which %s",
+			a.TreeID, a.Version, a.Observed, problem)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/dec"
+	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
 // CommissionRunStatus is the lifecycle state of a commission run.
@@ -226,11 +227,8 @@ func validateRunInput(periodID, planHash string) error {
 	// period_id is caller-supplied, so without this the memory store accepts
 	// a period the real store cannot write. plan_hash needs no equivalent —
 	// its regex already excludes everything but lowercase hex.
-	if !utf8.ValidString(periodID) {
-		return fmt.Errorf("commission run: period_id %q is not valid UTF-8", periodID)
-	}
-	if strings.ContainsRune(periodID, 0) {
-		return fmt.Errorf("commission run: period_id %q contains a NUL byte, which TEXT cannot store", periodID)
+	if problem := platform.TextProblem(periodID); problem != "" {
+		return fmt.Errorf("commission run: period_id %q %s", periodID, problem)
 	}
 	return validatePlanHashOnly(planHash)
 }
@@ -355,11 +353,8 @@ func validateResultInputs(structure string, results []CommissionResultInput) err
 	// from plan config, where the schema constrains them only to minLength 1,
 	// so this is reachable. Without it the memory store accepts a name the
 	// real store cannot write.
-	if !utf8.ValidString(structure) {
-		return fmt.Errorf("commission results: structure %q is not valid UTF-8", structure)
-	}
-	if strings.ContainsRune(structure, 0) {
-		return fmt.Errorf("commission results: structure %q contains a NUL byte, which TEXT cannot store", structure)
+	if problem := platform.TextProblem(structure); problem != "" {
+		return fmt.Errorf("commission results: structure %q %s", structure, problem)
 	}
 	for i, r := range results {
 		if r.EarnerID == uuid.Nil {

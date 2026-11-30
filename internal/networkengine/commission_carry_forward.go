@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/dec"
+	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
 // carryForwardVersion tags every stored carry_forward envelope.
@@ -88,11 +89,8 @@ func checkCarryStructureName(name string) error {
 		return errors.New("carry_forward: structure name must be non-empty")
 	}
 	// json.Marshal rewrites invalid UTF-8, and jsonb refuses a \u0000 escape.
-	if !utf8.ValidString(name) {
-		return fmt.Errorf("carry_forward: structure %q is not valid UTF-8", name)
-	}
-	if strings.ContainsRune(name, 0) {
-		return fmt.Errorf("carry_forward: structure %q contains a NUL byte", name)
+	if problem := platform.TextProblem(name); problem != "" {
+		return fmt.Errorf("carry_forward: structure %q %s", name, problem)
 	}
 	// encoding/json decodes a lone surrogate escape to U+FFFD with no error.
 	if strings.ContainsRune(name, utf8.RuneError) {

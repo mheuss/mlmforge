@@ -155,6 +155,18 @@ reason. Attribute each match to the test whose output it
 sits in, between that test's `=== RUN` and `--- FAIL` lines. That holds only while
 no test in the package calls `t.Parallel()`.
 
+That interval also assumes top-level tests. Under `-v`, a subtest's `--- FAIL`
+line prints after its parent's, so the span from a subtest's `=== RUN` to its
+`--- FAIL` takes in its siblings and the parent's own output. With subtests,
+attribute a match printed through `t` to the nearest `=== RUN` or `=== NAME` line
+above it. Go prints `=== NAME` with the parent's name when `t` output returns to
+the parent after a subtest.
+
+Output written straight to stdout, for instance with `fmt.Println`, gets no
+marker. A parent's `fmt.Println` after a subtest sits under that subtest's
+`=== RUN` line. Print anything a pattern has to attribute through `t.Log` or
+`t.Error`.
+
 **A check inside `require.True` leaves no expected text in the log.** It prints
 "Should be true" and its message. A pattern that names the expected literal then
 has nothing to match. Assert with `Regexp`, `Contains` or `Equal`, so the failure
@@ -258,6 +270,42 @@ correct. That is a claim about the requirement, not about the code.
 Sometimes the code is equivalent under the mutation and no test can tell them
 apart. That is a finding about the code, not the tests. Say which it is rather
 than adding a test that pins an accident.
+
+**Probe the mutant before you call it either.** Reading the mutation is not
+enough. A change that looks as if it must break an input can leave it working,
+and one that looks harmless can break it. Run the mutated code on the input the
+test was meant to cover, and compare its output with the unmutated code's. The
+same output means the mutant is equivalent there. Different output under a test
+that still passes means the test has a gap. Then check what the test actually
+sends. A fixture that never reaches the mutated path makes a real difference
+look like an equivalent one.
+
+## A `\u` escape typed through a tool can land decoded
+
+MLM-1152, 2026-11-30.
+
+A test meant to send an escaped character can end up sending the plain one.
+Typing a backslash-u escape through the Edit tool, the Write tool or a Bash
+heredoc can store the decoded character instead. The test still passes, and it
+pins nothing. The mutant it was written for survives.
+
+Not every escape decodes. In a probe through Write, the escapes for
+`é`, for `_` and for a valid surrogate pair landed as the characters. The NUL
+escape and a lone surrogate stayed as typed. Edit and a quoted heredoc decoded
+the escapes for `é` and `_` the same way.
+
+**Build the escape at runtime.** Keep the backslash and the hex digits apart in
+the source, and join them when the test runs. In Rust,
+`format!("holding\\u{:04x}tank", '_' as u32)`. In Go,
+`string(rune(92)) + "u005f"`. A Python script that writes a test file can use
+`chr(92)`.
+
+**Check the file after writing it.**
+`perl -ne 'print "$.: $_" if /[^\x00-\x7F]/' <file>` lists the lines holding a
+non-ASCII character, so it catches an escape that decoded to one. GNU
+`grep -nP` with the same class does too, but not every `grep` takes `-P`. It cannot see an escape that decoded to ASCII, like the one for `_`.
+`grep -n '\\u' <file>` lists every backslash-u that is still there. Compare it
+with the escapes you meant to leave.
 
 ## The fixture is part of the code under test
 
@@ -526,6 +574,17 @@ it.
 
 1. Copy `engine/` without `target/` into a scratch directory, along with any
    file the crate reaches outside `engine/`, at the same path relative to it.
+   To find those files, grep the crate's sources for `include_str!` and
+   `include_bytes!`, and read each path against the depth of the file it sits
+   in. A path can sit on the line after the macro, so print some context:
+
+   ```bash
+   grep -rn -A2 --include='*.rs' -E 'include_(str|bytes)!' engine | grep -v '^engine/target/'
+   ```
+
+   On 2026-11-30 this turned up `internal/currency/minor_units.csv`. A copy that
+   misses such a file fails to build, and rustc names the path it could not
+   read.
 2. Apply the mutation to the copy.
 3. Build the copy with its own `CARGO_TARGET_DIR`.
 4. Copy `internal/networkengine/transport_test.go` into the scratch directory.
@@ -631,6 +690,60 @@ the first four new tests for HEU-890's `nextTarget` did. Copy the base commit
 outside the worktree, put the new test file in it, and run it. Then put back
 only the parts of the change the test is not about, and run it again. The test
 that pins the change is the one that fails only there.
+
+`go test -overlay` runs the new tests against the old code without a copy or a
+checkout. HEAD and the working tree do not move, so it also works after the
+change is committed, to recover failing-first evidence. MLM-1152, 2026-11-30.
+
+`<change>` below is the last commit of the change, and `<base>` is the commit
+before its first.
+
+1. List the production files the change touched with
+   `git diff --name-only --no-renames <base> <change>`, leaving out the tests.
+   Without `--no-renames`, a renamed file shows only its new path. Swap the
+   ones that hold the behaviour the test is about. Leave a file unswapped when
+   anything still in the build needs a definition its base version lacks. That
+   can be the new test or a production file you do not swap. Swap it and the
+   build fails, naming the missing symbol. If that file also holds the
+   behaviour, the overlay cannot take one out without the other. Use the copy
+   method above.
+2. Check that no commit after the change touched the files you swap.
+   `git log <change>..HEAD -- <files>` should print nothing. Otherwise the
+   overlay drops later work along with the change.
+3. Start from a clean `git status` for the whole worktree. The overlay reads
+   the working tree, not HEAD, and so does every package the test imports. An
+   uncommitted edit vanishes from a file you swap and stays in every file you
+   do not.
+4. Write each file's base version to a scratch directory, for example
+   `git show <base>:internal/networkengine/tree_writer.go`. A file the change
+   added has no base version. Map it to `""` instead, which leaves it out of
+   the build. For a renamed file, map the new path to `""` and the old path to
+   its base copy. The overlay adds a file that is not on disk.
+5. Write an overlay file that maps each tracked path to its scratch copy. Use
+   absolute paths.
+
+   ```json
+   {"Replace": {
+     "/abs/worktree/internal/networkengine/tree_writer.go": "/abs/scratch/tree_writer.go",
+     "/abs/worktree/internal/networkengine/added_by_the_change.go": ""
+   }}
+   ```
+
+6. Run the new test with the overlay, and again without it.
+
+   ```bash
+   go test -overlay /abs/scratch/overlay.json -run '^TestName$' -count=1 ./internal/networkengine/
+   ```
+
+The test files are not in the overlay, so they run as committed. A test that
+pins the change fails with the overlay and passes without it.
+
+With a clean working tree, the overlay run is HEAD with the swapped part of the
+change taken out, not the base commit. Every production file you did not swap
+stays at HEAD, including
+any that moved after `<base>`. That is the question a new test has to answer:
+does it fail because that part of the change is missing? To run against the
+base commit as a whole, copy it instead, as above.
 
 ## An ordering fixture whose orders agree tests none of them
 

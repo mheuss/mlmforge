@@ -1531,6 +1531,12 @@ change is one that note tracks.
 The other `protocol_version` literals in `transport_test.go` are stub-worker
 payloads that never reach the handshake. They stay.
 
+A bump also adds a test. `internal/networkengine/engine_client_test.go` gets a
+`TestNewCheckedClient_RefusesAVersionNWorker`, where N is the version the bump
+retires. Copy the previous one and change the number in its name, its payload
+and its `Reported` assertion. Grepping for the outgoing number cannot find this
+site, because the test does not exist yet. Nothing fails when it is skipped.
+
 Deriving the list from the files the previous bump touched gives a wrong answer.
 The version-8 commit also changed `DEVELOPMENT.md` and `019-ndjson-protocol.md`,
 for key-order wording rather than the number. Grep the tree for the outgoing

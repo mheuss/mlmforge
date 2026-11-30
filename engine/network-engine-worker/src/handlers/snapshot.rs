@@ -301,6 +301,16 @@ mod tests {
         out
     }
 
+    /// Returns how many entries the value at `pointer` holds in `tree`'s serialized form.
+    fn entries(tree: &impl serde::Serialize, pointer: &str) -> usize {
+        let value = serde_json::to_value(tree).expect("a tree serializes to JSON");
+        match value.pointer(pointer) {
+            Some(serde_json::Value::Array(items)) => items.len(),
+            Some(serde_json::Value::Object(items)) => items.len(),
+            other => panic!("{pointer} serialized as {other:?}, not an array or object"),
+        }
+    }
+
     #[test]
     fn tree_field_lists_match_each_tree_types_snapshot() {
         assert_eq!(
@@ -316,5 +326,58 @@ mod tests {
         let matrix = MatrixTree::new(2, SpilloverDirection::BreadthFirst)
             .expect("a width-2 breadth-first matrix builds");
         assert_eq!(top_level_keys(&matrix), sorted(MATRIX_FIELDS), "matrix");
+    }
+
+    #[test]
+    fn tree_field_lists_match_each_populated_tree_types_snapshot() {
+        let (root, child, tanked) = (
+            uuid::Uuid::from_u128(1),
+            uuid::Uuid::from_u128(2),
+            uuid::Uuid::from_u128(3),
+        );
+
+        let mut unilevel = UnilevelTree::new();
+        unilevel.add_root(root, 100).expect("unilevel root");
+        unilevel
+            .add_node(child, root, root, 200)
+            .expect("unilevel child");
+        assert_eq!(entries(&unilevel, "/arena/nodes"), 2, "unilevel nodes");
+        assert_eq!(
+            top_level_keys(&unilevel),
+            sorted(UNILEVEL_FIELDS),
+            "populated unilevel"
+        );
+
+        let mut binary = BinaryTree::new();
+        binary.add_root(root, 100).expect("binary root");
+        binary
+            .add_node(child, root, 0, root, 200)
+            .expect("binary child");
+        assert_eq!(entries(&binary, "/slots"), 2, "binary slots");
+        assert_eq!(
+            top_level_keys(&binary),
+            sorted(BINARY_FIELDS),
+            "populated binary"
+        );
+
+        let mut matrix = MatrixTree::new(2, SpilloverDirection::BreadthFirst)
+            .expect("a width-2 breadth-first matrix builds");
+        matrix.add_root(root, 100).expect("matrix root");
+        matrix.add_node(child, root, 200).expect("matrix child");
+        matrix
+            .add_node(tanked, root, 300)
+            .expect("matrix second child");
+        matrix
+            .remove_node(
+                tanked,
+                network_engine::tree::matrix::PruningMode::HoldingTank,
+            )
+            .expect("matrix removal to the holding tank");
+        assert_eq!(entries(&matrix, "/holding_tank"), 1, "matrix holding tank");
+        assert_eq!(
+            top_level_keys(&matrix),
+            sorted(MATRIX_FIELDS),
+            "populated matrix"
+        );
     }
 }

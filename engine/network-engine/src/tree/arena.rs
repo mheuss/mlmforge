@@ -37,9 +37,8 @@ impl Arena {
         }
     }
 
-    /// Prove every stored `NodeIndex` is in range and live, that the parent
-    /// edges form one rooted tree whose root has no sponsor, and that every
-    /// sponsor chain ends.
+    /// Prove a restored arena is consistent, its free list included, before
+    /// any operation runs on it.
     pub(crate) fn validate_restored(&self) -> Result<(), SnapshotConsistencyError> {
         let node_count = self.nodes.len();
 

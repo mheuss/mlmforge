@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,10 +24,12 @@ const (
 	sweepNonLeafPromoteFloor = 600
 	sweepMostChildrenFloor   = 500
 	sweepTwoMovedFloor       = 450
+	sweepRefusedFloor        = 50
 	sweepNonLeafPct          = 90
 	sweepMostChildrenPct     = 75
 	sweepPromotePct          = 90
 	sweepRemovalAttempts     = 6
+	sweepSponsorlessEvery    = 5
 )
 
 // parseSweepSeeds returns the inclusive seed range a FAKE_SWEEP_SEEDS value names.
@@ -68,6 +71,7 @@ type sweepStats struct {
 	mostChildren int
 	twoMoved     int
 	refused      int
+	sponsorless  int
 }
 
 // sweepCase is one seed's tree on both engines and the log of what was done to it.
@@ -83,6 +87,30 @@ type sweepCase struct {
 	stopped   *bool
 }
 
+// sweepRealT returns the *testing.T behind t, for helpers that take one.
+func sweepRealT(t testing.TB) *testing.T {
+	if r, ok := t.(*sweepRecorder); ok {
+		return sweepRealT(r.TB)
+	}
+	return t.(*testing.T)
+}
+
+// checkSweepFloors holds a run that covered the whole default seed range to the sweep's floors.
+func checkSweepFloors(t testing.TB, fromEnv bool, ran, first, last int, stats *sweepStats) {
+	t.Helper()
+	if fromEnv || ran != last-first+1 {
+		return
+	}
+	assert.GreaterOrEqual(t, stats.nonLeaf[PruningPromoteEarliest], sweepNonLeafPromoteFloor,
+		"accepted non-leaf promote_earliest removals over seeds %d-%d", first, last)
+	assert.GreaterOrEqual(t, stats.mostChildren, sweepMostChildrenFloor,
+		"accepted removals whose target had the most children among the candidates, over seeds %d-%d", first, last)
+	assert.GreaterOrEqual(t, stats.twoMoved, sweepTwoMovedFloor,
+		"accepted removals with two or more relocations that change slot, over seeds %d-%d", first, last)
+	assert.GreaterOrEqual(t, stats.refused, sweepRefusedFloor,
+		"removals refused by either engine, over seeds %d-%d", first, last)
+}
+
 func sweepShort(user string) string {
 	if len(user) < 24 {
 		return user
@@ -91,7 +119,7 @@ func sweepShort(user string) string {
 }
 
 // checkWorker fails the seed and marks the run stopped when err carries no engine code.
-func (c *sweepCase) checkWorker(t *testing.T, call string, err error) {
+func (c *sweepCase) checkWorker(t testing.TB, call string, err error) {
 	t.Helper()
 	var engineErr *EngineError
 	if err == nil || errors.As(err, &engineErr) {
@@ -117,7 +145,7 @@ func sweepPositionOf(e removalAgreementEngine, structure, user string) (sweepPos
 }
 
 // sweepTank returns the holding tank in a snapshot and whether its key is present.
-func sweepTank(t *testing.T, data json.RawMessage) ([]string, bool) {
+func sweepTank(t testing.TB, data json.RawMessage) ([]string, bool) {
 	t.Helper()
 	var tree map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(data, &tree))
@@ -151,7 +179,7 @@ func sweepResult(r *MatrixRemovalResult) string {
 }
 
 // compare returns the differences between the worker and the fake, and the worker's position of each present user.
-func (c *sweepCase) compare(t *testing.T) ([]string, map[string]sweepPosition) {
+func (c *sweepCase) compare(t testing.TB) ([]string, map[string]sweepPosition) {
 	t.Helper()
 	ctx := context.Background()
 	var diffs []string
@@ -168,7 +196,7 @@ func (c *sweepCase) compare(t *testing.T) ([]string, map[string]sweepPosition) {
 	if fmt.Sprint(workerTank) != fmt.Sprint(fakeTank) {
 		diffs = append(diffs, fmt.Sprintf("holding tank: worker %v, fake %v", workerTank, fakeTank))
 	}
-	workerRecruits := workerListsOf(t, workerSnap.Data)
+	workerRecruits := workerListsOf(sweepRealT(t), workerSnap.Data)
 	var fakeFields fakeSnapshot
 	require.NoError(t, json.Unmarshal(fakeSnap.Data, &fakeFields), "the fake's snapshot")
 	fakeRecruits := fakeFields.Sponsored
@@ -191,7 +219,7 @@ func (c *sweepCase) compare(t *testing.T) ([]string, map[string]sweepPosition) {
 }
 
 // sweepSeed builds one seed's layout on both engines, then removes from it and compares after each step.
-func sweepSeed(t *testing.T, client *EngineClient, seed int, stats *sweepStats, stopped *bool) {
+func sweepSeed(t testing.TB, client *EngineClient, seed int, stats *sweepStats, stopped *bool) {
 	ctx := context.Background()
 	rng := rand.New(rand.NewPCG(uint64(seed), 1090))
 	c := &sweepCase{
@@ -283,6 +311,15 @@ func sweepSeed(t *testing.T, client *EngineClient, seed int, stats *sweepStats, 
 	if len(diffs) > 0 {
 		t.Errorf("seed %d: differences after the placements:\n  %s", seed, strings.Join(diffs, "\n  "))
 		return
+	}
+
+	if seed%sweepSponsorlessEvery == 0 && c.cutASponsor(t, root) {
+		stats.sponsorless++
+		diffs, state = c.compare(t)
+		if len(diffs) > 0 {
+			t.Errorf("seed %d: differences after the sponsorless restore:\n  %s", seed, strings.Join(diffs, "\n  "))
+			return
+		}
 	}
 
 	nonLeafPct, promotePct := sweepNonLeafPct, sweepPromotePct
@@ -383,6 +420,60 @@ func sweepSeed(t *testing.T, client *EngineClient, seed int, stats *sweepStats, 
 	}
 }
 
+// cutASponsor restores both engines' trees with the first non-root user that has recruits made sponsorless, and reports whether it found one.
+func (c *sweepCase) cutASponsor(t testing.TB, root string) bool {
+	t.Helper()
+	ctx := context.Background()
+	rt := sweepRealT(t)
+	workerSnap, err := c.client.TakeSnapshot(ctx, c.structure)
+	c.checkWorker(t, "TakeSnapshot", err)
+	require.NoError(t, err, "the worker's snapshot")
+	fakeSnap, err := c.fake.TakeSnapshot(ctx, c.structure)
+	require.NoError(t, err, "the fake's snapshot")
+	var fields fakeSnapshot
+	require.NoError(t, json.Unmarshal(fakeSnap.Data, &fields), "the fake's snapshot")
+	victim := ""
+	for _, u := range c.users {
+		if u != root && len(fields.Sponsored[u]) > 0 {
+			victim = u
+			break
+		}
+	}
+	if victim == "" {
+		return false
+	}
+	sponsor := *fields.Nodes[victim].SponsorUserID
+	workerData := editWorkerSnapshot(rt, workerSnap.Data, func(a *workerArena) {
+		x, s := a.slot(rt, victim), a.slot(rt, sponsor)
+		a.Nodes[x].Sponsor = nil
+		a.Nodes[s].Sponsored = slices.DeleteFunc(a.Nodes[s].Sponsored, func(i int) bool { return i == x })
+	})
+	fakeData := editFakeSnapshot(rt, fakeSnap.Data, func(s *fakeSnapshot) {
+		n := s.Nodes[victim]
+		n.SponsorUserID = nil
+		s.Nodes[victim] = n
+		s.Sponsored[sponsor] = slices.DeleteFunc(s.Sponsored[sponsor], func(id string) bool { return id == victim })
+		if len(s.Sponsored[sponsor]) == 0 {
+			delete(s.Sponsored, sponsor)
+		}
+	})
+	restored := testTreeUUID(20000 + c.seed)
+	err = c.client.RestoreSnapshot(ctx, restored, workerSnap.TreeType, workerData)
+	c.checkWorker(t, "RestoreSnapshot", err)
+	require.NoError(t, err, "the worker's restore")
+	require.NoError(t, c.fake.RestoreSnapshot(ctx, restored, fakeSnap.TreeType, fakeData), "the fake's restore")
+	dropped, err := c.client.DropStructure(ctx, c.structure)
+	c.checkWorker(t, "DropStructure", err)
+	require.NoError(t, err, "the worker's DropStructure")
+	require.True(t, dropped, "the worker's DropStructure")
+	dropped, err = c.fake.DropStructure(ctx, c.structure)
+	require.NoError(t, err, "the fake's DropStructure")
+	require.True(t, dropped, "the fake's DropStructure")
+	c.structure = restored
+	c.log = append(c.log, fmt.Sprintf("restore with %s sponsorless, cut from %s", sweepShort(victim), sweepShort(sponsor)))
+	return true
+}
+
 // withMostChildren returns the users in nonLeaf with the highest child count, in their original order.
 func withMostChildren(nonLeaf []string, kids map[string]int) []string {
 	most := 0
@@ -463,16 +554,9 @@ func TestFakeWriterEngine_SweepsMatrixRemovalsAsTheWorkerDoes(t *testing.T) {
 
 	client := startWorker(t)
 	stats, ran := runMatrixRemovalSweep(t, client, first, last)
-	t.Logf("ran %d seeds. Accepted removals: %v, of which non-leaf: %v, of which the target had the most children: %d. Refused by either engine: %d. Accepted removals with two or more relocations that change slot: %d",
-		ran, stats.accepted, stats.nonLeaf, stats.mostChildren, stats.refused, stats.twoMoved)
-	if !fromEnv && ran == last-first+1 {
-		assert.GreaterOrEqual(t, stats.nonLeaf[PruningPromoteEarliest], sweepNonLeafPromoteFloor,
-			"accepted non-leaf promote_earliest removals over seeds %d-%d", first, last)
-		assert.GreaterOrEqual(t, stats.mostChildren, sweepMostChildrenFloor,
-			"accepted removals whose target had the most children among the candidates, over seeds %d-%d", first, last)
-		assert.GreaterOrEqual(t, stats.twoMoved, sweepTwoMovedFloor,
-			"accepted removals with two or more relocations that change slot, over seeds %d-%d", first, last)
-	}
+	t.Logf("ran %d seeds. Accepted removals: %v, of which non-leaf: %v, of which the target had the most children: %d. Refused by either engine: %d, over %d restores with a sponsorless user. Accepted removals with two or more relocations that change slot: %d",
+		ran, stats.accepted, stats.nonLeaf, stats.mostChildren, stats.refused, stats.sponsorless, stats.twoMoved)
+	checkSweepFloors(t, fromEnv, ran, first, last, stats)
 }
 
 func TestParseSweepSeeds(t *testing.T) {

@@ -414,6 +414,21 @@ func restoreShapes() []restoreShape {
 			fakeMessage: "parent on node " + writerOther + " names " + writerRemoved + "; the snapshot holds no such node",
 		},
 		{
+			name: "a node whose sponsor and recruit list entry both name an absent node",
+			editWorker: func(t *testing.T, a *workerArena) {
+				tomb := a.tombstone(t)
+				x := a.slot(t, writerChild)
+				a.Nodes[x].Sponsor = &tomb
+				a.Nodes[x].Sponsored = append(a.Nodes[x].Sponsored, tomb)
+			},
+			editFake: func(s *fakeSnapshot) {
+				setFakeSponsor(s, writerChild, writerRemoved)
+				s.Sponsored[writerChild] = append(s.Sponsored[writerChild], writerRemoved)
+			},
+			workerFault: `^sponsor on node slot \d+ names node slot \d+; that slot is a tombstone$`,
+			fakeMessage: "sponsor on node " + writerChild + " names " + writerRemoved + "; the snapshot holds no such node",
+		},
+		{
 			name: "a recruit list entry naming an absent user",
 			editWorker: func(t *testing.T, a *workerArena) {
 				r := a.slot(t, writerRoot)
@@ -441,6 +456,20 @@ func restoreShapes() []restoreShape {
 			editFake:    func(s *fakeSnapshot) { s.Sponsored[writerRemoved] = []string{writerRemoved} },
 			workerFault: `^node slot \d+ is a tombstone and still holds a sponsored node$`,
 			fakeMessage: "a recruit list belongs to " + writerRemoved + "; the snapshot holds no such node",
+		},
+		{
+			name: "a recruit list owned by an absent user, and a live node's sponsor naming an absent node",
+			editWorker: func(t *testing.T, a *workerArena) {
+				tomb := a.tombstone(t)
+				a.Nodes[tomb].Sponsored = []int{a.slot(t, writerOther)}
+				a.Nodes[a.slot(t, writerChild)].Sponsor = &tomb
+			},
+			editFake: func(s *fakeSnapshot) {
+				s.Sponsored[writerRemoved] = []string{writerOther}
+				setFakeSponsor(s, writerChild, writerRemoved)
+			},
+			workerFault: `^sponsor on node slot \d+ names node slot \d+; that slot is a tombstone$`,
+			fakeMessage: "sponsor on node " + writerChild + " names " + writerRemoved + "; the snapshot holds no such node",
 		},
 		{
 			name: "a non-root node with no parent",

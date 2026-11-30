@@ -830,6 +830,30 @@ func TestTreeWriterReject_AFailedAppendLeavesTheOutcomeEmpty(t *testing.T) {
 	assert.Len(t, streamEvents(t, env.events, stream), 2)
 }
 
+func TestTreeWriterReject_AReasonTheStoreRefusesIsReportedAsNotAppended(t *testing.T) {
+	env, scripted := scriptedEnv(t)
+	stuck := appendDirect(t, env.events, EventTypeNodePlaced, absentSponsorPlacement())
+	trigger, _ := env.writer()
+	_, err := trigger.Place(context.Background(), placeRequest(testUserUUID(4), nil))
+	var failed *CatchUpFailedError
+	require.ErrorAs(t, err, &failed)
+	stream := TreeStreamName(writerTree)
+	scripted.readAtErr, scripted.readAsVersion = errors.New("read timed out"), 3
+	w, _ := env.writer()
+	req := rejectRequest(stuck.ID)
+	req.Reason = "sponsor\x00never enrolled"
+
+	res, err := w.Reject(context.Background(), req)
+
+	require.ErrorIs(t, err, platform.ErrInvalidEvent)
+	var unknown *AppendOutcomeUnknownError
+	assert.False(t, errors.As(err, &unknown), "a refusal before the store wrote anything was reported as unknown: %v", err)
+	assert.NotContains(t, err.Error(), "read")
+	assert.Empty(t, res.Outcome)
+	assert.Empty(t, res.EventID)
+	assert.Len(t, streamEvents(t, env.events, stream), 2)
+}
+
 // secondLastEventRead replaces the answer to the second ReadLastEvent.
 type secondLastEventRead struct {
 	*platform.MemoryEventStore

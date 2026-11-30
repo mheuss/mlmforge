@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"regexp"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -100,7 +101,7 @@ func TestTreePlace_ExitsThreeThenTheNextWriteHeals(t *testing.T) {
 		"The tree's projected version is 1. The next write or tree load of this tree redelivers it.")
 	require.NoError(t, held.Rollback(context.Background()))
 	store := networkengine.NewPostgresTreeStore(pool)
-	row, err := store.GetNode(t.Context(), tree, child)
+	row, err := store.GetNodeIncludingRemoved(t.Context(), tree, child)
 	require.NoError(t, err)
 	require.Nil(t, row, "the child has a row before the heal")
 	requireProjectedVersion(t, store, tree, 1)
@@ -109,6 +110,9 @@ func TestTreePlace_ExitsThreeThenTheNextWriteHeals(t *testing.T) {
 		"--sponsor-id", root}, conn...)...)
 
 	require.NoError(t, err, out.stderr.String())
+	require.Regexp(t, `^redelivered event `+regexp.QuoteMeta(placed)+` at version 2\nappended event `+eventIDPattern+
+		` at version 3 to stream tree-`+regexp.QuoteMeta(tree)+`; projected\n$`, out.stdout.String())
+	require.Empty(t, out.stderr.String())
 	row, err = store.GetNode(t.Context(), tree, child)
 	require.NoError(t, err)
 	require.NotNil(t, row, "the next write left no row for the first placement")

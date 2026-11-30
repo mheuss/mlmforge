@@ -269,8 +269,10 @@ func TestTreeLoad_RefusesAStreamBehindTheStore(t *testing.T) {
 	require.ErrorAs(t, err, &moved)
 	require.Equal(t, 1, exitCode(err))
 	require.Empty(t, out.stdout.String())
-	require.Contains(t, out.stderr.String(), "load failed: tree "+tree+" had projected version 1 before its load, and stream tree-"+
-		tree+" ends at version 0; nothing was appended; the build had also failed: ")
+	require.Equal(t, "Error: load failed: tree "+tree+" had projected version 1 before its load, and stream tree-"+
+		tree+" ends at version 0; nothing was appended; the build had also failed: load tree "+tree+
+		"; nothing was appended: build tree "+tree+" at stage replay: reached version 0 of projected version 1; "+
+		"expected events through version 1; observed events through version 0\n", out.stderr.String())
 	version, _, err := store.ProjectedVersion(t.Context(), tree)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), version)

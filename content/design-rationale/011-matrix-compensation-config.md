@@ -49,7 +49,7 @@ Forced placement is the defining mechanic for matrix. The system decides where r
 |--------|------|-----------------|
 | **Spillover direction** | `breadth_first` | How the matrix fills. Fill each level completely before the next. Balanced growth. Industry standard. |
 
-`depth_first` is not available. The schema enum accepts only `breadth_first`. `MatrixTree::new` rejects `SpilloverDirection::DepthFirst`. A `create_tree` request for it gets `UNSUPPORTED_SPILLOVER`. The variant exists in the Rust enum as a placeholder for a plan type nobody has asked for yet.
+`depth_first` is not available. The schema enum accepts only `breadth_first`. `MatrixTree::new` rejects `SpilloverDirection::DepthFirst`. The variant exists in the Rust enum as a placeholder for a plan type nobody has asked for yet.
 
 Forced placement means sponsor and placement parent are almost always different people. The engine tracks both.
 

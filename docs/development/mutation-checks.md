@@ -158,9 +158,14 @@ no test in the package calls `t.Parallel()`.
 That interval also assumes top-level tests. Under `-v`, a subtest's `--- FAIL`
 line prints after its parent's, so the span from a subtest's `=== RUN` to its
 `--- FAIL` takes in its siblings and the parent's own output. With subtests,
-attribute a match to the nearest `=== RUN` or `=== NAME` line above it. Go prints
-`=== NAME` with the parent's name when output returns to the parent after a
-subtest.
+attribute a match printed through `t` to the nearest `=== RUN` or `=== NAME` line
+above it. Go prints `=== NAME` with the parent's name when `t` output returns to
+the parent after a subtest.
+
+Output written straight to stdout, for instance with `fmt.Println`, gets no
+marker. A parent's `fmt.Println` after a subtest sits under that subtest's
+`=== RUN` line. Print anything a pattern has to attribute through `t.Log` or
+`t.Error`.
 
 **A check inside `require.True` leaves no expected text in the log.** It prints
 "Should be true" and its message. A pattern that names the expected literal then
@@ -689,19 +694,27 @@ that pins the change is the one that fails only there.
 checkout. HEAD and the working tree do not move, so it also works after the
 change is committed, to recover failing-first evidence. MLM-1152, 2026-11-30.
 
-1. Check that no later commit touched the production files you will swap.
-   `git log <base>..HEAD -- <files>` should print nothing. Otherwise the overlay
-   mixes the base version of one file with later versions of the rest.
-2. Write each production file's base version to a scratch directory, for
-   example `git show <base>:internal/networkengine/tree_writer.go`.
-3. Write an overlay file that maps each tracked path to its scratch copy. Use
+`<change>` below is the last commit of the change, and `<base>` is the commit
+before its first.
+
+1. List the production files the change touched with
+   `git diff --name-only <base> <change>`, leaving out the tests. Swap the ones
+   that hold the behaviour the test is about. A file that defines something
+   the new test uses has to stay at HEAD. Swap it and the build fails, naming
+   the missing symbol.
+2. Check that no commit after the change touched the files you swap.
+   `git log <change>..HEAD -- <files>` should print nothing. Otherwise the
+   overlay drops later work along with the change.
+3. Write each file's base version to a scratch directory, for example
+   `git show <base>:internal/networkengine/tree_writer.go`.
+4. Write an overlay file that maps each tracked path to its scratch copy. Use
    absolute paths.
 
    ```json
    {"Replace": {"/abs/worktree/internal/networkengine/tree_writer.go": "/abs/scratch/tree_writer.go"}}
    ```
 
-4. Run the new test with the overlay, and again without it.
+5. Run the new test with the overlay, and again without it.
 
    ```bash
    go test -overlay /abs/scratch/overlay.json -run '^TestName$' -count=1 ./internal/networkengine/
@@ -709,6 +722,12 @@ change is committed, to recover failing-first evidence. MLM-1152, 2026-11-30.
 
 The test files are not in the overlay, so they run as committed. A test that
 pins the change fails with the overlay and passes without it.
+
+The overlay run is HEAD with the swapped part of the change taken out, not the
+base commit. Every production file you did not swap stays at HEAD, including
+any that moved after `<base>`. That is the question a new test has to answer:
+does it fail because that part of the change is missing? To run against the
+base commit as a whole, copy it instead, as above.
 
 ## An ordering fixture whose orders agree tests none of them
 

@@ -820,3 +820,22 @@ fails.
 Mutate only the restore side to show a round-trip check can fail.
 Give the mutated field a non-default value in the test data, because a
 skipped field restores to its default.
+
+## A two-fault row pins one pair of checks
+
+2026-11-29, HEU-1131.
+
+A table that compares error codes shows which code each input gets. It does
+not show the order of the checks. A row that trips two checks at once pins
+the order of those two checks only.
+
+To pin a whole order, give each check a row that trips it together with the
+check just after it.
+
+In the Go fake's create_tree, the tree-exists check comes first and the
+width-range check comes next. A row that sends width 1 to an existing tree
+trips the tree-exists check and the width-below-2 check. It pins those two.
+Width 1 passes the width-range check. So that row cannot catch the
+tree-exists check moving below the width-range check. A row that sends
+width 300 to an existing tree trips the tree-exists check and the
+width-range check. That row puts the tree-exists check first.

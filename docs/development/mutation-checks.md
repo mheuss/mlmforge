@@ -708,16 +708,22 @@ before its first.
 2. Check that no commit after the change touched the files you swap.
    `git log <change>..HEAD -- <files>` should print nothing. Otherwise the
    overlay drops later work along with the change.
-3. Start from a clean `git status` for the package. The overlay reads the
-   working tree, not HEAD. An uncommitted edit vanishes from a file you swap
-   and stays in every file you do not.
+3. Start from a clean `git status` for the whole worktree. The overlay reads
+   the working tree, not HEAD, and so does every package the test imports. An
+   uncommitted edit vanishes from a file you swap and stays in every file you
+   do not.
 4. Write each file's base version to a scratch directory, for example
-   `git show <base>:internal/networkengine/tree_writer.go`.
+   `git show <base>:internal/networkengine/tree_writer.go`. A file the change
+   added has no base version. Map it to `""` instead, which leaves it out of
+   the build.
 5. Write an overlay file that maps each tracked path to its scratch copy. Use
    absolute paths.
 
    ```json
-   {"Replace": {"/abs/worktree/internal/networkengine/tree_writer.go": "/abs/scratch/tree_writer.go"}}
+   {"Replace": {
+     "/abs/worktree/internal/networkengine/tree_writer.go": "/abs/scratch/tree_writer.go",
+     "/abs/worktree/internal/networkengine/added_by_the_change.go": ""
+   }}
    ```
 
 6. Run the new test with the overlay, and again without it.

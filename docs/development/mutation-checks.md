@@ -818,3 +818,5 @@ only. The export stays honest. The restored copy differs. The check
 fails.
 
 Mutate only the restore side to show a round-trip check can fail.
+Give the mutated field a non-default value in the test data, because a
+skipped field restores to its default.

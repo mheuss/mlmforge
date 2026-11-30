@@ -699,22 +699,27 @@ before its first.
 
 1. List the production files the change touched with
    `git diff --name-only <base> <change>`, leaving out the tests. Swap the ones
-   that hold the behaviour the test is about. A file that defines something
-   the new test uses has to stay at HEAD. Swap it and the build fails, naming
-   the missing symbol.
+   that hold the behaviour the test is about. Leave a file unswapped when the
+   new test needs a definition its base version lacks. Swap it and the build
+   fails, naming the missing symbol. If that file also holds the behaviour,
+   the overlay cannot take one out without the other. Use the copy method
+   above.
 2. Check that no commit after the change touched the files you swap.
    `git log <change>..HEAD -- <files>` should print nothing. Otherwise the
    overlay drops later work along with the change.
-3. Write each file's base version to a scratch directory, for example
+3. Start from a clean `git status` for the package. The overlay reads the
+   working tree, not HEAD. An uncommitted edit vanishes from a file you swap
+   and stays in every file you do not.
+4. Write each file's base version to a scratch directory, for example
    `git show <base>:internal/networkengine/tree_writer.go`.
-4. Write an overlay file that maps each tracked path to its scratch copy. Use
+5. Write an overlay file that maps each tracked path to its scratch copy. Use
    absolute paths.
 
    ```json
    {"Replace": {"/abs/worktree/internal/networkengine/tree_writer.go": "/abs/scratch/tree_writer.go"}}
    ```
 
-5. Run the new test with the overlay, and again without it.
+6. Run the new test with the overlay, and again without it.
 
    ```bash
    go test -overlay /abs/scratch/overlay.json -run '^TestName$' -count=1 ./internal/networkengine/
@@ -723,8 +728,9 @@ before its first.
 The test files are not in the overlay, so they run as committed. A test that
 pins the change fails with the overlay and passes without it.
 
-The overlay run is HEAD with the swapped part of the change taken out, not the
-base commit. Every production file you did not swap stays at HEAD, including
+With a clean working tree, the overlay run is HEAD with the swapped part of the
+change taken out, not the base commit. Every production file you did not swap
+stays at HEAD, including
 any that moved after `<base>`. That is the question a new test has to answer:
 does it fail because that part of the change is missing? To run against the
 base commit as a whole, copy it instead, as above.

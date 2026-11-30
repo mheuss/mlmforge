@@ -1,5 +1,5 @@
 {
-    "description": "create_tree rejects a matrix with depth_first spillover. The reply today is INVALID_PARAMS, not UNSUPPORTED_SPILLOVER. See HEU-1131.",
+    "description": "create_tree refuses a matrix with depth_first spillover with UNSUPPORTED_SPILLOVER. See HEU-1131.",
     "request": {
         "id": "cm-depth-first",
         "op": "create_tree",
@@ -14,8 +14,8 @@
         "id": "cm-depth-first",
         "ok": false,
         "error": {
-            "code": "INVALID_PARAMS",
-            "message_contains": "unsupported spillover: depth_first"
+            "code": "UNSUPPORTED_SPILLOVER",
+            "message_contains": "spillover direction not supported"
         }
     }
 }

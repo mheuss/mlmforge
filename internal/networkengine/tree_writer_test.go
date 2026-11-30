@@ -688,6 +688,8 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 		{"remove_node", "SPONSORLESS_WITH_RECRUITS", sponsorCutInStoredSnapshot(treeTypeUnilevel), remove(writerChild),
 			sponsorless, "", false},
 		{"remove_node", "SPONSOR_CYCLE", withChild, remove(writerChild), cycle, noReachableState, false},
+		{"remove_node", "USER_NOT_FOUND", rooted(treeTypeMatrix), removeMatrix(writerOther),
+			"user " + writerOther + " not found in tree", "", true},
 		{"remove_node", "CANNOT_REMOVE_ROOT", rooted(treeTypeMatrix), removeMatrix(writerRoot),
 			"cannot remove root node", "", true},
 		{"remove_node", "SPONSORLESS_WITH_RECRUITS", sponsorCutInStoredSnapshot(treeTypeMatrix),

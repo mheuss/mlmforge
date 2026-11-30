@@ -179,6 +179,18 @@ fn streamline_step(engine: &mut StreamlineEngine, live: &mut Vec<Uuid>, next: &m
     live.retain(|u| engine.contains_member(*u));
 }
 
+fn streamline_config(round_robin: bool, choice: bool, freeze: bool) -> StreamlineConfig {
+    StreamlineConfig {
+        assignment_mode: if round_robin {
+            StreamAssignmentMode::RoundRobin
+        } else {
+            StreamAssignmentMode::SponsorStream
+        },
+        enrollment_stream_choice: choice,
+        freeze_on_demotion: freeze,
+    }
+}
+
 /// Asserts that a tree restored mid-sequence stays equal to the original under
 /// the remaining ops.
 fn assert_restored_twin_tracks_original<T>(
@@ -325,16 +337,7 @@ proptest! {
         freeze in any::<bool>(),
         ops in ops(),
     ) {
-        let config = StreamlineConfig {
-            assignment_mode: if round_robin {
-                StreamAssignmentMode::RoundRobin
-            } else {
-                StreamAssignmentMode::SponsorStream
-            },
-            enrollment_stream_choice: choice,
-            freeze_on_demotion: freeze,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
+        let mut engine = StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
         let (mut live, mut next) = (Vec::new(), 0);
         for op in ops {
             streamline_step(&mut engine, &mut live, &mut next, op);
@@ -349,5 +352,22 @@ proptest! {
         let restored: StreamlineEngine =
             serde_json::from_str(&serde_json::to_string(&engine).unwrap()).unwrap();
         prop_assert_eq!(restored.validate_restored(), Ok(()));
+        prop_assert_eq!(
+            serde_json::to_value(&restored).unwrap(),
+            serde_json::to_value(&engine).unwrap(),
+            "the restored re-export differs from the original"
+        );
+    }
+
+    #[test]
+    fn streamline_restored_engine_tracks_the_original(
+        round_robin in any::<bool>(),
+        choice in any::<bool>(),
+        freeze in any::<bool>(),
+        ops in ops(),
+        split in 0usize..80,
+    ) {
+        let engine = StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
+        assert_restored_twin_tracks_original(engine, &ops, split, streamline_step)?;
     }
 }

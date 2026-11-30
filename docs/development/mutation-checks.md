@@ -802,3 +802,21 @@ a contract fixture on the message text.
 
 Give every site that builds the new variant a test that matches it by name.
 Pin the message text in a fixture as well.
+
+## A round-trip check needs a restore-side mutant
+
+2026-11-29, HEU-1127.
+
+A round-trip equality check compares a restored copy's export with the
+original's. A mutant that changes serialize and deserialize together leaves
+both exports the same. The check passes. The mutant proves nothing about
+it.
+
+`#[serde(skip)]` is that kind of mutant. It drops the field from the export
+and from the restore. `#[serde(skip_deserializing)]` drops it from the restore
+only. The export stays honest. The restored copy differs. The check
+fails.
+
+Mutate only the restore side to show a round-trip check can fail.
+Give the mutated field a non-default value in the test data, because a
+skipped field restores to its default.

@@ -583,17 +583,17 @@ fn assert_removal_properties(
             target
         );
         prop_assert!(
+            !vacated.contains(&target),
+            "relocation of {} targets {:?}, which another relocation vacates",
+            r.user_id,
+            target
+        );
+        prop_assert!(
             !occupied.contains_key(&target),
             "relocation of {} targets {:?}, which {:?} holds after the tombstone step",
             r.user_id,
             target,
             occupied.get(&target)
-        );
-        prop_assert!(
-            !vacated.contains(&target),
-            "relocation of {} targets {:?}, which another relocation vacates",
-            r.user_id,
-            target
         );
     }
 

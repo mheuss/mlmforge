@@ -300,9 +300,10 @@ the source, and join them when the test runs. In Rust,
 `string(rune(92)) + "u005f"`. A Python script that writes a test file can use
 `chr(92)`.
 
-**Check the file after writing it.** `grep -nP '[^\x00-\x7F]' <file>` lists the
-lines holding a non-ASCII character, so it catches an escape that decoded to
-one. It cannot see an escape that decoded to ASCII, like the one for `_`.
+**Check the file after writing it.**
+`perl -ne 'print "$.: $_" if /[^\x00-\x7F]/' <file>` lists the lines holding a
+non-ASCII character, so it catches an escape that decoded to one. GNU
+`grep -nP` with the same class does too, but not every `grep` takes `-P`. It cannot see an escape that decoded to ASCII, like the one for `_`.
 `grep -n '\\u' <file>` lists every backslash-u that is still there. Compare it
 with the escapes you meant to leave.
 

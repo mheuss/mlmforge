@@ -25,6 +25,13 @@ pub enum TreeError {
         child_count: usize,
     },
 
+    #[error("position {position} out of range for user {user_id} (width {width})")]
+    PositionBeyondWidth {
+        user_id: Uuid,
+        position: usize,
+        width: usize,
+    },
+
     #[error("cannot remove user {0}: has {1} children (must remove children first)")]
     HasChildren(Uuid, usize),
 
@@ -74,4 +81,32 @@ pub enum TreeError {
 
     #[error("user id is the nil UUID")]
     NilUserId,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn position_errors_name_the_limit_they_compared_against() {
+        let user_id = Uuid::from_u128(1);
+        assert_eq!(
+            TreeError::PositionBeyondWidth {
+                user_id,
+                position: 3,
+                width: 3
+            }
+            .to_string(),
+            format!("position 3 out of range for user {user_id} (width 3)")
+        );
+        assert_eq!(
+            TreeError::PositionOutOfRange {
+                user_id,
+                position: 2,
+                child_count: 1
+            }
+            .to_string(),
+            format!("position 2 out of range for user {user_id} (has 1 children)")
+        );
+    }
 }

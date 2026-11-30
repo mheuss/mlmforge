@@ -86,7 +86,9 @@ pub(crate) fn get_tree_mut<'a>(
 pub(crate) fn tree_error_to_response(request_id: &str, e: TreeError) -> Response {
     let code = match &e {
         TreeError::PositionOccupied { .. } => "POSITION_OCCUPIED",
-        TreeError::PositionOutOfRange { .. } => "INVALID_POSITION",
+        TreeError::PositionOutOfRange { .. } | TreeError::PositionBeyondWidth { .. } => {
+            "INVALID_POSITION"
+        }
         TreeError::UserNotFound(_) => "USER_NOT_FOUND",
         TreeError::UserAlreadyExists(_) => "USER_ALREADY_EXISTS",
         TreeError::UserInHoldingTank(_) => "USER_IN_HOLDING_TANK",

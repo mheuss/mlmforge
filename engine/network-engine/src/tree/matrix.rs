@@ -291,10 +291,10 @@ impl MatrixTree {
             return Err(TreeError::TreeEmpty);
         }
         if position >= self.width {
-            return Err(TreeError::PositionOutOfRange {
+            return Err(TreeError::PositionBeyondWidth {
                 user_id: parent_id,
                 position: position as usize,
-                child_count: self.width as usize,
+                width: self.width as usize,
             });
         }
         if self.arena.index.contains_key(&user_id) {
@@ -766,10 +766,10 @@ impl MatrixTree {
     ) -> Result<(), TreeError> {
         Arena::check_user_id(user_id)?;
         if position >= self.width {
-            return Err(TreeError::PositionOutOfRange {
+            return Err(TreeError::PositionBeyondWidth {
                 user_id: parent_id,
                 position: position as usize,
-                child_count: self.width as usize,
+                width: self.width as usize,
             });
         }
 
@@ -1035,10 +1035,10 @@ impl MatrixTree {
             .expect("slots entry missing for node -- arena and slots map out of sync");
 
         if position >= self.width as usize {
-            return Err(TreeError::PositionOutOfRange {
+            return Err(TreeError::PositionBeyondWidth {
                 user_id,
                 position,
-                child_count: self.width as usize,
+                width: self.width as usize,
             });
         }
 
@@ -1060,10 +1060,10 @@ impl MatrixTree {
             .expect("slots entry missing for node -- arena and slots map out of sync");
 
         if position >= self.width as usize {
-            return Err(TreeError::PositionOutOfRange {
+            return Err(TreeError::PositionBeyondWidth {
                 user_id,
                 position,
-                child_count: self.width as usize,
+                width: self.width as usize,
             });
         }
 
@@ -2042,7 +2042,7 @@ mod tests {
         let result = tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 3, 2000);
         assert!(matches!(
             result,
-            Err(TreeError::PositionOutOfRange { position: 3, .. })
+            Err(TreeError::PositionBeyondWidth { position: 3, .. })
         ));
     }
 
@@ -2362,7 +2362,21 @@ mod tests {
         let result = tree.get_branch(test_uuid(1), 3);
         assert!(matches!(
             result,
-            Err(TreeError::PositionOutOfRange { position: 3, .. })
+            Err(TreeError::PositionBeyondWidth { position: 3, .. })
+        ));
+    }
+
+    #[test]
+    fn count_branch_invalid_position_fails() {
+        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        tree.add_root(test_uuid(1), 1000).unwrap();
+        assert!(matches!(
+            tree.count_branch(test_uuid(1), 3),
+            Err(TreeError::PositionBeyondWidth {
+                position: 3,
+                width: 3,
+                ..
+            })
         ));
     }
 
@@ -2917,7 +2931,7 @@ mod tests {
         let result = tree.place_from_tank(test_uuid(2), test_uuid(1), 3);
         assert!(matches!(
             result,
-            Err(TreeError::PositionOutOfRange { position: 3, .. })
+            Err(TreeError::PositionBeyondWidth { position: 3, .. })
         ));
     }
 
@@ -3591,10 +3605,10 @@ mod tests {
         );
         assert_eq!(
             tree.check_add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 3),
-            Err(TreeError::PositionOutOfRange {
+            Err(TreeError::PositionBeyondWidth {
                 user_id: test_uuid(1),
                 position: 3,
-                child_count: 3
+                width: 3
             })
         );
         assert_eq!(

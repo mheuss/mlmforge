@@ -1174,8 +1174,8 @@ func checkRestored(snap fakeSnapshot) error {
 	}
 	slices.Sort(users)
 	// One loop over nodes and absent recruit list owners together, not one per
-	// fault kind: a snapshot with faults on two users is refused for the earlier
-	// user's fault, whichever kind it is.
+	// check: of the faults this loop finds, the earlier user's wins, whichever
+	// check finds it.
 	for _, id := range users {
 		if _, ok := snap.Nodes[id]; !ok {
 			return fakeEngineError("INCONSISTENT_SNAPSHOT", "a recruit list belongs to %s; the snapshot holds no such node",

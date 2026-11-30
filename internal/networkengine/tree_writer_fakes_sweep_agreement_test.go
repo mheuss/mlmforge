@@ -95,9 +95,20 @@ func sweepRealT(t testing.TB) *testing.T {
 	return t.(*testing.T)
 }
 
-// sweepFloorsApply reports whether a run covered the whole default seed range, so the floors hold.
-func sweepFloorsApply(fromEnv bool, ran, first, last int) bool {
-	return !fromEnv && ran == last-first+1
+// checkSweepFloors holds a run that covered the whole default seed range to the sweep's floors.
+func checkSweepFloors(t testing.TB, fromEnv bool, ran, first, last int, stats *sweepStats) {
+	t.Helper()
+	if fromEnv || ran != last-first+1 {
+		return
+	}
+	assert.GreaterOrEqual(t, stats.nonLeaf[PruningPromoteEarliest], sweepNonLeafPromoteFloor,
+		"accepted non-leaf promote_earliest removals over seeds %d-%d", first, last)
+	assert.GreaterOrEqual(t, stats.mostChildren, sweepMostChildrenFloor,
+		"accepted removals whose target had the most children among the candidates, over seeds %d-%d", first, last)
+	assert.GreaterOrEqual(t, stats.twoMoved, sweepTwoMovedFloor,
+		"accepted removals with two or more relocations that change slot, over seeds %d-%d", first, last)
+	assert.GreaterOrEqual(t, stats.refused, sweepRefusedFloor,
+		"removals refused by either engine, over seeds %d-%d", first, last)
 }
 
 func sweepShort(user string) string {
@@ -545,16 +556,7 @@ func TestFakeWriterEngine_SweepsMatrixRemovalsAsTheWorkerDoes(t *testing.T) {
 	stats, ran := runMatrixRemovalSweep(t, client, first, last)
 	t.Logf("ran %d seeds. Accepted removals: %v, of which non-leaf: %v, of which the target had the most children: %d. Refused by either engine: %d, over %d restores with a sponsorless user. Accepted removals with two or more relocations that change slot: %d",
 		ran, stats.accepted, stats.nonLeaf, stats.mostChildren, stats.refused, stats.sponsorless, stats.twoMoved)
-	if sweepFloorsApply(fromEnv, ran, first, last) {
-		assert.GreaterOrEqual(t, stats.nonLeaf[PruningPromoteEarliest], sweepNonLeafPromoteFloor,
-			"accepted non-leaf promote_earliest removals over seeds %d-%d", first, last)
-		assert.GreaterOrEqual(t, stats.mostChildren, sweepMostChildrenFloor,
-			"accepted removals whose target had the most children among the candidates, over seeds %d-%d", first, last)
-		assert.GreaterOrEqual(t, stats.twoMoved, sweepTwoMovedFloor,
-			"accepted removals with two or more relocations that change slot, over seeds %d-%d", first, last)
-		assert.GreaterOrEqual(t, stats.refused, sweepRefusedFloor,
-			"removals refused by either engine, over seeds %d-%d", first, last)
-	}
+	checkSweepFloors(t, fromEnv, ran, first, last, stats)
 }
 
 func TestParseSweepSeeds(t *testing.T) {

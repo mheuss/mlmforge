@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// sweepRecorder stands in for the test sweepSeed runs under, and keeps its failures instead of reporting them.
+// sweepRecorder stands in for a test, and keeps its failures instead of reporting them.
 type sweepRecorder struct {
 	testing.TB
 	errs     []string
@@ -179,16 +179,23 @@ func TestSweepShort_KeepsAShortUser(t *testing.T) {
 	}
 }
 
-func TestSweepFloorsApply(t *testing.T) {
+func TestCheckSweepFloors_HoldsOnlyAFullDefaultRun(t *testing.T) {
 	for _, row := range []struct {
+		name             string
 		fromEnv          bool
 		ran, first, last int
-		want             bool
+		failures         int
 	}{
-		{false, 200, 1, 200, true},
-		{false, 1, 1, 200, false},
-		{true, 200, 1, 200, false},
+		{"a full default run", false, 200, 1, 200, 4},
+		{"a default run filtered to one seed", false, 1, 1, 200, 0},
+		{"a full run named in the environment", true, 200, 1, 200, 0},
 	} {
-		assert.Equal(t, row.want, sweepFloorsApply(row.fromEnv, row.ran, row.first, row.last), "%+v", row)
+		t.Run(row.name, func(t *testing.T) {
+			r := &sweepRecorder{TB: t}
+
+			checkSweepFloors(r, row.fromEnv, row.ran, row.first, row.last, &sweepStats{})
+
+			assert.Len(t, r.errs, row.failures, "floor failures: %v", r.errs)
+		})
 	}
 }

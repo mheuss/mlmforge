@@ -166,4 +166,7 @@ func TestTreeLoad_FallsBackToAReplayOfTheStream(t *testing.T) {
 		"load stopped at the replay stage while building the tree from its stream: build tree "+tree+" at stage replay: ")
 	require.Contains(t, stderr, "; event "+second.ID+" at version 2 of type tree.node_placed failed: ")
 	require.Contains(t, stderr, "SPONSOR_NOT_FOUND")
+	require.Less(t, strings.Index(stderr, "warning: the snapshot of tree "),
+		strings.Index(stderr, "load stopped at the replay stage"), "stderr: %s", stderr)
+	require.Equal(t, 1, strings.Count(stderr, "warning: "), "stderr: %s", stderr)
 }

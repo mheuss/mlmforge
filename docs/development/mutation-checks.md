@@ -699,12 +699,14 @@ change is committed, to recover failing-first evidence. MLM-1152, 2026-11-30.
 before its first.
 
 1. List the production files the change touched with
-   `git diff --name-only <base> <change>`, leaving out the tests. Swap the ones
-   that hold the behaviour the test is about. Leave a file unswapped when the
-   new test needs a definition its base version lacks. Swap it and the build
-   fails, naming the missing symbol. If that file also holds the behaviour,
-   the overlay cannot take one out without the other. Use the copy method
-   above.
+   `git diff --name-only --no-renames <base> <change>`, leaving out the tests.
+   Without `--no-renames`, a renamed file shows only its new path. Swap the
+   ones that hold the behaviour the test is about. Leave a file unswapped when
+   anything still in the build needs a definition its base version lacks. That
+   can be the new test or a production file you do not swap. Swap it and the
+   build fails, naming the missing symbol. If that file also holds the
+   behaviour, the overlay cannot take one out without the other. Use the copy
+   method above.
 2. Check that no commit after the change touched the files you swap.
    `git log <change>..HEAD -- <files>` should print nothing. Otherwise the
    overlay drops later work along with the change.
@@ -715,7 +717,8 @@ before its first.
 4. Write each file's base version to a scratch directory, for example
    `git show <base>:internal/networkengine/tree_writer.go`. A file the change
    added has no base version. Map it to `""` instead, which leaves it out of
-   the build.
+   the build. For a renamed file, map the new path to `""` and the old path to
+   its base copy. The overlay adds a file that is not on disk.
 5. Write an overlay file that maps each tracked path to its scratch copy. Use
    absolute paths.
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -900,5 +901,83 @@ func TestFakeWriterEngine_RefusesAnEarlierAbsentOwnersRecruitListFirst(t *testin
 				"a recruit list belongs to "+writerChild+"; the snapshot holds no such node")
 			assert.NotContains(t, fake.trees, restoredTree)
 		})
+	}
+}
+
+// requireRefusalsAgree requires both refusals to carry one code, and the fake's
+// message to equal the worker's up to where the worker reports a JSON position.
+func requireRefusalsAgree(t *testing.T, workerErr, fakeErr error) {
+	t.Helper()
+	var workerRefusal, fakeRefusal *EngineError
+	require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
+	require.ErrorAs(t, fakeErr, &fakeRefusal, "the fake's answer")
+	workerMessage, _, _ := strings.Cut(workerRefusal.Message, " at line ")
+	assert.Equal(t, workerRefusal.Code, fakeRefusal.Code, "code")
+	assert.Equal(t, workerMessage, fakeRefusal.Message, "message, up to the worker's JSON position")
+}
+
+func TestFakeWriterEngine_RefusesANullRecruitListAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	for _, owner := range []string{"a user in the tree", "an absent owner"} {
+		for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+			t.Run(owner+" "+treeType, func(t *testing.T) {
+				client := startWorker(t)
+				fake := newFakeWriterEngine()
+				restoreSetup(t, client, treeType)
+				restoreSetup(t, fake, treeType)
+				workerTaken, err := client.TakeSnapshot(ctx, writerTree)
+				require.NoError(t, err)
+				fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
+				require.NoError(t, err)
+
+				workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+					editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
+						slot := a.tombstone(t)
+						if owner == "a user in the tree" {
+							slot = a.slot(t, writerOther)
+						}
+						a.Nodes[slot].Sponsored = nil
+					}))
+				fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+					editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
+						user := writerRemoved
+						if owner == "a user in the tree" {
+							user = writerOther
+						}
+						s.Sponsored[user] = nil
+					}))
+
+				requireRefusalsAgree(t, workerErr, fakeErr)
+				assert.Contains(t, fakeErr.Error(), "invalid type: null, expected a sequence")
+				assert.NotContains(t, fake.trees, restoredTree)
+			})
+		}
+	}
+}
+
+func TestFakeWriterEngine_RefusesAWholeSnapshotOfAnotherTreeTypeAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	types := []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix}
+	for _, from := range types {
+		for _, to := range types {
+			if to == from {
+				continue
+			}
+			t.Run(from+" as "+to, func(t *testing.T) {
+				client := startWorker(t)
+				fake := newFakeWriterEngine()
+				agreementWithChild(from)(t, client)
+				agreementWithChild(from)(t, fake)
+				workerTaken, err := client.TakeSnapshot(ctx, writerTree)
+				require.NoError(t, err)
+				fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
+				require.NoError(t, err)
+
+				requireRefusalsAgree(t,
+					client.RestoreSnapshot(ctx, restoredTree, to, workerTaken.Data),
+					fake.RestoreSnapshot(ctx, restoredTree, to, fakeTaken.Data))
+				assert.NotContains(t, fake.trees, restoredTree)
+			})
+		}
 	}
 }

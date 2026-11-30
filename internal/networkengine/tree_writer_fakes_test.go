@@ -1056,6 +1056,8 @@ type fakeSnapshot struct {
 	Nodes       map[string]EnginePosition `json:"nodes"`
 	Sponsored   map[string][]string       `json:"sponsored,omitempty"`
 	HoldingTank []HoldingTankEntryDTO     `json:"holding_tank,omitempty"`
+	Slots       json.RawMessage           `json:"slots,omitempty"`
+	Spillover   string                    `json:"spillover,omitempty"`
 }
 
 func (f *fakeWriterEngine) TakeSnapshot(ctx context.Context, structure string) (*SnapshotResultDTO, error) {
@@ -1079,6 +1081,12 @@ func (f *fakeWriterEngine) TakeSnapshot(ctx context.Context, structure string) (
 		return nil, err
 	}
 	snap := fakeSnapshot{Width: t.width, Root: t.root, Nodes: t.nodes, Sponsored: t.sponsored, HoldingTank: t.tank}
+	if t.treeType == treeTypeBinary || t.treeType == treeTypeMatrix {
+		snap.Slots = json.RawMessage(`{}`)
+	}
+	if t.treeType == treeTypeMatrix {
+		snap.Spillover = "breadth_first"
+	}
 	var encoded any = snap
 	if t.treeType == treeTypeMatrix {
 		tank := t.tank
@@ -1139,9 +1147,20 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 		return fakeEngineError("INVALID_PARAMS", "snapshot data carries fields a %s snapshot does not have: %s",
 			treeType, strings.Join(foreign, ", "))
 	}
+	if err := checkNoNullRecruitList(treeType, data); err != nil {
+		return err
+	}
 	var snap fakeSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fakeEngineError("INVALID_PARAMS", "%s", err)
+	}
+	if treeType == treeTypeBinary {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err == nil {
+			if _, ok := fields["slots"]; !ok {
+				return fakeEngineError("INVALID_PARAMS", "failed to deserialize binary snapshot: missing field `slots`")
+			}
+		}
 	}
 	if treeType == treeTypeMatrix {
 		var fields map[string]json.RawMessage
@@ -1165,6 +1184,23 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	}
 	f.trees[structure] = &fakeEngineTree{treeType: treeType, width: snap.Width, root: snap.Root, nodes: snap.Nodes,
 		sponsored: snap.Sponsored, tank: snap.HoldingTank}
+	return nil
+}
+
+// checkNoNullRecruitList refuses snapshot data whose sponsored map holds a null list.
+func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
+	var fields struct {
+		Sponsored map[string]json.RawMessage `json:"sponsored"`
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil
+	}
+	for _, list := range fields.Sponsored {
+		if string(list) == "null" {
+			return fakeEngineError("INVALID_PARAMS",
+				"failed to deserialize %s snapshot: invalid type: null, expected a sequence", treeType)
+		}
+	}
 	return nil
 }
 

@@ -592,8 +592,8 @@ func (f *fakeWriterEngine) place(op, structure, userID, parentID, sponsorID stri
 	return nil
 }
 
-// placementTree parses a placement's IDs and looks up its tree in the worker's
-// order, and returns the tree with the IDs in their canonical spelling.
+// placementTree parses a placement's IDs and looks up its tree, and returns the
+// tree with the IDs in their canonical spelling.
 func (f *fakeWriterEngine) placementTree(op, structure, userID, parentID, sponsorID string, position int) (*fakeEngineTree, string, string, string, error) {
 	var err error
 	if userID, err = parseRequestUUID("user_id", userID); err != nil {

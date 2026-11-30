@@ -111,6 +111,12 @@ func idOps(ctx context.Context) []idOp {
 		{"check remove_node", []string{"target"}, func(e idAgreementEngine, tt string, ids map[string]string) error {
 			return e.CheckMutation(ctx, writerTree, removeCheck(ids["target"], removeMode(tt)))
 		}},
+		{"binary add_node at position 2", []string{"user"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
+			return e.AddNode(ctx, writerTree, ids["user"], ids["parent"], ids["sponsor"], 300, WithPosition(2))
+		}},
+		{"check binary add_node at position 2", []string{"user"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
+			return e.CheckMutation(ctx, writerTree, CheckAddNode(ids["user"], ids["parent"], ids["sponsor"], 300, WithPosition(2)))
+		}},
 	}
 }
 
@@ -171,8 +177,7 @@ func TestFakeWriterEngine_AcceptsTheIDSpellingsTheWorkerDoes(t *testing.T) {
 	}
 }
 
-// The table leaves out add_node and its check on matrix trees, whose answers
-// differ from the worker's for reasons other than the request's IDs.
+// The table leaves out add_node and its check on matrix trees.
 func TestFakeWriterEngine_AnswersRequestIDsAsTheWorkerDoes(t *testing.T) {
 	ctx := context.Background()
 	client := startWorker(t)
@@ -188,6 +193,9 @@ func TestFakeWriterEngine_AnswersRequestIDsAsTheWorkerDoes(t *testing.T) {
 	for _, op := range idOps(ctx) {
 		for _, st := range idStates() {
 			if st.treeType == treeTypeMatrix && (op.name == "add_node" || op.name == "check add_node") {
+				continue
+			}
+			if strings.HasPrefix(strings.TrimPrefix(op.name, "check "), "binary ") && st.treeType != treeTypeBinary {
 				continue
 			}
 			cases = append(cases, idCase{op.name + " " + st.name + " valid ids", op, st, valid})

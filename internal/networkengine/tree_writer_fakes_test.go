@@ -100,8 +100,6 @@ func (t *fakeEngineTree) checkPlacement(op, userID, parentID, sponsorID string, 
 	binary := op == "add_node" && t.treeType == treeTypeBinary
 	at := op == "add_node_at"
 	switch {
-	case at && position < 0:
-		return fakeEngineError("MISSING_PARAM", "missing position (required for add_node_at)")
 	case at && t.treeType != treeTypeMatrix:
 		return fakeEngineError("INVALID_PARAMS", "add_node_at is only supported for matrix trees")
 	case binary && (!hasPosition || position < 0):
@@ -129,6 +127,17 @@ func (t *fakeEngineTree) checkPlacement(op, userID, parentID, sponsorID string, 
 	}
 	if (binary || at) && t.slotTaken(parentID, position) {
 		return fakeEngineError("POSITION_OCCUPIED", "position %d already occupied for user %s", position, parentID)
+	}
+	return nil
+}
+
+// checkAddNodeAtPosition refuses an add_node_at position below 0 or above a u8.
+func checkAddNodeAtPosition(position int) error {
+	switch {
+	case position < 0:
+		return fakeEngineError("MISSING_PARAM", "missing position (required for add_node_at)")
+	case position > math.MaxUint8:
+		return fakeEngineError("INVALID_PARAMS", "position %d exceeds u8 limit", position)
 	}
 	return nil
 }
@@ -530,6 +539,11 @@ func (f *fakeWriterEngine) place(op, structure, userID, parentID, sponsorID stri
 	if err, ok := f.failAdd[userID]; ok {
 		return err
 	}
+	if op == "add_node_at" {
+		if err := checkAddNodeAtPosition(position); err != nil {
+			return err
+		}
+	}
 	t, err := f.tree(structure)
 	if err != nil {
 		return err
@@ -668,6 +682,12 @@ func (f *fakeWriterEngine) GetDownline(_ context.Context, structure, userID stri
 func (f *fakeWriterEngine) CheckMutation(_ context.Context, structure string, m Mutation) error {
 	f.calls = append(f.calls, "check "+m.op)
 	f.checks = append(f.checks, m)
+	if m.op == "add_node_at" {
+		position, _ := m.params["position"].(int)
+		if err := checkAddNodeAtPosition(position); err != nil {
+			return err
+		}
+	}
 	t, err := f.tree(structure)
 	if err != nil {
 		return err

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/mlmforge/mlmforge/internal/testutil"
 	"github.com/stretchr/testify/assert"
@@ -300,37 +301,70 @@ func waitForRefusedPoll(t *testing.T, conn *pgx.Conn, pid int32) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var state, query string
+	var held bool
 	reads := 0
 	for {
 		var seenState, seenQuery string
-		var refused bool
+		var seenHeld, refused bool
 		err := conn.QueryRow(ctx,
 			`SELECT coalesce(a.state, ''), a.query,
+			        EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND l.locktype = 'advisory'),
 			        coalesce(a.state = 'idle' AND a.query LIKE 'SELECT pg_try_advisory_lock(%'
 			          AND NOT EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND l.locktype = 'advisory'), false)
-			   FROM pg_stat_activity a WHERE a.pid = $1`, pid).Scan(&seenState, &seenQuery, &refused)
+			   FROM pg_stat_activity a WHERE a.pid = $1`, pid).Scan(&seenState, &seenQuery, &seenHeld, &refused)
 		if errors.Is(err, pgx.ErrNoRows) && reads == 0 {
 			t.Fatalf("after %s, the first pg_stat_activity read found no row for lock session pid %d. The read returned: %v",
 				time.Since(start).Round(time.Millisecond), pid, err)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			t.Fatalf("after %s, pg_stat_activity had no row for lock session pid %d. Before that, %d read(s) succeeded, and the last showed state %q with last query %q. The read returned: %v",
-				time.Since(start).Round(time.Millisecond), pid, reads, state, query, err)
+			t.Fatalf("after %s, pg_stat_activity had no row for lock session pid %d. Before that, %d read(s) succeeded, and the last showed state %q with last query %q, holding an advisory lock: %t; want idle after a pg_try_advisory_lock call, holding no advisory lock. The read returned: %v",
+				time.Since(start).Round(time.Millisecond), pid, reads, state, query, held, err)
 		}
 		if err != nil && reads == 0 {
 			t.Fatalf("after %s, no pg_stat_activity read of lock session pid %d succeeded. The read returned: %v",
 				time.Since(start).Round(time.Millisecond), pid, err)
 		}
 		if err != nil {
-			t.Fatalf("after %s, the last of %d successful read(s) of lock session pid %d showed state %q with last query %q; want idle after a refused pg_try_advisory_lock. The next read returned: %v",
-				time.Since(start).Round(time.Millisecond), reads, pid, state, query, err)
+			t.Fatalf("after %s, the last of %d successful read(s) of lock session pid %d showed state %q with last query %q, holding an advisory lock: %t; want idle after a pg_try_advisory_lock call, holding no advisory lock. The next read returned: %v",
+				time.Since(start).Round(time.Millisecond), reads, pid, state, query, held, err)
 		}
 		reads++
-		state, query = seenState, seenQuery
+		state, query, held = seenState, seenQuery, seenHeld
 		if refused {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// waitForSessionGone polls until pid has no row in pg_stat_activity, failing once bound passes.
+func waitForSessionGone(t *testing.T, conn *pgx.Conn, pid int32, bound time.Duration) {
+	t.Helper()
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), bound+5*time.Second)
+	defer cancel()
+	var state string
+	reads := 0
+	for {
+		var present bool
+		var seenState string
+		err := conn.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1),
+			        coalesce((SELECT state FROM pg_stat_activity WHERE pid = $1), '')`, pid).Scan(&present, &seenState)
+		if err != nil {
+			t.Fatalf("after %s and %d successful read(s), a pg_stat_activity read of lock session pid %d returned: %v",
+				time.Since(start).Round(time.Millisecond), reads, pid, err)
+		}
+		reads++
+		if !present {
+			return
+		}
+		state = seenState
+		if time.Since(start) >= bound {
+			t.Fatalf("lock session pid %d was still in pg_stat_activity with state %q after %s and %d read(s); want no row",
+				pid, state, time.Since(start).Round(time.Millisecond), reads)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 
@@ -403,14 +437,153 @@ func TestPostgresTreeLocker_AWaiterWhoseSessionEndsMidPollFails(t *testing.T) {
 	require.ErrorContains(t, r.err, "the pg_try_advisory_lock query for tree "+tree.String()+" failed")
 	require.NoError(t, ctx.Err(), "the Lock's ctx had ended when checked after its result was received")
 
+	holders, err := treeLockHolders(q, admin, key)
+	require.NoError(t, err)
+	assert.Equal(t, []int32{holderPID}, holders, "pids holding the advisory lock on tree %s", tree)
+	require.NoError(t, holder.Close(context.Background()))
+}
+
+// treeLockHolders lists the pids granted the tree lock advisory key in this database.
+func treeLockHolders(ctx context.Context, conn *pgx.Conn, key int32) ([]int32, error) {
 	var holders []int32
-	require.NoError(t, admin.QueryRow(q,
+	err := conn.QueryRow(ctx,
 		`SELECT coalesce(array_agg(l.pid ORDER BY l.pid), '{}') FROM pg_locks l
 		 WHERE l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
 		   AND l.locktype = 'advisory' AND l.granted
 		   AND l.classid::bigint = ($1::bigint & 4294967295)
 		   AND l.objid::bigint = ($2::bigint & 4294967295)
-		   AND l.objsubid = 2`, platform.TreeLockNamespace, key).Scan(&holders))
+		   AND l.objsubid = 2`, platform.TreeLockNamespace, key).Scan(&holders)
+	return holders, err
+}
+
+// shadowPollSchema holds a pg_try_advisory_lock that a search_path can put ahead of pg_catalog's.
+const shadowPollSchema = "tree_lock_poll_shadow"
+
+// installShadowPoll creates shadowPollSchema. Its pg_try_advisory_lock records each call in
+// calls, defers to pg_catalog's until trip holds a row, and then raises an ERROR.
+func installShadowPoll(t *testing.T, admin *pgx.Conn) {
+	t.Helper()
+	ctx := context.Background()
+	_, err := admin.Exec(ctx, `
+CREATE SCHEMA `+shadowPollSchema+`;
+CREATE TABLE `+shadowPollSchema+`.calls (at timestamptz NOT NULL DEFAULT clock_timestamp());
+CREATE TABLE `+shadowPollSchema+`.trip ();
+CREATE FUNCTION `+shadowPollSchema+`.pg_try_advisory_lock(integer, integer) RETURNS boolean
+LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO `+shadowPollSchema+`.calls DEFAULT VALUES;
+  IF EXISTS (SELECT 1 FROM `+shadowPollSchema+`.trip) THEN
+    RAISE EXCEPTION 'shadow pg_try_advisory_lock: forced poll error';
+  END IF;
+  RETURN pg_catalog.pg_try_advisory_lock($1, $2);
+END $$;`)
+	require.NoError(t, err, "creating schema %s returned an error", shadowPollSchema)
+	t.Cleanup(func() {
+		_, err := admin.Exec(context.Background(), "DROP SCHEMA "+shadowPollSchema+" CASCADE")
+		assert.NoError(t, err, "dropping schema %s returned an error", shadowPollSchema)
+	})
+}
+
+// shadowPollCalls counts the calls the shadow pg_try_advisory_lock has recorded.
+func shadowPollCalls(ctx context.Context, conn *pgx.Conn) (int, error) {
+	var n int
+	err := conn.QueryRow(ctx, "SELECT count(*) FROM "+shadowPollSchema+".calls").Scan(&n)
+	return n, err
+}
+
+func TestPostgresTreeLocker_ANonFatalPollErrorClosesItsConnection(t *testing.T) {
+	dsn := requireLockDatabase(t)
+	require.Contains(t, dsn, "?", "the DSN must already carry a query string")
+	// With GC running, a finalizer can close a leaked socket, and the session
+	// check at the end can then pass with no explicit close.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	tree := uuid.MustParse(testTreeUUID(8))
+	key := treeLockKey(tree)
+	q, cancelQ := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(cancelQ)
+
+	admin, err := pgx.Connect(q, dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = admin.Close(context.Background()) })
+	installShadowPoll(t, admin)
+
+	holderCfg, err := pgx.ParseConfig(dsn)
+	require.NoError(t, err)
+	holderCfg.RuntimeParams["application_name"] = "tree-lock-shadow-holder"
+	holder, err := pgx.ConnectConfig(q, holderCfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = holder.Close(context.Background()) })
+	_, err = holder.Exec(q, "SELECT pg_advisory_lock($1, $2)", platform.TreeLockNamespace, key)
+	require.NoError(t, err)
+	var holderPID int32
+	require.NoError(t, holder.QueryRow(q, "SELECT pg_backend_pid()").Scan(&holderPID))
+
+	// pg_catalog must come last. Unlisted, it is searched first, and the shadow
+	// schema's function of the same signature is never reached.
+	shadowed := dsn + "&options=-c%20search_path%3D" + shadowPollSchema + "%2Cpg_catalog"
+
+	before, err := lockSessionPIDs(q, admin)
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	type waiterResult struct {
+		unlock func() error
+		err    error
+	}
+	results := make(chan waiterResult, 1)
+	go func() {
+		unlock, err := NewPostgresTreeLocker(shadowed).Lock(ctx, tree)
+		results <- waiterResult{unlock: unlock, err: err}
+	}()
+	received := false
+	t.Cleanup(func() {
+		if received {
+			return
+		}
+		// Cancel before draining, or the receive below can wait out its bound.
+		cancel()
+		select {
+		case r := <-results:
+			if r.unlock != nil {
+				_ = r.unlock()
+			}
+		case <-time.After(10 * time.Second):
+			t.Errorf("no result from the Lock arrived within 10s of cancelling its ctx")
+		}
+	})
+	waiter := waitForNewLockSession(t, admin, before)
+	waitForRefusedPoll(t, admin, waiter)
+
+	calls, err := shadowPollCalls(q, admin)
+	require.NoError(t, err)
+	require.Positive(t, calls, "the shadow pg_try_advisory_lock recorded %d calls after lock session pid %d made a refused poll; the locker's poll did not resolve to schema %s",
+		calls, waiter, shadowPollSchema)
+	_, err = admin.Exec(q, "INSERT INTO "+shadowPollSchema+".trip DEFAULT VALUES")
+	require.NoError(t, err)
+
+	var r waiterResult
+	select {
+	case r = <-results:
+		received = true
+	case <-time.After(10 * time.Second):
+		after, err := shadowPollCalls(q, admin)
+		t.Fatalf("no result from the Lock arrived within 10s of the trip row; the shadow recorded %d calls before the trip and %d after (read error: %v)",
+			calls, after, err)
+	}
+	if r.unlock != nil {
+		_ = r.unlock()
+		t.Fatalf("the Lock whose poll raised an ERROR returned an unlock func and error %v", r.err)
+	}
+	require.ErrorContains(t, r.err, "the pg_try_advisory_lock query for tree "+tree.String()+" failed")
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, r.err, &pgErr)
+	assert.Equal(t, "ERROR", pgErr.Severity, "severity of the poll's error")
+	assert.Equal(t, "P0001", pgErr.Code, "SQLSTATE of the poll's error")
+	require.NoError(t, ctx.Err(), "the Lock's ctx had ended when checked after its result was received")
+
+	waitForSessionGone(t, admin, waiter, 5*time.Second)
+
+	holders, err := treeLockHolders(q, admin, key)
+	require.NoError(t, err)
 	assert.Equal(t, []int32{holderPID}, holders, "pids holding the advisory lock on tree %s", tree)
-	require.NoError(t, holder.Close(context.Background()))
 }

@@ -1188,7 +1188,7 @@ func checkRestored(snap fakeSnapshot) error {
 	owners := slices.Sorted(maps.Keys(snap.Sponsored))
 	users := slices.Clone(ids)
 	for _, owner := range owners {
-		if _, ok := snap.Nodes[owner]; !ok {
+		if _, ok := snap.Nodes[owner]; !ok && len(snap.Sponsored[owner]) > 0 {
 			users = append(users, owner)
 		}
 	}

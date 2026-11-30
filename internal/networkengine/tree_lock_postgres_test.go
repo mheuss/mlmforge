@@ -317,7 +317,7 @@ func waitForRefusedPoll(t *testing.T, conn *pgx.Conn, pid int32) {
 				time.Since(start).Round(time.Millisecond), pid, err)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			t.Fatalf("after %s, pg_stat_activity had no row for lock session pid %d. Before that, %d read(s) succeeded, and the last showed state %q with last query %q, holding an advisory lock: %t. The read returned: %v",
+			t.Fatalf("after %s, pg_stat_activity had no row for lock session pid %d. Before that, %d read(s) succeeded, and the last showed state %q with last query %q, holding an advisory lock: %t; want idle after a pg_try_advisory_lock call, holding no advisory lock. The read returned: %v",
 				time.Since(start).Round(time.Millisecond), pid, reads, state, query, held, err)
 		}
 		if err != nil && reads == 0 {
@@ -334,6 +334,37 @@ func waitForRefusedPoll(t *testing.T, conn *pgx.Conn, pid int32) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// waitForSessionGone polls until pid has no row in pg_stat_activity, failing once bound passes.
+func waitForSessionGone(t *testing.T, conn *pgx.Conn, pid int32, bound time.Duration) {
+	t.Helper()
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), bound+5*time.Second)
+	defer cancel()
+	var state string
+	reads := 0
+	for {
+		var present bool
+		var seenState string
+		err := conn.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1),
+			        coalesce((SELECT state FROM pg_stat_activity WHERE pid = $1), '')`, pid).Scan(&present, &seenState)
+		if err != nil {
+			t.Fatalf("after %s and %d successful read(s), a pg_stat_activity read of lock session pid %d returned: %v",
+				time.Since(start).Round(time.Millisecond), reads, pid, err)
+		}
+		reads++
+		if !present {
+			return
+		}
+		state = seenState
+		if time.Since(start) >= bound {
+			t.Fatalf("lock session pid %d was still in pg_stat_activity with state %q after %s and %d read(s); want no row",
+				pid, state, time.Since(start).Round(time.Millisecond), reads)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 
@@ -463,8 +494,8 @@ func shadowPollCalls(ctx context.Context, conn *pgx.Conn) (int, error) {
 func TestPostgresTreeLocker_ANonFatalPollErrorClosesItsConnection(t *testing.T) {
 	dsn := requireLockDatabase(t)
 	require.Contains(t, dsn, "?", "the DSN must already carry a query string")
-	// A garbage-collected socket closes through its finalizer, which would pass
-	// this test with the explicit close deleted.
+	// With GC running, a finalizer can close a leaked socket, and the session
+	// check at the end can then pass with no explicit close.
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	tree := uuid.MustParse(testTreeUUID(8))
 	key := treeLockKey(tree)
@@ -550,13 +581,7 @@ func TestPostgresTreeLocker_ANonFatalPollErrorClosesItsConnection(t *testing.T) 
 	assert.Equal(t, "P0001", pgErr.Code, "SQLSTATE of the poll's error")
 	require.NoError(t, ctx.Err(), "the Lock's ctx had ended when checked after its result was received")
 
-	gone := func() bool {
-		var present bool
-		require.NoError(t, admin.QueryRow(q, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1)", waiter).Scan(&present))
-		return !present
-	}
-	require.Eventually(t, gone, 5*time.Second, 50*time.Millisecond,
-		"lock session pid %d was still in pg_stat_activity 5s after its Lock returned the poll's error", waiter)
+	waitForSessionGone(t, admin, waiter, 5*time.Second)
 
 	holders, err := treeLockHolders(q, admin, key)
 	require.NoError(t, err)

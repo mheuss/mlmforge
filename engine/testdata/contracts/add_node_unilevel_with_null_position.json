@@ -1,0 +1,27 @@
+{
+    "description": "add_node refuses a unilevel request whose position is null. The key alone triggers the refusal.",
+    "setup": [
+        {"id": "s-1", "op": "create_tree", "params": {"structure": "test", "tree_type": "unilevel"}},
+        {"id": "s-2", "op": "add_root", "params": {"structure": "test", "user_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 1000}}
+    ],
+    "request": {
+        "id": "c-uni-null-pos",
+        "op": "add_node",
+        "params": {
+            "structure": "test",
+            "user_id": "00000000-0000-0000-0000-000000000002",
+            "parent_id": "00000000-0000-0000-0000-000000000001",
+            "sponsor_id": "00000000-0000-0000-0000-000000000001",
+            "position": null,
+            "enrolled_at": 2000
+        }
+    },
+    "expected_response": {
+        "id": "c-uni-null-pos",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "unilevel add_node carries position null; unilevel trees have no slots"
+        }
+    }
+}

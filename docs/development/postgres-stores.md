@@ -239,9 +239,11 @@ tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 Otherwise someone hardening the production pool to REPEATABLE READ breaks the
 error contract with every test still green.
 
-The event store's retry at expected version -1 matches only
-`events_stream_version_key`. Under SERIALIZABLE, that race can come back as
-`40001` instead, and the retry will not catch it. MLM-1046, 2026-12-01.
+The event store's Append matches only `events_stream_version_key` when it maps
+a lost race. That covers its `ConcurrencyError` for a versioned append and its
+retry at expected version -1. Under SERIALIZABLE, a lost race can come back as
+`40001` instead. Neither path catches it. Reasoned from Postgres's serializable
+checks, not run. MLM-1046, 2026-12-01.
 
 ## A test of an isolation pin needs a pool that defaults to the other level
 

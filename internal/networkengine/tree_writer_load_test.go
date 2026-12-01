@@ -454,6 +454,9 @@ func TestTreeWriter_LoadUsesTheTypeRecordedUnderTheLock(t *testing.T) {
 
 	require.EqualError(t, err, "load tree "+writerTree+": stream "+TreeStreamName(writerTree)+
 		" records tree type binary at version 1, and the request names unilevel")
+	var rejected *TreeLoadRejectedError
+	require.ErrorAs(t, err, &rejected)
+	assert.Equal(t, TreeLoadConfigInvalid, rejected.Kind)
 	assert.Equal(t, -1, log.indexOf("w load"), "the refusal must come before the load: %v", log.snapshot())
 }
 

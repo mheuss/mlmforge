@@ -239,6 +239,10 @@ tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 Otherwise someone hardening the production pool to REPEATABLE READ breaks the
 error contract with every test still green.
 
+The event store's retry at expected version -1 matches only
+`events_stream_version_key`. Under SERIALIZABLE, that race can come back as
+`40001` instead, and the retry will not catch it. MLM-1046, 2026-12-01.
+
 ## A test of an isolation pin needs a pool that defaults to the other level
 
 HEU-1113, 2026-11-25.
@@ -288,9 +292,9 @@ To force both past the pre-check:
 4. Roll the blocker back. One insert commits. The other gets `23505` on the
    constraint.
 
-Roll the blocker back, not forward. A committed blocker row keeps the key, so
-both inserts should then get `23505`. That case was reasoned from the unique
-index, not run.
+Roll the blocker back to race two inserts. A committed blocker row keeps the
+key, so an insert waiting on it gets `23505`. MLM-1164 ran that case with one
+waiting insert, 2026-12-01.
 
 ## pgx closes a connection itself when a read fails
 

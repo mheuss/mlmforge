@@ -219,6 +219,16 @@ func agreementCases() []agreementCase {
 			agreementNoTree, writerOther, writerRoot, writerRoot, 256),
 		addNodeAtCase("add_node_at with no tree at a negative position", "MISSING_PARAM",
 			agreementNoTree, writerOther, writerRoot, writerRoot, -1),
+		addNodeCase("unilevel add_node with a position", "INVALID_PARAMS",
+			agreementRooted(treeTypeUnilevel), writerOther, writerRoot, writerRoot, WithPosition(7)),
+		addNodeCase("unilevel add_node of a held user with a position", "INVALID_PARAMS",
+			agreementWithChild(treeTypeUnilevel), writerChild, writerRoot, writerRoot, WithPosition(0)),
+		addNodeCase("unilevel add_node under an absent parent with a position", "INVALID_PARAMS",
+			agreementRooted(treeTypeUnilevel), writerOther, writerChild, writerRoot, WithPosition(0)),
+		addNodeCase("unilevel add_node with an absent sponsor and a position", "INVALID_PARAMS",
+			agreementRooted(treeTypeUnilevel), writerOther, writerRoot, writerAbsentSponsor, WithPosition(0)),
+		addNodeCase("unilevel add_node of the nil user with a position", "INVALID_PARAMS",
+			agreementRooted(treeTypeUnilevel), nilUserID, writerRoot, writerRoot, WithPosition(0)),
 	}
 }
 

@@ -958,3 +958,26 @@ Width 1 passes the width-range check. So that row cannot catch the
 tree-exists check moving below the width-range check. A row that sends
 width 300 to an existing tree trips the tree-exists check and the
 width-range check. That row puts the tree-exists check first.
+
+## A window the public call cannot reach can be tested one step down
+
+2026-12-01, MLM-1164.
+
+Some guards cover a window that no call through the public API can force
+on demand. A mutation that removes such a guard survives every test that
+goes through that API. When the guarded step is a method or function the
+test package can call, call it directly. Put it in the state the window
+leaves behind, and assert what the guard is there to keep.
+
+This works only when the step can be called on its own. A step inlined into
+a larger function, or one the test package cannot reach, has no such seam.
+
+In `PostgresEventStore`, `versionConflict` reads the stream's version after
+an insert loses the version race. It reads on a context detached from the
+caller's. The window it guards is a caller's context that ends between the
+lost insert and that read. No call to `Append` lands there on demand.
+`TestPostgresVersionConflict_ReadsTheStreamsVersionAfterTheCallersContextEnds`
+calls `versionConflict` with a context that is already cancelled, on a
+stream with committed rows. It expects a `*ConcurrencyError` with the real
+version. Without the detached context, the read fails on the cancelled
+context and the test fails.

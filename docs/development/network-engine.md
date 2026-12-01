@@ -266,7 +266,7 @@ These catch stack overflow, off-by-one, and performance issues that unit tests m
 
 ### Adding a tree type
 
-The tree types are listed by hand, in Go and in the worker. Nothing generates one list from another, and no test compares them. Find every branch on tree type before adding one:
+The tree types are listed by hand, in Go and in the worker. Nothing generates one list from another. One worker unit test compares two of them. It requires `snapshot_label` to name the `tree_type` that `take_snapshot` emits for each `TreeInstance` variant. A new `tree_type` string from an existing variant is not covered. Find every branch on tree type before adding one:
 
 ```
 git grep -nE 'treeType(Unilevel|Binary|Matrix)|"(unilevel|binary|matrix)" =>' -- '*.go' '*.rs'
@@ -276,6 +276,7 @@ Some of those branches refuse a type they do not name. Others fall through to a 
 
 - Refuse: the worker's `create_tree` and `restore_snapshot` dispatches, `supportedTreeTypes`, `validateNodes`' slot-rule switch, and `checkNodePlacedShape`.
 - Fall through: `placementCheck` in the writer, the consumer's placement call, and its position comparison. A new type with slots would be checked without its position and projected with it.
+- Fall through: `snapshot_label` in the worker. A type it does not name skips the array check in `restore_snapshot` (MLM-1148).
 
 A refusal fails at runtime, not in a test. A fall-through does not fail at all.
 
@@ -960,7 +961,7 @@ Every tree type reports a missing sponsor as `SponsorNotFound` → `SPONSOR_NOT_
 
 Matrix reload replays through `add_node_at`, which takes an explicit slot. Binary replay passes `position` through `add_node`. Both reject a nil position at preflight rather than defaulting to 0, because a silent 0 places the node in the wrong slot and the divergence is invisible afterwards.
 
-Unilevel carries no position. It appends to the parent's child list. Preflight rejects a unilevel non-root row that has a position, the same way it rejects a root that has one (HEU-563).
+Unilevel carries no position. It appends to the parent's child list. Preflight rejects a unilevel non-root row that has a position, the same way it rejects a root that has one (HEU-563). A unilevel `add_node` that carries a `position` gets `INVALID_PARAMS` from the worker. So does a check of it (MLM-1204).
 
 ### Why preflight validates everything before mutating anything
 
@@ -1511,6 +1512,10 @@ function. Restating its checks by hand proves the restatement.
 Moving `PROTOCOL_VERSION` means changing every site in one commit. A partial
 move rejects a worker that is otherwise correct, because `engine_client.go`
 compares the version by exact equality.
+
+The number is frozen at 33 until the first release. A change that would have
+moved it gets a `frozen` row in the hub's Version allocation table instead. The
+Go and Rust constants stay at 33.
 
 Treat the sites below as a starting point rather than a checklist. The list
 goes stale the first time a site is added or dropped, and it will do so quietly,

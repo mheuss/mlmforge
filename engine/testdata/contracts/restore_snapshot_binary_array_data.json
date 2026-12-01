@@ -1,0 +1,45 @@
+{
+    "description": "restore_snapshot refuses binary snapshot data sent as a JSON array of the snapshot's field values in order, instead of an object. It answers INVALID_PARAMS before reading the snapshot.",
+    "request": {
+        "id": "rs-binary-array",
+        "op": "restore_snapshot",
+        "params": {
+            "structure": "Restored",
+            "tree_type": "binary",
+            "data": [
+                {
+                    "nodes": [
+                        {
+                            "user_id": "00000000-0000-0000-0000-000000000001",
+                            "parent": null,
+                            "children": [],
+                            "sponsor": null,
+                            "sponsored": [],
+                            "depth": 0,
+                            "enrolled_at": 1000
+                        }
+                    ],
+                    "index": {
+                        "00000000-0000-0000-0000-000000000001": 0
+                    },
+                    "free_list": [],
+                    "root": 0
+                },
+                {
+                    "0": [
+                        null,
+                        null
+                    ]
+                }
+            ]
+        }
+    },
+    "expected_response": {
+        "id": "rs-binary-array",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "binary snapshot data is a JSON array, not an object"
+        }
+    }
+}

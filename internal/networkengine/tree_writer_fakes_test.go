@@ -1,6 +1,7 @@
 package networkengine
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -125,6 +126,8 @@ func (t *fakeEngineTree) checkPlacement(op, userID, parentID, sponsorID string, 
 	switch {
 	case at && t.treeType != treeTypeMatrix:
 		return fakeEngineError("INVALID_PARAMS", "add_node_at is only supported for matrix trees")
+	case op == "add_node" && t.treeType == treeTypeUnilevel && hasPosition:
+		return fakeEngineError("INVALID_PARAMS", "unilevel add_node carries position %d; unilevel trees have no slots", position)
 	case binary && (!hasPosition || position < 0):
 		return fakeEngineError("MISSING_PARAM", "missing position (required for binary)")
 	case userID == nilUserID:
@@ -1253,6 +1256,9 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if _, ok := f.trees[structure]; ok {
 		return fakeEngineError(engineCodeTreeExists,
 			"structure '%s' already exists; drop it with drop_structure before restoring", structure)
+	}
+	if bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("[")) {
+		return fakeEngineError("INVALID_PARAMS", "%s snapshot data is a JSON array, not an object", treeType)
 	}
 	if foreign := foreignTreeFields(treeType, data); len(foreign) > 0 {
 		return fakeEngineError("INVALID_PARAMS", "snapshot data carries fields a %s snapshot does not have: %s",

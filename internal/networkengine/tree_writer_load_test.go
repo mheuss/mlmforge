@@ -289,15 +289,65 @@ func TestTreeWriter_LoadReturnsTheRedeliveryWhenTheCountFails(t *testing.T) {
 	assert.False(t, errors.As(err, &rejected), "a failure after the redelivery was typed as TreeLoadRejectedError")
 }
 
-func TestTreeWriter_LoadRefusesATreeTypeThatDiffersFromTheStream(t *testing.T) {
+func TestTreeWriter_LoadRefusesAShapeThatDiffersFromTheStreamBeforeTheLock(t *testing.T) {
+	width3, width5 := 3, 5
+	breadth, depth := "breadth_first", "depth_first"
+	prefix := "load tree " + writerTree + ": stream " + TreeStreamName(writerTree) + " records "
+	cases := []struct {
+		name     string
+		recorded string
+		req      LoadRequest
+		wantErr  string
+	}{
+		{"a different tree type", treeTypeUnilevel,
+			LoadRequest{TreeType: treeTypeBinary},
+			prefix + "tree type unilevel at version 1, and the request names binary"},
+		{"a different width", treeTypeMatrix,
+			LoadRequest{TreeType: treeTypeMatrix, MatrixWidth: &width5},
+			prefix + "matrix width 3 at version 1, and the request names 5"},
+		{"a different spillover", treeTypeMatrix,
+			LoadRequest{TreeType: treeTypeMatrix, MatrixSpillover: &depth},
+			prefix + `matrix spillover "breadth_first" at version 1, and the request names "depth_first"`},
+		{"a width on a unilevel tree", treeTypeUnilevel,
+			LoadRequest{TreeType: treeTypeUnilevel, MatrixWidth: &width3},
+			prefix + "no matrix width at version 1, and the request names 3"},
+		{"a spillover on a unilevel tree", treeTypeUnilevel,
+			LoadRequest{TreeType: treeTypeUnilevel, MatrixSpillover: &breadth},
+			prefix + `no matrix spillover at version 1, and the request names "breadth_first"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, tc.recorded)
+			engine := newFakeWriterEngine()
+			w := NewTreeWriter(env.events, env.store, env.snapshots, engine, refusingLocker{t})
+			tc.req.TreeID = writerTree
+
+			_, err := w.Load(context.Background(), tc.req)
+
+			require.EqualError(t, err, tc.wantErr)
+			var rejected *TreeLoadRejectedError
+			require.ErrorAs(t, err, &rejected)
+			assert.Equal(t, TreeLoadConfigInvalid, rejected.Kind)
+			assert.Equal(t, writerTree, rejected.TreeID)
+			assert.NoError(t, rejected.Err)
+			assert.Empty(t, engine.calls, "an engine call ran before the shape refusal")
+		})
+	}
+}
+
+func TestTreeWriter_AddRootLeavesAShapeConflictUntyped(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
-	w, _ := env.writer()
+	w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), refusingLocker{t})
+	req := unilevelRootRequest()
+	req.TreeType = treeTypeBinary
 
-	_, err := w.Load(context.Background(), LoadRequest{TreeID: writerTree, TreeType: treeTypeBinary})
+	_, err := w.AddRoot(context.Background(), req)
 
-	require.EqualError(t, err, "load tree "+writerTree+": stream "+TreeStreamName(writerTree)+
-		" records tree type unilevel at version 1, and the request names binary")
+	require.ErrorContains(t, err, "records tree type unilevel at version 1, and the request names binary")
+	var rejected *TreeLoadRejectedError
+	assert.False(t, errors.As(err, &rejected), "an add-root shape conflict was typed as TreeLoadRejectedError")
 }
 
 func TestTreeWriter_LoadMatchesMatrixParametersOnlyWhenGiven(t *testing.T) {
@@ -326,6 +376,10 @@ func TestTreeWriter_LoadMatchesMatrixParametersOnlyWhenGiven(t *testing.T) {
 
 			if tc.wantErr != "" {
 				require.EqualError(t, err, tc.wantErr)
+				var rejected *TreeLoadRejectedError
+				require.ErrorAs(t, err, &rejected)
+				assert.Equal(t, TreeLoadConfigInvalid, rejected.Kind)
+				assert.Empty(t, engine.calls, "an engine call ran before the shape refusal")
 				return
 			}
 			require.NoError(t, err)
@@ -400,6 +454,9 @@ func TestTreeWriter_LoadUsesTheTypeRecordedUnderTheLock(t *testing.T) {
 
 	require.EqualError(t, err, "load tree "+writerTree+": stream "+TreeStreamName(writerTree)+
 		" records tree type binary at version 1, and the request names unilevel")
+	var rejected *TreeLoadRejectedError
+	require.ErrorAs(t, err, &rejected)
+	assert.Equal(t, TreeLoadConfigInvalid, rejected.Kind)
 	assert.Equal(t, -1, log.indexOf("w load"), "the refusal must come before the load: %v", log.snapshot())
 }
 

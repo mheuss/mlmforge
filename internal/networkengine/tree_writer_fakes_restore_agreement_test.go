@@ -981,3 +981,56 @@ func TestFakeWriterEngine_RefusesAWholeSnapshotOfAnotherTreeTypeAsTheWorkerDoes(
 		}
 	}
 }
+
+// snapshotFieldsAsArray returns the values of a snapshot object as a JSON array, in key order.
+func snapshotFieldsAsArray(t *testing.T, data json.RawMessage) json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &fields))
+	keys := make([]string, 0, len(fields))
+	for key := range fields {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	values := make([]json.RawMessage, 0, len(keys))
+	for _, key := range keys {
+		values = append(values, fields[key])
+	}
+	out, err := json.Marshal(values)
+	require.NoError(t, err)
+	return out
+}
+
+func TestFakeWriterEngine_RefusesArraySnapshotDataAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			restoreSetup(t, client, treeType)
+			restoreSetup(t, fake, treeType)
+			workerTaken, err := client.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+				snapshotFieldsAsArray(t, workerTaken.Data))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+				snapshotFieldsAsArray(t, fakeTaken.Data))
+
+			want := treeType + " snapshot data is a JSON array, not an object"
+			requireEngineRefusal(t, workerErr, "INVALID_PARAMS", want)
+			requireEngineRefusal(t, fakeErr, "INVALID_PARAMS", want)
+			assert.NotContains(t, fake.trees, restoredTree)
+
+			workerErr = client.RestoreSnapshot(ctx, writerTree, workerTaken.TreeType,
+				snapshotFieldsAsArray(t, workerTaken.Data))
+			fakeErr = fake.RestoreSnapshot(ctx, writerTree, fakeTaken.TreeType,
+				snapshotFieldsAsArray(t, fakeTaken.Data))
+			taken := "structure '" + writerTree + "' already exists; drop it with drop_structure before restoring"
+			requireEngineRefusal(t, workerErr, engineCodeTreeExists, taken)
+			requireEngineRefusal(t, fakeErr, engineCodeTreeExists, taken)
+		})
+	}
+}

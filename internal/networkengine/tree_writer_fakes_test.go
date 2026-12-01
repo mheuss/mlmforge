@@ -1,6 +1,7 @@
 package networkengine
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -1227,6 +1228,9 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if _, ok := f.trees[structure]; ok {
 		return fakeEngineError(engineCodeTreeExists,
 			"structure '%s' already exists; drop it with drop_structure before restoring", structure)
+	}
+	if bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("[")) {
+		return fakeEngineError("INVALID_PARAMS", "%s snapshot data is a JSON array, not an object", treeType)
 	}
 	if foreign := foreignTreeFields(treeType, data); len(foreign) > 0 {
 		return fakeEngineError("INVALID_PARAMS", "snapshot data carries fields a %s snapshot does not have: %s",

@@ -3,6 +3,8 @@ package platform
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -18,6 +20,10 @@ const readStreamLimitSQL = readStreamSQL + ` LIMIT $3`
 const readLastEventSQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE stream = $1 ORDER BY version DESC LIMIT 1`
 const readCategorySQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE split_part(stream, '-', 1) = $1 AND global_position > $2 ORDER BY global_position`
 const readCategoryLimitSQL = readCategorySQL + ` LIMIT $3`
+const streamVersionSQL = `SELECT COALESCE(MAX(version), 0) FROM events WHERE stream = $1`
+
+// streamVersionReadTimeout bounds the version read after a lost insert.
+const streamVersionReadTimeout = 5 * time.Second
 
 // Compile-time check: PostgresEventStore implements EventStore.
 var _ EventStore = (*PostgresEventStore)(nil)
@@ -33,9 +39,17 @@ func NewPostgresEventStore(pool *pgxpool.Pool) *PostgresEventStore {
 	return &PostgresEventStore{pool: pool}
 }
 
+// streamVersionTakenError reports an insert refused by events_stream_version_key.
+type streamVersionTakenError struct {
+	version int64
+}
+
+// Error names the version the insert found taken.
+func (e *streamVersionTakenError) Error() string {
+	return fmt.Sprintf("the insert at version %d hit the stream-version constraint", e.version)
+}
+
 // Append writes events to a stream atomically with optimistic concurrency.
-// Uses a database transaction. The (stream, version) unique constraint
-// enforces concurrency at the database level.
 func (s *PostgresEventStore) Append(ctx context.Context, stream string, expectedVersion int64, events []NewEvent) error {
 	if err := ValidateStreamName(stream); err != nil {
 		return err
@@ -49,6 +63,20 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 		}
 	}
 
+	for {
+		err := s.appendOnce(ctx, stream, expectedVersion, events)
+		var taken *streamVersionTakenError
+		if !errors.As(err, &taken) {
+			return err
+		}
+		if expectedVersion >= 0 {
+			return s.versionConflict(ctx, stream, expectedVersion, taken.version)
+		}
+	}
+}
+
+// appendOnce runs one append attempt in its own transaction.
+func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expectedVersion int64, events []NewEvent) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -58,10 +86,7 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 	// Query current stream version once. Used for concurrency check (when
 	// expectedVersion >= 0) and as the base for version numbering (when < 0).
 	var currentVersion int64
-	err = tx.QueryRow(ctx,
-		"SELECT COALESCE(MAX(version), 0) FROM events WHERE stream = $1",
-		stream,
-	).Scan(&currentVersion)
+	err = tx.QueryRow(ctx, streamVersionSQL, stream).Scan(&currentVersion)
 	if err != nil {
 		return err
 	}
@@ -97,11 +122,7 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 			_ = br.Close()
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.ConstraintName == "events_stream_version_key" {
-				return &ConcurrencyError{
-					Stream:          stream,
-					ExpectedVersion: expectedVersion,
-					ActualVersion:   startVersion + int64(i),
-				}
+				return &streamVersionTakenError{version: startVersion + int64(i) + 1}
 			}
 			return err
 		}
@@ -111,6 +132,19 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 	}
 
 	return tx.Commit(ctx)
+}
+
+// versionConflict builds the error for an append whose insert lost the stream-version race.
+func (s *PostgresEventStore) versionConflict(ctx context.Context, stream string, expectedVersion, taken int64) error {
+	// The insert's refusal is already known, so this read must not end with the caller's context.
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), streamVersionReadTimeout)
+	defer cancel()
+	var actual int64
+	if err := s.pool.QueryRow(readCtx, streamVersionSQL, stream).Scan(&actual); err != nil {
+		return fmt.Errorf("append to stream %q at expected version %d: the insert at version %d hit the stream-version constraint, and reading the stream's version afterward failed: %w",
+			stream, expectedVersion, taken, err)
+	}
+	return &ConcurrencyError{Stream: stream, ExpectedVersion: expectedVersion, ActualVersion: actual}
 }
 
 // ReadStream returns events from a single stream starting at fromVersion.

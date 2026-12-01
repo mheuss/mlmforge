@@ -227,6 +227,8 @@ func agreementCases() []agreementCase {
 			agreementRooted(treeTypeUnilevel), writerOther, writerChild, writerRoot, WithPosition(0)),
 		addNodeCase("unilevel add_node with an absent sponsor and a position", "INVALID_PARAMS",
 			agreementRooted(treeTypeUnilevel), writerOther, writerRoot, writerAbsentSponsor, WithPosition(0)),
+		addNodeCase("unilevel add_node of the nil user with a position", "INVALID_PARAMS",
+			agreementRooted(treeTypeUnilevel), nilUserID, writerRoot, writerRoot, WithPosition(0)),
 	}
 }
 

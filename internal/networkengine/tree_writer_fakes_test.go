@@ -105,6 +105,8 @@ func (t *fakeEngineTree) checkPlacement(op, userID, parentID, sponsorID string, 
 	switch {
 	case at && t.treeType != treeTypeMatrix:
 		return fakeEngineError("INVALID_PARAMS", "add_node_at is only supported for matrix trees")
+	case op == "add_node" && t.treeType == treeTypeUnilevel && hasPosition:
+		return fakeEngineError("INVALID_PARAMS", "unilevel add_node carries position %d; unilevel trees have no slots", position)
 	case binary && (!hasPosition || position < 0):
 		return fakeEngineError("MISSING_PARAM", "missing position (required for binary)")
 	case userID == nilUserID:

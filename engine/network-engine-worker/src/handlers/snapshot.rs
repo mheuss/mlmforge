@@ -121,6 +121,18 @@ fn foreign_tree_fields(tree_type: &str, data: &serde_json::value::RawValue) -> V
     foreign
 }
 
+/// Names a structure type in a restore refusal, or None for an unknown `tree_type`.
+fn snapshot_label(tree_type: &str) -> Option<&'static str> {
+    match tree_type {
+        "unilevel" => Some("unilevel"),
+        "binary" => Some("binary"),
+        "matrix" => Some("matrix"),
+        "board_plan" => Some("board plan"),
+        "streamline" => Some("streamline"),
+        _ => None,
+    }
+}
+
 /// Restores a structure from a snapshot under a name not already in use.
 ///
 /// Params: structure, tree_type, data.
@@ -152,6 +164,16 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
                 params.structure
             ),
         );
+    }
+
+    if let Some(label) = snapshot_label(&params.tree_type) {
+        if params.data.get().trim_start().starts_with('[') {
+            return Response::error(
+                request.id.clone(),
+                "INVALID_PARAMS",
+                format!("{label} snapshot data is a JSON array, not an object"),
+            );
+        }
     }
 
     let foreign = foreign_tree_fields(&params.tree_type, &params.data);

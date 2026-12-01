@@ -1,0 +1,16 @@
+{
+    "description": "restore_snapshot answers TREE_EXISTS for a taken name before it looks at the data, so array data under a taken name keeps that refusal.",
+    "setup": [
+        {"id": "s-1", "op": "create_tree", "params": {"structure": "Restored", "tree_type": "unilevel"}}
+    ],
+    "request": {
+        "id": "rs-array-name-taken",
+        "op": "restore_snapshot",
+        "params": {"structure": "Restored", "tree_type": "unilevel", "data": [1]}
+    },
+    "expected_response": {
+        "id": "rs-array-name-taken",
+        "ok": false,
+        "error": {"code": "TREE_EXISTS", "message_contains": "structure 'Restored' already exists"}
+    }
+}

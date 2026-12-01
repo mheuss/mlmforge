@@ -1,0 +1,46 @@
+{
+    "description": "restore_snapshot refuses streamline snapshot data sent as a JSON array of the snapshot's field values in order, instead of an object. It answers INVALID_PARAMS before reading the snapshot.",
+    "request": {
+        "id": "rs-streamline-array",
+        "op": "restore_snapshot",
+        "params": {
+            "structure": "Restored",
+            "tree_type": "streamline",
+            "data": [
+                {
+                    "1": {
+                        "id": 1,
+                        "tree": {
+                            "arena": {
+                                "nodes": [],
+                                "index": {},
+                                "free_list": [],
+                                "root": null
+                            }
+                        },
+                        "owner_id": "00000000-0000-0000-0000-000000000000",
+                        "frozen": false,
+                        "created_at": 1000,
+                        "bottom": null
+                    }
+                },
+                {},
+                {},
+                2,
+                {
+                    "assignment_mode": "sponsor_stream",
+                    "enrollment_stream_choice": false,
+                    "freeze_on_demotion": true
+                }
+            ]
+        }
+    },
+    "expected_response": {
+        "id": "rs-streamline-array",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "streamline snapshot data is a JSON array, not an object"
+        }
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "description": "restore_snapshot refuses an unknown tree_type with its own message even when the data is a JSON array.",
+    "request": {
+        "id": "rs-unknown-type-array",
+        "op": "restore_snapshot",
+        "params": {"structure": "Restored", "tree_type": "pyramid", "data": [1]}
+    },
+    "expected_response": {
+        "id": "rs-unknown-type-array",
+        "ok": false,
+        "error": {"code": "INVALID_PARAMS", "message_contains": "unknown tree_type: pyramid"}
+    }
+}

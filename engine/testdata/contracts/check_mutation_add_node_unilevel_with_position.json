@@ -22,7 +22,7 @@
         "ok": false,
         "error": {
             "code": "INVALID_PARAMS",
-            "message_contains": "unilevel add_node carries position 7; unilevel trees have no positions"
+            "message_contains": "unilevel add_node carries position 7; unilevel trees have no slots"
         }
     }
 }

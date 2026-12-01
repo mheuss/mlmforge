@@ -317,7 +317,7 @@ fn add_node(state: &mut WorkerState, request: &Request, effect: Effect) -> Respo
                     request.id.clone(),
                     "INVALID_PARAMS",
                     format!(
-                        "unilevel add_node carries position {position}; unilevel trees have no positions"
+                        "unilevel add_node carries position {position}; unilevel trees have no slots"
                     ),
                 );
             }

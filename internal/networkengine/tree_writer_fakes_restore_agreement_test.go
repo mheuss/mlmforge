@@ -982,7 +982,7 @@ func TestFakeWriterEngine_RefusesAWholeSnapshotOfAnotherTreeTypeAsTheWorkerDoes(
 	}
 }
 
-// snapshotFieldsAsArray returns the values of a snapshot object as a JSON array, in key order.
+// snapshotFieldsAsArray returns the values of a snapshot object as a JSON array.
 func snapshotFieldsAsArray(t *testing.T, data json.RawMessage) json.RawMessage {
 	t.Helper()
 	var fields map[string]json.RawMessage
@@ -1023,6 +1023,8 @@ func TestFakeWriterEngine_RefusesArraySnapshotDataAsTheWorkerDoes(t *testing.T) 
 			requireEngineRefusal(t, workerErr, "INVALID_PARAMS", want)
 			requireEngineRefusal(t, fakeErr, "INVALID_PARAMS", want)
 			assert.NotContains(t, fake.trees, restoredTree)
+			_, workerErr = client.TakeSnapshot(ctx, restoredTree)
+			requireEngineRefusal(t, workerErr, "STRUCTURE_NOT_FOUND", "structure '"+restoredTree+"' not found")
 
 			workerErr = client.RestoreSnapshot(ctx, writerTree, workerTaken.TreeType,
 				snapshotFieldsAsArray(t, workerTaken.Data))

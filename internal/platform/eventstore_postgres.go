@@ -68,7 +68,6 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 		if expectedVersion >= 0 {
 			return s.versionConflict(ctx, stream, expectedVersion, taken.version)
 		}
-		// Each lost race means another append committed, so the next attempt reads a higher version.
 	}
 }
 

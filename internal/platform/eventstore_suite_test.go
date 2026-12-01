@@ -193,7 +193,7 @@ func testDuplicateEventIDs(t *testing.T, newStore func(t *testing.T) EventStore)
 		assert.Empty(t, got)
 	})
 
-	t.Run("an append at expected version -1 with an ID the store holds is refused without retrying", func(t *testing.T) {
+	t.Run("an append at expected version -1 with an ID the store holds is refused before its context expires", func(t *testing.T) {
 		s := newStore(t)
 		require.NoError(t, s.Append(ctx, "order-1", 0, []NewEvent{event(id1)}))
 		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)

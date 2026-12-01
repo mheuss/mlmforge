@@ -21,7 +21,7 @@ const (
 	idRestoreTank  = "dddddddd-eeee-ffff-aaaa-bbbbbbbbbbbb"
 )
 
-// nonUUIDSnapshotIDs are user IDs a snapshot ID parse refuses.
+// nonUUIDSnapshotIDs are user IDs that are not UUIDs, each in a different shape.
 var nonUUIDSnapshotIDs = []struct{ name, value string }{
 	{"malformed", "not-a-uuid"},
 	{"empty", ""},

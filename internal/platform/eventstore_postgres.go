@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -18,6 +19,7 @@ const readStreamLimitSQL = readStreamSQL + ` LIMIT $3`
 const readLastEventSQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE stream = $1 ORDER BY version DESC LIMIT 1`
 const readCategorySQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE split_part(stream, '-', 1) = $1 AND global_position > $2 ORDER BY global_position`
 const readCategoryLimitSQL = readCategorySQL + ` LIMIT $3`
+const streamVersionSQL = `SELECT COALESCE(MAX(version), 0) FROM events WHERE stream = $1`
 
 // Compile-time check: PostgresEventStore implements EventStore.
 var _ EventStore = (*PostgresEventStore)(nil)
@@ -58,10 +60,7 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 	// Query current stream version once. Used for concurrency check (when
 	// expectedVersion >= 0) and as the base for version numbering (when < 0).
 	var currentVersion int64
-	err = tx.QueryRow(ctx,
-		"SELECT COALESCE(MAX(version), 0) FROM events WHERE stream = $1",
-		stream,
-	).Scan(&currentVersion)
+	err = tx.QueryRow(ctx, streamVersionSQL, stream).Scan(&currentVersion)
 	if err != nil {
 		return err
 	}
@@ -97,11 +96,8 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 			_ = br.Close()
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.ConstraintName == "events_stream_version_key" {
-				return &ConcurrencyError{
-					Stream:          stream,
-					ExpectedVersion: expectedVersion,
-					ActualVersion:   startVersion + int64(i),
-				}
+				_ = tx.Rollback(ctx)
+				return s.versionConflict(ctx, stream, expectedVersion, startVersion+int64(i)+1)
 			}
 			return err
 		}
@@ -111,6 +107,16 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 	}
 
 	return tx.Commit(ctx)
+}
+
+// versionConflict returns a ConcurrencyError carrying the stream's version read after a lost insert.
+func (s *PostgresEventStore) versionConflict(ctx context.Context, stream string, expectedVersion, taken int64) error {
+	var actual int64
+	if err := s.pool.QueryRow(ctx, streamVersionSQL, stream).Scan(&actual); err != nil {
+		return fmt.Errorf("append to stream %q at expected version %d: the insert at version %d hit the stream-version constraint, and reading the stream's version afterward failed: %w",
+			stream, expectedVersion, taken, err)
+	}
+	return &ConcurrencyError{Stream: stream, ExpectedVersion: expectedVersion, ActualVersion: actual}
 }
 
 // ReadStream returns events from a single stream starting at fromVersion.

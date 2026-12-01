@@ -209,10 +209,54 @@ func TestPostgresAppend_TwoAppendsPastThePreCheckGiveOneConcurrencyError(t *test
 	require.ErrorAs(t, lost[0].err, &ce)
 	assert.Equal(t, stream, ce.Stream)
 	assert.Equal(t, int64(0), ce.ExpectedVersion)
+	assert.Equal(t, int64(1), ce.ActualVersion)
 
 	events, err := NewPostgresEventStore(base).ReadStream(ctx, stream, 0, 0)
 	require.NoError(t, err)
 	require.Len(t, events, 1, "events in %s after the race", stream)
 	assert.Equal(t, won[0].id, events[0].ID)
 	assert.Equal(t, int64(1), events[0].Version)
+}
+
+func TestPostgresAppend_LostVersionRaceReportsTheVersionReadAfterRollback(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	base := pgContainer.NewPool(t)
+	pool, app := appNamedPool(t, "mlm1164-append")
+	store := NewPostgresEventStore(pool)
+	const stream = "race-1"
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+
+	blocker, err := base.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = blocker.Rollback(context.Background()) })
+	blockerIDs := []string{uuid.NewString(), uuid.NewString()}
+	for i, id := range blockerIDs {
+		_, err = blocker.Exec(ctx,
+			`INSERT INTO events (id, stream, type, version, payload) VALUES ($1, $2, 'Blocker', $3, '{}')`,
+			id, stream, i+1)
+		require.NoError(t, err)
+	}
+
+	result := make(chan error, 1)
+	go func() {
+		result <- store.Append(ctx, stream, 0, []NewEvent{{ID: "00000000-0000-0000-0000-0000000000c1", Type: "Raced", Payload: json.RawMessage(`{}`)}})
+	}()
+	waitForAppLockWaiters(t, base, app, 1)
+	require.NoError(t, blocker.Commit(ctx))
+
+	err = receiveWithin(t, result, 10*time.Second, "the append at expected version 0")
+	var ce *ConcurrencyError
+	require.ErrorAs(t, err, &ce)
+	assert.Equal(t, ConcurrencyError{Stream: stream, ExpectedVersion: 0, ActualVersion: 2}, *ce)
+
+	events, err := NewPostgresEventStore(base).ReadStream(ctx, stream, 0, 0)
+	require.NoError(t, err)
+	require.Len(t, events, 2, "events in %s after the race", stream)
+	for i, e := range events {
+		assert.Equal(t, blockerIDs[i], e.ID)
+		assert.Equal(t, int64(i+1), e.Version)
+	}
 }

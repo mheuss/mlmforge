@@ -989,7 +989,7 @@ var snapshotFieldsInDeclarationOrder = map[string][]string{
 	treeTypeMatrix:   {"arena", "width", "spillover", "slots", "holding_tank"},
 }
 
-// workerSnapshotAsArray returns a worker snapshot's field values as a JSON array, in declaration order.
+// workerSnapshotAsArray returns a worker snapshot's field values as a JSON array.
 func workerSnapshotAsArray(t *testing.T, treeType string, data json.RawMessage) json.RawMessage {
 	t.Helper()
 	return snapshotFieldsAsArray(t, data, snapshotFieldsInDeclarationOrder[treeType])

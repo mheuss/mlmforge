@@ -1358,7 +1358,11 @@ func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error)
 			node.UserID = canon(node.UserID)
 			node.ParentUserID = canonPtr(node.ParentUserID)
 			node.SponsorUserID = canonPtr(node.SponsorUserID)
-			out.Nodes[canon(key)] = node
+			canonicalKey := canon(key)
+			if _, held := out.Nodes[canonicalKey]; held && err == nil {
+				err = fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds user %s under two spellings", canonicalKey)
+			}
+			out.Nodes[canonicalKey] = node
 		}
 	}
 	if snap.Sponsored != nil {
@@ -1368,7 +1372,11 @@ func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error)
 			for i, recruit := range snap.Sponsored[key] {
 				recruits[i] = canon(recruit)
 			}
-			out.Sponsored[canon(key)] = recruits
+			canonicalKey := canon(key)
+			if _, held := out.Sponsored[canonicalKey]; held && err == nil {
+				err = fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds two recruit lists for %s", canonicalKey)
+			}
+			out.Sponsored[canonicalKey] = recruits
 		}
 	}
 	if snap.HoldingTank != nil {

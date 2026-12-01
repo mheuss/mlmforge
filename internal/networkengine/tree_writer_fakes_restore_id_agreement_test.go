@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ const (
 	idRestoreTank  = "dddddddd-eeee-ffff-aaaa-bbbbbbbbbbbb"
 )
 
-// nonUUIDSnapshotIDs are spellings of idRestoreOther that a snapshot ID parse refuses.
+// nonUUIDSnapshotIDs are values that replace idRestoreOther in a snapshot, each of which a snapshot ID parse refuses.
 var nonUUIDSnapshotIDs = []struct{ name, value string }{
 	{"malformed", "not-a-uuid"},
 	{"empty", ""},
@@ -33,6 +34,9 @@ var nonUUIDSnapshotIDs = []struct{ name, value string }{
 	{"non-ASCII character", idRestoreOther[:2] + "é" + idRestoreOther[3:]},
 	{"braced simple", "{" + strings.ReplaceAll(idRestoreOther, "-", "") + "}"},
 	{"uppercase urn prefix", "URN:UUID:" + idRestoreOther},
+	{"urn and braces", "urn:uuid:{" + idRestoreOther + "}"},
+	{"leading space", " " + idRestoreOther},
+	{"trailing space", idRestoreOther + " "},
 }
 
 // snapshotPositionNote is the end of a worker snapshot parse refusal, as a regex.
@@ -58,10 +62,7 @@ func requireSnapshotIDRefusalsAgree(t *testing.T, treeType string, workerErr, fa
 		"the fake's message %q starts %q", fakeRefusal.Message, snapshotIDPrefix(treeType))
 }
 
-// idRestoreSetup places idRestoreChild under the root, sponsored by the root, and
-// idRestoreOther under the root, sponsored by idRestoreChild. On a matrix it then
-// places idRestoreTank under idRestoreOther, sponsored by idRestoreChild, and moves
-// it to the holding tank.
+// idRestoreSetup builds the treeType tree whose snapshot the ID rows edit.
 func idRestoreSetup(t *testing.T, e removalAgreementEngine, treeType string) {
 	t.Helper()
 	agreementTree(treeType)(t, e)
@@ -158,7 +159,8 @@ func TestFakeWriterEngine_RestoresEverySnapshotIDSpellingTheWorkerAccepts(t *tes
 					for _, lookup := range []string{idRestoreTank, sp.spell(idRestoreTank)} {
 						place := CheckAddNodeAt(lookup, idRestoreRoot, idRestoreRoot, 2, 900)
 						workerErr := client.CheckMutation(ctx, restoredTree, place)
-						require.Error(t, workerErr, "the worker's check of placing tanked user %q", lookup)
+						require.Equal(t, "USER_IN_HOLDING_TANK", engineCodeOf(workerErr),
+							"the worker's check of placing tanked user %q", lookup)
 						assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fake.CheckMutation(ctx, restoredTree, place)),
 							"placing tanked user %q", lookup)
 					}
@@ -193,9 +195,63 @@ func TestFakeWriterEngine_RefusesANonUUIDSnapshotIDAsTheWorkerDoes(t *testing.T)
 				}
 
 				requireSnapshotIDRefusalsAgree(t, treeType, errs[0], errs[1])
+				requireEngineRefusal(t, errs[1], "INVALID_PARAMS",
+					fmt.Sprintf("failed to deserialize %s snapshot: UUID parsing failed: %q is not a UUID", treeType, bad.value))
 				assert.NotContains(t, fake.trees, restoredTree)
 			})
 		}
+	}
+}
+
+func TestFakeWriterEngine_RefusesASnapshotHoldingOneUserUnderTwoSpellings(t *testing.T) {
+	ctx := context.Background()
+	upper := strings.ToUpper(idRestoreOther)
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType+" node", func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			idRestoreSetup(t, client, treeType)
+			idRestoreSetup(t, fake, treeType)
+			workerTaken, err := client.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, treeType,
+				editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
+					node := a.Nodes[a.slot(t, idRestoreOther)]
+					node.UserID = upper
+					a.Nodes = append(a.Nodes, node)
+					a.Index[upper] = len(a.Nodes) - 1
+				}))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, treeType,
+				editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
+					s.Nodes[upper] = s.Nodes[idRestoreOther]
+				}))
+
+			var workerRefusal *EngineError
+			require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
+			require.Equal(t, "INCONSISTENT_SNAPSHOT", workerRefusal.Code, "the worker's code")
+			require.Regexp(t, `^node slot \d+ holds `+idRestoreOther+`; the index does not map that user to this slot$`,
+				workerRefusal.Message, "the worker's message")
+			requireEngineRefusal(t, fakeErr, "INCONSISTENT_SNAPSHOT",
+				"the snapshot holds user "+idRestoreOther+" under two spellings")
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
+		t.Run(treeType+" recruit list", func(t *testing.T) {
+			fake := newFakeWriterEngine()
+			idRestoreSetup(t, fake, treeType)
+			taken, err := fake.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+
+			err = fake.RestoreSnapshot(ctx, restoredTree, treeType, editFakeSnapshot(t, taken.Data, func(s *fakeSnapshot) {
+				s.Sponsored[strings.ToUpper(idRestoreChild)] = s.Sponsored[idRestoreChild]
+			}))
+
+			requireEngineRefusal(t, err, "INCONSISTENT_SNAPSHOT",
+				"the snapshot holds two recruit lists for "+idRestoreChild)
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
 	}
 }
 

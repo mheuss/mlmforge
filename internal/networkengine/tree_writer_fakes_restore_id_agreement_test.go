@@ -132,7 +132,8 @@ func TestFakeWriterEngine_RestoresEverySnapshotIDSpellingTheWorkerAccepts(t *tes
 		{"simple", func(v string) string { return strings.ReplaceAll(v, "-", "") }},
 	}
 	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
-		for _, sp := range spellings {
+		for i, sp := range spellings {
+			other := spellings[(i+1)%len(spellings)]
 			t.Run(treeType+" "+sp.name, func(t *testing.T) {
 				client := startWorker(t)
 				fake := newFakeWriterEngine()
@@ -146,7 +147,7 @@ func TestFakeWriterEngine_RestoresEverySnapshotIDSpellingTheWorkerAccepts(t *tes
 				}
 
 				for _, user := range []string{idRestoreRoot, idRestoreChild, idRestoreOther} {
-					for _, lookup := range []string{user, sp.spell(user)} {
+					for _, lookup := range []string{user, sp.spell(user), other.spell(user)} {
 						workerPos, err := client.GetPosition(ctx, restoredTree, lookup)
 						require.NoError(t, err, "the worker's lookup of %q", lookup)
 						fakePos, err := fake.GetPosition(ctx, restoredTree, lookup)
@@ -259,6 +260,34 @@ func TestFakeWriterEngine_RefusesASnapshotHoldingOneUserUnderTwoSpellings(t *tes
 
 			requireEngineRefusal(t, err, "INCONSISTENT_SNAPSHOT",
 				"the snapshot holds two recruit lists for "+idRestoreChild)
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
+	}
+}
+
+func TestFakeWriterEngine_RefusesASmallMatrixWidthBeforeAUserUnderTwoSpellings(t *testing.T) {
+	ctx := context.Background()
+	for _, width := range []string{"0", "1"} {
+		t.Run("width "+width, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			workerData, fakeData := twoSpellingsSnapshots(t, client, fake, treeTypeMatrix)
+			setWidth := func(data json.RawMessage) json.RawMessage {
+				var fields map[string]json.RawMessage
+				require.NoError(t, json.Unmarshal(data, &fields))
+				require.Contains(t, fields, "width", "the snapshot's top-level fields")
+				fields["width"] = json.RawMessage(width)
+				out, err := json.Marshal(fields)
+				require.NoError(t, err)
+				return out
+			}
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, setWidth(workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, setWidth(fakeData))
+
+			require.Equal(t, "INCONSISTENT_SNAPSHOT: the tree declares a width of "+width+"; a matrix width is at least 2",
+				engineErrorOf(workerErr), "the worker's answer")
+			assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr), "the fake's answer")
 			assert.NotContains(t, fake.trees, restoredTree)
 		})
 	}

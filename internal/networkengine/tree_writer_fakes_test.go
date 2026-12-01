@@ -1286,11 +1286,11 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 			}
 		}
 	}
-	if err := checkOneSpellingPerUser(decoded); err != nil {
-		return err
-	}
 	if treeType == treeTypeMatrix && snap.Width < 2 {
 		return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares a width of %d; a matrix width is at least 2", snap.Width)
+	}
+	if err := checkOneSpellingPerUser(decoded); err != nil {
+		return err
 	}
 	if snap.Nodes == nil {
 		snap.Nodes = map[string]EnginePosition{}

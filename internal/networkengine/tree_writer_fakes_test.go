@@ -1390,7 +1390,10 @@ func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error)
 func checkOneSpellingPerUser(snap fakeSnapshot) error {
 	nodes := map[string]bool{}
 	for _, key := range slices.Sorted(maps.Keys(snap.Nodes)) {
-		canonical, _ := parseRequestUUID("", key)
+		canonical, err := parseRequestUUID("", key)
+		if err != nil {
+			return err
+		}
 		if nodes[canonical] {
 			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds user %s under two spellings", canonical)
 		}
@@ -1398,7 +1401,10 @@ func checkOneSpellingPerUser(snap fakeSnapshot) error {
 	}
 	lists := map[string]bool{}
 	for _, key := range slices.Sorted(maps.Keys(snap.Sponsored)) {
-		canonical, _ := parseRequestUUID("", key)
+		canonical, err := parseRequestUUID("", key)
+		if err != nil {
+			return err
+		}
 		if lists[canonical] {
 			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds two recruit lists for %s", canonical)
 		}

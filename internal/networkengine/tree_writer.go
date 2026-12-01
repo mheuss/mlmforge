@@ -524,7 +524,10 @@ func (w *TreeWriter) loadShape(ctx context.Context, tree, stream string, r LoadR
 		return treeShape{}, false, rejectEarlyRead(tree, err)
 	}
 	if found {
-		return recorded, true, shapeConflict("load", tree, stream, recorded, r.TreeType, r.MatrixWidth, r.MatrixSpillover)
+		if err := shapeConflict("load", tree, stream, recorded, r.TreeType, r.MatrixWidth, r.MatrixSpillover); err != nil {
+			return recorded, true, newTreeLoadRejected(TreeLoadConfigInvalid, tree, nil, err.Error())
+		}
+		return recorded, true, nil
 	}
 	shape, err := shapeFromRequest("load", tree, r.TreeType, r.MatrixWidth, r.MatrixSpillover)
 	return shape, false, err

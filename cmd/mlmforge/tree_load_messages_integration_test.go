@@ -32,7 +32,7 @@ func TestTreeLoad_ReportsARealFailedRedelivery(t *testing.T) {
 	require.ErrorAs(t, err, &failed)
 	require.Empty(t, out.stdout.String())
 	stderr := out.stderr.String()
-	require.Regexp(t, "^"+regexp.QuoteMeta("Error: load failed: redelivering event "+stuck.ID+
+	require.Regexp(t, "^"+regexp.QuoteMeta("Error: load stopped at redelivery: redelivering event "+stuck.ID+
 		" (tree.node_placed) at version 2 in stream tree-"+tree+" returned: "), stderr)
 	require.True(t, strings.HasSuffix(stderr, "; nothing was appended\n"), "stderr: %s", stderr)
 	require.Equal(t, 1, strings.Count(stderr, "\n"), "stderr: %s", stderr)
@@ -53,8 +53,8 @@ func TestTreeLoad_RefusesATreeTypeTheStreamDoesNotRecord(t *testing.T) {
 
 	require.Equal(t, 1, exitCode(err), "stdout: %s stderr: %s", out.stdout.String(), out.stderr.String())
 	require.Empty(t, out.stdout.String())
-	require.Equal(t, "Error: load failed: load tree "+tree+": stream tree-"+tree+
-		" records tree type unilevel at version 1, and the request names binary\n", out.stderr.String())
+	require.Equal(t, "Error: load refused before any engine call (config_invalid); the engine is unchanged: "+
+		"load tree "+tree+": stream tree-"+tree+" records tree type unilevel at version 1, and the request names binary\n", out.stderr.String())
 }
 
 func addMatrixRoot(t *testing.T, worker, tree string) {
@@ -80,8 +80,8 @@ func TestTreeLoad_RefusesAMatrixWidthTheStreamDoesNotRecord(t *testing.T) {
 
 	require.Equal(t, 1, exitCode(err), "stdout: %s stderr: %s", out.stdout.String(), out.stderr.String())
 	require.Empty(t, out.stdout.String())
-	require.Equal(t, "Error: load failed: load tree "+tree+": stream tree-"+tree+
-		" records matrix width 2 at version 1, and the request names 3\n", out.stderr.String())
+	require.Equal(t, "Error: load refused before any engine call (config_invalid); the engine is unchanged: "+
+		"load tree "+tree+": stream tree-"+tree+" records matrix width 2 at version 1, and the request names 3\n", out.stderr.String())
 }
 
 func TestTreeLoad_LoadsAMatrixTreeWithTheMatrixFlagsLeftOut(t *testing.T) {

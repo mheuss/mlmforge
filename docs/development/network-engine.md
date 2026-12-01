@@ -266,7 +266,7 @@ These catch stack overflow, off-by-one, and performance issues that unit tests m
 
 ### Adding a tree type
 
-The tree types are listed by hand, in Go and in the worker. Nothing generates one list from another. One worker unit test compares two of them: it requires `snapshot_label` to name the `tree_type` that `take_snapshot` emits for each `TreeInstance` variant. A new `tree_type` string from an existing variant is not covered. Find every branch on tree type before adding one:
+The tree types are listed by hand, in Go and in the worker. Nothing generates one list from another. One worker unit test compares two of them. It requires `snapshot_label` to name the `tree_type` that `take_snapshot` emits for each `TreeInstance` variant. A new `tree_type` string from an existing variant is not covered. Find every branch on tree type before adding one:
 
 ```
 git grep -nE 'treeType(Unilevel|Binary|Matrix)|"(unilevel|binary|matrix)" =>' -- '*.go' '*.rs'

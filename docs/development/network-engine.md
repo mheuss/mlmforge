@@ -1513,6 +1513,10 @@ Moving `PROTOCOL_VERSION` means changing every site in one commit. A partial
 move rejects a worker that is otherwise correct, because `engine_client.go`
 compares the version by exact equality.
 
+The number is frozen at 33 until the first release. A change that would have
+moved it gets a `frozen` row in the hub's Version allocation table instead. The
+Go and Rust constants stay at 33.
+
 Treat the sites below as a starting point rather than a checklist. The list
 goes stale the first time a site is added or dropped, and it will do so quietly,
 because nothing checks the list against the tree.

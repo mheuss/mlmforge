@@ -98,6 +98,26 @@ func (t *fakeEngineTree) checkRoot(userID string) error {
 	return nil
 }
 
+// checkMatrixAddNode refuses a matrix add_node this tree cannot take.
+func (t *fakeEngineTree) checkMatrixAddNode(userID, sponsorID string) error {
+	if userID == nilUserID {
+		return fakeEngineError("NIL_USER_ID", "user id is the nil UUID")
+	}
+	if t.root == "" {
+		return fakeEngineError("TREE_EMPTY", "tree has no root node")
+	}
+	if _, ok := t.nodes[userID]; ok {
+		return fakeEngineError(engineCodeUserAlreadyExists, "user %s already exists in tree", userID)
+	}
+	if t.tanked(userID) {
+		return fakeEngineError("USER_IN_HOLDING_TANK", "user %s is in the holding tank", userID)
+	}
+	if _, ok := t.nodes[sponsorID]; !ok {
+		return fakeEngineError("SPONSOR_NOT_FOUND", "sponsor %s not found in tree", sponsorID)
+	}
+	return nil
+}
+
 // checkPlacement refuses a placement this tree cannot take.
 func (t *fakeEngineTree) checkPlacement(op, userID, parentID, sponsorID string, position int, hasPosition bool) error {
 	binary := op == "add_node" && t.treeType == treeTypeBinary
@@ -580,7 +600,12 @@ func (f *fakeWriterEngine) place(op, structure, userID, parentID, sponsorID stri
 	if err != nil {
 		return err
 	}
-	if err := t.checkPlacement(op, userID, parentID, sponsorID, position, hasPosition); err != nil {
+	if op == "add_node" && t.treeType == treeTypeMatrix {
+		if err := t.checkMatrixAddNode(userID, sponsorID); err != nil {
+			return err
+		}
+		parentID, position = t.freeSlot(sponsorID)
+	} else if err := t.checkPlacement(op, userID, parentID, sponsorID, position, hasPosition); err != nil {
 		return err
 	}
 	p, s := parentID, sponsorID
@@ -769,6 +794,9 @@ func (f *fakeWriterEngine) CheckMutation(_ context.Context, structure string, m 
 		t, user, parent, sponsor, err := f.placementTree(m.op, structure, user, parent, sponsor, position)
 		if err != nil {
 			return err
+		}
+		if m.op == "add_node" && t.treeType == treeTypeMatrix {
+			return fakeEngineError("UNSUPPORTED_OP", "check_mutation does not cover add_node on matrix trees")
 		}
 		if err := t.checkPlacement(m.op, user, parent, sponsor, position, hasPosition); err != nil {
 			return err

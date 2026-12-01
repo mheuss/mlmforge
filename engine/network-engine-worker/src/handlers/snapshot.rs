@@ -333,7 +333,7 @@ mod tests {
             TreeInstance::Streamline(StreamlineEngine::new(streamline_config, 0)),
         ];
         for structure in &structures {
-            // A new TreeInstance variant fails to compile here until the list above builds one.
+            // A new TreeInstance variant breaks this match. Give it an arm here and build one in the list above.
             match structure {
                 TreeInstance::Unilevel(_)
                 | TreeInstance::Binary(_)

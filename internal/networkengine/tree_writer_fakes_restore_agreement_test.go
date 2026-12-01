@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -982,18 +983,34 @@ func TestFakeWriterEngine_RefusesAWholeSnapshotOfAnotherTreeTypeAsTheWorkerDoes(
 	}
 }
 
-// snapshotFieldsAsArray returns the values of a snapshot object as a JSON array.
-func snapshotFieldsAsArray(t *testing.T, data json.RawMessage) json.RawMessage {
+var snapshotFieldsInDeclarationOrder = map[string][]string{
+	treeTypeUnilevel: {"arena"},
+	treeTypeBinary:   {"arena", "slots"},
+	treeTypeMatrix:   {"arena", "width", "spillover", "slots", "holding_tank"},
+}
+
+// workerSnapshotAsArray returns a worker snapshot's field values as a JSON array, in declaration order.
+func workerSnapshotAsArray(t *testing.T, treeType string, data json.RawMessage) json.RawMessage {
+	t.Helper()
+	return snapshotFieldsAsArray(t, data, snapshotFieldsInDeclarationOrder[treeType])
+}
+
+// fakeSnapshotAsArray returns a fake snapshot's field values as a JSON array.
+func fakeSnapshotAsArray(t *testing.T, data json.RawMessage) json.RawMessage {
 	t.Helper()
 	var fields map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(data, &fields))
-	keys := make([]string, 0, len(fields))
-	for key := range fields {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	values := make([]json.RawMessage, 0, len(keys))
-	for _, key := range keys {
+	return snapshotFieldsAsArray(t, data, slices.Sorted(maps.Keys(fields)))
+}
+
+// snapshotFieldsAsArray returns a snapshot object's values as a JSON array, in the given key order.
+func snapshotFieldsAsArray(t *testing.T, data json.RawMessage, order []string) json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &fields))
+	require.ElementsMatch(t, order, slices.Collect(maps.Keys(fields)), "snapshot keys differ from the key order given")
+	values := make([]json.RawMessage, 0, len(order))
+	for _, key := range order {
 		values = append(values, fields[key])
 	}
 	out, err := json.Marshal(values)
@@ -1015,9 +1032,9 @@ func TestFakeWriterEngine_RefusesArraySnapshotDataAsTheWorkerDoes(t *testing.T) 
 			require.NoError(t, err)
 
 			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
-				snapshotFieldsAsArray(t, workerTaken.Data))
+				workerSnapshotAsArray(t, treeType, workerTaken.Data))
 			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
-				snapshotFieldsAsArray(t, fakeTaken.Data))
+				fakeSnapshotAsArray(t, fakeTaken.Data))
 
 			want := treeType + " snapshot data is a JSON array, not an object"
 			requireEngineRefusal(t, workerErr, "INVALID_PARAMS", want)
@@ -1026,19 +1043,21 @@ func TestFakeWriterEngine_RefusesArraySnapshotDataAsTheWorkerDoes(t *testing.T) 
 			_, workerErr = client.TakeSnapshot(ctx, restoredTree)
 			requireEngineRefusal(t, workerErr, "STRUCTURE_NOT_FOUND", "structure '"+restoredTree+"' not found")
 
-			padded := func(data json.RawMessage) json.RawMessage {
-				return append(json.RawMessage(" \t\r\n"), snapshotFieldsAsArray(t, data)...)
+			padded := func(array json.RawMessage) json.RawMessage {
+				return append(json.RawMessage(" \t\r\n"), array...)
 			}
-			workerErr = client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType, padded(workerTaken.Data))
-			fakeErr = fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType, padded(fakeTaken.Data))
+			workerErr = client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+				padded(workerSnapshotAsArray(t, treeType, workerTaken.Data)))
+			fakeErr = fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+				padded(fakeSnapshotAsArray(t, fakeTaken.Data)))
 			requireEngineRefusal(t, workerErr, "INVALID_PARAMS", want)
 			requireEngineRefusal(t, fakeErr, "INVALID_PARAMS", want)
 			assert.NotContains(t, fake.trees, restoredTree)
 
 			workerErr = client.RestoreSnapshot(ctx, writerTree, workerTaken.TreeType,
-				snapshotFieldsAsArray(t, workerTaken.Data))
+				workerSnapshotAsArray(t, treeType, workerTaken.Data))
 			fakeErr = fake.RestoreSnapshot(ctx, writerTree, fakeTaken.TreeType,
-				snapshotFieldsAsArray(t, fakeTaken.Data))
+				fakeSnapshotAsArray(t, fakeTaken.Data))
 			taken := "structure '" + writerTree + "' already exists; drop it with drop_structure before restoring"
 			requireEngineRefusal(t, workerErr, engineCodeTreeExists, taken)
 			requireEngineRefusal(t, fakeErr, engineCodeTreeExists, taken)

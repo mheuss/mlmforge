@@ -260,3 +260,85 @@ func TestPostgresAppend_LostVersionRaceReportsTheVersionReadAfterRollback(t *tes
 		assert.Equal(t, int64(i+1), e.Version)
 	}
 }
+
+func TestPostgresAppend_UnconditionalAppendLandsPastARowCommittedAtItsVersion(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	base := pgContainer.NewPool(t)
+	pool, app := appNamedPool(t, "mlm1046-append")
+	store := NewPostgresEventStore(pool)
+	const (
+		stream   = "race-1"
+		appended = "00000000-0000-0000-0000-0000000000b1"
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+
+	blocker, err := base.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = blocker.Rollback(context.Background()) })
+	blockerID := uuid.NewString()
+	_, err = blocker.Exec(ctx,
+		`INSERT INTO events (id, stream, type, version, payload) VALUES ($1, $2, 'Blocker', 1, '{}')`,
+		blockerID, stream)
+	require.NoError(t, err)
+
+	result := make(chan error, 1)
+	go func() {
+		result <- store.Append(ctx, stream, -1, []NewEvent{{ID: appended, Type: "Raced", Payload: json.RawMessage(`{}`)}})
+	}()
+	waitForAppLockWaiters(t, base, app, 1)
+	require.NoError(t, blocker.Commit(ctx))
+
+	require.NoError(t, receiveWithin(t, result, 10*time.Second, "the append at expected version -1"))
+	events, err := NewPostgresEventStore(base).ReadStream(ctx, stream, 0, 0)
+	require.NoError(t, err)
+	require.Len(t, events, 2, "events in %s", stream)
+	assert.Equal(t, blockerID, events[0].ID)
+	assert.Equal(t, int64(1), events[0].Version)
+	assert.Equal(t, appended, events[1].ID)
+	assert.Equal(t, int64(2), events[1].Version)
+}
+
+func TestPostgresAppend_UnconditionalBatchLosingItsSecondInsertLandsWholeAfterTheWinner(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	base := pgContainer.NewPool(t)
+	pool, app := appNamedPool(t, "mlm1046-batch")
+	store := NewPostgresEventStore(pool)
+	const (
+		stream = "race-1"
+		first  = "00000000-0000-0000-0000-0000000000d1"
+		second = "00000000-0000-0000-0000-0000000000d2"
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+
+	blocker, err := base.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = blocker.Rollback(context.Background()) })
+	blockerID := uuid.NewString()
+	_, err = blocker.Exec(ctx,
+		`INSERT INTO events (id, stream, type, version, payload) VALUES ($1, $2, 'Blocker', 2, '{}')`,
+		blockerID, stream)
+	require.NoError(t, err)
+
+	result := make(chan error, 1)
+	go func() {
+		result <- store.Append(ctx, stream, -1, []NewEvent{
+			{ID: first, Type: "Raced", Payload: json.RawMessage(`{}`)},
+			{ID: second, Type: "Raced", Payload: json.RawMessage(`{}`)},
+		})
+	}()
+	waitForAppLockWaiters(t, base, app, 1)
+	require.NoError(t, blocker.Commit(ctx))
+
+	require.NoError(t, receiveWithin(t, result, 10*time.Second, "the two-event append at expected version -1"))
+	events, err := NewPostgresEventStore(base).ReadStream(ctx, stream, 0, 0)
+	require.NoError(t, err)
+	require.Len(t, events, 3, "events in %s", stream)
+	assert.Equal(t, []string{blockerID, first, second}, []string{events[0].ID, events[1].ID, events[2].ID})
+	assert.Equal(t, []int64{2, 3, 4}, []int64{events[0].Version, events[1].Version, events[2].Version})
+}

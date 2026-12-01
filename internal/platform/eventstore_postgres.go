@@ -35,9 +35,17 @@ func NewPostgresEventStore(pool *pgxpool.Pool) *PostgresEventStore {
 	return &PostgresEventStore{pool: pool}
 }
 
+// streamVersionTakenError reports an insert refused by events_stream_version_key.
+type streamVersionTakenError struct {
+	version int64
+}
+
+// Error names the version the insert found taken.
+func (e *streamVersionTakenError) Error() string {
+	return fmt.Sprintf("the insert at version %d hit the stream-version constraint", e.version)
+}
+
 // Append writes events to a stream atomically with optimistic concurrency.
-// Uses a database transaction. The (stream, version) unique constraint
-// enforces concurrency at the database level.
 func (s *PostgresEventStore) Append(ctx context.Context, stream string, expectedVersion int64, events []NewEvent) error {
 	if err := ValidateStreamName(stream); err != nil {
 		return err
@@ -51,6 +59,21 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 		}
 	}
 
+	for {
+		err := s.appendOnce(ctx, stream, expectedVersion, events)
+		var taken *streamVersionTakenError
+		if !errors.As(err, &taken) {
+			return err
+		}
+		if expectedVersion >= 0 {
+			return s.versionConflict(ctx, stream, expectedVersion, taken.version)
+		}
+		// Each lost race means another append committed, so the next attempt reads a higher version.
+	}
+}
+
+// appendOnce runs one append attempt in its own transaction.
+func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expectedVersion int64, events []NewEvent) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -96,8 +119,7 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 			_ = br.Close()
 			var pgErr *pgconn.PgError
 			if errors.As(err, &pgErr) && pgErr.ConstraintName == "events_stream_version_key" {
-				_ = tx.Rollback(ctx)
-				return s.versionConflict(ctx, stream, expectedVersion, startVersion+int64(i)+1)
+				return &streamVersionTakenError{version: startVersion + int64(i) + 1}
 			}
 			return err
 		}
@@ -109,7 +131,7 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 	return tx.Commit(ctx)
 }
 
-// versionConflict returns a ConcurrencyError carrying the stream's version read after a lost insert.
+// versionConflict builds the error for an append whose insert lost the stream-version race.
 func (s *PostgresEventStore) versionConflict(ctx context.Context, stream string, expectedVersion, taken int64) error {
 	var actual int64
 	if err := s.pool.QueryRow(ctx, streamVersionSQL, stream).Scan(&actual); err != nil {

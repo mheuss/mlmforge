@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -190,6 +191,21 @@ func testDuplicateEventIDs(t *testing.T, newStore func(t *testing.T) EventStore)
 		got, err := s.ReadStream(ctx, "order-1", 1, 0)
 		require.NoError(t, err)
 		assert.Empty(t, got)
+	})
+
+	t.Run("an append at expected version -1 with an ID the store holds is refused without retrying", func(t *testing.T) {
+		s := newStore(t)
+		require.NoError(t, s.Append(ctx, "order-1", 0, []NewEvent{event(id1)}))
+		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+
+		err := s.Append(bounded, "order-1", -1, []NewEvent{event(id1)})
+
+		requireNotConcurrencyError(t, err)
+		require.NoError(t, bounded.Err(), "the append returned %v", err)
+		got, err := s.ReadStream(ctx, "order-1", 1, 0)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
 	})
 }
 
@@ -1254,4 +1270,68 @@ func TestMemoryEventStore_ConcurrentUse(t *testing.T) {
 
 func TestPostgresEventStore_ConcurrentUse(t *testing.T) {
 	testConcurrentUse(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
+}
+
+// testConcurrentUnconditionalAppends checks that concurrent appends at expected version -1 to one stream all land.
+func testConcurrentUnconditionalAppends(t *testing.T, newStore func(t *testing.T) EventStore) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	const (
+		numWriters       = 10
+		appendsPerWriter = 5
+		stream           = "contended-1"
+	)
+	type origin struct{ writer, seq int }
+	s := newStore(t)
+	idOf := func(w, i int) string { return fmt.Sprintf("00000000-0000-0000-%04d-%012d", w, i) }
+	origins := make(map[string]origin, numWriters*appendsPerWriter)
+	for w := range numWriters {
+		for i := range appendsPerWriter {
+			origins[idOf(w, i)] = origin{writer: w, seq: i}
+		}
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, numWriters*appendsPerWriter)
+	var writers sync.WaitGroup
+	for w := range numWriters {
+		writers.Add(1)
+		go func() {
+			defer writers.Done()
+			<-start
+			for i := range appendsPerWriter {
+				errs <- s.Append(ctx, stream, -1, []NewEvent{{ID: idOf(w, i), Type: "TestEvent", Payload: json.RawMessage(`{}`)}})
+			}
+		}()
+	}
+	close(start)
+	writers.Wait()
+	close(errs)
+	var failed []error
+	for err := range errs {
+		if err != nil {
+			failed = append(failed, err)
+		}
+	}
+	require.Empty(t, failed, "errors returned by appends at expected version -1")
+
+	got, err := s.ReadStream(ctx, stream, 1, 0)
+	require.NoError(t, err)
+	require.Len(t, got, numWriters*appendsPerWriter, "events in %s", stream)
+	next := make([]int, numWriters)
+	for i, e := range got {
+		assert.Equal(t, int64(i+1), e.Version, "version of event %s at index %d", e.ID, i)
+		o, ok := origins[e.ID]
+		require.True(t, ok, "event %s at version %d was not submitted", e.ID, e.Version)
+		assert.Equal(t, next[o.writer], o.seq, "writer %d's append at version %d", o.writer, e.Version)
+		next[o.writer] = o.seq + 1
+	}
+}
+
+func TestMemoryEventStore_ConcurrentUnconditionalAppends(t *testing.T) {
+	testConcurrentUnconditionalAppends(t, func(*testing.T) EventStore { return NewMemoryEventStore() })
+}
+
+func TestPostgresEventStore_ConcurrentUnconditionalAppends(t *testing.T) {
+	testConcurrentUnconditionalAppends(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
 }

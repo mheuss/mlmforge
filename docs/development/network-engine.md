@@ -960,7 +960,7 @@ Every tree type reports a missing sponsor as `SponsorNotFound` → `SPONSOR_NOT_
 
 Matrix reload replays through `add_node_at`, which takes an explicit slot. Binary replay passes `position` through `add_node`. Both reject a nil position at preflight rather than defaulting to 0, because a silent 0 places the node in the wrong slot and the divergence is invisible afterwards.
 
-Unilevel carries no position. It appends to the parent's child list. Preflight rejects a unilevel non-root row that has a position, the same way it rejects a root that has one (HEU-563). The worker answers `INVALID_PARAMS` to a unilevel `add_node`, or a check of it, that carries a `position` (MLM-1204).
+Unilevel carries no position. It appends to the parent's child list. Preflight rejects a unilevel non-root row that has a position, the same way it rejects a root that has one (HEU-563). A unilevel `add_node` that carries a `position` gets `INVALID_PARAMS` from the worker. So does a check of it (MLM-1204).
 
 ### Why preflight validates everything before mutating anything
 

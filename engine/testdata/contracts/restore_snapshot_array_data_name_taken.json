@@ -1,5 +1,5 @@
 {
-    "description": "restore_snapshot answers TREE_EXISTS for a taken name before it looks at the data, so array data under a taken name keeps that refusal.",
+    "description": "restore_snapshot answers TREE_EXISTS for a taken name before it looks at the data. Array data under a taken name keeps that refusal.",
     "setup": [
         {"id": "s-1", "op": "create_tree", "params": {"structure": "Restored", "tree_type": "unilevel"}}
     ],

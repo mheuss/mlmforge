@@ -1026,6 +1026,15 @@ func TestFakeWriterEngine_RefusesArraySnapshotDataAsTheWorkerDoes(t *testing.T) 
 			_, workerErr = client.TakeSnapshot(ctx, restoredTree)
 			requireEngineRefusal(t, workerErr, "STRUCTURE_NOT_FOUND", "structure '"+restoredTree+"' not found")
 
+			padded := func(data json.RawMessage) json.RawMessage {
+				return append(json.RawMessage(" \t\r\n"), snapshotFieldsAsArray(t, data)...)
+			}
+			workerErr = client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType, padded(workerTaken.Data))
+			fakeErr = fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType, padded(fakeTaken.Data))
+			requireEngineRefusal(t, workerErr, "INVALID_PARAMS", want)
+			requireEngineRefusal(t, fakeErr, "INVALID_PARAMS", want)
+			assert.NotContains(t, fake.trees, restoredTree)
+
 			workerErr = client.RestoreSnapshot(ctx, writerTree, workerTaken.TreeType,
 				snapshotFieldsAsArray(t, workerTaken.Data))
 			fakeErr = fake.RestoreSnapshot(ctx, writerTree, fakeTaken.TreeType,

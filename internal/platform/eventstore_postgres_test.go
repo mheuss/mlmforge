@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -341,4 +342,59 @@ func TestPostgresAppend_UnconditionalBatchLosingItsSecondInsertLandsWholeAfterTh
 	require.Len(t, events, 3, "events in %s", stream)
 	assert.Equal(t, []string{blockerID, first, second}, []string{events[0].ID, events[1].ID, events[2].ID})
 	assert.Equal(t, []int64{2, 3, 4}, []int64{events[0].Version, events[1].Version, events[2].Version})
+}
+
+func TestPostgresVersionConflict_ReadsTheStreamsVersionAfterTheCallersContextEnds(t *testing.T) {
+	store := newTestPostgresStore(t)
+	const stream = "race-1"
+	require.NoError(t, store.Append(context.Background(), stream, 0, []NewEvent{
+		{ID: "00000000-0000-0000-0000-0000000000e1", Type: "Committed", Payload: json.RawMessage(`{}`)},
+		{ID: "00000000-0000-0000-0000-0000000000e2", Type: "Committed", Payload: json.RawMessage(`{}`)},
+	}))
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := store.versionConflict(ended, stream, 0, 1)
+
+	var ce *ConcurrencyError
+	require.ErrorAs(t, err, &ce)
+	assert.Equal(t, ConcurrencyError{Stream: stream, ExpectedVersion: 0, ActualVersion: 2}, *ce)
+}
+
+func TestPostgresAppend_UnconditionalAppendWaitingOnARowReturnsWhenItsContextIsCancelled(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	base := pgContainer.NewPool(t)
+	pool, app := appNamedPool(t, "mlm1046-cancel")
+	store := NewPostgresEventStore(pool)
+	const stream = "race-1"
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+
+	blocker, err := base.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = blocker.Rollback(context.Background()) })
+	_, err = blocker.Exec(ctx,
+		`INSERT INTO events (id, stream, type, version, payload) VALUES ($1, $2, 'Blocker', 1, '{}')`,
+		uuid.NewString(), stream)
+	require.NoError(t, err)
+
+	appendCtx, cancelAppend := context.WithCancel(ctx)
+	defer cancelAppend()
+	result := make(chan error, 1)
+	go func() {
+		result <- store.Append(appendCtx, stream, -1, []NewEvent{{ID: "00000000-0000-0000-0000-0000000000f1", Type: "Raced", Payload: json.RawMessage(`{}`)}})
+	}()
+	waitForAppLockWaiters(t, base, app, 1)
+	cancelAppend()
+
+	err = receiveWithin(t, result, 10*time.Second, "the cancelled append at expected version -1")
+	require.ErrorIs(t, err, context.Canceled)
+	var ce *ConcurrencyError
+	assert.False(t, errors.As(err, &ce), "the cancelled append returned a *ConcurrencyError: %v", err)
+	require.NoError(t, blocker.Rollback(ctx))
+	events, err := NewPostgresEventStore(base).ReadStream(ctx, stream, 0, 0)
+	require.NoError(t, err)
+	assert.Empty(t, events, "events in %s after the cancelled append and the blocker's rollback", stream)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -20,6 +21,9 @@ const readLastEventSQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE st
 const readCategorySQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE split_part(stream, '-', 1) = $1 AND global_position > $2 ORDER BY global_position`
 const readCategoryLimitSQL = readCategorySQL + ` LIMIT $3`
 const streamVersionSQL = `SELECT COALESCE(MAX(version), 0) FROM events WHERE stream = $1`
+
+// streamVersionReadTimeout bounds the version read after a lost insert.
+const streamVersionReadTimeout = 5 * time.Second
 
 // Compile-time check: PostgresEventStore implements EventStore.
 var _ EventStore = (*PostgresEventStore)(nil)
@@ -132,8 +136,11 @@ func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expe
 
 // versionConflict builds the error for an append whose insert lost the stream-version race.
 func (s *PostgresEventStore) versionConflict(ctx context.Context, stream string, expectedVersion, taken int64) error {
+	// The insert's refusal is already known, so this read must not end with the caller's context.
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), streamVersionReadTimeout)
+	defer cancel()
 	var actual int64
-	if err := s.pool.QueryRow(ctx, streamVersionSQL, stream).Scan(&actual); err != nil {
+	if err := s.pool.QueryRow(readCtx, streamVersionSQL, stream).Scan(&actual); err != nil {
 		return fmt.Errorf("append to stream %q at expected version %d: the insert at version %d hit the stream-version constraint, and reading the stream's version afterward failed: %w",
 			stream, expectedVersion, taken, err)
 	}

@@ -247,3 +247,46 @@ func TestFakeWriterEngine_PlacesAMatrixAddNodeFromTheSponsorAsTheWorkerDoes(t *t
 		assert.Equal(t, want, placementOf(t, fake, user), "the fake's placement of %s", user)
 	}
 }
+
+func TestFakeWriterEngine_SpillsAMatrixAddNodeBelowAFullSponsorAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	client := startWorker(t)
+	fake := newFakeWriterEngine()
+	third := testUserUUID(5)
+	for _, e := range []idAgreementEngine{client, fake} {
+		agreementWithChild(treeTypeMatrix)(t, e)
+		require.NoError(t, e.AddNodeAt(ctx, writerTree, writerOther, writerRoot, writerRoot, 1, 300))
+		require.NoError(t, e.AddNodeAt(ctx, writerTree, writerRemoved, writerRoot, writerRoot, 2, 400))
+		require.NoError(t, e.AddNode(ctx, writerTree, third, writerRoot, writerRoot, 500))
+	}
+	want := placement{parent: writerChild, slot: 0, depth: 2}
+
+	assert.Equal(t, want, placementOf(t, client, third), "the worker's placement")
+	assert.Equal(t, want, placementOf(t, fake, third), "the fake's placement")
+}
+
+func TestFakeWriterEngine_RefusesAMatrixAddNodeOfAPlacedUserBeforeItsSponsor(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, want string
+		setup      func(*testing.T, agreementEngine)
+	}{
+		{"held user", "USER_ALREADY_EXISTS: user " + writerChild + " already exists in tree", agreementWithChild(treeTypeMatrix)},
+		{"tanked user", "USER_IN_HOLDING_TANK: user " + writerChild + " is in the holding tank", agreementTanked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			tc.setup(t, client)
+			tc.setup(t, fake)
+			add := func(e agreementEngine) error {
+				return e.AddNode(ctx, writerTree, writerChild, writerRoot, writerAbsentSponsor, 500)
+			}
+
+			workerErr := add(client)
+
+			require.Equal(t, tc.want, engineErrorOf(workerErr), "the worker's answer")
+			assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(add(fake)), "the fake's answer")
+		})
+	}
+}

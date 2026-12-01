@@ -1265,6 +1265,10 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fakeEngineError("INVALID_PARAMS", "%s", err)
 	}
+	snap, err := canonicalSnapshot(treeType, snap)
+	if err != nil {
+		return err
+	}
 	if treeType == treeTypeBinary {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(data, &fields); err == nil {
@@ -1313,6 +1317,69 @@ func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+// snapshotID returns id's canonical spelling, or refuses a treeType snapshot that holds it.
+func snapshotID(treeType, id string) (string, error) {
+	canonical, err := parseRequestUUID("", id)
+	if err != nil {
+		return "", fakeEngineError("INVALID_PARAMS", "failed to deserialize %s snapshot: UUID parsing failed: %q is not a UUID",
+			treeType, id)
+	}
+	return canonical, nil
+}
+
+// canonicalSnapshot returns snap with every user ID in its canonical spelling, or refuses its first non-UUID ID.
+func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error) {
+	var err error
+	canon := func(id string) string {
+		if err != nil {
+			return id
+		}
+		var canonical string
+		canonical, err = snapshotID(treeType, id)
+		return canonical
+	}
+	canonPtr := func(id *string) *string {
+		if id == nil {
+			return nil
+		}
+		canonical := canon(*id)
+		return &canonical
+	}
+	out := snap
+	if snap.Root != "" {
+		out.Root = canon(snap.Root)
+	}
+	if snap.Nodes != nil {
+		out.Nodes = make(map[string]EnginePosition, len(snap.Nodes))
+		for _, key := range slices.Sorted(maps.Keys(snap.Nodes)) {
+			node := snap.Nodes[key]
+			node.UserID = canon(node.UserID)
+			node.ParentUserID = canonPtr(node.ParentUserID)
+			node.SponsorUserID = canonPtr(node.SponsorUserID)
+			out.Nodes[canon(key)] = node
+		}
+	}
+	if snap.Sponsored != nil {
+		out.Sponsored = make(map[string][]string, len(snap.Sponsored))
+		for _, key := range slices.Sorted(maps.Keys(snap.Sponsored)) {
+			recruits := make([]string, len(snap.Sponsored[key]))
+			for i, recruit := range snap.Sponsored[key] {
+				recruits[i] = canon(recruit)
+			}
+			out.Sponsored[canon(key)] = recruits
+		}
+	}
+	if snap.HoldingTank != nil {
+		out.HoldingTank = make([]HoldingTankEntryDTO, len(snap.HoldingTank))
+		for i, entry := range snap.HoldingTank {
+			entry.UserID = canon(entry.UserID)
+			entry.SponsorUserID = canonPtr(entry.SponsorUserID)
+			out.HoldingTank[i] = entry
+		}
+	}
+	return out, err
 }
 
 func (f *fakeWriterEngine) DropStructure(_ context.Context, structure string) (bool, error) {

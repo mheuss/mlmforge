@@ -1,0 +1,241 @@
+package networkengine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Users the snapshot ID rows place. Each ID holds hex letters, so an uppercase spelling changes it.
+const (
+	idRestoreRoot  = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	idRestoreChild = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+	idRestoreOther = "cccccccc-dddd-eeee-ffff-aaaaaaaaaaaa"
+	idRestoreTank  = "dddddddd-eeee-ffff-aaaa-bbbbbbbbbbbb"
+)
+
+// nonUUIDSnapshotIDs are spellings of idRestoreOther that a snapshot ID parse refuses.
+var nonUUIDSnapshotIDs = []struct{ name, value string }{
+	{"malformed", "not-a-uuid"},
+	{"empty", ""},
+	{"short simple", "abc"},
+	{"braced with a stray character", "{" + idRestoreOther + "x}"},
+	{"urn with a short last group", "urn:uuid:" + idRestoreOther[:35]},
+	{"misplaced hyphen", idRestoreOther[:7] + "-" + idRestoreOther[7:8] + idRestoreOther[9:]},
+	{"two groups", "aaaa-bbbb"},
+	{"parenthesised", "(" + idRestoreOther + ")"},
+	{"non-ASCII character", idRestoreOther[:2] + "é" + idRestoreOther[3:]},
+	{"braced simple", "{" + strings.ReplaceAll(idRestoreOther, "-", "") + "}"},
+	{"uppercase urn prefix", "URN:UUID:" + idRestoreOther},
+}
+
+// snapshotPositionNote is the end of a worker snapshot parse refusal, as a regex.
+const snapshotPositionNote = ` at line \d+ column \d+ \(the position counts into the snapshot payload, not the request line\)$`
+
+// snapshotIDPrefix starts the refusal of a treeType snapshot whose ID parse failed.
+func snapshotIDPrefix(treeType string) string {
+	return "failed to deserialize " + treeType + " snapshot: UUID parsing failed: "
+}
+
+// requireSnapshotIDRefusalsAgree requires both engines to refuse a treeType
+// snapshot's ID parse with one code and one message prefix.
+func requireSnapshotIDRefusalsAgree(t *testing.T, treeType string, workerErr, fakeErr error) {
+	t.Helper()
+	var workerRefusal, fakeRefusal *EngineError
+	require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
+	require.ErrorAs(t, fakeErr, &fakeRefusal, "the fake's answer")
+	require.Equal(t, "INVALID_PARAMS", workerRefusal.Code, "the worker's code")
+	require.Regexp(t, `^`+regexp.QuoteMeta(snapshotIDPrefix(treeType))+`.+`+snapshotPositionNote,
+		workerRefusal.Message, "the worker's message")
+	assert.Equal(t, workerRefusal.Code, fakeRefusal.Code, "code")
+	assert.True(t, strings.HasPrefix(fakeRefusal.Message, snapshotIDPrefix(treeType)),
+		"the fake's message %q starts %q", fakeRefusal.Message, snapshotIDPrefix(treeType))
+}
+
+// idRestoreSetup places idRestoreChild under the root, sponsored by the root, and
+// idRestoreOther under the root, sponsored by idRestoreChild. On a matrix it then
+// places idRestoreTank under idRestoreOther, sponsored by idRestoreChild, and moves
+// it to the holding tank.
+func idRestoreSetup(t *testing.T, e removalAgreementEngine, treeType string) {
+	t.Helper()
+	agreementTree(treeType)(t, e)
+	require.NoError(t, e.AddRoot(context.Background(), writerTree, idRestoreRoot, 100))
+	placeInSlot(t, e, treeType, idRestoreChild, idRestoreRoot, idRestoreRoot, 0, 200)
+	placeInSlot(t, e, treeType, idRestoreOther, idRestoreRoot, idRestoreChild, 1, 300)
+	if treeType == treeTypeMatrix {
+		placeInSlot(t, e, treeType, idRestoreTank, idRestoreOther, idRestoreChild, 0, 400)
+		_, err := e.RemoveMatrixNode(context.Background(), writerTree, idRestoreTank, PruningHoldingTank)
+		require.NoError(t, err)
+	}
+}
+
+// respellIDs replaces every quoted occurrence of each user's ID in data with spell's spelling of it.
+func respellIDs(t *testing.T, data json.RawMessage, users []string, spell func(string) string) json.RawMessage {
+	t.Helper()
+	out := []byte(data)
+	replaced := 0
+	for _, user := range users {
+		quoted := []byte(`"` + user + `"`)
+		replaced += bytes.Count(out, quoted)
+		spelled, err := json.Marshal(spell(user))
+		require.NoError(t, err)
+		out = bytes.ReplaceAll(out, quoted, spelled)
+	}
+	require.Positive(t, replaced, "quoted IDs of %v in the snapshot", users)
+	return out
+}
+
+// withoutField removes a top-level field from snapshot data.
+func withoutField(t *testing.T, data json.RawMessage, field string) json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &fields))
+	require.Contains(t, fields, field, "the snapshot's top-level fields")
+	delete(fields, field)
+	out, err := json.Marshal(fields)
+	require.NoError(t, err)
+	return out
+}
+
+// restoredIdentity is the user, parent and sponsor IDs of a position.
+func restoredIdentity(pos *EnginePosition) [3]string {
+	identity := [3]string{pos.UserID}
+	if pos.ParentUserID != nil {
+		identity[1] = *pos.ParentUserID
+	}
+	if pos.SponsorUserID != nil {
+		identity[2] = *pos.SponsorUserID
+	}
+	return identity
+}
+
+func TestFakeWriterEngine_RestoresEverySnapshotIDSpellingTheWorkerAccepts(t *testing.T) {
+	ctx := context.Background()
+	canonicalTree := testTreeUUID(3)
+	users := []string{idRestoreRoot, idRestoreChild, idRestoreOther, idRestoreTank}
+	spellings := []struct {
+		name  string
+		spell func(string) string
+	}{
+		{"uppercase", strings.ToUpper},
+		{"braced", func(v string) string { return "{" + v + "}" }},
+		{"braced uppercase", func(v string) string { return "{" + strings.ToUpper(v) + "}" }},
+		{"urn", func(v string) string { return "urn:uuid:" + v }},
+		{"urn uppercase", func(v string) string { return "urn:uuid:" + strings.ToUpper(v) }},
+		{"simple", func(v string) string { return strings.ReplaceAll(v, "-", "") }},
+	}
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		for _, sp := range spellings {
+			t.Run(treeType+" "+sp.name, func(t *testing.T) {
+				client := startWorker(t)
+				fake := newFakeWriterEngine()
+				for _, e := range []removalAgreementEngine{client, fake} {
+					idRestoreSetup(t, e, treeType)
+					taken, err := e.TakeSnapshot(ctx, writerTree)
+					require.NoError(t, err)
+					spelled := respellIDs(t, taken.Data, users, sp.spell)
+					require.NoError(t, e.RestoreSnapshot(ctx, restoredTree, treeType, spelled), "the spelled restore")
+					require.NoError(t, e.RestoreSnapshot(ctx, canonicalTree, treeType, taken.Data), "the canonical restore")
+				}
+
+				for _, user := range []string{idRestoreRoot, idRestoreChild, idRestoreOther} {
+					for _, lookup := range []string{user, sp.spell(user)} {
+						workerPos, err := client.GetPosition(ctx, restoredTree, lookup)
+						require.NoError(t, err, "the worker's lookup of %q", lookup)
+						fakePos, err := fake.GetPosition(ctx, restoredTree, lookup)
+						require.NoError(t, err, "the fake's lookup of %q", lookup)
+						assert.Equal(t, user, workerPos.UserID, "the user the worker found for %q", lookup)
+						assert.Equal(t, restoredIdentity(workerPos), restoredIdentity(fakePos), "the IDs found for %q", lookup)
+					}
+				}
+				if treeType == treeTypeMatrix {
+					for _, lookup := range []string{idRestoreTank, sp.spell(idRestoreTank)} {
+						place := CheckAddNodeAt(lookup, idRestoreRoot, idRestoreRoot, 2, 900)
+						workerErr := client.CheckMutation(ctx, restoredTree, place)
+						require.Error(t, workerErr, "the worker's check of placing tanked user %q", lookup)
+						assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fake.CheckMutation(ctx, restoredTree, place)),
+							"placing tanked user %q", lookup)
+					}
+				}
+				assert.Equal(t, fake.trees[canonicalTree], fake.trees[restoredTree],
+					"the fake's tree from the spelled snapshot against the one from the canonical snapshot")
+				workerSpelled, err := client.TakeSnapshot(ctx, restoredTree)
+				require.NoError(t, err)
+				workerCanonical, err := client.TakeSnapshot(ctx, canonicalTree)
+				require.NoError(t, err)
+				assert.JSONEq(t, string(workerCanonical.Data), string(workerSpelled.Data),
+					"the worker's tree from the spelled snapshot against the one from the canonical snapshot")
+			})
+		}
+	}
+}
+
+func TestFakeWriterEngine_RefusesANonUUIDSnapshotIDAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		for _, bad := range nonUUIDSnapshotIDs {
+			t.Run(treeType+" "+bad.name, func(t *testing.T) {
+				client := startWorker(t)
+				fake := newFakeWriterEngine()
+				var errs []error
+				for _, e := range []removalAgreementEngine{client, fake} {
+					idRestoreSetup(t, e, treeType)
+					taken, err := e.TakeSnapshot(ctx, writerTree)
+					require.NoError(t, err)
+					data := respellIDs(t, taken.Data, []string{idRestoreOther}, func(string) string { return bad.value })
+					errs = append(errs, e.RestoreSnapshot(ctx, restoredTree, treeType, data))
+				}
+
+				requireSnapshotIDRefusalsAgree(t, treeType, errs[0], errs[1])
+				assert.NotContains(t, fake.trees, restoredTree)
+			})
+		}
+	}
+}
+
+func TestFakeWriterEngine_RefusesABadSnapshotIDBeforeAMissingField(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct{ treeType, field string }{
+		{treeTypeBinary, "slots"},
+		{treeTypeMatrix, "width"},
+	} {
+		for _, badID := range []bool{true, false} {
+			name := tc.treeType + " without " + tc.field
+			if badID {
+				name += " and with a bad ID"
+			}
+			t.Run(name, func(t *testing.T) {
+				client := startWorker(t)
+				fake := newFakeWriterEngine()
+				var errs []error
+				for _, e := range []removalAgreementEngine{client, fake} {
+					idRestoreSetup(t, e, tc.treeType)
+					taken, err := e.TakeSnapshot(ctx, writerTree)
+					require.NoError(t, err)
+					data := withoutField(t, taken.Data, tc.field)
+					if badID {
+						data = respellIDs(t, data, []string{idRestoreOther}, func(string) string { return "not-a-uuid" })
+					}
+					errs = append(errs, e.RestoreSnapshot(ctx, restoredTree, tc.treeType, data))
+				}
+
+				if badID {
+					requireSnapshotIDRefusalsAgree(t, tc.treeType, errs[0], errs[1])
+				} else {
+					var workerRefusal *EngineError
+					require.ErrorAs(t, errs[0], &workerRefusal, "the worker's answer")
+					require.Regexp(t, `^failed to deserialize `+tc.treeType+" snapshot: missing field `"+tc.field+"`"+
+						snapshotPositionNote, workerRefusal.Message, "the worker's message")
+					requireRefusalsAgree(t, errs[0], errs[1])
+				}
+				assert.NotContains(t, fake.trees, restoredTree)
+			})
+		}
+	}
+}

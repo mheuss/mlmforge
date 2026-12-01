@@ -256,6 +256,21 @@ func TestRunTreeLoad_NamesADeadlineOnAReplayFailure(t *testing.T) {
 	require.Empty(t, out.String())
 }
 
+func TestRunTreeLoad_NamesACancellationOnAFailedRedelivery(t *testing.T) {
+	failed := &networkengine.CatchUpFailedError{
+		TreeID: "t", EventID: "e2", Version: 2, Type: networkengine.EventTypeNodePlaced,
+		Err: context.Canceled,
+	}
+	loader := &stubLoader{err: failed}
+	var out bytes.Buffer
+
+	err := runTreeLoad(t.Context(), &out, io.Discard, loader, unilevelLoad("t"))
+
+	require.EqualError(t, err, "load stopped at redelivery: "+failed.Error()+" (the run was cancelled)")
+	require.Empty(t, out.String())
+	require.Equal(t, 1, loader.attempts)
+}
+
 func TestRunTreeLoad_ReportsAChainHoldingBothAsTheReplayFailure(t *testing.T) {
 	replay := &networkengine.TreeReplayError{TreeID: "t", Stage: networkengine.TreeReplayStageReplay, Err: errors.New("refused")}
 	rejected := &networkengine.TreeLoadRejectedError{Kind: networkengine.TreeLoadDataInvalid}
@@ -444,7 +459,7 @@ func TestRunTreeLoad_ReportsAFailedRedeliveryWithoutALoadedLine(t *testing.T) {
 	var failed *networkengine.CatchUpFailedError
 	require.ErrorAs(t, err, &failed)
 	require.Equal(t, 1, exitCode(err))
-	require.EqualError(t, err, "load failed: redelivering event e2 (tree.node_placed) at version 2 in stream tree-t returned: "+
+	require.EqualError(t, err, "load stopped at redelivery: redelivering event e2 (tree.node_placed) at version 2 in stream tree-t returned: "+
 		"parent node p not found in tree t; nothing was appended")
 	require.Empty(t, out.String())
 	require.Equal(t, 1, loader.attempts)

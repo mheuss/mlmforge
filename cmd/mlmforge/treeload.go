@@ -139,6 +139,10 @@ func treeLoadFailureMessage(err error) string {
 		return fmt.Sprintf("load refused before any engine call (%s); the engine is unchanged: %s%s",
 			rejected.Kind, rejected, interrupted(err))
 	}
+	var failed *networkengine.CatchUpFailedError
+	if errors.As(err, &failed) {
+		return fmt.Sprintf("load stopped at redelivery: %s%s", failed, interrupted(err))
+	}
 	return fmt.Sprintf("load failed: %s", err)
 }
 

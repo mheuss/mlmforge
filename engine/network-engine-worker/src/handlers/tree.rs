@@ -312,6 +312,15 @@ fn add_node(state: &mut WorkerState, request: &Request, effect: Effect) -> Respo
                 Ok(id) => id,
                 Err(resp) => return resp,
             };
+            if let Some(position) = params.get("position") {
+                return Response::error(
+                    request.id.clone(),
+                    "INVALID_PARAMS",
+                    format!(
+                        "unilevel add_node carries position {position}; unilevel trees have no positions"
+                    ),
+                );
+            }
             match effect {
                 Effect::Apply => {
                     added_response(rid, t.add_node(user_id, parent_id, sponsor_id, enrolled_at))

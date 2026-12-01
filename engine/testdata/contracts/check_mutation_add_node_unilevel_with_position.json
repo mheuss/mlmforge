@@ -1,0 +1,28 @@
+{
+    "description": "check_mutation refuses a unilevel add_node that carries a position, as add_node itself does.",
+    "setup": [
+        {"id": "s-1", "op": "create_tree", "params": {"structure": "test", "tree_type": "unilevel"}},
+        {"id": "s-2", "op": "add_root", "params": {"structure": "test", "user_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 1000}}
+    ],
+    "request": {
+        "id": "c-check-uni-pos",
+        "op": "check_mutation",
+        "params": {
+            "mutation": "add_node",
+            "structure": "test",
+            "user_id": "00000000-0000-0000-0000-000000000002",
+            "parent_id": "00000000-0000-0000-0000-000000000001",
+            "sponsor_id": "00000000-0000-0000-0000-000000000001",
+            "position": 7,
+            "enrolled_at": 2000
+        }
+    },
+    "expected_response": {
+        "id": "c-check-uni-pos",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "unilevel add_node carries position 7; unilevel trees have no positions"
+        }
+    }
+}

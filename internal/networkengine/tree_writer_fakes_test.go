@@ -1265,6 +1265,7 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fakeEngineError("INVALID_PARAMS", "%s", err)
 	}
+	decoded := snap
 	snap, err := canonicalSnapshot(treeType, snap)
 	if err != nil {
 		return err
@@ -1284,9 +1285,12 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 				return fakeEngineError("INVALID_PARAMS", "failed to deserialize matrix snapshot: missing field `width`")
 			}
 		}
-		if snap.Width < 2 {
-			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares a width of %d; a matrix width is at least 2", snap.Width)
-		}
+	}
+	if err := checkOneSpellingPerUser(decoded); err != nil {
+		return err
+	}
+	if treeType == treeTypeMatrix && snap.Width < 2 {
+		return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares a width of %d; a matrix width is at least 2", snap.Width)
 	}
 	if snap.Nodes == nil {
 		snap.Nodes = map[string]EnginePosition{}
@@ -1358,11 +1362,7 @@ func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error)
 			node.UserID = canon(node.UserID)
 			node.ParentUserID = canonPtr(node.ParentUserID)
 			node.SponsorUserID = canonPtr(node.SponsorUserID)
-			canonicalKey := canon(key)
-			if _, held := out.Nodes[canonicalKey]; held && err == nil {
-				err = fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds user %s under two spellings", canonicalKey)
-			}
-			out.Nodes[canonicalKey] = node
+			out.Nodes[canon(key)] = node
 		}
 	}
 	if snap.Sponsored != nil {
@@ -1372,11 +1372,7 @@ func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error)
 			for i, recruit := range snap.Sponsored[key] {
 				recruits[i] = canon(recruit)
 			}
-			canonicalKey := canon(key)
-			if _, held := out.Sponsored[canonicalKey]; held && err == nil {
-				err = fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds two recruit lists for %s", canonicalKey)
-			}
-			out.Sponsored[canonicalKey] = recruits
+			out.Sponsored[canon(key)] = recruits
 		}
 	}
 	if snap.HoldingTank != nil {
@@ -1388,6 +1384,27 @@ func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error)
 		}
 	}
 	return out, err
+}
+
+// checkOneSpellingPerUser refuses a snapshot that holds one user's node or recruit list under two spellings.
+func checkOneSpellingPerUser(snap fakeSnapshot) error {
+	nodes := map[string]bool{}
+	for _, key := range slices.Sorted(maps.Keys(snap.Nodes)) {
+		canonical, _ := parseRequestUUID("", key)
+		if nodes[canonical] {
+			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds user %s under two spellings", canonical)
+		}
+		nodes[canonical] = true
+	}
+	lists := map[string]bool{}
+	for _, key := range slices.Sorted(maps.Keys(snap.Sponsored)) {
+		canonical, _ := parseRequestUUID("", key)
+		if lists[canonical] {
+			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds two recruit lists for %s", canonical)
+		}
+		lists[canonical] = true
+	}
+	return nil
 }
 
 func (f *fakeWriterEngine) DropStructure(_ context.Context, structure string) (bool, error) {

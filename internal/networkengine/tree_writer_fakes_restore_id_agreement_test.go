@@ -21,7 +21,7 @@ const (
 	idRestoreTank  = "dddddddd-eeee-ffff-aaaa-bbbbbbbbbbbb"
 )
 
-// nonUUIDSnapshotIDs are values that replace idRestoreOther in a snapshot, each of which a snapshot ID parse refuses.
+// nonUUIDSnapshotIDs are user IDs a snapshot ID parse refuses.
 var nonUUIDSnapshotIDs = []struct{ name, value string }{
 	{"malformed", "not-a-uuid"},
 	{"empty", ""},
@@ -62,7 +62,7 @@ func requireSnapshotIDRefusalsAgree(t *testing.T, treeType string, workerErr, fa
 		"the fake's message %q starts %q", fakeRefusal.Message, snapshotIDPrefix(treeType))
 }
 
-// idRestoreSetup builds the treeType tree whose snapshot the ID rows edit.
+// idRestoreSetup builds a treeType tree holding the idRestore users.
 func idRestoreSetup(t *testing.T, e removalAgreementEngine, treeType string) {
 	t.Helper()
 	agreementTree(treeType)(t, e)
@@ -203,31 +203,40 @@ func TestFakeWriterEngine_RefusesANonUUIDSnapshotIDAsTheWorkerDoes(t *testing.T)
 	}
 }
 
-func TestFakeWriterEngine_RefusesASnapshotHoldingOneUserUnderTwoSpellings(t *testing.T) {
+// twoSpellingsSnapshots returns each engine's snapshot of the idRestoreSetup tree
+// with idRestoreOther held a second time under its uppercase spelling.
+func twoSpellingsSnapshots(t *testing.T, client, fake removalAgreementEngine, treeType string) (json.RawMessage, json.RawMessage) {
+	t.Helper()
 	ctx := context.Background()
 	upper := strings.ToUpper(idRestoreOther)
+	idRestoreSetup(t, client, treeType)
+	idRestoreSetup(t, fake, treeType)
+	workerTaken, err := client.TakeSnapshot(ctx, writerTree)
+	require.NoError(t, err)
+	fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
+	require.NoError(t, err)
+	workerData := editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
+		node := a.Nodes[a.slot(t, idRestoreOther)]
+		node.UserID = upper
+		a.Nodes = append(a.Nodes, node)
+		a.Index[upper] = len(a.Nodes) - 1
+	})
+	fakeData := editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
+		s.Nodes[upper] = s.Nodes[idRestoreOther]
+	})
+	return workerData, fakeData
+}
+
+func TestFakeWriterEngine_RefusesASnapshotHoldingOneUserUnderTwoSpellings(t *testing.T) {
+	ctx := context.Background()
 	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
 		t.Run(treeType+" node", func(t *testing.T) {
 			client := startWorker(t)
 			fake := newFakeWriterEngine()
-			idRestoreSetup(t, client, treeType)
-			idRestoreSetup(t, fake, treeType)
-			workerTaken, err := client.TakeSnapshot(ctx, writerTree)
-			require.NoError(t, err)
-			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
-			require.NoError(t, err)
+			workerData, fakeData := twoSpellingsSnapshots(t, client, fake, treeType)
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, treeType,
-				editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
-					node := a.Nodes[a.slot(t, idRestoreOther)]
-					node.UserID = upper
-					a.Nodes = append(a.Nodes, node)
-					a.Index[upper] = len(a.Nodes) - 1
-				}))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, treeType,
-				editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
-					s.Nodes[upper] = s.Nodes[idRestoreOther]
-				}))
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, treeType, workerData)
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, treeType, fakeData)
 
 			var workerRefusal *EngineError
 			require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
@@ -250,6 +259,41 @@ func TestFakeWriterEngine_RefusesASnapshotHoldingOneUserUnderTwoSpellings(t *tes
 
 			requireEngineRefusal(t, err, "INCONSISTENT_SNAPSHOT",
 				"the snapshot holds two recruit lists for "+idRestoreChild)
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
+	}
+}
+
+func TestFakeWriterEngine_RefusesADecodeFaultBeforeAUserUnderTwoSpellings(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct{ name, treeType, field, badUser string }{
+		{"binary without slots", treeTypeBinary, "slots", ""},
+		{"matrix without width", treeTypeMatrix, "width", ""},
+		{"matrix with a non-UUID tank user", treeTypeMatrix, "", idRestoreTank},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			workerData, fakeData := twoSpellingsSnapshots(t, client, fake, tc.treeType)
+			edit := func(data json.RawMessage) json.RawMessage {
+				if tc.field != "" {
+					return withoutField(t, data, tc.field)
+				}
+				return respellIDs(t, data, []string{tc.badUser}, func(string) string { return "not-a-uuid" })
+			}
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, tc.treeType, edit(workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, tc.treeType, edit(fakeData))
+
+			if tc.field == "" {
+				requireSnapshotIDRefusalsAgree(t, tc.treeType, workerErr, fakeErr)
+			} else {
+				var workerRefusal *EngineError
+				require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
+				require.Regexp(t, `^failed to deserialize `+tc.treeType+" snapshot: missing field `"+tc.field+"`"+
+					snapshotPositionNote, workerRefusal.Message, "the worker's message")
+				requireRefusalsAgree(t, workerErr, fakeErr)
+			}
 			assert.NotContains(t, fake.trees, restoredTree)
 		})
 	}

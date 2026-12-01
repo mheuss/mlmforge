@@ -266,7 +266,7 @@ These catch stack overflow, off-by-one, and performance issues that unit tests m
 
 ### Adding a tree type
 
-The tree types are listed by hand, in Go and in the worker. Nothing generates one list from another, and no test compares them. Find every branch on tree type before adding one:
+The tree types are listed by hand, in Go and in the worker. Nothing generates one list from another. One worker unit test compares two of them: it requires `snapshot_label` to name every `tree_type` that `take_snapshot` emits. It fails only when the new type is a new `TreeInstance` variant. Find every branch on tree type before adding one:
 
 ```
 git grep -nE 'treeType(Unilevel|Binary|Matrix)|"(unilevel|binary|matrix)" =>' -- '*.go' '*.rs'
@@ -276,6 +276,7 @@ Some of those branches refuse a type they do not name. Others fall through to a 
 
 - Refuse: the worker's `create_tree` and `restore_snapshot` dispatches, `supportedTreeTypes`, `validateNodes`' slot-rule switch, and `checkNodePlacedShape`.
 - Fall through: `placementCheck` in the writer, the consumer's placement call, and its position comparison. A new type with slots would be checked without its position and projected with it.
+- Fall through: `snapshot_label` in the worker. A type it does not name skips the array check in `restore_snapshot` (MLM-1148).
 
 A refusal fails at runtime, not in a test. A fall-through does not fail at all.
 

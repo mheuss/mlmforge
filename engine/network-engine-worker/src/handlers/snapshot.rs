@@ -301,7 +301,70 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
 #[cfg(test)]
 mod tests {
     use super::*;
+    use network_engine::config::board_plan::BoardPlanConfig;
     use network_engine::config::matrix::SpilloverDirection;
+    use network_engine::config::streamline::StreamAssignmentMode;
+    use network_engine::streamline::engine::StreamlineConfig;
+
+    /// Returns one empty structure of every `TreeInstance` variant.
+    fn one_of_each_structure() -> Vec<TreeInstance> {
+        let board_config: BoardPlanConfig = serde_json::from_value(serde_json::json!({
+            "cycle_commission": 500.0, "re_entry_enabled": true,
+            "re_entry_position": "bottom", "max_cycles_per_period": 4,
+            "max_cascade_depth": 10, "stall_threshold_periods": 3,
+            "inactive_compression": false
+        }))
+        .expect("a board plan config parses");
+        let streamline_config = StreamlineConfig {
+            assignment_mode: StreamAssignmentMode::RoundRobin,
+            enrollment_stream_choice: false,
+            freeze_on_demotion: true,
+        };
+        let structures = vec![
+            TreeInstance::Unilevel(UnilevelTree::new()),
+            TreeInstance::Binary(BinaryTree::new()),
+            TreeInstance::Matrix(
+                MatrixTree::new(2, SpilloverDirection::BreadthFirst)
+                    .expect("a width-2 breadth-first matrix builds"),
+            ),
+            TreeInstance::BoardPlan(
+                BoardPlanEngine::new(2, 2, board_config, 0).expect("a 2x2 board plan builds"),
+            ),
+            TreeInstance::Streamline(StreamlineEngine::new(streamline_config, 0)),
+        ];
+        for structure in &structures {
+            // A new TreeInstance variant fails to compile here until the list above builds one.
+            match structure {
+                TreeInstance::Unilevel(_)
+                | TreeInstance::Binary(_)
+                | TreeInstance::Matrix(_)
+                | TreeInstance::BoardPlan(_)
+                | TreeInstance::Streamline(_) => {}
+            }
+        }
+        structures
+    }
+
+    #[test]
+    fn every_tree_type_take_snapshot_emits_has_an_array_refusal_label() {
+        for structure in one_of_each_structure() {
+            let mut state = WorkerState::default();
+            state.trees.insert("s".to_string(), structure);
+            let request: Request = serde_json::from_str(
+                r#"{"id":"t","op":"take_snapshot","params":{"structure":"s"}}"#,
+            )
+            .expect("a take_snapshot request parses");
+            let response = serde_json::to_value(handle_take_snapshot(&state, &request))
+                .expect("a response serializes");
+            let tree_type = response["result"]["tree_type"]
+                .as_str()
+                .unwrap_or_else(|| panic!("take_snapshot answered {response} with no tree_type"));
+            assert!(
+                snapshot_label(tree_type).is_some(),
+                "take_snapshot emitted tree_type {tree_type}, and snapshot_label returns None for it"
+            );
+        }
+    }
 
     /// Returns the sorted top-level keys of `tree`'s serialized form.
     fn top_level_keys(tree: &impl serde::Serialize) -> Vec<String> {

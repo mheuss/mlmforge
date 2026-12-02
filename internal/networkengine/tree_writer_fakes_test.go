@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1362,6 +1363,14 @@ func checkSnapshotFields(treeType string, data json.RawMessage) error {
 	}
 	if err := checkSnapshotNodeFields(treeType, top["nodes"]); err != nil {
 		return err
+	}
+	if raw, ok := top["width"]; ok {
+		if string(raw) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected u8")
+		}
+		if n, err := strconv.ParseInt(string(raw), 10, 64); err == nil && (n < 0 || n > math.MaxUint8) {
+			return fakeDecodeError(treeType, "invalid value: integer `%d`, expected u8", n)
+		}
 	}
 	return nil
 }

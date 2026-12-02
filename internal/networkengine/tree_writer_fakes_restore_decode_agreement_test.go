@@ -318,6 +318,12 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize binary snapshot: invalid type: null, expected i64"},
 	{"matrix node enrolled_at null", treeTypeMatrix, editNode(idRestoreChild, "enrolled_at", "null"),
 		"failed to deserialize matrix snapshot: invalid type: null, expected i64"},
+	{"matrix width -1", treeTypeMatrix, editTop("width", "-1"),
+		"failed to deserialize matrix snapshot: invalid value: integer `-1`, expected u8"},
+	{"matrix width null", treeTypeMatrix, editTop("width", "null"),
+		"failed to deserialize matrix snapshot: invalid type: null, expected u8"},
+	{"matrix width 256", treeTypeMatrix, editTop("width", "256"),
+		"failed to deserialize matrix snapshot: invalid value: integer `256`, expected u8"},
 }
 
 func TestFakeWriterEngine_RefusesASnapshotDecodeFaultAsTheWorkerDoes(t *testing.T) {

@@ -261,3 +261,39 @@ func TestDecodeRowEdits_LeaveAnUnchangedSnapshotRestorable(t *testing.T) {
 		})
 	}
 }
+
+func TestFakeWriterEngine_RefusesAnUnknownTreeTypeAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct{ name, treeType, data, want string }{
+		{"bogus with object data", "bogus", `{}`, "INVALID_PARAMS: unknown tree_type: bogus"},
+		{"bogus with array data", "bogus", `[]`, "INVALID_PARAMS: unknown tree_type: bogus"},
+		{"board_plan with array data", "board_plan", `[]`,
+			"INVALID_PARAMS: board plan snapshot data is a JSON array, not an object"},
+		{"streamline with array data", "streamline", `[]`,
+			"INVALID_PARAMS: streamline snapshot data is a JSON array, not an object"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, tc.treeType, json.RawMessage(tc.data))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, tc.treeType, json.RawMessage(tc.data))
+
+			require.Equal(t, tc.want, engineErrorOf(workerErr), "the worker's answer")
+			assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr), "the fake's answer")
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
+	}
+	t.Run("bogus with a user under two spellings", func(t *testing.T) {
+		client := startWorker(t)
+		fake := newFakeWriterEngine()
+		workerData, fakeData := twoSpellingsSnapshots(t, client, fake, treeTypeUnilevel)
+
+		workerErr := client.RestoreSnapshot(ctx, restoredTree, "bogus", workerData)
+		fakeErr := fake.RestoreSnapshot(ctx, restoredTree, "bogus", fakeData)
+
+		require.Equal(t, "INVALID_PARAMS: unknown tree_type: bogus", engineErrorOf(workerErr), "the worker's answer")
+		assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr), "the fake's answer")
+		assert.NotContains(t, fake.trees, restoredTree)
+	})
+}

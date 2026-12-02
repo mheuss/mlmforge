@@ -1252,6 +1252,15 @@ func foreignTreeFields(treeType string, data json.RawMessage) []string {
 	return foreign
 }
 
+// workerSnapshotLabels names each structure type a restore accepts, as its refusals spell it.
+var workerSnapshotLabels = map[string]string{
+	treeTypeUnilevel: "unilevel",
+	treeTypeBinary:   "binary",
+	treeTypeMatrix:   "matrix",
+	"board_plan":     "board plan",
+	"streamline":     "streamline",
+}
+
 func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeType string, data json.RawMessage) error {
 	f.calls = append(f.calls, "restore_snapshot")
 	if f.restoreErr != nil {
@@ -1261,12 +1270,16 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 		return fakeEngineError(engineCodeTreeExists,
 			"structure '%s' already exists; drop it with drop_structure before restoring", structure)
 	}
-	if bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("[")) {
-		return fakeEngineError("INVALID_PARAMS", "%s snapshot data is a JSON array, not an object", treeType)
+	label, known := workerSnapshotLabels[treeType]
+	if known && bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("[")) {
+		return fakeEngineError("INVALID_PARAMS", "%s snapshot data is a JSON array, not an object", label)
 	}
 	if foreign := foreignTreeFields(treeType, data); len(foreign) > 0 {
 		return fakeEngineError("INVALID_PARAMS", "snapshot data carries fields a %s snapshot does not have: %s",
 			treeType, strings.Join(foreign, ", "))
+	}
+	if !known {
+		return fakeEngineError("INVALID_PARAMS", "unknown tree_type: %s", treeType)
 	}
 	if err := checkNoNullRecruitList(treeType, data); err != nil {
 		return err

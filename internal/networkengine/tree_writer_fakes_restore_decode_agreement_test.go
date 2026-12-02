@@ -324,6 +324,44 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize matrix snapshot: invalid type: null, expected u8"},
 	{"matrix width 256", treeTypeMatrix, editTop("width", "256"),
 		"failed to deserialize matrix snapshot: invalid value: integer `256`, expected u8"},
+	{"matrix spillover sideways", treeTypeMatrix, editTop("spillover", `"sideways"`),
+		"failed to deserialize matrix snapshot: unknown variant `sideways`, expected `breadth_first` or `depth_first`"},
+	{"matrix spillover null", treeTypeMatrix, editTop("spillover", "null"),
+		"failed to deserialize matrix snapshot: expected value"},
+}
+
+func TestFakeWriterEngine_RefusesDepthFirstSpilloverAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	const depthFirst = "INCONSISTENT_SNAPSHOT: the tree declares depth-first spillover; this engine places breadth-first"
+	for _, tc := range []struct {
+		name         string
+		twoSpellings bool
+		edit         twinEdit
+		want         string
+	}{
+		{"depth_first", false, editTop("spillover", `"depth_first"`), depthFirst},
+		{"depth_first and a user under two spellings", true, editTop("spillover", `"depth_first"`), depthFirst},
+		{"width 1 and depth_first", false, allEdits(editTop("width", "1"), editTop("spillover", `"depth_first"`)),
+			"INCONSISTENT_SNAPSHOT: the tree declares a width of 1; a matrix width is at least 2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			var workerData, fakeData json.RawMessage
+			if tc.twoSpellings {
+				workerData, fakeData = twoSpellingsSnapshots(t, client, fake, treeTypeMatrix)
+			} else {
+				workerData, fakeData = takeBoth(t, client, fake, treeTypeMatrix)
+			}
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, tc.edit.worker(t, workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, tc.edit.fake(t, fakeData))
+
+			require.Equal(t, tc.want, engineErrorOf(workerErr), "the worker's answer")
+			assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr), "the fake's answer")
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
+	}
 }
 
 func TestFakeWriterEngine_RefusesASnapshotDecodeFaultAsTheWorkerDoes(t *testing.T) {

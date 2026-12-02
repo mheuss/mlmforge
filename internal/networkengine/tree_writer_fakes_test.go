@@ -1316,6 +1316,9 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if treeType == treeTypeMatrix && snap.Width < 2 {
 		return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares a width of %d; a matrix width is at least 2", snap.Width)
 	}
+	if treeType == treeTypeMatrix && snap.Spillover == "depth_first" {
+		return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares depth-first spillover; this engine places breadth-first")
+	}
 	if err := checkOneSpellingPerUser(decoded); err != nil {
 		return err
 	}
@@ -1370,6 +1373,15 @@ func checkSnapshotFields(treeType string, data json.RawMessage) error {
 		}
 		if n, err := strconv.ParseInt(string(raw), 10, 64); err == nil && (n < 0 || n > math.MaxUint8) {
 			return fakeDecodeError(treeType, "invalid value: integer `%d`, expected u8", n)
+		}
+	}
+	if raw, ok := top["spillover"]; ok {
+		if string(raw) == "null" {
+			return fakeDecodeError(treeType, "expected value")
+		}
+		var spillover string
+		if err := json.Unmarshal(raw, &spillover); err == nil && spillover != "breadth_first" && spillover != "depth_first" {
+			return fakeDecodeError(treeType, "unknown variant `%s`, expected `breadth_first` or `depth_first`", spillover)
 		}
 	}
 	return nil

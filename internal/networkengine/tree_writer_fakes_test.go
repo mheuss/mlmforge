@@ -1297,21 +1297,8 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if err := checkSnapshotFields(treeType, data); err != nil {
 		return err
 	}
-	if treeType == treeTypeBinary {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(data, &fields); err == nil {
-			if _, ok := fields["slots"]; !ok {
-				return fakeEngineError("INVALID_PARAMS", "failed to deserialize binary snapshot: missing field `slots`")
-			}
-		}
-	}
-	if treeType == treeTypeMatrix {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(data, &fields); err == nil {
-			if _, ok := fields["width"]; !ok {
-				return fakeEngineError("INVALID_PARAMS", "failed to deserialize matrix snapshot: missing field `width`")
-			}
-		}
+	if err := checkSnapshotFieldsPresent(treeType, data); err != nil {
+		return err
 	}
 	if treeType == treeTypeMatrix && snap.Width < 2 {
 		return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares a width of %d; a matrix width is at least 2", snap.Width)
@@ -1399,6 +1386,26 @@ func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
 		}
 		if string(nodes[id]["enrolled_at"]) == "null" {
 			return fakeDecodeError(treeType, "invalid type: null, expected i64")
+		}
+	}
+	return nil
+}
+
+// requiredSnapshotFields lists the top-level fields each tree snapshot requires, in the order they are checked.
+var requiredSnapshotFields = map[string][]string{
+	treeTypeBinary: {"slots"},
+	treeTypeMatrix: {"width", "spillover", "slots", "holding_tank"},
+}
+
+// checkSnapshotFieldsPresent refuses a treeType snapshot that leaves out a required field.
+func checkSnapshotFieldsPresent(treeType string, data json.RawMessage) error {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil
+	}
+	for _, field := range requiredSnapshotFields[treeType] {
+		if _, ok := top[field]; !ok {
+			return fakeDecodeError(treeType, "missing field `%s`", field)
 		}
 	}
 	return nil
@@ -1789,10 +1796,10 @@ func TestFakeWriterEngine_RefusesAMatrixSnapshotWithoutAUsableWidth(t *testing.T
 	}{
 		"no width": {`{"root":"","nodes":{}}`, "INVALID_PARAMS",
 			"failed to deserialize matrix snapshot: missing field `width`"},
-		"width 0": {`{"width":0,"root":"","nodes":{}}`, "INCONSISTENT_SNAPSHOT",
-			"the tree declares a width of 0; a matrix width is at least 2"},
-		"width 1": {`{"width":1,"root":"","nodes":{}}`, "INCONSISTENT_SNAPSHOT",
-			"the tree declares a width of 1; a matrix width is at least 2"},
+		"width 0": {`{"width":0,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`,
+			"INCONSISTENT_SNAPSHOT", "the tree declares a width of 0; a matrix width is at least 2"},
+		"width 1": {`{"width":1,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`,
+			"INCONSISTENT_SNAPSHOT", "the tree declares a width of 1; a matrix width is at least 2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			engine := newFakeWriterEngine()
@@ -1807,7 +1814,7 @@ func TestFakeWriterEngine_RefusesAMatrixSnapshotWithoutAUsableWidth(t *testing.T
 		engine := newFakeWriterEngine()
 
 		require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, treeTypeMatrix,
-			json.RawMessage(`{"width":2,"root":"","nodes":{}}`)))
+			json.RawMessage(`{"width":2,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`)))
 	})
 	t.Run("no width, onto a held structure", func(t *testing.T) {
 		engine := newFakeWriterEngine()

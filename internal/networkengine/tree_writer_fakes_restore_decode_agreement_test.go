@@ -328,6 +328,12 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize matrix snapshot: unknown variant `sideways`, expected `breadth_first` or `depth_first`"},
 	{"matrix spillover null", treeTypeMatrix, editTop("spillover", "null"),
 		"failed to deserialize matrix snapshot: expected value"},
+	{"matrix spillover missing", treeTypeMatrix, dropTopField("spillover"),
+		"failed to deserialize matrix snapshot: missing field `spillover`"},
+	{"matrix slots missing", treeTypeMatrix, dropTopField("slots"),
+		"failed to deserialize matrix snapshot: missing field `slots`"},
+	{"matrix holding_tank missing", treeTypeMatrix, dropTopField("holding_tank"),
+		"failed to deserialize matrix snapshot: missing field `holding_tank`"},
 }
 
 func TestFakeWriterEngine_RefusesDepthFirstSpilloverAsTheWorkerDoes(t *testing.T) {

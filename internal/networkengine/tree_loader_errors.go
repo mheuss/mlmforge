@@ -24,6 +24,10 @@ const (
 	// TreeLoadStoreReadFailed means the node set could not be read. The cause
 	// may be the store, a cancelled context, or a decode failure.
 	TreeLoadStoreReadFailed TreeLoadRejectionKind = "store_read_failed"
+	// TreeLoadStoredRootInvalid means version 1 of the tree's stream is not a
+	// valid root_added. The fault is in the stored event, not the load's
+	// arguments.
+	TreeLoadStoredRootInvalid TreeLoadRejectionKind = "stored_root_invalid"
 )
 
 // TreeLoadRejectedError reports a load that failed before any engine call, so

@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// storedRootWrite runs one write that reads version 1 of writerTree's stream.
+// storedRootWrite runs the write op names against writerTree.
 func storedRootWrite(t *testing.T, w *TreeWriter, op, rootEventID string) error {
 	t.Helper()
 	ctx := context.Background()
@@ -65,7 +65,7 @@ func TestTreeWriter_WritesKeepTheirMessageForAnInvalidStoredRoot(t *testing.T) {
 				} else {
 					assert.False(t, errors.As(err, &rejected), "a write typed an invalid stored root as a load rejection")
 				}
-				assert.Empty(t, engine.calls, "an engine call ran after the refusal")
+				assert.Empty(t, engine.calls, "the fake engine logged calls")
 			})
 		}
 	}
@@ -92,5 +92,5 @@ func TestTreeWriter_AddRootKeepsItsMessageForAnInvalidRootFoundUnderTheLock(t *t
 	var rejected *TreeLoadRejectedError
 	require.ErrorAs(t, err, &rejected)
 	assert.Equal(t, TreeLoadConfigInvalid, rejected.Kind)
-	assert.Empty(t, engine.calls, "an engine call ran after the refusal")
+	assert.Empty(t, engine.calls, "the fake engine logged calls")
 }

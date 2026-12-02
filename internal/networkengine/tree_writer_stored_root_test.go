@@ -193,6 +193,8 @@ func TestTreeWriter_LoadTypesAnInvalidRootFoundUnderTheLock(t *testing.T) {
 	var rejected *TreeLoadRejectedError
 	require.ErrorAs(t, err, &rejected)
 	assert.Equal(t, TreeLoadStoredRootInvalid, rejected.Kind)
+	assert.Equal(t, writerTree, rejected.TreeID)
+	assert.NoError(t, rejected.Err)
 	assert.EqualError(t, err, "root_added at version 1 in stream "+TreeStreamName(writerTree)+
 		": tree "+writerTree+" has matrix width 1 outside the supported range 2..255")
 	assert.Empty(t, engine.calls, "the fake engine logged calls")

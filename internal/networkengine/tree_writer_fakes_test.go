@@ -1871,6 +1871,12 @@ func TestFakeWriterEngine_RefusesAMatrixSnapshotWithoutAUsableWidth(t *testing.T
 		require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, treeTypeMatrix,
 			json.RawMessage(`{"width":2,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`)))
 	})
+	t.Run("width 255", func(t *testing.T) {
+		engine := newFakeWriterEngine()
+
+		require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, treeTypeMatrix,
+			json.RawMessage(`{"width":255,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`)))
+	})
 	t.Run("no width, onto a held structure", func(t *testing.T) {
 		engine := newFakeWriterEngine()
 		require.NoError(t, engine.CreateMatrixTree(ctx, writerTree, 3, "breadth_first"))

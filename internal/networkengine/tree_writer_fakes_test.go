@@ -1391,7 +1391,7 @@ func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
 	return nil
 }
 
-// requiredSnapshotFields lists the top-level fields each tree snapshot requires, in the order they are checked.
+// requiredSnapshotFields lists the top-level fields a binary or matrix snapshot must hold.
 var requiredSnapshotFields = map[string][]string{
 	treeTypeBinary: {"slots"},
 	treeTypeMatrix: {"width", "spillover", "slots", "holding_tank"},

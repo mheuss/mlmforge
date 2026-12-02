@@ -102,6 +102,18 @@ func TestRejectionEvidence_CountsALoadStoppedOnlyByTheStuckRow(t *testing.T) {
 	assert.True(t, got)
 }
 
+func TestRejectionEvidence_RefusesAStoredRootRefusalBesideAStuckRow(t *testing.T) {
+	env := newWriterEnv()
+	stuck := stuckPlacement(t, env)
+	w, _ := env.writer()
+	retryErr := &TreeLoadRejectedError{TreeID: writerTree, Kind: TreeLoadStoredRootInvalid}
+
+	got, err := w.rejectionEvidence(context.Background(), writerTree, unilevelShape, stuck, retryErr)
+
+	require.NoError(t, err)
+	assert.False(t, got)
+}
+
 func TestRejectionEvidence_RefusesADropStageFailureAroundEvidence(t *testing.T) {
 	env := newWriterEnv()
 	stuck := stuckPlacement(t, env)

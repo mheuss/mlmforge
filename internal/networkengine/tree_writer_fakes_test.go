@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1174,6 +1175,21 @@ type fakeSnapshot struct {
 	Spillover   string                    `json:"spillover,omitempty"`
 }
 
+// marshalFakeSnapshot encodes snap, writing holding_tank even when it is empty if withTank is set.
+func marshalFakeSnapshot(snap fakeSnapshot, withTank bool) ([]byte, error) {
+	if !withTank {
+		return json.Marshal(snap)
+	}
+	tank := snap.HoldingTank
+	if tank == nil {
+		tank = []HoldingTankEntryDTO{}
+	}
+	return json.Marshal(struct {
+		fakeSnapshot
+		HoldingTank []HoldingTankEntryDTO `json:"holding_tank"`
+	}{snap, tank})
+}
+
 func (f *fakeWriterEngine) TakeSnapshot(ctx context.Context, structure string) (*SnapshotResultDTO, error) {
 	f.calls = append(f.calls, "take_snapshot")
 	if f.takeErr != nil {
@@ -1201,18 +1217,7 @@ func (f *fakeWriterEngine) TakeSnapshot(ctx context.Context, structure string) (
 	if t.treeType == treeTypeMatrix {
 		snap.Spillover = "breadth_first"
 	}
-	var encoded any = snap
-	if t.treeType == treeTypeMatrix {
-		tank := t.tank
-		if tank == nil {
-			tank = []HoldingTankEntryDTO{}
-		}
-		encoded = struct {
-			fakeSnapshot
-			HoldingTank []HoldingTankEntryDTO `json:"holding_tank"`
-		}{snap, tank}
-	}
-	data, err := json.Marshal(encoded)
+	data, err := marshalFakeSnapshot(snap, t.treeType == treeTypeMatrix)
 	if err != nil {
 		return nil, err
 	}
@@ -1248,6 +1253,15 @@ func foreignTreeFields(treeType string, data json.RawMessage) []string {
 	return foreign
 }
 
+// workerSnapshotLabels names each structure type a restore accepts, as its refusals spell it.
+var workerSnapshotLabels = map[string]string{
+	treeTypeUnilevel: "unilevel",
+	treeTypeBinary:   "binary",
+	treeTypeMatrix:   "matrix",
+	"board_plan":     "board plan",
+	"streamline":     "streamline",
+}
+
 func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeType string, data json.RawMessage) error {
 	f.calls = append(f.calls, "restore_snapshot")
 	if f.restoreErr != nil {
@@ -1257,12 +1271,16 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 		return fakeEngineError(engineCodeTreeExists,
 			"structure '%s' already exists; drop it with drop_structure before restoring", structure)
 	}
-	if bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("[")) {
-		return fakeEngineError("INVALID_PARAMS", "%s snapshot data is a JSON array, not an object", treeType)
+	label, known := workerSnapshotLabels[treeType]
+	if known && bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("[")) {
+		return fakeEngineError("INVALID_PARAMS", "%s snapshot data is a JSON array, not an object", label)
 	}
 	if foreign := foreignTreeFields(treeType, data); len(foreign) > 0 {
 		return fakeEngineError("INVALID_PARAMS", "snapshot data carries fields a %s snapshot does not have: %s",
 			treeType, strings.Join(foreign, ", "))
+	}
+	if !known {
+		return fakeEngineError("INVALID_PARAMS", "unknown tree_type: %s", treeType)
 	}
 	if err := checkNoNullRecruitList(treeType, data); err != nil {
 		return err
@@ -1276,24 +1294,20 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if err != nil {
 		return err
 	}
-	if treeType == treeTypeBinary {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(data, &fields); err == nil {
-			if _, ok := fields["slots"]; !ok {
-				return fakeEngineError("INVALID_PARAMS", "failed to deserialize binary snapshot: missing field `slots`")
-			}
-		}
+	if err := checkSnapshotFields(treeType, data); err != nil {
+		return err
 	}
-	if treeType == treeTypeMatrix {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(data, &fields); err == nil {
-			if _, ok := fields["width"]; !ok {
-				return fakeEngineError("INVALID_PARAMS", "failed to deserialize matrix snapshot: missing field `width`")
-			}
-		}
+	if snap.HoldingTank, err = canonicalTank(treeType, snap.HoldingTank); err != nil {
+		return err
+	}
+	if err := checkSnapshotFieldsPresent(treeType, data); err != nil {
+		return err
 	}
 	if treeType == treeTypeMatrix && snap.Width < 2 {
 		return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares a width of %d; a matrix width is at least 2", snap.Width)
+	}
+	if treeType == treeTypeMatrix && snap.Spillover == "depth_first" {
+		return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares depth-first spillover; this engine places breadth-first")
 	}
 	if err := checkOneSpellingPerUser(decoded); err != nil {
 		return err
@@ -1329,6 +1343,113 @@ func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
 	return nil
 }
 
+// fakeDecodeError refuses a treeType snapshot that does not decode.
+func fakeDecodeError(treeType, format string, args ...any) error {
+	return fakeEngineError("INVALID_PARAMS", "failed to deserialize %s snapshot: %s", treeType, fmt.Sprintf(format, args...))
+}
+
+// checkSnapshotFields refuses the first snapshot field value that does not decode, in a fixed field order.
+func checkSnapshotFields(treeType string, data json.RawMessage) error {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil
+	}
+	if err := checkSnapshotNodeFields(treeType, top["nodes"]); err != nil {
+		return err
+	}
+	if raw, ok := top["width"]; ok {
+		if string(raw) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected u8")
+		}
+		if n, err := strconv.ParseInt(string(raw), 10, 64); err == nil && (n < 0 || n > math.MaxUint8) {
+			return fakeDecodeError(treeType, "invalid value: integer `%d`, expected u8", n)
+		}
+	}
+	if raw, ok := top["spillover"]; ok {
+		if string(raw) == "null" {
+			return fakeDecodeError(treeType, "expected value")
+		}
+		var spillover string
+		if err := json.Unmarshal(raw, &spillover); err == nil && spillover != "breadth_first" && spillover != "depth_first" {
+			return fakeDecodeError(treeType, "unknown variant `%s`, expected `breadth_first` or `depth_first`", spillover)
+		}
+	}
+	if raw, ok := top["slots"]; ok && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		return fakeDecodeError(treeType, "invalid type: %s, expected a map", serdeUnexpected(raw))
+	}
+	if raw, ok := top["holding_tank"]; ok && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+		return fakeDecodeError(treeType, "invalid type: %s, expected a sequence", serdeUnexpected(raw))
+	}
+	return nil
+}
+
+// checkSnapshotNodeFields refuses a node whose depth or enrolment time is null.
+func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
+	var nodes map[string]map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &nodes) != nil {
+		return nil
+	}
+	for _, id := range slices.Sorted(maps.Keys(nodes)) {
+		if string(nodes[id]["depth"]) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected u32")
+		}
+		if string(nodes[id]["enrolled_at"]) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected i64")
+		}
+	}
+	return nil
+}
+
+// serdeUnexpected describes a JSON value in the words of a serde type refusal.
+func serdeUnexpected(raw json.RawMessage) string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return string(raw)
+	}
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case bool:
+		return fmt.Sprintf("boolean `%t`", x)
+	case json.Number:
+		if n, err := strconv.ParseInt(string(x), 10, 64); err == nil {
+			return fmt.Sprintf("integer `%d`", n)
+		}
+		if n, err := strconv.ParseUint(string(x), 10, 64); err == nil {
+			return fmt.Sprintf("integer `%d`", n)
+		}
+		return "number"
+	case string:
+		return fmt.Sprintf("string %q", x)
+	case []any:
+		return "sequence"
+	default:
+		return "map"
+	}
+}
+
+// requiredSnapshotFields lists the top-level fields a binary or matrix snapshot must hold.
+var requiredSnapshotFields = map[string][]string{
+	treeTypeBinary: {"slots"},
+	treeTypeMatrix: {"width", "spillover", "slots", "holding_tank"},
+}
+
+// checkSnapshotFieldsPresent refuses a treeType snapshot that leaves out a required field.
+func checkSnapshotFieldsPresent(treeType string, data json.RawMessage) error {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil
+	}
+	for _, field := range requiredSnapshotFields[treeType] {
+		if _, ok := top[field]; !ok {
+			return fakeDecodeError(treeType, "missing field `%s`", field)
+		}
+	}
+	return nil
+}
+
 // snapshotID returns id's canonical spelling, or refuses a treeType snapshot that holds it.
 func snapshotID(treeType, id string) (string, error) {
 	canonical, err := parseRequestUUID("", id)
@@ -1339,7 +1460,8 @@ func snapshotID(treeType, id string) (string, error) {
 	return canonical, nil
 }
 
-// canonicalSnapshot returns snap with every user ID in its canonical spelling, or refuses its first non-UUID ID.
+// canonicalSnapshot returns snap with its root, node and recruit-list user
+// IDs in their canonical spelling, or refuses the first that is not a UUID.
 func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error) {
 	var err error
 	canon := func(id string) string {
@@ -1381,15 +1503,31 @@ func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error)
 			out.Sponsored[canon(key)] = recruits
 		}
 	}
-	if snap.HoldingTank != nil {
-		out.HoldingTank = make([]HoldingTankEntryDTO, len(snap.HoldingTank))
-		for i, entry := range snap.HoldingTank {
-			entry.UserID = canon(entry.UserID)
-			entry.SponsorUserID = canonPtr(entry.SponsorUserID)
-			out.HoldingTank[i] = entry
-		}
-	}
 	return out, err
+}
+
+// canonicalTank returns tank with every user ID in its canonical spelling, or refuses its first non-UUID ID.
+func canonicalTank(treeType string, tank []HoldingTankEntryDTO) ([]HoldingTankEntryDTO, error) {
+	if tank == nil {
+		return nil, nil
+	}
+	out := make([]HoldingTankEntryDTO, len(tank))
+	for i, entry := range tank {
+		user, err := snapshotID(treeType, entry.UserID)
+		if err != nil {
+			return nil, err
+		}
+		entry.UserID = user
+		if entry.SponsorUserID != nil {
+			sponsor, err := snapshotID(treeType, *entry.SponsorUserID)
+			if err != nil {
+				return nil, err
+			}
+			entry.SponsorUserID = &sponsor
+		}
+		out[i] = entry
+	}
+	return out, nil
 }
 
 // checkOneSpellingPerUser refuses a snapshot that holds one user's node or recruit list under two spellings.
@@ -1714,10 +1852,10 @@ func TestFakeWriterEngine_RefusesAMatrixSnapshotWithoutAUsableWidth(t *testing.T
 	}{
 		"no width": {`{"root":"","nodes":{}}`, "INVALID_PARAMS",
 			"failed to deserialize matrix snapshot: missing field `width`"},
-		"width 0": {`{"width":0,"root":"","nodes":{}}`, "INCONSISTENT_SNAPSHOT",
-			"the tree declares a width of 0; a matrix width is at least 2"},
-		"width 1": {`{"width":1,"root":"","nodes":{}}`, "INCONSISTENT_SNAPSHOT",
-			"the tree declares a width of 1; a matrix width is at least 2"},
+		"width 0": {`{"width":0,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`,
+			"INCONSISTENT_SNAPSHOT", "the tree declares a width of 0; a matrix width is at least 2"},
+		"width 1": {`{"width":1,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`,
+			"INCONSISTENT_SNAPSHOT", "the tree declares a width of 1; a matrix width is at least 2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			engine := newFakeWriterEngine()
@@ -1732,7 +1870,13 @@ func TestFakeWriterEngine_RefusesAMatrixSnapshotWithoutAUsableWidth(t *testing.T
 		engine := newFakeWriterEngine()
 
 		require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, treeTypeMatrix,
-			json.RawMessage(`{"width":2,"root":"","nodes":{}}`)))
+			json.RawMessage(`{"width":2,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`)))
+	})
+	t.Run("width 255", func(t *testing.T) {
+		engine := newFakeWriterEngine()
+
+		require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, treeTypeMatrix,
+			json.RawMessage(`{"width":255,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`)))
 	})
 	t.Run("no width, onto a held structure", func(t *testing.T) {
 		engine := newFakeWriterEngine()

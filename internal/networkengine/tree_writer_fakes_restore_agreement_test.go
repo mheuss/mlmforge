@@ -66,12 +66,34 @@ func editWorkerSnapshot(t *testing.T, data json.RawMessage, edit func(*workerAre
 // editFakeSnapshot decodes a fake snapshot, applies edit, and encodes the result.
 func editFakeSnapshot(t *testing.T, data json.RawMessage, edit func(*fakeSnapshot)) json.RawMessage {
 	t.Helper()
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &fields))
+	_, withTank := fields["holding_tank"]
 	var snap fakeSnapshot
 	require.NoError(t, json.Unmarshal(data, &snap))
 	edit(&snap)
-	out, err := json.Marshal(snap)
+	out, err := marshalFakeSnapshot(snap, withTank)
 	require.NoError(t, err)
 	return out
+}
+
+func TestFakeSnapshotEditor_RoundTripsTheFakesSnapshot(t *testing.T) {
+	ctx := context.Background()
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			fake := newFakeWriterEngine()
+			restoreSetup(t, fake, treeType)
+			taken, err := fake.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+			if treeType == treeTypeMatrix {
+				require.Contains(t, string(taken.Data), `"holding_tank":[]`, "the fake's matrix snapshot")
+			}
+
+			edited := editFakeSnapshot(t, taken.Data, func(*fakeSnapshot) {})
+
+			assert.JSONEq(t, string(taken.Data), string(edited))
+		})
+	}
 }
 
 // restoreSetup places writerChild under the root, sponsored by the root, and

@@ -412,6 +412,21 @@ the literal on every run.
 Found in review for HEU-1083 on 2026-11-20. Each row added during review took
 its value from the worker.
 
+## Build a two-fault decode row in the worker's key order
+
+The worker decodes snapshot data with serde. Serde reports the first bad value
+in the order the keys appear in the request. It reports a missing field only
+after it has read every key. So the worker's answer to two decode faults depends
+on the key order of the data.
+
+A helper that edits snapshot data through a Go map writes the keys in sorted
+order. For a row with two decode faults, edit the data in place and keep the
+order the worker wrote.
+
+Found for MLM-1217 on 2026-12-02. A matrix snapshot had a null width and the
+spillover "sideways". In the worker's key order it got the width refusal. With
+its keys sorted it got the spillover refusal.
+
 ## Check a generated sweep against the mutants it is for
 
 A sweep that passes on the real fake says nothing about its bounds. Its draws

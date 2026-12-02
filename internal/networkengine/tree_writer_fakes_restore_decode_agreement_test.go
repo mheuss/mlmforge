@@ -14,6 +14,7 @@ import (
 // editTopLevel sets a top-level field of snapshot data to value, or removes it when value is nil, keeping the key order.
 func editTopLevel(t *testing.T, data json.RawMessage, field string, value json.RawMessage) json.RawMessage {
 	t.Helper()
+	require.True(t, value == nil || len(value) > 0, "the new value for %q is empty but not nil", field)
 	dec := json.NewDecoder(bytes.NewReader(data))
 	open, err := dec.Token()
 	require.NoError(t, err)
@@ -141,7 +142,7 @@ func editNode(user, field, value string) twinEdit {
 	}
 }
 
-// breakID replaces every quoted occurrence of user's ID with a non-UUID on both engines.
+// breakID respells user's ID as a non-UUID on both engines.
 func breakID(user string) twinEdit {
 	edit := func(t *testing.T, data json.RawMessage) json.RawMessage {
 		return respellIDs(t, data, []string{user}, func(string) string { return "not-a-uuid" })
@@ -165,7 +166,7 @@ func allEdits(edits ...twinEdit) twinEdit {
 	}
 }
 
-// takeBoth builds the idRestoreSetup tree on the worker and the fake and returns each one's snapshot data.
+// takeBoth builds the restore-row tree on the worker and the fake and returns each one's snapshot data.
 func takeBoth(t *testing.T, client, fake removalAgreementEngine, treeType string) (json.RawMessage, json.RawMessage) {
 	t.Helper()
 	ctx := context.Background()
@@ -178,7 +179,7 @@ func takeBoth(t *testing.T, client, fake removalAgreementEngine, treeType string
 	return workerTaken.Data, fakeTaken.Data
 }
 
-// requireDecodeRefusalsAgree requires the worker to refuse at decode with want, and the fake to match it up to " at line".
+// requireDecodeRefusalsAgree requires the worker to refuse at decode with want, and the fake to agree with the worker.
 func requireDecodeRefusalsAgree(t *testing.T, want string, workerErr, fakeErr error) {
 	t.Helper()
 	var workerRefusal *EngineError
@@ -235,6 +236,18 @@ func TestDecodeRowEdits_LeaveAnUnchangedSnapshotRestorable(t *testing.T) {
 			client := startWorker(t)
 			fake := newFakeWriterEngine()
 			workerData, fakeData := takeBoth(t, client, fake, treeType)
+			var arena struct {
+				Nodes []json.RawMessage `json:"nodes"`
+				Index map[string]int    `json:"index"`
+			}
+			require.NoError(t, json.Unmarshal(topLevelValue(t, workerData, "arena"), &arena))
+			child := arena.Nodes[arena.Index[idRestoreChild]]
+			require.Equal(t, "1", string(topLevelValue(t, child, "depth")), "the worker's taken child depth")
+			require.Equal(t, "200", string(topLevelValue(t, child, "enrolled_at")), "the worker's taken child enrolled_at")
+			var nodes map[string]map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(topLevelValue(t, fakeData, "nodes"), &nodes))
+			require.Equal(t, "1", string(nodes[idRestoreChild]["depth"]), "the fake's taken child depth")
+			require.Equal(t, "200", string(nodes[idRestoreChild]["enrolled_at"]), "the fake's taken child enrolled_at")
 			unchanged := allEdits(editNode(idRestoreChild, "depth", "1"), editNode(idRestoreChild, "enrolled_at", "200"))
 			keepArena := func(t *testing.T, data json.RawMessage) json.RawMessage {
 				return editTopLevel(t, data, "arena", topLevelValue(t, data, "arena"))

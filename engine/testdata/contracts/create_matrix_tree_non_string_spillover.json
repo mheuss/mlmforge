@@ -1,0 +1,21 @@
+{
+    "description": "create_tree refuses a matrix request whose spillover is present but not a string. An absent spillover gets a different code.",
+    "request": {
+        "id": "cm-nonstring-spill",
+        "op": "create_tree",
+        "params": {
+            "structure": "test",
+            "tree_type": "matrix",
+            "width": 3,
+            "spillover": 7
+        }
+    },
+    "expected_response": {
+        "id": "cm-nonstring-spill",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "spillover must be a string"
+        }
+    }
+}

@@ -334,6 +334,14 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize matrix snapshot: missing field `slots`"},
 	{"matrix holding_tank missing", treeTypeMatrix, dropTopField("holding_tank"),
 		"failed to deserialize matrix snapshot: missing field `holding_tank`"},
+	{"binary slots null", treeTypeBinary, editTop("slots", "null"),
+		"failed to deserialize binary snapshot: invalid type: null, expected a map"},
+	{"binary slots 5", treeTypeBinary, editTop("slots", "5"),
+		"failed to deserialize binary snapshot: invalid type: integer `5`, expected a map"},
+	{"matrix slots null", treeTypeMatrix, editTop("slots", "null"),
+		"failed to deserialize matrix snapshot: invalid type: null, expected a map"},
+	{"matrix holding_tank null", treeTypeMatrix, editTop("holding_tank", "null"),
+		"failed to deserialize matrix snapshot: invalid type: null, expected a sequence"},
 }
 
 func TestFakeWriterEngine_RefusesDepthFirstSpilloverAsTheWorkerDoes(t *testing.T) {

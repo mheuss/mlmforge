@@ -1371,6 +1371,12 @@ func checkSnapshotFields(treeType string, data json.RawMessage) error {
 			return fakeDecodeError(treeType, "unknown variant `%s`, expected `breadth_first` or `depth_first`", spillover)
 		}
 	}
+	if raw, ok := top["slots"]; ok && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		return fakeDecodeError(treeType, "invalid type: %s, expected a map", serdeUnexpected(raw))
+	}
+	if raw, ok := top["holding_tank"]; ok && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+		return fakeDecodeError(treeType, "invalid type: %s, expected a sequence", serdeUnexpected(raw))
+	}
 	return nil
 }
 
@@ -1389,6 +1395,33 @@ func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+// serdeUnexpected describes a JSON value in the words of a serde type refusal.
+func serdeUnexpected(raw json.RawMessage) string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return string(raw)
+	}
+	switch x := v.(type) {
+	case nil:
+		return "null"
+	case bool:
+		return fmt.Sprintf("boolean `%t`", x)
+	case json.Number:
+		if _, err := x.Int64(); err == nil {
+			return fmt.Sprintf("integer `%s`", x)
+		}
+		return fmt.Sprintf("floating point `%s`", x)
+	case string:
+		return fmt.Sprintf("string %q", x)
+	case []any:
+		return "sequence"
+	default:
+		return "map"
+	}
 }
 
 // requiredSnapshotFields lists the top-level fields a binary or matrix snapshot must hold.

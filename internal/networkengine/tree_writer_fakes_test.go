@@ -1460,7 +1460,7 @@ func snapshotID(treeType, id string) (string, error) {
 	return canonical, nil
 }
 
-// canonicalSnapshot returns snap with every user ID in its canonical spelling, or refuses its first non-UUID ID.
+// canonicalSnapshot returns snap with its root, node and recruit-list user IDs in their canonical spelling, or refuses the first that is not a UUID.
 func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error) {
 	var err error
 	canon := func(id string) string {

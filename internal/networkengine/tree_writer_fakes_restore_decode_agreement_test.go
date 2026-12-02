@@ -1,0 +1,250 @@
+package networkengine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"regexp"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// editTopLevel sets a top-level field of snapshot data to value, or removes it when value is nil, keeping the key order.
+func editTopLevel(t *testing.T, data json.RawMessage, field string, value json.RawMessage) json.RawMessage {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(data))
+	open, err := dec.Token()
+	require.NoError(t, err)
+	require.Equal(t, json.Delim('{'), open, "the snapshot data's first token")
+	var out bytes.Buffer
+	out.WriteByte('{')
+	found := false
+	for dec.More() {
+		key, err := dec.Token()
+		require.NoError(t, err)
+		var raw json.RawMessage
+		require.NoError(t, dec.Decode(&raw))
+		if key == field {
+			found = true
+			if value == nil {
+				continue
+			}
+			raw = value
+		}
+		if out.Len() > 1 {
+			out.WriteByte(',')
+		}
+		name, err := json.Marshal(key)
+		require.NoError(t, err)
+		out.Write(name)
+		out.WriteByte(':')
+		out.Write(raw)
+	}
+	require.True(t, found, "the snapshot data's top-level fields hold %q", field)
+	out.WriteByte('}')
+	return out.Bytes()
+}
+
+// topLevelKeys lists snapshot data's top-level keys in the order they appear.
+func topLevelKeys(t *testing.T, data json.RawMessage) []string {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(data))
+	open, err := dec.Token()
+	require.NoError(t, err)
+	require.Equal(t, json.Delim('{'), open, "the snapshot data's first token")
+	var keys []string
+	for dec.More() {
+		key, err := dec.Token()
+		require.NoError(t, err)
+		keys = append(keys, key.(string))
+		var skip json.RawMessage
+		require.NoError(t, dec.Decode(&skip))
+	}
+	return keys
+}
+
+// topLevelValue returns a top-level field of snapshot data.
+func topLevelValue(t *testing.T, data json.RawMessage, field string) json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(data, &fields))
+	require.Contains(t, fields, field, "the snapshot data's top-level fields")
+	return fields[field]
+}
+
+// setWorkerNodeField sets field on user's node in worker snapshot data, keeping the top-level and node key order.
+func setWorkerNodeField(t *testing.T, data json.RawMessage, user, field string, value json.RawMessage) json.RawMessage {
+	t.Helper()
+	var arena struct {
+		Nodes    []json.RawMessage `json:"nodes"`
+		Index    map[string]int    `json:"index"`
+		FreeList json.RawMessage   `json:"free_list"`
+		Root     json.RawMessage   `json:"root"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(topLevelValue(t, data, "arena")))
+	dec.DisallowUnknownFields()
+	require.NoError(t, dec.Decode(&arena), "the worker's arena")
+	slot, ok := arena.Index[user]
+	require.True(t, ok, "the worker's index holds %s", user)
+	arena.Nodes[slot] = editTopLevel(t, arena.Nodes[slot], field, value)
+	encoded, err := json.Marshal(arena)
+	require.NoError(t, err)
+	return editTopLevel(t, data, "arena", encoded)
+}
+
+// setFakeNodeField sets field on user's node in fake snapshot data.
+func setFakeNodeField(t *testing.T, data json.RawMessage, user, field string, value json.RawMessage) json.RawMessage {
+	t.Helper()
+	var nodes map[string]map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(topLevelValue(t, data, "nodes"), &nodes))
+	require.Contains(t, nodes, user, "the fake's nodes")
+	require.Contains(t, nodes[user], field, "the fake's node fields")
+	nodes[user][field] = value
+	encoded, err := json.Marshal(nodes)
+	require.NoError(t, err)
+	return editTopLevel(t, data, "nodes", encoded)
+}
+
+// snapshotEdit changes one engine's snapshot data.
+type snapshotEdit func(t *testing.T, data json.RawMessage) json.RawMessage
+
+// twinEdit makes one change to the worker's snapshot data and the same change to the fake's.
+type twinEdit struct{ worker, fake snapshotEdit }
+
+// editTop sets a top-level field to the JSON value on both engines.
+func editTop(field, value string) twinEdit {
+	edit := func(t *testing.T, data json.RawMessage) json.RawMessage {
+		return editTopLevel(t, data, field, json.RawMessage(value))
+	}
+	return twinEdit{edit, edit}
+}
+
+// dropTopField removes a top-level field on both engines.
+func dropTopField(field string) twinEdit {
+	edit := func(t *testing.T, data json.RawMessage) json.RawMessage {
+		return editTopLevel(t, data, field, nil)
+	}
+	return twinEdit{edit, edit}
+}
+
+// editNode sets a field of user's node to the JSON value on both engines.
+func editNode(user, field, value string) twinEdit {
+	return twinEdit{
+		worker: func(t *testing.T, data json.RawMessage) json.RawMessage {
+			return setWorkerNodeField(t, data, user, field, json.RawMessage(value))
+		},
+		fake: func(t *testing.T, data json.RawMessage) json.RawMessage {
+			return setFakeNodeField(t, data, user, field, json.RawMessage(value))
+		},
+	}
+}
+
+// breakID replaces every quoted occurrence of user's ID with a non-UUID on both engines.
+func breakID(user string) twinEdit {
+	edit := func(t *testing.T, data json.RawMessage) json.RawMessage {
+		return respellIDs(t, data, []string{user}, func(string) string { return "not-a-uuid" })
+	}
+	return twinEdit{edit, edit}
+}
+
+// allEdits applies edits in turn.
+func allEdits(edits ...twinEdit) twinEdit {
+	apply := func(pick func(twinEdit) snapshotEdit) snapshotEdit {
+		return func(t *testing.T, data json.RawMessage) json.RawMessage {
+			for _, e := range edits {
+				data = pick(e)(t, data)
+			}
+			return data
+		}
+	}
+	return twinEdit{
+		worker: apply(func(e twinEdit) snapshotEdit { return e.worker }),
+		fake:   apply(func(e twinEdit) snapshotEdit { return e.fake }),
+	}
+}
+
+// takeBoth builds the idRestoreSetup tree on the worker and the fake and returns each one's snapshot data.
+func takeBoth(t *testing.T, client, fake removalAgreementEngine, treeType string) (json.RawMessage, json.RawMessage) {
+	t.Helper()
+	ctx := context.Background()
+	idRestoreSetup(t, client, treeType)
+	idRestoreSetup(t, fake, treeType)
+	workerTaken, err := client.TakeSnapshot(ctx, writerTree)
+	require.NoError(t, err)
+	fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
+	require.NoError(t, err)
+	return workerTaken.Data, fakeTaken.Data
+}
+
+// requireDecodeRefusalsAgree requires the worker to refuse at decode with want, and the fake to match it up to " at line".
+func requireDecodeRefusalsAgree(t *testing.T, want string, workerErr, fakeErr error) {
+	t.Helper()
+	var workerRefusal *EngineError
+	require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
+	require.Equal(t, "INVALID_PARAMS", workerRefusal.Code, "the worker's code")
+	require.Regexp(t, `^`+regexp.QuoteMeta(want)+snapshotPositionNote, workerRefusal.Message, "the worker's message")
+	requireRefusalsAgree(t, workerErr, fakeErr)
+}
+
+func TestEditTopLevel_KeepsTheKeyOrder(t *testing.T) {
+	data := json.RawMessage(`{"arena":{"b":1,"a":2},"width":3,"spillover":"breadth_first"}`)
+
+	assert.Equal(t, `{"arena":{"b":1,"a":2},"width":null,"spillover":"breadth_first"}`,
+		string(editTopLevel(t, data, "width", json.RawMessage("null"))))
+	assert.Equal(t, `{"arena":{"b":1,"a":2},"spillover":"breadth_first"}`, string(editTopLevel(t, data, "width", nil)))
+	assert.Equal(t, []string{"arena", "width", "spillover"}, topLevelKeys(t, data))
+}
+
+func TestEditNode_SetsOneNodeFieldOnEachEngine(t *testing.T) {
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			workerData, fakeData := takeBoth(t, client, fake, treeType)
+
+			edit := editNode(idRestoreChild, "depth", "null")
+			workerEdited := edit.worker(t, workerData)
+			fakeEdited := edit.fake(t, fakeData)
+
+			assert.Equal(t, topLevelKeys(t, workerData), topLevelKeys(t, workerEdited), "the worker's top-level key order")
+			type rawArena struct {
+				Nodes []json.RawMessage `json:"nodes"`
+				Index map[string]int    `json:"index"`
+			}
+			var before, after rawArena
+			require.NoError(t, json.Unmarshal(topLevelValue(t, workerData, "arena"), &before))
+			require.NoError(t, json.Unmarshal(topLevelValue(t, workerEdited, "arena"), &after))
+			child, root := after.Index[idRestoreChild], after.Index[idRestoreRoot]
+			assert.Equal(t, topLevelKeys(t, before.Nodes[child]), topLevelKeys(t, after.Nodes[child]), "the worker's node key order")
+			assert.Equal(t, "null", string(topLevelValue(t, after.Nodes[child], "depth")), "the worker's edited depth")
+			assert.Equal(t, "0", string(topLevelValue(t, after.Nodes[root], "depth")), "the worker's root depth")
+			var nodes map[string]map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(topLevelValue(t, fakeEdited, "nodes"), &nodes))
+			assert.Equal(t, "null", string(nodes[idRestoreChild]["depth"]), "the fake's edited depth")
+			assert.Equal(t, "0", string(nodes[idRestoreRoot]["depth"]), "the fake's root depth")
+		})
+	}
+}
+
+func TestDecodeRowEdits_LeaveAnUnchangedSnapshotRestorable(t *testing.T) {
+	ctx := context.Background()
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			workerData, fakeData := takeBoth(t, client, fake, treeType)
+			unchanged := allEdits(editNode(idRestoreChild, "depth", "1"), editNode(idRestoreChild, "enrolled_at", "200"))
+			keepArena := func(t *testing.T, data json.RawMessage) json.RawMessage {
+				return editTopLevel(t, data, "arena", topLevelValue(t, data, "arena"))
+			}
+
+			workerEdited := keepArena(t, unchanged.worker(t, workerData))
+			fakeEdited := unchanged.fake(t, fakeData)
+
+			require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, treeType, workerEdited), "the worker's restore")
+			require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, treeType, fakeEdited), "the fake's restore")
+		})
+	}
+}

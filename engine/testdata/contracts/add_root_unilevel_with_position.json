@@ -1,0 +1,31 @@
+{
+    "description": "add_root refuses a unilevel request that carries a position.",
+    "setup": [
+        {
+            "id": "s-1",
+            "op": "create_tree",
+            "params": {
+                "structure": "test",
+                "tree_type": "unilevel"
+            }
+        }
+    ],
+    "request": {
+        "id": "c-root-unilevel-pos",
+        "op": "add_root",
+        "params": {
+            "structure": "test",
+            "user_id": "00000000-0000-0000-0000-000000000001",
+            "position": 7,
+            "enrolled_at": 1000
+        }
+    },
+    "expected_response": {
+        "id": "c-root-unilevel-pos",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "add_root carries position 7; add_root takes no position"
+        }
+    }
+}

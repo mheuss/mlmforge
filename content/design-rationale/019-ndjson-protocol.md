@@ -142,7 +142,7 @@ which maps every `TreeError` variant, plus a few handler-level checks.
 | Code | Meaning |
 |------|---------|
 | `INVALID_REQUEST` | Request JSON itself is malformed |
-| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). A unilevel `add_node` that carries a `position` gets it too, as does a check of it. A unilevel tree has no slots (MLM-1204) |
+| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). A unilevel `add_node` that carries a `position` gets it too, as does a check of it. A unilevel tree has no slots (MLM-1204). A unilevel, binary or matrix `add_root` that carries a `position` gets it, as does a check of it (MLM-1219). A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207) |
 | `MISSING_PARAM` | A required parameter is absent |
 | `INVALID_UUID` | A user ID is not a valid UUID |
 | `UNKNOWN_OP` | Unrecognized operation name |

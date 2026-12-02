@@ -297,3 +297,59 @@ func TestFakeWriterEngine_RefusesAnUnknownTreeTypeAsTheWorkerDoes(t *testing.T) 
 		assert.NotContains(t, fake.trees, restoredTree)
 	})
 }
+
+// snapshotDecodeFault is a snapshot edit the worker refuses at decode, with its refusal up to " at line".
+type snapshotDecodeFault struct {
+	name, treeType string
+	edit           twinEdit
+	want           string
+}
+
+var snapshotDecodeFaults = []snapshotDecodeFault{
+	{"unilevel node depth null", treeTypeUnilevel, editNode(idRestoreChild, "depth", "null"),
+		"failed to deserialize unilevel snapshot: invalid type: null, expected u32"},
+	{"binary node depth null", treeTypeBinary, editNode(idRestoreChild, "depth", "null"),
+		"failed to deserialize binary snapshot: invalid type: null, expected u32"},
+	{"matrix node depth null", treeTypeMatrix, editNode(idRestoreChild, "depth", "null"),
+		"failed to deserialize matrix snapshot: invalid type: null, expected u32"},
+	{"unilevel node enrolled_at null", treeTypeUnilevel, editNode(idRestoreChild, "enrolled_at", "null"),
+		"failed to deserialize unilevel snapshot: invalid type: null, expected i64"},
+	{"binary node enrolled_at null", treeTypeBinary, editNode(idRestoreChild, "enrolled_at", "null"),
+		"failed to deserialize binary snapshot: invalid type: null, expected i64"},
+	{"matrix node enrolled_at null", treeTypeMatrix, editNode(idRestoreChild, "enrolled_at", "null"),
+		"failed to deserialize matrix snapshot: invalid type: null, expected i64"},
+}
+
+func TestFakeWriterEngine_RefusesASnapshotDecodeFaultAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range snapshotDecodeFaults {
+		t.Run(tc.name, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			workerData, fakeData := takeBoth(t, client, fake, tc.treeType)
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, tc.treeType, tc.edit.worker(t, workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, tc.treeType, tc.edit.fake(t, fakeData))
+
+			requireDecodeRefusalsAgree(t, tc.want, workerErr, fakeErr)
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
+	}
+}
+
+func TestFakeWriterEngine_RefusesASnapshotDecodeFaultBeforeTwoSpellings(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range snapshotDecodeFaults {
+		t.Run(tc.name, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			workerData, fakeData := twoSpellingsSnapshots(t, client, fake, tc.treeType)
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, tc.treeType, tc.edit.worker(t, workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, tc.treeType, tc.edit.fake(t, fakeData))
+
+			requireDecodeRefusalsAgree(t, tc.want, workerErr, fakeErr)
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
+	}
+}

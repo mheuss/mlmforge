@@ -1293,6 +1293,9 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if err != nil {
 		return err
 	}
+	if err := checkSnapshotFields(treeType, data); err != nil {
+		return err
+	}
 	if treeType == treeTypeBinary {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(data, &fields); err == nil {
@@ -1341,6 +1344,40 @@ func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
 		if string(list) == "null" {
 			return fakeEngineError("INVALID_PARAMS",
 				"failed to deserialize %s snapshot: invalid type: null, expected a sequence", treeType)
+		}
+	}
+	return nil
+}
+
+// fakeDecodeError refuses a treeType snapshot that does not decode.
+func fakeDecodeError(treeType, format string, args ...any) error {
+	return fakeEngineError("INVALID_PARAMS", "failed to deserialize %s snapshot: %s", treeType, fmt.Sprintf(format, args...))
+}
+
+// checkSnapshotFields refuses the first snapshot field value that does not decode, in a fixed field order.
+func checkSnapshotFields(treeType string, data json.RawMessage) error {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil
+	}
+	if err := checkSnapshotNodeFields(treeType, top["nodes"]); err != nil {
+		return err
+	}
+	return nil
+}
+
+// checkSnapshotNodeFields refuses a node whose depth or enrolment time is null.
+func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
+	var nodes map[string]map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &nodes) != nil {
+		return nil
+	}
+	for _, id := range slices.Sorted(maps.Keys(nodes)) {
+		if string(nodes[id]["depth"]) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected u32")
+		}
+		if string(nodes[id]["enrolled_at"]) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected i64")
 		}
 	}
 	return nil

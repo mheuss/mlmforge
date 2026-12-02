@@ -309,6 +309,37 @@ accepts. Confirm it with a control request that succeeds.
 Used for HEU-1078 on 2026-11-18, for the writer fake's root-sponsor and
 sponsor-chain checks.
 
+## Before you move a check in a double, list the real engine's whole sequence
+
+A check moved to match one ordering can land wrong against another. The new
+place is right against the neighbour you were looking at. It can be wrong
+against a check further along.
+
+Read the real engine's handler end to end before you move a check. Write
+down every check it runs, in order. For a restore, list the decode, then
+every validation check, each in the order the engine runs it. Then put the
+double's checks beside that list and compare the two.
+
+Found for MLM-1214 on 2026-12-01. Two fixes in a row each placed a new
+restore check correctly against one neighbour and wrongly against another.
+The first fix put the check ahead of the missing-field checks. The second
+put it ahead of the matrix width check. The worker ran both of those first.
+
+## Check a canonicalised key for a collision before you merge it
+
+A double that rewrites map keys into a canonical form can merge two spellings
+of one key without a word. The last key written wins. The double then accepts
+input the real engine refuses.
+
+Compare the keys as decoded, before any rewrite. Two decoded keys with one
+canonical form are a collision. Checking the canonical map finds nothing. The
+rewrite already merged the keys. Refuse a collision where the real engine
+would.
+
+Found for MLM-1214 on 2026-12-01. In the writer fake as it stood at f9c3bf6,
+a snapshot that held one user under two spellings restored. The worker refused
+that snapshot.
+
 ## Two offenders on one restore check need the setup's placement order
 
 Take a restore check that walks the arena slot by slot. When two nodes fail it,

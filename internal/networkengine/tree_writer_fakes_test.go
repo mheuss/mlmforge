@@ -99,6 +99,26 @@ func (t *fakeEngineTree) checkRoot(userID string) error {
 	return nil
 }
 
+// checkMatrixAddNode refuses a matrix add_node this tree cannot take.
+func (t *fakeEngineTree) checkMatrixAddNode(userID, sponsorID string) error {
+	if userID == nilUserID {
+		return fakeEngineError("NIL_USER_ID", "user id is the nil UUID")
+	}
+	if t.root == "" {
+		return fakeEngineError("TREE_EMPTY", "tree has no root node")
+	}
+	if _, ok := t.nodes[userID]; ok {
+		return fakeEngineError(engineCodeUserAlreadyExists, "user %s already exists in tree", userID)
+	}
+	if t.tanked(userID) {
+		return fakeEngineError("USER_IN_HOLDING_TANK", "user %s is in the holding tank", userID)
+	}
+	if _, ok := t.nodes[sponsorID]; !ok {
+		return fakeEngineError("SPONSOR_NOT_FOUND", "sponsor %s not found in tree", sponsorID)
+	}
+	return nil
+}
+
 // checkPlacement refuses a placement this tree cannot take.
 func (t *fakeEngineTree) checkPlacement(op, userID, parentID, sponsorID string, position int, hasPosition bool) error {
 	binary := op == "add_node" && t.treeType == treeTypeBinary
@@ -583,7 +603,12 @@ func (f *fakeWriterEngine) place(op, structure, userID, parentID, sponsorID stri
 	if err != nil {
 		return err
 	}
-	if err := t.checkPlacement(op, userID, parentID, sponsorID, position, hasPosition); err != nil {
+	if op == "add_node" && t.treeType == treeTypeMatrix {
+		if err := t.checkMatrixAddNode(userID, sponsorID); err != nil {
+			return err
+		}
+		parentID, position = t.freeSlot(sponsorID)
+	} else if err := t.checkPlacement(op, userID, parentID, sponsorID, position, hasPosition); err != nil {
 		return err
 	}
 	p, s := parentID, sponsorID
@@ -772,6 +797,9 @@ func (f *fakeWriterEngine) CheckMutation(_ context.Context, structure string, m 
 		t, user, parent, sponsor, err := f.placementTree(m.op, structure, user, parent, sponsor, position)
 		if err != nil {
 			return err
+		}
+		if m.op == "add_node" && t.treeType == treeTypeMatrix {
+			return fakeEngineError("UNSUPPORTED_OP", "check_mutation does not cover add_node on matrix trees")
 		}
 		if err := t.checkPlacement(m.op, user, parent, sponsor, position, hasPosition); err != nil {
 			return err
@@ -1243,6 +1271,11 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fakeEngineError("INVALID_PARAMS", "%s", err)
 	}
+	decoded := snap
+	snap, err := canonicalSnapshot(treeType, snap)
+	if err != nil {
+		return err
+	}
 	if treeType == treeTypeBinary {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(data, &fields); err == nil {
@@ -1258,9 +1291,12 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 				return fakeEngineError("INVALID_PARAMS", "failed to deserialize matrix snapshot: missing field `width`")
 			}
 		}
-		if snap.Width < 2 {
-			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares a width of %d; a matrix width is at least 2", snap.Width)
-		}
+	}
+	if treeType == treeTypeMatrix && snap.Width < 2 {
+		return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares a width of %d; a matrix width is at least 2", snap.Width)
+	}
+	if err := checkOneSpellingPerUser(decoded); err != nil {
+		return err
 	}
 	if snap.Nodes == nil {
 		snap.Nodes = map[string]EnginePosition{}
@@ -1289,6 +1325,96 @@ func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
 			return fakeEngineError("INVALID_PARAMS",
 				"failed to deserialize %s snapshot: invalid type: null, expected a sequence", treeType)
 		}
+	}
+	return nil
+}
+
+// snapshotID returns id's canonical spelling, or refuses a treeType snapshot that holds it.
+func snapshotID(treeType, id string) (string, error) {
+	canonical, err := parseRequestUUID("", id)
+	if err != nil {
+		return "", fakeEngineError("INVALID_PARAMS", "failed to deserialize %s snapshot: UUID parsing failed: %q is not a UUID",
+			treeType, id)
+	}
+	return canonical, nil
+}
+
+// canonicalSnapshot returns snap with every user ID in its canonical spelling, or refuses its first non-UUID ID.
+func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error) {
+	var err error
+	canon := func(id string) string {
+		if err != nil {
+			return id
+		}
+		var canonical string
+		canonical, err = snapshotID(treeType, id)
+		return canonical
+	}
+	canonPtr := func(id *string) *string {
+		if id == nil {
+			return nil
+		}
+		canonical := canon(*id)
+		return &canonical
+	}
+	out := snap
+	if snap.Root != "" {
+		out.Root = canon(snap.Root)
+	}
+	if snap.Nodes != nil {
+		out.Nodes = make(map[string]EnginePosition, len(snap.Nodes))
+		for _, key := range slices.Sorted(maps.Keys(snap.Nodes)) {
+			node := snap.Nodes[key]
+			node.UserID = canon(node.UserID)
+			node.ParentUserID = canonPtr(node.ParentUserID)
+			node.SponsorUserID = canonPtr(node.SponsorUserID)
+			out.Nodes[canon(key)] = node
+		}
+	}
+	if snap.Sponsored != nil {
+		out.Sponsored = make(map[string][]string, len(snap.Sponsored))
+		for _, key := range slices.Sorted(maps.Keys(snap.Sponsored)) {
+			recruits := make([]string, len(snap.Sponsored[key]))
+			for i, recruit := range snap.Sponsored[key] {
+				recruits[i] = canon(recruit)
+			}
+			out.Sponsored[canon(key)] = recruits
+		}
+	}
+	if snap.HoldingTank != nil {
+		out.HoldingTank = make([]HoldingTankEntryDTO, len(snap.HoldingTank))
+		for i, entry := range snap.HoldingTank {
+			entry.UserID = canon(entry.UserID)
+			entry.SponsorUserID = canonPtr(entry.SponsorUserID)
+			out.HoldingTank[i] = entry
+		}
+	}
+	return out, err
+}
+
+// checkOneSpellingPerUser refuses a snapshot that holds one user's node or recruit list under two spellings.
+func checkOneSpellingPerUser(snap fakeSnapshot) error {
+	nodes := map[string]bool{}
+	for _, key := range slices.Sorted(maps.Keys(snap.Nodes)) {
+		canonical, err := parseRequestUUID("", key)
+		if err != nil {
+			return err
+		}
+		if nodes[canonical] {
+			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds user %s under two spellings", canonical)
+		}
+		nodes[canonical] = true
+	}
+	lists := map[string]bool{}
+	for _, key := range slices.Sorted(maps.Keys(snap.Sponsored)) {
+		canonical, err := parseRequestUUID("", key)
+		if err != nil {
+			return err
+		}
+		if lists[canonical] {
+			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds two recruit lists for %s", canonical)
+		}
+		lists[canonical] = true
 	}
 	return nil
 }

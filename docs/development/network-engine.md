@@ -1069,7 +1069,7 @@ What `WriteResult` carries:
 - Load's `--tree-type` and matrix flags must match version 1, with `add-root`'s rule. Matrix flags left off match.
 - A fence refusal exits 1 and changes no store rows or projected version. The scratch engine may already be loaded, and is discarded.
 - A failed read of version 1, or of the projected version and rows, comes before any engine call, so it is a `TreeLoadRejectedError` of kind `store_read_failed` and follows the retry rule. Anything after the engine load is not retried.
-- A version 1 that is not a valid `root_added` also stops the load before any engine call. It is a `TreeLoadRejectedError` of kind `stored_root_invalid`, and it is not retried. Its message names the stream and version 1, so the operator can find the stored event (MLM-1218).
+- A version 1 that is not a valid `root_added` also stops the load before any engine call. It is a `TreeLoadRejectedError` of kind `stored_root_invalid`. It is not retried. Its message names the stream and version 1. The operator can use that to find the stored event (MLM-1218).
 - A tree created before migration 000009 has no projection row, and load refuses it once its stream passes version 1.
 
 ### Building A Tree From Its Stream

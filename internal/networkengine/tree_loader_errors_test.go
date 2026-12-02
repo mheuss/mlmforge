@@ -423,7 +423,7 @@ func TestTreeLoadErrors_DoNotAliasTheCallersSlice(t *testing.T) {
 // constant has to be added here to be covered.
 func TestTreeLoadErrors_EveryKindConstantIsNonEmpty(t *testing.T) {
 	for _, k := range []TreeLoadRejectionKind{
-		TreeLoadDataInvalid, TreeLoadConfigInvalid, TreeLoadStoreReadFailed,
+		TreeLoadDataInvalid, TreeLoadConfigInvalid, TreeLoadStoreReadFailed, TreeLoadStoredRootInvalid,
 	} {
 		assert.NotEmpty(t, k, "kind constant is empty")
 	}

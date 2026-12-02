@@ -387,7 +387,7 @@ func (w *TreeWriter) readShape(ctx context.Context, stream string) (shape treeSh
 	}
 	shape, err = readTreeShape(stream, first[0])
 	if err != nil {
-		return treeShape{}, false, err
+		return treeShape{}, false, &storedRootError{err: err}
 	}
 	return shape, true, nil
 }
@@ -520,6 +520,10 @@ func (w *TreeWriter) Load(ctx context.Context, r LoadRequest) (result LoadResult
 // records, or the requested one for an empty stream.
 func (w *TreeWriter) loadShape(ctx context.Context, tree, stream string, r LoadRequest) (treeShape, bool, error) {
 	recorded, found, err := w.readShape(ctx, stream)
+	var invalid *storedRootError
+	if errors.As(err, &invalid) {
+		return treeShape{}, false, newTreeLoadRejected(TreeLoadStoredRootInvalid, tree, nil, err.Error())
+	}
 	if err != nil {
 		return treeShape{}, false, rejectEarlyRead(tree, err)
 	}
@@ -551,6 +555,12 @@ type storeReadError struct {
 
 func (e *storeReadError) Error() string { return e.what + ": " + e.err.Error() }
 func (e *storeReadError) Unwrap() error { return e.err }
+
+// storedRootError is a stream's version 1 that is not a valid root_added.
+type storedRootError struct{ err error }
+
+func (e *storedRootError) Error() string { return e.err.Error() }
+func (e *storedRootError) Unwrap() error { return e.err }
 
 // prepared is the result of building a tree for one operation.
 type prepared struct {

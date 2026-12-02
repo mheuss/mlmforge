@@ -311,19 +311,19 @@ sponsor-chain checks.
 
 ## Before you move a check in a double, list the real engine's whole sequence
 
-A check moved to answer one order can land wrong against another. The new
+A check moved to match one ordering can land wrong against another. The new
 place is right against the neighbour you were looking at. It can be wrong
 against a check further along.
 
 Read the real engine's handler end to end before you move a check. Write
-down every check it runs, in order. For a restore that is the decode first,
-then every validation check in the order the engine runs them. Then put the
+down every check it runs, in order. For a restore, list the decode, then
+every validation check, each in the order the engine runs it. Then put the
 double's checks beside that list and compare the two.
 
-Found for MLM-1214 on 2026-12-01, as an example. Two fixes in a row each
-placed a new restore check correctly against one neighbour. The first came
-before the missing-field checks the worker reports first. The second came
-after matrix width, which the worker checks before anything else.
+Found for MLM-1214 on 2026-12-01. Two fixes in a row each placed a new
+restore check correctly against one neighbour and wrongly against another.
+The first fix put the check ahead of the missing-field checks. The second
+put it ahead of the matrix width check. The worker ran both of those first.
 
 ## Check a canonicalised key for a collision before you merge it
 
@@ -336,9 +336,9 @@ canonical form are a collision. Checking the canonical map finds nothing,
 because the rewrite already merged them. Refuse a collision where the real
 engine would.
 
-Found for MLM-1214 on 2026-12-01, as an example. f9c3bf6 let the writer fake
-restore a snapshot that held one user under two spellings. The worker refuses
-that snapshot.
+Found for MLM-1214 on 2026-12-01. At f9c3bf6, the writer fake let a snapshot
+that held one user under two spellings restore. The worker refused that
+snapshot.
 
 ## Two offenders on one restore check need the setup's placement order
 

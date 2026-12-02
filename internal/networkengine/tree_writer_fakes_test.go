@@ -1174,6 +1174,21 @@ type fakeSnapshot struct {
 	Spillover   string                    `json:"spillover,omitempty"`
 }
 
+// marshalFakeSnapshot encodes snap, writing holding_tank even when it is empty if withTank is set.
+func marshalFakeSnapshot(snap fakeSnapshot, withTank bool) ([]byte, error) {
+	if !withTank {
+		return json.Marshal(snap)
+	}
+	tank := snap.HoldingTank
+	if tank == nil {
+		tank = []HoldingTankEntryDTO{}
+	}
+	return json.Marshal(struct {
+		fakeSnapshot
+		HoldingTank []HoldingTankEntryDTO `json:"holding_tank"`
+	}{snap, tank})
+}
+
 func (f *fakeWriterEngine) TakeSnapshot(ctx context.Context, structure string) (*SnapshotResultDTO, error) {
 	f.calls = append(f.calls, "take_snapshot")
 	if f.takeErr != nil {
@@ -1201,18 +1216,7 @@ func (f *fakeWriterEngine) TakeSnapshot(ctx context.Context, structure string) (
 	if t.treeType == treeTypeMatrix {
 		snap.Spillover = "breadth_first"
 	}
-	var encoded any = snap
-	if t.treeType == treeTypeMatrix {
-		tank := t.tank
-		if tank == nil {
-			tank = []HoldingTankEntryDTO{}
-		}
-		encoded = struct {
-			fakeSnapshot
-			HoldingTank []HoldingTankEntryDTO `json:"holding_tank"`
-		}{snap, tank}
-	}
-	data, err := json.Marshal(encoded)
+	data, err := marshalFakeSnapshot(snap, t.treeType == treeTypeMatrix)
 	if err != nil {
 		return nil, err
 	}

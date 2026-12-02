@@ -342,6 +342,18 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize matrix snapshot: invalid type: null, expected a map"},
 	{"matrix holding_tank null", treeTypeMatrix, editTop("holding_tank", "null"),
 		"failed to deserialize matrix snapshot: invalid type: null, expected a sequence"},
+	{"binary slots true", treeTypeBinary, editTop("slots", "true"),
+		"failed to deserialize binary snapshot: invalid type: boolean `true`, expected a map"},
+	{"binary slots string", treeTypeBinary, editTop("slots", `"x"`),
+		`failed to deserialize binary snapshot: invalid type: string "x", expected a map`},
+	{"binary slots sequence", treeTypeBinary, editTop("slots", "[]"),
+		"failed to deserialize binary snapshot: invalid type: sequence, expected a map"},
+	{"binary slots 1.5", treeTypeBinary, editTop("slots", "1.5"),
+		"failed to deserialize binary snapshot: invalid type: number, expected a map"},
+	{"binary slots u64 max", treeTypeBinary, editTop("slots", "18446744073709551615"),
+		"failed to deserialize binary snapshot: invalid type: integer `18446744073709551615`, expected a map"},
+	{"binary slots -0", treeTypeBinary, editTop("slots", "-0"),
+		"failed to deserialize binary snapshot: invalid type: integer `0`, expected a map"},
 }
 
 func TestFakeWriterEngine_RefusesDepthFirstSpilloverAsTheWorkerDoes(t *testing.T) {

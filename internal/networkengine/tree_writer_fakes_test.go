@@ -1411,10 +1411,13 @@ func serdeUnexpected(raw json.RawMessage) string {
 	case bool:
 		return fmt.Sprintf("boolean `%t`", x)
 	case json.Number:
-		if _, err := x.Int64(); err == nil {
-			return fmt.Sprintf("integer `%s`", x)
+		if n, err := strconv.ParseInt(string(x), 10, 64); err == nil {
+			return fmt.Sprintf("integer `%d`", n)
 		}
-		return fmt.Sprintf("floating point `%s`", x)
+		if n, err := strconv.ParseUint(string(x), 10, 64); err == nil {
+			return fmt.Sprintf("integer `%d`", n)
+		}
+		return "number"
 	case string:
 		return fmt.Sprintf("string %q", x)
 	case []any:

@@ -328,17 +328,17 @@ put it ahead of the matrix width check. The worker ran both of those first.
 ## Check a canonicalised key for a collision before you merge it
 
 A double that rewrites map keys into a canonical form can merge two spellings
-of one key without a word. The last key written wins, and the double accepts
+of one key without a word. The last key written wins. The double then accepts
 input the real engine refuses.
 
 Compare the keys as decoded, before any rewrite. Two decoded keys with one
-canonical form are a collision. Checking the canonical map finds nothing,
-because the rewrite already merged them. Refuse a collision where the real
-engine would.
+canonical form are a collision. Checking the canonical map finds nothing. The
+rewrite already merged the keys. Refuse a collision where the real engine
+would.
 
-Found for MLM-1214 on 2026-12-01. At f9c3bf6, the writer fake let a snapshot
-that held one user under two spellings restore. The worker refused that
-snapshot.
+Found for MLM-1214 on 2026-12-01. In the writer fake as it stood at f9c3bf6,
+a snapshot that held one user under two spellings restored. The worker refused
+that snapshot.
 
 ## Two offenders on one restore check need the setup's placement order
 

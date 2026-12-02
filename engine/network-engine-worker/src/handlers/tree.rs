@@ -71,13 +71,22 @@ pub(crate) fn handle_create_tree(state: &mut WorkerState, request: &Request) -> 
                     );
                 }
             };
-            let spillover_str = match params.get("spillover").and_then(|v| v.as_str()) {
-                Some(s) => s,
+            let spillover_str = match params.get("spillover") {
+                Some(v) => match v.as_str() {
+                    Some(s) => s,
+                    None => {
+                        return Response::error(
+                            request.id.clone(),
+                            "INVALID_PARAMS",
+                            "spillover must be a string",
+                        );
+                    }
+                },
                 None => {
                     return Response::error(
                         request.id.clone(),
                         "MISSING_PARAM",
-                        "missing spillover (must be \"breadth_first\")",
+                        "missing spillover",
                     );
                 }
             };
@@ -239,6 +248,18 @@ fn add_root(state: &mut WorkerState, request: &Request, effect: Effect) -> Respo
         Ok(t) => t,
         Err(resp) => return resp,
     };
+
+    if let (
+        TreeInstance::Unilevel(_) | TreeInstance::Binary(_) | TreeInstance::Matrix(_),
+        Some(position),
+    ) = (&*tree, params.get("position"))
+    {
+        return Response::error(
+            request.id.clone(),
+            "INVALID_PARAMS",
+            format!("add_root carries position {position}; add_root takes no position"),
+        );
+    }
 
     let rid = request.id.as_str();
     match (tree, effect) {

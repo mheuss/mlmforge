@@ -1,0 +1,20 @@
+{
+    "description": "create_tree refuses a matrix request with no spillover key.",
+    "request": {
+        "id": "cm-missing-spill",
+        "op": "create_tree",
+        "params": {
+            "structure": "test",
+            "tree_type": "matrix",
+            "width": 3
+        }
+    },
+    "expected_response": {
+        "id": "cm-missing-spill",
+        "ok": false,
+        "error": {
+            "code": "MISSING_PARAM",
+            "message_contains": "missing spillover"
+        }
+    }
+}

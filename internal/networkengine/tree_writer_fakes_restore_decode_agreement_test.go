@@ -356,6 +356,58 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize binary snapshot: invalid type: integer `0`, expected a map"},
 }
 
+func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	const (
+		prefix        = "failed to deserialize matrix snapshot: "
+		nullDepth     = prefix + "invalid type: null, expected u32"
+		nullWidth     = prefix + "invalid type: null, expected u8"
+		sideways      = prefix + "unknown variant `sideways`, expected `breadth_first` or `depth_first`"
+		nullSlots     = prefix + "invalid type: null, expected a map"
+		noWidth       = prefix + "missing field `width`"
+		noSpillover   = prefix + "missing field `spillover`"
+		noSlots       = prefix + "missing field `slots`"
+		badSnapshotID = ""
+	)
+	for _, tc := range []struct {
+		name string
+		edit twinEdit
+		want string
+	}{
+		{"a node ID and its null depth", allEdits(editNode(idRestoreChild, "depth", "null"), breakID(idRestoreChild)),
+			badSnapshotID},
+		{"a node ID and width", allEdits(breakID(idRestoreOther), editTop("width", "null")), badSnapshotID},
+		{"node depth and width", allEdits(editNode(idRestoreChild, "depth", "null"), editTop("width", "null")), nullDepth},
+		{"width and spillover", allEdits(editTop("width", "null"), editTop("spillover", `"sideways"`)), nullWidth},
+		{"spillover and slots", allEdits(editTop("spillover", `"sideways"`), editTop("slots", "null")), sideways},
+		{"slots and holding_tank", allEdits(editTop("slots", "null"), editTop("holding_tank", "null")), nullSlots},
+		{"width and a tank ID", allEdits(breakID(idRestoreTank), editTop("width", "null")), nullWidth},
+		{"a tank ID and a missing spillover", allEdits(breakID(idRestoreTank), dropTopField("spillover")), badSnapshotID},
+		{"width and a missing holding_tank", allEdits(editTop("width", "null"), dropTopField("holding_tank")), nullWidth},
+		{"missing width and spillover", allEdits(dropTopField("width"), dropTopField("spillover")), noWidth},
+		{"missing spillover and slots", allEdits(dropTopField("spillover"), dropTopField("slots")), noSpillover},
+		{"missing slots and holding_tank", allEdits(dropTopField("slots"), dropTopField("holding_tank")), noSlots},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			workerData, fakeData := takeBoth(t, client, fake, treeTypeMatrix)
+			require.Equal(t, []string{"arena", "width", "spillover", "slots", "holding_tank"}, topLevelKeys(t, workerData),
+				"the worker's snapshot key order")
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, tc.edit.worker(t, workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, tc.edit.fake(t, fakeData))
+
+			if tc.want == badSnapshotID {
+				requireSnapshotIDRefusalsAgree(t, treeTypeMatrix, workerErr, fakeErr)
+			} else {
+				requireDecodeRefusalsAgree(t, tc.want, workerErr, fakeErr)
+			}
+			assert.NotContains(t, fake.trees, restoredTree)
+		})
+	}
+}
+
 func TestFakeWriterEngine_RefusesDepthFirstSpilloverAsTheWorkerDoes(t *testing.T) {
 	ctx := context.Background()
 	const depthFirst = "INCONSISTENT_SNAPSHOT: the tree declares depth-first spillover; this engine places breadth-first"

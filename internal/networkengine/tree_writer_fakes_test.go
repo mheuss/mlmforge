@@ -1297,6 +1297,9 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if err := checkSnapshotFields(treeType, data); err != nil {
 		return err
 	}
+	if snap.HoldingTank, err = canonicalTank(treeType, snap.HoldingTank); err != nil {
+		return err
+	}
 	if err := checkSnapshotFieldsPresent(treeType, data); err != nil {
 		return err
 	}
@@ -1499,15 +1502,31 @@ func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error)
 			out.Sponsored[canon(key)] = recruits
 		}
 	}
-	if snap.HoldingTank != nil {
-		out.HoldingTank = make([]HoldingTankEntryDTO, len(snap.HoldingTank))
-		for i, entry := range snap.HoldingTank {
-			entry.UserID = canon(entry.UserID)
-			entry.SponsorUserID = canonPtr(entry.SponsorUserID)
-			out.HoldingTank[i] = entry
-		}
-	}
 	return out, err
+}
+
+// canonicalTank returns tank with every user ID in its canonical spelling, or refuses its first non-UUID ID.
+func canonicalTank(treeType string, tank []HoldingTankEntryDTO) ([]HoldingTankEntryDTO, error) {
+	if tank == nil {
+		return nil, nil
+	}
+	out := make([]HoldingTankEntryDTO, len(tank))
+	for i, entry := range tank {
+		user, err := snapshotID(treeType, entry.UserID)
+		if err != nil {
+			return nil, err
+		}
+		entry.UserID = user
+		if entry.SponsorUserID != nil {
+			sponsor, err := snapshotID(treeType, *entry.SponsorUserID)
+			if err != nil {
+				return nil, err
+			}
+			entry.SponsorUserID = &sponsor
+		}
+		out[i] = entry
+	}
+	return out, nil
 }
 
 // checkOneSpellingPerUser refuses a snapshot that holds one user's node or recruit list under two spellings.

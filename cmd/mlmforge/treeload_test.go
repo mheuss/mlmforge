@@ -141,6 +141,14 @@ func TestTreeLoadRetryable(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "a stored root that fails validation is not retryable",
+			err: &networkengine.TreeLoadRejectedError{
+				Kind: networkengine.TreeLoadStoredRootInvalid,
+				Err:  safeToRetryErr{errors.New("wrote no bytes")},
+			},
+			want: false,
+		},
+		{
 			name: "an untyped error is not retryable",
 			err:  errors.New("something else"),
 			want: false,

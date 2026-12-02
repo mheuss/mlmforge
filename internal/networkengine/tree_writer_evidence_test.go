@@ -59,6 +59,9 @@ func TestRejectionEvidence_RefusesWhatSaysNothingAboutTheEvent(t *testing.T) {
 		"a load whose store read failed": &TreeLoadRejectedError{
 			TreeID: writerTree, Kind: TreeLoadStoreReadFailed, Err: errors.New("connection reset"),
 		},
+		"a load whose stored root is invalid": &TreeLoadRejectedError{
+			TreeID: writerTree, Kind: TreeLoadStoredRootInvalid,
+		},
 		"a fence refusal":                       &StreamMovedError{TreeID: writerTree, LoadedVersion: 1, LastVersion: 3},
 		"a replayed placement outside catch-up": fmt.Errorf("x: %w", ErrReplayedPlacement),
 		"a refusal code outside catch-up":       fakeEngineError("SPONSOR_NOT_FOUND", "refused"),
@@ -97,6 +100,18 @@ func TestRejectionEvidence_CountsALoadStoppedOnlyByTheStuckRow(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, got)
+}
+
+func TestRejectionEvidence_RefusesAStoredRootRefusalBesideAStuckRow(t *testing.T) {
+	env := newWriterEnv()
+	stuck := stuckPlacement(t, env)
+	w, _ := env.writer()
+	retryErr := &TreeLoadRejectedError{TreeID: writerTree, Kind: TreeLoadStoredRootInvalid}
+
+	got, err := w.rejectionEvidence(context.Background(), writerTree, unilevelShape, stuck, retryErr)
+
+	require.NoError(t, err)
+	assert.False(t, got)
 }
 
 func TestRejectionEvidence_RefusesADropStageFailureAroundEvidence(t *testing.T) {

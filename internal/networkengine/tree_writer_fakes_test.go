@@ -1366,15 +1366,15 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if !known {
 		return fakeEngineError("INVALID_PARAMS", "unknown tree_type: %s", treeType)
 	}
+	if err := checkSnapshotNodeUserIDs(treeType, data); err != nil {
+		return err
+	}
 	if err := checkNoNullRecruitList(treeType, data); err != nil {
 		return err
 	}
 	var snap fakeSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fakeEngineError("INVALID_PARAMS", "%s", err)
-	}
-	if err := checkSnapshotNodeUserIDs(treeType, data); err != nil {
-		return err
 	}
 	decoded := snap
 	snap, err := canonicalSnapshot(treeType, snap)
@@ -1444,8 +1444,16 @@ func checkSnapshotNodeUserIDs(treeType string, data json.RawMessage) error {
 		return nil
 	}
 	for _, id := range slices.Sorted(maps.Keys(top.Nodes)) {
-		userID, held := top.Nodes[id]["user_id"]
+		node := top.Nodes[id]
+		userID, held := node["user_id"]
 		if !held {
+			// A null later in the node is refused before a field the node lacks.
+			if string(node["depth"]) == "null" {
+				return fakeDecodeError(treeType, "invalid type: null, expected u32")
+			}
+			if string(node["enrolled_at"]) == "null" {
+				return fakeDecodeError(treeType, "invalid type: null, expected i64")
+			}
 			return fakeDecodeError(treeType, "missing field `user_id`")
 		}
 		if string(userID) == "null" {

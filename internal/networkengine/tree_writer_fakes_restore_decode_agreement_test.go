@@ -401,6 +401,7 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 	const (
 		prefix        = "failed to deserialize matrix snapshot: "
 		nullDepth     = prefix + "invalid type: null, expected u32"
+		nullEnrolled  = prefix + "invalid type: null, expected i64"
 		nullWidth     = prefix + "invalid type: null, expected u8"
 		sideways      = prefix + "unknown variant `sideways`, expected `breadth_first` or `depth_first`"
 		nullSlots     = prefix + "invalid type: null, expected a map"
@@ -417,6 +418,10 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 		{"a node ID and its null depth", allEdits(editNode(idRestoreChild, "depth", "null"), breakID(idRestoreChild)),
 			badSnapshotID},
 		{"a node ID and width", allEdits(breakID(idRestoreOther), editTop("width", "null")), badSnapshotID},
+		{"a missing node user_id and its null depth",
+			allEdits(dropNode(idRestoreChild, "user_id"), editNode(idRestoreChild, "depth", "null")), nullDepth},
+		{"a missing node user_id and its null enrolled_at",
+			allEdits(dropNode(idRestoreChild, "user_id"), editNode(idRestoreChild, "enrolled_at", "null")), nullEnrolled},
 		{"node depth and width", allEdits(editNode(idRestoreChild, "depth", "null"), editTop("width", "null")), nullDepth},
 		{"width and spillover", allEdits(editTop("width", "null"), editTop("spillover", `"sideways"`)), nullWidth},
 		{"spillover and slots", allEdits(editTop("spillover", `"sideways"`), editTop("slots", "null")), sideways},

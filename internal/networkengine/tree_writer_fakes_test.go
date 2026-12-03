@@ -1643,7 +1643,7 @@ func checkTankEntries(treeType string, raw json.RawMessage) error {
 	return nil
 }
 
-// requiredSnapshotFields lists the top-level fields each tree snapshot must hold, as the worker names them.
+// requiredSnapshotFields lists the top-level fields each tree snapshot must hold.
 var requiredSnapshotFields = map[string][]string{
 	treeTypeUnilevel: {"arena"},
 	treeTypeBinary:   {"arena", "slots"},

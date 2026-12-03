@@ -549,9 +549,9 @@ The writer fake computes `ChildCount`, `DownlineCounts` and the unilevel
 - A unilevel child's position is its place in attach order. A removal moves each
   later sibling up one.
 
-An agreement test compares every field the worker returns for a position, on all
-three tree types, before and after a removal and a restore. The HEU-1090 sweep
+An agreement test compares every field the worker returns for a position. It
+runs on all three tree types, before and after a removal and a restore. The HEU-1090 sweep
 compares the counts too.
 
 Decided for MLM-1115 on 2026-12-03. The fake returned 0 and an empty map for
-every user, and a unilevel position of 0 for every child.
+every user. It returned a unilevel position of 0 for every child.

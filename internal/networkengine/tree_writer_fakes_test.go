@@ -1239,7 +1239,8 @@ func TestFakeWriterEngine_ListsRecruitsInTheOrderTheyArePlaced(t *testing.T) {
 func TestFakeWriterEngine_PlacesIntoARestoredRootOnlyTree(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
-	data := `{"root":"` + writerRoot + `","nodes":{"` + writerRoot + `":{"user_id":"` + writerRoot + `"}}}`
+	data := `{"root":"` + writerRoot + `","nodes":{"` + writerRoot + `":{"user_id":"` + writerRoot +
+		`","depth":0,"enrolled_at":1}}}`
 	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, treeTypeUnilevel, json.RawMessage(data)))
 
 	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
@@ -1494,7 +1495,7 @@ func checkSnapshotFields(treeType string, data json.RawMessage) error {
 	return nil
 }
 
-// checkSnapshotNodeFields refuses a node whose depth or enrolment time is null.
+// checkSnapshotNodeFields refuses a node whose depth or enrolment time is null or absent.
 func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
 	var nodes map[string]map[string]json.RawMessage
 	if len(raw) == 0 || json.Unmarshal(raw, &nodes) != nil {
@@ -1506,6 +1507,11 @@ func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
 		}
 		if string(nodes[id]["enrolled_at"]) == "null" {
 			return fakeDecodeError(treeType, "invalid type: null, expected i64")
+		}
+		for _, field := range []string{"depth", "enrolled_at"} {
+			if _, held := nodes[id][field]; !held {
+				return fakeDecodeError(treeType, "missing field `%s`", field)
+			}
 		}
 	}
 	return nil
@@ -1951,8 +1957,9 @@ func TestFakeWriterEngine_RestoresATreeAfterASponsorIsRemoved(t *testing.T) {
 
 func TestFakeWriterEngine_RefusesASnapshotWithAnAbsentParent(t *testing.T) {
 	engine := newFakeWriterEngine()
-	data := `{"root":"` + writerRoot + `","nodes":{"` + writerRoot + `":{"user_id":"` + writerRoot + `"},"` +
-		writerOther + `":{"user_id":"` + writerOther + `","parent_user_id":"` + writerChild + `"}}}`
+	data := `{"root":"` + writerRoot + `","nodes":{"` + writerRoot + `":{"user_id":"` + writerRoot +
+		`","depth":0,"enrolled_at":1},"` + writerOther + `":{"user_id":"` + writerOther + `","parent_user_id":"` +
+		writerChild + `","depth":1,"enrolled_at":2}}}`
 
 	err := engine.RestoreSnapshot(context.Background(), writerTree, treeTypeUnilevel, json.RawMessage(data))
 

@@ -382,6 +382,18 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize binary snapshot: missing field `user_id`"},
 	{"matrix node user_id missing", treeTypeMatrix, dropNode(idRestoreChild, "user_id"),
 		"failed to deserialize matrix snapshot: missing field `user_id`"},
+	{"unilevel node depth missing", treeTypeUnilevel, dropNode(idRestoreChild, "depth"),
+		"failed to deserialize unilevel snapshot: missing field `depth`"},
+	{"binary node depth missing", treeTypeBinary, dropNode(idRestoreChild, "depth"),
+		"failed to deserialize binary snapshot: missing field `depth`"},
+	{"matrix node depth missing", treeTypeMatrix, dropNode(idRestoreChild, "depth"),
+		"failed to deserialize matrix snapshot: missing field `depth`"},
+	{"unilevel node enrolled_at missing", treeTypeUnilevel, dropNode(idRestoreChild, "enrolled_at"),
+		"failed to deserialize unilevel snapshot: missing field `enrolled_at`"},
+	{"binary node enrolled_at missing", treeTypeBinary, dropNode(idRestoreChild, "enrolled_at"),
+		"failed to deserialize binary snapshot: missing field `enrolled_at`"},
+	{"matrix node enrolled_at missing", treeTypeMatrix, dropNode(idRestoreChild, "enrolled_at"),
+		"failed to deserialize matrix snapshot: missing field `enrolled_at`"},
 }
 
 func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *testing.T) {

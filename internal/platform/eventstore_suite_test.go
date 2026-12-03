@@ -448,18 +448,20 @@ func testAppendAndRead(t *testing.T, newStore func(t *testing.T) EventStore) {
 
 	t.Run("a payload reads back equal as JSON, not byte for byte", func(t *testing.T) {
 		for _, raw := range []string{`{"a":1,"a":2}`, `1E+2`} {
-			s := newStore(t)
-			require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{
-				ID: "00000000-0000-0000-0000-000000000001", Type: "OrderCreated",
-				Payload: json.RawMessage(raw), Metadata: json.RawMessage(raw),
-			}}))
+			t.Run(fmt.Sprintf("%q", raw), func(t *testing.T) {
+				s := newStore(t)
+				require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{
+					ID: "00000000-0000-0000-0000-000000000001", Type: "OrderCreated",
+					Payload: json.RawMessage(raw), Metadata: json.RawMessage(raw),
+				}}))
 
-			got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+				got, err := s.ReadStream(ctx, "order-abc", 1, 0)
 
-			require.NoError(t, err)
-			require.Len(t, got, 1)
-			assert.JSONEq(t, raw, string(got[0].Payload))
-			assert.JSONEq(t, raw, string(got[0].Metadata))
+				require.NoError(t, err)
+				require.Len(t, got, 1)
+				assert.JSONEq(t, raw, string(got[0].Payload))
+				assert.JSONEq(t, raw, string(got[0].Metadata))
+			})
 		}
 	})
 }

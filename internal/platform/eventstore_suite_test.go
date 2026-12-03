@@ -445,6 +445,23 @@ func testAppendAndRead(t *testing.T, newStore func(t *testing.T) EventStore) {
 		require.Len(t, got, 1)
 		assert.Nil(t, got[0].Metadata)
 	})
+
+	t.Run("a payload reads back equal as JSON, not byte for byte", func(t *testing.T) {
+		for _, raw := range []string{`{"a":1,"a":2}`, `1E+2`} {
+			s := newStore(t)
+			require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{
+				ID: "00000000-0000-0000-0000-000000000001", Type: "OrderCreated",
+				Payload: json.RawMessage(raw), Metadata: json.RawMessage(raw),
+			}}))
+
+			got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.JSONEq(t, raw, string(got[0].Payload))
+			assert.JSONEq(t, raw, string(got[0].Metadata))
+		}
+	})
 }
 
 func TestMemoryEventStore_AppendAndRead(t *testing.T) {
@@ -1018,7 +1035,7 @@ func TestPostgresEventStore_UnstorableEvents(t *testing.T) {
 func testStorableEvents(t *testing.T, newStore func(t *testing.T) EventStore) {
 	ctx := context.Background()
 	for _, raw := range []string{
-		`1`, `"x"`, `null`, `true`, ` {} `, "\t[1,{\"a\":[]}]\n", `-0`, `1E+2`, `{"a":1,"a":2}`,
+		`1`, `"x"`, `null`, `true`, ` {} `, "\t[1,{\"a\":[]}]\n", `-0`,
 		`{"a":"\\u0000"}`,
 		`{"a":"\\\\u0000"}`,
 		`{"a":"\u0001"}`,

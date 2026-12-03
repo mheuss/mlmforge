@@ -228,8 +228,9 @@ Sources: `jsonb.c`, `jsonb_util.c` and `stringinfo.c` on `REL_16_STABLE`.
 | A conversion or lexer buffer past 1 GiB minus 1 | allocator | XX000 | far over the cap | `enlargeStringInfo` in `stringinfo.c` |
 | Input over 1 GB | allocator or protocol | not measured | over 1 GB | `stringinfo.c` |
 
-Measured on 16.14: the container, array and object rows. From the source only:
-the scalar-root, decoded-string, buffer and 1 GB rows.
+Checked bytes are what the second container check below sums. Measured on
+16.14: the container, array and object rows. From the source only: the
+scalar-root, decoded-string, buffer and 1 GB rows.
 
 The fixed limits:
 
@@ -237,8 +238,7 @@ The fixed limits:
 - `convertJsonbArray` and `convertJsonbObject` check each container twice
   against 268,435,455 bytes. The first check sums the children's data lengths.
   The second check sums the container's pad, its 4-byte header, its 4-byte
-  JEntries and its children's data. It always binds. Checked bytes are what the
-  second check sums.
+  JEntries and its children's data. It always binds.
 - The limit is per container, not per document.
 
 The allocator boundaries:
@@ -328,10 +328,10 @@ with no pad. The bound above does not cover it, since `1` is 1 byte of text and
 | String of decoded length L ≤ T − 2 | 8 + L ≤ T + 6 | 33,554,438 bytes |
 | `true`, `false`, `null` | 8 | 8 bytes |
 
-The numeric sizes come from a model of the Postgres 16 layout. The model matched
-`pg_column_size(expr::jsonb)` on 3,262 of 3,262 documents on 16.14, with 946
-distinct sizes. The measured worst ratio is 6.0, for an array of one-digit
-numbers. The bound uses a pad of 3 that a run of numbers never gets.
+The numeric sizes come from a model of the Postgres 16 layout. The model
+matched `pg_column_size(expr::jsonb)` on 3,262 of 3,262 documents on 16.14,
+with 946 distinct sizes. The measured worst ratio is 6.0, for an array of
+one-digit numbers. The bound uses a pad of 3 that a run of numbers never gets.
 
 ### Measured
 
@@ -362,10 +362,10 @@ MLM-1221 left these unchecked:
 
 - Values over 32 MiB that Postgres would store. Both twins refuse them.
 - A large batch of 32 MiB events in one transaction. On 2026-12-03 the Postgres
-  event store sent one INSERT per event, in one transaction. Each INSERT is its
-  own protocol message. So the 1 GB limit
-  applies per event, and one event carries at most 2 × 32 MiB. A batch of many
-  such events was not measured.
+  event store sent one INSERT per event, in one transaction. Each INSERT's
+  parameters travel in their own Bind message. So the 1 GB limit applies per
+  event, and one event carries at most 2 × 32 MiB. A batch of many such events
+  was not measured.
 - jsonb built inside Postgres, such as by SQL functions. The cap covers raw
   JSON text through Append.
 - A build other than 64-bit. The allocator boundaries move with the struct

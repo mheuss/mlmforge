@@ -95,14 +95,18 @@ func setWorkerNodeField(t *testing.T, data json.RawMessage, user, field string, 
 	return editTopLevel(t, data, "arena", encoded)
 }
 
-// setFakeNodeField sets field on user's node in fake snapshot data.
+// setFakeNodeField sets field on user's node in fake snapshot data, or removes it when value is nil.
 func setFakeNodeField(t *testing.T, data json.RawMessage, user, field string, value json.RawMessage) json.RawMessage {
 	t.Helper()
 	var nodes map[string]map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(topLevelValue(t, data, "nodes"), &nodes))
 	require.Contains(t, nodes, user, "the fake's nodes")
 	require.Contains(t, nodes[user], field, "the fake's node fields")
-	nodes[user][field] = value
+	if value == nil {
+		delete(nodes[user], field)
+	} else {
+		nodes[user][field] = value
+	}
 	encoded, err := json.Marshal(nodes)
 	require.NoError(t, err)
 	return editTopLevel(t, data, "nodes", encoded)
@@ -138,6 +142,18 @@ func editNode(user, field, value string) twinEdit {
 		},
 		fake: func(t *testing.T, data json.RawMessage) json.RawMessage {
 			return setFakeNodeField(t, data, user, field, json.RawMessage(value))
+		},
+	}
+}
+
+// dropNode removes a field from user's node on both engines.
+func dropNode(user, field string) twinEdit {
+	return twinEdit{
+		worker: func(t *testing.T, data json.RawMessage) json.RawMessage {
+			return setWorkerNodeField(t, data, user, field, nil)
+		},
+		fake: func(t *testing.T, data json.RawMessage) json.RawMessage {
+			return setFakeNodeField(t, data, user, field, nil)
 		},
 	}
 }
@@ -354,6 +370,18 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize binary snapshot: invalid type: integer `18446744073709551615`, expected a map"},
 	{"binary slots -0", treeTypeBinary, editTop("slots", "-0"),
 		"failed to deserialize binary snapshot: invalid type: integer `0`, expected a map"},
+	{"unilevel node user_id null", treeTypeUnilevel, editNode(idRestoreChild, "user_id", "null"),
+		"failed to deserialize unilevel snapshot: invalid type: null, expected a formatted UUID string"},
+	{"binary node user_id null", treeTypeBinary, editNode(idRestoreChild, "user_id", "null"),
+		"failed to deserialize binary snapshot: invalid type: null, expected a formatted UUID string"},
+	{"matrix node user_id null", treeTypeMatrix, editNode(idRestoreChild, "user_id", "null"),
+		"failed to deserialize matrix snapshot: invalid type: null, expected a formatted UUID string"},
+	{"unilevel node user_id missing", treeTypeUnilevel, dropNode(idRestoreChild, "user_id"),
+		"failed to deserialize unilevel snapshot: missing field `user_id`"},
+	{"binary node user_id missing", treeTypeBinary, dropNode(idRestoreChild, "user_id"),
+		"failed to deserialize binary snapshot: missing field `user_id`"},
+	{"matrix node user_id missing", treeTypeMatrix, dropNode(idRestoreChild, "user_id"),
+		"failed to deserialize matrix snapshot: missing field `user_id`"},
 }
 
 func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *testing.T) {

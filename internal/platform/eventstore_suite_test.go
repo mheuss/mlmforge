@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1009,6 +1010,101 @@ func TestMemoryEventStore_StorableEvents(t *testing.T) {
 
 func TestPostgresEventStore_StorableEvents(t *testing.T) {
 	testStorableEvents(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
+}
+
+// storableNumbers returns numbers on the near side of each Postgres numeric limit.
+func storableNumbers() []string {
+	return []string{
+		`1e131071`,
+		`9.999e131071`,
+		`-9.999e131071`,
+		`0.1e131072`,
+		`1` + strings.Repeat("0", 131071),
+		`1e00000000000000000000131071`,
+		`1e-16383`,
+		`-1e-16383`,
+		`1.` + strings.Repeat("0", 16383),
+		`0e-16383`,
+		`0e1073741823`,
+		`0e+1073741823`,
+		`-0e1073741823`,
+	}
+}
+
+// decimalValue is a JSON number reduced to its sign, its significant digits and the power of ten of the first one.
+type decimalValue struct {
+	negative bool
+	digits   string
+	lead     int
+}
+
+// valueOf reduces the JSON number literal lit to a decimalValue.
+func valueOf(t *testing.T, lit string) decimalValue {
+	t.Helper()
+	unsigned := strings.TrimPrefix(lit, "-")
+	mantissa, exponent, hasExponent := strings.Cut(strings.ToLower(unsigned), "e")
+	exp := 0
+	if hasExponent {
+		var err error
+		exp, err = strconv.Atoi(exponent)
+		require.NoError(t, err, "the exponent of %.40s", lit)
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	all := whole + fraction
+	significant := strings.TrimLeft(all, "0")
+	if significant == "" {
+		return decimalValue{digits: "0"}
+	}
+	return decimalValue{
+		negative: unsigned != lit,
+		digits:   strings.TrimRight(significant, "0"),
+		lead:     len(whole) - 1 - (len(all) - len(significant)) + exp,
+	}
+}
+
+// memberA returns the literal text of the number in member "a" of raw.
+func memberA(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	var v struct {
+		A json.Number `json:"a"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	return string(v.A)
+}
+
+// testStorableNumbers checks that Append stores each number on the near side of a numeric limit and reads back its value.
+func testStorableNumbers(t *testing.T, newStore func(t *testing.T) EventStore) {
+	ctx := context.Background()
+	for _, lit := range storableNumbers() {
+		name := lit
+		if len(name) > 40 {
+			name = fmt.Sprintf("%s... (%d bytes)", name[:12], len(name))
+		}
+		t.Run(name+" is stored and reads back with its value", func(t *testing.T) {
+			s := newStore(t)
+			raw := json.RawMessage(`{"a":` + lit + `}`)
+
+			require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{
+				ID: "00000000-0000-0000-0000-000000000001", Type: "OrderCreated",
+				Payload: raw, Metadata: raw,
+			}}))
+
+			got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			want := valueOf(t, lit)
+			assert.Equal(t, want, valueOf(t, memberA(t, got[0].Payload)))
+			assert.Equal(t, want, valueOf(t, memberA(t, got[0].Metadata)))
+		})
+	}
+}
+
+func TestMemoryEventStore_StorableNumbers(t *testing.T) {
+	testStorableNumbers(t, func(*testing.T) EventStore { return NewMemoryEventStore() })
+}
+
+func TestPostgresEventStore_StorableNumbers(t *testing.T) {
+	testStorableNumbers(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
 }
 
 // unstorableName is one stream name and one category the event store must refuse.

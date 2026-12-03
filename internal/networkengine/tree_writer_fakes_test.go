@@ -1434,7 +1434,7 @@ func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
 	return nil
 }
 
-// checkSnapshotNodes refuses the first decode fault in the snapshot's nodes and recruit lists.
+// checkSnapshotNodes refuses the first decode fault in the snapshot's root, nodes and recruit lists.
 func checkSnapshotNodes(treeType string, data json.RawMessage) error {
 	var top struct {
 		Root      json.RawMessage                       `json:"root"`
@@ -1445,13 +1445,21 @@ func checkSnapshotNodes(treeType string, data json.RawMessage) error {
 		return nil
 	}
 	ids := slices.Sorted(maps.Keys(top.Nodes))
+	listIDs := slices.Sorted(maps.Keys(top.Sponsored))
+	nullLists := 0
+	for _, id := range listIDs {
+		if string(top.Sponsored[id]) == "null" {
+			nullLists++
+		}
+	}
 	// Each class of fault is checked on every node before the next class.
-	// Reordering the classes changes which of two faults in different nodes is refused.
-	for _, id := range slices.Sorted(maps.Keys(top.Sponsored)) {
+	// Reordering the classes changes which of two faults is refused.
+	for _, id := range listIDs {
 		if string(top.Sponsored[id]) != "null" {
 			continue
 		}
-		if node, held := top.Nodes[id]; held {
+		// With a second null list, this node's own user_id may not be the first fault.
+		if node, held := top.Nodes[id]; held && nullLists == 1 {
 			if string(node["user_id"]) == "null" {
 				return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
 			}
@@ -1476,7 +1484,7 @@ func checkSnapshotNodes(treeType string, data json.RawMessage) error {
 			}
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(top.Sponsored)) {
+	for _, id := range listIDs {
 		if _, err := snapshotID(treeType, id); err != nil {
 			return err
 		}

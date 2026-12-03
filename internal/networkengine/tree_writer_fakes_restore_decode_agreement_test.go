@@ -500,6 +500,7 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 		nullDepth     = prefix + "invalid type: null, expected u32"
 		nullEnrolled  = prefix + "invalid type: null, expected i64"
 		nullRecruits  = prefix + "invalid type: null, expected a sequence"
+		nullUserID    = prefix + "invalid type: null, expected a formatted UUID string"
 		nullWidth     = prefix + "invalid type: null, expected u8"
 		sideways      = prefix + "unknown variant `sideways`, expected `breadth_first` or `depth_first`"
 		nullSlots     = prefix + "invalid type: null, expected a map"
@@ -533,6 +534,15 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 			allEdits(editNode(idRestoreRoot, "depth", "null"), dropNode(idRestoreChild, "user_id")), nullDepth},
 		{"a node ID and its null recruit list",
 			allEdits(nullRecruitList(idRestoreChild), breakID(idRestoreChild)), badSnapshotID},
+		{"the root's null recruit list and a child's bad user_id",
+			allEdits(nullRecruitList(idRestoreRoot), editNode(idRestoreChild, "user_id", `"not-a-uuid"`)), nullRecruits},
+		{"a node's null user_id and its null depth",
+			allEdits(editNode(idRestoreChild, "user_id", "null"), editNode(idRestoreChild, "depth", "null")), nullUserID},
+		{"a node's null user_id and its null recruit list",
+			allEdits(editNode(idRestoreChild, "user_id", "null"), nullRecruitList(idRestoreChild)), nullUserID},
+		{"the root's null recruit list, and an early-sorting child's bad ID and null recruit list",
+			allEdits(nullRecruitList(idRestoreRoot), nullRecruitList(idRestoreChild),
+				respellUser(idRestoreChild, "0-not-a-uuid")), nullRecruits},
 		{"a late-sorting root's null recruit list and a child's null depth",
 			allEdits(late, nullRecruitList(lateRoot), editNode(idRestoreChild, "depth", "null")), nullRecruits},
 		{"a late-sorting root's null recruit list and a child's missing user_id",

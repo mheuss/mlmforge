@@ -1506,8 +1506,13 @@ func checkSnapshotFields(treeType string, data json.RawMessage) error {
 			return err
 		}
 	}
-	if raw, ok := top["holding_tank"]; ok && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
-		return fakeDecodeError(treeType, "invalid type: %s, expected a sequence", serdeUnexpected(raw))
+	if raw, ok := top["holding_tank"]; ok {
+		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+			return fakeDecodeError(treeType, "invalid type: %s, expected a sequence", serdeUnexpected(raw))
+		}
+		if err := checkTankEntries(treeType, raw); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -1595,6 +1600,35 @@ func checkSlotEntries(treeType string, raw json.RawMessage) error {
 		}
 		if !bytes.HasPrefix(bytes.TrimSpace(entry), []byte("[")) {
 			return fakeDecodeError(treeType, "invalid type: %s, expected %s", serdeUnexpected(entry), expected)
+		}
+	}
+	return nil
+}
+
+// checkTankEntries refuses the first holding tank entry that is not an object, or whose user_id or enrolled_at is null or absent.
+func checkTankEntries(treeType string, raw json.RawMessage) error {
+	var entries []json.RawMessage
+	if json.Unmarshal(raw, &entries) != nil {
+		return nil
+	}
+	for _, entry := range entries {
+		if !bytes.HasPrefix(bytes.TrimSpace(entry), []byte("{")) {
+			return fakeDecodeError(treeType, "invalid type: %s, expected struct HoldingTankEntry", serdeUnexpected(entry))
+		}
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(entry, &fields) != nil {
+			return nil
+		}
+		if string(fields["user_id"]) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
+		}
+		if string(fields["enrolled_at"]) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected i64")
+		}
+		for _, field := range []string{"user_id", "enrolled_at"} {
+			if _, held := fields[field]; !held {
+				return fakeDecodeError(treeType, "missing field `%s`", field)
+			}
 		}
 	}
 	return nil

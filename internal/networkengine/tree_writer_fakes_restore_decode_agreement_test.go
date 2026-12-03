@@ -145,6 +145,34 @@ func dropArena() twinEdit {
 	return twinEdit{worker: dropTopField("arena").worker, fake: dropTopField("nodes").fake}
 }
 
+// setTankEntryField sets a field of the first holding tank entry, or removes it when value is nil, keeping the key order.
+func setTankEntryField(t *testing.T, data json.RawMessage, field string, value json.RawMessage) json.RawMessage {
+	t.Helper()
+	var tank []json.RawMessage
+	require.NoError(t, json.Unmarshal(topLevelValue(t, data, "holding_tank"), &tank))
+	require.NotEmpty(t, tank, "the holding tank")
+	tank[0] = editTopLevel(t, tank[0], field, value)
+	encoded, err := json.Marshal(tank)
+	require.NoError(t, err)
+	return editTopLevel(t, data, "holding_tank", encoded)
+}
+
+// editTankEntry sets a field of the first holding tank entry to the JSON value on both engines.
+func editTankEntry(field, value string) twinEdit {
+	edit := func(t *testing.T, data json.RawMessage) json.RawMessage {
+		return setTankEntryField(t, data, field, json.RawMessage(value))
+	}
+	return twinEdit{edit, edit}
+}
+
+// dropTankField removes a field of the first holding tank entry on both engines.
+func dropTankField(field string) twinEdit {
+	edit := func(t *testing.T, data json.RawMessage) json.RawMessage {
+		return setTankEntryField(t, data, field, nil)
+	}
+	return twinEdit{edit, edit}
+}
+
 // editNode sets a field of user's node to the JSON value on both engines.
 func editNode(user, field, value string) twinEdit {
 	return twinEdit{
@@ -443,6 +471,16 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize matrix snapshot: invalid type: null, expected a sequence"},
 	{"matrix slot entry 5", treeTypeMatrix, editTop("slots", `{"0":5}`),
 		"failed to deserialize matrix snapshot: invalid type: integer `5`, expected a sequence"},
+	{"matrix tank enrolled_at null", treeTypeMatrix, editTankEntry("enrolled_at", "null"),
+		"failed to deserialize matrix snapshot: invalid type: null, expected i64"},
+	{"matrix tank enrolled_at missing", treeTypeMatrix, dropTankField("enrolled_at"),
+		"failed to deserialize matrix snapshot: missing field `enrolled_at`"},
+	{"matrix tank user_id null", treeTypeMatrix, editTankEntry("user_id", "null"),
+		"failed to deserialize matrix snapshot: invalid type: null, expected a formatted UUID string"},
+	{"matrix tank user_id missing", treeTypeMatrix, dropTankField("user_id"),
+		"failed to deserialize matrix snapshot: missing field `user_id`"},
+	{"matrix tank entry null", treeTypeMatrix, editTop("holding_tank", "[null]"),
+		"failed to deserialize matrix snapshot: invalid type: null, expected struct HoldingTankEntry"},
 }
 
 func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *testing.T) {

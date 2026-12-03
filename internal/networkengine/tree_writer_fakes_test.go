@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// writeTime is the enrolment and removal time the writer tests use.
+// writeTime is the enrollment and removal time the writer tests use.
 var writeTime = time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 
 // Identifiers the writer unit tests share.
@@ -1438,18 +1438,21 @@ func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
 // checkSnapshotNodeUserIDs refuses the first decode fault on a node whose user_id is null or absent.
 func checkSnapshotNodeUserIDs(treeType string, data json.RawMessage) error {
 	var top struct {
-		Nodes     map[string]map[string]json.RawMessage `json:"nodes"`
-		Sponsored map[string]json.RawMessage            `json:"sponsored"`
+		Nodes map[string]map[string]json.RawMessage `json:"nodes"`
 	}
 	if err := json.Unmarshal(data, &top); err != nil {
 		return nil
 	}
+	var lists struct {
+		Sponsored map[string]json.RawMessage `json:"sponsored"`
+	}
+	_ = json.Unmarshal(data, &lists)
 	for _, id := range slices.Sorted(maps.Keys(top.Nodes)) {
 		node := top.Nodes[id]
 		userID, held := node["user_id"]
 		if !held {
 			// These nulls are refused before the missing user_id, in this order.
-			if string(top.Sponsored[id]) == "null" {
+			if string(lists.Sponsored[id]) == "null" {
 				return fakeDecodeError(treeType, "invalid type: null, expected a sequence")
 			}
 			if err := checkNodeNulls(treeType, node); err != nil {
@@ -1504,7 +1507,7 @@ func checkSnapshotFields(treeType string, data json.RawMessage) error {
 	return nil
 }
 
-// checkSnapshotNodeFields refuses a node whose depth or enrolment time is null or absent.
+// checkSnapshotNodeFields refuses a node whose depth or enrollment time is null or absent.
 func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
 	var nodes map[string]map[string]json.RawMessage
 	if len(raw) == 0 || json.Unmarshal(raw, &nodes) != nil {
@@ -1523,7 +1526,7 @@ func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
 	return nil
 }
 
-// checkNodeNulls refuses a node whose depth or enrolment time is null.
+// checkNodeNulls refuses a node whose depth or enrollment time is null.
 func checkNodeNulls(treeType string, node map[string]json.RawMessage) error {
 	if string(node["depth"]) == "null" {
 		return fakeDecodeError(treeType, "invalid type: null, expected u32")

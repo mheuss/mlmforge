@@ -1517,7 +1517,8 @@ func (r *reconcileTransport) Call(_ context.Context, op string, params json.RawM
 
 func (r *reconcileTransport) Close() error { return nil }
 
-// requireModeled panics when err is an engine refusal whose op and code the transport's models list does not hold.
+// requireModeled panics when err is an engine refusal whose op and code
+// the transport's models list does not hold.
 func (r *reconcileTransport) requireModeled(op string, err error) error {
 	var refusal *EngineError
 	if !errors.As(err, &refusal) {
@@ -1552,6 +1553,14 @@ func TestReconcileTransport_AScriptedRefusalNeedsAModeledPair(t *testing.T) {
 		tr := &reconcileTransport{models: []modeledReply{modelRootHeldOnAddRoot}, mutationErr: refusal}
 
 		assert.Panics(t, func() { _, _ = tr.Call(context.Background(), "add_node", nil) })
+	})
+	t.Run("an unmodeled refusal in a reply sequence panics", func(t *testing.T) {
+		tr := &reconcileTransport{mutationErrs: []error{errors.New("simulated transport failure"), refusal}}
+
+		_, err := tr.Call(context.Background(), "add_root", nil)
+
+		assert.EqualError(t, err, "simulated transport failure")
+		assert.Panics(t, func() { _, _ = tr.Call(context.Background(), "add_root", nil) })
 	})
 	t.Run("a scripted get_position refusal needs a model", func(t *testing.T) {
 		tr := &reconcileTransport{positionErr: &EngineError{Code: engineCodeUserNotFound}}

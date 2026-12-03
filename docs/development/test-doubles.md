@@ -504,3 +504,54 @@ the start of another.
 Stop the pin before any value the message computes. A computed value can be
 wrong today. Its fix should not break the fixture. HEU-1132 tracks one such
 value.
+
+## A null and a missing key decode to the same zero value
+
+Go's `encoding/json` decodes a JSON null and an absent key to the same zero
+value. A fake that checks the decoded value cannot tell the two apart. A fake
+that checks the raw JSON for a literal null lets an absent key through. The
+worker refuses the two with different messages.
+
+Check both shapes on the raw JSON. A check for one does not cover the other.
+
+Asked for on MLM-1220 on 2026-12-02. Used for MLM-1220 on 2026-12-03. A node
+with no `depth` key reached the fake's consistency checks. A node whose
+`user_id` was null got the fake's UUID parse message.
+
+## Refuse a shape the worker's format cannot hold
+
+The worker keeps unilevel child order in each parent's list of children. The
+fake keeps it in each child's `Position`. A list cannot repeat or skip a place.
+Hand-built fake data can.
+
+The fake refuses such a unilevel restore as `INCONSISTENT_SNAPSHOT`. No
+agreement row exists for it, because no worker snapshot carries the shape. A
+tie-break would hand a test an order the worker never produces.
+
+The refusal runs after every check that mirrors the worker. It must never decide
+which of two faults wins.
+
+Decided for MLM-1115 on 2026-12-03.
+
+## Model a field the worker reports, or refuse to report it
+
+A double that returns a zero value for a field the real engine computes hands
+the test a value the engine never gives. Either compute the field the way the
+engine does, or make reading it fail.
+
+The writer fake computes `ChildCount`, `DownlineCounts` and the unilevel
+`Position` the way the worker does:
+
+- `ChildCount` is the number of nodes placed under the user.
+- `DownlineCounts` is keyed by each child's position. Its value is the number of
+  nodes below that child, not counting the child.
+- On binary and matrix trees, every empty slot is keyed too, with 0.
+- A unilevel child's position is its place in attach order. A removal moves each
+  later sibling up one.
+
+An agreement test compares every field the worker returns for a position, on all
+three tree types, before and after a removal and a restore. The HEU-1090 sweep
+compares the counts too.
+
+Decided for MLM-1115 on 2026-12-03. The fake returned 0 and an empty map for
+every user, and a unilevel position of 0 for every child.

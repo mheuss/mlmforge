@@ -1070,6 +1070,78 @@ func TestPostgresEventStore_StorableEvents(t *testing.T) {
 	testStorableEvents(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
 }
 
+// testSizeCap holds both EventStore twins to the Payload and Metadata size cap.
+func testSizeCap(t *testing.T, newStore func(t *testing.T) EventStore) {
+	ctx := context.Background()
+	const id = "00000000-0000-0000-0000-000000000001"
+	quoted := func(n int) json.RawMessage {
+		return json.RawMessage(`"` + strings.Repeat("a", n-2) + `"`)
+	}
+	refusals := []struct {
+		name  string
+		event NewEvent
+		want  string
+	}{
+		{"a Payload one byte over the cap",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: quoted(33554433)},
+			"index 0 has Payload of 33554433 bytes, over the limit of 33554432"},
+		{"a Metadata one byte over the cap",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{}`), Metadata: quoted(33554433)},
+			"index 0 has Metadata of 33554433 bytes, over the limit of 33554432"},
+		{"an oversized Payload that is not JSON",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(strings.Repeat("[", 33554433))},
+			"index 0 has Payload of 33554433 bytes, over the limit of 33554432"},
+		{"an oversized Metadata that is not JSON",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{}`), Metadata: json.RawMessage(strings.Repeat("[", 33554433))},
+			"index 0 has Metadata of 33554433 bytes, over the limit of 33554432"},
+	}
+	for _, tc := range refusals {
+		t.Run(tc.name+" is refused and writes nothing", func(t *testing.T) {
+			s := newStore(t)
+
+			err := s.Append(ctx, "order-abc", 0, []NewEvent{tc.event})
+
+			require.ErrorContains(t, err, tc.want)
+			assert.ErrorIs(t, err, ErrInvalidEvent)
+			got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+			require.NoError(t, err)
+			assert.Empty(t, got)
+		})
+	}
+	t.Run("a Payload of exactly the cap is stored and reads back equal as JSON", func(t *testing.T) {
+		s := newStore(t)
+		raw := quoted(33554432)
+
+		require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{ID: id, Type: "OrderCreated", Payload: raw}}))
+
+		got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.JSONEq(t, string(raw), string(got[0].Payload))
+	})
+	t.Run("a Metadata of exactly the cap is stored and reads back equal as JSON", func(t *testing.T) {
+		s := newStore(t)
+		raw := quoted(33554432)
+
+		require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{
+			ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{}`), Metadata: raw,
+		}}))
+
+		got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.JSONEq(t, string(raw), string(got[0].Metadata))
+	})
+}
+
+func TestMemoryEventStore_SizeCap(t *testing.T) {
+	testSizeCap(t, func(*testing.T) EventStore { return NewMemoryEventStore() })
+}
+
+func TestPostgresEventStore_SizeCap(t *testing.T) {
+	testSizeCap(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
+}
+
 // storableNumbers returns numbers on the near side of each Postgres numeric limit.
 func storableNumbers() []string {
 	return []string{

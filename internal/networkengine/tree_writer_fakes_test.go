@@ -1366,7 +1366,7 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if !known {
 		return fakeEngineError("INVALID_PARAMS", "unknown tree_type: %s", treeType)
 	}
-	if err := checkSnapshotNodeUserIDs(treeType, data); err != nil {
+	if err := checkSnapshotNodes(treeType, data); err != nil {
 		return err
 	}
 	if err := checkNoNullRecruitList(treeType, data); err != nil {
@@ -1428,43 +1428,64 @@ func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
 	}
 	for _, list := range fields.Sponsored {
 		if string(list) == "null" {
-			return fakeEngineError("INVALID_PARAMS",
-				"failed to deserialize %s snapshot: invalid type: null, expected a sequence", treeType)
+			return fakeDecodeError(treeType, "invalid type: null, expected a sequence")
 		}
 	}
 	return nil
 }
 
-// checkSnapshotNodeUserIDs refuses the first decode fault on a node whose user_id is null or absent.
-func checkSnapshotNodeUserIDs(treeType string, data json.RawMessage) error {
+// checkSnapshotNodes refuses the first node decode fault, checking each node in full, in ID order.
+func checkSnapshotNodes(treeType string, data json.RawMessage) error {
 	var top struct {
-		Nodes map[string]map[string]json.RawMessage `json:"nodes"`
+		Nodes     map[string]map[string]json.RawMessage `json:"nodes"`
+		Sponsored map[string]json.RawMessage            `json:"sponsored"`
 	}
 	if err := json.Unmarshal(data, &top); err != nil {
 		return nil
 	}
-	var lists struct {
-		Sponsored map[string]json.RawMessage `json:"sponsored"`
-	}
-	_ = json.Unmarshal(data, &lists)
 	for _, id := range slices.Sorted(maps.Keys(top.Nodes)) {
 		node := top.Nodes[id]
 		userID, held := node["user_id"]
-		if !held {
-			// These nulls are refused before the missing user_id, in this order.
-			if string(lists.Sponsored[id]) == "null" {
-				return fakeDecodeError(treeType, "invalid type: null, expected a sequence")
+		if string(userID) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
+		}
+		// The ID fields are refused in the worker's field order, before this node's recruit list.
+		for _, field := range []string{"user_id", "parent_user_id", "sponsor_user_id"} {
+			if err := checkSnapshotIDValue(treeType, node[field]); err != nil {
+				return err
 			}
+		}
+		recruits := top.Sponsored[id]
+		if string(recruits) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected a sequence")
+		}
+		var entries []json.RawMessage
+		if json.Unmarshal(recruits, &entries) == nil {
+			for _, entry := range entries {
+				if err := checkSnapshotIDValue(treeType, entry); err != nil {
+					return err
+				}
+			}
+		}
+		if !held {
 			if err := checkNodeNulls(treeType, node); err != nil {
 				return err
 			}
 			return fakeDecodeError(treeType, "missing field `user_id`")
 		}
-		if string(userID) == "null" {
-			return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
-		}
 	}
 	return nil
+}
+
+// checkSnapshotIDValue refuses a JSON string that is not a UUID, and passes any other value.
+func checkSnapshotIDValue(treeType string, raw json.RawMessage) error {
+	var id string
+	// Go decodes null into a string as "" with no error.
+	if string(raw) == "null" || json.Unmarshal(raw, &id) != nil {
+		return nil
+	}
+	_, err := snapshotID(treeType, id)
+	return err
 }
 
 // fakeDecodeError refuses a treeType snapshot that does not decode.

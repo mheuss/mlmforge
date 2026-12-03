@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,6 +87,26 @@ func TestPostgresRefusesUnstorableValuesDirectly(t *testing.T) {
 			require.ErrorContains(t, err, "(SQLSTATE 22")
 		})
 	}
+}
+
+// TestPostgresStoresOneDigitNumbersAtTheCap checks that Postgres stores an array of one-digit numbers at the size cap.
+func TestPostgresStoresOneDigitNumbersAtTheCap(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := pgContainer.NewPool(t)
+	payload := "[" + strings.Repeat("0,", 16777214) + "0 ]"
+	require.Len(t, payload, 33554432)
+
+	_, err := pool.Exec(ctx, `INSERT INTO events (id, stream, type, version, payload, metadata) VALUES ($1, $2, $3, 1, $4, $5)`,
+		"00000000-0000-0000-0000-000000000001", "order-abc", "OrderCreated", json.RawMessage(payload), json.RawMessage(nil))
+
+	require.NoError(t, err)
+	var n int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT jsonb_array_length(payload) FROM events WHERE id = $1`,
+		"00000000-0000-0000-0000-000000000001").Scan(&n))
+	assert.Equal(t, 16777215, n)
 }
 
 func TestMigrateUpIdempotent(t *testing.T) {

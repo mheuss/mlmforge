@@ -40,6 +40,7 @@ func newUserReadConsumer(t *testing.T, tr *reconcileTransport, store *userReadSt
 
 func TestHandleNodePlaced_ReconcileRetriesWhenTheRowReadFails(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelUserHeldOnAddNode},
 		mutationErr: &EngineError{Code: engineCodeUserAlreadyExists, Message: "taken"},
 		position:    enginePlaced(nil),
 	}
@@ -58,6 +59,7 @@ func TestHandleNodePlaced_ReconcileRetriesWhenTheRowReadFails(t *testing.T) {
 
 func TestHandleNodePlaced_ReconcileDivergesWhenTheStoreHasNoActiveRow(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelUserHeldOnAddNode},
 		mutationErr: &EngineError{Code: engineCodeUserAlreadyExists, Message: "taken"},
 		position:    enginePlaced(nil),
 	}
@@ -76,6 +78,7 @@ func TestHandleNodePlaced_ReconcileDivergesWhenTheStoreHasNoActiveRow(t *testing
 
 func TestHandleRootAdded_ReconcileNamesAFailedCompensatingDelete(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		position:    &EnginePosition{UserID: posUser, Depth: 3, EnrolledAt: posEnrolled.Unix()},
 	}
@@ -102,6 +105,7 @@ func TestHandleRootAdded_CancelledInsertReportsAFailedReadBack(t *testing.T) {
 	defer cancel()
 
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		onMutation:  cancel,
 	}

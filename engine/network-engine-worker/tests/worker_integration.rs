@@ -283,6 +283,35 @@ fn add_node_without_tree_returns_error() {
 }
 
 #[test]
+fn add_root_without_tree_returns_structure_not_found() {
+    let mut child = common::spawn_worker();
+    let resp = common::send_receive(
+        &mut child,
+        &format!(
+            r#"{{"id":"1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
+            TREE_NAME, ROOT
+        ),
+    );
+
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["ok"], false, "response: {}", resp);
+    assert_eq!(
+        parsed["error"]["code"], "STRUCTURE_NOT_FOUND",
+        "response: {}",
+        resp
+    );
+    assert_eq!(
+        parsed["error"]["message"],
+        format!("no tree named '{}'", TREE_NAME),
+        "response: {}",
+        resp
+    );
+
+    drop(child.stdin.take());
+    child.wait().unwrap();
+}
+
+#[test]
 fn remove_node_success() {
     let mut child = common::spawn_worker();
     create_tree(&mut child, TREE_NAME);

@@ -57,6 +57,9 @@ func validateCategory(category string) error {
 	return nil
 }
 
+// jsonFieldLimit is the most bytes a Payload or Metadata may hold.
+const jsonFieldLimit = 33554432
+
 // ValidateNewEvent checks that a NewEvent's fields are present and storable.
 // Returns an error describing the first field that fails.
 func ValidateNewEvent(e NewEvent, index int) error {
@@ -72,10 +75,18 @@ func ValidateNewEvent(e NewEvent, index int) error {
 	if e.Payload == nil {
 		return fmt.Errorf("%w: event at index %d has nil Payload", ErrInvalidEvent, index)
 	}
+	if len(e.Payload) > jsonFieldLimit {
+		return fmt.Errorf("%w: event at index %d has Payload of %d bytes, over the limit of %d",
+			ErrInvalidEvent, index, len(e.Payload), jsonFieldLimit)
+	}
 	if problem := jsonbProblem(e.Payload); problem != "" {
 		return fmt.Errorf("%w: event at index %d has Payload that %s", ErrInvalidEvent, index, problem)
 	}
 	if e.Metadata != nil {
+		if len(e.Metadata) > jsonFieldLimit {
+			return fmt.Errorf("%w: event at index %d has Metadata of %d bytes, over the limit of %d",
+				ErrInvalidEvent, index, len(e.Metadata), jsonFieldLimit)
+		}
 		if problem := jsonbProblem(e.Metadata); problem != "" {
 			return fmt.Errorf("%w: event at index %d has Metadata that %s", ErrInvalidEvent, index, problem)
 		}

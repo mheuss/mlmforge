@@ -1605,7 +1605,7 @@ func checkSlotEntries(treeType string, raw json.RawMessage) error {
 	return nil
 }
 
-// checkTankEntries refuses the first holding tank entry that is not an object, or whose user_id or enrolled_at is null or absent.
+// checkTankEntries refuses the first decode fault in the holding tank, entry by entry, in the worker's field order.
 func checkTankEntries(treeType string, raw json.RawMessage) error {
 	var entries []json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil {
@@ -1621,6 +1621,15 @@ func checkTankEntries(treeType string, raw json.RawMessage) error {
 		}
 		if string(fields["user_id"]) == "null" {
 			return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
+		}
+		for _, field := range []string{"user_id", "sponsor_user_id"} {
+			var id string
+			if raw, held := fields[field]; !held || string(raw) == "null" || json.Unmarshal(raw, &id) != nil {
+				continue
+			}
+			if _, err := snapshotID(treeType, id); err != nil {
+				return err
+			}
 		}
 		if string(fields["enrolled_at"]) == "null" {
 			return fakeDecodeError(treeType, "invalid type: null, expected i64")

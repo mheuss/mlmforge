@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// writeTime is the enrolment and removal time the writer tests use.
+// writeTime is the enrollment and removal time the writer tests use.
 var writeTime = time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 
 // Identifiers the writer unit tests share.
@@ -73,6 +73,8 @@ type fakeEngineTree struct {
 	width    int
 	root     string
 	nodes    map[string]EnginePosition
+	// kids counts each parent's children, and holds no parent with none.
+	kids map[string]int
 	// sponsored lists each sponsor's recruits in the order they were attached.
 	sponsored map[string][]string
 	tank      []HoldingTankEntryDTO
@@ -326,7 +328,7 @@ func (t *fakeEngineTree) tankSubtree(userID string) *MatrixRemovalResult {
 			pos := t.nodes[recruit]
 			newSponsor := target
 			pos.SponsorUserID = &newSponsor
-			t.nodes[recruit] = pos
+			t.setNode(recruit, pos)
 			t.sponsored[target] = append(t.sponsored[target], recruit)
 			responsored = append(responsored, Responsored{UserID: recruit, NewSponsorID: target})
 		}
@@ -346,7 +348,7 @@ func (t *fakeEngineTree) tankSubtree(userID string) *MatrixRemovalResult {
 			t.dropRecruit(*sponsor, id)
 		}
 		delete(t.sponsored, id)
-		delete(t.nodes, id)
+		t.deleteNode(id)
 	}
 	return &MatrixRemovalResult{Removed: userID, Repositioned: []string{}, MovedToTank: moved,
 		Relocated: []Relocation{}, Responsored: responsored}
@@ -357,7 +359,7 @@ func (t *fakeEngineTree) setSlot(userID, parentID string, slot int) {
 	node := t.nodes[userID]
 	parent := parentID
 	node.ParentUserID, node.Position = &parent, slot
-	t.nodes[userID] = node
+	t.setNode(userID, node)
 }
 
 // freeSlot returns the first empty slot in start's subtree, breadth first and
@@ -386,11 +388,11 @@ func (t *fakeEngineTree) freeSlot(start string) (string, int) {
 func (t *fakeEngineTree) recomputeDepths(start string) {
 	node := t.nodes[start]
 	node.Depth = t.nodes[*node.ParentUserID].Depth + 1
-	t.nodes[start] = node
+	t.setNode(start, node)
 	for _, id := range t.descendants(start) {
 		child := t.nodes[id]
 		child.Depth = t.nodes[*child.ParentUserID].Depth + 1
-		t.nodes[id] = child
+		t.setNode(id, child)
 	}
 }
 
@@ -434,7 +436,7 @@ func (t *fakeEngineTree) promoteEarliest(userID string) *MatrixRemovalResult {
 		repositioned = append(repositioned, kid)
 	}
 	responsored := t.moveRecruits(userID)
-	delete(t.nodes, userID)
+	t.deleteNode(userID)
 	t.recomputeDepths(promoted)
 	return &MatrixRemovalResult{Removed: userID, Promoted: &promoted, Repositioned: repositioned,
 		MovedToTank: []string{}, Relocated: t.relocations(promoted, before), Responsored: responsored}
@@ -466,13 +468,86 @@ func fakeMissingPruningMode() error {
 }
 
 func (t *fakeEngineTree) childCount(userID string) int {
-	n := 0
-	for _, node := range t.nodes {
-		if node.ParentUserID != nil && *node.ParentUserID == userID {
-			n++
+	return t.kids[userID]
+}
+
+// countKids returns the number of children each parent in nodes has.
+func countKids(nodes map[string]EnginePosition) map[string]int {
+	kids := map[string]int{}
+	for _, node := range nodes {
+		if node.ParentUserID != nil {
+			kids[*node.ParentUserID]++
 		}
 	}
-	return n
+	return kids
+}
+
+// setNode stores pos as userID's node and keeps the child counts in step.
+func (t *fakeEngineTree) setNode(userID string, pos EnginePosition) {
+	t.uncount(userID)
+	if pos.ParentUserID != nil {
+		t.kids[*pos.ParentUserID]++
+	}
+	t.nodes[userID] = pos
+}
+
+// deleteNode removes userID's node and keeps the child counts in step.
+func (t *fakeEngineTree) deleteNode(userID string) {
+	t.uncount(userID)
+	delete(t.nodes, userID)
+}
+
+// uncount takes userID's current node out of its parent's child count.
+func (t *fakeEngineTree) uncount(userID string) {
+	old, ok := t.nodes[userID]
+	if !ok || old.ParentUserID == nil {
+		return
+	}
+	if t.kids[*old.ParentUserID]--; t.kids[*old.ParentUserID] == 0 {
+		delete(t.kids, *old.ParentUserID)
+	}
+}
+
+// closeSiblingGap moves each later unilevel sibling of userID up one position.
+func (t *fakeEngineTree) closeSiblingGap(userID string) {
+	gone := t.nodes[userID]
+	if t.treeType != treeTypeUnilevel || gone.ParentUserID == nil {
+		return
+	}
+	for _, id := range slices.Sorted(maps.Keys(t.nodes)) {
+		node := t.nodes[id]
+		if node.ParentUserID != nil && *node.ParentUserID == *gone.ParentUserID && node.Position > gone.Position {
+			node.Position--
+			t.setNode(id, node)
+		}
+	}
+}
+
+// downlineCounts returns the number of nodes below each child of userID, keyed by the child's position.
+func (t *fakeEngineTree) downlineCounts(userID string) map[string]int {
+	slots := map[string]int{treeTypeBinary: 2, treeTypeMatrix: t.width}[t.treeType]
+	counts := make(map[string]int, slots)
+	for slot := range slots {
+		counts[strconv.Itoa(slot)] = 0
+	}
+	kids := map[string][]string{}
+	for id, node := range t.nodes {
+		if node.ParentUserID != nil {
+			kids[*node.ParentUserID] = append(kids[*node.ParentUserID], id)
+		}
+	}
+	var below func(string) int
+	below = func(id string) int {
+		n := 0
+		for _, kid := range kids[id] {
+			n += 1 + below(kid)
+		}
+		return n
+	}
+	for _, child := range t.childrenBySlot(userID) {
+		counts[strconv.Itoa(t.nodes[child].Position)] = below(child)
+	}
+	return counts
 }
 
 // moveRecruits takes userID off its sponsor's recruit list and moves its own
@@ -490,7 +565,7 @@ func (t *fakeEngineTree) moveRecruits(userID string) []Responsored {
 		newSponsor := target
 		pos := t.nodes[recruit]
 		pos.SponsorUserID = &newSponsor
-		t.nodes[recruit] = pos
+		t.setNode(recruit, pos)
 		t.sponsored[target] = append(t.sponsored[target], recruit)
 		moved = append(moved, Responsored{UserID: recruit, NewSponsorID: target})
 	}
@@ -542,7 +617,8 @@ func (f *fakeWriterEngine) createTree(structure, treeType string) error {
 	if _, ok := f.trees[structure]; ok {
 		return fakeEngineError(engineCodeTreeExists, "tree '%s' already exists", structure)
 	}
-	f.trees[structure] = &fakeEngineTree{treeType: treeType, nodes: map[string]EnginePosition{}, sponsored: map[string][]string{}}
+	f.trees[structure] = &fakeEngineTree{treeType: treeType, nodes: map[string]EnginePosition{}, kids: map[string]int{},
+		sponsored: map[string][]string{}}
 	return nil
 }
 
@@ -588,7 +664,7 @@ func (f *fakeWriterEngine) AddRoot(_ context.Context, structure, userID string, 
 		return err
 	}
 	t.root = userID
-	t.nodes[userID] = EnginePosition{UserID: userID, EnrolledAt: enrolledAt}
+	t.setNode(userID, EnginePosition{UserID: userID, EnrolledAt: enrolledAt})
 	return nil
 }
 
@@ -612,11 +688,14 @@ func (f *fakeWriterEngine) place(op, structure, userID, parentID, sponsorID stri
 	} else if err := t.checkPlacement(op, userID, parentID, sponsorID, position, hasPosition); err != nil {
 		return err
 	}
+	if t.treeType == treeTypeUnilevel {
+		position = t.childCount(parentID)
+	}
 	p, s := parentID, sponsorID
-	t.nodes[userID] = EnginePosition{
+	t.setNode(userID, EnginePosition{
 		UserID: userID, ParentUserID: &p, SponsorUserID: &s,
 		Position: position, Depth: t.nodes[parentID].Depth + 1, EnrolledAt: enrolledAt,
-	}
+	})
 	t.sponsored[sponsorID] = append(t.sponsored[sponsorID], userID)
 	return nil
 }
@@ -683,7 +762,8 @@ func (f *fakeWriterEngine) RemoveNode(_ context.Context, structure, userID strin
 		return nil, err
 	}
 	moved := t.moveRecruits(userID)
-	delete(t.nodes, userID)
+	t.closeSiblingGap(userID)
+	t.deleteNode(userID)
 	if t.root == userID {
 		t.root = ""
 	}
@@ -710,7 +790,8 @@ func (f *fakeWriterEngine) RemoveMatrixNode(_ context.Context, structure, userID
 		return t.promoteEarliest(userID), nil
 	}
 	moved := t.moveRecruits(userID)
-	delete(t.nodes, userID)
+	t.closeSiblingGap(userID)
+	t.deleteNode(userID)
 	result := &MatrixRemovalResult{Removed: userID, Repositioned: []string{}, MovedToTank: []string{},
 		Relocated: []Relocation{}, Responsored: moved}
 	if mode == PruningHoldingTank {
@@ -735,6 +816,8 @@ func (f *fakeWriterEngine) GetPosition(_ context.Context, structure, userID stri
 	if !ok {
 		return nil, fakeEngineError(engineCodeUserNotFound, "user %s not found in tree", userID)
 	}
+	pos.ChildCount = t.childCount(userID)
+	pos.DownlineCounts = t.downlineCounts(userID)
 	return &pos, nil
 }
 
@@ -1156,7 +1239,8 @@ func TestFakeWriterEngine_ListsRecruitsInTheOrderTheyArePlaced(t *testing.T) {
 func TestFakeWriterEngine_PlacesIntoARestoredRootOnlyTree(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
-	data := `{"root":"` + writerRoot + `","nodes":{"` + writerRoot + `":{"user_id":"` + writerRoot + `"}}}`
+	data := `{"root":"` + writerRoot + `","nodes":{"` + writerRoot + `":{"user_id":"` + writerRoot +
+		`","depth":0,"enrolled_at":1}}}`
 	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, treeTypeUnilevel, json.RawMessage(data)))
 
 	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
@@ -1282,6 +1366,9 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if !known {
 		return fakeEngineError("INVALID_PARAMS", "unknown tree_type: %s", treeType)
 	}
+	if err := checkSnapshotNodes(treeType, data); err != nil {
+		return err
+	}
 	if err := checkNoNullRecruitList(treeType, data); err != nil {
 		return err
 	}
@@ -1321,8 +1408,13 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if err := checkRestored(snap); err != nil {
 		return err
 	}
+	if treeType == treeTypeUnilevel {
+		if err := checkUnilevelSiblingPositions(snap); err != nil {
+			return err
+		}
+	}
 	f.trees[structure] = &fakeEngineTree{treeType: treeType, width: snap.Width, root: snap.Root, nodes: snap.Nodes,
-		sponsored: snap.Sponsored, tank: snap.HoldingTank}
+		kids: countKids(snap.Nodes), sponsored: snap.Sponsored, tank: snap.HoldingTank}
 	return nil
 }
 
@@ -1336,11 +1428,105 @@ func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
 	}
 	for _, list := range fields.Sponsored {
 		if string(list) == "null" {
-			return fakeEngineError("INVALID_PARAMS",
-				"failed to deserialize %s snapshot: invalid type: null, expected a sequence", treeType)
+			return fakeDecodeError(treeType, "invalid type: null, expected a sequence")
 		}
 	}
 	return nil
+}
+
+// checkSnapshotNodes refuses the first decode fault in the snapshot's root, nodes and recruit lists.
+func checkSnapshotNodes(treeType string, data json.RawMessage) error {
+	var top struct {
+		Root      json.RawMessage                       `json:"root"`
+		Nodes     map[string]map[string]json.RawMessage `json:"nodes"`
+		Sponsored map[string]json.RawMessage            `json:"sponsored"`
+	}
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil
+	}
+	ids := slices.Sorted(maps.Keys(top.Nodes))
+	listIDs := slices.Sorted(maps.Keys(top.Sponsored))
+	nullLists := 0
+	for _, id := range listIDs {
+		if string(top.Sponsored[id]) == "null" {
+			nullLists++
+		}
+	}
+	// Each class of fault is checked on every node before the next class.
+	// Reordering the classes changes which of two faults is refused.
+	for _, id := range listIDs {
+		if string(top.Sponsored[id]) != "null" {
+			continue
+		}
+		// With a second null list, this node's own user_id may not be the first fault.
+		if node, held := top.Nodes[id]; held && nullLists == 1 {
+			if string(node["user_id"]) == "null" {
+				return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
+			}
+			if err := checkSnapshotIDValue(treeType, node["user_id"]); err != nil {
+				return err
+			}
+		}
+		return fakeDecodeError(treeType, "invalid type: null, expected a sequence")
+	}
+	if string(top.Root) != `""` {
+		if err := checkSnapshotIDValue(treeType, top.Root); err != nil {
+			return err
+		}
+	}
+	for _, id := range ids {
+		if _, err := snapshotID(treeType, id); err != nil {
+			return err
+		}
+		for _, field := range []string{"user_id", "parent_user_id", "sponsor_user_id"} {
+			if err := checkSnapshotIDValue(treeType, top.Nodes[id][field]); err != nil {
+				return err
+			}
+		}
+	}
+	for _, id := range listIDs {
+		if _, err := snapshotID(treeType, id); err != nil {
+			return err
+		}
+		var entries []json.RawMessage
+		if json.Unmarshal(top.Sponsored[id], &entries) != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if err := checkSnapshotIDValue(treeType, entry); err != nil {
+				return err
+			}
+		}
+	}
+	for _, id := range ids {
+		if string(top.Nodes[id]["user_id"]) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
+		}
+	}
+	for _, id := range ids {
+		if err := checkNodeNulls(treeType, top.Nodes[id]); err != nil {
+			return err
+		}
+	}
+	for _, id := range ids {
+		for _, field := range []string{"user_id", "depth", "enrolled_at"} {
+			if _, held := top.Nodes[id][field]; !held {
+				return fakeDecodeError(treeType, "missing field `%s`", field)
+			}
+		}
+	}
+	return nil
+}
+
+// checkSnapshotIDValue refuses a JSON string that is not a UUID, and passes any other value.
+func checkSnapshotIDValue(treeType string, raw json.RawMessage) error {
+	var id string
+	// Go decodes null into a string as "" with no error.
+	if string(raw) == "null" || json.Unmarshal(raw, &id) != nil {
+		return nil
+	}
+	_, err := snapshotID(treeType, id)
+	return err
 }
 
 // fakeDecodeError refuses a treeType snapshot that does not decode.
@@ -1374,28 +1560,51 @@ func checkSnapshotFields(treeType string, data json.RawMessage) error {
 			return fakeDecodeError(treeType, "unknown variant `%s`, expected `breadth_first` or `depth_first`", spillover)
 		}
 	}
-	if raw, ok := top["slots"]; ok && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
-		return fakeDecodeError(treeType, "invalid type: %s, expected a map", serdeUnexpected(raw))
+	if raw, ok := top["slots"]; ok {
+		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+			return fakeDecodeError(treeType, "invalid type: %s, expected a map", serdeUnexpected(raw))
+		}
+		if err := checkSlotEntries(treeType, raw); err != nil {
+			return err
+		}
 	}
-	if raw, ok := top["holding_tank"]; ok && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
-		return fakeDecodeError(treeType, "invalid type: %s, expected a sequence", serdeUnexpected(raw))
+	if raw, ok := top["holding_tank"]; ok {
+		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+			return fakeDecodeError(treeType, "invalid type: %s, expected a sequence", serdeUnexpected(raw))
+		}
+		if err := checkTankEntries(treeType, raw); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// checkSnapshotNodeFields refuses a node whose depth or enrolment time is null.
+// checkSnapshotNodeFields refuses a node whose depth or enrollment time is null or absent.
 func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
 	var nodes map[string]map[string]json.RawMessage
 	if len(raw) == 0 || json.Unmarshal(raw, &nodes) != nil {
 		return nil
 	}
 	for _, id := range slices.Sorted(maps.Keys(nodes)) {
-		if string(nodes[id]["depth"]) == "null" {
-			return fakeDecodeError(treeType, "invalid type: null, expected u32")
+		if err := checkNodeNulls(treeType, nodes[id]); err != nil {
+			return err
 		}
-		if string(nodes[id]["enrolled_at"]) == "null" {
-			return fakeDecodeError(treeType, "invalid type: null, expected i64")
+		for _, field := range []string{"depth", "enrolled_at"} {
+			if _, held := nodes[id][field]; !held {
+				return fakeDecodeError(treeType, "missing field `%s`", field)
+			}
 		}
+	}
+	return nil
+}
+
+// checkNodeNulls refuses a node whose depth or enrollment time is null.
+func checkNodeNulls(treeType string, node map[string]json.RawMessage) error {
+	if string(node["depth"]) == "null" {
+		return fakeDecodeError(treeType, "invalid type: null, expected u32")
+	}
+	if string(node["enrolled_at"]) == "null" {
+		return fakeDecodeError(treeType, "invalid type: null, expected i64")
 	}
 	return nil
 }
@@ -1430,10 +1639,85 @@ func serdeUnexpected(raw json.RawMessage) string {
 	}
 }
 
-// requiredSnapshotFields lists the top-level fields a binary or matrix snapshot must hold.
+// slotEntryExpected holds serde's expected-type wording for a refused slot entry, per tree type.
+var slotEntryExpected = map[string]string{treeTypeBinary: "an array of length 2", treeTypeMatrix: "a sequence"}
+
+// checkSlotEntries refuses the first slot entry, in document order, that is not an array.
+func checkSlotEntries(treeType string, raw json.RawMessage) error {
+	expected, ok := slotEntryExpected[treeType]
+	if !ok {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if _, err := dec.Token(); err != nil {
+		return nil
+	}
+	for dec.More() {
+		if _, err := dec.Token(); err != nil {
+			return nil
+		}
+		var entry json.RawMessage
+		if err := dec.Decode(&entry); err != nil {
+			return nil
+		}
+		if !bytes.HasPrefix(bytes.TrimSpace(entry), []byte("[")) {
+			return fakeDecodeError(treeType, "invalid type: %s, expected %s", serdeUnexpected(entry), expected)
+		}
+	}
+	return nil
+}
+
+// checkTankEntries refuses the first holding tank entry field that does not decode, in a fixed field order.
+func checkTankEntries(treeType string, raw json.RawMessage) error {
+	var entries []json.RawMessage
+	if json.Unmarshal(raw, &entries) != nil {
+		return nil
+	}
+	for _, entry := range entries {
+		if !bytes.HasPrefix(bytes.TrimSpace(entry), []byte("{")) {
+			return fakeDecodeError(treeType, "invalid type: %s, expected struct HoldingTankEntry", serdeUnexpected(entry))
+		}
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(entry, &fields) != nil {
+			return nil
+		}
+		if string(fields["user_id"]) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
+		}
+		for _, field := range []string{"user_id", "sponsor_user_id"} {
+			var id string
+			if value, held := fields[field]; !held || string(value) == "null" || json.Unmarshal(value, &id) != nil {
+				continue
+			}
+			if _, err := snapshotID(treeType, id); err != nil {
+				return err
+			}
+		}
+		if string(fields["enrolled_at"]) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected i64")
+		}
+		for _, field := range []string{"user_id", "enrolled_at"} {
+			if _, held := fields[field]; !held {
+				return fakeDecodeError(treeType, "missing field `%s`", field)
+			}
+		}
+	}
+	return nil
+}
+
+// requiredSnapshotFields lists the top-level fields each tree snapshot must hold.
 var requiredSnapshotFields = map[string][]string{
-	treeTypeBinary: {"slots"},
-	treeTypeMatrix: {"width", "spillover", "slots", "holding_tank"},
+	treeTypeUnilevel: {"arena"},
+	treeTypeBinary:   {"arena", "slots"},
+	treeTypeMatrix:   {"arena", "width", "spillover", "slots", "holding_tank"},
+}
+
+// fakeSnapshotKey names the fake snapshot key a worker field's presence is checked under.
+func fakeSnapshotKey(field string) string {
+	if field == "arena" {
+		return "nodes"
+	}
+	return field
 }
 
 // checkSnapshotFieldsPresent refuses a treeType snapshot that leaves out a required field.
@@ -1443,7 +1727,7 @@ func checkSnapshotFieldsPresent(treeType string, data json.RawMessage) error {
 		return nil
 	}
 	for _, field := range requiredSnapshotFields[treeType] {
-		if _, ok := top[field]; !ok {
+		if _, ok := top[fakeSnapshotKey(field)]; !ok {
 			return fakeDecodeError(treeType, "missing field `%s`", field)
 		}
 	}
@@ -1553,6 +1837,28 @@ func checkOneSpellingPerUser(snap fakeSnapshot) error {
 			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds two recruit lists for %s", canonical)
 		}
 		lists[canonical] = true
+	}
+	return nil
+}
+
+// checkUnilevelSiblingPositions refuses unilevel children whose positions under one parent are not 0 to n-1.
+func checkUnilevelSiblingPositions(snap fakeSnapshot) error {
+	byParent := map[string][]int{}
+	for _, id := range slices.Sorted(maps.Keys(snap.Nodes)) {
+		if parent := snap.Nodes[id].ParentUserID; parent != nil {
+			byParent[*parent] = append(byParent[*parent], snap.Nodes[id].Position)
+		}
+	}
+	for _, parent := range slices.Sorted(maps.Keys(byParent)) {
+		positions := byParent[parent]
+		slices.Sort(positions)
+		for i, position := range positions {
+			if position != i {
+				return fakeEngineError("INCONSISTENT_SNAPSHOT",
+					"the children of %s hold positions %v; a unilevel parent's children hold positions 0 to %d",
+					parent, positions, len(positions)-1)
+			}
+		}
 	}
 	return nil
 }
@@ -1818,13 +2124,119 @@ func TestFakeWriterEngine_RestoresATreeAfterASponsorIsRemoved(t *testing.T) {
 
 func TestFakeWriterEngine_RefusesASnapshotWithAnAbsentParent(t *testing.T) {
 	engine := newFakeWriterEngine()
-	data := `{"root":"` + writerRoot + `","nodes":{"` + writerRoot + `":{"user_id":"` + writerRoot + `"},"` +
-		writerOther + `":{"user_id":"` + writerOther + `","parent_user_id":"` + writerChild + `"}}}`
+	data := `{"root":"` + writerRoot + `","nodes":{"` + writerRoot + `":{"user_id":"` + writerRoot +
+		`","depth":0,"enrolled_at":1},"` + writerOther + `":{"user_id":"` + writerOther + `","parent_user_id":"` +
+		writerChild + `","depth":1,"enrolled_at":2}}}`
 
 	err := engine.RestoreSnapshot(context.Background(), writerTree, treeTypeUnilevel, json.RawMessage(data))
 
 	requireEngineRefusal(t, err, "INCONSISTENT_SNAPSHOT",
 		"parent on node "+writerOther+" names "+writerChild+"; the snapshot holds no such node")
+}
+
+func TestFakeWriterEngine_NumbersUnilevelChildrenInAttachOrder(t *testing.T) {
+	late := testUserUUID(81)
+	grandchildren := []string{testUserUUID(82), testUserUUID(83), testUserUUID(84)}
+	for _, tc := range []struct {
+		name   string
+		remove func(*fakeWriterEngine) error
+	}{
+		{"remove_node", func(e *fakeWriterEngine) error {
+			_, err := e.RemoveNode(context.Background(), writerTree, writerChild)
+			return err
+		}},
+		{"remove_matrix_node", func(e *fakeWriterEngine) error {
+			_, err := e.RemoveMatrixNode(context.Background(), writerTree, writerChild, PruningPromoteEarliest)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			engine := newFakeWriterEngine()
+			require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
+			require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
+			for _, user := range []string{writerOther, writerChild, writerRemoved} {
+				require.NoError(t, engine.AddNode(ctx, writerTree, user, writerRoot, writerRoot, 2))
+			}
+			for _, user := range grandchildren {
+				require.NoError(t, engine.AddNode(ctx, writerTree, user, writerOther, writerOther, 2))
+			}
+			require.NoError(t, tc.remove(engine))
+			require.NoError(t, engine.AddNode(ctx, writerTree, late, writerRoot, writerRoot, 3))
+
+			positions := map[string]int{}
+			for _, user := range append([]string{writerOther, writerRemoved, late}, grandchildren...) {
+				pos, err := engine.GetPosition(ctx, writerTree, user)
+				require.NoError(t, err)
+				positions[user] = pos.Position
+			}
+			assert.Equal(t, map[string]int{writerOther: 0, writerRemoved: 1, late: 2,
+				grandchildren[0]: 0, grandchildren[1]: 1, grandchildren[2]: 2}, positions)
+		})
+	}
+}
+
+func TestFakeWriterEngine_RefusesUnilevelSiblingsOutOfSequence(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		positions []int
+		depth     uint32
+		want      string
+	}{
+		{"repeated", []int{0, 0}, 1,
+			"the children of " + writerRoot + " hold positions [0 0]; a unilevel parent's children hold positions 0 to 1"},
+		{"skipped", []int{2, 0}, 1,
+			"the children of " + writerRoot + " hold positions [0 2]; a unilevel parent's children hold positions 0 to 1"},
+		{"behind a depth fault", []int{0, 0}, 5,
+			"node " + writerOther + " is at depth 5; its parent " + writerRoot + " is at depth 0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			engine, data := unilevelSiblingSnapshot(t, tc.positions, tc.depth)
+
+			err := engine.RestoreSnapshot(context.Background(), restoredTree, treeTypeUnilevel, data)
+
+			requireEngineRefusal(t, err, "INCONSISTENT_SNAPSHOT", tc.want)
+			assert.NotContains(t, engine.trees, restoredTree)
+		})
+	}
+}
+
+func TestFakeWriterEngine_RestoresUnilevelSiblingsListedOutOfOrder(t *testing.T) {
+	ctx := context.Background()
+	engine, data := unilevelSiblingSnapshot(t, []int{1, 0}, 1)
+
+	require.NoError(t, engine.RestoreSnapshot(ctx, restoredTree, treeTypeUnilevel, data))
+
+	for user, want := range map[string]int{writerChild: 1, writerOther: 0} {
+		pos, err := engine.GetPosition(ctx, restoredTree, user)
+		require.NoError(t, err)
+		assert.Equal(t, want, pos.Position, "the restored position of %s", user)
+	}
+}
+
+// unilevelSiblingSnapshot returns a unilevel fake and a snapshot of it with its children's
+// positions and one child's depth overridden.
+func unilevelSiblingSnapshot(t *testing.T, positions []int, otherDepth uint32) (*fakeWriterEngine, json.RawMessage) {
+	t.Helper()
+	ctx := context.Background()
+	engine := newFakeWriterEngine()
+	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
+	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
+	for _, user := range []string{writerChild, writerOther} {
+		require.NoError(t, engine.AddNode(ctx, writerTree, user, writerRoot, writerRoot, 2))
+	}
+	taken, err := engine.TakeSnapshot(ctx, writerTree)
+	require.NoError(t, err)
+	return engine, editFakeSnapshot(t, taken.Data, func(s *fakeSnapshot) {
+		for i, user := range []string{writerChild, writerOther} {
+			n := s.Nodes[user]
+			n.Position = positions[i]
+			s.Nodes[user] = n
+		}
+		n := s.Nodes[writerOther]
+		n.Depth = otherDepth
+		s.Nodes[writerOther] = n
+	})
 }
 
 func TestFakeWriterEngine_RestoresAMatrixWithItsWidth(t *testing.T) {

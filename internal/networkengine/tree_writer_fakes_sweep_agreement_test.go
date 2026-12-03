@@ -61,6 +61,8 @@ type sweepPosition struct {
 	Slot            int
 	Depth           uint32
 	EnrolledAt      int64
+	ChildCount      int
+	DownlineCounts  string
 	Err             string
 }
 
@@ -134,7 +136,8 @@ func sweepPositionOf(e removalAgreementEngine, structure, user string) (sweepPos
 	if err != nil {
 		return sweepPosition{Err: engineErrorOf(err)}, err
 	}
-	p := sweepPosition{Slot: pos.Position, Depth: pos.Depth, EnrolledAt: pos.EnrolledAt}
+	p := sweepPosition{Slot: pos.Position, Depth: pos.Depth, EnrolledAt: pos.EnrolledAt,
+		ChildCount: pos.ChildCount, DownlineCounts: fmt.Sprint(pos.DownlineCounts)}
 	if pos.ParentUserID != nil {
 		p.Parent = *pos.ParentUserID
 	}
@@ -202,6 +205,9 @@ func (c *sweepCase) compare(t testing.TB) ([]string, map[string]sweepPosition) {
 	fakeRecruits := fakeFields.Sponsored
 	if fmt.Sprint(workerRecruits) != fmt.Sprint(fakeRecruits) {
 		diffs = append(diffs, fmt.Sprintf("recruit lists: worker %v, fake %v", workerRecruits, fakeRecruits))
+	}
+	if tree := c.fake.trees[c.structure]; !reflect.DeepEqual(tree.kids, countKids(tree.nodes)) {
+		diffs = append(diffs, fmt.Sprintf("the fake's child counts %v; its nodes give %v", tree.kids, countKids(tree.nodes)))
 	}
 	present := map[string]sweepPosition{}
 	for _, u := range c.users {

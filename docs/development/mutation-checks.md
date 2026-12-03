@@ -981,3 +981,18 @@ calls `versionConflict` with a context that is already cancelled, on a
 stream with committed rows. It expects a `*ConcurrencyError` with the real
 version. Without the detached context, the read fails on the cancelled
 context and the test fails.
+
+## A no-regression bar needs a differential against main
+
+Rows and mutants test the shapes someone thought of. To show a fake change
+regresses nothing, generate the fault combinations. Run each one through the
+worker, main's fake and the branch's fake. Count the inputs where main agreed
+with the worker and the branch does not. Main's fake runs through an overlay of
+main's copy of each test file that differs.
+
+MLM-1220's rows passed while a generated run found 114 such inputs. A
+three-fault run later found 108 more.
+
+Prove the harness can fail. Run it against a fake known to regress, and expect
+a nonzero count. Check that both runs fed the fake the same bytes. Record a
+checksum of each input, and diff the decoded input where the checksums differ.

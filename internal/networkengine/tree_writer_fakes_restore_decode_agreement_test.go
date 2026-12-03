@@ -467,6 +467,8 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize binary snapshot: invalid type: integer `5`, expected an array of length 2"},
 	{"binary slot entry null", treeTypeBinary, editTop("slots", `{"0":null}`),
 		"failed to deserialize binary snapshot: invalid type: null, expected an array of length 2"},
+	{"binary slot entries out of key order", treeTypeBinary, editTop("slots", `{"1":5,"0":null}`),
+		"failed to deserialize binary snapshot: invalid type: integer `5`, expected an array of length 2"},
 	{"matrix slot entry null", treeTypeMatrix, editTop("slots", `{"0":null}`),
 		"failed to deserialize matrix snapshot: invalid type: null, expected a sequence"},
 	{"matrix slot entry 5", treeTypeMatrix, editTop("slots", `{"0":5}`),

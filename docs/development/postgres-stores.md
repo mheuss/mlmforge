@@ -220,7 +220,7 @@ Sources: `jsonb.c`, `jsonb_util.c` and `stringinfo.c` on `REL_16_STABLE`.
 
 | Refusal | Kind | SQLSTATE | Fewest raw bytes to reach it | Source |
 |---|---|---|---|---|
-| A container whose checked bytes are over 268,435,455 | fixed limit | 54000 | 35,791,395 | the bound below |
+| A container whose checked bytes are over 268,435,455 | fixed limit | 54000 | at least 35,791,395 | the bound below |
 | A scalar root over 268,435,455 checked bytes | fixed limit | 54000 | over 268 MB | the scalar-root table below |
 | A decoded string over 268,435,455 bytes | fixed limit | 54000 | over 268 MB | `checkStringLen` in `jsonb.c` |
 | An array of more than 2^24 elements | allocator boundary on a 64-bit build | XX000 | 33,554,435 | measured boundary, 16.14 |

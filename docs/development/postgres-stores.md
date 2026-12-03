@@ -180,7 +180,7 @@ runs the same `dec.Parse` on each amount before it writes.
 
 jsonb stores each number as `numeric`. Postgres refuses a number outside
 `numeric`'s input limits with SQLSTATE 22003. The event store's validator
-refuses the same numbers first, so both twins agree.
+refuses the same numbers first. Both twins then agree.
 
 | Postgres refuses a JSON number when | Stored | Refused |
 |---|---|---|
@@ -193,7 +193,7 @@ exponent, floored at 0. Trailing zeros count. The number zero is checked too.
 `0e-16384` is refused.
 
 The checks read the literal text with integer arithmetic. `1e131071` is past
-float64, and an exponent can have any number of digits.
+float64. An exponent can have any number of digits.
 
 Measured on 2026-12-03 for MLM-1146. Postgres 16.14, the version the test
 suites run, gave the expected answer for 444 of 444 literals. 14.25, 15.20 and

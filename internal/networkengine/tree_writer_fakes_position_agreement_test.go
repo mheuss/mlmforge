@@ -46,7 +46,11 @@ var countsLayouts = map[string][3][]countsPlacement{
 	},
 }
 
-// countsRemovalModes holds the pruning mode each tree type removes countsB with.
+// countsRemoved holds the user each tree type removes, where it is not countsB.
+// Unilevel removes its first child, so that two later siblings move up.
+var countsRemoved = map[string]string{treeTypeUnilevel: countsA}
+
+// countsRemovalModes holds the pruning mode each tree type removes its user with.
 var countsRemovalModes = map[string]PruningMode{treeTypeMatrix: PruningPromoteEarliest}
 
 // countsRootAtEnd holds the worker's root counts for each tree type.
@@ -59,7 +63,8 @@ var countsRootAtEnd = map[string]struct {
 	treeTypeMatrix:   {3, map[string]int{"0": 0, "1": 2, "2": 1}},
 }
 
-// assertPositionsAgree asserts the worker and the fake report the same position for each user.
+// assertPositionsAgree asserts the worker and the fake report the same position for each user,
+// and that the fake's child counts match its nodes.
 func assertPositionsAgree(t *testing.T, client *EngineClient, fake *fakeWriterEngine, users []string) {
 	t.Helper()
 	ctx := context.Background()
@@ -95,13 +100,17 @@ func TestFakeWriterEngine_ReportsPositionsAsTheWorkerDoes(t *testing.T) {
 				agreementRooted(treeType)(t, e)
 			}
 
+			removed := countsB
+			if user, set := countsRemoved[treeType]; set {
+				removed = user
+			}
 			place(layout[0], 200)
 			assertPositionsAgree(t, client, fake, users)
 			for _, e := range engines {
-				_, err := removeUser(e, writerTree, countsB, countsRemovalModes[treeType])
+				_, err := removeUser(e, writerTree, removed, countsRemovalModes[treeType])
 				require.NoError(t, err)
 			}
-			users = slices.DeleteFunc(users, func(u string) bool { return u == countsB })
+			users = slices.DeleteFunc(users, func(u string) bool { return u == removed })
 			place(layout[1], 300)
 			assertPositionsAgree(t, client, fake, users)
 			for _, e := range engines {

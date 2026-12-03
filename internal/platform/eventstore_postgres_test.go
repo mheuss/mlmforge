@@ -30,14 +30,14 @@ func TestPostgresRefusesUnstorableValuesDirectly(t *testing.T) {
 		t.Skip("Postgres container not available")
 	}
 	ctx := context.Background()
-	insert := func(t *testing.T, stream string, e NewEvent) {
+	insert := func(t *testing.T, stream string, e NewEvent, want string) {
 		t.Helper()
 		pool := pgContainer.NewPool(t)
 
 		_, err := pool.Exec(ctx, `INSERT INTO events (id, stream, type, version, payload, metadata) VALUES ($1, $2, $3, 1, $4, $5)`,
 			e.ID, stream, e.Type, e.Payload, e.Metadata)
 
-		require.ErrorContains(t, err, "(SQLSTATE 22")
+		require.ErrorContains(t, err, want)
 		var n int
 		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM events`).Scan(&n))
 		assert.Zero(t, n, "rows in events after a refused insert")
@@ -53,7 +53,12 @@ func TestPostgresRefusesUnstorableValuesDirectly(t *testing.T) {
 	})
 	for _, tc := range unstorableEvents() {
 		t.Run(tc.name+" is refused by Postgres itself", func(t *testing.T) {
-			insert(t, tc.stream, tc.event)
+			insert(t, tc.stream, tc.event, "(SQLSTATE 22")
+		})
+	}
+	for _, tc := range unstorableNumbers() {
+		t.Run(tc.name+" is refused by Postgres itself with 22003", func(t *testing.T) {
+			insert(t, tc.stream, tc.event, "(SQLSTATE 22003)")
 		})
 	}
 	t.Run("a clean stream name and category are read", func(t *testing.T) {

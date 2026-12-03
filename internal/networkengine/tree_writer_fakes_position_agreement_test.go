@@ -19,7 +19,7 @@ var (
 	countsG = testUserUUID(73)
 )
 
-// countsPlacement is a user's parent, and its slot where the tree has slots.
+// countsPlacement places a user under a parent, in a slot where the tree has slots.
 type countsPlacement struct {
 	user, parent string
 	slot         int

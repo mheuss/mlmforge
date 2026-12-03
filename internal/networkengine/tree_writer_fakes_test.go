@@ -2017,8 +2017,8 @@ func TestFakeWriterEngine_RestoresUnilevelSiblingsListedOutOfOrder(t *testing.T)
 	}
 }
 
-// unilevelSiblingSnapshot returns a unilevel fake and a snapshot of it with its children's positions and one child's depth
-// overridden.
+// unilevelSiblingSnapshot returns a unilevel fake and a snapshot of it with its children's
+// positions and one child's depth overridden.
 func unilevelSiblingSnapshot(t *testing.T, positions []int, otherDepth uint32) (*fakeWriterEngine, json.RawMessage) {
 	t.Helper()
 	ctx := context.Background()

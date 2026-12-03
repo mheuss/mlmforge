@@ -1605,7 +1605,7 @@ func checkSlotEntries(treeType string, raw json.RawMessage) error {
 	return nil
 }
 
-// checkTankEntries refuses the first decode fault in the holding tank, entry by entry, in the worker's field order.
+// checkTankEntries refuses the first holding tank entry field that does not decode, in a fixed field order.
 func checkTankEntries(treeType string, raw json.RawMessage) error {
 	var entries []json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil {
@@ -1624,7 +1624,7 @@ func checkTankEntries(treeType string, raw json.RawMessage) error {
 		}
 		for _, field := range []string{"user_id", "sponsor_user_id"} {
 			var id string
-			if raw, held := fields[field]; !held || string(raw) == "null" || json.Unmarshal(raw, &id) != nil {
+			if value, held := fields[field]; !held || string(value) == "null" || json.Unmarshal(value, &id) != nil {
 				continue
 			}
 			if _, err := snapshotID(treeType, id); err != nil {

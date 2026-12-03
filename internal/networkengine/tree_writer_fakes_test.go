@@ -475,6 +475,21 @@ func (t *fakeEngineTree) childCount(userID string) int {
 	return n
 }
 
+// closeSiblingGap moves each later unilevel sibling of userID up one position.
+func (t *fakeEngineTree) closeSiblingGap(userID string) {
+	gone := t.nodes[userID]
+	if t.treeType != treeTypeUnilevel || gone.ParentUserID == nil {
+		return
+	}
+	for _, id := range slices.Sorted(maps.Keys(t.nodes)) {
+		node := t.nodes[id]
+		if node.ParentUserID != nil && *node.ParentUserID == *gone.ParentUserID && node.Position > gone.Position {
+			node.Position--
+			t.nodes[id] = node
+		}
+	}
+}
+
 // moveRecruits takes userID off its sponsor's recruit list and moves its own
 // recruits onto that sponsor, in list order.
 func (t *fakeEngineTree) moveRecruits(userID string) []Responsored {
@@ -612,6 +627,9 @@ func (f *fakeWriterEngine) place(op, structure, userID, parentID, sponsorID stri
 	} else if err := t.checkPlacement(op, userID, parentID, sponsorID, position, hasPosition); err != nil {
 		return err
 	}
+	if t.treeType == treeTypeUnilevel {
+		position = t.childCount(parentID)
+	}
 	p, s := parentID, sponsorID
 	t.nodes[userID] = EnginePosition{
 		UserID: userID, ParentUserID: &p, SponsorUserID: &s,
@@ -683,6 +701,7 @@ func (f *fakeWriterEngine) RemoveNode(_ context.Context, structure, userID strin
 		return nil, err
 	}
 	moved := t.moveRecruits(userID)
+	t.closeSiblingGap(userID)
 	delete(t.nodes, userID)
 	if t.root == userID {
 		t.root = ""
@@ -710,6 +729,7 @@ func (f *fakeWriterEngine) RemoveMatrixNode(_ context.Context, structure, userID
 		return t.promoteEarliest(userID), nil
 	}
 	moved := t.moveRecruits(userID)
+	t.closeSiblingGap(userID)
 	delete(t.nodes, userID)
 	result := &MatrixRemovalResult{Removed: userID, Repositioned: []string{}, MovedToTank: []string{},
 		Relocated: []Relocation{}, Responsored: moved}
@@ -1825,6 +1845,43 @@ func TestFakeWriterEngine_RefusesASnapshotWithAnAbsentParent(t *testing.T) {
 
 	requireEngineRefusal(t, err, "INCONSISTENT_SNAPSHOT",
 		"parent on node "+writerOther+" names "+writerChild+"; the snapshot holds no such node")
+}
+
+func TestFakeWriterEngine_NumbersUnilevelChildrenInAttachOrder(t *testing.T) {
+	late := testUserUUID(81)
+	for _, tc := range []struct {
+		name   string
+		remove func(*fakeWriterEngine) error
+	}{
+		{"remove_node", func(e *fakeWriterEngine) error {
+			_, err := e.RemoveNode(context.Background(), writerTree, writerChild)
+			return err
+		}},
+		{"remove_node with a pruning mode", func(e *fakeWriterEngine) error {
+			_, err := e.RemoveMatrixNode(context.Background(), writerTree, writerChild, PruningPromoteEarliest)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			engine := newFakeWriterEngine()
+			require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
+			require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
+			for _, user := range []string{writerOther, writerChild, writerRemoved} {
+				require.NoError(t, engine.AddNode(ctx, writerTree, user, writerRoot, writerRoot, 2))
+			}
+			require.NoError(t, tc.remove(engine))
+			require.NoError(t, engine.AddNode(ctx, writerTree, late, writerRoot, writerRoot, 3))
+
+			positions := map[string]int{}
+			for _, user := range []string{writerOther, writerRemoved, late} {
+				pos, err := engine.GetPosition(ctx, writerTree, user)
+				require.NoError(t, err)
+				positions[user] = pos.Position
+			}
+			assert.Equal(t, map[string]int{writerOther: 0, writerRemoved: 1, late: 2}, positions)
+		})
+	}
 }
 
 func TestFakeWriterEngine_RestoresAMatrixWithItsWidth(t *testing.T) {

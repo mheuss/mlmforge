@@ -146,6 +146,24 @@ func editNode(user, field, value string) twinEdit {
 	}
 }
 
+// nullRecruitList sets user's recruit list to null on both engines.
+func nullRecruitList(user string) twinEdit {
+	return twinEdit{
+		worker: func(t *testing.T, data json.RawMessage) json.RawMessage {
+			return setWorkerNodeField(t, data, user, "sponsored", json.RawMessage("null"))
+		},
+		fake: func(t *testing.T, data json.RawMessage) json.RawMessage {
+			t.Helper()
+			var lists map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(topLevelValue(t, data, "sponsored"), &lists))
+			lists[user] = json.RawMessage("null")
+			encoded, err := json.Marshal(lists)
+			require.NoError(t, err)
+			return editTopLevel(t, data, "sponsored", encoded)
+		},
+	}
+}
+
 // dropNode removes a field from user's node on both engines.
 func dropNode(user, field string) twinEdit {
 	return twinEdit{
@@ -402,6 +420,7 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 		prefix        = "failed to deserialize matrix snapshot: "
 		nullDepth     = prefix + "invalid type: null, expected u32"
 		nullEnrolled  = prefix + "invalid type: null, expected i64"
+		nullRecruits  = prefix + "invalid type: null, expected a sequence"
 		nullWidth     = prefix + "invalid type: null, expected u8"
 		sideways      = prefix + "unknown variant `sideways`, expected `breadth_first` or `depth_first`"
 		nullSlots     = prefix + "invalid type: null, expected a map"
@@ -422,6 +441,8 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 			allEdits(dropNode(idRestoreChild, "user_id"), editNode(idRestoreChild, "depth", "null")), nullDepth},
 		{"a missing node user_id and its null enrolled_at",
 			allEdits(dropNode(idRestoreChild, "user_id"), editNode(idRestoreChild, "enrolled_at", "null")), nullEnrolled},
+		{"a missing node user_id and its null recruit list",
+			allEdits(dropNode(idRestoreChild, "user_id"), nullRecruitList(idRestoreChild)), nullRecruits},
 		{"node depth and width", allEdits(editNode(idRestoreChild, "depth", "null"), editTop("width", "null")), nullDepth},
 		{"width and spillover", allEdits(editTop("width", "null"), editTop("spillover", `"sideways"`)), nullWidth},
 		{"spillover and slots", allEdits(editTop("spillover", `"sideways"`), editTop("slots", "null")), sideways},

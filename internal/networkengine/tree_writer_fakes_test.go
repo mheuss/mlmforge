@@ -1435,10 +1435,11 @@ func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
 	return nil
 }
 
-// checkSnapshotNodeUserIDs refuses a node whose user_id is null or absent.
+// checkSnapshotNodeUserIDs refuses the first decode fault on a node whose user_id is null or absent.
 func checkSnapshotNodeUserIDs(treeType string, data json.RawMessage) error {
 	var top struct {
-		Nodes map[string]map[string]json.RawMessage `json:"nodes"`
+		Nodes     map[string]map[string]json.RawMessage `json:"nodes"`
+		Sponsored map[string]json.RawMessage            `json:"sponsored"`
 	}
 	if err := json.Unmarshal(data, &top); err != nil {
 		return nil
@@ -1447,12 +1448,12 @@ func checkSnapshotNodeUserIDs(treeType string, data json.RawMessage) error {
 		node := top.Nodes[id]
 		userID, held := node["user_id"]
 		if !held {
-			// A null later in the node is refused before a field the node lacks.
-			if string(node["depth"]) == "null" {
-				return fakeDecodeError(treeType, "invalid type: null, expected u32")
+			// These nulls are refused before the missing user_id, in this order.
+			if string(top.Sponsored[id]) == "null" {
+				return fakeDecodeError(treeType, "invalid type: null, expected a sequence")
 			}
-			if string(node["enrolled_at"]) == "null" {
-				return fakeDecodeError(treeType, "invalid type: null, expected i64")
+			if err := checkNodeNulls(treeType, node); err != nil {
+				return err
 			}
 			return fakeDecodeError(treeType, "missing field `user_id`")
 		}
@@ -1510,17 +1511,25 @@ func checkSnapshotNodeFields(treeType string, raw json.RawMessage) error {
 		return nil
 	}
 	for _, id := range slices.Sorted(maps.Keys(nodes)) {
-		if string(nodes[id]["depth"]) == "null" {
-			return fakeDecodeError(treeType, "invalid type: null, expected u32")
-		}
-		if string(nodes[id]["enrolled_at"]) == "null" {
-			return fakeDecodeError(treeType, "invalid type: null, expected i64")
+		if err := checkNodeNulls(treeType, nodes[id]); err != nil {
+			return err
 		}
 		for _, field := range []string{"depth", "enrolled_at"} {
 			if _, held := nodes[id][field]; !held {
 				return fakeDecodeError(treeType, "missing field `%s`", field)
 			}
 		}
+	}
+	return nil
+}
+
+// checkNodeNulls refuses a node whose depth or enrolment time is null.
+func checkNodeNulls(treeType string, node map[string]json.RawMessage) error {
+	if string(node["depth"]) == "null" {
+		return fakeDecodeError(treeType, "invalid type: null, expected u32")
+	}
+	if string(node["enrolled_at"]) == "null" {
+		return fakeDecodeError(treeType, "invalid type: null, expected i64")
 	}
 	return nil
 }

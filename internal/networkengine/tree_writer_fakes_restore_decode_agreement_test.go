@@ -520,6 +520,8 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 			allEdits(nullRecruitList(idRestoreRoot), dropNode(idRestoreChild, "user_id")), nullRecruits},
 		{"the root's null depth and a child's missing user_id",
 			allEdits(editNode(idRestoreRoot, "depth", "null"), dropNode(idRestoreChild, "user_id")), nullDepth},
+		{"a node ID and its null recruit list",
+			allEdits(nullRecruitList(idRestoreChild), breakID(idRestoreChild)), badSnapshotID},
 		{"a node ID and another node's null user_id",
 			allEdits(breakID(idRestoreChild), editNode(idRestoreOther, "user_id", "null")), badSnapshotID},
 		{"a node ID and another node's missing user_id",

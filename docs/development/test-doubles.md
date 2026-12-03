@@ -542,7 +542,7 @@ engine does, or make reading it fail.
 The writer fake computes `ChildCount`, `DownlineCounts` and the unilevel
 `Position` the way the worker does:
 
-- `ChildCount` is the number of nodes placed under the user.
+- `ChildCount` is the number of nodes whose parent is the user.
 - `DownlineCounts` is keyed by each child's position. Its value is the number of
   nodes below that child, not counting the child.
 - On binary and matrix trees, every empty slot is keyed too, with 0.
@@ -550,8 +550,8 @@ The writer fake computes `ChildCount`, `DownlineCounts` and the unilevel
   later sibling up one.
 
 An agreement test compares every field the worker returns for a position. It
-runs on all three tree types, before and after a removal and a restore. The HEU-1090 sweep
-compares the counts too.
+runs on all three tree types, before and after a removal and a restore. The
+HEU-1090 sweep compares the counts too.
 
 Decided for MLM-1115 on 2026-12-03. The fake returned 0 and an empty map for
 every user. It returned a unilevel position of 0 for every child.

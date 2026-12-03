@@ -370,10 +370,11 @@ MLM-1221 left these unchecked:
   event. One event carries at most 2 × 32 MiB. A batch of many such events was
   not measured.
 - Output growth on read. Postgres prints every digit of a numeric. A payload of
-  9,000 numbers like `1e131071`, 81,001 bytes, was stored and then failed
-  ReadStream with SQLSTATE 54000. The memory twin returned it. A payload of
-  8,200 such numbers, 73,803 bytes, also failed to print. Measured on 16.14 on
-  2026-12-03. MLM-1227 holds the question.
+  9,000 numbers like `1e131071` was stored and then failed ReadStream with
+  SQLSTATE 54000. That payload is 81,001 bytes. The memory twin returned it. A
+  payload of 8,200 such numbers and a trailing `1` also failed to print. That
+  payload is 73,803 bytes. Measured on 16.14 on 2026-12-03. MLM-1227 holds the
+  question.
 - jsonb built inside Postgres, such as by SQL functions. The cap covers raw
   JSON text through Append.
 - A build other than 64-bit. The allocator boundaries move with the struct

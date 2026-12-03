@@ -927,6 +927,43 @@ func unstorableEvents() []unstorableEvent {
 	}
 }
 
+// unstorableNumbers returns Append inputs holding a number on the far side of a Postgres numeric limit.
+func unstorableNumbers() []unstorableEvent {
+	const id = "00000000-0000-0000-0000-000000000001"
+	payload := func(number string) NewEvent {
+		return NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{"a":` + number + `}`)}
+	}
+	const (
+		lead     = "index 0 has Payload that holds a number at byte 5 whose first significant digit is at 10^"
+		scale    = "index 0 has Payload that holds a number at byte 5 with "
+		scaleEnd = " digits after the decimal point once its exponent is applied, over 16383"
+		exponent = "index 0 has Payload that holds a number at byte 5 whose exponent is beyond 1073741823 in absolute value"
+	)
+	return []unstorableEvent{
+		{"a number at 10^131072", "order-abc", payload(`1e131072`), lead + "131072, over 10^131071"},
+		{"a two-digit mantissa that reaches 10^131072", "order-abc", payload(`10e131071`), lead + "131072, over 10^131071"},
+		{"a 131073-digit integer", "order-abc", payload(`1` + strings.Repeat("0", 131072)), lead + "131072, over 10^131071"},
+		{"a number at 10^1000000", "order-abc", payload(`1e1000000`), lead + "1000000, over 10^131071"},
+		{"a number with scale 16384", "order-abc", payload(`1e-16384`), scale + "16384" + scaleEnd},
+		{"a fraction digit that takes the scale to 16384", "order-abc", payload(`1.5e-16383`), scale + "16384" + scaleEnd},
+		{"a trailing zero that takes the scale to 16384", "order-abc", payload(`10e-16384`), scale + "16384" + scaleEnd},
+		{"a zero with scale 16384", "order-abc", payload(`0e-16384`), scale + "16384" + scaleEnd},
+		{"16384 written fraction digits", "order-abc", payload(`1.` + strings.Repeat("0", 16384)), scale + "16384" + scaleEnd},
+		{"a positive exponent that leaves 16384 fraction digits", "order-abc", payload(`1.` + strings.Repeat("0", 16385) + `e1`), scale + "16384" + scaleEnd},
+		{"a number at 10^-1000000", "order-abc", payload(`1e-1000000`), scale + "1000000" + scaleEnd},
+		{"a zero with exponent 1073741824", "order-abc", payload(`0e1073741824`), exponent},
+		{"a 20-digit positive exponent", "order-abc", payload(`1e99999999999999999999`), exponent},
+		{"a 20-digit negative exponent", "order-abc", payload(`1e-99999999999999999999`), exponent},
+		{"an exponent past the limit behind leading zeros", "order-abc", payload(`1e0000000000000000001073741824`), exponent},
+		{"a number past 10^131071 after a string of digits and inside an array", "order-abc",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{"s":"1e131072","a":[1,1e131072]}`)},
+			"index 0 has Payload that holds a number at byte 23 whose first significant digit is at 10^131072, over 10^131071"},
+		{"a Metadata number at 10^131072", "order-abc",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{}`), Metadata: json.RawMessage(`{"a":1e131072}`)},
+			"index 0 has Metadata that holds a number at byte 5 whose first significant digit is at 10^131072, over 10^131071"},
+	}
+}
+
 // testUnstorableEvents checks that Append refuses each listed input and writes nothing.
 func testUnstorableEvents(t *testing.T, newStore func(t *testing.T) EventStore) {
 	ctx := context.Background()
@@ -943,7 +980,7 @@ func testUnstorableEvents(t *testing.T, newStore func(t *testing.T) EventStore) 
 		assert.Equal(t, "OrderCreated", got[0].Type)
 	})
 	deep := strings.Repeat("[", 10001) + strings.Repeat("]", 10001)
-	cases := append(unstorableEvents(), unstorableEvent{
+	cases := append(append(unstorableEvents(), unstorableNumbers()...), unstorableEvent{
 		"JSON nested past encoding/json's depth limit", "order-abc",
 		NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(deep)},
 		"index 0 has Payload that encoding/json refused: exceeded max depth (offset 10001)",

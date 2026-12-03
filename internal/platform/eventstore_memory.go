@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -121,6 +122,74 @@ func jsonbProblem(raw []byte) string {
 			i += 6
 		}
 		i += 5
+	}
+	return numbersProblem(raw)
+}
+
+const (
+	numericExponentLimit = 1073741823
+	numericScaleLimit    = 16383
+	numericLeadLimit     = 131071
+	maxExponentDigits    = 10
+)
+
+var exponentBeyondLimit = fmt.Sprintf("whose exponent is beyond %d in absolute value", numericExponentLimit)
+
+// numbersProblem describes the first number in raw that is outside the numeric limits, or returns "".
+func numbersProblem(raw []byte) string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return ""
+		}
+		if err != nil {
+			return fmt.Sprintf("json.Decoder refused: %s", err)
+		}
+		number, ok := tok.(json.Number)
+		if !ok {
+			continue
+		}
+		if problem := numberProblem(string(number)); problem != "" {
+			return fmt.Sprintf("holds a number at byte %d %s", dec.InputOffset()-int64(len(number)), problem)
+		}
+	}
+}
+
+// numberProblem describes why the JSON number literal lit is outside the numeric limits, or returns "".
+func numberProblem(lit string) string {
+	mantissa := strings.TrimPrefix(lit, "-")
+	var exponent int64
+	if i := strings.IndexAny(mantissa, "eE"); i >= 0 {
+		expText := mantissa[i+1:]
+		negative := expText[0] == '-'
+		expDigits := strings.TrimLeft(strings.TrimLeft(expText, "+-"), "0")
+		if len(expDigits) > maxExponentDigits {
+			return exponentBeyondLimit
+		}
+		for _, d := range expDigits {
+			exponent = exponent*10 + int64(d-'0')
+		}
+		if negative {
+			exponent = -exponent
+		}
+		mantissa = mantissa[:i]
+	}
+	if exponent > numericExponentLimit || exponent < -numericExponentLimit {
+		return exponentBeyondLimit
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	if scale := int64(len(fraction)) - exponent; scale > numericScaleLimit {
+		return fmt.Sprintf("with %d digits after the decimal point once its exponent is applied, over %d", scale, numericScaleLimit)
+	}
+	digits := whole + fraction
+	first := strings.IndexFunc(digits, func(r rune) bool { return r != '0' })
+	if first < 0 {
+		return ""
+	}
+	if lead := int64(len(whole)-1-first) + exponent; lead > numericLeadLimit {
+		return fmt.Sprintf("whose first significant digit is at 10^%d, over 10^%d", lead, numericLeadLimit)
 	}
 	return ""
 }

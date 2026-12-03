@@ -130,18 +130,20 @@ These divergences are known. None is theoretical. All were reproduced.
 | raw invalid UTF-8 byte | accepts, substitutes U+FFFD | rejects at the encoding layer |
 | nesting past 10000 levels | `json.Valid` **rejects** | accepts, up to its stack depth limit (HEU-1149) |
 | number beyond float64 (`1e400`) | **rejects** | accepts as `numeric` |
+| number outside `numeric` range (`1e131072`) | accepts | rejects with 22003 |
 
-The depth and number rows reverse: Go is stricter. Fix the number row with
+The depth row and the float64 row reverse: Go is stricter. Fix the number row with
 `json.Decoder` + `UseNumber()`, which keeps the literal text instead of parsing
 to float64. `json.SyntaxError.Offset` is a count, not a byte index. On go1.27
 its meaning varies by error, and it is 0 for `5.`.
 Catch raw invalid UTF-8 with `utf8.Valid`. The event store's validator refuses
 both escape-sequence cases without reimplementing jsonb's parser. It scans a
-value's escapes once `json.Valid` passes it. Postgres refuses a number outside
-`numeric` range. The memory event store accepts it. HEU-1146 asks whether
-the validator should refuse it. The memory event store returns the bytes it was
-given. Postgres returns normalised jsonb. HEU-1147 asks how the two
-stores' readback should compare.
+value's escapes once `json.Valid` passes it. It also refuses a number outside
+`numeric` range. See the next section.
+
+Readback is equal as JSON, not as bytes. The memory event store returns the
+bytes it was given, and Postgres returns normalized jsonb. A shared-suite case
+pins JSON equality on both twins. Decided for MLM-1147 on 2026-12-03.
 
 The depth row is the contract, not a gap to close. Both event store twins
 refuse a Payload or Metadata nested past 10000 levels, because `json.Valid`
@@ -150,8 +152,8 @@ server's `max_stack_depth` setting, so no fixed number mirrors it. A refusal at
 a fixed depth in Go is more predictable, so the twins keep it whatever the
 server allows. MLM-1149 records that ruling.
 
-jsonb also has size limits the validator does not check. Whether it should is
-open. MLM-1146, cited above as HEU-1146, holds that question.
+jsonb also has size limits other than number range. The validator does not
+check them. MLM-1221 holds that question.
 
 `utf8.Valid` does not catch the unpaired surrogate. The escape `\ud800` is six
 ASCII bytes, so the raw input is valid UTF-8. Go then decodes it to U+FFFD with
@@ -173,6 +175,29 @@ An amount built by arithmetic has no such cap, so it marshals fine. Observed in
 HEU-594: `decimal.New(1, 64)` marshalled to 65 bytes, and reading it back failed
 with `decimal text is 65 bytes long; the limit is 64`. HEU-594's builder now
 runs the same `dec.Parse` on each amount before it writes.
+
+## jsonb numbers must fit Postgres `numeric`
+
+jsonb stores each number as `numeric`. Postgres refuses a number outside
+`numeric`'s input limits with SQLSTATE 22003. The event store's validator
+refuses the same numbers first, so both twins agree.
+
+| Postgres refuses a JSON number when | Stored | Refused |
+|---|---|---|
+| the exponent's absolute value is over 1073741823 | `0e1073741823` | `0e1073741824` |
+| its scale is over 16383 | `1e-16383` | `1e-16384`, `1.5e-16383` |
+| it is nonzero and its first significant digit is above 10^131071 | `9.999e131071` | `10e131071` |
+
+Scale is the count of digits written after the decimal point, minus the
+exponent, floored at 0. Trailing zeros count. Zero counts.
+
+The checks read the literal text with integer arithmetic. `1e131071` is past
+float64, and an exponent can have any number of digits.
+
+Measured on 2026-12-03 for MLM-1146. Postgres 16.14, the suites' version, gave
+the expected answer for 444 of 444 literals. 14.25, 15.20 and 17.12 were checked
+by hand at the boundaries. 14 and 15 refuse `0e1073741823`, which 16 and 17
+store. The validator matches 16. A 14 or 15 server refuses that one zero itself.
 
 ## `json.Decoder.More()` is not a trailing-data check
 

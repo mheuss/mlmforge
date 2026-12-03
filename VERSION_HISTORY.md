@@ -140,6 +140,7 @@
 - A file in `migrations/` that golang-migrate runs as a migration fails the tests unless its extension is exactly `sql`. The partial-apply and pairing guards used to read only `.sql` files, so a `.txt` pair could run with both green. (HEU-891)
 - The Go toolchain moves to go1.27.4 in `go.mod`, `mise.toml` and CI. govulncheck flags GO-2026-6859 in `net/http` at go1.27.3. It failed the Go vulnerability check on PR #222's CI run at `f9a87f9b`. (HEU-1051)
 - The Rust toolchain is pinned to 1.100.0 in `engine/rust-toolchain.toml`. CI and local runs both read it. CI used to install whatever stable was current. Rust 1.100.0 raised three `clippy::needless_range_loop` errors, which failed PR #224's Rust job on code it did not touch. Those three test loops are rewritten. (HEU-639)
+- Both event store twins refuse a Payload or Metadata number that Postgres `numeric` refuses. That is an exponent beyond 1073741823 in absolute value, a scale over 16383, or a nonzero number whose first significant digit is above 10^131071. The refusal wraps `ErrInvalidEvent`. The memory event store used to store such a number, so a test could pass in memory where Postgres refused the append with SQLSTATE 22003. The Postgres event store now refuses it before the database sees it. (MLM-1146)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

@@ -184,17 +184,28 @@ A setup can come from a stored snapshot as well as from writes. The writer
 loads from its snapshot store. So an edited snapshot is a state the writer can
 meet. Use one when no write sequence reaches the state.
 
-Two replies may be scripted without a setup that provokes them. The first is
-the `INTERNAL_ERROR` reply above. The second is a code the writer can never
-provoke. That holds when no request the writer sends gives that code, in any
+Two replies may be scripted without a setup that provokes them. Both hold for
+any caller that sends requests to the worker, not only the writer. The first is
+the `INTERNAL_ERROR` reply above. The second is a code the caller can never
+provoke. That holds when no request the caller sends gives that code, in any
 state reachable through writes or a stored snapshot. The code must still be one
-the worker can return for that request type. Script it to test how the writer
+the worker can return for that request type. Script it to test how the caller
 handles that code. The row must name which condition it meets. Put the evidence
 in the PR. Before scripting the code, show from the real worker that it is out
 of reach.
 
 Decided for HEU-1130 on 2026-11-25. Widened on 2026-11-26 to requests the writer
 never sends. A stored snapshot became a reachable state the same day.
+
+A stateless transport holds no tree. It answers each request with the reply its
+row scripts, so the row has no setup to provoke that reply. Such a row may
+stand when it names the engine state its reply models. The worker must reach
+that state for that op. Name the state in the row's data, not in a comment, and
+make the transport fail a row that names none. Audit once per op and code, and
+cite in the PR one worker or writer-fake test that provokes the code for that
+op. A transport failure follows the transport-failure paragraph below instead.
+
+Decided for MLM-1178 on 2026-12-03.
 
 Dated examples, from HEU-948 on 2026-10-19:
 

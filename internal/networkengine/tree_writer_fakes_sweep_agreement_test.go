@@ -61,6 +61,8 @@ type sweepPosition struct {
 	Slot            int
 	Depth           uint32
 	EnrolledAt      int64
+	ChildCount      int
+	DownlineCounts  string
 	Err             string
 }
 
@@ -134,7 +136,8 @@ func sweepPositionOf(e removalAgreementEngine, structure, user string) (sweepPos
 	if err != nil {
 		return sweepPosition{Err: engineErrorOf(err)}, err
 	}
-	p := sweepPosition{Slot: pos.Position, Depth: pos.Depth, EnrolledAt: pos.EnrolledAt}
+	p := sweepPosition{Slot: pos.Position, Depth: pos.Depth, EnrolledAt: pos.EnrolledAt,
+		ChildCount: pos.ChildCount, DownlineCounts: fmt.Sprint(pos.DownlineCounts)}
 	if pos.ParentUserID != nil {
 		p.Parent = *pos.ParentUserID
 	}

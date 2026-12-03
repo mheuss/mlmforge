@@ -131,6 +131,7 @@ These divergences are known. None is theoretical. All were reproduced.
 | nesting past 10000 levels | `json.Valid` **rejects** | accepts, up to its stack depth limit (HEU-1149) |
 | number beyond float64 (`1e400`) | **rejects** | accepts as `numeric` |
 | number outside `numeric` range (`1e131072`) | accepts | rejects with 22003 |
+| array of more than 2^24 elements (33,554,435 bytes) | accepts | rejects with XX000. Both twins now refuse it first (MLM-1221) |
 
 The depth row and the float64 row reverse: Go is stricter. Fix the float64
 row with `json.Decoder` + `UseNumber()`, which keeps the literal text instead of
@@ -210,7 +211,8 @@ bytes the caller passes, quotes and whitespace included. It does not count the
 bytes on the wire.
 
 This is a compatibility cap, not a product rule about event size. It sits below
-every jsonb size refusal, so the twins agree as far as jsonb size goes.
+every jsonb size refusal on store, so the twins agree on what Append stores.
+They do not agree on what reads return. See Not covered.
 Changing it means redoing the bound in this section. Decided for MLM-1221 on
 2026-12-03.
 
@@ -225,7 +227,7 @@ Sources: `jsonb.c`, `jsonb_util.c` and `stringinfo.c` on `REL_16_STABLE`.
 | A decoded string over 268,435,455 bytes | fixed limit | 54000 | over 268 MB | `checkStringLen` in `jsonb.c` |
 | An array of more than 2^24 elements | allocator boundary on a 64-bit build | XX000 | 33,554,435 | measured boundary, 16.14 |
 | An object of more than 2^23 pairs, duplicate keys counted | allocator boundary on a 64-bit build | XX000 | about 41.9 MB | measured boundary, 16.14 |
-| A conversion or lexer buffer past 1 GiB minus 1 | allocator | XX000 | far over the cap | `enlargeStringInfo` in `stringinfo.c` |
+| A conversion or lexer buffer past 1 GiB minus 1 | allocator | 54000 | far over the cap | `enlargeStringInfo` in `stringinfo.c` |
 | Input over 1 GB | allocator or protocol | not measured | over 1 GB | `stringinfo.c` |
 
 Checked bytes are what the second container check below sums. Measured on
@@ -275,7 +277,7 @@ that byte.
 
 T is a value's raw byte length. Claim: a container of t bytes of text has
 checked bytes B ≤ 7 + 7.5 × (t − 1). The text includes the brackets. The proof
-is by induction on nesting.
+is by induction on nesting. The proof assumes a UTF8 database.
 
 Charge each child its own text plus the separator after it. The last child has
 no comma, so it takes the closing bracket. The opening bracket is left over. So
@@ -290,7 +292,7 @@ sizes come from the model fit at the end of this section.
 |---|---|---|---|
 | Number of one digit, `0` to `9` | at most 4 + 3 + 8 = 15 | 2 | 7.5 |
 | Number of d ≥ 2 digits, short header | at most 4 + 3 + 6 + 2 × (d/4 + 2) | at least d + 1 | at most 6, at d = 2 |
-| Number with a long header | at most 4 + 3 + 8 + 2 × (d/4 + 2) | at least d + 5 | at most 3.25 |
+| Number with a long header | at most 4 + 3 + 8 + 2 × (d/4 + 2) | at least d + 5, or d + 1 with d ≥ 64 | at most 3.25 |
 | String of decoded length L | 4 + L | at least L + 3 | at most 4/3 |
 | `true`, `false`, `null` | 4 | at least 5 | 0.8 |
 | Container of text t_c | 4 + B_c ≤ 11 + 7.5 × (t_c − 1) | t_c + 1 | at most 7.5 |
@@ -302,7 +304,8 @@ sizes come from the model fit at the end of this section.
   `1` to `9` are 8.
 - A long header needs a weight past 63 groups or a scale past 63. That takes a
   negative exponent of at least 64, a positive one of at least 256, or at least
-  64 fraction digits. Either way t′ ≥ d + 5.
+  64 fraction digits. The exponent routes give t′ ≥ d + 5. The digit routes
+  need d ≥ 64 and give t′ ≥ d + 1.
 - The pad before a numeric or a container is at most 3, at any position. So the
   key order after sorting does not matter.
 - A container child uses the claim for its own text. The step
@@ -366,6 +369,11 @@ MLM-1221 left these unchecked:
   parameters travel in their own Bind message. So the 1 GB limit applies per
   event. One event carries at most 2 × 32 MiB. A batch of many such events was
   not measured.
+- Output growth on read. Postgres prints every digit of a numeric. A payload of
+  9,000 numbers like `1e131071`, 81,001 bytes, was stored and then failed
+  ReadStream with SQLSTATE 54000. The memory twin returned it. A payload of
+  8,200 such numbers, 73,803 bytes, also failed to print. Measured on 16.14 on
+  2026-12-03. MLM-1227 holds the question.
 - jsonb built inside Postgres, such as by SQL functions. The cap covers raw
   JSON text through Append.
 - A build other than 64-bit. The allocator boundaries move with the struct

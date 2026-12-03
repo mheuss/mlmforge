@@ -163,7 +163,7 @@ func numberProblem(lit string) string {
 	var exponent int64
 	if i := strings.IndexAny(mantissa, "eE"); i >= 0 {
 		expText := mantissa[i+1:]
-		negative := expText[0] == '-'
+		negative := strings.HasPrefix(expText, "-")
 		expDigits := strings.TrimLeft(strings.TrimLeft(expText, "+-"), "0")
 		if len(expDigits) > maxExponentDigits {
 			return exponentBeyondLimit

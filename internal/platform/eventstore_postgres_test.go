@@ -30,14 +30,14 @@ func TestPostgresRefusesUnstorableValuesDirectly(t *testing.T) {
 		t.Skip("Postgres container not available")
 	}
 	ctx := context.Background()
-	insert := func(t *testing.T, stream string, e NewEvent, want string) {
+	insert := func(t *testing.T, stream string, e NewEvent, sqlstate string) {
 		t.Helper()
 		pool := pgContainer.NewPool(t)
 
 		_, err := pool.Exec(ctx, `INSERT INTO events (id, stream, type, version, payload, metadata) VALUES ($1, $2, $3, 1, $4, $5)`,
 			e.ID, stream, e.Type, e.Payload, e.Metadata)
 
-		require.ErrorContains(t, err, want)
+		require.ErrorContains(t, err, sqlstate)
 		var n int
 		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM events`).Scan(&n))
 		assert.Zero(t, n, "rows in events after a refused insert")

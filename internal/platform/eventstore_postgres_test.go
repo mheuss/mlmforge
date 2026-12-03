@@ -96,16 +96,16 @@ func TestPostgresStoresOneDigitNumbersAtTheCap(t *testing.T) {
 	}
 	ctx := context.Background()
 	pool := pgContainer.NewPool(t)
+	const id = "00000000-0000-0000-0000-000000000001"
 	payload := "[" + strings.Repeat("0,", 16777214) + "0 ]"
 	require.Len(t, payload, 33554432)
 
 	_, err := pool.Exec(ctx, `INSERT INTO events (id, stream, type, version, payload, metadata) VALUES ($1, $2, $3, 1, $4, $5)`,
-		"00000000-0000-0000-0000-000000000001", "order-abc", "OrderCreated", json.RawMessage(payload), json.RawMessage(nil))
+		id, "order-abc", "OrderCreated", json.RawMessage(payload), json.RawMessage(nil))
 
 	require.NoError(t, err)
 	var n int
-	require.NoError(t, pool.QueryRow(ctx, `SELECT jsonb_array_length(payload) FROM events WHERE id = $1`,
-		"00000000-0000-0000-0000-000000000001").Scan(&n))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT jsonb_array_length(payload) FROM events WHERE id = $1`, id).Scan(&n))
 	assert.Equal(t, 16777215, n)
 }
 

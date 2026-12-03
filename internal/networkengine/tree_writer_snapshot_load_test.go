@@ -259,7 +259,7 @@ func TestTreeWriterSnapshotLoad_RecoversFromASnapshotThatDisagreesWithTheStore(t
 	require.NoError(t, json.Unmarshal(snap.Data, &held))
 	root := writerRoot
 	held.Nodes[writerOther] = EnginePosition{UserID: writerOther, ParentUserID: &root, SponsorUserID: &root,
-		Depth: 1, EnrolledAt: writeTime.Unix()}
+		Position: 1, Depth: 1, EnrolledAt: writeTime.Unix()}
 	require.NotNil(t, held.Sponsored, "the taken snapshot's recruit lists")
 	held.Sponsored[writerRoot] = append(held.Sponsored[writerRoot], writerOther)
 	data, err := json.Marshal(held)

@@ -1341,6 +1341,11 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if err := checkRestored(snap); err != nil {
 		return err
 	}
+	if treeType == treeTypeUnilevel {
+		if err := checkUnilevelSiblingPositions(snap); err != nil {
+			return err
+		}
+	}
 	f.trees[structure] = &fakeEngineTree{treeType: treeType, width: snap.Width, root: snap.Root, nodes: snap.Nodes,
 		sponsored: snap.Sponsored, tank: snap.HoldingTank}
 	return nil
@@ -1573,6 +1578,28 @@ func checkOneSpellingPerUser(snap fakeSnapshot) error {
 			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the snapshot holds two recruit lists for %s", canonical)
 		}
 		lists[canonical] = true
+	}
+	return nil
+}
+
+// checkUnilevelSiblingPositions refuses unilevel children whose positions under one parent are not 0 to n-1.
+func checkUnilevelSiblingPositions(snap fakeSnapshot) error {
+	byParent := map[string][]int{}
+	for _, id := range slices.Sorted(maps.Keys(snap.Nodes)) {
+		if parent := snap.Nodes[id].ParentUserID; parent != nil {
+			byParent[*parent] = append(byParent[*parent], snap.Nodes[id].Position)
+		}
+	}
+	for _, parent := range slices.Sorted(maps.Keys(byParent)) {
+		positions := byParent[parent]
+		slices.Sort(positions)
+		for i, position := range positions {
+			if position != i {
+				return fakeEngineError("INCONSISTENT_SNAPSHOT",
+					"the children of %s hold positions %v; a unilevel parent's children hold positions 0 to %d",
+					parent, positions, len(positions)-1)
+			}
+		}
 	}
 	return nil
 }
@@ -1880,6 +1907,36 @@ func TestFakeWriterEngine_NumbersUnilevelChildrenInAttachOrder(t *testing.T) {
 				positions[user] = pos.Position
 			}
 			assert.Equal(t, map[string]int{writerOther: 0, writerRemoved: 1, late: 2}, positions)
+		})
+	}
+}
+
+func TestFakeWriterEngine_RefusesUnilevelSiblingsOutOfSequence(t *testing.T) {
+	for name, positions := range map[string][]int{"repeated": {0, 0}, "skipped": {0, 2}} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			engine := newFakeWriterEngine()
+			require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
+			require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
+			for _, user := range []string{writerChild, writerOther} {
+				require.NoError(t, engine.AddNode(ctx, writerTree, user, writerRoot, writerRoot, 2))
+			}
+			taken, err := engine.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+			data := editFakeSnapshot(t, taken.Data, func(s *fakeSnapshot) {
+				for i, user := range []string{writerChild, writerOther} {
+					n := s.Nodes[user]
+					n.Position = positions[i]
+					s.Nodes[user] = n
+				}
+			})
+
+			err = engine.RestoreSnapshot(ctx, restoredTree, treeTypeUnilevel, data)
+
+			requireEngineRefusal(t, err, "INCONSISTENT_SNAPSHOT", fmt.Sprintf(
+				"the children of %s hold positions %v; a unilevel parent's children hold positions 0 to 1",
+				writerRoot, positions))
+			assert.NotContains(t, engine.trees, restoredTree)
 		})
 	}
 }

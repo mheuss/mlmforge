@@ -31,16 +31,18 @@ type downlineQuery struct {
 	depth uint32
 }
 
-// downlineQueries holds the calls made at each checkpoint.
+// downlineQueries lists the start users and depths to compare.
 var downlineQueries = []downlineQuery{{writerRoot, 0}, {writerRoot, 1}, {downM, 0}, {downM, 1}}
 
-// downlineLayout holds a tree type's placements and the downlines expected after each phase.
+// downlineLayout holds a tree type's placements, the user removed after phase 0, and the
+// downlines expected after each phase.
 type downlineLayout struct {
-	phases [3][]countsPlacement
-	want   [3]map[downlineQuery][]string
+	phases  [3][]countsPlacement
+	removed string
+	want    [3]map[downlineQuery][]string
 }
 
-// downlineLayouts holds each tree type's layout. Each layout removes downX after phase 0.
+// downlineLayouts holds each tree type's layout.
 var downlineLayouts = map[string]downlineLayout{
 	treeTypeUnilevel: {
 		phases: [3][]countsPlacement{
@@ -49,6 +51,7 @@ var downlineLayouts = map[string]downlineLayout{
 			{{downY, writerRoot, 0}},
 			{{downW, downM, 0}},
 		},
+		removed: downX,
 		want: [3]map[downlineQuery][]string{
 			{
 				{writerRoot, 0}: {downM, downX, downP, downK, downL, downS, downT},
@@ -77,6 +80,7 @@ var downlineLayouts = map[string]downlineLayout{
 			{{downY, downL, 1}},
 			{{downW, downL, 0}},
 		},
+		removed: downX,
 		want: [3]map[downlineQuery][]string{
 			{
 				{writerRoot, 0}: {downM, downP, downK, downL, downQ, downS, downT, downX},
@@ -105,6 +109,7 @@ var downlineLayouts = map[string]downlineLayout{
 			{{downY, downP, 1}},
 			{{downW, downM, 1}},
 		},
+		removed: downX,
 		want: [3]map[downlineQuery][]string{
 			{
 				{writerRoot, 0}: {downM, downP, downK, downX, downL, downS, downT},
@@ -217,7 +222,7 @@ func TestFakeWriterEngine_ListsDownlinesAsTheWorkerDoes(t *testing.T) {
 			place(layout.phases[0], 200)
 			check("placed", layout.want[0])
 			for _, e := range engines {
-				_, err := removeUser(e, writerTree, downX, countsRemovalModes[treeType])
+				_, err := removeUser(e, writerTree, layout.removed, countsRemovalModes[treeType])
 				require.NoError(t, err)
 			}
 			place(layout.phases[1], 300)

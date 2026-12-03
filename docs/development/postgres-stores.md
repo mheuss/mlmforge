@@ -228,12 +228,17 @@ Sources: `jsonb.c`, `jsonb_util.c` and `stringinfo.c` on `REL_16_STABLE`.
 | A conversion or lexer buffer past 1 GiB minus 1 | allocator | XX000 | far over the cap | `enlargeStringInfo` in `stringinfo.c` |
 | Input over 1 GB | allocator or protocol | not measured | over 1 GB | `stringinfo.c` |
 
+Measured on 16.14: the container, array and object rows. From the source only:
+the scalar-root, decoded-string, buffer and 1 GB rows.
+
 The fixed limits:
 
 - `checkStringLen` refuses a decoded string over 268,435,455 bytes.
 - `convertJsonbArray` and `convertJsonbObject` check each container twice
-  against 268,435,455 bytes. The second check sums the container's pad, its
-  4-byte header, its 4-byte JEntries and its children's data. It always binds.
+  against 268,435,455 bytes. The first check sums the children's data lengths.
+  The second check sums the container's pad, its 4-byte header, its 4-byte
+  JEntries and its children's data. It always binds. Checked bytes are what the
+  second check sums.
 - The limit is per container, not per document.
 
 The allocator boundaries:
@@ -247,9 +252,9 @@ The allocator boundaries:
   `invalid memory alloc request size 1207959552`. That is 2^24 × 72 bytes.
 - Those numbers match a 32-byte `JsonbValue` and a 72-byte `JsonbPair`. The
   struct sizes are inferred from them. The boundaries hold for a 64-bit build.
-- Do not check these boundaries against `JSONB_MAX_ELEMS` or
-  `JSONB_MAX_PAIRS`. Those guards raise 54000 at about 33.5 million elements
-  and 14.9 million pairs. The doubling fails first.
+- These boundaries are not the `JSONB_MAX_ELEMS` and `JSONB_MAX_PAIRS` guards.
+  Those guards raise 54000 at about 33.5 million elements and 14.9 million
+  pairs. The doubling fails first.
 - The conversion buffer and the lexer's string buffer grow through
   `enlargeStringInfo`. It refuses only past `MaxAllocSize`. At the cap, the
   binary form is at most about 252 MB.
@@ -292,8 +297,9 @@ sizes come from the model fit at the end of this section.
 | Object pair, key text k, value text v | 4 + (k − 2) + the value's b | k + 1 + v + 1 | at most 7.5 |
 
 - A numeric is 4 bytes of varlena header, 2 or 4 bytes of numeric header, and
-  2 bytes per base-10000 digit group. Source: the model fit below. A run of d digits spans at most d/4 + 2
-  groups, and one digit spans one. `0` is 6 bytes. `1` to `9` are 8.
+  2 bytes per base-10000 digit group. Source: the model fit below. A run of d
+  digits spans at most d/4 + 2 groups, and one digit spans one. `0` is 6 bytes.
+  `1` to `9` are 8.
 - A long header needs a weight past 63 groups or a scale past 63. That takes a
   negative exponent of at least 64, a positive one of at least 256, or at least
   64 fraction digits. Either way t′ ≥ d + 5.
@@ -312,10 +318,9 @@ So B ≤ 3 + 4 + Σ b ≤ 7 + 7.5 × Σ t′ = 7 + 7.5 × (t − 1). A container
 is at most T. Reaching 268,435,455 needs t ≥ 35,791,395, which is over the cap.
 
 A scalar root is stored as a one-element array, per `jsonb_util.c`. Its
-checked bytes are a 4-byte
-header, one 4-byte JEntry and the scalar's data, with no pad. The bound above
-does not cover it, since `1` is 1 byte of text and 16 bytes stored. It stays
-far below the limit at the cap.
+checked bytes are a 4-byte header, one 4-byte JEntry and the scalar's data,
+with no pad. The bound above does not cover it, since `1` is 1 byte of text and
+16 bytes stored. It stays far below the limit at the cap.
 
 | Scalar root | Checked bytes | At T = 33,554,432 |
 |---|---|---|
@@ -323,7 +328,7 @@ far below the limit at the cap.
 | String of decoded length L ≤ T − 2 | 8 + L ≤ T + 6 | 33,554,438 bytes |
 | `true`, `false`, `null` | 8 | 8 bytes |
 
-The numeric sizes come from a model of the 16 layout. The model matched
+The numeric sizes come from a model of the Postgres 16 layout. The model matched
 `pg_column_size(expr::jsonb)` on 3,262 of 3,262 documents on 16.14, with 946
 distinct sizes. The measured worst ratio is 6.0, for an array of one-digit
 numbers. The bound uses a pad of 3 that a run of numbers never gets.
@@ -347,8 +352,8 @@ Measured on 2026-12-03 for MLM-1221, on Postgres 16.14 from
   row was checked on 15 or 17.
 - An array of zeros costs 12 stored bytes per element, the same as `1` to `9`.
   A `0` is a 6-byte numeric plus 2 bytes of pad. A `1` is 8 bytes with no pad.
-- A shared-suite case pins the cap on both twins, on both sides. A
-  Postgres-only test stores 16,777,215 zeros and one space, exactly
+- A shared-suite case pins the cap on both twins, at the cap and one byte over
+  it. A Postgres-only test stores 16,777,215 zeros and one space, exactly
   33,554,432 bytes, against whatever image CI pulls.
 
 ### Not covered
@@ -357,7 +362,8 @@ MLM-1221 left these unchecked:
 
 - Values over 32 MiB that Postgres would store. Both twins refuse them.
 - A large batch of 32 MiB events in one transaction. On 2026-12-03 the Postgres
-  event store sent one INSERT per event, in one transaction. So the 1 GB limit
+  event store sent one INSERT per event, in one transaction. Each INSERT is its
+  own protocol message. So the 1 GB limit
   applies per event, and one event carries at most 2 × 32 MiB. A batch of many
   such events was not measured.
 - jsonb built inside Postgres, such as by SQL functions. The cap covers raw

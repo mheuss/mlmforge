@@ -490,6 +490,19 @@ func (t *fakeEngineTree) closeSiblingGap(userID string) {
 	}
 }
 
+// downlineCounts returns the number of nodes below each child of userID, keyed by the child's position.
+func (t *fakeEngineTree) downlineCounts(userID string) map[string]int {
+	slots := map[string]int{treeTypeBinary: 2, treeTypeMatrix: t.width}[t.treeType]
+	counts := make(map[string]int, slots)
+	for slot := range slots {
+		counts[strconv.Itoa(slot)] = 0
+	}
+	for _, child := range t.childrenBySlot(userID) {
+		counts[strconv.Itoa(t.nodes[child].Position)] = len(t.descendants(child))
+	}
+	return counts
+}
+
 // moveRecruits takes userID off its sponsor's recruit list and moves its own
 // recruits onto that sponsor, in list order.
 func (t *fakeEngineTree) moveRecruits(userID string) []Responsored {
@@ -755,6 +768,8 @@ func (f *fakeWriterEngine) GetPosition(_ context.Context, structure, userID stri
 	if !ok {
 		return nil, fakeEngineError(engineCodeUserNotFound, "user %s not found in tree", userID)
 	}
+	pos.ChildCount = t.childCount(userID)
+	pos.DownlineCounts = t.downlineCounts(userID)
 	return &pos, nil
 }
 

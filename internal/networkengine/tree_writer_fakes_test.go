@@ -1498,8 +1498,13 @@ func checkSnapshotFields(treeType string, data json.RawMessage) error {
 			return fakeDecodeError(treeType, "unknown variant `%s`, expected `breadth_first` or `depth_first`", spillover)
 		}
 	}
-	if raw, ok := top["slots"]; ok && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
-		return fakeDecodeError(treeType, "invalid type: %s, expected a map", serdeUnexpected(raw))
+	if raw, ok := top["slots"]; ok {
+		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+			return fakeDecodeError(treeType, "invalid type: %s, expected a map", serdeUnexpected(raw))
+		}
+		if err := checkSlotEntries(treeType, raw); err != nil {
+			return err
+		}
 	}
 	if raw, ok := top["holding_tank"]; ok && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
 		return fakeDecodeError(treeType, "invalid type: %s, expected a sequence", serdeUnexpected(raw))
@@ -1565,6 +1570,34 @@ func serdeUnexpected(raw json.RawMessage) string {
 	default:
 		return "map"
 	}
+}
+
+// slotEntryExpected names what a slot entry of each tree type decodes as, in the words of a serde type refusal.
+var slotEntryExpected = map[string]string{treeTypeBinary: "an array of length 2", treeTypeMatrix: "a sequence"}
+
+// checkSlotEntries refuses the first slot entry, in key order, that is not an array.
+func checkSlotEntries(treeType string, raw json.RawMessage) error {
+	expected, ok := slotEntryExpected[treeType]
+	if !ok {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if _, err := dec.Token(); err != nil {
+		return nil
+	}
+	for dec.More() {
+		if _, err := dec.Token(); err != nil {
+			return nil
+		}
+		var entry json.RawMessage
+		if err := dec.Decode(&entry); err != nil {
+			return nil
+		}
+		if !bytes.HasPrefix(bytes.TrimSpace(entry), []byte("[")) {
+			return fakeDecodeError(treeType, "invalid type: %s, expected %s", serdeUnexpected(entry), expected)
+		}
+	}
+	return nil
 }
 
 // requiredSnapshotFields lists the top-level fields each tree snapshot must hold, as the worker names them.

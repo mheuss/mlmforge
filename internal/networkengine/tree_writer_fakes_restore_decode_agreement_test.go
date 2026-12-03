@@ -435,6 +435,14 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize binary snapshot: missing field `arena`"},
 	{"matrix arena missing", treeTypeMatrix, dropArena(),
 		"failed to deserialize matrix snapshot: missing field `arena`"},
+	{"binary slot entry 5", treeTypeBinary, editTop("slots", `{"0":5}`),
+		"failed to deserialize binary snapshot: invalid type: integer `5`, expected an array of length 2"},
+	{"binary slot entry null", treeTypeBinary, editTop("slots", `{"0":null}`),
+		"failed to deserialize binary snapshot: invalid type: null, expected an array of length 2"},
+	{"matrix slot entry null", treeTypeMatrix, editTop("slots", `{"0":null}`),
+		"failed to deserialize matrix snapshot: invalid type: null, expected a sequence"},
+	{"matrix slot entry 5", treeTypeMatrix, editTop("slots", `{"0":5}`),
+		"failed to deserialize matrix snapshot: invalid type: integer `5`, expected a sequence"},
 }
 
 func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *testing.T) {

@@ -203,6 +203,9 @@ func (c *sweepCase) compare(t testing.TB) ([]string, map[string]sweepPosition) {
 	if fmt.Sprint(workerRecruits) != fmt.Sprint(fakeRecruits) {
 		diffs = append(diffs, fmt.Sprintf("recruit lists: worker %v, fake %v", workerRecruits, fakeRecruits))
 	}
+	if tree := c.fake.trees[c.structure]; !reflect.DeepEqual(tree.kids, countKids(tree.nodes)) {
+		diffs = append(diffs, fmt.Sprintf("the fake's child counts %v; its nodes give %v", tree.kids, countKids(tree.nodes)))
+	}
 	present := map[string]sweepPosition{}
 	for _, u := range c.users {
 		workerPos, workerErr := sweepPositionOf(c.client, c.structure, u)

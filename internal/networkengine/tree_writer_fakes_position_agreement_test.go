@@ -67,6 +67,8 @@ func requirePositionsAgree(t *testing.T, client *EngineClient, fake *fakeWriterE
 		require.NoError(t, err, "the fake's position of %s", user)
 		assert.Equal(t, workerPos, fakePos, "the position of %s", user)
 	}
+	tree := fake.trees[writerTree]
+	assert.Equal(t, countKids(tree.nodes), tree.kids, "the fake's child counts against its nodes")
 }
 
 func TestFakeWriterEngine_ReportsPositionsAsTheWorkerDoes(t *testing.T) {

@@ -73,6 +73,8 @@ type fakeEngineTree struct {
 	width    int
 	root     string
 	nodes    map[string]EnginePosition
+	// kids counts each parent's children, and holds no parent with none.
+	kids map[string]int
 	// sponsored lists each sponsor's recruits in the order they were attached.
 	sponsored map[string][]string
 	tank      []HoldingTankEntryDTO
@@ -326,7 +328,7 @@ func (t *fakeEngineTree) tankSubtree(userID string) *MatrixRemovalResult {
 			pos := t.nodes[recruit]
 			newSponsor := target
 			pos.SponsorUserID = &newSponsor
-			t.nodes[recruit] = pos
+			t.setNode(recruit, pos)
 			t.sponsored[target] = append(t.sponsored[target], recruit)
 			responsored = append(responsored, Responsored{UserID: recruit, NewSponsorID: target})
 		}
@@ -346,7 +348,7 @@ func (t *fakeEngineTree) tankSubtree(userID string) *MatrixRemovalResult {
 			t.dropRecruit(*sponsor, id)
 		}
 		delete(t.sponsored, id)
-		delete(t.nodes, id)
+		t.deleteNode(id)
 	}
 	return &MatrixRemovalResult{Removed: userID, Repositioned: []string{}, MovedToTank: moved,
 		Relocated: []Relocation{}, Responsored: responsored}
@@ -357,7 +359,7 @@ func (t *fakeEngineTree) setSlot(userID, parentID string, slot int) {
 	node := t.nodes[userID]
 	parent := parentID
 	node.ParentUserID, node.Position = &parent, slot
-	t.nodes[userID] = node
+	t.setNode(userID, node)
 }
 
 // freeSlot returns the first empty slot in start's subtree, breadth first and
@@ -386,11 +388,11 @@ func (t *fakeEngineTree) freeSlot(start string) (string, int) {
 func (t *fakeEngineTree) recomputeDepths(start string) {
 	node := t.nodes[start]
 	node.Depth = t.nodes[*node.ParentUserID].Depth + 1
-	t.nodes[start] = node
+	t.setNode(start, node)
 	for _, id := range t.descendants(start) {
 		child := t.nodes[id]
 		child.Depth = t.nodes[*child.ParentUserID].Depth + 1
-		t.nodes[id] = child
+		t.setNode(id, child)
 	}
 }
 
@@ -434,7 +436,7 @@ func (t *fakeEngineTree) promoteEarliest(userID string) *MatrixRemovalResult {
 		repositioned = append(repositioned, kid)
 	}
 	responsored := t.moveRecruits(userID)
-	delete(t.nodes, userID)
+	t.deleteNode(userID)
 	t.recomputeDepths(promoted)
 	return &MatrixRemovalResult{Removed: userID, Promoted: &promoted, Repositioned: repositioned,
 		MovedToTank: []string{}, Relocated: t.relocations(promoted, before), Responsored: responsored}
@@ -466,13 +468,44 @@ func fakeMissingPruningMode() error {
 }
 
 func (t *fakeEngineTree) childCount(userID string) int {
-	n := 0
-	for _, node := range t.nodes {
-		if node.ParentUserID != nil && *node.ParentUserID == userID {
-			n++
+	return t.kids[userID]
+}
+
+// countKids returns the number of children each parent in nodes has.
+func countKids(nodes map[string]EnginePosition) map[string]int {
+	kids := map[string]int{}
+	for _, node := range nodes {
+		if node.ParentUserID != nil {
+			kids[*node.ParentUserID]++
 		}
 	}
-	return n
+	return kids
+}
+
+// setNode stores pos as userID's node and keeps the child counts in step.
+func (t *fakeEngineTree) setNode(userID string, pos EnginePosition) {
+	t.uncount(userID)
+	if pos.ParentUserID != nil {
+		t.kids[*pos.ParentUserID]++
+	}
+	t.nodes[userID] = pos
+}
+
+// deleteNode removes userID's node and keeps the child counts in step.
+func (t *fakeEngineTree) deleteNode(userID string) {
+	t.uncount(userID)
+	delete(t.nodes, userID)
+}
+
+// uncount takes userID's current node out of its parent's child count.
+func (t *fakeEngineTree) uncount(userID string) {
+	old, ok := t.nodes[userID]
+	if !ok || old.ParentUserID == nil {
+		return
+	}
+	if t.kids[*old.ParentUserID]--; t.kids[*old.ParentUserID] == 0 {
+		delete(t.kids, *old.ParentUserID)
+	}
 }
 
 // closeSiblingGap moves each later unilevel sibling of userID up one position.
@@ -485,7 +518,7 @@ func (t *fakeEngineTree) closeSiblingGap(userID string) {
 		node := t.nodes[id]
 		if node.ParentUserID != nil && *node.ParentUserID == *gone.ParentUserID && node.Position > gone.Position {
 			node.Position--
-			t.nodes[id] = node
+			t.setNode(id, node)
 		}
 	}
 }
@@ -532,7 +565,7 @@ func (t *fakeEngineTree) moveRecruits(userID string) []Responsored {
 		newSponsor := target
 		pos := t.nodes[recruit]
 		pos.SponsorUserID = &newSponsor
-		t.nodes[recruit] = pos
+		t.setNode(recruit, pos)
 		t.sponsored[target] = append(t.sponsored[target], recruit)
 		moved = append(moved, Responsored{UserID: recruit, NewSponsorID: target})
 	}
@@ -584,7 +617,8 @@ func (f *fakeWriterEngine) createTree(structure, treeType string) error {
 	if _, ok := f.trees[structure]; ok {
 		return fakeEngineError(engineCodeTreeExists, "tree '%s' already exists", structure)
 	}
-	f.trees[structure] = &fakeEngineTree{treeType: treeType, nodes: map[string]EnginePosition{}, sponsored: map[string][]string{}}
+	f.trees[structure] = &fakeEngineTree{treeType: treeType, nodes: map[string]EnginePosition{}, kids: map[string]int{},
+		sponsored: map[string][]string{}}
 	return nil
 }
 
@@ -630,7 +664,7 @@ func (f *fakeWriterEngine) AddRoot(_ context.Context, structure, userID string, 
 		return err
 	}
 	t.root = userID
-	t.nodes[userID] = EnginePosition{UserID: userID, EnrolledAt: enrolledAt}
+	t.setNode(userID, EnginePosition{UserID: userID, EnrolledAt: enrolledAt})
 	return nil
 }
 
@@ -658,10 +692,10 @@ func (f *fakeWriterEngine) place(op, structure, userID, parentID, sponsorID stri
 		position = t.childCount(parentID)
 	}
 	p, s := parentID, sponsorID
-	t.nodes[userID] = EnginePosition{
+	t.setNode(userID, EnginePosition{
 		UserID: userID, ParentUserID: &p, SponsorUserID: &s,
 		Position: position, Depth: t.nodes[parentID].Depth + 1, EnrolledAt: enrolledAt,
-	}
+	})
 	t.sponsored[sponsorID] = append(t.sponsored[sponsorID], userID)
 	return nil
 }
@@ -729,7 +763,7 @@ func (f *fakeWriterEngine) RemoveNode(_ context.Context, structure, userID strin
 	}
 	moved := t.moveRecruits(userID)
 	t.closeSiblingGap(userID)
-	delete(t.nodes, userID)
+	t.deleteNode(userID)
 	if t.root == userID {
 		t.root = ""
 	}
@@ -757,7 +791,7 @@ func (f *fakeWriterEngine) RemoveMatrixNode(_ context.Context, structure, userID
 	}
 	moved := t.moveRecruits(userID)
 	t.closeSiblingGap(userID)
-	delete(t.nodes, userID)
+	t.deleteNode(userID)
 	result := &MatrixRemovalResult{Removed: userID, Repositioned: []string{}, MovedToTank: []string{},
 		Relocated: []Relocation{}, Responsored: moved}
 	if mode == PruningHoldingTank {
@@ -1376,7 +1410,7 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 		}
 	}
 	f.trees[structure] = &fakeEngineTree{treeType: treeType, width: snap.Width, root: snap.Root, nodes: snap.Nodes,
-		sponsored: snap.Sponsored, tank: snap.HoldingTank}
+		kids: countKids(snap.Nodes), sponsored: snap.Sponsored, tank: snap.HoldingTank}
 	return nil
 }
 

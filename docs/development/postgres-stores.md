@@ -273,9 +273,9 @@ that byte.
 
 ### Why the cap sits below the 268,435,455 limit
 
-T is a value's raw byte length. Claim: a container whose text, brackets
-included, is t bytes has checked bytes B ≤ 7 + 7.5 × (t − 1). The proof is by
-induction on nesting.
+T is a value's raw byte length. Claim: a container of t bytes of text has
+checked bytes B ≤ 7 + 7.5 × (t − 1). The text includes the brackets. The proof
+is by induction on nesting.
 
 Charge each child its own text plus the separator after it. The last child has
 no comma, so it takes the closing bracket. The opening bracket is left over. So
@@ -353,8 +353,8 @@ Measured on 2026-12-03 for MLM-1221, on Postgres 16.14 from
 - An array of zeros costs 12 stored bytes per element, the same as `1` to `9`.
   A `0` is a 6-byte numeric plus 2 bytes of pad. A `1` is 8 bytes with no pad.
 - A shared-suite case pins the cap on both twins, at the cap and one byte over
-  it. A Postgres-only test stores 16,777,215 zeros and one space, exactly
-  33,554,432 bytes, against whatever image CI pulls.
+  it. A Postgres-only test stores 16,777,215 zeros and one space. That is
+  exactly 33,554,432 bytes. The test runs against whatever image CI pulls.
 
 ### Not covered
 
@@ -364,8 +364,8 @@ MLM-1221 left these unchecked:
 - A large batch of 32 MiB events in one transaction. On 2026-12-03 the Postgres
   event store sent one INSERT per event, in one transaction. Each INSERT's
   parameters travel in their own Bind message. So the 1 GB limit applies per
-  event, and one event carries at most 2 × 32 MiB. A batch of many such events
-  was not measured.
+  event. One event carries at most 2 × 32 MiB. A batch of many such events was
+  not measured.
 - jsonb built inside Postgres, such as by SQL functions. The cap covers raw
   JSON text through Append.
 - A build other than 64-bit. The allocator boundaries move with the struct

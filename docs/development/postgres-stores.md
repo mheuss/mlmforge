@@ -195,8 +195,8 @@ exponent, floored at 0. Trailing zeros count. The number zero is checked too.
 The checks read the literal text with integer arithmetic. `1e131071` is past
 float64. An exponent can have any number of digits.
 
-Measured on 2026-12-03 for MLM-1146. Postgres 16.14, the version the test
-suites run, gave the expected answer for 444 of 444 literals. 14.25, 15.20 and
+Measured on 2026-12-03 for MLM-1146. Postgres 16.14, which
+`postgres:16-alpine` pulled that day, gave the expected answer for 444 of 444 literals. 14.25, 15.20 and
 17.12 were checked by hand at the boundaries. 14 and 15 refuse `0e1073741823`,
 which 16 and 17 store. The validator matches 16. A 14 or 15 server refuses that
 one zero itself.

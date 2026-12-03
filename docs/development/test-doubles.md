@@ -198,12 +198,16 @@ Decided for HEU-1130 on 2026-11-25. Widened on 2026-11-26 to requests the writer
 never sends. A stored snapshot became a reachable state the same day.
 
 A stateless transport holds no tree. It answers each request with the reply its
-row scripts. The row has no setup to provoke that reply. Such a row may stand
-when it names the engine state its reply models. The worker must reach that
-state for that op. Name the state in the row's data, not in a comment. Make the
-transport fail a row that names none. Audit once per op and code. Cite in the PR
-one worker or writer-fake test that provokes the code for that op. A transport
-failure follows the transport-failure paragraph below instead.
+row scripts. The row has no setup to provoke that reply. A row that scripts a
+refusal may stand when it names the engine state the refusal models. The worker
+must reach that state for that op. Name the state in the row's data, not in a
+comment. Make the transport fail a refusal row that names none. Audit once per
+op and code. Cite in the PR one worker or writer-fake test that provokes the
+code for that op. A transport failure follows the transport-failure paragraph
+below instead.
+
+This paragraph covers scripted refusals only. MLM-1225 holds the question for
+scripted success bodies.
 
 Decided for MLM-1178 on 2026-12-03.
 

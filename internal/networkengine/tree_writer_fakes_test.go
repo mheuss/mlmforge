@@ -1567,10 +1567,19 @@ func serdeUnexpected(raw json.RawMessage) string {
 	}
 }
 
-// requiredSnapshotFields lists the top-level fields a binary or matrix snapshot must hold.
+// requiredSnapshotFields lists the top-level fields each tree snapshot must hold, as the worker names them.
 var requiredSnapshotFields = map[string][]string{
-	treeTypeBinary: {"slots"},
-	treeTypeMatrix: {"width", "spillover", "slots", "holding_tank"},
+	treeTypeUnilevel: {"arena"},
+	treeTypeBinary:   {"arena", "slots"},
+	treeTypeMatrix:   {"arena", "width", "spillover", "slots", "holding_tank"},
+}
+
+// fakeSnapshotKey names the fake snapshot key that holds what a worker snapshot field holds.
+func fakeSnapshotKey(field string) string {
+	if field == "arena" {
+		return "nodes"
+	}
+	return field
 }
 
 // checkSnapshotFieldsPresent refuses a treeType snapshot that leaves out a required field.
@@ -1580,7 +1589,7 @@ func checkSnapshotFieldsPresent(treeType string, data json.RawMessage) error {
 		return nil
 	}
 	for _, field := range requiredSnapshotFields[treeType] {
-		if _, ok := top[field]; !ok {
+		if _, ok := top[fakeSnapshotKey(field)]; !ok {
 			return fakeDecodeError(treeType, "missing field `%s`", field)
 		}
 	}

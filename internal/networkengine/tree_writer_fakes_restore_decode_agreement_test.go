@@ -134,6 +134,17 @@ func dropTopField(field string) twinEdit {
 	return twinEdit{edit, edit}
 }
 
+// replaceData replaces the whole snapshot data with the JSON value on both engines.
+func replaceData(value string) twinEdit {
+	edit := func(*testing.T, json.RawMessage) json.RawMessage { return json.RawMessage(value) }
+	return twinEdit{edit, edit}
+}
+
+// dropArena removes the worker's arena and the fake's node map.
+func dropArena() twinEdit {
+	return twinEdit{worker: dropTopField("arena").worker, fake: dropTopField("nodes").fake}
+}
+
 // editNode sets a field of user's node to the JSON value on both engines.
 func editNode(user, field, value string) twinEdit {
 	return twinEdit{
@@ -412,6 +423,18 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize binary snapshot: missing field `enrolled_at`"},
 	{"matrix node enrolled_at missing", treeTypeMatrix, dropNode(idRestoreChild, "enrolled_at"),
 		"failed to deserialize matrix snapshot: missing field `enrolled_at`"},
+	{"unilevel data {}", treeTypeUnilevel, replaceData(`{}`),
+		"failed to deserialize unilevel snapshot: missing field `arena`"},
+	{"binary data {}", treeTypeBinary, replaceData(`{}`),
+		"failed to deserialize binary snapshot: missing field `arena`"},
+	{"matrix data {}", treeTypeMatrix, replaceData(`{}`),
+		"failed to deserialize matrix snapshot: missing field `arena`"},
+	{"unilevel arena missing", treeTypeUnilevel, dropArena(),
+		"failed to deserialize unilevel snapshot: missing field `arena`"},
+	{"binary arena missing", treeTypeBinary, dropArena(),
+		"failed to deserialize binary snapshot: missing field `arena`"},
+	{"matrix arena missing", treeTypeMatrix, dropArena(),
+		"failed to deserialize matrix snapshot: missing field `arena`"},
 }
 
 func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *testing.T) {

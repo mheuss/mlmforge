@@ -1577,10 +1577,10 @@ func serdeUnexpected(raw json.RawMessage) string {
 	}
 }
 
-// slotEntryExpected names what a slot entry of each tree type decodes as, in the words of a serde type refusal.
+// slotEntryExpected holds serde's expected-type wording for a refused slot entry, per tree type.
 var slotEntryExpected = map[string]string{treeTypeBinary: "an array of length 2", treeTypeMatrix: "a sequence"}
 
-// checkSlotEntries refuses the first slot entry, in key order, that is not an array.
+// checkSlotEntries refuses the first slot entry, in document order, that is not an array.
 func checkSlotEntries(treeType string, raw json.RawMessage) error {
 	expected, ok := slotEntryExpected[treeType]
 	if !ok {
@@ -1641,7 +1641,7 @@ var requiredSnapshotFields = map[string][]string{
 	treeTypeMatrix:   {"arena", "width", "spillover", "slots", "holding_tank"},
 }
 
-// fakeSnapshotKey names the fake snapshot key that holds what a worker snapshot field holds.
+// fakeSnapshotKey names the fake snapshot key a worker field's presence is checked under.
 func fakeSnapshotKey(field string) string {
 	if field == "arena" {
 		return "nodes"

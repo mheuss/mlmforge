@@ -1491,7 +1491,7 @@ func (r *reconcileTransport) Call(_ context.Context, op string, params json.RawM
 			r.onPosition()
 		}
 		if r.positionErr != nil {
-			return nil, r.positionErr
+			return nil, r.requireModeled(op, r.positionErr)
 		}
 		if r.position == nil || !sameUUID(r.position.UserID, q.UserID) {
 			return nil, &EngineError{Code: engineCodeUserNotFound, Message: q.UserID}
@@ -1504,10 +1504,10 @@ func (r *reconcileTransport) Call(_ context.Context, op string, params json.RawM
 	}
 	if n := len(r.mutationOps) - 1; n < len(r.mutationErrs) {
 		if e := r.mutationErrs[n]; e != nil {
-			return nil, e
+			return nil, r.requireModeled(op, e)
 		}
 	} else if r.mutationErr != nil {
-		return nil, r.mutationErr
+		return nil, r.requireModeled(op, r.mutationErr)
 	}
 	if r.mutationResponse != nil {
 		return r.mutationResponse, nil
@@ -1516,6 +1516,65 @@ func (r *reconcileTransport) Call(_ context.Context, op string, params json.RawM
 }
 
 func (r *reconcileTransport) Close() error { return nil }
+
+// requireModeled panics when err is an engine refusal whose op and code the transport's models list does not hold.
+func (r *reconcileTransport) requireModeled(op string, err error) error {
+	var refusal *EngineError
+	if !errors.As(err, &refusal) {
+		return err
+	}
+	for _, m := range r.models {
+		if m.op == op && m.code == refusal.Code {
+			return err
+		}
+	}
+	panic(fmt.Sprintf("reconcileTransport scripted %s for %s; its models list holds no entry for that pair", refusal.Code, op))
+}
+
+func TestReconcileTransport_AScriptedRefusalNeedsAModeledPair(t *testing.T) {
+	refusal := &EngineError{Code: engineCodeRootAlreadyExists}
+
+	t.Run("an unmodeled refusal panics with its op and code", func(t *testing.T) {
+		tr := &reconcileTransport{mutationErr: refusal}
+
+		assert.PanicsWithValue(t,
+			"reconcileTransport scripted ROOT_ALREADY_EXISTS for add_root; its models list holds no entry for that pair",
+			func() { _, _ = tr.Call(context.Background(), "add_root", nil) })
+	})
+	t.Run("a modeled refusal is returned", func(t *testing.T) {
+		tr := &reconcileTransport{models: []modeledReply{modelRootHeldOnAddRoot}, mutationErr: refusal}
+
+		_, err := tr.Call(context.Background(), "add_root", nil)
+
+		assert.Same(t, refusal, err)
+	})
+	t.Run("a model for another op does not cover the refusal", func(t *testing.T) {
+		tr := &reconcileTransport{models: []modeledReply{modelRootHeldOnAddRoot}, mutationErr: refusal}
+
+		assert.Panics(t, func() { _, _ = tr.Call(context.Background(), "add_node", nil) })
+	})
+	t.Run("a scripted get_position refusal needs a model", func(t *testing.T) {
+		tr := &reconcileTransport{positionErr: &EngineError{Code: engineCodeUserNotFound}}
+
+		assert.Panics(t, func() {
+			_, _ = tr.Call(context.Background(), "get_position", json.RawMessage(`{"user_id":"u"}`))
+		})
+	})
+	t.Run("a scripted transport failure needs no model", func(t *testing.T) {
+		tr := &reconcileTransport{mutationErr: errors.New("simulated transport failure")}
+
+		_, err := tr.Call(context.Background(), "add_root", nil)
+
+		assert.EqualError(t, err, "simulated transport failure")
+	})
+	t.Run("the transport's own answer for a user it does not hold needs no model", func(t *testing.T) {
+		tr := &reconcileTransport{}
+
+		_, err := tr.Call(context.Background(), "get_position", json.RawMessage(`{"user_id":"u"}`))
+
+		assert.True(t, isEngineCode(err, engineCodeUserNotFound))
+	})
+}
 
 // seedParent puts the parent node_placed needs in the store, at depth 0, so
 // the placed child derives depth 1.

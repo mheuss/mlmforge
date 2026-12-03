@@ -497,8 +497,22 @@ func (t *fakeEngineTree) downlineCounts(userID string) map[string]int {
 	for slot := range slots {
 		counts[strconv.Itoa(slot)] = 0
 	}
-	for _, child := range t.childrenBySlot(userID) {
-		counts[strconv.Itoa(t.nodes[child].Position)] = len(t.descendants(child))
+	kids := map[string][]string{}
+	for id, node := range t.nodes {
+		if node.ParentUserID != nil {
+			kids[*node.ParentUserID] = append(kids[*node.ParentUserID], id)
+		}
+	}
+	var below func(string) int
+	below = func(id string) int {
+		n := 0
+		for _, kid := range kids[id] {
+			n += 1 + below(kid)
+		}
+		return n
+	}
+	for _, child := range kids[userID] {
+		counts[strconv.Itoa(t.nodes[child].Position)] = below(child)
 	}
 	return counts
 }

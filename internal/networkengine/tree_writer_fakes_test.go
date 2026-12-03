@@ -1434,44 +1434,77 @@ func checkNoNullRecruitList(treeType string, data json.RawMessage) error {
 	return nil
 }
 
-// checkSnapshotNodes refuses the first node decode fault, checking each node in full, in ID order.
+// checkSnapshotNodes refuses the first decode fault in the snapshot's nodes and recruit lists.
 func checkSnapshotNodes(treeType string, data json.RawMessage) error {
 	var top struct {
+		Root      json.RawMessage                       `json:"root"`
 		Nodes     map[string]map[string]json.RawMessage `json:"nodes"`
 		Sponsored map[string]json.RawMessage            `json:"sponsored"`
 	}
 	if err := json.Unmarshal(data, &top); err != nil {
 		return nil
 	}
-	for _, id := range slices.Sorted(maps.Keys(top.Nodes)) {
-		node := top.Nodes[id]
-		userID, held := node["user_id"]
-		if string(userID) == "null" {
-			return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
+	ids := slices.Sorted(maps.Keys(top.Nodes))
+	// Each class of fault is checked on every node before the next class.
+	// Reordering the classes changes which of two faults in different nodes is refused.
+	for _, id := range slices.Sorted(maps.Keys(top.Sponsored)) {
+		if string(top.Sponsored[id]) != "null" {
+			continue
 		}
-		// The ID fields are refused in the worker's field order, before this node's recruit list.
-		for _, field := range []string{"user_id", "parent_user_id", "sponsor_user_id"} {
-			if err := checkSnapshotIDValue(treeType, node[field]); err != nil {
+		if node, held := top.Nodes[id]; held {
+			if string(node["user_id"]) == "null" {
+				return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
+			}
+			if err := checkSnapshotIDValue(treeType, node["user_id"]); err != nil {
 				return err
 			}
 		}
-		recruits := top.Sponsored[id]
-		if string(recruits) == "null" {
-			return fakeDecodeError(treeType, "invalid type: null, expected a sequence")
-		}
-		var entries []json.RawMessage
-		if json.Unmarshal(recruits, &entries) == nil {
-			for _, entry := range entries {
-				if err := checkSnapshotIDValue(treeType, entry); err != nil {
-					return err
-				}
-			}
-		}
-		if err := checkNodeNulls(treeType, node); err != nil {
+		return fakeDecodeError(treeType, "invalid type: null, expected a sequence")
+	}
+	if string(top.Root) != `""` {
+		if err := checkSnapshotIDValue(treeType, top.Root); err != nil {
 			return err
 		}
-		if !held {
-			return fakeDecodeError(treeType, "missing field `user_id`")
+	}
+	for _, id := range ids {
+		if _, err := snapshotID(treeType, id); err != nil {
+			return err
+		}
+		for _, field := range []string{"user_id", "parent_user_id", "sponsor_user_id"} {
+			if err := checkSnapshotIDValue(treeType, top.Nodes[id][field]); err != nil {
+				return err
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(top.Sponsored)) {
+		if _, err := snapshotID(treeType, id); err != nil {
+			return err
+		}
+		var entries []json.RawMessage
+		if json.Unmarshal(top.Sponsored[id], &entries) != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if err := checkSnapshotIDValue(treeType, entry); err != nil {
+				return err
+			}
+		}
+	}
+	for _, id := range ids {
+		if string(top.Nodes[id]["user_id"]) == "null" {
+			return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
+		}
+	}
+	for _, id := range ids {
+		if err := checkNodeNulls(treeType, top.Nodes[id]); err != nil {
+			return err
+		}
+	}
+	for _, id := range ids {
+		for _, field := range []string{"user_id", "depth", "enrolled_at"} {
+			if _, held := top.Nodes[id][field]; !held {
+				return fakeDecodeError(treeType, "missing field `%s`", field)
+			}
 		}
 	}
 	return nil

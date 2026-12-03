@@ -223,6 +223,14 @@ func breakID(user string) twinEdit {
 	return twinEdit{edit, edit}
 }
 
+// respellUser gives user the spelling to, everywhere the snapshot names it.
+func respellUser(user, to string) twinEdit {
+	edit := func(t *testing.T, data json.RawMessage) json.RawMessage {
+		return respellIDs(t, data, []string{user}, func(string) string { return to })
+	}
+	return twinEdit{edit, edit}
+}
+
 // allEdits applies edits in turn.
 func allEdits(edits ...twinEdit) twinEdit {
 	apply := func(pick func(twinEdit) snapshotEdit) snapshotEdit {
@@ -499,7 +507,10 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 		noSpillover   = prefix + "missing field `spillover`"
 		noSlots       = prefix + "missing field `slots`"
 		badSnapshotID = ""
+		lateRoot      = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+		lateChild     = "eeeeeeee-ffff-4fff-8fff-ffffffffffff"
 	)
+	late := respellUser(idRestoreRoot, lateRoot)
 	for _, tc := range []struct {
 		name string
 		edit twinEdit
@@ -522,6 +533,18 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 			allEdits(editNode(idRestoreRoot, "depth", "null"), dropNode(idRestoreChild, "user_id")), nullDepth},
 		{"a node ID and its null recruit list",
 			allEdits(nullRecruitList(idRestoreChild), breakID(idRestoreChild)), badSnapshotID},
+		{"a late-sorting root's null recruit list and a child's null depth",
+			allEdits(late, nullRecruitList(lateRoot), editNode(idRestoreChild, "depth", "null")), nullRecruits},
+		{"a late-sorting root's null recruit list and a child's missing user_id",
+			allEdits(late, nullRecruitList(lateRoot), dropNode(idRestoreChild, "user_id")), nullRecruits},
+		{"a late-sorting root's bad user_id and a child's null depth",
+			allEdits(late, editNode(lateRoot, "user_id", `"not-a-uuid"`), editNode(idRestoreChild, "depth", "null")),
+			badSnapshotID},
+		{"a late-sorting root's null depth and a child's missing depth",
+			allEdits(late, editNode(lateRoot, "depth", "null"), dropNode(idRestoreChild, "depth")), nullDepth},
+		{"a late-sorting child's null recruit list and another node's null depth",
+			allEdits(respellUser(idRestoreChild, lateChild), nullRecruitList(lateChild),
+				editNode(idRestoreOther, "depth", "null")), nullRecruits},
 		{"a node ID and another node's null user_id",
 			allEdits(breakID(idRestoreChild), editNode(idRestoreOther, "user_id", "null")), badSnapshotID},
 		{"a node ID and another node's missing user_id",

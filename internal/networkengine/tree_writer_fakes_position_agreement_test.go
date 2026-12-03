@@ -47,7 +47,6 @@ var countsLayouts = map[string][3][]countsPlacement{
 }
 
 // countsRemoved holds the user each tree type removes, where it is not countsB.
-// Unilevel removes its first child, so that two later siblings move up.
 var countsRemoved = map[string]string{treeTypeUnilevel: countsA}
 
 // countsRemovalModes holds the pruning mode each tree type removes its user with.

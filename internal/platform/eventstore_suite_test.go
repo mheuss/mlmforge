@@ -1105,6 +1105,30 @@ func testSizeCap(t *testing.T, newStore func(t *testing.T) EventStore) {
 			assert.Empty(t, got)
 		})
 	}
+	t.Run("a Payload of exactly the cap is stored and reads back equal as JSON", func(t *testing.T) {
+		s := newStore(t)
+		raw := quoted(33554432)
+
+		require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{ID: id, Type: "OrderCreated", Payload: raw}}))
+
+		got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.JSONEq(t, string(raw), string(got[0].Payload))
+	})
+	t.Run("a Metadata of exactly the cap is stored and reads back equal as JSON", func(t *testing.T) {
+		s := newStore(t)
+		raw := quoted(33554432)
+
+		require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{
+			ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{}`), Metadata: raw,
+		}}))
+
+		got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.JSONEq(t, string(raw), string(got[0].Metadata))
+	})
 }
 
 func TestMemoryEventStore_SizeCap(t *testing.T) {

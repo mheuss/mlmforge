@@ -1467,10 +1467,10 @@ func checkSnapshotNodes(treeType string, data json.RawMessage) error {
 				}
 			}
 		}
+		if err := checkNodeNulls(treeType, node); err != nil {
+			return err
+		}
 		if !held {
-			if err := checkNodeNulls(treeType, node); err != nil {
-				return err
-			}
 			return fakeDecodeError(treeType, "missing field `user_id`")
 		}
 	}

@@ -1091,6 +1091,9 @@ func testSizeCap(t *testing.T, newStore func(t *testing.T) EventStore) {
 		{"an oversized Payload that is not JSON",
 			NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(strings.Repeat("[", 33554433))},
 			"index 0 has Payload of 33554433 bytes, over the limit of 33554432"},
+		{"an oversized Metadata that is not JSON",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{}`), Metadata: json.RawMessage(strings.Repeat("[", 33554433))},
+			"index 0 has Metadata of 33554433 bytes, over the limit of 33554432"},
 	}
 	for _, tc := range refusals {
 		t.Run(tc.name+" is refused and writes nothing", func(t *testing.T) {

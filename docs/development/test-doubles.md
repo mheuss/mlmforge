@@ -372,6 +372,13 @@ loop. A fake that checked every parent edge before any sponsor edge named a
 later node's bad parent ahead of an earlier node's bad sponsor. HEU-1120 found
 this on 2026-11-23.
 
+Across nodes, the fake ranks faults by class, not by node. It cannot see slot
+order. A fake that checked each node in full, in ID order, matched the worker
+within one node. It also gave wrong answers on 114 two-fault inputs that main's
+fake got right, because main ranked by class. With no slot order to follow,
+keep main's class order across nodes. Use the worker's field order only within
+one node. Found for MLM-1220 on 2026-12-03.
+
 ## Pin a rule with shapes that separate the wrong rules
 
 One shape pins one answer. Several wrong rules can give that same answer, so the

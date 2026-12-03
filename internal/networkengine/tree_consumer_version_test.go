@@ -12,6 +12,7 @@ import (
 
 func TestHandleRootAdded_CompensationRestoresTheProjectedVersion(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		position:    &EnginePosition{UserID: posUser, Depth: 3, EnrolledAt: posEnrolled.Unix()},
 	}
@@ -30,6 +31,7 @@ func TestHandleRootAdded_CompensationRestoresTheProjectedVersion(t *testing.T) {
 
 func TestHandleRootAdded_CompensationRestoresTheVersionBeforeALaterRoot(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		position:    &EnginePosition{UserID: posUser, Depth: 3, EnrolledAt: posEnrolled.Unix()},
 	}
@@ -94,7 +96,7 @@ func TestHandleNodeRemoved_RefusesARemovalBelowTheProjectedVersionBeforeTheEngin
 // The engine no longer holds the user, and the store holds E2 active behind a
 // tombstone this removal stamped.
 func TestHandleNodeRemoved_ARedeliveryBehindALaterPlacementDoesNotConverge(t *testing.T) {
-	tr := &reconcileTransport{mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
 	c, store := newRemovalConsumer(tr)
 	event := makeEvent(EventTypeNodeRemoved, removedPayload())
 	event.Version = 2
@@ -113,7 +115,7 @@ func TestHandleNodeRemoved_ARedeliveryBehindALaterPlacementDoesNotConverge(t *te
 
 // A removal at exactly the projected version reaches the engine and converges.
 func TestHandleNodeRemoved_ARedeliveryAtTheProjectedVersionReachesTheEngine(t *testing.T) {
-	tr := &reconcileTransport{mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
 	c, store := newRemovalConsumer(tr)
 	ctx := context.Background()
 	event := makeEvent(EventTypeNodeRemoved, removedPayload())

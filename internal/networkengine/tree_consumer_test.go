@@ -1442,7 +1442,26 @@ func TestPositionMatchesProjection(t *testing.T) {
 
 // reconcileTransport scripts the mutation's reply and answers get_position
 // separately.
+// modeledReply names the engine state a scripted refusal stands for, keyed by the op and code the worker gives in that state.
+type modeledReply struct {
+	op    string
+	code  string
+	state string
+}
+
+var (
+	modelUserHeldOnAddNode       = modeledReply{"add_node", engineCodeUserAlreadyExists, "the tree already holds the user"}
+	modelParentAbsentOnAddNode   = modeledReply{"add_node", engineCodeUserNotFound, "the tree does not hold the parent"}
+	modelUserHeldOnAddNodeAt     = modeledReply{"add_node_at", engineCodeUserAlreadyExists, "the tree already holds the user"}
+	modelRootHeldOnAddRoot       = modeledReply{"add_root", engineCodeRootAlreadyExists, "the tree already has a root"}
+	modelTreeAbsentOnAddRoot     = modeledReply{"add_root", "STRUCTURE_NOT_FOUND", "the worker holds no tree by that name"}
+	modelUserAbsentOnRemoveNode  = modeledReply{"remove_node", engineCodeUserNotFound, "the tree does not hold the user"}
+	modelParentOnRemoveNode      = modeledReply{"remove_node", "HAS_CHILDREN", "the user has children in the tree"}
+	modelUserAbsentOnGetPosition = modeledReply{"get_position", engineCodeUserNotFound, "the tree does not hold the user"}
+)
+
 type reconcileTransport struct {
+	models           []modeledReply
 	mutationErr      error
 	mutationErrs     []error
 	mutationResponse json.RawMessage
@@ -1552,6 +1571,7 @@ func newReconcileConsumer(t *testing.T, tr *reconcileTransport) (*TreeEventConsu
 // so the redelivery is told the user already exists.
 func TestHandleNodePlaced_ReconcileConverges(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelUserHeldOnAddNode},
 		mutationErr: &EngineError{Code: engineCodeUserAlreadyExists, Message: "taken"},
 		position:    enginePlaced(nil),
 	}
@@ -1565,6 +1585,7 @@ func TestHandleNodePlaced_ReconcileConverges(t *testing.T) {
 
 func TestHandleNodePlaced_ReconcileDivergesOnADifferentPlacement(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelUserHeldOnAddNode},
 		mutationErr: &EngineError{Code: engineCodeUserAlreadyExists},
 		position:    enginePlaced(func(p *EnginePosition) { p.ParentUserID = ptr(posOther) }),
 	}
@@ -1582,6 +1603,7 @@ func TestHandleNodePlaced_ReconcileDivergesOnADifferentPlacement(t *testing.T) {
 // caller is told what failed to apply rather than what failed to inspect.
 func TestHandleNodePlaced_ReconcileInconclusiveRetries(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelUserHeldOnAddNode},
 		mutationErr: &EngineError{Code: engineCodeUserAlreadyExists},
 		positionErr: errors.New("get_position timed out"),
 	}
@@ -1597,6 +1619,7 @@ func TestHandleNodePlaced_ReconcileInconclusiveRetries(t *testing.T) {
 
 func TestHandleNodePlaced_ReconcileDivergesWhenThePositionLookupFindsNoUser(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelUserHeldOnAddNode, modelUserAbsentOnGetPosition},
 		mutationErr: &EngineError{Code: engineCodeUserAlreadyExists},
 		positionErr: &EngineError{Code: engineCodeUserNotFound, Message: "lookup-marker"},
 	}
@@ -1621,6 +1644,7 @@ func TestHandleNodePlaced_ReconcileDivergesWhenThePositionLookupFindsNoUser(t *t
 // would cost a round trip on every transport hiccup.
 func TestHandleNodePlaced_ReconcileSkipsOtherEngineErrors(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelParentAbsentOnAddNode},
 		mutationErr: &EngineError{Code: engineCodeUserNotFound, Message: "user " + posParent + " not found in tree"},
 		position:    enginePlaced(nil),
 	}
@@ -1635,6 +1659,7 @@ func TestHandleNodePlaced_ReconcileSkipsOtherEngineErrors(t *testing.T) {
 
 func TestHandleNodePlaced_ReconcileCoversTheMatrixPath(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelUserHeldOnAddNodeAt},
 		mutationErr: &EngineError{Code: engineCodeUserAlreadyExists},
 		position:    enginePlaced(func(p *EnginePosition) { p.Position = 2 }),
 	}
@@ -1673,6 +1698,7 @@ func activeRow(t *testing.T, store *MemoryTreeStore, userID string) *TreeNodeRow
 // The root landed and the reply was lost.
 func TestHandleRootAdded_ReconcileConverges(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		position:    &EnginePosition{UserID: posUser, Depth: 0, EnrolledAt: posEnrolled.Unix()},
 	}
@@ -1689,6 +1715,7 @@ func TestHandleRootAdded_ReconcileConverges(t *testing.T) {
 // claims depth 0, and leaving it there gives the tree two depth-0 rows.
 func TestHandleRootAdded_ReconcileCompensatesWhenTheUserIsNotTheRoot(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		position:    &EnginePosition{UserID: posUser, Depth: 3, EnrolledAt: posEnrolled.Unix()},
 	}
@@ -1705,6 +1732,7 @@ func TestHandleRootAdded_ReconcileCompensatesWhenTheUserIsNotTheRoot(t *testing.
 // definite answer rather than a failed inspection.
 func TestHandleRootAdded_ReconcileCompensatesWhenAnotherUserIsRoot(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		position:    &EnginePosition{UserID: posOther, Depth: 0, EnrolledAt: posEnrolled.Unix()},
 	}
@@ -1722,6 +1750,7 @@ func TestHandleRootAdded_ReconcileCompensatesWhenAnotherUserIsRoot(t *testing.T)
 // the call retries.
 func TestHandleRootAdded_ReconcileKeepsTheRowWhenInspectionFails(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		positionErr: errors.New("get_position timed out"),
 	}
@@ -1736,6 +1765,7 @@ func TestHandleRootAdded_ReconcileKeepsTheRowWhenInspectionFails(t *testing.T) {
 
 func TestHandleRootAdded_ReconcileSkipsOtherEngineErrors(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelTreeAbsentOnAddRoot},
 		mutationErr: &EngineError{Code: "STRUCTURE_NOT_FOUND", Message: "no tree named '" + consumerTree + "'"},
 		position:    &EnginePosition{UserID: posUser, Depth: 0},
 	}
@@ -1796,6 +1826,7 @@ func (c *deleteRecordingStore) UndoRootProjection(ctx context.Context, treeID, u
 // computed from it.
 func TestHandleRootAdded_ReconcileDivergesOnADifferentEnrolledAt(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		position: &EnginePosition{
 			UserID: posUser, Depth: 0,
@@ -1918,6 +1949,7 @@ func TestHandleRootAdded_CancelledInsertReportsTheRow(t *testing.T) {
 	defer cancel()
 
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		onMutation:  cancel,
 	}
@@ -1945,6 +1977,7 @@ func TestHandleRootAdded_ExpiredDeadlineReportsTheRow(t *testing.T) {
 	ctx := newExpiringContext()
 
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		onMutation:  ctx.expire,
 	}
@@ -2001,6 +2034,7 @@ func (s preIndexStore) ProjectInsert(ctx context.Context, node TreeNodeRow, even
 
 func TestHandleRootAdded_CompensationTouchesOnlyThisEventsRow(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		position:    &EnginePosition{UserID: posOther, Depth: 0, EnrolledAt: posEnrolled.Unix()},
 	}
@@ -2029,6 +2063,7 @@ func TestHandleRootAdded_CompensationTouchesOnlyThisEventsRow(t *testing.T) {
 // someone else, and compensation runs.
 func TestHandleRootAdded_ATransportFailureBeforeTheRefusalStillCompensates(t *testing.T) {
 	tr := &reconcileTransport{
+		models: []modeledReply{modelRootHeldOnAddRoot},
 		mutationErrs: []error{
 			errors.New("simulated transport failure"),
 			&EngineError{Code: engineCodeRootAlreadyExists},
@@ -2051,6 +2086,7 @@ func TestHandleRootAdded_ATransportFailureBeforeTheRefusalStillCompensates(t *te
 // The second delivery is refused before the engine, and compensates nothing.
 func TestHandleRootAdded_ARedeliveryAfterACompensationDoesNotCompensateAgain(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists, Message: "tree already has a root node"},
 		position:    &EnginePosition{UserID: posOther, Depth: 0, EnrolledAt: posEnrolled.Unix()},
 	}
@@ -2078,6 +2114,7 @@ func TestHandleRootAdded_ARedeliveryAfterACompensationDoesNotCompensateAgain(t *
 func TestHandleRootAdded_CompensationSurvivesCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		position:    &EnginePosition{UserID: posOther, Depth: 0, EnrolledAt: posEnrolled.Unix()},
 		onPosition:  cancel,
@@ -2115,7 +2152,7 @@ func newRemovalConsumer(tr *reconcileTransport) (*TreeEventConsumer, *deleteReco
 }
 
 func TestHandleNodeRemoved_RefusesWhenOnlyAnUnstampedTombstoneExists(t *testing.T) {
-	tr := &reconcileTransport{mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
 	c, store := newRemovalConsumer(tr)
 	ctx := context.Background()
 	seedRemovable(t, store)
@@ -2143,7 +2180,7 @@ func TestHandleNodeRemoved_RefusesWhenOnlyAnUnstampedTombstoneExists(t *testing.
 // The engine applied the removal and the store write never landed. The moved
 // list is gone with the reply, so this cannot be repaired here.
 func TestHandleNodeRemoved_ReconcileFailsWhenAnActiveRowRemains(t *testing.T) {
-	tr := &reconcileTransport{mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
 	c, store := newRemovalConsumer(tr)
 	seedRemovable(t, store)
 
@@ -2158,7 +2195,7 @@ func TestHandleNodeRemoved_ReconcileFailsWhenAnActiveRowRemains(t *testing.T) {
 }
 
 func TestHandleNodeRemoved_RefusesWhenOnlyAnotherRemovalsTombstoneExists(t *testing.T) {
-	tr := &reconcileTransport{mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
 	c, store := newRemovalConsumer(tr)
 	ctx := context.Background()
 	seedRemovable(t, store)
@@ -2199,7 +2236,7 @@ func TestHandleNodeRemoved_ConvergesWhenTheUserReadFindsThisRemovalsStamp(t *tes
 		{"the stamp in upper case", strings.ToUpper},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tr := &reconcileTransport{mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+			tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
 			mem := NewMemoryTreeStore()
 			c := NewTreeEventConsumer(staleStampReadStore{mem}, newEngineClientWithTransport(tr))
 			c.retryDelay = 0
@@ -2237,7 +2274,7 @@ func TestHandleNodeRemoved_ConvergesWhenTheUserReadFindsThisRemovalsStamp(t *tes
 }
 
 func TestHandleNodeRemoved_RefusesWhenTheStoreHoldsNoRow(t *testing.T) {
-	tr := &reconcileTransport{mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
 	c, store := newRemovalConsumer(tr)
 	event := makeEvent(EventTypeNodeRemoved, removedPayload())
 
@@ -2255,7 +2292,7 @@ func TestHandleNodeRemoved_RefusesWhenTheStoreHoldsNoRow(t *testing.T) {
 }
 
 func TestHandleNodeRemoved_ReconcileSkipsOtherEngineErrors(t *testing.T) {
-	tr := &reconcileTransport{mutationErr: &EngineError{Code: "HAS_CHILDREN"}}
+	tr := &reconcileTransport{models: []modeledReply{modelParentOnRemoveNode}, mutationErr: &EngineError{Code: "HAS_CHILDREN"}}
 	c, store := newRemovalConsumer(tr)
 	seedRemovable(t, store)
 
@@ -2307,7 +2344,7 @@ func seedReplacement(t *testing.T, store *deleteRecordingStore) string {
 }
 
 func TestHandleNodeRemoved_ReconcileConvergesOnItsOwnTombstoneBehindALaterPlacement(t *testing.T) {
-	tr := &reconcileTransport{mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
 	c, store := newRemovalConsumer(tr)
 	ctx := context.Background()
 	seedRemovable(t, store)
@@ -2326,7 +2363,7 @@ func TestHandleNodeRemoved_ReconcileConvergesOnItsOwnTombstoneBehindALaterPlacem
 }
 
 func TestHandleNodeRemoved_ReconcileFailsWhenOnlyAnEarlierRemovalsTombstoneExists(t *testing.T) {
-	tr := &reconcileTransport{mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
 	c, store := newRemovalConsumer(tr)
 	ctx := context.Background()
 	seedRemovable(t, store)
@@ -2366,7 +2403,7 @@ func TestHandleNodeRemoved_ReconcileRetriesWhenAReadFails(t *testing.T) {
 	}
 	for name, wrap := range cases {
 		t.Run(name, func(t *testing.T) {
-			tr := &reconcileTransport{mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+			tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
 			mem := NewMemoryTreeStore()
 			require.NoError(t, mem.insertNode(context.Background(), TreeNodeRow{
 				ID: "cafe0000-0000-4000-8000-0000000000aa", TreeID: consumerTree,
@@ -2605,6 +2642,7 @@ func TestHandleRootAdded_SkippedInsertOfThisEventsActiveRowReachesTheEngine(t *t
 // active depth-0 row stops loading.
 func TestHandleRootAdded_ReplayKeepsTheStoredRowWhenTheEngineDisagrees(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists, Message: "tree already has a root node"},
 		position:    &EnginePosition{UserID: posUser, Depth: 0, EnrolledAt: posEnrolled.Unix() + 1},
 	}

@@ -519,6 +519,7 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 		{"width and a tank ID", allEdits(breakID(idRestoreTank), editTop("width", "null")), nullWidth},
 		{"a tank ID and a missing spillover", allEdits(breakID(idRestoreTank), dropTopField("spillover")), badSnapshotID},
 		{"width and a missing holding_tank", allEdits(editTop("width", "null"), dropTopField("holding_tank")), nullWidth},
+		{"a missing arena and width", allEdits(dropArena(), editTop("width", "null")), nullWidth},
 		{"missing width and spillover", allEdits(dropTopField("width"), dropTopField("spillover")), noWidth},
 		{"missing spillover and slots", allEdits(dropTopField("spillover"), dropTopField("slots")), noSpillover},
 		{"missing slots and holding_tank", allEdits(dropTopField("slots"), dropTopField("holding_tank")), noSlots},

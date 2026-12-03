@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -443,6 +444,25 @@ func testAppendAndRead(t *testing.T, newStore func(t *testing.T) EventStore) {
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Nil(t, got[0].Metadata)
+	})
+
+	t.Run("a payload reads back equal as JSON, not byte for byte", func(t *testing.T) {
+		for _, raw := range []string{`{"a":1,"a":2}`, `1E+2`} {
+			t.Run(fmt.Sprintf("%q", raw), func(t *testing.T) {
+				s := newStore(t)
+				require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{
+					ID: "00000000-0000-0000-0000-000000000001", Type: "OrderCreated",
+					Payload: json.RawMessage(raw), Metadata: json.RawMessage(raw),
+				}}))
+
+				got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+
+				require.NoError(t, err)
+				require.Len(t, got, 1)
+				assert.JSONEq(t, raw, string(got[0].Payload))
+				assert.JSONEq(t, raw, string(got[0].Metadata))
+			})
+		}
 	})
 }
 
@@ -926,6 +946,45 @@ func unstorableEvents() []unstorableEvent {
 	}
 }
 
+// unstorableNumbers returns Append inputs holding a number on the far side of a Postgres numeric limit.
+func unstorableNumbers() []unstorableEvent {
+	const id = "00000000-0000-0000-0000-000000000001"
+	payload := func(number string) NewEvent {
+		return NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{"a":` + number + `}`)}
+	}
+	const (
+		lead     = "index 0 has Payload that holds a number at byte 5 whose first significant digit is at 10^"
+		scale    = "index 0 has Payload that holds a number at byte 5 with "
+		scaleEnd = " digits after the decimal point once its exponent is applied, over 16383"
+		exponent = "index 0 has Payload that holds a number at byte 5 whose exponent is beyond 1073741823 in absolute value"
+	)
+	return []unstorableEvent{
+		{"a number at 10^131072", "order-abc", payload(`1e131072`), lead + "131072, over 10^131071"},
+		{"a two-digit mantissa that reaches 10^131072", "order-abc", payload(`10e131071`), lead + "131072, over 10^131071"},
+		{"a 131073-digit integer", "order-abc", payload(`1` + strings.Repeat("0", 131072)), lead + "131072, over 10^131071"},
+		{"a number at 10^1000000", "order-abc", payload(`1e1000000`), lead + "1000000, over 10^131071"},
+		{"a negative number with an uppercase E at 10^131072", "order-abc", payload(`-1E131072`), lead + "131072, over 10^131071"},
+		{"a number with scale 16384", "order-abc", payload(`1e-16384`), scale + "16384" + scaleEnd},
+		{"a negative number with an uppercase E and scale 16384", "order-abc", payload(`-1E-16384`), scale + "16384" + scaleEnd},
+		{"a fraction digit that takes the scale to 16384", "order-abc", payload(`1.5e-16383`), scale + "16384" + scaleEnd},
+		{"a trailing zero that takes the scale to 16384", "order-abc", payload(`10e-16384`), scale + "16384" + scaleEnd},
+		{"a zero with scale 16384", "order-abc", payload(`0e-16384`), scale + "16384" + scaleEnd},
+		{"16384 written fraction digits", "order-abc", payload(`1.` + strings.Repeat("0", 16384)), scale + "16384" + scaleEnd},
+		{"a positive exponent that leaves 16384 fraction digits", "order-abc", payload(`1.` + strings.Repeat("0", 16385) + `e1`), scale + "16384" + scaleEnd},
+		{"a number at 10^-1000000", "order-abc", payload(`1e-1000000`), scale + "1000000" + scaleEnd},
+		{"a zero with exponent 1073741824", "order-abc", payload(`0e1073741824`), exponent},
+		{"a 20-digit positive exponent", "order-abc", payload(`1e99999999999999999999`), exponent},
+		{"a 20-digit negative exponent", "order-abc", payload(`1e-99999999999999999999`), exponent},
+		{"an exponent past the limit behind leading zeros", "order-abc", payload(`1e0000000000000000001073741824`), exponent},
+		{"a number past 10^131071 after a string of digits and inside an array", "order-abc",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{"s":"1e131072","a":[1,1e131072]}`)},
+			"index 0 has Payload that holds a number at byte 23 whose first significant digit is at 10^131072, over 10^131071"},
+		{"a Metadata number at 10^131072", "order-abc",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{}`), Metadata: json.RawMessage(`{"a":1e131072}`)},
+			"index 0 has Metadata that holds a number at byte 5 whose first significant digit is at 10^131072, over 10^131071"},
+	}
+}
+
 // testUnstorableEvents checks that Append refuses each listed input and writes nothing.
 func testUnstorableEvents(t *testing.T, newStore func(t *testing.T) EventStore) {
 	ctx := context.Background()
@@ -942,7 +1001,7 @@ func testUnstorableEvents(t *testing.T, newStore func(t *testing.T) EventStore) 
 		assert.Equal(t, "OrderCreated", got[0].Type)
 	})
 	deep := strings.Repeat("[", 10001) + strings.Repeat("]", 10001)
-	cases := append(unstorableEvents(), unstorableEvent{
+	cases := append(append(unstorableEvents(), unstorableNumbers()...), unstorableEvent{
 		"JSON nested past encoding/json's depth limit", "order-abc",
 		NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(deep)},
 		"index 0 has Payload that encoding/json refused: exceeded max depth (offset 10001)",
@@ -978,7 +1037,7 @@ func TestPostgresEventStore_UnstorableEvents(t *testing.T) {
 func testStorableEvents(t *testing.T, newStore func(t *testing.T) EventStore) {
 	ctx := context.Background()
 	for _, raw := range []string{
-		`1`, `"x"`, `null`, `true`, ` {} `, "\t[1,{\"a\":[]}]\n", `-0`, `1E+2`, `{"a":1,"a":2}`,
+		`1`, `"x"`, `null`, `true`, ` {} `, "\t[1,{\"a\":[]}]\n", `-0`,
 		`{"a":"\\u0000"}`,
 		`{"a":"\\\\u0000"}`,
 		`{"a":"\u0001"}`,
@@ -1009,6 +1068,103 @@ func TestMemoryEventStore_StorableEvents(t *testing.T) {
 
 func TestPostgresEventStore_StorableEvents(t *testing.T) {
 	testStorableEvents(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
+}
+
+// storableNumbers returns numbers on the near side of each Postgres numeric limit.
+func storableNumbers() []string {
+	return []string{
+		`1e131071`,
+		`9.999e131071`,
+		`-9.999e131071`,
+		`0.1e131072`,
+		`1` + strings.Repeat("0", 131071),
+		`1e00000000000000000000131071`,
+		`1e-16383`,
+		`-1e-16383`,
+		`1.` + strings.Repeat("0", 16383),
+		`0e-16383`,
+		`0e1073741823`,
+		`0e+1073741823`,
+		`-0e1073741823`,
+		`1.` + strings.Repeat("0", 16384) + `e1`,
+		`0.1e-16382`,
+	}
+}
+
+// decimalValue is a JSON number reduced to its sign, its significant digits and the power of ten of the first one.
+type decimalValue struct {
+	negative bool
+	digits   string
+	lead     int
+}
+
+// valueOf reduces the JSON number literal lit to a decimalValue.
+func valueOf(t *testing.T, lit string) decimalValue {
+	t.Helper()
+	unsigned := strings.TrimPrefix(lit, "-")
+	mantissa, exponent, hasExponent := strings.Cut(strings.ToLower(unsigned), "e")
+	exp := 0
+	if hasExponent {
+		var err error
+		exp, err = strconv.Atoi(exponent)
+		require.NoError(t, err, "the exponent of %.40s", lit)
+	}
+	whole, fraction, _ := strings.Cut(mantissa, ".")
+	all := whole + fraction
+	significant := strings.TrimLeft(all, "0")
+	if significant == "" {
+		return decimalValue{digits: "0"}
+	}
+	return decimalValue{
+		negative: unsigned != lit,
+		digits:   strings.TrimRight(significant, "0"),
+		lead:     len(whole) - 1 - (len(all) - len(significant)) + exp,
+	}
+}
+
+// memberA returns the literal text of the number in member "a" of raw.
+func memberA(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	var v struct {
+		A json.Number `json:"a"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	return string(v.A)
+}
+
+// testStorableNumbers checks that Append stores each number on the near side of a numeric limit and reads back its value.
+func testStorableNumbers(t *testing.T, newStore func(t *testing.T) EventStore) {
+	ctx := context.Background()
+	for _, lit := range storableNumbers() {
+		name := lit
+		if len(name) > 40 {
+			name = fmt.Sprintf("%s... (%d bytes)", name[:12], len(name))
+		}
+		t.Run(name+" is stored and reads back with its value", func(t *testing.T) {
+			s := newStore(t)
+			raw := json.RawMessage(`{"a":` + lit + `}`)
+
+			require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{
+				ID: "00000000-0000-0000-0000-000000000001", Type: "OrderCreated",
+				Payload: raw, Metadata: raw,
+			}}))
+
+			got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			want := valueOf(t, lit)
+			assert.Equal(t, want, valueOf(t, memberA(t, got[0].Payload)))
+			assert.Equal(t, want, valueOf(t, memberA(t, got[0].Metadata)))
+		})
+	}
+}
+
+func TestMemoryEventStore_StorableNumbers(t *testing.T) {
+	testStorableNumbers(t, func(*testing.T) EventStore { return NewMemoryEventStore() })
+}
+
+func TestPostgresEventStore_StorableNumbers(t *testing.T) {
+	testStorableNumbers(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
 }
 
 // unstorableName is one stream name and one category the event store must refuse.

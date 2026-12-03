@@ -42,6 +42,7 @@ func (s *undoDeadlineStore) UndoRootProjection(ctx context.Context, treeID, user
 
 func TestDetachedDeadline_UndoRootProjection(t *testing.T) {
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		position: &EnginePosition{
 			UserID: posUser, Depth: 0,
@@ -75,6 +76,7 @@ func TestDetachedDeadline_RootReadBack(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	tr := &reconcileTransport{
+		models:      []modeledReply{modelRootHeldOnAddRoot},
 		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
 		onMutation:  cancel,
 	}

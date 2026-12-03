@@ -1440,9 +1440,7 @@ func TestPositionMatchesProjection(t *testing.T) {
 	}
 }
 
-// reconcileTransport scripts the mutation's reply and answers get_position
-// separately.
-// modeledReply names the engine state a scripted refusal stands for, keyed by the op and code the worker gives in that state.
+// modeledReply names the engine state a scripted refusal stands for.
 type modeledReply struct {
 	op    string
 	code  string
@@ -1460,6 +1458,8 @@ var (
 	modelUserAbsentOnGetPosition = modeledReply{"get_position", engineCodeUserNotFound, "the tree does not hold the user"}
 )
 
+// reconcileTransport scripts the mutation's reply and answers get_position
+// separately.
 type reconcileTransport struct {
 	models           []modeledReply
 	mutationErr      error

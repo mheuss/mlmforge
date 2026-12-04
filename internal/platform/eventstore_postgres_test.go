@@ -109,6 +109,35 @@ func TestPostgresStoresOneDigitNumbersAtTheCap(t *testing.T) {
 	assert.Equal(t, 16777215, n)
 }
 
+// TestPostgresPrintsEachNumberAtTheLengthTheValidatorCounts checks numberProblem's count against the length Postgres prints.
+func TestPostgresPrintsEachNumberAtTheLengthTheValidatorCounts(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := pgContainer.NewPool(t)
+	literals := append(storableNumbers(),
+		`0`, `-0`, `0.0`, `-0.0`, `-0e-5`, `-0.00e1`, `0.0e-3`, `0e5`,
+		`1`, `-1`, `7`, `123`, `-123`, `0.5`, `-0.5`, `1.50`, `-1.5`, `1.000e2`, `1e2`, `1E+2`, `1e-3`, `-1e-2`,
+		`1e21`, `5e-324`, `1.7976931348623157e+308`, `-9223372036854775808`, `18446744073709551615`,
+		`12.5e1`, `12.5e-1`, `0.00123`, `0.00123e3`, `100e-2`, `9.99e131070`, `-1.5e-16382`)
+	for _, lit := range literals {
+		name := lit
+		if len(name) > 40 {
+			name = fmt.Sprintf("%s... (%d bytes)", name[:12], len(name))
+		}
+		t.Run(name, func(t *testing.T) {
+			var printed int64
+
+			require.NoError(t, pool.QueryRow(ctx, `SELECT octet_length($1::jsonb::text)`, json.RawMessage(lit)).Scan(&printed))
+
+			problem, counted := numberProblem(lit)
+			require.Empty(t, problem)
+			assert.Equal(t, printed, counted)
+		})
+	}
+}
+
 func TestMigrateUpIdempotent(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")

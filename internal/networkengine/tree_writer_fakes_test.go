@@ -257,10 +257,13 @@ func (t *fakeEngineTree) childrenBySlot(userID string) []string {
 			kids = append(kids, id)
 		}
 	}
-	slices.SortFunc(kids, func(a, b string) int {
-		return cmp.Or(cmp.Compare(t.nodes[a].Position, t.nodes[b].Position), cmp.Compare(a, b))
-	})
+	slices.SortFunc(kids, t.compareSlots)
 	return kids
+}
+
+// compareSlots orders two of the tree's users by position, then by user ID.
+func (t *fakeEngineTree) compareSlots(a, b string) int {
+	return cmp.Or(cmp.Compare(t.nodes[a].Position, t.nodes[b].Position), cmp.Compare(a, b))
 }
 
 // descendants returns every node placed below userID, breadth first in slot order.
@@ -821,8 +824,9 @@ func (f *fakeWriterEngine) GetPosition(_ context.Context, structure, userID stri
 	return &pos, nil
 }
 
-// GetDownline returns the fake's nodes up to depth levels below userID, or
-// every level when depth is 0.
+// GetDownline returns the fake's nodes below userID, breadth first, with each
+// parent's children in position order. It returns up to depth levels, or every
+// level when depth is 0.
 func (f *fakeWriterEngine) GetDownline(_ context.Context, structure, userID string, depth uint32) ([]EngineNode, error) {
 	if err := f.downlineErrOnce; err != nil {
 		f.downlineErrOnce = nil
@@ -848,6 +852,9 @@ func (f *fakeWriterEngine) GetDownline(_ context.Context, structure, userID stri
 		if parent := t.nodes[id].ParentUserID; parent != nil {
 			children[*parent] = append(children[*parent], id)
 		}
+	}
+	for _, kids := range children {
+		slices.SortFunc(kids, t.compareSlots)
 	}
 	type visit struct {
 		id    string

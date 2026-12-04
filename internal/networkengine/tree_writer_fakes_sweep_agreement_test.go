@@ -82,6 +82,7 @@ type sweepCase struct {
 	unbiased  bool
 	width     int
 	structure string
+	root      string
 	client    *EngineClient
 	fake      *fakeWriterEngine
 	users     []string
@@ -181,6 +182,15 @@ func sweepResult(r *MatrixRemovalResult) string {
 		r.Removed, promoted, r.Repositioned, r.MovedToTank, r.Relocated, r.Responsored)
 }
 
+// sweepDownline returns the user IDs in nodes, shortened, in order.
+func sweepDownline(nodes []EngineNode) string {
+	ids := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		ids = append(ids, sweepShort(n.UserID))
+	}
+	return fmt.Sprint(ids)
+}
+
 // compare returns the differences between the worker and the fake, and the worker's position of each present user.
 func (c *sweepCase) compare(t testing.TB) ([]string, map[string]sweepPosition) {
 	t.Helper()
@@ -221,6 +231,14 @@ func (c *sweepCase) compare(t testing.TB) ([]string, map[string]sweepPosition) {
 			present[u] = workerPos
 		}
 	}
+	workerDown, err := c.client.GetDownline(ctx, c.structure, c.root, 0)
+	c.checkWorker(t, "GetDownline", err)
+	require.NoError(t, err, "the worker's downline")
+	fakeDown, err := c.fake.GetDownline(ctx, c.structure, c.root, 0)
+	require.NoError(t, err, "the fake's downline")
+	if workerIDs, fakeIDs := sweepDownline(workerDown), sweepDownline(fakeDown); workerIDs != fakeIDs {
+		diffs = append(diffs, fmt.Sprintf("downline from %s: worker %s, fake %s", sweepShort(c.root), workerIDs, fakeIDs))
+	}
 	return diffs, present
 }
 
@@ -254,6 +272,7 @@ func sweepSeed(t testing.TB, client *EngineClient, seed int, stats *sweepStats, 
 		n = 8 + rng.IntN(20)
 	}
 	root := testUserUUID(500)
+	c.root = root
 	err := client.CreateMatrixTree(ctx, c.structure, c.width, "breadth_first")
 	c.checkWorker(t, "CreateMatrixTree", err)
 	require.NoError(t, err, "the worker's CreateMatrixTree")

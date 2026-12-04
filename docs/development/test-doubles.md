@@ -577,3 +577,18 @@ HEU-1090 sweep compares the counts too.
 
 Decided for MLM-1115 on 2026-12-03. The fake returned 0 and an empty map for
 every user. It returned a unilevel position of 0 for every child.
+
+## A fake's walk order needs a check of its own
+
+A check of each node's fields cannot see the order a walk lists them in. The
+writer fake's positions agreed with the worker on every tree type. Its downline
+still listed each parent's children in user-ID order. The worker lists them in
+position order.
+
+The fake now sorts each parent's children by `Position` before it walks them.
+An agreement test compares the whole downline with the worker's on all three
+tree types, before and after a removal and a restore. Its layouts put user-ID
+order and position order apart at every level it compares. The HEU-1090 sweep
+compares the root downline too.
+
+Decided for MLM-1222 on 2026-12-03.

@@ -14,7 +14,7 @@ Every message is a single JSON object followed by a newline. Requests flow from 
 
 Request:
 ```json
-{"id": "req-1", "op": "get_children", "params": {"user_id": "abc"}}
+{"id": "req-1", "op": "get_children", "params": {"structure": "Main", "user_id": "00000000-0000-0000-0000-000000000001"}}
 ```
 
 Response (success):
@@ -35,7 +35,7 @@ A request may also carry two optional fields, `trace_id` and `span_id`. They let
 
 The same request with trace context set:
 ```json
-{"id": "req-1", "op": "get_children", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "span_id": "00f067aa0ba902b7", "params": {"user_id": "abc"}}
+{"id": "req-1", "op": "get_children", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "span_id": "00f067aa0ba902b7", "params": {"structure": "Main", "user_id": "00000000-0000-0000-0000-000000000001"}}
 ```
 
 ### Signal Messages

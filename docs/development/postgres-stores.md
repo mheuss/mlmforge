@@ -369,18 +369,76 @@ MLM-1221 left these unchecked:
   parameters travel in their own Bind message. So the 1 GB limit applies per
   event. One event carries at most 2 × 32 MiB. A batch of many such events was
   not measured.
-- Output growth on read. Postgres prints every digit of a numeric. A payload of
-  9,000 numbers like `1e131071` was stored and then failed ReadStream with
-  SQLSTATE 54000. That payload is 81,001 bytes. The memory twin returned it. A
-  payload of 8,200 such numbers and a trailing `1` also failed to print. That
-  payload is 73,803 bytes. Measured on 16.14 on 2026-12-03. MLM-1227 holds the
-  question.
+- Output growth on read. MLM-1227 now covers it. See "Reads print every digit
+  of a number".
 - jsonb built inside Postgres, such as by SQL functions. The cap covers raw
   JSON text through Append.
 - A build other than 64-bit. The allocator boundaries move with the struct
   sizes.
 - A product size cap for events. Michael decided on 2026-12-03 to leave it, and
   to revisit when a second producer appears.
+
+## Reads print every digit of a number
+
+Postgres prints a jsonb number in plain decimal form when it reads one back. It
+writes every digit. `1e131071` is 8 bytes in and 131,072 bytes out. A row
+that prints past about 1 GiB fails with SQLSTATE 54000, `out of memory`.
+Payload and Metadata count together. The row was stored without complaint, and
+the event store is append-only. So its stream can never be read again.
+
+Both event store twins refuse an event whose numbers take more than 67,108,864
+bytes written as plain decimals, Payload and Metadata together. That is the two
+32 MiB field caps added together. The refusal wraps `ErrInvalidEvent`. The
+validator counts each number from its literal text:
+
+- 1 byte for a minus sign, when the number is nonzero. Postgres prints `-0` as
+  `0`.
+- The digits before the point. That is the place of the first significant digit
+  plus 1, or 1 when the number is zero or below 1.
+- The point and the digits after it, when the scale is above 0. Scale is
+  defined in "jsonb numbers must fit Postgres `numeric`".
+
+A Postgres-only test compares the count against `octet_length` of the printed
+text. It checks each storable number in the shared suite. It also checks short
+literals such as `-0.0`, `1.000e2` and `5e-324`.
+
+Decided for MLM-1227 on 2026-12-04.
+
+### Measured
+
+Measured on 2026-12-04 for MLM-1227, on Postgres 16 from `postgres:16-alpine`.
+
+| Value | Raw bytes | Result |
+|---|---|---|
+| Array of 8,191 × `1e131071` | 73,720 | reads, prints 1,073,627,134 bytes |
+| Array of 8,192 × `1e131071` | 73,729 | ReadStream and ReadLastEvent fail with 54000 |
+| 4,000 × `1e131071` in Payload and 4,000 in Metadata | 72,002 | reads |
+| 4,900 × `1e131071` in Payload and 4,900 in Metadata | 88,202 | fails with 54000, though each field alone reads |
+| Two events of 6,000 × `1e131071` in one stream | 54,001 each | ReadStream reads both |
+
+- The limit is per row. Payload and Metadata share it. Separate rows do not add
+  up.
+- One bad row breaks a whole category read. ReadCategory failed with 54000
+  for every event in the category, including events in other streams.
+- No cast reads the bad row. `payload::text`, `payload::json`,
+  `octet_length(payload::text)` and the column in binary result format all
+  failed with 54000. They all go through the same printer.
+- `ALTER COLUMN payload TYPE json USING payload::json` failed with 54000 on a
+  table holding the bad row.
+
+Text other than numbers grows far less. Each value below went into both
+Payload and Metadata of one event, and that event read back.
+
+| Value | Raw bytes | Printed bytes | Ratio |
+|---|---|---|---|
+| `[0,0,...]`, 16,777,215 zeros | 33,554,431 | 50,331,645 | 1.500 |
+| `[[],[],...]` | 33,554,431 | 44,739,240 | 1.333 |
+| `[{},{},...]` | 33,554,431 | 44,739,240 | 1.333 |
+| `["","",...]` | 33,554,431 | 44,739,240 | 1.333 |
+| `{"k":0,...}` with unique keys | 33,057,767 | 40,457,766 | 1.224 |
+
+At the limit, an event's numbers print 64 MiB. Its other text prints about
+1.5 × 64 MiB at the worst ratio measured. That is far under 1 GiB.
 
 ## `json.Decoder.More()` is not a trailing-data check
 

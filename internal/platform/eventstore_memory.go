@@ -60,6 +60,9 @@ func validateCategory(category string) error {
 // jsonFieldLimit is the most bytes a Payload or Metadata may hold.
 const jsonFieldLimit = 33554432
 
+// decimalTextLimit is the most bytes an event's numbers may take written as plain decimals, Payload and Metadata together.
+const decimalTextLimit = 67108864
+
 // ValidateNewEvent checks that a NewEvent's fields are present and storable.
 // Returns an error describing the first field that fails.
 func ValidateNewEvent(e NewEvent, index int) error {
@@ -79,7 +82,8 @@ func ValidateNewEvent(e NewEvent, index int) error {
 		return fmt.Errorf("%w: event at index %d has Payload of %d bytes, over the limit of %d",
 			ErrInvalidEvent, index, len(e.Payload), jsonFieldLimit)
 	}
-	if problem := jsonbProblem(e.Payload); problem != "" {
+	problem, decimalText := jsonbProblem(e.Payload)
+	if problem != "" {
 		return fmt.Errorf("%w: event at index %d has Payload that %s", ErrInvalidEvent, index, problem)
 	}
 	if e.Metadata != nil {
@@ -87,28 +91,35 @@ func ValidateNewEvent(e NewEvent, index int) error {
 			return fmt.Errorf("%w: event at index %d has Metadata of %d bytes, over the limit of %d",
 				ErrInvalidEvent, index, len(e.Metadata), jsonFieldLimit)
 		}
-		if problem := jsonbProblem(e.Metadata); problem != "" {
+		problem, metadataText := jsonbProblem(e.Metadata)
+		if problem != "" {
 			return fmt.Errorf("%w: event at index %d has Metadata that %s", ErrInvalidEvent, index, problem)
 		}
+		decimalText += metadataText
+	}
+	if decimalText > decimalTextLimit {
+		return fmt.Errorf("%w: event at index %d has numbers that take %d bytes written as plain decimals, Payload and Metadata together, over the limit of %d",
+			ErrInvalidEvent, index, decimalText, decimalTextLimit)
 	}
 	return nil
 }
 
 // jsonbProblem describes why raw is refused for storage, or returns "".
-func jsonbProblem(raw []byte) string {
+// When it returns "", it also returns the bytes raw's numbers take written as plain decimals.
+func jsonbProblem(raw []byte) (string, int64) {
 	if len(raw) == 0 {
-		return "is empty"
+		return "is empty", 0
 	}
 	if !utf8.Valid(raw) {
-		return fmt.Sprintf("is not valid UTF-8 at byte %d", firstInvalidUTF8(raw))
+		return fmt.Sprintf("is not valid UTF-8 at byte %d", firstInvalidUTF8(raw)), 0
 	}
 	if !json.Valid(raw) {
 		var v json.RawMessage
 		var se *json.SyntaxError
 		if err := json.Unmarshal(raw, &v); errors.As(err, &se) {
-			return fmt.Sprintf("encoding/json refused: %s (offset %d)", se, se.Offset)
+			return fmt.Sprintf("encoding/json refused: %s (offset %d)", se, se.Offset), 0
 		}
-		return "encoding/json refused"
+		return "encoding/json refused", 0
 	}
 	// Valid JSON holds a backslash only inside a string, where it starts an
 	// escape. Skipping each two-byte escape whole keeps an escaped backslash
@@ -124,11 +135,11 @@ func jsonbProblem(raw []byte) string {
 		}
 		switch {
 		case r == 0:
-			return fmt.Sprintf(`holds a \u0000 escape at byte %d`, i)
+			return fmt.Sprintf(`holds a \u0000 escape at byte %d`, i), 0
 		case utf16.IsSurrogate(r):
 			lo, ok := unicodeEscapeAt(raw, i+6)
 			if !ok || utf16.DecodeRune(r, lo) == utf8.RuneError {
-				return fmt.Sprintf("holds an unpaired surrogate escape at byte %d", i)
+				return fmt.Sprintf("holds an unpaired surrogate escape at byte %d", i), 0
 			}
 			i += 6
 		}
@@ -147,29 +158,34 @@ const (
 var exponentBeyondLimit = fmt.Sprintf("whose exponent is beyond %d in absolute value", numericExponentLimit)
 
 // numbersProblem describes the first number in raw that is outside the numeric limits, or returns "".
-func numbersProblem(raw []byte) string {
+// When it returns "", it also returns the bytes raw's numbers take written as plain decimals.
+func numbersProblem(raw []byte) (string, int64) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
+	var total int64
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
-			return ""
+			return "", total
 		}
 		if err != nil {
-			return fmt.Sprintf("json.Decoder refused: %s", err)
+			return fmt.Sprintf("json.Decoder refused: %s", err), 0
 		}
 		number, ok := tok.(json.Number)
 		if !ok {
 			continue
 		}
-		if problem := numberProblem(string(number)); problem != "" {
-			return fmt.Sprintf("holds a number at byte %d %s", dec.InputOffset()-int64(len(number)), problem)
+		problem, text := numberProblem(string(number))
+		if problem != "" {
+			return fmt.Sprintf("holds a number at byte %d %s", dec.InputOffset()-int64(len(number)), problem), 0
 		}
+		total += text
 	}
 }
 
 // numberProblem describes why the JSON number literal lit is outside the numeric limits, or returns "".
-func numberProblem(lit string) string {
+// When it returns "", it also returns the bytes lit takes written as a plain decimal.
+func numberProblem(lit string) (string, int64) {
 	mantissa := strings.TrimPrefix(lit, "-")
 	var exponent int64
 	if i := strings.IndexAny(mantissa, "eE"); i >= 0 {
@@ -177,7 +193,7 @@ func numberProblem(lit string) string {
 		negative := strings.HasPrefix(expText, "-")
 		expDigits := strings.TrimLeft(strings.TrimLeft(expText, "+-"), "0")
 		if len(expDigits) > maxExponentDigits {
-			return exponentBeyondLimit
+			return exponentBeyondLimit, 0
 		}
 		for _, d := range expDigits {
 			exponent = exponent*10 + int64(d-'0')
@@ -188,21 +204,34 @@ func numberProblem(lit string) string {
 		mantissa = mantissa[:i]
 	}
 	if exponent > numericExponentLimit || exponent < -numericExponentLimit {
-		return exponentBeyondLimit
+		return exponentBeyondLimit, 0
 	}
 	whole, fraction, _ := strings.Cut(mantissa, ".")
-	if scale := int64(len(fraction)) - exponent; scale > numericScaleLimit {
-		return fmt.Sprintf("with %d digits after the decimal point once its exponent is applied, over %d", scale, numericScaleLimit)
+	scale := int64(len(fraction)) - exponent
+	if scale > numericScaleLimit {
+		return fmt.Sprintf("with %d digits after the decimal point once its exponent is applied, over %d", scale, numericScaleLimit), 0
+	}
+	var fractionText int64
+	if scale > 0 {
+		fractionText = 1 + scale
 	}
 	digits := whole + fraction
 	first := strings.IndexFunc(digits, func(r rune) bool { return r != '0' })
 	if first < 0 {
-		return ""
+		return "", 1 + fractionText
 	}
-	if lead := int64(len(whole)-1-first) + exponent; lead > numericLeadLimit {
-		return fmt.Sprintf("whose first significant digit is at 10^%d, over 10^%d", lead, numericLeadLimit)
+	lead := int64(len(whole)-1-first) + exponent
+	if lead > numericLeadLimit {
+		return fmt.Sprintf("whose first significant digit is at 10^%d, over 10^%d", lead, numericLeadLimit), 0
 	}
-	return ""
+	text := 1 + fractionText
+	if lead > 0 {
+		text += lead
+	}
+	if strings.HasPrefix(lit, "-") {
+		text++
+	}
+	return "", text
 }
 
 // firstInvalidUTF8 returns the offset of the first byte that starts no valid UTF-8 sequence.

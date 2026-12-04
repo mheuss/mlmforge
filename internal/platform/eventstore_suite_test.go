@@ -1,10 +1,12 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1140,6 +1142,94 @@ func TestMemoryEventStore_SizeCap(t *testing.T) {
 
 func TestPostgresEventStore_SizeCap(t *testing.T) {
 	testSizeCap(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
+}
+
+// repeatedNumbers returns a JSON array of n copies of the number literal lit, followed by the literals in tail.
+func repeatedNumbers(lit string, n int, tail ...string) json.RawMessage {
+	items := slices.Repeat([]string{lit}, n)
+	return json.RawMessage("[" + strings.Join(append(items, tail...), ",") + "]")
+}
+
+// requireRepeatedNumber checks that raw is an array of n numbers, each with the value of lit.
+func requireRepeatedNumber(t *testing.T, raw json.RawMessage, lit string, n int) {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var got []json.Number
+	require.NoError(t, dec.Decode(&got))
+	require.Len(t, got, n)
+	want := valueOf(t, lit)
+	for i, number := range got {
+		require.Equal(t, want, valueOf(t, string(number)), "element %d", i)
+	}
+}
+
+// testDecimalTextLimit holds both EventStore twins to the limit on an event's numbers written as plain decimals.
+func testDecimalTextLimit(t *testing.T, newStore func(t *testing.T) EventStore) {
+	ctx := context.Background()
+	const (
+		id  = "00000000-0000-0000-0000-000000000001"
+		big = `1e131071`
+	)
+	refusals := []struct {
+		name  string
+		event NewEvent
+		want  string
+	}{
+		{"a Payload of 8192 numbers at 10^131071",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: repeatedNumbers(big, 8192)},
+			"index 0 has numbers that take 1073741824 bytes written as plain decimals, Payload and Metadata together, over the limit of 67108864"},
+		{"a Payload and a Metadata each under the limit and over it together",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: repeatedNumbers(big, 300), Metadata: repeatedNumbers(big, 300)},
+			"index 0 has numbers that take 78643200 bytes written as plain decimals, Payload and Metadata together, over the limit of 67108864"},
+		{"a Payload one byte over the limit",
+			NewEvent{ID: id, Type: "OrderCreated", Payload: repeatedNumbers(big, 512, `1`)},
+			"index 0 has numbers that take 67108865 bytes written as plain decimals, Payload and Metadata together, over the limit of 67108864"},
+	}
+	for _, tc := range refusals {
+		t.Run(tc.name+" is refused and writes nothing", func(t *testing.T) {
+			s := newStore(t)
+
+			err := s.Append(ctx, "order-abc", 0, []NewEvent{tc.event})
+
+			require.ErrorContains(t, err, tc.want)
+			assert.ErrorIs(t, err, ErrInvalidEvent)
+			got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+			require.NoError(t, err)
+			assert.Empty(t, got)
+		})
+	}
+	t.Run("a Payload exactly at the limit is stored and reads back with its values", func(t *testing.T) {
+		s := newStore(t)
+
+		require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{ID: id, Type: "OrderCreated", Payload: repeatedNumbers(big, 512)}}))
+
+		got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		requireRepeatedNumber(t, got[0].Payload, big, 512)
+	})
+	t.Run("a Payload and a Metadata exactly at the limit together are stored and read back with their values", func(t *testing.T) {
+		s := newStore(t)
+
+		require.NoError(t, s.Append(ctx, "order-abc", 0, []NewEvent{{
+			ID: id, Type: "OrderCreated", Payload: repeatedNumbers(big, 256), Metadata: repeatedNumbers(big, 256),
+		}}))
+
+		got, err := s.ReadStream(ctx, "order-abc", 1, 0)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		requireRepeatedNumber(t, got[0].Payload, big, 256)
+		requireRepeatedNumber(t, got[0].Metadata, big, 256)
+	})
+}
+
+func TestMemoryEventStore_DecimalTextLimit(t *testing.T) {
+	testDecimalTextLimit(t, func(*testing.T) EventStore { return NewMemoryEventStore() })
+}
+
+func TestPostgresEventStore_DecimalTextLimit(t *testing.T) {
+	testDecimalTextLimit(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
 }
 
 // storableNumbers returns numbers on the near side of each Postgres numeric limit.

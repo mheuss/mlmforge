@@ -513,10 +513,7 @@ pub(crate) fn handle_board_calculate_commissions(
             return Response::error(
                 request.id.clone(),
                 "STRUCTURE_NOT_FOUND",
-                format!(
-                    "board plan structure '{}' not found in plan",
-                    params.structure_name
-                ),
+                format!("no board plan structure named '{}'", params.structure_name),
             );
         }
     };

@@ -1834,7 +1834,7 @@ func TestHandleRootAdded_ReconcileKeepsTheRowWhenInspectionFails(t *testing.T) {
 func TestHandleRootAdded_ReconcileSkipsOtherEngineErrors(t *testing.T) {
 	tr := &reconcileTransport{
 		models:      []modeledReply{modelTreeAbsentOnAddRoot},
-		mutationErr: &EngineError{Code: "STRUCTURE_NOT_FOUND", Message: "no tree named '" + consumerTree + "'"},
+		mutationErr: &EngineError{Code: "STRUCTURE_NOT_FOUND", Message: "structure '" + consumerTree + "' not found"},
 		position:    &EnginePosition{UserID: posUser, Depth: 0},
 	}
 	c, store := newRootConsumer(tr)

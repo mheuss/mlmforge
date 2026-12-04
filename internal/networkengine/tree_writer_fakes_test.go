@@ -603,7 +603,7 @@ func fakeHandlerPanic() error {
 func (f *fakeWriterEngine) tree(structure string) (*fakeEngineTree, error) {
 	t, ok := f.trees[structure]
 	if !ok {
-		return nil, fakeEngineError("STRUCTURE_NOT_FOUND", "no tree named '%s'", structure)
+		return nil, fakeEngineError("STRUCTURE_NOT_FOUND", "structure '%s' not found", structure)
 	}
 	return t, nil
 }
@@ -2349,6 +2349,21 @@ func TestFakeWriterEngine_TakesNoSnapshotOfAnAbsentStructure(t *testing.T) {
 	assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr))
 	assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(retypedErr), "with a retype set")
 	assert.NotContains(t, fake.trees, writerTree)
+}
+
+func TestFakeWriterEngine_RefusesARootOnAnAbsentStructure(t *testing.T) {
+	binary := findWorkerBinary(t)
+	ctx := context.Background()
+	client, err := NewEngineClient(ctx, binary)
+	require.NoError(t, err)
+	defer func() { _ = client.Stop() }()
+	fake := newFakeWriterEngine()
+
+	workerErr := client.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix())
+	fakeErr := fake.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix())
+
+	require.Equal(t, "STRUCTURE_NOT_FOUND", engineCodeOf(workerErr), "the worker's answer")
+	assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr))
 }
 
 func TestFakeWriterEngine_RefusesAMatrixRemovalCheckWithNoMode(t *testing.T) {

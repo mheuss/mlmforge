@@ -302,7 +302,7 @@ fn add_root_without_tree_returns_structure_not_found() {
     );
     assert_eq!(
         parsed["error"]["message"],
-        format!("no tree named '{}'", TREE_NAME),
+        format!("structure '{}' not found", TREE_NAME),
         "response: {}",
         resp
     );
@@ -4304,9 +4304,10 @@ fn board_calculate_unknown_structure_returns_not_found() {
         "expected STRUCTURE_NOT_FOUND, got: {}",
         resp
     );
-    assert!(
-        resp.contains("NoSuchBoard"),
-        "the error should name the structure that missed, got: {}",
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(
+        parsed["error"]["message"], "no board plan structure named 'NoSuchBoard'",
+        "response: {}",
         resp
     );
 

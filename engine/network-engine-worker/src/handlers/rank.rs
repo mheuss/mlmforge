@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use network_engine::rank::{EvaluationInputs, evaluate_ranks, structures_above_lowest_rank};
 use network_engine::tree::navigator::TreeNavigator;
 
-use super::common::{parse_params_as, require_plan};
+use super::common::{parse_params_as, require_plan, tree_type_name};
 use crate::protocol::{Request, Response};
 use crate::state::WorkerState;
 
@@ -18,28 +18,27 @@ pub(crate) fn handle_evaluate_ranks(state: &WorkerState, request: &Request) -> R
         Err(e) => return Response::error(request.id.clone(), "INVALID_PARAMS", e),
     };
 
-    // A structure with no navigable tree returns STRUCTURE_NOT_FOUND.
     let mut navigators: HashMap<String, &dyn TreeNavigator> = HashMap::new();
     for structure_name in structures_above_lowest_rank(plan) {
-        match state
-            .trees
-            .get(structure_name)
-            .and_then(|t| t.as_navigator())
-        {
-            Some(nav) => {
-                navigators.insert(structure_name.to_string(), nav);
-            }
-            None => {
-                return Response::error(
-                    request.id.clone(),
-                    "STRUCTURE_NOT_FOUND",
-                    format!(
-                        "rank ladder references structure '{}' which is not loaded or does not support navigation",
-                        structure_name
-                    ),
-                );
-            }
-        }
+        let Some(tree) = state.trees.get(structure_name) else {
+            return Response::error(
+                request.id.clone(),
+                "STRUCTURE_NOT_FOUND",
+                format!("structure '{}' not found", structure_name),
+            );
+        };
+        let Some(nav) = tree.as_navigator() else {
+            return Response::error(
+                request.id.clone(),
+                "UNSUPPORTED_OP",
+                format!(
+                    "rank ladder references structure '{}', a {} structure, which rank evaluation does not support",
+                    structure_name,
+                    tree_type_name(tree)
+                ),
+            );
+        };
+        navigators.insert(structure_name.to_string(), nav);
     }
 
     match evaluate_ranks(plan, &navigators, &inputs) {

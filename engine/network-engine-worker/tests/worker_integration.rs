@@ -5655,17 +5655,77 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
         "expected STRUCTURE_NOT_FOUND error code, got: {}",
         resp
     );
-    let message = parsed["error"]["message"]
-        .as_str()
-        .unwrap_or_else(|| panic!("error.message must be a string, got: {}", resp));
-    assert!(
-        message.contains("Test"),
-        "expected error message to reference structure 'Test', got: {}",
-        message
+    assert_eq!(
+        parsed["error"]["message"], "structure 'Test' not found",
+        "got: {}",
+        resp
     );
 
     drop(child.stdin.take());
     child.wait().unwrap();
+}
+
+/// Loads the rank test plan, stores `create` under the ladder's structure
+/// name, and returns the `evaluate_ranks` reply.
+fn evaluate_ranks_with_held_structure(create: serde_json::Value) -> serde_json::Value {
+    let mut child = common::spawn_worker();
+    let resp = send_load_plan(&mut child, RANK_TEST_PLAN_JSON);
+    assert!(resp.contains(r#""ok":true"#), "load_plan failed: {}", resp);
+    let resp = common::send_receive(&mut child, &create.to_string());
+    assert!(resp.contains(r#""ok":true"#), "create failed: {}", resp);
+
+    let req = format!(
+        r#"{{"id":"ev","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+        ROOT
+    );
+    let resp = common::send_receive(&mut child, &req);
+    drop(child.stdin.take());
+    child.wait().unwrap();
+    serde_json::from_str(&resp).unwrap()
+}
+
+#[test]
+fn evaluate_ranks_refuses_a_held_board_plan_as_unsupported() {
+    let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
+        "id": "bp", "op": "create_board_plan",
+        "params": {
+            "structure": "Test", "width": 2, "height": 2,
+            "config": {
+                "cycle_commission": 500.0, "re_entry_enabled": true,
+                "re_entry_position": "bottom", "max_cycles_per_period": 4,
+                "max_cascade_depth": 10, "stall_threshold_periods": 3,
+                "inactive_compression": false
+            },
+            "timestamp": 0
+        }
+    }));
+    assert_eq!(parsed["ok"], false, "got: {}", parsed);
+    assert_eq!(parsed["error"]["code"], "UNSUPPORTED_OP", "got: {}", parsed);
+    assert_eq!(
+        parsed["error"]["message"],
+        "rank ladder references structure 'Test', a board plan structure, which rank evaluation does not support",
+        "got: {}",
+        parsed
+    );
+}
+
+#[test]
+fn evaluate_ranks_refuses_a_held_streamline_as_unsupported() {
+    let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
+        "id": "sl", "op": "create_streamline",
+        "params": {
+            "structure": "Test", "assignment_mode": "sponsor_stream",
+            "freeze_on_demotion": false, "timestamp": 1000
+        }
+    }));
+    assert_eq!(parsed["ok"], false, "got: {}", parsed);
+    assert_eq!(parsed["error"]["code"], "UNSUPPORTED_OP", "got: {}", parsed);
+    assert_eq!(
+        parsed["error"]["message"],
+        "rank ladder references structure 'Test', a streamline structure, which rank evaluation does not support",
+        "got: {}",
+        parsed
+    );
 }
 
 #[test]

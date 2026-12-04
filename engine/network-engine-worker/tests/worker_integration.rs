@@ -5665,8 +5665,8 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
     child.wait().unwrap();
 }
 
-/// Loads the rank test plan, stores `create` under the ladder's structure
-/// name, and returns the `evaluate_ranks` reply.
+/// Returns the `evaluate_ranks` reply after loading the rank test plan and
+/// sending `create`.
 fn evaluate_ranks_with_held_structure(create: serde_json::Value) -> serde_json::Value {
     let mut child = common::spawn_worker();
     let resp = send_load_plan(&mut child, RANK_TEST_PLAN_JSON);
@@ -5728,8 +5728,8 @@ fn evaluate_ranks_refuses_a_held_streamline_as_unsupported() {
     );
 }
 
-/// Sends every navigation op to the structure `create` stores as "Held" and
-/// asserts each answers UNSUPPORTED_OP with `expected`.
+/// Sends `create`, then asserts every navigation op on structure "Held"
+/// answers UNSUPPORTED_OP with `expected`.
 fn assert_navigation_refused(create: serde_json::Value, expected: &str) {
     let mut child = common::spawn_worker();
     let resp = common::send_receive(&mut child, &create.to_string());

@@ -62,7 +62,7 @@ pub(crate) fn get_tree<'a>(
         Response::error(
             request_id.to_string(),
             "STRUCTURE_NOT_FOUND",
-            format!("no tree named '{}'", structure),
+            format!("structure '{}' not found", structure),
         )
     })
 }
@@ -77,7 +77,7 @@ pub(crate) fn get_tree_mut<'a>(
         Response::error(
             request_id.to_string(),
             "STRUCTURE_NOT_FOUND",
-            format!("no tree named '{}'", structure),
+            format!("structure '{}' not found", structure),
         )
     })
 }
@@ -259,7 +259,7 @@ pub(crate) fn require_unilevel_tree<'a>(
         None => Err(Response::error(
             request_id.to_string(),
             "STRUCTURE_NOT_FOUND",
-            format!("no tree named '{}'", name),
+            format!("structure '{}' not found", name),
         )),
     }
 }
@@ -283,7 +283,7 @@ pub(crate) fn require_binary_tree<'a>(
         None => Err(Response::error(
             request_id.to_string(),
             "STRUCTURE_NOT_FOUND",
-            format!("no tree named '{}'", name),
+            format!("structure '{}' not found", name),
         )),
     }
 }
@@ -307,7 +307,7 @@ pub(crate) fn require_matrix_tree<'a>(
         None => Err(Response::error(
             request_id.to_string(),
             "STRUCTURE_NOT_FOUND",
-            format!("no tree named '{}'", name),
+            format!("structure '{}' not found", name),
         )),
     }
 }

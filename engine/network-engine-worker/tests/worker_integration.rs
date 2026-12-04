@@ -302,7 +302,7 @@ fn add_root_without_tree_returns_structure_not_found() {
     );
     assert_eq!(
         parsed["error"]["message"],
-        format!("no tree named '{}'", TREE_NAME),
+        format!("structure '{}' not found", TREE_NAME),
         "response: {}",
         resp
     );

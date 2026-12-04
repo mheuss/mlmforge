@@ -603,7 +603,7 @@ func fakeHandlerPanic() error {
 func (f *fakeWriterEngine) tree(structure string) (*fakeEngineTree, error) {
 	t, ok := f.trees[structure]
 	if !ok {
-		return nil, fakeEngineError("STRUCTURE_NOT_FOUND", "no tree named '%s'", structure)
+		return nil, fakeEngineError("STRUCTURE_NOT_FOUND", "structure '%s' not found", structure)
 	}
 	return t, nil
 }

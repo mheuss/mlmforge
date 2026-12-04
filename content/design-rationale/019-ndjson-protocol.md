@@ -24,7 +24,7 @@ Response (success):
 
 Response (error):
 ```json
-{"id": "req-1", "ok": false, "error": {"code": "STRUCTURE_NOT_FOUND", "message": "no tree loaded"}}
+{"id": "req-1", "ok": false, "error": {"code": "STRUCTURE_NOT_FOUND", "message": "structure 'Main' not found"}}
 ```
 
 The `id` field correlates requests with responses. The Go transport generates monotonically increasing IDs (`req-1`, `req-2`, ...) and validates that the response ID matches. A mismatch indicates a protocol desynchronization and is treated as a fatal error.

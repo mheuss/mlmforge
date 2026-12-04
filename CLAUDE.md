@@ -1,9 +1,4 @@
-<CRITICAL-PREREQUISITE>
-Before your FIRST response in ANY conversation — regardless of what the user's
-message contains (slash commands, questions, anything) — you MUST invoke the
-`sop:using-sop` skill via the Skill tool. No exceptions. Do this BEFORE
-processing any other skill, command, or request.
-</CRITICAL-PREREQUISITE>
+S.O.P. is active in this project. The S.O.P. plugin's session hook loads its rules.
 
 # MLMForge
 

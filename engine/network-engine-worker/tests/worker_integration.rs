@@ -5728,6 +5728,78 @@ fn evaluate_ranks_refuses_a_held_streamline_as_unsupported() {
     );
 }
 
+/// Sends every navigation op to the structure `create` stores as "Held" and
+/// asserts each answers UNSUPPORTED_OP with `expected`.
+fn assert_navigation_refused(create: serde_json::Value, expected: &str) {
+    let mut child = common::spawn_worker();
+    let resp = common::send_receive(&mut child, &create.to_string());
+    assert!(resp.contains(r#""ok":true"#), "create failed: {}", resp);
+
+    let ops = [
+        ("get_parent", serde_json::json!({})),
+        ("get_children", serde_json::json!({})),
+        ("get_upline", serde_json::json!({"depth": 1})),
+        ("get_downline", serde_json::json!({"depth": 1})),
+        ("get_position", serde_json::json!({})),
+        ("is_descendant_of", serde_json::json!({"ancestor_id": ROOT})),
+        ("get_sponsor", serde_json::json!({})),
+        ("get_sponsor_upline", serde_json::json!({"depth": 1})),
+        ("get_sponsored", serde_json::json!({})),
+    ];
+    for (op, extra) in ops {
+        let mut params = serde_json::json!({"structure": "Held", "user_id": ROOT});
+        for (k, v) in extra.as_object().unwrap() {
+            params[k] = v.clone();
+        }
+        let req = serde_json::json!({"id": op, "op": op, "params": params});
+        let resp = common::send_receive(&mut child, &req.to_string());
+        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+        assert_eq!(
+            parsed["error"]["code"], "UNSUPPORTED_OP",
+            "{}: {}",
+            op, resp
+        );
+        assert_eq!(parsed["error"]["message"], expected, "{}: {}", op, resp);
+    }
+
+    drop(child.stdin.take());
+    child.wait().unwrap();
+}
+
+#[test]
+fn navigation_on_a_board_plan_names_its_type() {
+    assert_navigation_refused(
+        serde_json::json!({
+            "id": "bp", "op": "create_board_plan",
+            "params": {
+                "structure": "Held", "width": 2, "height": 2,
+                "config": {
+                    "cycle_commission": 500.0, "re_entry_enabled": true,
+                    "re_entry_position": "bottom", "max_cycles_per_period": 4,
+                    "max_cascade_depth": 10, "stall_threshold_periods": 3,
+                    "inactive_compression": false
+                },
+                "timestamp": 0
+            }
+        }),
+        "operation not supported for board plan structures",
+    );
+}
+
+#[test]
+fn navigation_on_a_streamline_names_its_type() {
+    assert_navigation_refused(
+        serde_json::json!({
+            "id": "sl", "op": "create_streamline",
+            "params": {
+                "structure": "Held", "assignment_mode": "sponsor_stream",
+                "freeze_on_demotion": false, "timestamp": 1000
+            }
+        }),
+        "operation not supported for streamline structures",
+    );
+}
+
 #[test]
 fn load_plan_refuses_a_base_rank_with_a_requirement() {
     let mut child = common::spawn_worker();

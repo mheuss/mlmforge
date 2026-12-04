@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::common::{
     NodeResponse, extract_structure_name, get_tree, get_tree_mut, parse_params, parse_pruning_mode,
-    parse_u32_param, parse_uuid, tree_error_to_response,
+    parse_u32_param, parse_uuid, tree_error_to_response, tree_type_name,
 };
 use crate::protocol::{Request, Response};
 use crate::state::{TreeInstance, WorkerState};
@@ -710,7 +710,10 @@ pub(crate) fn handle_get_parent(state: &WorkerState, request: &Request) -> Respo
             return Response::error(
                 request.id.clone(),
                 "UNSUPPORTED_OP",
-                "operation not supported for board plan structures",
+                format!(
+                    "operation not supported for {} structures",
+                    tree_type_name(tree)
+                ),
             );
         }
     };
@@ -743,7 +746,10 @@ pub(crate) fn handle_get_children(state: &WorkerState, request: &Request) -> Res
             return Response::error(
                 request.id.clone(),
                 "UNSUPPORTED_OP",
-                "operation not supported for board plan structures",
+                format!(
+                    "operation not supported for {} structures",
+                    tree_type_name(tree)
+                ),
             );
         }
     };
@@ -783,7 +789,10 @@ pub(crate) fn handle_get_upline(state: &WorkerState, request: &Request) -> Respo
             return Response::error(
                 request.id.clone(),
                 "UNSUPPORTED_OP",
-                "operation not supported for board plan structures",
+                format!(
+                    "operation not supported for {} structures",
+                    tree_type_name(tree)
+                ),
             );
         }
     };
@@ -823,7 +832,10 @@ pub(crate) fn handle_get_downline(state: &WorkerState, request: &Request) -> Res
             return Response::error(
                 request.id.clone(),
                 "UNSUPPORTED_OP",
-                "operation not supported for board plan structures",
+                format!(
+                    "operation not supported for {} structures",
+                    tree_type_name(tree)
+                ),
             );
         }
     };
@@ -859,7 +871,10 @@ pub(crate) fn handle_get_position(state: &WorkerState, request: &Request) -> Res
             return Response::error(
                 request.id.clone(),
                 "UNSUPPORTED_OP",
-                "operation not supported for board plan structures",
+                format!(
+                    "operation not supported for {} structures",
+                    tree_type_name(tree)
+                ),
             );
         }
     };
@@ -920,7 +935,10 @@ pub(crate) fn handle_is_descendant_of(state: &WorkerState, request: &Request) ->
             return Response::error(
                 request.id.clone(),
                 "UNSUPPORTED_OP",
-                "operation not supported for board plan structures",
+                format!(
+                    "operation not supported for {} structures",
+                    tree_type_name(tree)
+                ),
             );
         }
     };
@@ -957,7 +975,10 @@ pub(crate) fn handle_get_sponsor(state: &WorkerState, request: &Request) -> Resp
             return Response::error(
                 request.id.clone(),
                 "UNSUPPORTED_OP",
-                "operation not supported for board plan structures",
+                format!(
+                    "operation not supported for {} structures",
+                    tree_type_name(tree)
+                ),
             );
         }
     };
@@ -994,7 +1015,10 @@ pub(crate) fn handle_get_sponsor_upline(state: &WorkerState, request: &Request) 
             return Response::error(
                 request.id.clone(),
                 "UNSUPPORTED_OP",
-                "operation not supported for board plan structures",
+                format!(
+                    "operation not supported for {} structures",
+                    tree_type_name(tree)
+                ),
             );
         }
     };
@@ -1030,7 +1054,10 @@ pub(crate) fn handle_get_sponsored(state: &WorkerState, request: &Request) -> Re
             return Response::error(
                 request.id.clone(),
                 "UNSUPPORTED_OP",
-                "operation not supported for board plan structures",
+                format!(
+                    "operation not supported for {} structures",
+                    tree_type_name(tree)
+                ),
             );
         }
     };

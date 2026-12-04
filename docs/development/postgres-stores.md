@@ -383,8 +383,9 @@ MLM-1221 left these unchecked:
 Postgres prints a jsonb number in plain decimal form when it reads one back. It
 writes every digit. `1e131071` is 8 bytes in and 131,072 bytes out. A row
 that prints past about 1 GiB fails with SQLSTATE 54000, `out of memory`.
-Payload and Metadata count together. The row was stored without complaint, and
-the event store is append-only. So its stream can never be read again.
+Payload and Metadata count together. The row was stored without complaint.
+Every read whose result includes it fails. The event store is append-only, so
+nothing removes the row through the store.
 
 Both event store twins refuse an event whose numbers take more than 67,108,864
 bytes written as plain decimals, Payload and Metadata together. That is the two
@@ -418,8 +419,9 @@ Measured on 2026-12-04 for MLM-1227, on Postgres 16 from `postgres:16-alpine`.
 
 - The limit is per row. Payload and Metadata share it. Separate rows do not add
   up.
-- One bad row breaks a whole category read. ReadCategory failed with 54000
-  for every event in the category, including events in other streams.
+- A category read fails when its range includes the bad row. ReadCategory from
+  position 0 failed with 54000, and returned none of the category's other
+  events, including events in other streams.
 - No cast reads the bad row. `payload::text`, `payload::json`,
   `octet_length(payload::text)` and the column in binary result format all
   failed with 54000. They all go through the same printer.

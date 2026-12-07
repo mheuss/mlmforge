@@ -250,6 +250,9 @@ func (s *MemoryTreeStore) ProjectedRows(ctx context.Context, treeID string) (int
 }
 
 func (s *MemoryTreeStore) ProjectInsert(ctx context.Context, node TreeNodeRow, eventVersion int64) error {
+	if err := refuseRemovalFields(node); err != nil {
+		return err
+	}
 	given := node.TreeID
 	if err := checkEventVersion(given, eventVersion); err != nil {
 		return err

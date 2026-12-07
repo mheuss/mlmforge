@@ -209,3 +209,41 @@ func TestRequireSameTree_FailsWhenTheTwoEnginesDiffer(t *testing.T) {
 	assert.Contains(t, recorder.messages[0], "user "+a+": enrolled_at want 200, got 201")
 	assert.Contains(t, recorder.messages[0], "user "+extra+": missing from want, in got")
 }
+
+func TestRequireSameTree_RefusesAMisusedCall(t *testing.T) {
+	worker := findWorkerBinary(t)
+	ctx := context.Background()
+	tree := testTreeUUID(12399)
+	root, a := testUserUUID(1), testUserUUID(2)
+	build := func(t *testing.T) *EngineClient {
+		t.Helper()
+		engine, err := NewEngineClient(ctx, worker)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = engine.Stop() })
+		require.NoError(t, engine.CreateTree(ctx, tree, treeTypeUnilevel))
+		require.NoError(t, engine.AddRoot(ctx, tree, root, 100))
+		require.NoError(t, engine.AddNode(ctx, tree, a, root, root, 200))
+		return engine
+	}
+	first, second := build(t), build(t)
+
+	t.Run("the same engine on both sides", func(t *testing.T) {
+		recorder := &failureRecorder{}
+
+		requireSameTree(recorder, first, first, tree, root, treeTypeUnilevel)
+
+		require.True(t, recorder.failed, "requireSameTree did not fail; messages: %v", recorder.messages)
+		require.Len(t, recorder.messages, 1)
+		assert.Contains(t, recorder.messages[0], "want and got are the same engine")
+	})
+
+	t.Run("a root that has a parent", func(t *testing.T) {
+		recorder := &failureRecorder{}
+
+		requireSameTree(recorder, first, second, tree, a, treeTypeUnilevel)
+
+		require.True(t, recorder.failed, "requireSameTree did not fail; messages: %v", recorder.messages)
+		require.Len(t, recorder.messages, 1)
+		assert.Contains(t, recorder.messages[0], "has a parent, so it is not the root")
+	})
+}

@@ -126,7 +126,7 @@ func refuseRemovalFields(node TreeNodeRow) error {
 	if node.RemovedAt == nil && node.RemovedByEventID == nil {
 		return nil
 	}
-	return fmt.Errorf("%w: removed_at set=%t removed_by_event_id set=%t; this insert was for tree=%s user=%s id=%s; nothing was written",
+	return fmt.Errorf("%w: removed_at set=%t removed_by_event_id set=%t for tree=%s user=%s id=%s",
 		ErrInsertCarriesRemoval, node.RemovedAt != nil, node.RemovedByEventID != nil, node.TreeID, node.UserID, node.ID)
 }
 

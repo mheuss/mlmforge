@@ -441,9 +441,8 @@ func runTreeStoreSuite(
 			"depth ascending, then enrolled_at ascending within a depth")
 	})
 
-	// The store promises an instant kept to the microsecond, not a zone or a
-	// representation, so this compares with Equal after truncating both sides.
-	// assert.Equal would also compare the location.
+	// Compares with Equal after truncating both sides. assert.Equal would also
+	// compare the location.
 	t.Run("ProjectInsert round-trips EnrolledAt as an instant to the microsecond", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -1335,8 +1334,6 @@ func runTreeStoreSuite(
 		})
 	}
 
-	// A row arrives active. Soft delete goes through the removal methods, so an
-	// insert carrying either removal field is refused before anything is written.
 	for _, tc := range []struct {
 		name  string
 		stamp func(row *TreeNodeRow)

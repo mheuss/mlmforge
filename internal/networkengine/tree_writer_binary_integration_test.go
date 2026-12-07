@@ -2,6 +2,8 @@ package networkengine
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -13,7 +15,7 @@ import (
 // root.
 type binarySpot struct {
 	parent  *string
-	sponsor string
+	sponsor *string
 	slot    int
 	depth   uint32
 }
@@ -24,42 +26,40 @@ type binaryPlacement struct {
 	slot                  int
 }
 
-// binaryEnrolledAt gives each user a distinct enrollment time.
+// binaryEnrolledAt gives each user a distinct enrollment time, from the
+// number a testUserUUID ends in.
 func binaryEnrolledAt(user string) time.Time {
-	n := 0
-	for _, r := range user[len(user)-4:] {
-		n = n*10 + int(r-'0')
+	n, err := strconv.Atoi(user[len(user)-12:])
+	if err != nil {
+		panic(fmt.Sprintf("binaryEnrolledAt: %q does not end in a 12-digit number: %v", user, err))
 	}
 	return writeTime.Add(time.Duration(n) * time.Hour)
 }
 
-// binaryWrite is the worker one write went through.
-type binaryWrite struct {
-	engine *EngineClient
-}
+// binaryRemovedAt is later than every binaryEnrolledAt the tests use.
+var binaryRemovedAt = writeTime.Add(24 * time.Hour)
 
 // binaryWriter returns a writer over a fresh worker, and that worker.
-func (it *writerIntegration) binaryWriter(t *testing.T) (*TreeWriter, binaryWrite) {
+func (it *writerIntegration) binaryWriter(t *testing.T) (*TreeWriter, *EngineClient) {
 	t.Helper()
 	engine := it.engine(t)
-	return NewTreeWriter(it.events, it.store, it.snapshots, engine, NewPostgresTreeLocker(it.dsn)), binaryWrite{engine: engine}
+	return NewTreeWriter(it.events, it.store, it.snapshots, engine, NewPostgresTreeLocker(it.dsn)), engine
 }
 
-func (it *writerIntegration) binaryAddRoot(t *testing.T, tree, root string) binaryWrite {
+func (it *writerIntegration) binaryAddRoot(t *testing.T, tree, root string) {
 	t.Helper()
-	w, last := it.binaryWriter(t)
+	w, _ := it.binaryWriter(t)
 	res, err := w.AddRoot(context.Background(), AddRootRequest{TreeID: tree, UserID: root, SponsorID: root,
 		TreeType: treeTypeBinary, EnrolledAt: binaryEnrolledAt(root)})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
-	return last
 }
 
 // binaryPlace writes each placement through its own writer, and returns the
 // worker of the last one.
-func (it *writerIntegration) binaryPlace(t *testing.T, tree string, places ...binaryPlacement) binaryWrite {
+func (it *writerIntegration) binaryPlace(t *testing.T, tree string, places ...binaryPlacement) *EngineClient {
 	t.Helper()
-	var last binaryWrite
+	var last *EngineClient
 	for _, p := range places {
 		var w *TreeWriter
 		w, last = it.binaryWriter(t)
@@ -72,10 +72,12 @@ func (it *writerIntegration) binaryPlace(t *testing.T, tree string, places ...bi
 	return last
 }
 
-func (it *writerIntegration) binaryRemove(t *testing.T, tree, user string) binaryWrite {
+// binaryRemove removes user through a writer of its own, and returns that
+// writer's worker.
+func (it *writerIntegration) binaryRemove(t *testing.T, tree, user string) *EngineClient {
 	t.Helper()
 	w, last := it.binaryWriter(t)
-	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: tree, UserID: user, RemovedAt: writeTime.Add(time.Hour)})
+	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: tree, UserID: user, RemovedAt: binaryRemovedAt})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	return last
@@ -91,21 +93,19 @@ func (it *writerIntegration) binaryLoad(t *testing.T, tree string, engine TreeRe
 	return loaded
 }
 
-// binaryAssertSpots checks each user's parent, sponsor, slot, depth and
-// enrollment time in engine against want.
+// binaryAssertSpots checks that engine holds exactly the users in want, from
+// the root down, each at its spot and with its enrollment time.
 func binaryAssertSpots(t *testing.T, engine *EngineClient, tree string, want map[string]binarySpot) {
 	t.Helper()
-	ctx := context.Background()
+	expected := make(map[string]restoredNode, len(want))
 	for user, spot := range want {
-		got, err := engine.GetPosition(ctx, tree, user)
-		require.NoError(t, err, "GetPosition(%s)", user)
-		assert.Equal(t, spot.parent, got.ParentUserID, "parent of %s", user)
-		require.NotNil(t, got.SponsorUserID, "sponsor of %s", user)
-		assert.Equal(t, spot.sponsor, *got.SponsorUserID, "sponsor of %s", user)
-		assert.Equal(t, spot.slot, got.Position, "slot of %s", user)
-		assert.Equal(t, spot.depth, got.Depth, "depth of %s", user)
-		assert.Equal(t, binaryEnrolledAt(user).Unix(), got.EnrolledAt, "enrolled_at of %s", user)
+		slot := spot.slot
+		expected[user] = restoredNode{Parent: spot.parent, Sponsor: spot.sponsor, Depth: spot.depth,
+			Slot: &slot, EnrolledAt: binaryEnrolledAt(user).Unix()}
 	}
+	got, err := readTreeState(context.Background(), engine, tree, binaryRoot, treeTypeBinary)
+	require.NoError(t, err)
+	assert.Equal(t, expected, got.Nodes)
 }
 
 // The binary tests place these users.
@@ -115,33 +115,49 @@ var (
 	binaryR    = testUserUUID(3)
 	binaryLL   = testUserUUID(4)
 	binaryLR   = testUserUUID(5)
-	binaryRL   = testUserUUID(6)
+	binaryRR   = testUserUUID(6)
 )
 
-// binaryTwoLevels is a tree two levels below its root. binaryLR is a leaf that
-// sponsored binaryRL, which sits under the other branch.
+// binaryTwoLevels is a tree two levels below its root. binaryLR is a leaf
+// sponsored by binaryLL that sponsored binaryRR, the only child of binaryR,
+// in its right slot.
 var binaryTwoLevels = []binaryPlacement{
 	{user: binaryL, parent: binaryRoot, sponsor: binaryRoot, slot: 0},
 	{user: binaryR, parent: binaryRoot, sponsor: binaryRoot, slot: 1},
 	{user: binaryLL, parent: binaryL, sponsor: binaryL, slot: 0},
-	{user: binaryLR, parent: binaryL, sponsor: binaryRoot, slot: 1},
-	{user: binaryRL, parent: binaryR, sponsor: binaryLR, slot: 0},
+	{user: binaryLR, parent: binaryL, sponsor: binaryLL, slot: 1},
+	{user: binaryRR, parent: binaryR, sponsor: binaryLR, slot: 1},
+}
+
+// binaryRootSpot is where the root of every binary test tree sits.
+var binaryRootSpot = binarySpot{parent: nil, sponsor: nil, slot: 0, depth: 0}
+
+// binaryAfterRemoval is binaryTwoLevels once binaryLR is removed.
+func binaryAfterRemoval() map[string]binarySpot {
+	return map[string]binarySpot{
+		binaryRoot: binaryRootSpot,
+		binaryL:    {parent: &binaryRoot, sponsor: &binaryRoot, slot: 0, depth: 1},
+		binaryR:    {parent: &binaryRoot, sponsor: &binaryRoot, slot: 1, depth: 1},
+		binaryLL:   {parent: &binaryL, sponsor: &binaryL, slot: 0, depth: 2},
+		binaryRR:   {parent: &binaryR, sponsor: &binaryLL, slot: 1, depth: 2},
+	}
 }
 
 func TestTreeWriter_BinaryAddReloadsEveryField(t *testing.T) {
 	it := newWriterIntegration(t)
 	tree := testTreeUUID(3240)
 	it.binaryAddRoot(t, tree, binaryRoot)
-	w := it.binaryPlace(t, tree, binaryTwoLevels...)
+	last := it.binaryPlace(t, tree, binaryTwoLevels...)
 
 	want := map[string]binarySpot{
-		binaryL:  {parent: &binaryRoot, sponsor: binaryRoot, slot: 0, depth: 1},
-		binaryR:  {parent: &binaryRoot, sponsor: binaryRoot, slot: 1, depth: 1},
-		binaryLL: {parent: &binaryL, sponsor: binaryL, slot: 0, depth: 2},
-		binaryLR: {parent: &binaryL, sponsor: binaryRoot, slot: 1, depth: 2},
-		binaryRL: {parent: &binaryR, sponsor: binaryLR, slot: 0, depth: 2},
+		binaryRoot: binaryRootSpot,
+		binaryL:    {parent: &binaryRoot, sponsor: &binaryRoot, slot: 0, depth: 1},
+		binaryR:    {parent: &binaryRoot, sponsor: &binaryRoot, slot: 1, depth: 1},
+		binaryLL:   {parent: &binaryL, sponsor: &binaryL, slot: 0, depth: 2},
+		binaryLR:   {parent: &binaryL, sponsor: &binaryLL, slot: 1, depth: 2},
+		binaryRR:   {parent: &binaryR, sponsor: &binaryLR, slot: 1, depth: 2},
 	}
-	binaryAssertSpots(t, w.engine, tree, want)
+	binaryAssertSpots(t, last, tree, want)
 
 	fresh := it.engine(t)
 	loaded := it.binaryLoad(t, tree, fresh)
@@ -150,7 +166,7 @@ func TestTreeWriter_BinaryAddReloadsEveryField(t *testing.T) {
 	assert.Equal(t, 6, loaded.Nodes)
 	binaryAssertSpots(t, fresh, tree, want)
 	binaryAssertSlotRules(t, fresh, tree)
-	requireSameTree(t, w.engine, fresh, tree, binaryRoot, treeTypeBinary)
+	requireSameTree(t, last, fresh, tree, binaryRoot, treeTypeBinary)
 }
 
 func TestTreeWriter_BinaryRemoveReloadsEveryRemainingField(t *testing.T) {
@@ -160,20 +176,15 @@ func TestTreeWriter_BinaryRemoveReloadsEveryRemainingField(t *testing.T) {
 	it.binaryAddRoot(t, tree, binaryRoot)
 	it.binaryPlace(t, tree, binaryTwoLevels...)
 
-	w := it.binaryRemove(t, tree, binaryLR)
+	last := it.binaryRemove(t, tree, binaryLR)
 
-	want := map[string]binarySpot{
-		binaryL:  {parent: &binaryRoot, sponsor: binaryRoot, slot: 0, depth: 1},
-		binaryR:  {parent: &binaryRoot, sponsor: binaryRoot, slot: 1, depth: 1},
-		binaryLL: {parent: &binaryL, sponsor: binaryL, slot: 0, depth: 2},
-		binaryRL: {parent: &binaryR, sponsor: binaryRoot, slot: 0, depth: 2},
-	}
-	binaryAssertRemoval(t, w.engine, tree, want)
-	row, err := it.store.GetNode(ctx, tree, binaryRL)
+	want := binaryAfterRemoval()
+	binaryAssertRemoval(t, last, tree, want)
+	row, err := it.store.GetNode(ctx, tree, binaryRR)
 	require.NoError(t, err)
 	require.NotNil(t, row)
 	require.NotNil(t, row.SponsorID)
-	assert.Equal(t, binaryRoot, *row.SponsorID, "stored sponsor of the removed leaf's recruit")
+	assert.Equal(t, binaryLL, *row.SponsorID, "stored sponsor of the removed leaf's recruit")
 	gone, err := it.store.GetNode(ctx, tree, binaryLR)
 	require.NoError(t, err)
 	assert.Nil(t, gone, "the removed leaf still has an active row")
@@ -185,7 +196,7 @@ func TestTreeWriter_BinaryRemoveReloadsEveryRemainingField(t *testing.T) {
 	assert.Equal(t, 5, loaded.Nodes)
 	binaryAssertRemoval(t, fresh, tree, want)
 	binaryAssertSlotRules(t, fresh, tree)
-	requireSameTree(t, w.engine, fresh, tree, binaryRoot, treeTypeBinary)
+	requireSameTree(t, last, fresh, tree, binaryRoot, treeTypeBinary)
 }
 
 func TestTreeWriter_BinarySnapshotRestoreReloadsEveryField(t *testing.T) {
@@ -201,15 +212,10 @@ func TestTreeWriter_BinarySnapshotRestoreReloadsEveryField(t *testing.T) {
 	require.NoError(t, err)
 	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: 4, TreeType: taken.TreeType, Data: taken.Data})
 	it.binaryPlace(t, tree, binaryTwoLevels[3:]...)
-	w := it.binaryRemove(t, tree, binaryLR)
+	last := it.binaryRemove(t, tree, binaryLR)
 
-	want := map[string]binarySpot{
-		binaryL:  {parent: &binaryRoot, sponsor: binaryRoot, slot: 0, depth: 1},
-		binaryR:  {parent: &binaryRoot, sponsor: binaryRoot, slot: 1, depth: 1},
-		binaryLL: {parent: &binaryL, sponsor: binaryL, slot: 0, depth: 2},
-		binaryRL: {parent: &binaryR, sponsor: binaryRoot, slot: 0, depth: 2},
-	}
-	binaryAssertRemoval(t, w.engine, tree, want)
+	want := binaryAfterRemoval()
+	binaryAssertRemoval(t, last, tree, want)
 
 	fresh := it.engine(t)
 	counting := &restoreCountingEngine{TreeRebuilder: fresh}
@@ -225,7 +231,7 @@ func TestTreeWriter_BinarySnapshotRestoreReloadsEveryField(t *testing.T) {
 	assert.Equal(t, int64(4), snap.Version)
 	binaryAssertRemoval(t, fresh, tree, want)
 	binaryAssertSlotRules(t, fresh, tree)
-	requireSameTree(t, w.engine, fresh, tree, binaryRoot, treeTypeBinary)
+	requireSameTree(t, last, fresh, tree, binaryRoot, treeTypeBinary)
 }
 
 // binaryAssertSlotRules checks that engine holds tree as binary.

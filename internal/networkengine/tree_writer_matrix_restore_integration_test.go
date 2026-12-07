@@ -223,6 +223,9 @@ func TestTreeWriter_AMatrixRemovalRestartsAsTheSameTree(t *testing.T) {
 			require.Equal(t, 1, writing.creates, "creates by the writing worker")
 			matrixRequireState(t, base, tree, want, "writing")
 			requireAbsent(t, base, tree, matrixA)
+			for _, e := range want.Tank {
+				requireAbsent(t, base, tree, e.UserID)
+			}
 			if !tc.snapshot {
 				it.requireNoStoredSnapshot(t, tree)
 			}
@@ -245,6 +248,9 @@ func TestTreeWriter_AMatrixRemovalRestartsAsTheSameTree(t *testing.T) {
 			}
 			matrixRequireState(t, fresh, tree, want, "reloading")
 			requireAbsent(t, fresh, tree, matrixA)
+			for _, e := range want.Tank {
+				requireAbsent(t, fresh, tree, e.UserID)
+			}
 			requireSameTree(t, base, fresh, tree, matrixRoot, treeTypeMatrix)
 		})
 	}

@@ -19,7 +19,7 @@ type TreeNodeRow struct {
 	SponsorID        *string
 	Position         *int
 	Depth            int
-	EnrolledAt       time.Time
+	EnrolledAt       time.Time // an instant, kept to the microsecond
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	RemovedAt        *time.Time

@@ -441,27 +441,26 @@ func runTreeStoreSuite(
 			"depth ascending, then enrolled_at ascending within a depth")
 	})
 
-	// EnrolledAt is caller-supplied, unlike CreatedAt and UpdatedAt, and it is
-	// the tiebreak key above. Compared with Equal rather than assert.Equal
-	// because Postgres returns TIMESTAMPTZ in the session zone while the
-	// memory store returns the value as given. Same instant, different
-	// representation, so assert.Equal fails on Postgres alone. HEU-795.
-	t.Run("ProjectInsert round-trips EnrolledAt", func(t *testing.T) {
+	// The store promises an instant kept to the microsecond, not a zone or a
+	// representation, so this compares with Equal after truncating both sides.
+	// assert.Equal would also compare the location.
+	t.Run("ProjectInsert round-trips EnrolledAt as an instant to the microsecond", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 
 		tree := testTreeUUID(1)
 		user := testUserUUID(1)
 		node := makeUUIDNode(testNodeUUID(1), tree, user, 0, nil, nil, nil)
-		node.EnrolledAt = time.Date(2026, 5, 17, 13, 45, 6, 0, time.UTC)
+		node.EnrolledAt = time.Date(2026, 5, 17, 13, 45, 6, 123_456_789, time.FixedZone("UTC-5", -5*60*60))
 
 		require.NoError(t, s.ProjectInsert(ctx, node, 1))
 
 		got, err := s.GetNode(ctx, tree, user)
 		require.NoError(t, err)
 		require.NotNil(t, got)
-		assert.True(t, node.EnrolledAt.Equal(got.EnrolledAt),
-			"EnrolledAt round-trips as the same instant, got %v want %v", got.EnrolledAt, node.EnrolledAt)
+		want := node.EnrolledAt.Truncate(time.Microsecond)
+		assert.True(t, want.Equal(got.EnrolledAt.Truncate(time.Microsecond)),
+			"EnrolledAt read back as %v, want the instant %v", got.EnrolledAt, want)
 	})
 
 	t.Run("ProjectInsert keeps EnrolledAt to the microsecond, dropping the rest", func(t *testing.T) {

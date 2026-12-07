@@ -35,7 +35,6 @@ func (e *matrixLoadCounter) RestoreSnapshot(ctx context.Context, structure, tree
 	return e.TreeRebuilder.RestoreSnapshot(ctx, structure, treeType, data)
 }
 
-// The matrix restore tests place these users.
 var (
 	matrixRoot = testUserUUID(1)
 	matrixA    = testUserUUID(2)
@@ -46,7 +45,6 @@ var (
 	matrixE    = testUserUUID(7)
 )
 
-// matrixWidth and matrixSpillover are the shape of every matrix restore tree.
 var (
 	matrixWidth     = 2
 	matrixSpillover = "breadth_first"
@@ -59,11 +57,7 @@ type matrixPlacement struct {
 	after                 time.Duration
 }
 
-// matrixFixture is the tree each matrix restore test removes matrixA from.
-// matrixC takes slot 1 under matrixA before matrixB takes slot 0, so slot
-// order and placement order disagree. matrixX is a recruit of matrixA placed
-// outside matrixA's subtree. matrixE is placed inside it, with matrixX as its
-// sponsor.
+// matrixFixture is the tree under matrixRoot, in placement order.
 var matrixFixture = []matrixPlacement{
 	{user: matrixA, parent: matrixRoot, sponsor: matrixRoot, slot: 0, after: time.Hour},
 	{user: matrixX, parent: matrixRoot, sponsor: matrixA, slot: 1, after: 2 * time.Hour},
@@ -73,10 +67,10 @@ var matrixFixture = []matrixPlacement{
 	{user: matrixE, parent: matrixB, sponsor: matrixX, slot: 0, after: 6 * time.Hour},
 }
 
-// matrixFixtureVersion is the stream version once matrixFixture is written.
+// matrixFixtureVersion is the expected stream version after the root and
+// matrixFixture.
 const matrixFixtureVersion = 7
 
-// matrixRemovedAt must fall after every user's enrollment.
 var matrixRemovedAt = writeTime.Add(7 * time.Hour)
 
 // matrixWriterOver builds a TreeWriter over engine and snapshots, with the
@@ -94,11 +88,15 @@ func (it *writerIntegration) matrixBuild(t *testing.T, tree string) {
 		TreeType: treeTypeMatrix, MatrixWidth: &matrixWidth, MatrixSpillover: &matrixSpillover, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
+	require.NoError(t, res.ReleaseErr)
+	assert.Empty(t, res.Warnings, "warnings adding root %s", matrixRoot)
 	for _, p := range matrixFixture {
 		res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: p.user, ParentID: p.parent,
 			SponsorID: p.sponsor, Position: intPtr(p.slot), EnrolledAt: writeTime.Add(p.after)})
 		require.NoError(t, err, "placing %s", p.user)
 		require.NoError(t, res.ProjectionErr, "projecting %s", p.user)
+		require.NoError(t, res.ReleaseErr, "unlocking after %s", p.user)
+		assert.Empty(t, res.Warnings, "warnings placing %s", p.user)
 	}
 }
 
@@ -224,6 +222,7 @@ func TestTreeWriter_AMatrixRemovalRestartsAsTheSameTree(t *testing.T) {
 			require.Zero(t, writing.restores, "restores by the writing worker")
 			require.Equal(t, 1, writing.creates, "creates by the writing worker")
 			matrixRequireState(t, base, tree, want, "writing")
+			requireAbsent(t, base, tree, matrixA)
 			if !tc.snapshot {
 				it.requireNoStoredSnapshot(t, tree)
 			}
@@ -245,6 +244,7 @@ func TestTreeWriter_AMatrixRemovalRestartsAsTheSameTree(t *testing.T) {
 				assert.Equal(t, 1, reloading.creates, "creates by the reloading worker")
 			}
 			matrixRequireState(t, fresh, tree, want, "reloading")
+			requireAbsent(t, fresh, tree, matrixA)
 			requireSameTree(t, base, fresh, tree, matrixRoot, treeTypeMatrix)
 		})
 	}

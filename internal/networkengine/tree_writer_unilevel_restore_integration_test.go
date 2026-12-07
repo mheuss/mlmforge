@@ -2,6 +2,8 @@ package networkengine
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ func placeUnilevel(t *testing.T, w *TreeWriter, tree, user, parent, sponsor stri
 		SponsorID: sponsor, EnrolledAt: writeTime.Add(after)})
 	require.NoError(t, err, "placing %s", user)
 	require.NoError(t, res.ProjectionErr, "projecting %s", user)
+	require.NoError(t, res.ReleaseErr, "unlocking after %s", user)
 }
 
 // unilevelWriterOver builds a TreeWriter over engine, the Postgres stores and a
@@ -36,6 +39,14 @@ func (it *writerIntegration) loadUnilevel(t *testing.T, engine TreeRebuilder, tr
 	return loaded
 }
 
+// requireUnilevelMembers fails t unless engine holds exactly want in tree, from root down.
+func requireUnilevelMembers(t *testing.T, engine treeStateReader, tree, root string, want ...string) {
+	t.Helper()
+	state, err := readTreeState(context.Background(), engine, tree, root, treeTypeUnilevel)
+	require.NoError(t, err)
+	require.ElementsMatch(t, want, slices.Collect(maps.Keys(state.Nodes)), "members of tree %s", tree)
+}
+
 func TestTreeWriter_AUnilevelPlacementReloadsAsTheSameTree(t *testing.T) {
 	it := newWriterIntegration(t)
 	tree := testTreeUUID(12391)
@@ -46,10 +57,15 @@ func TestTreeWriter_AUnilevelPlacementReloadsAsTheSameTree(t *testing.T) {
 	writing := it.engine(t)
 	placeUnilevel(t, it.unilevelWriterOver(writing), tree, c, a, a, 3*time.Hour)
 
+	_, found, err := it.snapshots.Get(context.Background(), tree)
+	require.NoError(t, err)
+	require.False(t, found, "a stored snapshot would send the load down the snapshot path")
+
 	reloaded := it.engine(t)
 	loaded := it.loadUnilevel(t, reloaded, tree)
 
 	assert.Equal(t, 4, loaded.Nodes)
+	requireUnilevelMembers(t, reloaded, tree, root, root, a, b, c)
 	requireSameTree(t, writing, reloaded, tree, root, treeTypeUnilevel)
 	requireNode(t, reloaded, tree, root, treeTypeUnilevel,
 		restoredNode{Depth: 0, EnrolledAt: writeTime.Unix()})

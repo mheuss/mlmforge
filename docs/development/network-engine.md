@@ -1628,7 +1628,7 @@ The engine enables serde_json's `arbitrary_precision` feature, so it can read nu
 
 - A bare number where an internally tagged enum is expected reports ``missing field `type` ``. Before the feature was on, the message named the enum (HEU-988).
 - serde_json re-spells `1e15` as `1e+15` before `AuthoredDec` sees the text. A refusal then quotes `1e+15`, which the caller never wrote (HEU-985).
-- Since serde_json 1.0.157, a bare `-0` is reported as `number`, not as integer `0`. Inside a buffered field, such as an internally tagged enum, it is refused rather than read as 0 (MLM-1245).
+- Since serde_json 1.0.157, a bare `-0` where a map is expected is reported as `number`, not as integer `0`. Inside a buffered field, such as an internally tagged enum, it is refused rather than read as 0 (MLM-1245).
 
 Assert the text you observe.
 

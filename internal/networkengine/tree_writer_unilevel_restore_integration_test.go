@@ -147,7 +147,7 @@ func TestTreeWriter_AUnilevelSnapshotLoadWithRemovalsReloadsAsTheSameTree(t *tes
 	after := removeUnilevel(t, NewTreeWriter(it.events, it.store, NewMemorySnapshotStore(), writing, NewPostgresTreeLocker(it.dsn)),
 		tree, x, 7*time.Hour)
 	require.Equal(t, int64(8), after.Version)
-	require.Zero(t, writing.restores, "restores by the writing worker, which must build from the stream")
+	require.Zero(t, writing.restores, "restores by the writing worker")
 	require.Equal(t, 1, writing.creates, "creates by the writing worker")
 
 	fresh := it.engine(t)

@@ -238,9 +238,8 @@ mod tests {
 
     /// `#[serde(flatten)]` survives pre-serialization into a `RawValue`.
     ///
-    /// Do not flatten a `Box<RawValue>` field itself. That emits serde_json's
-    /// private marker as an object key instead of the raw JSON, and it does it
-    /// silently rather than erroring.
+    /// Do not flatten a `Box<RawValue>` field itself. serde_json refuses it
+    /// with an error.
     #[test]
     fn flattened_payload_serializes_through_the_envelope() {
         #[derive(Serialize)]
@@ -269,13 +268,9 @@ mod tests {
         );
     }
 
-    /// Flattening a `Box<RawValue>` emits serde_json's private marker as a key.
-    ///
-    /// Pinned because the failure is silent. It produces wrong bytes rather
-    /// than an error, so nothing else would catch someone adding `flatten` to
-    /// a raw field.
+    /// Flattening a `Box<RawValue>` is refused with an error.
     #[test]
-    fn flattening_a_raw_value_emits_the_private_marker() {
+    fn flattening_a_raw_value_is_refused() {
         #[derive(Serialize)]
         struct Outer {
             #[serde(flatten)]
@@ -283,21 +278,14 @@ mod tests {
             tail: u8,
         }
 
-        let resp = Response::success(
-            "req-1".into(),
-            Outer {
-                raw: serde_json::value::to_raw_value(&serde_json::json!({"a": 1})).unwrap(),
-                tail: 7,
-            },
-        );
-        let json = serde_json::to_string(&resp).unwrap();
+        let err = serde_json::value::to_raw_value(&Outer {
+            raw: serde_json::value::to_raw_value(&serde_json::json!({"a": 1})).unwrap(),
+            tail: 7,
+        })
+        .expect_err("flattening a RawValue serialized without error");
         assert!(
-            json.contains("$serde_json::private::RawValue"),
-            "expected the private marker to leak, got: {json}"
-        );
-        assert!(
-            !json.contains(r#""a":1"#),
-            "expected the raw JSON not to be spliced in, got: {json}"
+            err.to_string().contains("unsupported nesting of RawValue"),
+            "error was: {err}"
         );
     }
 

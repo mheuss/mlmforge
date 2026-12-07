@@ -1630,7 +1630,6 @@ func serdeUnexpected(raw json.RawMessage) string {
 	case bool:
 		return fmt.Sprintf("boolean `%t`", x)
 	case json.Number:
-		// Matches the worker's wording for -0.
 		if x == "-0" {
 			return "number"
 		}

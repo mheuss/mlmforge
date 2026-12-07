@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,7 +106,9 @@ func binaryAssertSpots(t *testing.T, engine *EngineClient, tree string, want map
 	}
 	got, err := readTreeState(context.Background(), engine, tree, binaryRoot, treeTypeBinary)
 	require.NoError(t, err)
-	assert.Empty(t, diffTreeStates(expected, got), "tree %s against its expected spots", tree)
+	if diffs := diffTreeStates(expected, got); len(diffs) > 0 {
+		t.Errorf("tree %s against its expected spots:\n%s", tree, strings.Join(diffs, "\n"))
+	}
 }
 
 // The binary tests place these users.

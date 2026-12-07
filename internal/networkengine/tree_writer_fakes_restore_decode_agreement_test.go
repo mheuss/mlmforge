@@ -434,7 +434,7 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 	{"binary slots u64 max", treeTypeBinary, editTop("slots", "18446744073709551615"),
 		"failed to deserialize binary snapshot: invalid type: integer `18446744073709551615`, expected a map"},
 	{"binary slots -0", treeTypeBinary, editTop("slots", "-0"),
-		"failed to deserialize binary snapshot: invalid type: integer `0`, expected a map"},
+		"failed to deserialize binary snapshot: invalid type: number, expected a map"},
 	{"unilevel node user_id null", treeTypeUnilevel, editNode(idRestoreChild, "user_id", "null"),
 		"failed to deserialize unilevel snapshot: invalid type: null, expected a formatted UUID string"},
 	{"binary node user_id null", treeTypeBinary, editNode(idRestoreChild, "user_id", "null"),

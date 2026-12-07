@@ -59,7 +59,7 @@ func TestTreeWriter_AUnilevelPlacementReloadsAsTheSameTree(t *testing.T) {
 
 	_, found, err := it.snapshots.Get(context.Background(), tree)
 	require.NoError(t, err)
-	require.False(t, found, "a stored snapshot would send the load down the snapshot path")
+	require.False(t, found, "tree %s has a stored snapshot before the reload", tree)
 
 	reloaded := it.engine(t)
 	loaded := it.loadUnilevel(t, reloaded, tree)

@@ -238,9 +238,9 @@ mod tests {
 
     /// `#[serde(flatten)]` survives pre-serialization into a `RawValue`.
     ///
-    /// Do not flatten a `Box<RawValue>` field itself. That emits serde_json's
-    /// private marker as an object key instead of the raw JSON, and it does it
-    /// silently rather than erroring.
+    /// Do not flatten a `Box<RawValue>` field itself. `to_raw_value` refuses
+    /// it with an error, and `to_string` silently writes serde_json's private
+    /// marker as a key instead of the raw JSON.
     #[test]
     fn flattened_payload_serializes_through_the_envelope() {
         #[derive(Serialize)]
@@ -269,13 +269,10 @@ mod tests {
         );
     }
 
-    /// Flattening a `Box<RawValue>` emits serde_json's private marker as a key.
-    ///
-    /// Pinned because the failure is silent. It produces wrong bytes rather
-    /// than an error, so nothing else would catch someone adding `flatten` to
-    /// a raw field.
+    /// A flattened `Box<RawValue>` is refused by `to_raw_value` and written
+    /// as serde_json's private marker by `to_string`.
     #[test]
-    fn flattening_a_raw_value_emits_the_private_marker() {
+    fn flattening_a_raw_value_is_refused_or_leaks_the_marker() {
         #[derive(Serialize)]
         struct Outer {
             #[serde(flatten)]
@@ -283,22 +280,22 @@ mod tests {
             tail: u8,
         }
 
-        let resp = Response::success(
-            "req-1".into(),
-            Outer {
-                raw: serde_json::value::to_raw_value(&serde_json::json!({"a": 1})).unwrap(),
-                tail: 7,
-            },
+        let outer = Outer {
+            raw: serde_json::value::to_raw_value(&serde_json::json!({"a": 1})).unwrap(),
+            tail: 7,
+        };
+        let err = serde_json::value::to_raw_value(&outer)
+            .expect_err("to_raw_value serialized a flattened RawValue without error");
+        assert!(
+            err.to_string().contains("unsupported nesting of RawValue"),
+            "error was: {err}"
         );
-        let json = serde_json::to_string(&resp).unwrap();
+        let json = serde_json::to_string(&outer).unwrap();
         assert!(
             json.contains("$serde_json::private::RawValue"),
-            "expected the private marker to leak, got: {json}"
+            "to_string wrote: {json}"
         );
-        assert!(
-            !json.contains(r#""a":1"#),
-            "expected the raw JSON not to be spliced in, got: {json}"
-        );
+        assert!(!json.contains(r#""a":1"#), "to_string wrote: {json}");
     }
 
     /// Exact-string for the same reason as `serialize_success_response`.

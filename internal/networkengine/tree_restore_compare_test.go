@@ -48,7 +48,7 @@ func readRestoredNode(ctx context.Context, engine TreeInspector, tree, user, tre
 	case treeTypeUnilevel:
 		node.Slot = nil
 	default:
-		return restoredNode{}, fmt.Errorf("tree %s has type %q, which readRestoredNode has no slot rule for", tree, treeType)
+		return restoredNode{}, fmt.Errorf("treeType %q passed for tree %s has no slot rule", treeType, tree)
 	}
 	return node, nil
 }

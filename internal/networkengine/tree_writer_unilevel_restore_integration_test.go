@@ -76,3 +76,33 @@ func TestTreeWriter_AUnilevelPlacementReloadsAsTheSameTree(t *testing.T) {
 	requireNode(t, reloaded, tree, c, treeTypeUnilevel,
 		restoredNode{Parent: ptr(a), Sponsor: ptr(a), Depth: 2, EnrolledAt: writeTime.Add(3 * time.Hour).Unix()})
 }
+
+func TestTreeWriter_AUnilevelRemovalReloadsAsTheSameTree(t *testing.T) {
+	it := newWriterIntegration(t)
+	ctx := context.Background()
+	tree := testTreeUUID(12392)
+	root, s, a, b, c := testUserUUID(1), testUserUUID(2), testUserUUID(3), testUserUUID(4), testUserUUID(5)
+	it.addUnilevelRoot(t, tree, root)
+	placeUnilevel(t, it.writer(t), tree, s, root, root, time.Hour)
+	placeUnilevel(t, it.writer(t), tree, a, root, s, 2*time.Hour)
+	// Placed away from their sponsor a, so a stays childless and removable.
+	placeUnilevel(t, it.writer(t), tree, b, s, a, 3*time.Hour)
+	placeUnilevel(t, it.writer(t), tree, c, b, a, 4*time.Hour)
+	writing := it.engine(t)
+	removed, err := it.unilevelWriterOver(writing).Remove(ctx, RemoveRequest{TreeID: tree, UserID: a,
+		RemovedAt: writeTime.Add(5 * time.Hour)})
+	require.NoError(t, err)
+	require.NoError(t, removed.ProjectionErr)
+
+	reloaded := it.engine(t)
+	loaded := it.loadUnilevel(t, reloaded, tree)
+
+	assert.Equal(t, 4, loaded.Nodes)
+	requireUnilevelMembers(t, reloaded, tree, root, root, s, b, c)
+	requireSameTree(t, writing, reloaded, tree, root, treeTypeUnilevel)
+	requireAbsent(t, reloaded, tree, a)
+	requireNode(t, reloaded, tree, b, treeTypeUnilevel,
+		restoredNode{Parent: ptr(s), Sponsor: ptr(s), Depth: 2, EnrolledAt: writeTime.Add(3 * time.Hour).Unix()})
+	requireNode(t, reloaded, tree, c, treeTypeUnilevel,
+		restoredNode{Parent: ptr(b), Sponsor: ptr(s), Depth: 3, EnrolledAt: writeTime.Add(4 * time.Hour).Unix()})
+}

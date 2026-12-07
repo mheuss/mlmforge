@@ -238,8 +238,9 @@ mod tests {
 
     /// `#[serde(flatten)]` survives pre-serialization into a `RawValue`.
     ///
-    /// Do not flatten a `Box<RawValue>` field itself. serde_json refuses it
-    /// with an error.
+    /// Do not flatten a `Box<RawValue>` field itself. `to_raw_value` refuses
+    /// it with an error, and `to_string` silently writes serde_json's private
+    /// marker as a key instead of the raw JSON.
     #[test]
     fn flattened_payload_serializes_through_the_envelope() {
         #[derive(Serialize)]
@@ -268,9 +269,10 @@ mod tests {
         );
     }
 
-    /// Flattening a `Box<RawValue>` is refused with an error.
+    /// A flattened `Box<RawValue>` is refused by `to_raw_value` and written
+    /// as serde_json's private marker by `to_string`.
     #[test]
-    fn flattening_a_raw_value_is_refused() {
+    fn flattening_a_raw_value_is_refused_or_leaks_the_marker() {
         #[derive(Serialize)]
         struct Outer {
             #[serde(flatten)]
@@ -278,15 +280,22 @@ mod tests {
             tail: u8,
         }
 
-        let err = serde_json::value::to_raw_value(&Outer {
+        let outer = Outer {
             raw: serde_json::value::to_raw_value(&serde_json::json!({"a": 1})).unwrap(),
             tail: 7,
-        })
-        .expect_err("flattening a RawValue serialized without error");
+        };
+        let err = serde_json::value::to_raw_value(&outer)
+            .expect_err("to_raw_value serialized a flattened RawValue without error");
         assert!(
             err.to_string().contains("unsupported nesting of RawValue"),
             "error was: {err}"
         );
+        let json = serde_json::to_string(&outer).unwrap();
+        assert!(
+            json.contains("$serde_json::private::RawValue"),
+            "to_string wrote: {json}"
+        );
+        assert!(!json.contains(r#""a":1"#), "to_string wrote: {json}");
     }
 
     /// Exact-string for the same reason as `serialize_success_response`.

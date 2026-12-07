@@ -39,7 +39,7 @@ func (it *writerIntegration) requireNoStoredSnapshot(t *testing.T, tree string) 
 	t.Helper()
 	_, found, err := it.snapshots.Get(context.Background(), tree)
 	require.NoError(t, err)
-	require.False(t, found, "tree %s has a stored snapshot before the reload", tree)
+	require.False(t, found, "tree %s has a stored snapshot", tree)
 }
 
 // unilevelWriterOver builds a TreeWriter over engine, the Postgres stores and a

@@ -1630,6 +1630,10 @@ func serdeUnexpected(raw json.RawMessage) string {
 	case bool:
 		return fmt.Sprintf("boolean `%t`", x)
 	case json.Number:
+		// serde_json keeps -0 as an arbitrary-precision number rather than an integer.
+		if x == "-0" {
+			return "number"
+		}
 		if n, err := strconv.ParseInt(string(x), 10, 64); err == nil {
 			return fmt.Sprintf("integer `%d`", n)
 		}

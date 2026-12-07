@@ -152,7 +152,7 @@ func matrixTankEntry(user, sponsor string, after time.Duration) HoldingTankEntry
 }
 
 // matrixAfterPromoteEarliest is matrixFixture after matrixA's promote_earliest
-// removal. matrixC is promoted because it enrolled before matrixB.
+// removal.
 func matrixAfterPromoteEarliest() treeState {
 	return treeState{Nodes: map[string]restoredNode{
 		matrixRoot: matrixNode(nil, nil, 0, 0, 0),
@@ -165,8 +165,7 @@ func matrixAfterPromoteEarliest() treeState {
 }
 
 // matrixAfterHoldingTank is matrixFixture after matrixA's holding_tank
-// removal. The tank order is what the engine does today: descendants breadth
-// first by level, slot order within a level, then the removed user.
+// removal.
 func matrixAfterHoldingTank() treeState {
 	return treeState{
 		Nodes: map[string]restoredNode{
@@ -191,7 +190,7 @@ func matrixRequireState(t *testing.T, engine treeStateReader, tree string, want 
 	require.NoError(t, err)
 	if diffs := diffTreeStates(want, got); len(diffs) > 0 {
 		require.Failf(t, "tree differs from its expected state",
-			"%s worker, tree %s (the tank order expected is the engine's order today):\n%s",
+			"%s worker, tree %s:\n%s",
 			which, tree, strings.Join(diffs, "\n"))
 	}
 }
@@ -221,8 +220,6 @@ func TestTreeWriter_AMatrixRemovalRestartsAsTheSameTree(t *testing.T) {
 
 			base := it.engine(t)
 			writing := &matrixLoadCounter{TreeRebuilder: base}
-			// The writing worker builds from the stream on both routes, so the
-			// snapshot route compares two workers that loaded different ways.
 			it.matrixRemove(t, writing, NewMemorySnapshotStore(), tree, tc.mode)
 			require.Zero(t, writing.restores, "restores by the writing worker")
 			require.Equal(t, 1, writing.creates, "creates by the writing worker")

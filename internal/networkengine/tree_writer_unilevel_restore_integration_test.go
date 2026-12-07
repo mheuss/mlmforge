@@ -121,3 +121,49 @@ func TestTreeWriter_AUnilevelRemovalReloadsAsTheSameTree(t *testing.T) {
 	requireNode(t, reloaded, tree, c, treeTypeUnilevel,
 		restoredNode{Parent: ptr(b), Sponsor: ptr(s), Depth: 3, EnrolledAt: writeTime.Add(4 * time.Hour).Unix()})
 }
+
+func TestTreeWriter_AUnilevelSnapshotLoadWithRemovalsReloadsAsTheSameTree(t *testing.T) {
+	it := newWriterIntegration(t)
+	ctx := context.Background()
+	tree := testTreeUUID(12393)
+	root, a, b, x, c, d := testUserUUID(1), testUserUUID(2), testUserUUID(3), testUserUUID(4), testUserUUID(5), testUserUUID(6)
+	it.addUnilevelRoot(t, tree, root)
+	placeUnilevel(t, it.writer(t), tree, a, root, root, time.Hour)
+	placeUnilevel(t, it.writer(t), tree, b, root, a, 2*time.Hour)
+	placeUnilevel(t, it.writer(t), tree, x, root, root, 3*time.Hour)
+	before := removeUnilevel(t, it.writer(t), tree, a, 4*time.Hour)
+	require.Equal(t, int64(5), before.Version)
+
+	seeding := it.engine(t)
+	it.loadUnilevel(t, seeding, tree)
+	taken, err := seeding.TakeSnapshot(ctx, tree)
+	require.NoError(t, err)
+	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: 5, TreeType: taken.TreeType, Data: taken.Data})
+
+	placeUnilevel(t, it.writer(t), tree, c, b, b, 5*time.Hour)
+	placeUnilevel(t, it.writer(t), tree, d, root, x, 6*time.Hour)
+	base := it.engine(t)
+	writing := &restoreCountingEngine{TreeRebuilder: base}
+	after := removeUnilevel(t, NewTreeWriter(it.events, it.store, NewMemorySnapshotStore(), writing, NewPostgresTreeLocker(it.dsn)),
+		tree, x, 7*time.Hour)
+	require.Equal(t, int64(8), after.Version)
+	require.Zero(t, writing.restores, "restores by the writing worker, which must build from the stream")
+
+	fresh := it.engine(t)
+	reloading := &restoreCountingEngine{TreeRebuilder: fresh}
+	loaded := it.loadUnilevel(t, reloading, tree)
+
+	assert.Equal(t, 4, loaded.Nodes)
+	requireUnilevelMembers(t, fresh, tree, root, root, b, c, d)
+	assert.Equal(t, 1, reloading.restores, "restores by the reloading worker")
+	assert.Zero(t, reloading.creates, "creates by the reloading worker")
+	requireSameTree(t, base, fresh, tree, root, treeTypeUnilevel)
+	requireAbsent(t, fresh, tree, a)
+	requireAbsent(t, fresh, tree, x)
+	requireNode(t, fresh, tree, b, treeTypeUnilevel,
+		restoredNode{Parent: ptr(root), Sponsor: ptr(root), Depth: 1, EnrolledAt: writeTime.Add(2 * time.Hour).Unix()})
+	requireNode(t, fresh, tree, c, treeTypeUnilevel,
+		restoredNode{Parent: ptr(b), Sponsor: ptr(b), Depth: 2, EnrolledAt: writeTime.Add(5 * time.Hour).Unix()})
+	requireNode(t, fresh, tree, d, treeTypeUnilevel,
+		restoredNode{Parent: ptr(root), Sponsor: ptr(root), Depth: 1, EnrolledAt: writeTime.Add(6 * time.Hour).Unix()})
+}

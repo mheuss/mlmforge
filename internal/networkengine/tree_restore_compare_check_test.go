@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -105,6 +106,22 @@ func TestReadTreeState_ReadsEachFieldTheWorkerHolds(t *testing.T) {
 		}}, got)
 	})
 
+	t.Run("binary", func(t *testing.T) {
+		engine := start(t)
+		tree := testTreeUUID(12397)
+		require.NoError(t, engine.CreateTree(ctx, tree, treeTypeBinary))
+		require.NoError(t, engine.AddRoot(ctx, tree, root, 100))
+		require.NoError(t, engine.AddNode(ctx, tree, a, root, root, 200, WithPosition(1)))
+
+		got, err := readTreeState(ctx, engine, tree, root, treeTypeBinary)
+
+		require.NoError(t, err)
+		assert.Equal(t, treeState{Nodes: map[string]restoredNode{
+			root: {Depth: 0, Slot: intPtr(0), EnrolledAt: 100},
+			a:    {Parent: ptr(root), Sponsor: ptr(root), Depth: 1, Slot: intPtr(1), EnrolledAt: 200},
+		}}, got)
+	})
+
 	t.Run("matrix", func(t *testing.T) {
 		engine := start(t)
 		tree := testTreeUUID(12395)
@@ -150,4 +167,45 @@ func TestRequireSameTree_PassesOnTwoEnginesHoldingOneTree(t *testing.T) {
 	requireNode(t, second, tree, b, treeTypeUnilevel,
 		restoredNode{Parent: ptr(a), Sponsor: ptr(root), Depth: 2, EnrolledAt: 300})
 	requireAbsent(t, second, tree, never)
+}
+
+// failureRecorder stands in for a test, and keeps its failures instead of reporting them.
+type failureRecorder struct {
+	messages []string
+	failed   bool
+}
+
+func (r *failureRecorder) Helper() {}
+
+func (r *failureRecorder) Errorf(format string, args ...any) {
+	r.messages = append(r.messages, fmt.Sprintf(format, args...))
+}
+
+func (r *failureRecorder) FailNow() { r.failed = true }
+
+func TestRequireSameTree_FailsWhenTheTwoEnginesDiffer(t *testing.T) {
+	worker := findWorkerBinary(t)
+	ctx := context.Background()
+	tree := testTreeUUID(12398)
+	root, a, extra := testUserUUID(1), testUserUUID(2), testUserUUID(3)
+	build := func(t *testing.T, aEnrolledAt int64) *EngineClient {
+		t.Helper()
+		engine, err := NewEngineClient(ctx, worker)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = engine.Stop() })
+		require.NoError(t, engine.CreateTree(ctx, tree, treeTypeUnilevel))
+		require.NoError(t, engine.AddRoot(ctx, tree, root, 100))
+		require.NoError(t, engine.AddNode(ctx, tree, a, root, root, aEnrolledAt))
+		return engine
+	}
+	want, got := build(t, 200), build(t, 201)
+	require.NoError(t, got.AddNode(ctx, tree, extra, a, root, 300))
+	recorder := &failureRecorder{}
+
+	requireSameTree(recorder, want, got, tree, root, treeTypeUnilevel)
+
+	require.True(t, recorder.failed, "requireSameTree did not fail; messages: %v", recorder.messages)
+	require.Len(t, recorder.messages, 1)
+	assert.Contains(t, recorder.messages[0], "user "+a+": enrolled_at want 200, got 201")
+	assert.Contains(t, recorder.messages[0], "user "+extra+": missing from want, in got")
 }

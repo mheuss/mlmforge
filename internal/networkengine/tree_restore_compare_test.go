@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -140,12 +139,20 @@ func tankLines(tank []HoldingTankEntryDTO) []string {
 	return lines
 }
 
+// sameTreeReporter is the testing.T surface requireSameTree needs.
+type sameTreeReporter interface {
+	require.TestingT
+	Helper()
+}
+
 // requireSameTree fails t unless got holds the tree want holds, from root down.
-func requireSameTree(t *testing.T, want, got treeStateReader, tree, root, treeType string) {
+func requireSameTree(t sameTreeReporter, want, got treeStateReader, tree, root, treeType string) {
 	t.Helper()
+	require.NotSame(t, want, got, "want and got are the same engine")
 	ctx := context.Background()
 	wantState, err := readTreeState(ctx, want, tree, root, treeType)
 	require.NoError(t, err, "reading tree %s from the want engine", tree)
+	require.Nil(t, wantState.Nodes[root].Parent, "user %s in tree %s has a parent, so it is not the root", root, tree)
 	gotState, err := readTreeState(ctx, got, tree, root, treeType)
 	require.NoError(t, err, "reading tree %s from the got engine", tree)
 	if diffs := diffTreeStates(wantState, gotState); len(diffs) > 0 {
@@ -159,7 +166,7 @@ func requireNode(t *testing.T, engine TreeInspector, tree, user, treeType string
 	t.Helper()
 	got, err := readRestoredNode(context.Background(), engine, tree, user, treeType)
 	require.NoError(t, err)
-	assert.Equal(t, want, got, "user %s in tree %s", user, tree)
+	require.Equal(t, want, got, "user %s in tree %s", user, tree)
 }
 
 // requireAbsent fails t unless engine reports user not found in tree.
@@ -168,5 +175,5 @@ func requireAbsent(t *testing.T, engine TreeInspector, tree, user string) {
 	_, err := engine.GetPosition(context.Background(), tree, user)
 	var engineErr *EngineError
 	require.ErrorAs(t, err, &engineErr, "position of %s", user)
-	assert.Equal(t, engineCodeUserNotFound, engineErr.Code, "error code for %s", user)
+	require.Equal(t, engineCodeUserNotFound, engineErr.Code, "error code for %s", user)
 }

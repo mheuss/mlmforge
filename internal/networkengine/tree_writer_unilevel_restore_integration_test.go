@@ -20,6 +20,26 @@ func placeUnilevel(t *testing.T, w *TreeWriter, tree, user, parent, sponsor stri
 	require.NoError(t, err, "placing %s", user)
 	require.NoError(t, res.ProjectionErr, "projecting %s", user)
 	require.NoError(t, res.ReleaseErr, "unlocking after %s", user)
+	assert.Empty(t, res.Warnings, "warnings placing %s", user)
+}
+
+// removeUnilevel removes user from tree through w, at writeTime plus after.
+func removeUnilevel(t *testing.T, w *TreeWriter, tree, user string, after time.Duration) WriteResult {
+	t.Helper()
+	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: tree, UserID: user, RemovedAt: writeTime.Add(after)})
+	require.NoError(t, err, "removing %s", user)
+	require.NoError(t, res.ProjectionErr, "projecting the removal of %s", user)
+	require.NoError(t, res.ReleaseErr, "unlocking after removing %s", user)
+	assert.Empty(t, res.Warnings, "warnings removing %s", user)
+	return res
+}
+
+// requireNoStoredSnapshot fails t if tree has a stored snapshot.
+func (it *writerIntegration) requireNoStoredSnapshot(t *testing.T, tree string) {
+	t.Helper()
+	_, found, err := it.snapshots.Get(context.Background(), tree)
+	require.NoError(t, err)
+	require.False(t, found, "tree %s has a stored snapshot before the reload", tree)
 }
 
 // unilevelWriterOver builds a TreeWriter over engine, the Postgres stores and a
@@ -57,9 +77,7 @@ func TestTreeWriter_AUnilevelPlacementReloadsAsTheSameTree(t *testing.T) {
 	writing := it.engine(t)
 	placeUnilevel(t, it.unilevelWriterOver(writing), tree, c, a, a, 3*time.Hour)
 
-	_, found, err := it.snapshots.Get(context.Background(), tree)
-	require.NoError(t, err)
-	require.False(t, found, "tree %s has a stored snapshot before the reload", tree)
+	it.requireNoStoredSnapshot(t, tree)
 
 	reloaded := it.engine(t)
 	loaded := it.loadUnilevel(t, reloaded, tree)
@@ -79,20 +97,17 @@ func TestTreeWriter_AUnilevelPlacementReloadsAsTheSameTree(t *testing.T) {
 
 func TestTreeWriter_AUnilevelRemovalReloadsAsTheSameTree(t *testing.T) {
 	it := newWriterIntegration(t)
-	ctx := context.Background()
 	tree := testTreeUUID(12392)
 	root, s, a, b, c := testUserUUID(1), testUserUUID(2), testUserUUID(3), testUserUUID(4), testUserUUID(5)
 	it.addUnilevelRoot(t, tree, root)
 	placeUnilevel(t, it.writer(t), tree, s, root, root, time.Hour)
 	placeUnilevel(t, it.writer(t), tree, a, root, s, 2*time.Hour)
-	// Placed away from their sponsor a, so a stays childless and removable.
+	// Placed away from their sponsor a, so a has no children when it is removed below.
 	placeUnilevel(t, it.writer(t), tree, b, s, a, 3*time.Hour)
 	placeUnilevel(t, it.writer(t), tree, c, b, a, 4*time.Hour)
 	writing := it.engine(t)
-	removed, err := it.unilevelWriterOver(writing).Remove(ctx, RemoveRequest{TreeID: tree, UserID: a,
-		RemovedAt: writeTime.Add(5 * time.Hour)})
-	require.NoError(t, err)
-	require.NoError(t, removed.ProjectionErr)
+	removeUnilevel(t, it.unilevelWriterOver(writing), tree, a, 5*time.Hour)
+	it.requireNoStoredSnapshot(t, tree)
 
 	reloaded := it.engine(t)
 	loaded := it.loadUnilevel(t, reloaded, tree)

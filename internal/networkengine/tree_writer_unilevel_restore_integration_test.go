@@ -148,10 +148,15 @@ func TestTreeWriter_AUnilevelSnapshotLoadWithRemovalsReloadsAsTheSameTree(t *tes
 		tree, x, 7*time.Hour)
 	require.Equal(t, int64(8), after.Version)
 	require.Zero(t, writing.restores, "restores by the writing worker, which must build from the stream")
+	require.Equal(t, 1, writing.creates, "creates by the writing worker")
 
 	fresh := it.engine(t)
 	reloading := &restoreCountingEngine{TreeRebuilder: fresh}
 	loaded := it.loadUnilevel(t, reloading, tree)
+	stored, found, err := it.snapshots.Get(ctx, tree)
+	require.NoError(t, err)
+	require.True(t, found, "tree %s has no stored snapshot after the reload", tree)
+	require.Equal(t, int64(5), stored.Version, "stored snapshot version after the reload")
 
 	assert.Equal(t, 4, loaded.Nodes)
 	requireUnilevelMembers(t, fresh, tree, root, root, b, c, d)

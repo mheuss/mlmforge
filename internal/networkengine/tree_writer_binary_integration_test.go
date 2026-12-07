@@ -33,8 +33,7 @@ func binaryEnrolledAt(user string) time.Time {
 	return writeTime.Add(time.Duration(n) * time.Hour)
 }
 
-// binaryWrite is the worker one write went through. A writer's worker takes
-// one write only: its next write would build the tree again.
+// binaryWrite is the worker one write went through.
 type binaryWrite struct {
 	engine *EngineClient
 }

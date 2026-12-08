@@ -921,7 +921,7 @@ mod tests {
     }
 
     fn open_parent(n: u8, w: u8) -> impl Strategy<Value = Uuid> {
-        let first_open = n.saturating_sub(2) / w + 2;
+        let first_open = n.saturating_sub(2) / w + 1;
         prop_oneof![3 => (first_open.min(n)..=n).prop_map(u), 1 => any_user(n)]
     }
 

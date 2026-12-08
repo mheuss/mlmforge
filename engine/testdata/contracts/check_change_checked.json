@@ -1,0 +1,61 @@
+{
+    "description": "check_change answers checked for a change set the tree would accept",
+    "setup": [
+        {
+            "id": "s-1",
+            "op": "create_tree",
+            "params": {
+                "structure": "test",
+                "tree_type": "unilevel"
+            }
+        },
+        {
+            "id": "s-2",
+            "op": "add_root",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 1000
+            }
+        },
+        {
+            "id": "s-3",
+            "op": "add_node",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000002",
+                "parent_id": "00000000-0000-0000-0000-000000000001",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 2000
+            }
+        }
+    ],
+    "request": {
+        "id": "cc-1",
+        "op": "check_change",
+        "params": {
+            "structure": "test",
+            "steps": [
+                {
+                    "kind": "place",
+                    "user_id": "00000000-0000-0000-0000-000000000003",
+                    "parent_id": "00000000-0000-0000-0000-000000000002",
+                    "sponsor_id": "00000000-0000-0000-0000-000000000002",
+                    "enrolled_at": 3000
+                },
+                {
+                    "kind": "move",
+                    "user_id": "00000000-0000-0000-0000-000000000003",
+                    "parent_id": "00000000-0000-0000-0000-000000000001"
+                }
+            ]
+        }
+    },
+    "expected_response": {
+        "id": "cc-1",
+        "ok": true,
+        "result": {
+            "checked": true
+        }
+    }
+}

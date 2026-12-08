@@ -15,7 +15,7 @@ pub(crate) fn subtree<T: ChangeTree>(
 ) -> Result<Vec<SubtreeNode>, TreeError> {
     let arena = tree.arena();
     let start = arena.resolve(user_id)?;
-    let id = |n: NodeIndex| arena.nodes[n.0].user_id;
+    let id = |n: NodeIndex| arena.node(n).user_id;
     let mut out = Vec::new();
     let mut queue = VecDeque::from([start]);
     while let Some(n) = queue.pop_front() {
@@ -116,6 +116,17 @@ mod tests {
                 sponsored: vec![u(6), u(7)],
             }
         );
+    }
+
+    #[test]
+    fn subtree_visits_children_in_slot_order() {
+        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        tree.apply_change(&[root(), put(3, 1, Some(1), 1), put(2, 1, Some(0), 1)])
+            .unwrap();
+
+        let entries = tree.get_subtree(u(1)).unwrap();
+
+        assert_eq!(ids(&entries), vec![u(1), u(2), u(3)]);
     }
 
     #[test]

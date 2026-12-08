@@ -402,7 +402,7 @@ pub trait ChangeSets {
     fn apply_change(&mut self, steps: &[Step]) -> Result<ApplyResult, ChangeError>;
     /// Answers as `apply_change` would, and leaves the tree as it was.
     fn check_change(&mut self, steps: &[Step]) -> Result<(), ChangeError>;
-    /// Every node in `user_id`'s subtree, breadth-first.
+    /// Every node in `user_id`'s subtree, breadth-first, children in order.
     fn get_subtree(&self, user_id: Uuid) -> Result<Vec<SubtreeNode>, TreeError>;
 }
 

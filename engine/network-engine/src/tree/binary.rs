@@ -522,6 +522,20 @@ mod tests {
     }
 
     #[test]
+    fn validate_restored_rejects_a_live_node_with_no_index_entry() {
+        let (mut tree, child) = binary_pair();
+        tree.arena.index.remove(&test_uuid(2));
+
+        assert_eq!(
+            tree.validate_restored(),
+            Err(SnapshotConsistencyError::NodeNotIndexed {
+                slot: child.0,
+                user_id: test_uuid(2),
+            })
+        );
+    }
+
+    #[test]
     fn validate_restored_accepts_a_healthy_tree() {
         let (tree, _) = binary_pair();
 

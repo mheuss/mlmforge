@@ -420,11 +420,15 @@ impl crate::tree::change::ChangeTree for BinaryTree {
         parent: NodeIndex,
         position: Option<u8>,
     ) {
-        let position = position.expect("check_slot runs before attach") as usize;
+        let Some(position) = position else {
+            panic!("attach got no position for parent at index {}", parent.0);
+        };
+        let position = position as usize;
         j.record_slot(parent, self.slot_entry(parent));
         self.slots
             .get_mut(&parent)
-            .expect("live node has a slot entry")[position] = Some(child);
+            .unwrap_or_else(|| panic!("no slot entry for parent at index {}", parent.0))
+            [position] = Some(child);
         j.node_mut(&mut self.arena, parent);
         self.rebuild_children(parent);
         j.node_mut(&mut self.arena, child).parent = Some(parent);
@@ -436,7 +440,7 @@ impl crate::tree::change::ChangeTree for BinaryTree {
             let slots = self
                 .slots
                 .get_mut(&parent)
-                .expect("live node has a slot entry");
+                .unwrap_or_else(|| panic!("no slot entry for parent at index {}", parent.0));
             for slot in slots.iter_mut() {
                 if *slot == Some(child) {
                     *slot = None;
@@ -468,7 +472,10 @@ impl crate::tree::change::ChangeTree for BinaryTree {
             None => {
                 self.slots.remove(&idx);
             }
-            Some(SlotEntry::Matrix(_)) => unreachable!("a binary tree records binary slot entries"),
+            Some(SlotEntry::Matrix(_)) => unreachable!(
+                "binary tree was handed a matrix slot entry for index {}",
+                idx.0
+            ),
         }
     }
 
@@ -1617,6 +1624,18 @@ mod tests {
     }
 
     #[test]
+    fn change_tree_detach_of_an_existing_child_restores() {
+        let (mut tree, child) = binary_pair();
+        let before = serde_json::to_value(&tree).unwrap();
+        let mut j = Journal::start(ChangeTree::arena(&tree));
+        tree.detach_from_parent(&mut j, child);
+        assert_eq!(tree.arena.node(child).parent, None);
+        assert_ne!(serde_json::to_value(&tree).unwrap(), before);
+        j.restore(&mut tree);
+        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
+    }
+
+    #[test]
     fn change_tree_position_of_reads_the_slot() {
         let (tree, child) = binary_pair();
         let root = tree.arena.node(child).parent.unwrap();
@@ -1632,6 +1651,7 @@ mod tests {
 
         let (mut doubled, child) = binary_pair();
         doubled.slots.get_mut(&root).unwrap()[1] = Some(child);
+        doubled.arena.nodes[root.0].children.push(child);
         assert!(doubled.slot_conflict(root));
 
         let (mut cleared, _) = binary_pair();

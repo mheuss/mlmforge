@@ -1261,6 +1261,18 @@ mod tests {
     }
 
     #[test]
+    fn change_tree_detach_of_an_existing_child_restores() {
+        let (mut tree, _, child) = change_uni_pair();
+        let before = serde_json::to_value(&tree).unwrap();
+        let mut j = Journal::start(ChangeTree::arena(&tree));
+        tree.detach_from_parent(&mut j, child);
+        assert_eq!(tree.arena.node(child).parent, None);
+        assert_ne!(serde_json::to_value(&tree).unwrap(), before);
+        j.restore(&mut tree);
+        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
+    }
+
+    #[test]
     fn change_tree_position_of_reads_the_slot() {
         let (tree, _, child) = change_uni_pair();
         assert_eq!(tree.position_of(child), None);

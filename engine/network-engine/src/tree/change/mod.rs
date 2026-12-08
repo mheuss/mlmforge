@@ -1,5 +1,4 @@
 //! Ordered tree changes applied whole or not at all.
-#![allow(dead_code)]
 
 pub(crate) mod checks;
 #[cfg(any(test, feature = "fault-injection"))]
@@ -9,6 +8,8 @@ mod fault;
 pub(crate) mod journal;
 pub(crate) mod steps;
 mod subtree;
+
+use std::cell::Cell;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -256,6 +257,152 @@ pub struct ApplyResult {
     pub detached_subtrees: Vec<DetachedSubtree>,
 }
 
+/// One entry of a `get_subtree` answer.
+pub struct SubtreeNode;
+
+/// Where a change set was when it stopped.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Phase {
+    Step(usize, StepKind),
+    FinalChecks,
+    Restore,
+}
+
+impl std::fmt::Display for Phase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Phase::Step(i, kind) => write!(f, "step {i} ({kind})"),
+            Phase::FinalChecks => f.write_str("final checks"),
+            Phase::Restore => f.write_str("restore"),
+        }
+    }
+}
+
+thread_local! {
+    static IN_PROGRESS: Cell<Option<Phase>> = const { Cell::new(None) };
+}
+
+/// The phase the last change set on this thread was in, if it did not return.
+pub fn phase_in_progress() -> Option<Phase> {
+    IN_PROGRESS.with(|c| c.get())
+}
+
+fn enter(phase: Phase) {
+    IN_PROGRESS.with(|c| c.set(Some(phase)));
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Effect {
+    Apply,
+    Check,
+}
+
+fn run<T: ChangeTree>(
+    tree: &mut T,
+    steps: &[Step],
+    effect: Effect,
+) -> Result<ApplyResult, ChangeError> {
+    let result = run_phases(tree, steps, effect);
+    // A panic skips this line, so the phase stays set.
+    IN_PROGRESS.with(|c| c.set(None));
+    result
+}
+
+fn run_phases<T: ChangeTree>(
+    tree: &mut T,
+    steps: &[Step],
+    effect: Effect,
+) -> Result<ApplyResult, ChangeError> {
+    let mut j = Journal::start(tree.arena());
+    let mut p = steps::Progress::default();
+    let mut outcome = Ok(());
+    for (i, step) in steps.iter().enumerate() {
+        enter(Phase::Step(i, step.kind()));
+        fault::before_step(i);
+        if let Err(reason) = steps::run_step(tree, &mut j, &mut p, i, step) {
+            outcome = Err(ChangeError::StepRefused {
+                index: i,
+                kind: step.kind(),
+                reason,
+            });
+            break;
+        }
+    }
+    let outcome = outcome.and_then(|()| {
+        enter(Phase::FinalChecks);
+        steps::recompute_depths(tree, &mut j, &p);
+        checks::final_checks(tree, &j, &p)
+    });
+    match outcome {
+        Ok(()) if effect == Effect::Apply => Ok(ApplyResult {
+            tombstoned: p.tombstoned.clone(),
+            moved: steps::moved_nodes(tree, &j, &p),
+            detached_subtrees: p.detached.clone(),
+        }),
+        Ok(()) => {
+            restore(tree, j, None)?;
+            Ok(ApplyResult::default())
+        }
+        Err(e) => {
+            let failed_step = match &e {
+                ChangeError::StepRefused { index, kind, .. } => Some((*index, *kind)),
+                _ => None,
+            };
+            restore(tree, j, failed_step)?;
+            Err(e)
+        }
+    }
+}
+
+fn restore<T: ChangeTree>(
+    tree: &mut T,
+    j: Journal,
+    failed_step: Option<(usize, StepKind)>,
+) -> Result<(), ChangeError> {
+    enter(Phase::Restore);
+    j.restore(tree);
+    if fault::restore_fails() {
+        return Err(ChangeError::RestoreFailed {
+            failed_step,
+            detail: "injected restore failure".into(),
+        });
+    }
+    tree.validate().map_err(|e| ChangeError::RestoreFailed {
+        failed_step,
+        detail: e.to_string(),
+    })
+}
+
+/// Change-set operations every tree type offers.
+pub trait ChangeSets {
+    /// Applies `steps` whole, or refuses and leaves the tree as it was.
+    fn apply_change(&mut self, steps: &[Step]) -> Result<ApplyResult, ChangeError>;
+    /// Answers as `apply_change` would, and leaves the tree as it was.
+    fn check_change(&mut self, steps: &[Step]) -> Result<(), ChangeError>;
+    /// Every node in `user_id`'s subtree, breadth-first.
+    fn get_subtree(&self, user_id: Uuid) -> Result<Vec<SubtreeNode>, TreeError>;
+}
+
+macro_rules! impl_change_sets {
+    ($t:ty) => {
+        impl ChangeSets for $t {
+            fn apply_change(&mut self, steps: &[Step]) -> Result<ApplyResult, ChangeError> {
+                run(self, steps, Effect::Apply)
+            }
+            fn check_change(&mut self, steps: &[Step]) -> Result<(), ChangeError> {
+                run(self, steps, Effect::Check).map(|_| ())
+            }
+            fn get_subtree(&self, user_id: Uuid) -> Result<Vec<SubtreeNode>, TreeError> {
+                subtree::subtree(self, user_id)
+            }
+        }
+    };
+}
+
+impl_change_sets!(super::unilevel::UnilevelTree);
+impl_change_sets!(super::binary::BinaryTree);
+impl_change_sets!(super::matrix::MatrixTree);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,5 +563,240 @@ mod tests {
         assert_eq!(v["moved"][0]["position"], 0);
         assert_eq!(v["detached_subtrees"][0]["members"][0]["enrolled_at"], 5);
         assert_eq!(v["tombstoned"][0], test_uuid(2).to_string());
+    }
+
+    use crate::config::matrix::SpilloverDirection;
+    use crate::tree::binary::BinaryTree;
+    use crate::tree::matrix::MatrixTree;
+    use crate::tree::unilevel::UnilevelTree;
+
+    fn u(n: u8) -> Uuid {
+        test_uuid(n)
+    }
+
+    fn put(n: u8, parent: u8, position: Option<u8>, sponsor: u8) -> Step {
+        Step::Place {
+            user_id: u(n),
+            parent_id: u(parent),
+            position,
+            sponsor_id: u(sponsor),
+            enrolled_at: n as i64,
+        }
+    }
+
+    fn valid_steps(slots: bool) -> Vec<Step> {
+        let pos = |p: u8| slots.then_some(p);
+        vec![
+            put(2, 1, pos(0), 1),
+            put(3, 1, pos(1), 1),
+            put(4, 2, pos(0), 2),
+            Step::Move {
+                user_id: u(4),
+                parent_id: u(3),
+                position: pos(0),
+            },
+            Step::SetSponsor {
+                user_id: u(4),
+                sponsor_id: u(3),
+            },
+            Step::DetachLeaf { user_id: u(2) },
+        ]
+    }
+
+    fn refused_at(k: usize, slots: bool) -> Vec<Step> {
+        let mut steps = valid_steps(slots);
+        steps[k] = put(9, 99, slots.then_some(0), 1);
+        steps
+    }
+
+    fn rooted<T: ChangeSets>(mut tree: T) -> T {
+        tree.apply_change(&[Step::PlaceRoot {
+            user_id: u(1),
+            enrolled_at: 1,
+        }])
+        .unwrap();
+        tree
+    }
+
+    fn uni() -> UnilevelTree {
+        rooted(UnilevelTree::new())
+    }
+
+    fn bin() -> BinaryTree {
+        rooted(BinaryTree::new())
+    }
+
+    fn mat() -> MatrixTree {
+        rooted(MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap())
+    }
+
+    fn snapshot<T: serde::Serialize>(tree: &T) -> serde_json::Value {
+        serde_json::to_value(tree).unwrap()
+    }
+
+    fn orphan_case() -> (UnilevelTree, Vec<Step>) {
+        let mut tree = uni();
+        tree.apply_change(&[put(2, 1, None, 1), put(4, 2, None, 1)])
+            .unwrap();
+        (tree, vec![Step::DetachNode { user_id: u(2) }])
+    }
+
+    fn refusal_at_each_step<T: ChangeSets + serde::Serialize>(fresh: fn() -> T, slots: bool) {
+        for k in 0..6 {
+            let mut tree = fresh();
+            let before = snapshot(&tree);
+            let err = tree.apply_change(&refused_at(k, slots)).unwrap_err();
+            assert!(
+                matches!(err, ChangeError::StepRefused { index, .. } if index == k),
+                "step {k}: {err:?}"
+            );
+            assert_eq!(snapshot(&tree), before, "step {k}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_at_any_step_leaves_the_tree_unchanged() {
+        refusal_at_each_step(uni, false);
+        refusal_at_each_step(bin, true);
+        refusal_at_each_step(mat, true);
+    }
+
+    #[test]
+    fn a_final_state_refusal_leaves_the_tree_unchanged() {
+        let (mut tree, steps) = orphan_case();
+        let before = snapshot(&tree);
+        assert_eq!(
+            tree.apply_change(&steps),
+            Err(ChangeError::FinalStateRefused {
+                check: FinalCheck::Orphan,
+                users: vec![u(4)]
+            })
+        );
+        assert_eq!(snapshot(&tree), before);
+    }
+
+    fn check_leaves_unchanged<T: ChangeSets + serde::Serialize>(fresh: fn() -> T, slots: bool) {
+        let mut tree = fresh();
+        let before = snapshot(&tree);
+        assert_eq!(tree.check_change(&valid_steps(slots)), Ok(()));
+        assert_eq!(snapshot(&tree), before);
+    }
+
+    #[test]
+    fn check_change_never_changes_the_tree() {
+        check_leaves_unchanged(uni, false);
+        check_leaves_unchanged(bin, true);
+        check_leaves_unchanged(mat, true);
+    }
+
+    #[test]
+    fn apply_change_returns_tombstones_moves_and_detached_subtrees() {
+        let mut tree = mat();
+        tree.apply_change(&[
+            put(2, 1, Some(0), 1),
+            put(3, 1, Some(1), 2),
+            put(4, 2, Some(0), 1),
+        ])
+        .unwrap();
+        let result = tree
+            .apply_change(&[
+                Step::DetachSubtree {
+                    user_id: u(2),
+                    to_tank: true,
+                },
+                Step::SetSponsor {
+                    user_id: u(3),
+                    sponsor_id: u(1),
+                },
+                Step::Move {
+                    user_id: u(3),
+                    parent_id: u(1),
+                    position: Some(0),
+                },
+            ])
+            .unwrap();
+        let member = |n: u8| DetachedMember {
+            user_id: u(n),
+            sponsor_id: Some(u(1)),
+            enrolled_at: n as i64,
+        };
+        assert_eq!(
+            result,
+            ApplyResult {
+                tombstoned: vec![u(4), u(2)],
+                moved: vec![MovedNode {
+                    user_id: u(3),
+                    parent_id: u(1),
+                    position: Some(0),
+                    depth: 1,
+                }],
+                detached_subtrees: vec![DetachedSubtree {
+                    step_index: 0,
+                    to_tank: true,
+                    members: vec![member(4), member(2)],
+                }],
+            }
+        );
+    }
+
+    #[test]
+    fn a_failed_restore_reports_restore_failed() {
+        let mut tree = uni();
+        fault::fail_restore(true);
+        let result = tree.apply_change(&refused_at(1, false));
+        fault::fail_restore(false);
+        assert!(
+            matches!(
+                result,
+                Err(ChangeError::RestoreFailed {
+                    failed_step: Some((1, StepKind::Place)),
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn a_panic_leaves_the_phase_readable() {
+        let mut tree = uni();
+        fault::panic_at_step(Some(2));
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            tree.apply_change(&valid_steps(false))
+        }));
+        fault::panic_at_step(None);
+        assert!(outcome.is_err());
+        assert_eq!(phase_in_progress(), Some(Phase::Step(2, StepKind::Place)));
+    }
+
+    #[test]
+    fn a_returned_change_set_clears_the_phase() {
+        let mut tree = uni();
+        tree.apply_change(&valid_steps(false)).unwrap();
+        assert_eq!(phase_in_progress(), None);
+        let mut tree = uni();
+        tree.apply_change(&refused_at(3, false)).unwrap_err();
+        assert_eq!(phase_in_progress(), None);
+        let mut tree = uni();
+        tree.check_change(&valid_steps(false)).unwrap();
+        assert_eq!(phase_in_progress(), None);
+    }
+
+    #[test]
+    fn check_and_apply_give_the_same_refusal() {
+        for k in 0..6 {
+            let steps = refused_at(k, true);
+            assert_eq!(
+                mat().check_change(&steps),
+                mat().apply_change(&steps).map(|_| ()),
+                "step {k}"
+            );
+        }
+        let (mut checked, steps) = orphan_case();
+        let (mut applied, _) = orphan_case();
+        assert_eq!(
+            checked.check_change(&steps),
+            applied.apply_change(&steps).map(|_| ())
+        );
     }
 }

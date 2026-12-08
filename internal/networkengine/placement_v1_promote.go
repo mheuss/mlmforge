@@ -6,7 +6,7 @@ import (
 )
 
 // planPromote moves x's earliest-enrolled child into x's slot and re-homes
-// the other children under it, breadth-first.
+// the other children under it.
 func (r v1Removal) planPromote(v TreeView, x ViewNode) ([]ChangeStep, error) {
 	if x.Position == nil {
 		return nil, fmt.Errorf("plan removal: matrix node %s has no position", x.UserID)

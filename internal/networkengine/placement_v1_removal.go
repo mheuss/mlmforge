@@ -26,6 +26,9 @@ func (r v1Removal) PlanRemoval(v TreeView, userID string, mode RemovalMode, spon
 		}
 		return r.planLeaf(v, x)
 	}
+	if v.Width() < 0 {
+		return nil, fmt.Errorf("plan removal: the view of %s has width %d", userID, v.Width())
+	}
 	switch {
 	case mode == RemovalPromoteEarliest && len(x.Children) == 0:
 		return r.planLeaf(v, x)

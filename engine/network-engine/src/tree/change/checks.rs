@@ -16,10 +16,14 @@ pub(crate) fn final_checks<T: ChangeTree>(
     let arena = tree.arena();
     let live = |n: NodeIndex| !arena.nodes[n.0].user_id.is_nil();
     let mut examined: Vec<NodeIndex> = p.touched.keys().copied().filter(|&n| live(n)).collect();
+    let mut seen: std::collections::HashSet<NodeIndex> = std::collections::HashSet::new();
     for &start in &p.move_subjects {
         if live(start) {
             let mut queue = std::collections::VecDeque::from([start]);
             while let Some(n) = queue.pop_front() {
+                if !seen.insert(n) {
+                    continue;
+                }
                 examined.push(n);
                 queue.extend(arena.nodes[n.0].children.iter().copied());
             }
@@ -87,7 +91,7 @@ pub(crate) fn final_checks<T: ChangeTree>(
     check_sponsorless(tree, p)
 }
 
-/// Refuses a change set that leaves a touched live non-root node without a live sponsor.
+/// Refuses a change set that leaves a touched live non-root node without a sponsor.
 pub(crate) fn check_sponsorless<T: ChangeTree>(tree: &T, p: &Progress) -> Result<(), ChangeError> {
     let arena = tree.arena();
     for (&n, &step_index) in &p.touched {
@@ -183,8 +187,7 @@ mod tests {
     #[test]
     fn an_orphan_left_by_detach_node_is_refused() {
         let mut tree = base();
-        let mut users = vec![test_uuid(4), test_uuid(5)];
-        users.sort();
+        let users = vec![test_uuid(4), test_uuid(5)];
         assert_eq!(
             checked(
                 &mut tree,
@@ -287,5 +290,26 @@ mod tests {
         let four = idx(&tree, 4);
         tree.arena_mut().nodes[four.0].sponsor = None;
         assert_eq!(checked(&mut tree, &[place(6, 1, 1)]), Ok(()));
+    }
+
+    #[test]
+    fn a_corrupted_depth_below_a_moved_node_is_refused() {
+        let mut tree = base();
+        let (mut j, p) = apply(&mut tree, &[mv(3, 2)]);
+        let five = idx(&tree, 5);
+        j.node_mut(tree.arena_mut(), five).depth = 9;
+        assert_eq!(
+            final_checks(&tree, &j, &p),
+            Err(ChangeError::FinalStateRefused {
+                check: FinalCheck::Depth,
+                users: vec![test_uuid(5)]
+            })
+        );
+    }
+
+    #[test]
+    fn a_new_root_with_a_recruit_passes() {
+        let mut tree = UnilevelTree::new();
+        assert_eq!(checked(&mut tree, &[root(1), place(2, 1, 1)]), Ok(()));
     }
 }

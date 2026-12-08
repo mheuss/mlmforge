@@ -1,6 +1,7 @@
 package networkengine
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -31,6 +32,31 @@ func TestV1ChooseSlot_RefusesATreeWithNoWidth(t *testing.T) {
 	v := testView(t, 0, nil, vrow("r", "", nil, 0, "", 1))
 	_, _, err := v1Slots{}.ChooseSlot(v, "r")
 	requireRefusal(t, err, policyCodePositionRequired, "sponsor r", "width 0")
+}
+
+func TestV1ChooseSlot_ErrorsOnANegativeWidth(t *testing.T) {
+	v := testView(t, -1, nil, vrow("r", "", nil, 0, "", 1))
+	_, _, err := v1Slots{}.ChooseSlot(v, "r")
+	var refusal *PolicyRefusal
+	if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), "sponsor r has width -1") {
+		t.Fatalf("err = %v, want a plain error naming width -1", err)
+	}
+}
+
+func TestGridFrom_RefusesAStartOutsideTheSubtree(t *testing.T) {
+	v := testView(t, 2, upline("s"), vrow("x", "p", intPtr(0), 1, "s", 1))
+	cases := []struct{ start, want string }{
+		{"zz", "slot grid: zz is not in the view"},
+		{"s", "slot grid: s is in the view but outside the viewed subtree"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.start, func(t *testing.T) {
+			_, err := gridFrom(v, tc.start)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
 }
 
 func TestGridFrom_RefusesAChildOutsideTheWidth(t *testing.T) {

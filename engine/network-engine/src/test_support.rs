@@ -345,7 +345,7 @@ pub mod change_set {
         #[test]
         fn builder_emits_every_step_kind() {
             let steps = ChangeSetBuilder::new()
-                .root(u(1), 1)
+                .root(u(1), 9)
                 .place(u(2), u(1), Some(3), u(3), 7)
                 .move_to(u(2), u(4), Some(5))
                 .detach_leaf(u(2))
@@ -358,7 +358,7 @@ pub mod change_set {
                 vec![
                     Step::PlaceRoot {
                         user_id: u(1),
-                        enrolled_at: 1
+                        enrolled_at: 9
                     },
                     Step::Place {
                         user_id: u(2),

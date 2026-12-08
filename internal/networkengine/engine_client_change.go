@@ -101,7 +101,7 @@ type SubtreeNode struct {
 	Sponsored  []string `json:"sponsored"`
 }
 
-// subtreeNodeWire is one get_subtree entry as decoded, before its keys are checked.
+// subtreeNodeWire is one get_subtree entry as decoded.
 type subtreeNodeWire struct {
 	UserID     *string   `json:"user_id"`
 	ParentID   *string   `json:"parent_id"`

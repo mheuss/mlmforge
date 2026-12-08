@@ -1402,7 +1402,7 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 ```
 
 **Notes:**
-- Every op on the existing structure answers `TREE_UNUSABLE`, board plan and streamline ops included. `drop_structure` is the exception. Every handler that names a structure calls `refuse_unusable` first, whether or not it reads `state.trees`.
+- Every op on the existing structure answers `TREE_UNUSABLE`, board plan and streamline ops included. `drop_structure` is the exception. A handler that reads or changes an existing structure refuses an unusable tree before it touches the tree.
 - Every op that creates or restores a structure under that name answers `TREE_EXISTS`. Only `create_tree` and `restore_snapshot` say an unusable tree holds the name.
 - The process stays up. Only the one structure stops serving calls.
 - A panic does not attempt a restore. The tree is left as the steps left it.

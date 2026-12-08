@@ -30,6 +30,9 @@ func loadTreeView(ctx context.Context, r treeReader, structure, userID string, w
 	if err != nil {
 		return nil, fmt.Errorf("load tree view of %s: %w", userID, err)
 	}
+	if len(sub) > 0 && sub[0].UserID != userID {
+		return nil, fmt.Errorf("load tree view of %s: get_subtree's first entry is %s", userID, sub[0].UserID)
+	}
 	up, err := r.GetSponsorUpline(ctx, structure, userID, 0)
 	if err != nil {
 		return nil, fmt.Errorf("load tree view of %s: %w", userID, err)
@@ -54,7 +57,7 @@ func buildTreeView(sub []SubtreeNode, up []EngineNode, width int) (engineView, e
 	for _, s := range sub[1:] {
 		parent, ok := v.nodes[derefID(s.ParentID)]
 		if !ok {
-			return engineView{}, fmt.Errorf("build tree view: %s names parent %q, which the subtree does not list before it", s.UserID, derefID(s.ParentID))
+			return engineView{}, fmt.Errorf("build tree view: %s names parent %q, which the subtree does not list", s.UserID, derefID(s.ParentID))
 		}
 		parent.Children = append(parent.Children, s.UserID)
 		v.nodes[parent.UserID] = parent
@@ -76,17 +79,33 @@ func buildTreeView(sub []SubtreeNode, up []EngineNode, width int) (engineView, e
 		}
 		if held, ok := v.nodes[u.UserID]; ok {
 			if held.SponsorID != sponsor {
-				return engineView{}, fmt.Errorf("build tree view: %s has sponsor %q in the subtree and %q in the sponsor upline", u.UserID, held.SponsorID, sponsor)
+				return engineView{}, fmt.Errorf("build tree view: %s is already held with sponsor %q, and has %q in the sponsor upline", u.UserID, held.SponsorID, sponsor)
 			}
 			continue
 		}
 		v.nodes[u.UserID] = ViewNode{UserID: u.UserID, Depth: u.Depth, SponsorID: sponsor, EnrolledAt: u.EnrolledAt}
 	}
+	listedBy := make(map[string]string)
 	for _, s := range sub {
 		for _, r := range s.Sponsored {
-			if _, held := v.nodes[r]; !held {
-				v.nodes[r] = ViewNode{UserID: r, SponsorID: s.UserID}
+			if by, dup := listedBy[r]; dup {
+				return engineView{}, fmt.Errorf("build tree view: %s is listed as a recruit of %s and of %s", r, by, s.UserID)
 			}
+			listedBy[r] = s.UserID
+			held, ok := v.nodes[r]
+			if !ok {
+				v.nodes[r] = ViewNode{UserID: r, SponsorID: s.UserID}
+				continue
+			}
+			if held.SponsorID != s.UserID {
+				return engineView{}, fmt.Errorf("build tree view: %s lists recruit %s, which has sponsor %q", s.UserID, r, held.SponsorID)
+			}
+		}
+	}
+	for _, s := range sub {
+		sponsor := derefID(s.SponsorID)
+		if n, ok := v.nodes[sponsor]; ok && n.InSubtree && listedBy[s.UserID] != sponsor {
+			return engineView{}, fmt.Errorf("build tree view: %s has sponsor %s, whose sponsored list does not name it", s.UserID, sponsor)
 		}
 	}
 	return v, nil

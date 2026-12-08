@@ -5,7 +5,7 @@ import "fmt"
 // ViewNode is one node of a TreeView.
 type ViewNode struct {
 	UserID     string
-	ParentID   string // "" for the tree's root
+	ParentID   string // "" for the tree's root and for a node outside the subtree
 	Position   *int
 	Depth      uint32
 	SponsorID  string // "" when the node has no sponsor

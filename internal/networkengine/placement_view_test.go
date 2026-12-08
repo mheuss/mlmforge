@@ -93,10 +93,14 @@ func TestBuildTreeView_Refusals(t *testing.T) {
 	}{
 		{"no entries", nil, nil, "the subtree has no entries"},
 		{"a repeated user", []SubtreeNode{vrow("r", "", nil, 0, "", 1), vrow("r", "", nil, 0, "", 1)}, nil, "lists r twice"},
-		{"a parent listed later", []SubtreeNode{vrow("r", "", nil, 0, "", 1), vrow("a", "q", nil, 1, "r", 2)}, nil, `names parent "q"`},
+		{"a parent not in the subtree", []SubtreeNode{vrow("r", "", nil, 0, "", 1), vrow("a", "q", nil, 1, "r", 2)}, nil, `names parent "q"`},
 		{"an upline that disagrees with the sponsor", []SubtreeNode{vrow("x", "p", nil, 1, "s", 1)}, upline("t"), `has sponsor "s", and its sponsor upline starts at "t"`},
 		{"an upline entry with no user", []SubtreeNode{vrow("x", "p", nil, 1, "s", 1)}, []EngineNode{{UserID: "s"}, {}}, "upline entry 1 has no user_id"},
-		{"a subtree sponsor the upline disagrees with", []SubtreeNode{vrow("x", "p", nil, 1, "y", 1), vrow("y", "x", nil, 2, "x", 2)}, upline("y"), `y has sponsor "x" in the subtree and "" in the sponsor upline`},
+		{"a subtree sponsor the upline disagrees with", []SubtreeNode{vrow("x", "p", nil, 1, "y", 1), vrow("y", "x", nil, 2, "x", 2)}, upline("y"), `y is already held with sponsor "x", and has "" in the sponsor upline`},
+		{"a recruit listed by two sponsors", []SubtreeNode{vrow("x", "p", nil, 1, "", 1, "y", "z"), vrow("y", "x", nil, 2, "x", 2, "z")}, nil, "z is listed as a recruit of x and of y"},
+		{"a recruit listed twice by one sponsor", []SubtreeNode{vrow("x", "p", nil, 1, "", 1, "z", "z")}, nil, "z is listed as a recruit of x and of x"},
+		{"a recruit whose sponsor disagrees", []SubtreeNode{vrow("x", "p", nil, 1, "", 1, "y"), vrow("y", "x", nil, 2, "q", 2)}, nil, `x lists recruit y, which has sponsor "q"`},
+		{"a recruit the sponsor does not list", []SubtreeNode{vrow("x", "p", nil, 1, "", 1), vrow("y", "x", nil, 2, "x", 2)}, nil, "y has sponsor x, whose sponsored list does not name it"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -108,14 +112,20 @@ func TestBuildTreeView_Refusals(t *testing.T) {
 	}
 }
 
-// replyTransport answers each op with a fixed response and counts calls.
+// replyTransport answers each op with a fixed response and records each op and its params.
 type replyTransport struct {
 	replies map[string]string
 	calls   []string
+	params  []map[string]any
 }
 
-func (r *replyTransport) Call(_ context.Context, op string, _ json.RawMessage) (json.RawMessage, error) {
+func (r *replyTransport) Call(_ context.Context, op string, params json.RawMessage) (json.RawMessage, error) {
 	r.calls = append(r.calls, op)
+	var p map[string]any
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, fmt.Errorf("replyTransport: params for %q: %w", op, err)
+	}
+	r.params = append(r.params, p)
 	reply, ok := r.replies[op]
 	if !ok {
 		return nil, fmt.Errorf("replyTransport: no reply set for op %q", op)
@@ -137,7 +147,24 @@ func TestLoadTreeView_ReadsTheSubtreeAndUplineInTwoCalls(t *testing.T) {
 	if !reflect.DeepEqual(rt.calls, []string{"get_subtree", "get_sponsor_upline"}) {
 		t.Errorf("calls = %v, want get_subtree then get_sponsor_upline", rt.calls)
 	}
+	want := []map[string]any{
+		{"structure": "s", "user_id": "x"},
+		{"structure": "s", "user_id": "x", "depth": float64(0)},
+	}
+	if !reflect.DeepEqual(rt.params, want) {
+		t.Errorf("params = %v, want %v", rt.params, want)
+	}
 	if x, _ := v.Node("x"); x.ParentID != "p" || x.SponsorID != "p" {
 		t.Errorf("x = %+v", x)
+	}
+}
+
+func TestLoadTreeView_RefusesASubtreeOfAnotherUser(t *testing.T) {
+	rt := &replyTransport{replies: map[string]string{
+		"get_subtree": `[{"user_id":"w","parent_id":"p","position":0,"depth":1,"sponsor_id":"p","enrolled_at":5,"sponsored":[]}]`,
+	}}
+	_, err := loadTreeView(context.Background(), newEngineClientWithTransport(rt), "s", "x", 2)
+	if err == nil || !strings.Contains(err.Error(), "get_subtree's first entry is w") {
+		t.Fatalf("err = %v, want a refusal naming w", err)
 	}
 }

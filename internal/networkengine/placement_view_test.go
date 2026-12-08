@@ -61,7 +61,7 @@ func TestTreeView_NodeReturnsACopyAWriteCannotReachTheView(t *testing.T) {
 	}
 	a2, _ := v.Node("a")
 	if a2.Position == nil || *a2.Position != 0 {
-		t.Errorf("a.Position = %v after a write through an earlier copy, want 0", a2.Position)
+		t.Errorf("a.Position = %s after a write through an earlier copy, want 0", positionText(a2.Position))
 	}
 }
 

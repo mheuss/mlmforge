@@ -85,19 +85,59 @@ func TestEngineClient_ApplyChange_DecodesAFullResult(t *testing.T) {
 
 func TestEngineClient_ApplyChange_RefusesAResponseMissingAKey(t *testing.T) {
 	for _, key := range []string{"tombstoned", "moved", "detached_subtrees"} {
-		t.Run(key, func(t *testing.T) {
-			var full map[string]any
-			if err := json.Unmarshal([]byte(fullApplyResult), &full); err != nil {
-				t.Fatal(err)
+		for _, absent := range []bool{true, false} {
+			label := key + " null"
+			if absent {
+				label = key + " absent"
 			}
-			delete(full, key)
-			body, _ := json.Marshal(full)
-			client := newEngineClientWithTransport(&mockTransport{response: body})
-			_, err := client.ApplyChange(context.Background(), "s", nil, "e-1")
-			if err == nil || !strings.Contains(err.Error(), `"`+key+`"`) {
-				t.Fatalf("err = %v, want one naming %q", err, key)
-			}
-		})
+			t.Run(label, func(t *testing.T) {
+				var full map[string]any
+				if err := json.Unmarshal([]byte(fullApplyResult), &full); err != nil {
+					t.Fatal(err)
+				}
+				if absent {
+					delete(full, key)
+				} else {
+					full[key] = nil
+				}
+				body, _ := json.Marshal(full)
+				client := newEngineClientWithTransport(&mockTransport{response: body})
+				_, err := client.ApplyChange(context.Background(), "s", nil, "e-1")
+				if err == nil || !strings.Contains(err.Error(), `"`+key+`" is absent or null`) {
+					t.Fatalf("err = %v, want one naming %q", err, key)
+				}
+			})
+		}
+	}
+}
+
+func TestEngineClient_ApplyChange_RefusesANullTombstone(t *testing.T) {
+	body := `{"tombstoned":["u3",null],"moved":[],"detached_subtrees":[]}`
+	client := newEngineClientWithTransport(&mockTransport{response: json.RawMessage(body)})
+	_, err := client.ApplyChange(context.Background(), "s", nil, "e-1")
+	if err == nil || !strings.Contains(err.Error(), "tombstoned entry 1 is empty or null") {
+		t.Fatalf("err = %v, want one naming tombstoned entry 1", err)
+	}
+}
+
+func TestEngineClient_ApplyChange_SendsPositionZeroAndToTankFalse(t *testing.T) {
+	mock := &mockTransport{response: json.RawMessage(`{"tombstoned":[],"moved":[],"detached_subtrees":[]}`)}
+	client := newEngineClientWithTransport(mock)
+	zero, no := 0, false
+	steps := []ChangeStep{
+		{Kind: StepMove, UserID: "u2", ParentID: strPtr("u1"), Position: &zero},
+		{Kind: StepDetachSubtree, UserID: "u3", ToTank: &no},
+	}
+	if _, err := client.ApplyChange(context.Background(), "s", steps, "e-1"); err != nil {
+		t.Fatalf("ApplyChange: %v", err)
+	}
+	var params map[string]json.RawMessage
+	if err := json.Unmarshal(mock.lastParams, &params); err != nil {
+		t.Fatalf("decode params: %v", err)
+	}
+	want := `[{"kind":"move","user_id":"u2","parent_id":"u1","position":0},{"kind":"detach_subtree","user_id":"u3","to_tank":false}]`
+	if string(params["steps"]) != want {
+		t.Errorf("steps = %s, want %s", params["steps"], want)
 	}
 }
 

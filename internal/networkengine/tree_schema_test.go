@@ -132,23 +132,31 @@ func TestEngineCodeConstantsMatchTheWorkerSource(t *testing.T) {
 	if !found {
 		t.Fatalf("no #[cfg(test)] line in %s", path)
 	}
-	const head = "fn change_error_to_response"
-	start := strings.Index(nonTest, head)
-	if start < 0 {
-		t.Fatalf("%q was not found above #[cfg(test)] in %s", head, path)
+	bodyOf := func(head string) string {
+		start := strings.Index(nonTest, head)
+		if start < 0 {
+			t.Fatalf("%q was not found above #[cfg(test)] in %s", head, path)
+		}
+		body, _, found := strings.Cut(nonTest[start:], "\n}\n")
+		if !found {
+			t.Fatalf("no line that is exactly } after %q in %s", head, path)
+		}
+		return body
 	}
-	body, _, found := strings.Cut(nonTest[start:], "\n}\n")
-	if !found {
-		t.Fatalf("no line that is exactly } after %q in %s", head, path)
-	}
-	for _, code := range []string{
-		engineCodeChangeStepRefused,
-		engineCodeChangeFinalStateRefused,
-		engineCodeSponsorlessNonRoot,
-		engineCodeTreeUnusable,
+	for head, codes := range map[string][]string{
+		"fn change_error_to_response": {
+			engineCodeChangeStepRefused,
+			engineCodeChangeFinalStateRefused,
+			engineCodeSponsorlessNonRoot,
+			engineCodeTreeUnusable,
+		},
+		"fn unusable_response": {engineCodeTreeUnusable},
 	} {
-		if !strings.Contains(body, `"`+code+`"`) {
-			t.Errorf("%q was not found in the body of %s in %s", `"`+code+`"`, head, path)
+		body := bodyOf(head)
+		for _, code := range codes {
+			if !strings.Contains(body, `"`+code+`"`) {
+				t.Errorf("%q was not found in the body of %s in %s", `"`+code+`"`, head, path)
+			}
 		}
 	}
 }

@@ -120,11 +120,16 @@ func (c *EngineClient) ApplyChange(ctx context.Context, structure string, steps 
 	}
 	switch {
 	case w.Tombstoned == nil:
-		return ApplyChangeResult{}, fmt.Errorf("apply_change: response has no \"tombstoned\" key")
+		return ApplyChangeResult{}, fmt.Errorf("apply_change: response \"tombstoned\" is absent or null")
 	case w.Moved == nil:
-		return ApplyChangeResult{}, fmt.Errorf("apply_change: response has no \"moved\" key")
+		return ApplyChangeResult{}, fmt.Errorf("apply_change: response \"moved\" is absent or null")
 	case w.DetachedSubtrees == nil:
-		return ApplyChangeResult{}, fmt.Errorf("apply_change: response has no \"detached_subtrees\" key")
+		return ApplyChangeResult{}, fmt.Errorf("apply_change: response \"detached_subtrees\" is absent or null")
+	}
+	for i, id := range *w.Tombstoned {
+		if id == "" {
+			return ApplyChangeResult{}, fmt.Errorf("apply_change: tombstoned entry %d is empty or null", i)
+		}
 	}
 	moved, err := movedFrom(*w.Moved)
 	if err != nil {

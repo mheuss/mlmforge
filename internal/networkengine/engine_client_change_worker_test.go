@@ -3,6 +3,7 @@ package networkengine
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -29,7 +30,7 @@ func buildStandardFixture(t *testing.T, client *EngineClient, structure, treeTyp
 	t.Helper()
 	ctx := context.Background()
 	var err error
-	if treeType == "matrix" {
+	if treeType == treeTypeMatrix {
 		err = client.CreateMatrixTree(ctx, structure, 2, "breadth_first")
 	} else {
 		err = client.CreateTree(ctx, structure, treeType)
@@ -44,7 +45,7 @@ func buildStandardFixture(t *testing.T, client *EngineClient, structure, treeTyp
 			continue
 		}
 		pos := r.position
-		if treeType == "unilevel" {
+		if treeType == treeTypeUnilevel {
 			pos = nil
 		}
 		cs.place(testUserUUID(r.user), testUserUUID(r.parent), pos, testUserUUID(r.sponsor), int64(r.user))
@@ -61,8 +62,18 @@ func subtreeOf(t *testing.T, client *EngineClient, structure string) []SubtreeNo
 	return got
 }
 
+// comparableSubtree reads the subtree with each Sponsored list sorted, because no op defines that order.
+func comparableSubtree(t *testing.T, client *EngineClient, structure string) []SubtreeNode {
+	t.Helper()
+	nodes := subtreeOf(t, client, structure)
+	for i := range nodes {
+		nodes[i].Sponsored = slices.Sorted(slices.Values(nodes[i].Sponsored))
+	}
+	return nodes
+}
+
 func TestChangeSets_BuildEachTreeType_OverARealWorker(t *testing.T) {
-	for _, treeType := range []string{"unilevel", "binary", "matrix"} {
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
 		t.Run(treeType, func(t *testing.T) {
 			client := startWorker(t)
 			buildStandardFixture(t, client, "s", treeType)
@@ -79,6 +90,16 @@ func TestChangeSets_BuildEachTreeType_OverARealWorker(t *testing.T) {
 				if e.Depth != r.depth {
 					t.Errorf("user %d depth = %d, want %d", r.user, e.Depth, r.depth)
 				}
+				if e.EnrolledAt != int64(r.user) {
+					t.Errorf("user %d enrolled_at = %d, want %d", r.user, e.EnrolledAt, r.user)
+				}
+				if r.sponsor == 0 {
+					if e.SponsorID != nil {
+						t.Errorf("user %d sponsor = %s, want none", r.user, *e.SponsorID)
+					}
+				} else if e.SponsorID == nil || *e.SponsorID != testUserUUID(r.sponsor) {
+					t.Errorf("user %d sponsor = %v, want %s", r.user, e.SponsorID, testUserUUID(r.sponsor))
+				}
 				if r.parent == 0 {
 					if e.ParentID != nil {
 						t.Errorf("user %d parent = %s, want none", r.user, *e.ParentID)
@@ -87,7 +108,7 @@ func TestChangeSets_BuildEachTreeType_OverARealWorker(t *testing.T) {
 					t.Errorf("user %d parent = %v, want %s", r.user, e.ParentID, testUserUUID(r.parent))
 				}
 				want := r.position
-				if treeType == "unilevel" {
+				if treeType == treeTypeUnilevel {
 					want = nil
 				}
 				if (e.Position == nil) != (want == nil) || (want != nil && *e.Position != *want) {
@@ -100,31 +121,53 @@ func TestChangeSets_BuildEachTreeType_OverARealWorker(t *testing.T) {
 
 func TestChangeSets_CheckChangeChangesNothing_OverARealWorker(t *testing.T) {
 	client := startWorker(t)
-	buildStandardFixture(t, client, "s", "matrix")
-	before := subtreeOf(t, client, "s")
+	buildStandardFixture(t, client, "s", treeTypeMatrix)
+	before := comparableSubtree(t, client, "s")
 
 	if err := client.CheckChange(context.Background(), "s", newChangeSet().setSponsor(testUserUUID(6), testUserUUID(1)).steps); err != nil {
 		t.Fatalf("check_change: %v", err)
 	}
-	if after := subtreeOf(t, client, "s"); !reflect.DeepEqual(before, after) {
+	if after := comparableSubtree(t, client, "s"); !reflect.DeepEqual(before, after) {
 		t.Errorf("subtree changed\nbefore: %+v\nafter:  %+v", before, after)
 	}
 }
 
-func TestChangeSets_NilStepsAreAnEmptyList_OverARealWorker(t *testing.T) {
+func TestChangeSets_NilStepsApplyNothing_OverARealWorker(t *testing.T) {
 	client := startWorker(t)
-	buildStandardFixture(t, client, "s", "matrix")
+	buildStandardFixture(t, client, "s", treeTypeMatrix)
+	before := comparableSubtree(t, client, "s")
 	if err := client.CheckChange(context.Background(), "s", nil); err != nil {
 		t.Fatalf("check_change with nil steps: %v", err)
 	}
-	if _, err := client.ApplyChange(context.Background(), "s", nil, "e-nil"); err != nil {
+	got, err := client.ApplyChange(context.Background(), "s", nil, "e-nil")
+	if err != nil {
 		t.Fatalf("apply_change with nil steps: %v", err)
+	}
+	if len(got.Tombstoned) != 0 || len(got.Moved) != 0 || len(got.DetachedSubtrees) != 0 {
+		t.Errorf("result = %+v, want three empty lists", got)
+	}
+	if after := comparableSubtree(t, client, "s"); !reflect.DeepEqual(before, after) {
+		t.Errorf("subtree changed\nbefore: %+v\nafter:  %+v", before, after)
+	}
+}
+
+func TestChangeSets_CheckChangeRefuses_OverARealWorker(t *testing.T) {
+	client := startWorker(t)
+	buildStandardFixture(t, client, "s", treeTypeMatrix)
+	before := comparableSubtree(t, client, "s")
+
+	err := client.CheckChange(context.Background(), "s", newChangeSet().detachNode(testUserUUID(2)).steps)
+	if code := engineCodeOf(err); code != engineCodeChangeFinalStateRefused {
+		t.Fatalf("code = %q, want %q (err: %v)", code, engineCodeChangeFinalStateRefused, err)
+	}
+	if after := comparableSubtree(t, client, "s"); !reflect.DeepEqual(before, after) {
+		t.Errorf("a refused check changed the subtree\nbefore: %+v\nafter:  %+v", before, after)
 	}
 }
 
 func TestChangeSets_PromoteShape_OverARealWorker(t *testing.T) {
 	client := startWorker(t)
-	buildStandardFixture(t, client, "s", "matrix")
+	buildStandardFixture(t, client, "s", treeTypeMatrix)
 	u := testUserUUID
 
 	got := newChangeSet().
@@ -166,8 +209,8 @@ func TestChangeSets_Refusals_OverARealWorker(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			client := startWorker(t)
-			buildStandardFixture(t, client, "s", "matrix")
-			before := subtreeOf(t, client, "s")
+			buildStandardFixture(t, client, "s", treeTypeMatrix)
+			before := comparableSubtree(t, client, "s")
 
 			_, err := client.ApplyChange(context.Background(), "s", tc.steps.steps, "e-refused")
 			if code := engineCodeOf(err); code != tc.code {
@@ -176,7 +219,7 @@ func TestChangeSets_Refusals_OverARealWorker(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.names) {
 				t.Errorf("message does not name %s: %v", tc.names, err)
 			}
-			if after := subtreeOf(t, client, "s"); !reflect.DeepEqual(before, after) {
+			if after := comparableSubtree(t, client, "s"); !reflect.DeepEqual(before, after) {
 				t.Errorf("a refused apply changed the subtree\nbefore: %+v\nafter:  %+v", before, after)
 			}
 		})

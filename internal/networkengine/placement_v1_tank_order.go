@@ -2,7 +2,7 @@ package networkengine
 
 import "slices"
 
-// addedVersion is the version a tank entry was added to the structure (MLM-1247).
+// addedVersion is the version a tank entry was added to the structure.
 func addedVersion(e TankEntry) int64 {
 	if e.FirstPlacedVersion != nil {
 		return *e.FirstPlacedVersion

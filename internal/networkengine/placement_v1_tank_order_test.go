@@ -18,7 +18,7 @@ func TestV1TankOrder_SortsPlacedAndNeverPlacedByAddedVersion(t *testing.T) {
 		t.Fatalf("order = %+v, want %+v", got, want)
 	}
 	if in[0].UserID != "p5" {
-		t.Errorf("SortTank reordered its input: %+v", in)
+		t.Errorf("input after SortTank = %+v, want p5 first", in)
 	}
 }
 

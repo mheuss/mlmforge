@@ -346,8 +346,8 @@ pub mod change_set {
         fn builder_emits_every_step_kind() {
             let steps = ChangeSetBuilder::new()
                 .root(u(1), 1)
-                .place(u(2), u(1), Some(0), u(3), 2)
-                .move_to(u(2), u(4), Some(1))
+                .place(u(2), u(1), Some(3), u(3), 7)
+                .move_to(u(2), u(4), Some(5))
                 .detach_leaf(u(2))
                 .detach_node(u(3))
                 .detach_subtree(u(4), true)
@@ -363,14 +363,14 @@ pub mod change_set {
                     Step::Place {
                         user_id: u(2),
                         parent_id: u(1),
-                        position: Some(0),
+                        position: Some(3),
                         sponsor_id: u(3),
-                        enrolled_at: 2
+                        enrolled_at: 7
                     },
                     Step::Move {
                         user_id: u(2),
                         parent_id: u(4),
-                        position: Some(1)
+                        position: Some(5)
                     },
                     Step::DetachLeaf { user_id: u(2) },
                     Step::DetachNode { user_id: u(3) },

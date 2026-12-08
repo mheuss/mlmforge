@@ -96,6 +96,9 @@ func TestChangeSetBuilder_CopiesThePosition(t *testing.T) {
 func TestChangeSetBuilder_StepsIsACopy(t *testing.T) {
 	cs := NewChangeSet().DetachLeaf("a")
 	got := cs.Steps()
+	if len(got) != 1 {
+		t.Fatalf("steps = %+v; want one step", got)
+	}
 	got[0].UserID = "changed"
 
 	if cs.Steps()[0].UserID != "a" {

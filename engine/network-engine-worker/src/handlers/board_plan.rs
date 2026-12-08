@@ -8,7 +8,8 @@ use network_engine::serde_helpers::null_as_empty;
 use uuid::Uuid;
 
 use super::common::{
-    extract_structure_name, parse_params, parse_params_as, parse_uuid, require_plan,
+    extract_structure_name, parse_params, parse_params_as, parse_uuid, refuse_unusable,
+    require_plan,
 };
 use crate::protocol::{Request, Response};
 use crate::state::{TreeInstance, WorkerState};
@@ -21,6 +22,7 @@ fn get_board_plan_mut<'a>(
     structure: &str,
     request_id: &str,
 ) -> Result<&'a mut BoardPlanEngine, Response> {
+    refuse_unusable(state, structure, request_id)?;
     match state.trees.get_mut(structure) {
         Some(TreeInstance::BoardPlan(engine)) => Ok(engine),
         Some(_) => Err(Response::error(
@@ -42,6 +44,7 @@ fn get_board_plan<'a>(
     structure: &str,
     request_id: &str,
 ) -> Result<&'a BoardPlanEngine, Response> {
+    refuse_unusable(state, structure, request_id)?;
     match state.trees.get(structure) {
         Some(TreeInstance::BoardPlan(engine)) => Ok(engine),
         Some(_) => Err(Response::error(
@@ -506,6 +509,9 @@ pub(crate) fn handle_board_calculate_commissions(
         Ok(p) => p,
         Err(e) => return Response::error(request.id.clone(), "INVALID_PARAMS", e),
     };
+    if let Err(resp) = refuse_unusable(state, &params.structure_name, &request.id) {
+        return resp;
+    }
 
     let structure = match find_board_plan_structure(plan, &params.structure_name) {
         Some(s) => s,

@@ -1,0 +1,20 @@
+{
+    "description": "apply_change refuses a structure the worker does not hold before it reads the rest of the params: steps is missing, which would otherwise answer INVALID_PARAMS",
+    "setup": [],
+    "request": {
+        "id": "ac-us",
+        "op": "apply_change",
+        "params": {
+            "structure": "missing",
+            "event_id": "e-1"
+        }
+    },
+    "expected_response": {
+        "id": "ac-us",
+        "ok": false,
+        "error": {
+            "code": "STRUCTURE_NOT_FOUND",
+            "message_contains": "structure 'missing' not found"
+        }
+    }
+}

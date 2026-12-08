@@ -1640,3 +1640,17 @@ The Go decode-agreement tests pin the worker's exact serde error text. After the
 
 - An error inside an internally tagged enum loses part of its path. A leg predicate's bad `min_personal_volume` reports `leg_quality[0].predicate` and does not name `min_personal_volume`.
 - A test that a bare `NaN` is refused cannot fail. JSON has no `NaN` literal, so serde_json rejects it as a syntax error. A quoted `"NaN"` is valid JSON, but it is refused as `invalid type: string` before any decimal text is parsed. That pins the rule that a threshold must be a JSON number. To test the decimal grammar itself, parse the text with `AuthoredDec::from_str`.
+
+## A Journal Diff Cannot Report A Node The Change Set Placed
+
+The undo journal records a slot's prior value the first time a step writes it. Comparing those values with the final tree finds nodes that existed before the set. It cannot find a node the set placed. A newly allocated slot has no prior value. A reused slot's prior value belongs to a different user.
+
+`moved` was first built only from that comparison, and it skipped placed nodes on purpose. A node placed early in a set and then carried along by a later move of its ancestor never had its final depth reported (MLM-1249). `moved` now lists the placed nodes as well.
+
+When a change-set result has to cover nodes the set placed, collect them as the steps run. Do not derive them from the journal.
+
+## A Guard In The Shared Lookup Misses Handlers That Read State Directly
+
+`TREE_UNUSABLE` was first enforced in the shared tree lookups. The board plan and streamline helpers read `state.trees` themselves, so their ops answered as if the tree were healthy (MLM-1249). Each of those helpers now refuses first too.
+
+When you add a refusal that applies to every op on a structure, list every `state.trees` read in `handlers/`, not only the shared lookups. Then add a test that sends each op to a structure in that state.

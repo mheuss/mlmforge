@@ -1,0 +1,116 @@
+{
+    "description": "get_subtree lists a width-2 matrix breadth-first, children in slot order: user 4 sits under user 2, so a depth-first list would put it before user 3",
+    "setup": [
+        {
+            "id": "s-1",
+            "op": "create_tree",
+            "params": {
+                "structure": "test",
+                "tree_type": "matrix",
+                "width": 2,
+                "spillover": "breadth_first"
+            }
+        },
+        {
+            "id": "s-2",
+            "op": "add_root",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 1000
+            }
+        },
+        {
+            "id": "s-3",
+            "op": "add_node_at",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000003",
+                "parent_id": "00000000-0000-0000-0000-000000000001",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "position": 1,
+                "enrolled_at": 3000
+            }
+        },
+        {
+            "id": "s-4",
+            "op": "add_node_at",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000002",
+                "parent_id": "00000000-0000-0000-0000-000000000001",
+                "sponsor_id": "00000000-0000-0000-0000-000000000003",
+                "position": 0,
+                "enrolled_at": 2000
+            }
+        },
+        {
+            "id": "s-5",
+            "op": "add_node_at",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000004",
+                "parent_id": "00000000-0000-0000-0000-000000000002",
+                "sponsor_id": "00000000-0000-0000-0000-000000000002",
+                "position": 0,
+                "enrolled_at": 4000
+            }
+        }
+    ],
+    "request": {
+        "id": "gs-1",
+        "op": "get_subtree",
+        "params": {
+            "structure": "test",
+            "user_id": "00000000-0000-0000-0000-000000000001"
+        }
+    },
+    "expected_response": {
+        "id": "gs-1",
+        "ok": true,
+        "result": [
+            {
+                "user_id": "00000000-0000-0000-0000-000000000001",
+                "parent_id": null,
+                "position": null,
+                "depth": 0,
+                "sponsor_id": null,
+                "enrolled_at": 1000,
+                "sponsored": [
+                    "00000000-0000-0000-0000-000000000003"
+                ]
+            },
+            {
+                "user_id": "00000000-0000-0000-0000-000000000002",
+                "parent_id": "00000000-0000-0000-0000-000000000001",
+                "position": 0,
+                "depth": 1,
+                "sponsor_id": "00000000-0000-0000-0000-000000000003",
+                "enrolled_at": 2000,
+                "sponsored": [
+                    "00000000-0000-0000-0000-000000000004"
+                ]
+            },
+            {
+                "user_id": "00000000-0000-0000-0000-000000000003",
+                "parent_id": "00000000-0000-0000-0000-000000000001",
+                "position": 1,
+                "depth": 1,
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 3000,
+                "sponsored": [
+                    "00000000-0000-0000-0000-000000000002"
+                ]
+            },
+            {
+                "user_id": "00000000-0000-0000-0000-000000000004",
+                "parent_id": "00000000-0000-0000-0000-000000000002",
+                "position": 0,
+                "depth": 2,
+                "sponsor_id": "00000000-0000-0000-0000-000000000002",
+                "enrolled_at": 4000,
+                "sponsored": []
+            }
+        ]
+    }
+}

@@ -1,0 +1,66 @@
+{
+    "description": "apply_change refuses a detach that leaves a recruit with no live sponsor",
+    "setup": [
+        {
+            "id": "s-1",
+            "op": "create_tree",
+            "params": {
+                "structure": "test",
+                "tree_type": "unilevel"
+            }
+        },
+        {
+            "id": "s-2",
+            "op": "add_root",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 1000
+            }
+        },
+        {
+            "id": "s-3",
+            "op": "add_node",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000002",
+                "parent_id": "00000000-0000-0000-0000-000000000001",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 2000
+            }
+        },
+        {
+            "id": "s-4",
+            "op": "add_node",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000004",
+                "parent_id": "00000000-0000-0000-0000-000000000001",
+                "sponsor_id": "00000000-0000-0000-0000-000000000002",
+                "enrolled_at": 4000
+            }
+        }
+    ],
+    "request": {
+        "id": "ac-sl",
+        "op": "apply_change",
+        "params": {
+            "structure": "test",
+            "event_id": "e-1",
+            "steps": [
+                {
+                    "kind": "detach_leaf",
+                    "user_id": "00000000-0000-0000-0000-000000000002"
+                }
+            ]
+        }
+    },
+    "expected_response": {
+        "id": "ac-sl",
+        "ok": false,
+        "error": {
+            "code": "SPONSORLESS_NON_ROOT",
+            "message_contains": "00000000-0000-0000-0000-000000000004"
+        }
+    }
+}

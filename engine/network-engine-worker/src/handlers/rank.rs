@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use network_engine::rank::{EvaluationInputs, evaluate_ranks, structures_above_lowest_rank};
 use network_engine::tree::navigator::TreeNavigator;
 
-use super::common::{parse_params_as, require_plan, tree_type_name};
+use super::common::{parse_params_as, refuse_unusable, require_plan, tree_type_name};
 use crate::protocol::{Request, Response};
 use crate::state::WorkerState;
 
@@ -20,6 +20,9 @@ pub(crate) fn handle_evaluate_ranks(state: &WorkerState, request: &Request) -> R
 
     let mut navigators: HashMap<String, &dyn TreeNavigator> = HashMap::new();
     for structure_name in structures_above_lowest_rank(plan) {
+        if let Err(resp) = refuse_unusable(state, structure_name, &request.id) {
+            return resp;
+        }
         let Some(tree) = state.trees.get(structure_name) else {
             return Response::error(
                 request.id.clone(),

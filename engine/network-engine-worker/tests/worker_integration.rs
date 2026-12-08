@@ -8913,3 +8913,117 @@ fn streamline_enrols_again_after_its_last_stream_was_destroyed() {
     drop(worker.stdin.take());
     worker.wait().unwrap();
 }
+
+#[test]
+fn check_change_then_get_subtree_shows_no_change() {
+    let three = "00000000-0000-0000-0000-000000000003";
+    for (create, slots) in [
+        (r#"{"structure":"t","tree_type":"unilevel"}"#, false),
+        (r#"{"structure":"t","tree_type":"binary"}"#, true),
+        (
+            r#"{"structure":"t","tree_type":"matrix","width":2,"spillover":"breadth_first"}"#,
+            true,
+        ),
+    ] {
+        let mut child = common::spawn_worker();
+        let send = |child: &mut std::process::Child, op: &str, params: String| {
+            common::send_receive(
+                child,
+                &format!(r#"{{"id":"x","op":"{op}","params":{params}}}"#),
+            )
+        };
+        let pos = |p: u8| {
+            if slots {
+                format!(r#","position":{p}"#)
+            } else {
+                String::new()
+            }
+        };
+        for (op, params) in [
+            ("create_tree", create.to_string()),
+            (
+                "add_root",
+                format!(r#"{{"structure":"t","user_id":"{ROOT}","enrolled_at":100}}"#),
+            ),
+        ] {
+            let resp = send(&mut child, op, params);
+            assert!(resp.contains(r#""ok":true"#), "{create} {op}: {resp}");
+        }
+        let subtree = |child: &mut std::process::Child| {
+            let resp = send(
+                child,
+                "get_subtree",
+                format!(r#"{{"structure":"t","user_id":"{ROOT}"}}"#),
+            );
+            assert!(
+                resp.contains(r#""ok":true"#),
+                "{create} get_subtree: {resp}"
+            );
+            serde_json::from_str::<serde_json::Value>(&resp).unwrap()["result"].clone()
+        };
+        let before = subtree(&mut child);
+
+        let steps = format!(
+            r#"[{{"kind":"place","user_id":"{CHILD}","parent_id":"{ROOT}","sponsor_id":"{ROOT}","enrolled_at":200{}}},{{"kind":"place","user_id":"{three}","parent_id":"{CHILD}","sponsor_id":"{CHILD}","enrolled_at":300{}}},{{"kind":"move","user_id":"{three}","parent_id":"{ROOT}"{}}}]"#,
+            pos(0),
+            pos(0),
+            pos(1)
+        );
+        let checked = send(
+            &mut child,
+            "check_change",
+            format!(r#"{{"structure":"t","steps":{steps}}}"#),
+        );
+        assert!(
+            checked.contains(r#""checked":true"#),
+            "{create} check_change: {checked}"
+        );
+
+        assert_eq!(subtree(&mut child), before, "{create}");
+        drop(child.stdin.take());
+        child.wait().unwrap();
+    }
+}
+
+#[test]
+fn no_profile_in_the_workspace_sets_panic_abort() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let has_abort = |text: &str| {
+        let squeezed: String = text
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .map(|c| if c == '\'' { '"' } else { c })
+            .collect();
+        squeezed.contains(r#"panic="abort""#) || squeezed.contains("panic=abort")
+    };
+
+    for manifest in [
+        "../Cargo.toml",
+        "Cargo.toml",
+        "../network-engine/Cargo.toml",
+    ] {
+        let path = dir.join(manifest);
+        assert!(path.exists(), "{} does not exist", path.display());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !has_abort(&text),
+            "{} reads panic=abort once whitespace is dropped and single quotes read as double",
+            path.display()
+        );
+    }
+    for config in [
+        "../.cargo/config.toml",
+        "../.cargo/config",
+        "../../.cargo/config.toml",
+        "../../.cargo/config",
+    ] {
+        let path = dir.join(config);
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            assert!(
+                !has_abort(&text),
+                "{} reads panic=abort once whitespace is dropped and single quotes read as double",
+                path.display()
+            );
+        }
+    }
+}

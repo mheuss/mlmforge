@@ -217,9 +217,14 @@ pub enum ChangeError {
     FinalStateRefused { check: FinalCheck, users: Vec<Uuid> },
     #[error("user {user_id} is left with no live sponsor after step {step_index}")]
     SponsorlessNonRoot { user_id: Uuid, step_index: usize },
-    #[error("restoring the tree failed{}: {detail}", failed_step.map(|(i, k)| format!(" after step {i} ({k})")).unwrap_or_default())]
+    #[error(
+        "the tree fails validation after restoring{}: {detail}{}",
+        failed_step.map(|(i, k)| format!(" from step {i} ({k})")).unwrap_or_default(),
+        refusal.as_ref().map(|r| format!(" while undoing: {r}")).unwrap_or_default()
+    )]
     RestoreFailed {
         failed_step: Option<(usize, StepKind)>,
+        refusal: Option<String>,
         detail: String,
     },
 }
@@ -265,6 +270,7 @@ pub struct SubtreeNode;
 pub enum Phase {
     Step(usize, StepKind),
     FinalChecks,
+    Result,
     Restore,
 }
 
@@ -273,6 +279,7 @@ impl std::fmt::Display for Phase {
         match self {
             Phase::Step(i, kind) => write!(f, "step {i} ({kind})"),
             Phase::FinalChecks => f.write_str("final checks"),
+            Phase::Result => f.write_str("building the result"),
             Phase::Restore => f.write_str("restore"),
         }
     }
@@ -335,13 +342,16 @@ fn run_phases<T: ChangeTree>(
         checks::final_checks(tree, &j, &p)
     });
     match outcome {
-        Ok(()) if effect == Effect::Apply => Ok(ApplyResult {
-            tombstoned: p.tombstoned.clone(),
-            moved: steps::moved_nodes(tree, &j, &p),
-            detached_subtrees: p.detached.clone(),
-        }),
+        Ok(()) if effect == Effect::Apply => {
+            enter(Phase::Result);
+            Ok(ApplyResult {
+                tombstoned: p.tombstoned.clone(),
+                moved: steps::moved_nodes(tree, &j, &p),
+                detached_subtrees: p.detached.clone(),
+            })
+        }
         Ok(()) => {
-            restore(tree, j, None)?;
+            restore(tree, j, None, None)?;
             Ok(ApplyResult::default())
         }
         Err(e) => {
@@ -349,7 +359,7 @@ fn run_phases<T: ChangeTree>(
                 ChangeError::StepRefused { index, kind, .. } => Some((*index, *kind)),
                 _ => None,
             };
-            restore(tree, j, failed_step)?;
+            restore(tree, j, failed_step, Some(e.to_string()))?;
             Err(e)
         }
     }
@@ -359,17 +369,20 @@ fn restore<T: ChangeTree>(
     tree: &mut T,
     j: Journal,
     failed_step: Option<(usize, StepKind)>,
+    refusal: Option<String>,
 ) -> Result<(), ChangeError> {
     enter(Phase::Restore);
     j.restore(tree);
     if fault::restore_fails() {
         return Err(ChangeError::RestoreFailed {
             failed_step,
+            refusal,
             detail: "injected restore failure".into(),
         });
     }
     tree.validate().map_err(|e| ChangeError::RestoreFailed {
         failed_step,
+        refusal,
         detail: e.to_string(),
     })
 }
@@ -648,7 +661,14 @@ mod tests {
             let before = snapshot(&tree);
             let err = tree.apply_change(&refused_at(k, slots)).unwrap_err();
             assert!(
-                matches!(&err, ChangeError::StepRefused { index, reason: StepRefusal::Tree(TreeError::UserNotFound(missing)), .. } if *index == k && *missing == u(99)),
+                matches!(
+                    &err,
+                    ChangeError::StepRefused {
+                        index,
+                        reason: StepRefusal::Tree(TreeError::UserNotFound(missing)),
+                        ..
+                    } if *index == k && *missing == u(99)
+                ),
                 "step {k}: {err:?}"
             );
             assert_eq!(snapshot(&tree), before, "step {k}");
@@ -826,24 +846,69 @@ mod tests {
     #[test]
     fn a_refused_change_on_an_invalid_tree_reports_restore_failed() {
         let result = with_bad_depth_off_the_path().apply_change(&refused_at(0, false));
-        assert!(
-            matches!(&result, Err(ChangeError::RestoreFailed { failed_step: Some((0, StepKind::Place)), detail }) if !detail.is_empty()),
-            "{result:?}"
-        );
+        let refused = ChangeError::StepRefused {
+            index: 0,
+            kind: StepKind::Place,
+            reason: StepRefusal::Tree(TreeError::UserNotFound(u(99))),
+        };
+        let Err(ChangeError::RestoreFailed {
+            failed_step,
+            refusal,
+            detail,
+        }) = &result
+        else {
+            panic!("expected RestoreFailed, got {result:?}");
+        };
+        assert_eq!(*failed_step, Some((0, StepKind::Place)));
+        assert_eq!(refusal.as_deref(), Some(refused.to_string().as_str()));
+        assert!(!detail.is_empty());
     }
 
     #[test]
     fn a_passing_check_on_an_invalid_tree_reports_restore_failed() {
+        assert!(
+            with_bad_depth_off_the_path()
+                .apply_change(&valid_steps(false))
+                .is_ok()
+        );
         let result = with_bad_depth_off_the_path().check_change(&valid_steps(false));
         assert!(
             matches!(
                 &result,
                 Err(ChangeError::RestoreFailed {
                     failed_step: None,
+                    refusal: None,
                     ..
                 })
             ),
             "{result:?}"
         );
+    }
+
+    #[test]
+    fn restore_failed_reads_as_what_was_observed() {
+        let undoing = ChangeError::RestoreFailed {
+            failed_step: Some((2, StepKind::Place)),
+            refusal: Some("the refusal".into()),
+            detail: "the detail".into(),
+        };
+        assert_eq!(
+            undoing.to_string(),
+            "the tree fails validation after restoring from step 2 (place): the detail while undoing: the refusal"
+        );
+        let checked = ChangeError::RestoreFailed {
+            failed_step: None,
+            refusal: None,
+            detail: "the detail".into(),
+        };
+        assert_eq!(
+            checked.to_string(),
+            "the tree fails validation after restoring: the detail"
+        );
+    }
+
+    #[test]
+    fn the_result_phase_reads_as_building_the_result() {
+        assert_eq!(Phase::Result.to_string(), "building the result");
     }
 }

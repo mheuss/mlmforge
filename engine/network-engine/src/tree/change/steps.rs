@@ -704,12 +704,15 @@ mod tests {
     }
 
     #[test]
-    fn a_tombstone_clears_its_lost_sponsor_and_move_subject_entries() {
+    fn a_tombstone_clears_its_progress_entries() {
         let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 1, 2), place(4, 1, 1)]);
         let three = idx(&tree, 3);
         let mut p = Progress::default();
         p.move_subjects.push(three);
-        run_progress(&mut tree, &mut p, 0, &[leaf(2), leaf(3)]);
+        run_progress(&mut tree, &mut p, 0, &[leaf(2)]);
+        assert_eq!(p.touched.get(&three), Some(&0));
+        run_progress(&mut tree, &mut p, 1, &[leaf(3)]);
+        assert!(!p.touched.contains_key(&three));
         assert!(!p.lost_sponsor.contains_key(&three));
         assert!(!p.move_subjects.contains(&three));
         run_progress(&mut tree, &mut p, 2, &[place(5, 1, 4), leaf(4)]);

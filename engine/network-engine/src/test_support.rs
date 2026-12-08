@@ -213,8 +213,7 @@ pub mod change_set {
 
     /// A deterministic, non-nil user ID.
     pub fn u(n: u16) -> Uuid {
-        let b = n.to_le_bytes();
-        Uuid::from_bytes([b[0], b[1], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF])
+        super::uuid_from_index(n.into())
     }
 
     /// Collects steps in call order.
@@ -305,7 +304,7 @@ pub mod change_set {
         use super::*;
         use crate::config::matrix::SpilloverDirection;
         use crate::tree::binary::BinaryTree;
-        use crate::tree::change::{ChangeSets, StepKind};
+        use crate::tree::change::ChangeSets;
         use crate::tree::matrix::MatrixTree;
         use crate::tree::unilevel::UnilevelTree;
 
@@ -320,14 +319,21 @@ pub mod change_set {
         fn builder_builds_a_unilevel_tree() {
             let mut tree = UnilevelTree::new();
             tree.apply_change(&two_nodes(None)).unwrap();
-            assert_eq!(tree.get_subtree(u(1)).unwrap().len(), 2);
+            let entries = tree.get_subtree(u(1)).unwrap();
+            assert_eq!(entries.len(), 2);
+            assert_eq!(entries[1].parent_id, Some(u(1)));
+            assert_eq!(entries[1].sponsor_id, Some(u(1)));
         }
 
         #[test]
         fn builder_builds_binary_and_matrix_trees() {
             let mut binary = BinaryTree::new();
             binary.apply_change(&two_nodes(Some(0))).unwrap();
-            assert_eq!(binary.get_subtree(u(1)).unwrap().len(), 2);
+            let entries = binary.get_subtree(u(1)).unwrap();
+            assert_eq!(entries.len(), 2);
+            assert_eq!(entries[1].parent_id, Some(u(1)));
+            assert_eq!(entries[1].sponsor_id, Some(u(1)));
+            assert_eq!(entries[1].position, Some(0));
 
             let mut matrix = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
             matrix.apply_change(&two_nodes(Some(1))).unwrap();
@@ -340,25 +346,50 @@ pub mod change_set {
         fn builder_emits_every_step_kind() {
             let steps = ChangeSetBuilder::new()
                 .root(u(1), 1)
-                .place(u(2), u(1), None, u(1), 2)
-                .move_to(u(2), u(1), None)
+                .place(u(2), u(1), Some(0), u(3), 2)
+                .move_to(u(2), u(4), Some(1))
                 .detach_leaf(u(2))
                 .detach_node(u(3))
                 .detach_subtree(u(4), true)
                 .set_sponsor(u(5), u(1))
                 .build();
-            let kinds: Vec<StepKind> = steps.iter().map(Step::kind).collect();
             assert_eq!(
-                kinds,
+                steps,
                 vec![
-                    StepKind::PlaceRoot,
-                    StepKind::Place,
-                    StepKind::Move,
-                    StepKind::DetachLeaf,
-                    StepKind::DetachNode,
-                    StepKind::DetachSubtree,
-                    StepKind::SetSponsor,
+                    Step::PlaceRoot {
+                        user_id: u(1),
+                        enrolled_at: 1
+                    },
+                    Step::Place {
+                        user_id: u(2),
+                        parent_id: u(1),
+                        position: Some(0),
+                        sponsor_id: u(3),
+                        enrolled_at: 2
+                    },
+                    Step::Move {
+                        user_id: u(2),
+                        parent_id: u(4),
+                        position: Some(1)
+                    },
+                    Step::DetachLeaf { user_id: u(2) },
+                    Step::DetachNode { user_id: u(3) },
+                    Step::DetachSubtree {
+                        user_id: u(4),
+                        to_tank: true
+                    },
+                    Step::SetSponsor {
+                        user_id: u(5),
+                        sponsor_id: u(1)
+                    },
                 ]
+            );
+            assert_eq!(
+                ChangeSetBuilder::new().detach_subtree(u(4), false).build(),
+                vec![Step::DetachSubtree {
+                    user_id: u(4),
+                    to_tank: false
+                }]
             );
         }
 

@@ -589,6 +589,7 @@ mod tests {
     }
 
     use crate::config::matrix::SpilloverDirection;
+    use crate::test_support::change_set::ChangeSetBuilder;
     use crate::tree::binary::BinaryTree;
     use crate::tree::matrix::MatrixTree;
     use crate::tree::unilevel::UnilevelTree;
@@ -737,21 +738,13 @@ mod tests {
         ])
         .unwrap();
         let result = tree
-            .apply_change(&[
-                Step::DetachSubtree {
-                    user_id: u(2),
-                    to_tank: true,
-                },
-                Step::SetSponsor {
-                    user_id: u(3),
-                    sponsor_id: u(1),
-                },
-                Step::Move {
-                    user_id: u(3),
-                    parent_id: u(1),
-                    position: Some(0),
-                },
-            ])
+            .apply_change(
+                &ChangeSetBuilder::new()
+                    .detach_subtree(u(2), true)
+                    .set_sponsor(u(3), u(1))
+                    .move_to(u(3), u(1), Some(0))
+                    .build(),
+            )
             .unwrap();
         let member = |n: u8| DetachedMember {
             user_id: u(n),

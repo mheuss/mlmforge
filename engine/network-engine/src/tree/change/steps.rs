@@ -436,6 +436,7 @@ pub(crate) fn moved_nodes<T: ChangeTree>(
 mod tests {
     use super::*;
     use crate::config::matrix::SpilloverDirection;
+    use crate::test_support::change_set::ChangeSetBuilder;
     use crate::tree::binary::BinaryTree;
     use crate::tree::change::MovedNode;
     use crate::tree::matrix::{MatrixTree, PruningMode};
@@ -788,9 +789,7 @@ mod tests {
         assert_eq!(
             run(
                 &mut tree,
-                &[Step::DetachNode {
-                    user_id: test_uuid(1)
-                }]
+                &ChangeSetBuilder::new().detach_node(test_uuid(1)).build()
             ),
             Err(StepRefusal::RootCannotDetach(test_uuid(1)))
         );
@@ -802,10 +801,9 @@ mod tests {
         assert_eq!(
             run(
                 &mut tree,
-                &[Step::DetachSubtree {
-                    user_id: test_uuid(1),
-                    to_tank: false
-                }]
+                &ChangeSetBuilder::new()
+                    .detach_subtree(test_uuid(1), false)
+                    .build()
             ),
             Err(StepRefusal::RootCannotDetach(test_uuid(1)))
         );

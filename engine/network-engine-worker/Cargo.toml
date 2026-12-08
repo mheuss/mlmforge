@@ -17,6 +17,7 @@ sha2 = { version = "0.11.0", default-features = false }
 serde_path_to_error = "0.1"
 
 [dev-dependencies]
+network-engine = { path = "../network-engine", features = ["fault-injection"] }
 # Used only to emit a `log`-crate record in the signal-layer bridge test, so the
 # log->tracing normalization path stays covered after the engine dropped `log`.
 log = "0.4"

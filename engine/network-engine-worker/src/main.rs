@@ -42,6 +42,9 @@ fn dispatch(state: &mut WorkerState, request: &Request) -> Response {
         "get_sponsor" => handlers::tree::handle_get_sponsor(state, request),
         "get_sponsor_upline" => handlers::tree::handle_get_sponsor_upline(state, request),
         "get_sponsored" => handlers::tree::handle_get_sponsored(state, request),
+        "get_subtree" => handlers::change::handle_get_subtree(state, request),
+        "check_change" => handlers::change::handle_check_change(state, request),
+        "apply_change" => handlers::change::handle_apply_change(state, request),
         // Commission calculations
         "calculate_unilevel" => handlers::commission::handle_calculate_unilevel(state, request),
         "calculate_binary_pairing" => {
@@ -259,6 +262,9 @@ mod tests {
             "get_sponsor_upline",
             "get_sponsored",
             "take_snapshot",
+            "get_subtree",
+            "check_change",
+            "apply_change",
         ] {
             let resp = dispatch(&mut state, &req(op, p.clone()));
             assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
@@ -431,5 +437,360 @@ mod tests {
         ));
         let created = dispatch(&mut state, &req("create_tree", create));
         assert_eq!(wire(&created)["ok"], true, "{}", message(&created));
+    }
+
+    const A: &str = "00000000-0000-0000-0000-0000000000a1";
+    const B: &str = "00000000-0000-0000-0000-0000000000b2";
+    const C: &str = "00000000-0000-0000-0000-0000000000c3";
+    const MISSING: &str = "00000000-0000-0000-0000-0000000000d4";
+
+    fn place(user: &str, parent: &str, at: i64) -> serde_json::Value {
+        serde_json::json!({"kind": "place", "user_id": user, "parent_id": parent, "sponsor_id": parent, "enrolled_at": at})
+    }
+
+    fn two_node_tree(state: &mut WorkerState) {
+        assert_ok(&dispatch(
+            state,
+            &req(
+                "create_tree",
+                serde_json::json!({"structure": "t", "tree_type": "unilevel"}),
+            ),
+        ));
+        assert_ok(&dispatch(
+            state,
+            &req(
+                "apply_change",
+                serde_json::json!({"structure": "t", "event_id": "e-0", "steps": [
+                    {"kind": "place_root", "user_id": ROOT, "enrolled_at": 1},
+                    place(A, ROOT, 2),
+                ]}),
+            ),
+        ));
+    }
+
+    fn subtree(state: &mut WorkerState) -> serde_json::Value {
+        let resp = dispatch(
+            state,
+            &req(
+                "get_subtree",
+                serde_json::json!({"structure": "t", "user_id": ROOT}),
+            ),
+        );
+        assert_ok(&resp);
+        wire(&resp)["result"].clone()
+    }
+
+    fn valid_three_steps() -> serde_json::Value {
+        serde_json::json!([
+            place(B, ROOT, 3),
+            place(C, A, 4),
+            {"kind": "move", "user_id": B, "parent_id": A},
+        ])
+    }
+
+    fn assert_unusable_until_dropped(state: &mut WorkerState) {
+        let read = dispatch(
+            state,
+            &req(
+                "get_downline",
+                serde_json::json!({"structure": "t", "user_id": ROOT}),
+            ),
+        );
+        assert_eq!(code(&read), "TREE_UNUSABLE", "{}", message(&read));
+        let write = dispatch(
+            state,
+            &req(
+                "add_node",
+                serde_json::json!({"structure": "t", "user_id": MISSING, "parent_id": ROOT, "sponsor_id": ROOT, "enrolled_at": 9}),
+            ),
+        );
+        assert_eq!(code(&write), "TREE_UNUSABLE", "{}", message(&write));
+        let dropped = dispatch(
+            state,
+            &req("drop_structure", serde_json::json!({"structure": "t"})),
+        );
+        assert_eq!(wire(&dropped)["result"]["dropped"], true);
+        assert_ok(&dispatch(
+            state,
+            &req(
+                "create_tree",
+                serde_json::json!({"structure": "t", "tree_type": "unilevel"}),
+            ),
+        ));
+    }
+
+    #[test]
+    fn apply_change_applies_and_answers_the_result() {
+        let mut state = WorkerState::default();
+        assert_ok(&dispatch(
+            &mut state,
+            &req(
+                "create_tree",
+                serde_json::json!({"structure": "t", "tree_type": "unilevel"}),
+            ),
+        ));
+
+        let resp = dispatch(
+            &mut state,
+            &req(
+                "apply_change",
+                serde_json::json!({"structure": "t", "event_id": "e-1", "steps": [
+                    {"kind": "place_root", "user_id": ROOT, "enrolled_at": 1},
+                    place(A, ROOT, 2),
+                ]}),
+            ),
+        );
+
+        assert_ok(&resp);
+        assert_eq!(subtree(&mut state).as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn check_change_answers_checked_and_changes_nothing() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+        let before = subtree(&mut state);
+
+        let resp = dispatch(
+            &mut state,
+            &req(
+                "check_change",
+                serde_json::json!({"structure": "t", "steps": valid_three_steps()}),
+            ),
+        );
+
+        assert_eq!(
+            wire(&resp)["result"],
+            serde_json::json!({"checked": true}),
+            "{}",
+            message(&resp)
+        );
+        assert_eq!(subtree(&mut state), before);
+    }
+
+    #[test]
+    fn a_refused_apply_answers_change_step_refused() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+        let before = subtree(&mut state);
+
+        let resp = dispatch(
+            &mut state,
+            &req(
+                "apply_change",
+                serde_json::json!({"structure": "t", "event_id": "e-3", "steps": [place(B, MISSING, 3)]}),
+            ),
+        );
+
+        assert_eq!(code(&resp), "CHANGE_STEP_REFUSED", "{}", message(&resp));
+        assert_eq!(subtree(&mut state), before);
+    }
+
+    #[test]
+    fn a_panic_marks_the_tree_unusable_without_restoring() {
+        for k in 0..3 {
+            let mut state = WorkerState::default();
+            two_node_tree(&mut state);
+
+            network_engine::tree::change::fault::panic_at_step(Some(k));
+            let resp = dispatch(
+                &mut state,
+                &req(
+                    "apply_change",
+                    serde_json::json!({"structure": "t", "event_id": "e-9", "steps": valid_three_steps()}),
+                ),
+            );
+            network_engine::tree::change::fault::panic_at_step(None);
+
+            assert_eq!(code(&resp), "TREE_UNUSABLE", "k {k}: {}", message(&resp));
+            assert!(
+                message(&resp).contains(&format!("step {k}")),
+                "k {k}: {}",
+                message(&resp)
+            );
+            assert!(message(&resp).contains("e-9"), "k {k}: {}", message(&resp));
+            assert_unusable_until_dropped(&mut state);
+        }
+    }
+
+    #[test]
+    fn a_panic_in_check_change_marks_the_tree_unusable() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+
+        network_engine::tree::change::fault::panic_at_step(Some(1));
+        let resp = dispatch(
+            &mut state,
+            &req(
+                "check_change",
+                serde_json::json!({"structure": "t", "steps": valid_three_steps()}),
+            ),
+        );
+        network_engine::tree::change::fault::panic_at_step(None);
+
+        assert_eq!(code(&resp), "TREE_UNUSABLE", "{}", message(&resp));
+        assert!(
+            message(&resp).contains("check_change panicked at step 1"),
+            "{}",
+            message(&resp)
+        );
+        assert!(!message(&resp).contains("event"), "{}", message(&resp));
+        assert_unusable_until_dropped(&mut state);
+    }
+
+    #[test]
+    fn a_failed_restore_marks_the_tree_unusable() {
+        use network_engine::tree::change::{ChangeError, StepKind, StepRefusal};
+        use network_engine::tree::error::TreeError;
+
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+
+        network_engine::tree::change::fault::fail_restore(true);
+        let resp = dispatch(
+            &mut state,
+            &req(
+                "apply_change",
+                serde_json::json!({"structure": "t", "event_id": "e-7", "steps": [place(B, ROOT, 3), place(C, MISSING, 4)]}),
+            ),
+        );
+        network_engine::tree::change::fault::fail_restore(false);
+
+        let refusal = ChangeError::StepRefused {
+            index: 1,
+            kind: StepKind::Place,
+            reason: StepRefusal::Tree(TreeError::UserNotFound(MISSING.parse().unwrap())),
+        }
+        .to_string();
+        assert_eq!(code(&resp), "TREE_UNUSABLE", "{}", message(&resp));
+        assert!(
+            message(&resp).contains("restore after step 1 (place)"),
+            "{}",
+            message(&resp)
+        );
+        assert!(
+            message(&resp).contains(&refusal),
+            "missing {refusal:?} in {}",
+            message(&resp)
+        );
+        assert_unusable_until_dropped(&mut state);
+    }
+
+    #[test]
+    fn apply_change_refuses_a_missing_or_empty_event_id() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+        let before = subtree(&mut state);
+
+        let steps = serde_json::json!([place(B, ROOT, 3)]);
+        for params in [
+            serde_json::json!({"structure": "t", "steps": steps}),
+            serde_json::json!({"structure": "t", "steps": steps, "event_id": ""}),
+            serde_json::json!({"structure": "t", "steps": steps, "event_id": "  "}),
+        ] {
+            let resp = dispatch(&mut state, &req("apply_change", params.clone()));
+            assert_eq!(
+                code(&resp),
+                "INVALID_PARAMS",
+                "{params}: {}",
+                message(&resp)
+            );
+            assert_eq!(subtree(&mut state), before, "{params}");
+        }
+    }
+
+    #[test]
+    fn check_change_takes_no_event_id() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+
+        let resp = dispatch(
+            &mut state,
+            &req(
+                "check_change",
+                serde_json::json!({"structure": "t", "steps": [place(B, ROOT, 3)]}),
+            ),
+        );
+
+        assert_eq!(
+            wire(&resp)["result"],
+            serde_json::json!({"checked": true}),
+            "{}",
+            message(&resp)
+        );
+    }
+
+    #[test]
+    fn steps_is_required_and_null_reads_as_empty() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+        let before = subtree(&mut state);
+
+        for op in ["check_change", "apply_change"] {
+            let absent = dispatch(
+                &mut state,
+                &req(op, serde_json::json!({"structure": "t", "event_id": "e-5"})),
+            );
+            assert_eq!(
+                code(&absent),
+                "INVALID_PARAMS",
+                "op {op}: {}",
+                message(&absent)
+            );
+
+            let null = dispatch(
+                &mut state,
+                &req(
+                    op,
+                    serde_json::json!({"structure": "t", "event_id": "e-5", "steps": null}),
+                ),
+            );
+            assert_ok(&null);
+            assert_eq!(subtree(&mut state), before, "op {op}");
+        }
+    }
+
+    #[test]
+    fn change_ops_refuse_board_plans() {
+        let mut state = WorkerState::default();
+        assert_ok(&dispatch(
+            &mut state,
+            &req(
+                "create_board_plan",
+                serde_json::json!({
+                    "structure": "t", "width": 2, "height": 2,
+                    "config": {
+                        "cycle_commission": 500.0, "re_entry_enabled": true,
+                        "re_entry_position": "bottom", "max_cycles_per_period": 4,
+                        "max_cascade_depth": 10, "stall_threshold_periods": 3,
+                        "inactive_compression": false
+                    },
+                    "timestamp": 0
+                }),
+            ),
+        ));
+
+        let p =
+            serde_json::json!({"structure": "t", "user_id": ROOT, "steps": [], "event_id": "e-6"});
+        for op in ["get_subtree", "check_change", "apply_change"] {
+            let resp = dispatch(&mut state, &req(op, p.clone()));
+            assert_eq!(code(&resp), "UNSUPPORTED_OP", "op {op}: {}", message(&resp));
+        }
+    }
+
+    #[test]
+    fn apply_change_refuses_malformed_steps() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+
+        let resp = dispatch(
+            &mut state,
+            &req(
+                "apply_change",
+                serde_json::json!({"structure": "t", "event_id": "e-8", "steps": [{"kind": "teleport", "user_id": A}]}),
+            ),
+        );
+
+        assert_eq!(code(&resp), "INVALID_PARAMS", "{}", message(&resp));
     }
 }

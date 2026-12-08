@@ -166,7 +166,6 @@ pub(crate) fn tree_error_code(e: &TreeError) -> &'static str {
 }
 
 /// Maps a `ChangeError` to a `Response` with its wire code.
-#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn change_error_to_response(request_id: &str, e: ChangeError) -> Response {
     let rid = request_id.to_string();
     match e {

@@ -917,12 +917,15 @@ mod tests {
     use proptest::test_runner::TestRunner;
 
     fn any_user(n: u8) -> impl Strategy<Value = Uuid> {
-        prop_oneof![9 => (1..=n).prop_map(u), 1 => (1..=n + 3).prop_map(u)]
+        prop_oneof![
+            9 => (1..=n).prop_map(u),
+            1 => (1..=n + 3).prop_map(u)
+        ]
     }
 
     fn open_parent(n: u8, w: u8) -> impl Strategy<Value = Uuid> {
         let first_open = n.saturating_sub(2) / w + 1;
-        prop_oneof![3 => (first_open.min(n)..=n).prop_map(u), 1 => any_user(n)]
+        prop_oneof![3 => (first_open..=n).prop_map(u), 1 => any_user(n)]
     }
 
     fn new_user(n: u8) -> impl Strategy<Value = Uuid> {
@@ -1000,6 +1003,48 @@ mod tests {
         steps
     }
 
+    fn label(e: &ChangeError) -> String {
+        let head = |debug: String| {
+            debug
+                .split(['(', ' ', '{'])
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        };
+        match e {
+            ChangeError::StepRefused {
+                reason: StepRefusal::Tree(t),
+                ..
+            } => head(format!("{t:?}")),
+            ChangeError::StepRefused { reason, .. } => head(format!("{reason:?}")),
+            ChangeError::FinalStateRefused { check, .. } => format!("final {check}"),
+            ChangeError::SponsorlessNonRoot { .. } => "sponsorless".to_string(),
+            ChangeError::RestoreFailed { .. } => "restore failed".to_string(),
+        }
+    }
+
+    const EVERY_TREE_REFUSES: &[&str] = &[
+        "UserNotFound",
+        "SponsorNotFound",
+        "UserAlreadyExists",
+        "RootAlreadyExists",
+        "HasChildren",
+        "RootCannotMove",
+        "RootCannotDetach",
+        "RootCannotTakeSponsor",
+        "SponsorIsSelf",
+        "SponsorCycle",
+        "TargetInsideOwnSubtree",
+        "final orphan",
+        "sponsorless",
+    ];
+    const SLOTTED_TREES_REFUSE: &[&str] = &[
+        "PositionRequired",
+        "PositionBeyondWidth",
+        "PositionOccupied",
+    ];
+    const UNILEVEL_REFUSES: &[&str] = &["PositionNotAllowed"];
+
     macro_rules! change_set_properties {
         ($name:ident, $ty:ty, $fresh:expr, $w:expr, $slots:expr) => {
             mod $name {
@@ -1024,7 +1069,10 @@ mod tests {
                         let before = snapshot(&tree);
                         match tree.apply_change(&steps) {
                             Ok(_) => prop_assert!(tree.validate_restored().is_ok()),
-                            Err(ChangeError::RestoreFailed { .. }) => prop_assert!(false, "restore failed"),
+                            Err(e @ ChangeError::RestoreFailed { .. }) => prop_assert!(false, "{e}"),
+                            Err(e @ ChangeError::FinalStateRefused { check: FinalCheck::Depth, .. }) => {
+                                prop_assert!(false, "{e}")
+                            }
                             Err(_) => prop_assert_eq!(snapshot(&tree), before),
                         }
                     }
@@ -1052,17 +1100,25 @@ mod tests {
                     let total = 1000;
                     let mut accepted = 0;
                     let mut by_kind = std::collections::BTreeMap::new();
+                    let mut refusals = std::collections::BTreeMap::new();
                     for _ in 0..total {
                         let (n, steps) = strategy.new_tree(&mut runner).unwrap().current();
-                        if built_tree(n).apply_change(&steps).is_ok() {
-                            accepted += 1;
-                            for step in &steps {
-                                *by_kind.entry(step.kind().to_string()).or_insert(0) += 1;
+                        match built_tree(n).apply_change(&steps) {
+                            Ok(_) => {
+                                accepted += 1;
+                                for step in &steps {
+                                    *by_kind.entry(step.kind().to_string()).or_insert(0) += 1;
+                                }
                             }
+                            Err(e) => *refusals.entry(label(&e)).or_insert(0) += 1,
                         }
                     }
-                    println!("{}: {accepted} of {total} change sets accepted; accepted steps by kind {by_kind:?}", stringify!($name));
+                    println!("{}: {accepted} of {total} change sets accepted; accepted steps by kind {by_kind:?}; refusals {refusals:?}", stringify!($name));
                     assert!(accepted * 10 >= total, "{accepted} of {total} change sets accepted");
+                    let type_refuses = if SLOTS { SLOTTED_TREES_REFUSE } else { UNILEVEL_REFUSES };
+                    for expected in EVERY_TREE_REFUSES.iter().chain(type_refuses) {
+                        assert!(refusals.contains_key(*expected), "no {expected} refusal in {total} change sets: {refusals:?}");
+                    }
                 }
             }
         };

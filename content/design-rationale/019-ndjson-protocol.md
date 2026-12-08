@@ -64,7 +64,7 @@ The Rust `Request` struct deserializes `params` as `Box<serde_json::value::RawVa
 
 ### Error Code Taxonomy
 
-The worker returns an error code in the `error.code` field. There are 49 of
+The worker returns an error code in the `error.code` field. There are 53 of
 them, grouped below by the area that raises them. Codes are shared across areas
 where the condition is the same, so each one is listed once.
 
@@ -136,6 +136,18 @@ which maps every `TreeError` variant, plus a few handler-level checks.
 | `EVALUATION_ERROR` | Rank evaluation failed, including non-convergence |
 | `SERIALIZATION_ERROR` | Snapshot could not be serialized |
 | `INCONSISTENT_SNAPSHOT` | Snapshot data deserialized and then disagreed with itself |
+
+**Change sets.** Raised by `apply_change` and `check_change` in
+`handlers/change.rs`, through `change_error_to_response` and
+`unusable_response` in `handlers/common.rs`. A refused set leaves the tree as it
+was.
+
+| Code | Meaning |
+|------|---------|
+| `CHANGE_STEP_REFUSED` | A step was refused. The message names the step's index and kind, then the rule or tree code, such as `ROOT_CANNOT_DETACH` |
+| `CHANGE_FINAL_STATE_REFUSED` | Every step ran, but the final tree failed a check. The message names the check and the users |
+| `SPONSORLESS_NON_ROOT` | A user other than the root is left with no live sponsor. The message names the user and the step |
+| `TREE_UNUSABLE` | A change set panicked or failed to restore the tree, and later ops on that structure answer it until `drop_structure` removes it. An op that would create a structure under that name answers `TREE_EXISTS` instead |
 
 **Protocol.**
 

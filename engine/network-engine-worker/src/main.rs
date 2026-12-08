@@ -309,6 +309,11 @@ mod tests {
         for op in ["get_holding_tank", "place_from_tank"] {
             let resp = dispatch(&mut state, &req(op, p.clone()));
             assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
+            assert_eq!(
+                message(&resp),
+                "structure 'm' is unusable: apply_change panicked at step 2 (move), event e-1",
+                "op {op}"
+            );
         }
     }
 
@@ -351,6 +356,13 @@ mod tests {
             let params = serde_json::json!({"structure": name, "snapshots": null, "volume": null});
             let resp = dispatch(&mut state, &req(op, params));
             assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
+            assert_eq!(
+                message(&resp),
+                format!(
+                    "structure '{name}' is unusable: apply_change panicked at step 2 (move), event e-1"
+                ),
+                "op {op}"
+            );
         }
     }
 
@@ -394,10 +406,10 @@ mod tests {
             );
         }
 
-        dispatch(
+        assert_ok(&dispatch(
             &mut state,
             &req("drop_structure", serde_json::json!({"structure": "t"})),
-        );
+        ));
         let created = dispatch(&mut state, &req("create_tree", create));
         assert_eq!(wire(&created)["ok"], true, "{}", message(&created));
     }

@@ -84,6 +84,16 @@ func TestBuildTreeView_AcceptsASponsorAncestorInsideTheSubtree(t *testing.T) {
 	}
 }
 
+func TestBuildTreeView_AcceptsAnUplineEntryItsInSubtreeSponsorLists(t *testing.T) {
+	v := testView(t, 2, upline("s1", "s2", "t"),
+		vrow("x", "p", intPtr(0), 1, "s1", 5),
+		vrow("s2", "x", intPtr(0), 2, "t", 1, "s1"))
+
+	if s1, _ := v.Node("s1"); s1.InSubtree || s1.SponsorID != "s2" {
+		t.Errorf("s1 = %+v, want an upline entry sponsored by s2", s1)
+	}
+}
+
 func TestBuildTreeView_Refusals(t *testing.T) {
 	cases := []struct {
 		name string
@@ -100,8 +110,8 @@ func TestBuildTreeView_Refusals(t *testing.T) {
 		{"a recruit listed by two sponsors", []SubtreeNode{vrow("x", "p", nil, 1, "", 1, "y", "z"), vrow("y", "x", nil, 2, "x", 2, "z")}, nil, "z is listed as a recruit of x and of y"},
 		{"a recruit listed twice by one sponsor", []SubtreeNode{vrow("x", "p", nil, 1, "", 1, "z", "z")}, nil, "z is listed as a recruit of x and of x"},
 		{"a recruit whose sponsor disagrees", []SubtreeNode{vrow("x", "p", nil, 1, "", 1, "y"), vrow("y", "x", nil, 2, "q", 2)}, nil, `x lists recruit y, which has sponsor "q"`},
-		{"a recruit the sponsor does not list", []SubtreeNode{vrow("x", "p", nil, 1, "", 1), vrow("y", "x", nil, 2, "x", 2)}, nil, "y has sponsor x, whose sponsored list does not name it"},
-		{"an upline entry its in-subtree sponsor does not list", []SubtreeNode{vrow("x", "p", nil, 1, "s1", 1), vrow("s2", "x", nil, 2, "t", 2)}, upline("s1", "s2", "t"), "s1 has sponsor s2, whose sponsored list does not name it"},
+		{"a recruit the sponsor does not list", []SubtreeNode{vrow("x", "p", nil, 1, "", 1), vrow("y", "x", nil, 2, "x", 2)}, nil, `y has sponsor "x", whose sponsored list does not name it`},
+		{"an upline entry its in-subtree sponsor does not list", []SubtreeNode{vrow("x", "p", nil, 1, "s1", 1), vrow("s2", "x", nil, 2, "t", 2)}, upline("s1", "s2", "t"), `s1 has sponsor "s2", whose sponsored list does not name it`},
 		{"a recruit held from the upline with another sponsor", []SubtreeNode{vrow("x", "p", nil, 1, "s", 1, "t")}, upline("s", "t"), `x lists recruit t, which has sponsor ""`},
 	}
 	for _, tc := range cases {

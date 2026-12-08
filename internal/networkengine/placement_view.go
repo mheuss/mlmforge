@@ -102,17 +102,17 @@ func buildTreeView(sub []SubtreeNode, up []EngineNode, width int) (engineView, e
 			}
 		}
 	}
-	held := make([]string, 0, len(sub)+len(up))
+	ids := make([]string, 0, len(sub)+len(up))
 	for _, s := range sub {
-		held = append(held, s.UserID)
+		ids = append(ids, s.UserID)
 	}
 	for _, u := range up {
-		held = append(held, u.UserID)
+		ids = append(ids, u.UserID)
 	}
-	for _, id := range held {
+	for _, id := range ids {
 		sponsor := v.nodes[id].SponsorID
 		if n, ok := v.nodes[sponsor]; ok && n.InSubtree && listedBy[id] != sponsor {
-			return engineView{}, fmt.Errorf("build tree view: %s has sponsor %s, whose sponsored list does not name it", id, sponsor)
+			return engineView{}, fmt.Errorf("build tree view: %s has sponsor %q, whose sponsored list does not name it", id, sponsor)
 		}
 	}
 	return v, nil

@@ -1440,6 +1440,7 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 - Nothing in production calls v1 yet. MLM-1251 wires it in.
 - v1 matches today's engine placement. A parity test checks this write by write.
 - v1 refuses every root removal.
+- `planPlacement` is for a placement where the policy chooses the slot, the matrix spillover. A unilevel placement names its parent. A binary placement names its parent and position. Both go straight to `ChangeSet.Place`. v1's `ChooseSlot` refuses a width-0 view with `POSITION_REQUIRED`.
 - The removal mode depends on the tree. A unilevel or binary tree takes `RemovalLeaf`. A matrix takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
 - `SponsorHistory` has no implementation yet. MLM-1177 is its first caller.
 - `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its `Depth`, `SponsorID` and `EnrolledAt`. It has no `ParentID`, `Position`, `Children` or `Sponsored`. A recruit outside the subtree carries only its `SponsorID`.

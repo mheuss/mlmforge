@@ -10,14 +10,17 @@ func (v1Sponsors) ChooseSponsor(v TreeView, _ SponsorHistory, recruitID string, 
 	if !ok {
 		return "", fmt.Errorf("choose sponsor: recruit %s is not in the view", recruitID)
 	}
+	if recruit.SponsorID == "" {
+		return "", fmt.Errorf("choose sponsor: recruit %s has no sponsor", recruitID)
+	}
 	var walked []string
-	seen := map[string]bool{}
+	seen := map[string]bool{recruitID: true}
 	for cur := recruit.SponsorID; cur != ""; {
-		if !leaving[cur] {
-			return cur, nil
-		}
 		if seen[cur] {
 			return "", fmt.Errorf("choose sponsor: the sponsor chain from %s reaches %s twice", recruitID, cur)
+		}
+		if !leaving[cur] {
+			return cur, nil
 		}
 		seen[cur] = true
 		walked = append(walked, cur)

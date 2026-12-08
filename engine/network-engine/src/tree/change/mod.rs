@@ -1141,10 +1141,9 @@ mod tests {
                         match tree.apply_change(&steps) {
                             Ok(_) => prop_assert!(tree.validate_restored().is_ok()),
                             Err(e @ ChangeError::RestoreFailed { .. }) => prop_assert!(false, "{e}"),
-                            Err(e @ ChangeError::FinalStateRefused { check: FinalCheck::Depth
-                                | FinalCheck::Slot
-                                | FinalCheck::SlotMap
-                                | FinalCheck::DanglingSponsor, .. }) => {
+                            Err(e @ ChangeError::FinalStateRefused { .. })
+                                if !matches!(&e, ChangeError::FinalStateRefused { check: FinalCheck::Orphan, .. }) =>
+                            {
                                 prop_assert!(false, "{e}")
                             }
                             Err(_) => prop_assert_eq!(snapshot(&tree), before),

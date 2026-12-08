@@ -1,13 +1,13 @@
 //! Ordered tree changes applied whole or not at all.
 #![allow(dead_code)]
 
-mod checks;
+pub(crate) mod checks;
 #[cfg(any(test, feature = "fault-injection"))]
 pub mod fault;
 #[cfg(not(any(test, feature = "fault-injection")))]
 mod fault;
 pub(crate) mod journal;
-mod steps;
+pub(crate) mod steps;
 mod subtree;
 
 use serde::{Deserialize, Serialize};

@@ -4167,4 +4167,33 @@ mod tests {
         );
         assert_eq!(tree.check_new_user(test_uuid(3)), Ok(()));
     }
+
+    #[test]
+    fn final_checks_refuse_a_corrupted_slot_entry() {
+        use crate::tree::change::checks::final_checks;
+        use crate::tree::change::steps::{Progress, run_step};
+        use crate::tree::change::{ChangeError, FinalCheck, Step};
+        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        tree.add_root(test_uuid(1), 0).unwrap();
+        let mut j = Journal::start(tree.arena());
+        let mut p = Progress::default();
+        let step = Step::Place {
+            user_id: test_uuid(2),
+            parent_id: test_uuid(1),
+            position: Some(0),
+            sponsor_id: test_uuid(1),
+            enrolled_at: 0,
+        };
+        run_step(&mut tree, &mut j, &mut p, 0, &step).unwrap();
+        let child = tree.arena.resolve(test_uuid(2)).unwrap();
+        let root = tree.arena.node(child).parent.unwrap();
+        tree.slots.get_mut(&root).unwrap()[1] = Some(child);
+        assert_eq!(
+            final_checks(&tree, &j, &p),
+            Err(ChangeError::FinalStateRefused {
+                check: FinalCheck::Slot,
+                users: vec![test_uuid(1)]
+            })
+        );
+    }
 }

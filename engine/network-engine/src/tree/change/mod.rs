@@ -936,7 +936,7 @@ mod tests {
         if slots {
             prop_oneof![1 => Just(None), 6 => (0..w).prop_map(Some), 1 => Just(Some(w))].boxed()
         } else {
-            prop_oneof![Just(None), Just(Some(0))].boxed()
+            prop_oneof![3 => Just(None), 1 => Just(Some(0))].boxed()
         }
     }
 
@@ -982,11 +982,82 @@ mod tests {
         steps
     }
 
+    fn pool_fields(step: &mut Step) -> Vec<&mut Uuid> {
+        match step {
+            Step::PlaceRoot { .. } => vec![],
+            Step::Place {
+                parent_id,
+                sponsor_id,
+                ..
+            } => vec![parent_id, sponsor_id],
+            Step::Move {
+                user_id, parent_id, ..
+            } => vec![user_id, parent_id],
+            Step::DetachLeaf { user_id }
+            | Step::DetachNode { user_id }
+            | Step::DetachSubtree { user_id, .. } => vec![user_id],
+            Step::SetSponsor {
+                user_id,
+                sponsor_id,
+            } => vec![user_id, sponsor_id],
+        }
+    }
+
+    type PoolPicks = (Option<u8>, Option<u8>);
+
+    fn with_pool(drawn: Vec<(Step, PoolPicks)>) -> Vec<Step> {
+        let mut pool: Vec<Uuid> = Vec::new();
+        drawn
+            .into_iter()
+            .map(|(mut step, (first, second))| {
+                if !pool.is_empty() {
+                    for (field, pick) in pool_fields(&mut step).into_iter().zip([first, second]) {
+                        if let Some(i) = pick {
+                            *field = pool[i as usize % pool.len()];
+                        }
+                    }
+                }
+                match &step {
+                    Step::PlaceRoot { user_id, .. } | Step::Place { user_id, .. } => {
+                        if !pool.contains(user_id) {
+                            pool.push(*user_id);
+                        }
+                    }
+                    Step::DetachLeaf { user_id }
+                    | Step::DetachNode { user_id }
+                    | Step::DetachSubtree { user_id, .. } => pool.retain(|p| p != user_id),
+                    Step::Move { .. } | Step::SetSponsor { .. } => {}
+                }
+                step
+            })
+            .collect()
+    }
+
+    fn acts_on_same_set_user(steps: &[Step]) -> Vec<bool> {
+        let mut placed: Vec<Uuid> = Vec::new();
+        steps
+            .iter()
+            .map(|step| {
+                let mut probe = step.clone();
+                let hit = pool_fields(&mut probe)
+                    .into_iter()
+                    .any(|f| placed.contains(f));
+                if let Step::PlaceRoot { user_id, .. } | Step::Place { user_id, .. } = step {
+                    placed.push(*user_id);
+                }
+                hit
+            })
+            .collect()
+    }
+
     fn change_set(w: u8, slots: bool) -> impl Strategy<Value = (u8, Vec<Step>)> {
+        let pick = || proptest::option::weighted(0.4, any::<u8>());
         (1u8..=40).prop_flat_map(move |n| {
             (
                 Just(n),
-                proptest::collection::vec(any_step(n, w, slots), 1..=8).prop_map(stamped),
+                proptest::collection::vec((any_step(n, w, slots), (pick(), pick())), 1..=8)
+                    .prop_map(with_pool)
+                    .prop_map(stamped),
             )
         })
     }
@@ -1015,7 +1086,7 @@ mod tests {
             ChangeError::StepRefused {
                 reason: StepRefusal::Tree(t),
                 ..
-            } => head(format!("{t:?}")),
+            } => format!("tree {}", head(format!("{t:?}"))),
             ChangeError::StepRefused { reason, .. } => head(format!("{reason:?}")),
             ChangeError::FinalStateRefused { check, .. } => format!("final {check}"),
             ChangeError::SponsorlessNonRoot { .. } => "sponsorless".to_string(),
@@ -1024,11 +1095,11 @@ mod tests {
     }
 
     const EVERY_TREE_REFUSES: &[&str] = &[
-        "UserNotFound",
-        "SponsorNotFound",
-        "UserAlreadyExists",
-        "RootAlreadyExists",
-        "HasChildren",
+        "tree UserNotFound",
+        "tree SponsorNotFound",
+        "tree UserAlreadyExists",
+        "tree RootAlreadyExists",
+        "tree HasChildren",
         "RootCannotMove",
         "RootCannotDetach",
         "RootCannotTakeSponsor",
@@ -1040,8 +1111,8 @@ mod tests {
     ];
     const SLOTTED_TREES_REFUSE: &[&str] = &[
         "PositionRequired",
-        "PositionBeyondWidth",
-        "PositionOccupied",
+        "tree PositionBeyondWidth",
+        "tree PositionOccupied",
     ];
     const UNILEVEL_REFUSES: &[&str] = &["PositionNotAllowed"];
 
@@ -1070,7 +1141,7 @@ mod tests {
                         match tree.apply_change(&steps) {
                             Ok(_) => prop_assert!(tree.validate_restored().is_ok()),
                             Err(e @ ChangeError::RestoreFailed { .. }) => prop_assert!(false, "{e}"),
-                            Err(e @ ChangeError::FinalStateRefused { check: FinalCheck::Depth, .. }) => {
+                            Err(e @ ChangeError::FinalStateRefused { check: FinalCheck::Depth | FinalCheck::Slot, .. }) => {
                                 prop_assert!(false, "{e}")
                             }
                             Err(_) => prop_assert_eq!(snapshot(&tree), before),
@@ -1101,20 +1172,39 @@ mod tests {
                     let mut accepted = 0;
                     let mut by_kind = std::collections::BTreeMap::new();
                     let mut refusals = std::collections::BTreeMap::new();
+                    let mut accepted_same_set = 0;
+                    let mut refused_same_set = 0;
                     for _ in 0..total {
                         let (n, steps) = strategy.new_tree(&mut runner).unwrap().current();
+                        let reach = acts_on_same_set_user(&steps);
                         match built_tree(n).apply_change(&steps) {
                             Ok(_) => {
                                 accepted += 1;
+                                if reach.contains(&true) {
+                                    accepted_same_set += 1;
+                                }
                                 for step in &steps {
                                     *by_kind.entry(step.kind().to_string()).or_insert(0) += 1;
                                 }
                             }
-                            Err(e) => *refusals.entry(label(&e)).or_insert(0) += 1,
+                            Err(e) => {
+                                let reached = match &e {
+                                    ChangeError::StepRefused { index, .. } => *index,
+                                    _ => steps.len(),
+                                };
+                                if reach[..reached].contains(&true) {
+                                    refused_same_set += 1;
+                                }
+                                *refusals.entry(label(&e)).or_insert(0) += 1
+                            }
                         }
                     }
-                    println!("{}: {accepted} of {total} change sets accepted; accepted steps by kind {by_kind:?}; refusals {refusals:?}", stringify!($name));
+                    println!("{}: {accepted} of {total} change sets accepted; accepted steps by kind {by_kind:?}; refusals {refusals:?}; {accepted_same_set} accepted and {refused_same_set} refused sets act on a user placed earlier in the set", stringify!($name));
                     assert!(accepted * 10 >= total, "{accepted} of {total} change sets accepted");
+                    assert!(
+                        accepted_same_set * 10 >= accepted,
+                        "{accepted_same_set} of {accepted} accepted change sets act on a user placed earlier in the set"
+                    );
                     let type_refuses = if SLOTS { SLOTTED_TREES_REFUSE } else { UNILEVEL_REFUSES };
                     for expected in EVERY_TREE_REFUSES.iter().chain(type_refuses) {
                         assert!(refusals.contains_key(*expected), "no {expected} refusal in {total} change sets: {refusals:?}");

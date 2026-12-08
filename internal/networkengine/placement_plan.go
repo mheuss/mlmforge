@@ -14,7 +14,7 @@ func planPlacement(v TreeView, p Policy, userID, sponsorID string, enrolledAt in
 	return NewChangeSet().Place(userID, parent, &position, sponsorID, enrolledAt).Steps(), nil
 }
 
-// planRemoval returns p's plan for removing userID in mode, handing it p's SponsorChooser.
+// planRemoval returns p's removal plan for userID in mode.
 func planRemoval(v TreeView, p Policy, userID string, mode RemovalMode) ([]ChangeStep, error) {
 	return p.Removal.PlanRemoval(v, userID, mode, p.Sponsors)
 }

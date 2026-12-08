@@ -1,6 +1,6 @@
 //! The rule each step checks, and the change it makes.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use uuid::Uuid;
 
@@ -17,7 +17,7 @@ pub(crate) struct Progress {
     /// Each node a step left with no sponsor, with the first such step since it last had one.
     pub(crate) lost_sponsor: BTreeMap<NodeIndex, usize>,
     pub(crate) placed: HashSet<NodeIndex>,
-    pub(crate) move_subjects: Vec<NodeIndex>,
+    pub(crate) move_subjects: BTreeSet<NodeIndex>,
     pub(crate) tombstoned: Vec<Uuid>,
     pub(crate) detached: Vec<DetachedSubtree>,
 }
@@ -230,7 +230,7 @@ fn tombstone_node<T: ChangeTree>(
     j.tombstone(tree.arena_mut(), idx);
     p.touched.remove(&idx);
     p.lost_sponsor.remove(&idx);
-    p.move_subjects.retain(|&m| m != idx);
+    p.move_subjects.remove(&idx);
     p.tombstoned.push(node.user_id);
 }
 
@@ -350,7 +350,7 @@ fn move_node<T: ChangeTree>(
     tree.detach_from_parent(j, idx);
     tree.check_slot(parent, position)?;
     tree.attach(j, idx, parent, position);
-    p.move_subjects.push(idx);
+    p.move_subjects.insert(idx);
     p.touched.insert(idx, i);
     Ok(())
 }
@@ -363,8 +363,9 @@ pub(crate) fn recompute_depths<T: ChangeTree>(tree: &mut T, j: &mut Journal, p: 
         .chain(p.move_subjects.iter())
         .copied()
         .collect();
+    let mut visited: HashSet<NodeIndex> = HashSet::new();
     for start in starts {
-        if tree.arena().nodes[start.0].user_id.is_nil() {
+        if visited.contains(&start) || tree.arena().nodes[start.0].user_id.is_nil() {
             continue;
         }
         let mut hops = 0u32;
@@ -387,6 +388,9 @@ pub(crate) fn recompute_depths<T: ChangeTree>(tree: &mut T, j: &mut Journal, p: 
         }
         let mut queue = std::collections::VecDeque::from([(start, hops)]);
         while let Some((n, depth)) = queue.pop_front() {
+            if !visited.insert(n) {
+                continue;
+            }
             if tree.arena().nodes[n.0].depth != depth {
                 j.node_mut(tree.arena_mut(), n).depth = depth;
             }
@@ -397,22 +401,21 @@ pub(crate) fn recompute_depths<T: ChangeTree>(tree: &mut T, j: &mut Journal, p: 
     }
 }
 
-/// Every live node, present before this change set, whose parent, slot or depth changed.
+/// Every live node, present before this change set, that a step moved or whose parent, slot or depth changed.
 pub(crate) fn moved_nodes<T: ChangeTree>(
     tree: &T,
     j: &Journal,
     p: &Progress,
 ) -> Vec<super::MovedNode> {
     let arena = tree.arena();
-    let mut moved: Vec<super::MovedNode> = arena
-        .index
-        .values()
-        .copied()
+    let mut moved: Vec<super::MovedNode> = j
+        .recorded_nodes()
         .filter(|idx| !p.placed.contains(idx))
         .filter_map(|idx| {
             let now = &arena.nodes[idx.0];
             let prior = j.prior_node(idx)?;
-            let changed = prior.user_id == now.user_id
+            let changed = !now.user_id.is_nil()
+                && prior.user_id == now.user_id
                 && (prior.parent != now.parent
                     || prior.depth != now.depth
                     || p.move_subjects.contains(&idx));
@@ -844,7 +847,7 @@ mod tests {
         let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 1, 2), place(4, 1, 1)]);
         let three = idx(&tree, 3);
         let mut p = Progress::default();
-        p.move_subjects.push(three);
+        p.move_subjects.insert(three);
         run_with(&mut tree, &mut p, 0, &[leaf(2)]);
         assert_eq!(p.touched.get(&three), Some(&0));
         run_with(&mut tree, &mut p, 1, &[leaf(3)]);
@@ -1063,5 +1066,14 @@ mod tests {
         let mut expected = vec![m(4, 1, 0, 1), m(5, 4, 1, 2), m(8, 4, 0, 2)];
         expected.sort_by_key(|x| x.user_id);
         assert_eq!(moved_nodes(&tree, &j, &p), expected);
+    }
+
+    #[test]
+    fn depths_follow_the_final_shape_when_a_parent_moves_after_its_child() {
+        let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 1, 1), place(4, 3, 1)]);
+        let (mut j, p) = run_all(&mut tree, &[mv(4, 2, None), place(5, 2, 1), mv(2, 3, None)]);
+        recompute_depths(&mut tree, &mut j, &p);
+        let depth = |n: u8| tree.arena().node(idx(&tree, n)).depth;
+        assert_eq!((depth(2), depth(4), depth(5)), (2, 3, 3));
     }
 }

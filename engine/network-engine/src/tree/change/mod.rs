@@ -153,7 +153,7 @@ pub enum StepRefusal {
     RootCannotMove(Uuid),
     #[error("cannot detach the root {0} with this step")]
     RootCannotDetach(Uuid),
-    #[error("cannot detach the root {user_id} while {others} other live nodes remain")]
+    #[error("cannot detach the root {user_id} while other live nodes remain ({others})")]
     RootDetachLeavesNodes { user_id: Uuid, others: usize },
     #[error("the root {0} cannot take a sponsor")]
     RootCannotTakeSponsor(Uuid),

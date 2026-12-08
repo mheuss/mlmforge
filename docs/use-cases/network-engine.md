@@ -1376,7 +1376,7 @@ for _, n := range nodes {
 - The first entry is the requested user. Its `ParentID` is nil only when that user is the root.
 - `Sponsored` carries no defined order. Sort it before comparing.
 - An unknown user is refused.
-- `GetSubtree` refuses a null response. It also refuses an entry with no `user_id`, `depth`, `enrolled_at` or `sponsored`, and an empty ID in `sponsored`. An absent or null `parent_id`, `position` or `sponsor_id` reads as nil.
+- `GetSubtree` refuses a null response. It also refuses an entry with an absent, null or empty `user_id`. So does an entry with no `depth`, `enrolled_at` or `sponsored`, or an empty ID in `sponsored`. An absent or null `parent_id`, `position` or `sponsor_id` reads as nil.
 
 ---
 

@@ -258,6 +258,13 @@ fn detach_leaf<T: ChangeTree>(
     if children > 0 {
         return Err(TreeError::HasChildren(user_id, children).into());
     }
+    let live = tree.arena().index.len();
+    if tree.arena().root == Some(idx) && live > 1 {
+        return Err(StepRefusal::RootDetachLeavesNodes {
+            user_id,
+            others: live - 1,
+        });
+    }
     tree.detach_from_parent(j, idx);
     tombstone_node(tree, j, p, i, idx);
     Ok(())
@@ -646,6 +653,33 @@ mod tests {
     fn detach_leaf_removes_a_childless_root_and_empties_the_tree() {
         let mut tree = uni(&[root(1)]);
         run(&mut tree, &[leaf(1)]).unwrap();
+        assert_eq!(tree.arena().root, None);
+        assert!(tree.arena().index.is_empty());
+    }
+
+    #[test]
+    fn detach_leaf_refuses_the_root_while_orphans_remain() {
+        let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 2, 2), place(4, 2, 2)]);
+        let steps = [
+            Step::DetachNode {
+                user_id: test_uuid(2),
+            },
+            leaf(1),
+            root(9),
+        ];
+        assert_eq!(
+            run(&mut tree, &steps),
+            Err(StepRefusal::RootDetachLeavesNodes {
+                user_id: test_uuid(1),
+                others: 2
+            })
+        );
+    }
+
+    #[test]
+    fn detach_leaf_removes_the_root_once_it_is_the_last_node() {
+        let mut tree = uni(&[root(1), place(2, 1, 1)]);
+        run(&mut tree, &[leaf(2), leaf(1)]).unwrap();
         assert_eq!(tree.arena().root, None);
         assert!(tree.arena().index.is_empty());
     }

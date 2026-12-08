@@ -98,6 +98,9 @@ fn place_root<T: ChangeTree>(
     user_id: Uuid,
     enrolled_at: i64,
 ) -> Result<(), StepRefusal> {
+    if user_id.is_nil() {
+        return Err(TreeError::NilUserId.into());
+    }
     if tree.arena().root.is_some() {
         return Err(TreeError::RootAlreadyExists.into());
     }
@@ -107,6 +110,7 @@ fn place_root<T: ChangeTree>(
     j.set_root(tree.arena_mut(), Some(idx));
     tree.add_slot_entry(j, idx);
     p.placed.insert(idx);
+    p.lost_sponsor.remove(&idx);
     p.touched.insert(idx, i);
     Ok(())
 }
@@ -142,6 +146,7 @@ fn place<T: ChangeTree>(
     tree.attach(j, idx, parent, position);
     j.node_mut(tree.arena_mut(), sponsor).sponsored.push(idx);
     p.placed.insert(idx);
+    p.lost_sponsor.remove(&idx);
     p.touched.insert(idx, i);
     Ok(())
 }
@@ -420,5 +425,80 @@ mod tests {
             vec![idx(&tree, 5), idx(&tree, 4)]
         );
         assert_eq!(arena.node(idx(&tree, 4)).sponsor, Some(idx(&tree, 3)));
+    }
+
+    fn run_with(tree: &mut UnilevelTree, p: &mut Progress, first: usize, steps: &[Step]) {
+        let mut j = Journal::start(tree.arena());
+        for (k, step) in steps.iter().enumerate() {
+            run_step(tree, &mut j, p, first + k, step).unwrap();
+        }
+    }
+
+    #[test]
+    fn place_root_sets_root_index_depth_and_progress() {
+        let mut tree = UnilevelTree::new();
+        let mut p = Progress::default();
+        run_with(&mut tree, &mut p, 0, &[root(1)]);
+        let one = idx(&tree, 1);
+        assert_eq!(tree.arena().root, Some(one));
+        assert_eq!(tree.arena().node(one).depth, 0);
+        assert_eq!(tree.arena().node(one).sponsor, None);
+        assert!(p.placed.contains(&one));
+        assert_eq!(p.touched.get(&one), Some(&0));
+    }
+
+    #[test]
+    fn place_root_refuses_the_nil_user_before_an_existing_root() {
+        let mut tree = uni(&[root(1)]);
+        let step = Step::PlaceRoot {
+            user_id: Uuid::nil(),
+            enrolled_at: 0,
+        };
+        assert_eq!(
+            run(&mut tree, &[step]),
+            Err(StepRefusal::Tree(TreeError::NilUserId))
+        );
+    }
+
+    #[test]
+    fn place_names_the_missing_parent_before_the_missing_sponsor() {
+        let mut tree = uni(&[root(1)]);
+        assert_eq!(
+            run(&mut tree, &[place(3, 8, 9)]),
+            Err(StepRefusal::Tree(TreeError::UserNotFound(test_uuid(8))))
+        );
+    }
+
+    #[test]
+    fn place_clears_a_lost_sponsor_entry_left_on_its_slot() {
+        let mut tree = uni(&[root(1)]);
+        let mut p = Progress::default();
+        let next = NodeIndex(tree.arena().nodes.len());
+        p.lost_sponsor.insert(next, 0);
+        run_with(&mut tree, &mut p, 1, &[place(2, 1, 1)]);
+        assert_eq!(idx(&tree, 2), next);
+        assert!(!p.lost_sponsor.contains_key(&next));
+    }
+
+    #[test]
+    fn set_sponsor_clears_the_lost_sponsor_entry() {
+        let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 1, 1)]);
+        let mut p = Progress::default();
+        let three = idx(&tree, 3);
+        p.lost_sponsor.insert(three, 0);
+        run_with(&mut tree, &mut p, 1, &[sponsor(3, 2)]);
+        assert!(!p.lost_sponsor.contains_key(&three));
+        assert_eq!(p.touched.get(&three), Some(&1));
+    }
+
+    #[test]
+    fn set_sponsor_to_the_current_sponsor_moves_the_recruit_to_the_end() {
+        let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 1, 1)]);
+        run(&mut tree, &[sponsor(2, 1)]).unwrap();
+        let arena = tree.arena();
+        assert_eq!(
+            arena.node(idx(&tree, 1)).sponsored,
+            vec![idx(&tree, 3), idx(&tree, 2)]
+        );
     }
 }

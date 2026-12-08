@@ -262,8 +262,17 @@ pub struct ApplyResult {
     pub detached_subtrees: Vec<DetachedSubtree>,
 }
 
-/// One entry of a `get_subtree` answer.
-pub struct SubtreeNode;
+/// One node in a `get_subtree` answer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SubtreeNode {
+    pub user_id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub position: Option<u8>,
+    pub depth: u32,
+    pub sponsor_id: Option<Uuid>,
+    pub enrolled_at: i64,
+    pub sponsored: Vec<Uuid>,
+}
 
 /// Where a change set was when it stopped.
 #[derive(Debug, Clone, Copy, PartialEq)]

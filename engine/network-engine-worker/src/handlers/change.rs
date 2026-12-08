@@ -68,6 +68,9 @@ pub(crate) fn handle_get_subtree(state: &WorkerState, request: &Request) -> Resp
 
 /// Handle `check_change`: run a change set's checks and leave the tree as it was.
 pub(crate) fn handle_check_change(state: &mut WorkerState, request: &Request) -> Response {
+    if let Err(resp) = refuse_before_parsing(state, request) {
+        return resp;
+    }
     let p: CheckParams = match parse_params_as(&request.params) {
         Ok(p) => p,
         Err(msg) => return Response::error(request.id.clone(), "INVALID_PARAMS", msg),
@@ -77,6 +80,9 @@ pub(crate) fn handle_check_change(state: &mut WorkerState, request: &Request) ->
 
 /// Handle `apply_change`: apply a change set whole, or leave the tree as it was.
 pub(crate) fn handle_apply_change(state: &mut WorkerState, request: &Request) -> Response {
+    if let Err(resp) = refuse_before_parsing(state, request) {
+        return resp;
+    }
     let p: ApplyParams = match parse_params_as(&request.params) {
         Ok(p) => p,
         Err(msg) => return Response::error(request.id.clone(), "INVALID_PARAMS", msg),
@@ -94,6 +100,12 @@ pub(crate) fn handle_apply_change(state: &mut WorkerState, request: &Request) ->
     run_change(state, request, &p.structure, &p.steps, Some(p.event_id))
 }
 
+/// Answers a missing, unusable or unknown structure the way `get_subtree` does.
+fn refuse_before_parsing(state: &WorkerState, request: &Request) -> Result<(), Response> {
+    let params = parse_params(request)?;
+    get_tree(state, &params, &request.id).map(|_| ())
+}
+
 fn run_change(
     state: &mut WorkerState,
     request: &Request,
@@ -101,9 +113,6 @@ fn run_change(
     steps: &[Step],
     event_id: Option<String>,
 ) -> Response {
-    if let Some(u) = state.unusable.get(structure) {
-        return unusable_response(&request.id, structure, u);
-    }
     let Some(tree) = state.trees.get_mut(structure) else {
         return Response::error(
             request.id.clone(),
@@ -130,9 +139,14 @@ fn run_change(
         cause,
     };
     match outcome {
-        Err(_) => {
+        Err(payload) => {
+            let text = payload
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "non-string panic payload".to_string());
             let phase = change::phase_in_progress().map(|ph| ph.to_string());
-            let u = unusable(format!("{op} panicked"), phase);
+            let u = unusable(format!("{op} panicked: {text}"), phase);
             let resp = unusable_response(&request.id, structure, &u);
             state.unusable.insert(structure.to_string(), u);
             resp
@@ -142,12 +156,8 @@ fn run_change(
             "UNSUPPORTED_OP",
             format!("{op} needs a unilevel, binary or matrix tree"),
         ),
-        Ok(Some(Err(e @ ChangeError::RestoreFailed { failed_step, .. }))) => {
-            let phase = match failed_step {
-                Some((i, k)) => format!("restore after step {i} ({k})"),
-                None => "restore".to_string(),
-            };
-            let u = unusable(format!("{op} failed: {e}"), Some(phase));
+        Ok(Some(Err(e @ ChangeError::RestoreFailed { .. }))) => {
+            let u = unusable(format!("{op} failed: {e}"), Some("restore".to_string()));
             let resp = unusable_response(&request.id, structure, &u);
             state.unusable.insert(structure.to_string(), u);
             resp

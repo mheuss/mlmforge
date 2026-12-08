@@ -609,6 +609,11 @@ mod tests {
                 message(&resp)
             );
             assert!(message(&resp).contains("e-9"), "k {k}: {}", message(&resp));
+            assert!(
+                message(&resp).contains(&format!("injected panic before step {k}")),
+                "k {k}: {}",
+                message(&resp)
+            );
             assert_unusable_until_dropped(&mut state);
         }
     }
@@ -630,7 +635,8 @@ mod tests {
 
         assert_eq!(code(&resp), "TREE_UNUSABLE", "{}", message(&resp));
         assert!(
-            message(&resp).contains("check_change panicked at step 1"),
+            message(&resp)
+                .contains("check_change panicked: injected panic before step 1 at step 1 ("),
             "{}",
             message(&resp)
         );
@@ -664,7 +670,7 @@ mod tests {
         .to_string();
         assert_eq!(code(&resp), "TREE_UNUSABLE", "{}", message(&resp));
         assert!(
-            message(&resp).contains("restore after step 1 (place)"),
+            message(&resp).contains("restoring from step 1 (place)"),
             "{}",
             message(&resp)
         );
@@ -792,5 +798,150 @@ mod tests {
         );
 
         assert_eq!(code(&resp), "INVALID_PARAMS", "{}", message(&resp));
+    }
+
+    #[test]
+    fn a_failed_restore_after_a_passing_check_marks_the_tree_unusable() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+
+        network_engine::tree::change::fault::fail_restore(true);
+        let resp = dispatch(
+            &mut state,
+            &req(
+                "check_change",
+                serde_json::json!({"structure": "t", "steps": [place(B, ROOT, 3)]}),
+            ),
+        );
+        network_engine::tree::change::fault::fail_restore(false);
+
+        assert_eq!(code(&resp), "TREE_UNUSABLE", "{}", message(&resp));
+        assert_eq!(
+            message(&resp),
+            "structure 't' is unusable: check_change failed: the tree fails validation after restoring: injected restore failure at restore"
+        );
+        assert_unusable_until_dropped(&mut state);
+    }
+
+    #[test]
+    fn check_change_answers_a_refusal_and_changes_nothing() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+        let before = subtree(&mut state);
+
+        let resp = dispatch(
+            &mut state,
+            &req(
+                "check_change",
+                serde_json::json!({"structure": "t", "steps": [place(B, MISSING, 3)]}),
+            ),
+        );
+
+        assert_eq!(code(&resp), "CHANGE_STEP_REFUSED", "{}", message(&resp));
+        assert_eq!(subtree(&mut state), before);
+    }
+
+    #[test]
+    fn final_state_and_sponsorless_refusals_leave_the_tree_usable() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+        assert_ok(&dispatch(
+            &mut state,
+            &req(
+                "apply_change",
+                serde_json::json!({"structure": "t", "event_id": "e-1", "steps": [place(B, A, 3)]}),
+            ),
+        ));
+        let before = subtree(&mut state);
+
+        for (steps, expected) in [
+            (
+                serde_json::json!([{"kind": "detach_node", "user_id": A}]),
+                "CHANGE_FINAL_STATE_REFUSED",
+            ),
+            (
+                serde_json::json!([{"kind": "set_sponsor", "user_id": B, "sponsor_id": ROOT}, {"kind": "detach_leaf", "user_id": B}, {"kind": "set_sponsor", "user_id": A, "sponsor_id": ROOT}, {"kind": "place", "user_id": C, "parent_id": ROOT, "sponsor_id": A, "enrolled_at": 5}, {"kind": "detach_leaf", "user_id": A}]),
+                "SPONSORLESS_NON_ROOT",
+            ),
+        ] {
+            let resp = dispatch(
+                &mut state,
+                &req(
+                    "apply_change",
+                    serde_json::json!({"structure": "t", "event_id": "e-2", "steps": steps}),
+                ),
+            );
+            assert_eq!(code(&resp), expected, "{}", message(&resp));
+            assert_eq!(subtree(&mut state), before, "{expected}");
+        }
+    }
+
+    #[test]
+    fn get_subtree_refuses_an_unknown_or_missing_user() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+
+        let unknown = dispatch(
+            &mut state,
+            &req(
+                "get_subtree",
+                serde_json::json!({"structure": "t", "user_id": MISSING}),
+            ),
+        );
+        assert_eq!(code(&unknown), "USER_NOT_FOUND", "{}", message(&unknown));
+
+        let missing = dispatch(
+            &mut state,
+            &req("get_subtree", serde_json::json!({"structure": "t"})),
+        );
+        assert_eq!(code(&missing), "INVALID_PARAMS", "{}", message(&missing));
+    }
+
+    #[test]
+    fn change_ops_refuse_the_structure_before_parsing_the_rest() {
+        let mut state = WorkerState::default();
+        unusable_tree(
+            &mut state,
+            "t",
+            serde_json::json!({"structure": "t", "tree_type": "unilevel"}),
+        );
+
+        for op in ["get_subtree", "check_change", "apply_change"] {
+            let missing = dispatch(
+                &mut state,
+                &req(
+                    op,
+                    serde_json::json!({"steps": [], "event_id": "e-1", "user_id": ROOT}),
+                ),
+            );
+            assert_eq!(
+                code(&missing),
+                "MISSING_PARAM",
+                "op {op}: {}",
+                message(&missing)
+            );
+
+            let malformed = dispatch(
+                &mut state,
+                &req(op, serde_json::json!({"structure": "t", "steps": "x"})),
+            );
+            assert_eq!(
+                code(&malformed),
+                "TREE_UNUSABLE",
+                "op {op}: {}",
+                message(&malformed)
+            );
+
+            let unknown = dispatch(
+                &mut state,
+                &req(op, serde_json::json!({"structure": "nope", "steps": "x"})),
+            );
+            assert_eq!(
+                code(&unknown),
+                "STRUCTURE_NOT_FOUND",
+                "op {op}: {}",
+                message(&unknown)
+            );
+        }
     }
 }

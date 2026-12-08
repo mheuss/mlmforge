@@ -1679,12 +1679,14 @@ mod tests {
         let child = tree.arena.resolve(test_uuid(2)).unwrap();
         let root = tree.arena.node(child).parent.unwrap();
         tree.slots.get_mut(&root).unwrap()[1] = Some(child);
+        let refusal = final_checks(&tree, &j, &p).unwrap_err();
         assert_eq!(
-            final_checks(&tree, &j, &p),
-            Err(ChangeError::FinalStateRefused {
+            refusal,
+            ChangeError::FinalStateRefused {
                 check: FinalCheck::SlotMap,
                 users: vec![test_uuid(1)]
-            })
+            }
         );
+        assert!(refusal.to_string().contains("fails the slot map check"));
     }
 }

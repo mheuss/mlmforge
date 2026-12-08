@@ -76,7 +76,7 @@ pub(crate) fn refuse_unusable(
     }
 }
 
-/// The `TREE_EXISTS` message for a name `state.trees` already holds.
+/// The `TREE_EXISTS` message for `structure`, naming the unusable tree when there is one.
 pub(crate) fn tree_exists_message(
     state: &WorkerState,
     structure: &str,

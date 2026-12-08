@@ -209,15 +209,19 @@ mod tests {
         }
     }
 
+    fn assert_ok(resp: &Response) {
+        assert_eq!(wire(resp)["ok"], true, "{}", message(resp));
+    }
+
     fn unusable_tree(state: &mut WorkerState, name: &str, create: serde_json::Value) {
-        dispatch(state, &req("create_tree", create));
-        dispatch(
+        assert_ok(&dispatch(state, &req("create_tree", create)));
+        assert_ok(&dispatch(
             state,
             &req(
                 "add_root",
                 serde_json::json!({"structure": name, "user_id": ROOT, "enrolled_at": 1}),
             ),
-        );
+        ));
         state.unusable.insert(name.into(), unusable());
     }
 
@@ -298,7 +302,7 @@ mod tests {
         unusable_tree(
             &mut state,
             "m",
-            serde_json::json!({"structure": "m", "tree_type": "matrix", "width": 2}),
+            serde_json::json!({"structure": "m", "tree_type": "matrix", "width": 2, "spillover": "breadth_first"}),
         );
 
         let p = tree_params("m");
@@ -316,13 +320,25 @@ mod tests {
         .unwrap();
         let load_plan = fixture["setup_raw"][0].as_str().unwrap();
         let mut state = WorkerState::default();
-        dispatch(&mut state, &serde_json::from_str(load_plan).unwrap());
-        for (name, tree_type) in [("u", "unilevel"), ("b", "binary"), ("m", "matrix")] {
-            unusable_tree(
-                &mut state,
-                name,
-                serde_json::json!({"structure": name, "tree_type": tree_type, "width": 2}),
-            );
+        assert_ok(&dispatch(
+            &mut state,
+            &serde_json::from_str(load_plan).unwrap(),
+        ));
+        for (name, create) in [
+            (
+                "u",
+                serde_json::json!({"structure": "u", "tree_type": "unilevel"}),
+            ),
+            (
+                "b",
+                serde_json::json!({"structure": "b", "tree_type": "binary"}),
+            ),
+            (
+                "m",
+                serde_json::json!({"structure": "m", "tree_type": "matrix", "width": 2, "spillover": "breadth_first"}),
+            ),
+        ] {
+            unusable_tree(&mut state, name, create);
         }
 
         for (op, name) in [
@@ -347,7 +363,7 @@ mod tests {
         let mut state = WorkerState::default();
         for line in fixture["setup_raw"].as_array().unwrap() {
             let setup: Request = serde_json::from_str(line.as_str().unwrap()).unwrap();
-            dispatch(&mut state, &setup);
+            assert_ok(&dispatch(&mut state, &setup));
         }
         state.unusable.insert("Test".into(), unusable());
 

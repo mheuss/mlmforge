@@ -1,5 +1,7 @@
 package networkengine
 
+import "slices"
+
 // ChangeSet builds an ordered list of change steps.
 type ChangeSet struct{ steps []ChangeStep }
 
@@ -12,13 +14,13 @@ func (c *ChangeSet) Root(user string, enrolledAt int64) *ChangeSet {
 	return c
 }
 
-// Place appends a place step. A nil position is the unilevel form.
+// Place appends a place step.
 func (c *ChangeSet) Place(user, parent string, position *int, sponsor string, enrolledAt int64) *ChangeSet {
 	c.steps = append(c.steps, ChangeStep{Kind: StepPlace, UserID: user, ParentID: &parent, Position: copyPosition(position), SponsorID: &sponsor, EnrolledAt: &enrolledAt})
 	return c
 }
 
-// Move appends a move step. A nil position is the unilevel form.
+// Move appends a move step.
 func (c *ChangeSet) Move(user, parent string, position *int) *ChangeSet {
 	c.steps = append(c.steps, ChangeStep{Kind: StepMove, UserID: user, ParentID: &parent, Position: copyPosition(position)})
 	return c
@@ -49,7 +51,7 @@ func (c *ChangeSet) SetSponsor(user, sponsor string) *ChangeSet {
 }
 
 // Steps returns the steps in the order they were added.
-func (c *ChangeSet) Steps() []ChangeStep { return c.steps }
+func (c *ChangeSet) Steps() []ChangeStep { return slices.Clone(c.steps) }
 
 // copyPosition returns a pointer the caller does not share, or nil.
 func copyPosition(p *int) *int {

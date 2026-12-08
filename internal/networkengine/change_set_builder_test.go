@@ -70,13 +70,35 @@ func TestChangeSetBuilder_EmitsEveryStepKind(t *testing.T) {
 }
 
 func TestChangeSetBuilder_CopiesThePosition(t *testing.T) {
-	pos := 1
-	cs := NewChangeSet().Move("a", "p", &pos)
-	pos = 2
-	cs.Move("b", "p", &pos)
+	add := map[string]func(cs *ChangeSet, user string, pos *int){
+		"place": func(cs *ChangeSet, user string, pos *int) { cs.Place(user, "p", pos, "p", 0) },
+		"move":  func(cs *ChangeSet, user string, pos *int) { cs.Move(user, "p", pos) },
+	}
+	for name, step := range add {
+		t.Run(name, func(t *testing.T) {
+			pos := 1
+			cs := NewChangeSet()
+			step(cs, "a", &pos)
+			pos = 2
+			step(cs, "b", &pos)
 
-	steps := cs.Steps()
-	if *steps[0].Position != 1 || *steps[1].Position != 2 {
-		t.Fatalf("positions = %d, %d; want 1, 2", *steps[0].Position, *steps[1].Position)
+			steps := cs.Steps()
+			if len(steps) != 2 || steps[0].Position == nil || steps[1].Position == nil {
+				t.Fatalf("steps = %+v; want two steps, each with a position", steps)
+			}
+			if *steps[0].Position != 1 || *steps[1].Position != 2 {
+				t.Fatalf("positions = %d, %d; want 1, 2", *steps[0].Position, *steps[1].Position)
+			}
+		})
+	}
+}
+
+func TestChangeSetBuilder_StepsIsACopy(t *testing.T) {
+	cs := NewChangeSet().DetachLeaf("a")
+	got := cs.Steps()
+	got[0].UserID = "changed"
+
+	if cs.Steps()[0].UserID != "a" {
+		t.Fatalf("builder step = %q after editing the returned slice; want \"a\"", cs.Steps()[0].UserID)
 	}
 }

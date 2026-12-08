@@ -1,0 +1,101 @@
+package networkengine
+
+import (
+	"context"
+	"fmt"
+)
+
+// treeReader is the engine reads a TreeView is built from.
+type treeReader interface {
+	GetSubtree(ctx context.Context, structure, userID string) ([]SubtreeNode, error)
+	GetSponsorUpline(ctx context.Context, structure, userID string, depth uint32) ([]EngineNode, error)
+}
+
+// engineView is a TreeView built from engine reads.
+type engineView struct {
+	width int
+	nodes map[string]ViewNode
+}
+
+func (v engineView) Node(userID string) (ViewNode, bool) {
+	n, ok := v.nodes[userID]
+	return n, ok
+}
+
+func (v engineView) Width() int { return v.width }
+
+// loadTreeView reads userID's subtree and sponsor upline into a TreeView.
+func loadTreeView(ctx context.Context, r treeReader, structure, userID string, width int) (TreeView, error) {
+	sub, err := r.GetSubtree(ctx, structure, userID)
+	if err != nil {
+		return nil, fmt.Errorf("load tree view of %s: %w", userID, err)
+	}
+	up, err := r.GetSponsorUpline(ctx, structure, userID, 0)
+	if err != nil {
+		return nil, fmt.Errorf("load tree view of %s: %w", userID, err)
+	}
+	return buildTreeView(sub, up, width)
+}
+
+// buildTreeView assembles a view from a breadth-first subtree and the sponsor
+// upline of the subtree's first node, closest sponsor first.
+func buildTreeView(sub []SubtreeNode, up []EngineNode, width int) (engineView, error) {
+	if len(sub) == 0 {
+		return engineView{}, fmt.Errorf("build tree view: the subtree has no entries")
+	}
+	v := engineView{width: width, nodes: make(map[string]ViewNode, len(sub)+len(up))}
+	for _, s := range sub {
+		if _, dup := v.nodes[s.UserID]; dup {
+			return engineView{}, fmt.Errorf("build tree view: the subtree lists %s twice", s.UserID)
+		}
+		v.nodes[s.UserID] = ViewNode{UserID: s.UserID, ParentID: derefID(s.ParentID), Position: s.Position, Depth: s.Depth,
+			SponsorID: derefID(s.SponsorID), EnrolledAt: s.EnrolledAt, Sponsored: s.Sponsored, InSubtree: true}
+	}
+	for _, s := range sub[1:] {
+		parent, ok := v.nodes[derefID(s.ParentID)]
+		if !ok {
+			return engineView{}, fmt.Errorf("build tree view: %s names parent %q, which the subtree does not list before it", s.UserID, derefID(s.ParentID))
+		}
+		parent.Children = append(parent.Children, s.UserID)
+		v.nodes[parent.UserID] = parent
+	}
+	first := ""
+	if len(up) > 0 {
+		first = up[0].UserID
+	}
+	if top := v.nodes[sub[0].UserID]; top.SponsorID != first {
+		return engineView{}, fmt.Errorf("build tree view: %s has sponsor %q, and its sponsor upline starts at %q", top.UserID, top.SponsorID, first)
+	}
+	for i, u := range up {
+		if u.UserID == "" {
+			return engineView{}, fmt.Errorf("build tree view: sponsor upline entry %d has no user_id", i)
+		}
+		sponsor := ""
+		if i+1 < len(up) {
+			sponsor = up[i+1].UserID
+		}
+		if held, ok := v.nodes[u.UserID]; ok {
+			if held.SponsorID != sponsor {
+				return engineView{}, fmt.Errorf("build tree view: %s has sponsor %q in the subtree and %q in the sponsor upline", u.UserID, held.SponsorID, sponsor)
+			}
+			continue
+		}
+		v.nodes[u.UserID] = ViewNode{UserID: u.UserID, Depth: u.Depth, SponsorID: sponsor, EnrolledAt: u.EnrolledAt}
+	}
+	for _, s := range sub {
+		for _, r := range s.Sponsored {
+			if _, held := v.nodes[r]; !held {
+				v.nodes[r] = ViewNode{UserID: r, SponsorID: s.UserID}
+			}
+		}
+	}
+	return v, nil
+}
+
+// derefID returns the ID p points to, or "" for nil.
+func derefID(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}

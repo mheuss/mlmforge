@@ -40,6 +40,31 @@ func testView(t *testing.T, width int, up []EngineNode, rows ...SubtreeNode) Tre
 	return v
 }
 
+func TestTreeView_NodeReturnsACopyAWriteCannotReachTheView(t *testing.T) {
+	v := testView(t, 2, nil,
+		vrow("r", "", nil, 0, "", 1, "a", "b"),
+		vrow("a", "r", intPtr(0), 1, "r", 2),
+		vrow("b", "r", intPtr(1), 1, "r", 3))
+
+	r, _ := v.Node("r")
+	r.Children[0] = "x"
+	r.Sponsored[0] = "x"
+	a, _ := v.Node("a")
+	*a.Position = 9
+
+	r2, _ := v.Node("r")
+	if !reflect.DeepEqual(r2.Children, []string{"a", "b"}) {
+		t.Errorf("r.Children = %v after a write through an earlier copy, want [a b]", r2.Children)
+	}
+	if !reflect.DeepEqual(r2.Sponsored, []string{"a", "b"}) {
+		t.Errorf("r.Sponsored = %v after a write through an earlier copy, want [a b]", r2.Sponsored)
+	}
+	a2, _ := v.Node("a")
+	if a2.Position == nil || *a2.Position != 0 {
+		t.Errorf("a.Position = %v after a write through an earlier copy, want 0", a2.Position)
+	}
+}
+
 func TestBuildTreeView_ListsChildrenInSubtreeOrder(t *testing.T) {
 	v := testView(t, 2, nil,
 		vrow("r", "", nil, 0, "", 1, "a", "b"),

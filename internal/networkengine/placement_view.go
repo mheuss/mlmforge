@@ -3,6 +3,7 @@ package networkengine
 import (
 	"context"
 	"fmt"
+	"slices"
 )
 
 // treeReader lists the engine reads a TreeView is built from.
@@ -19,7 +20,13 @@ type engineView struct {
 
 func (v engineView) Node(userID string) (ViewNode, bool) {
 	n, ok := v.nodes[userID]
-	return n, ok
+	if !ok {
+		return ViewNode{}, false
+	}
+	n.Position = copyPosition(n.Position)
+	n.Children = slices.Clone(n.Children)
+	n.Sponsored = slices.Clone(n.Sponsored)
+	return n, true
 }
 
 func (v engineView) Width() int { return v.width }

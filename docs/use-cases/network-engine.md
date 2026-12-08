@@ -1414,7 +1414,7 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 
 **Problem:** Placement and removal rules have to change per tree and per version without changing the engine.
 
-**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`, whose `SlotChooser`, `RemovalPlanner`, `SponsorChooser` and `TankOrder` plan the change. The result is a list of `ChangeStep` for `ApplyChange`. v1 matches today's engine placement, which a parity test checks write by write.
+**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`, whose `Slots`, `Removal` and `Sponsors` plan the change and whose `Tank` orders the holding tank. `planPlacement` and `planRemoval` return a list of `ChangeStep` for `ApplyChange`.
 
 **Usage:**
 ```go
@@ -1428,12 +1428,19 @@ var refusal *PolicyRefusal
 if errors.As(err, &refusal) {
 	return refusal // CANNOT_REMOVE_ROOT, HAS_CHILDREN, ...
 }
-_, err = client.ApplyChange(ctx, structure, steps, eventID)
+if err != nil {
+	return err
+}
+if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
+	return err
+}
 ```
 
 **Notes:**
 - Nothing in production calls v1 yet. MLM-1251 wires it in.
+- v1 matches today's engine placement, which a parity test checks write by write.
 - v1 refuses every root removal.
+- The removal mode depends on the tree. A unilevel or binary tree takes `RemovalLeaf`. A matrix takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
 - `SponsorHistory` has no implementation yet. MLM-1177 is its first caller.
-- `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its depth, sponsor and enrolled_at, with no parent, position, children or recruits. A recruit outside the subtree carries only its sponsor.
+- `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its `Depth`, `SponsorID` and `EnrolledAt`, with no `ParentID`, `Position`, `Children` or `Sponsored`. A recruit outside the subtree carries only its `SponsorID`.
 - Related: UC-NET-037, UC-NET-038.

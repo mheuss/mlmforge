@@ -1,6 +1,7 @@
 package networkengine
 
 import (
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -16,7 +17,8 @@ type parityGen struct {
 }
 
 func newParityGen(seed uint64, treeType string, width int) *parityGen {
-	return &parityGen{rng: rand.New(rand.NewPCG(seed, uint64(len(treeType)))), treeType: treeType, width: width, next: 2}
+	stream := map[string]uint64{treeTypeUnilevel: 1, treeTypeBinary: 2, treeTypeMatrix: 3}[treeType]
+	return &parityGen{rng: rand.New(rand.NewPCG(seed, stream)), treeType: treeType, width: width, next: 2}
 }
 
 // liveTree indexes a subtree read for the generator.
@@ -34,7 +36,7 @@ func indexLive(nodes []SubtreeNode) liveTree {
 			lt.children[*n.ParentID] = append(lt.children[*n.ParentID], n)
 		}
 	}
-	// Sort by slot, so a promote tie picks the lowest slot.
+	// Slot order: the first of tied children must be the lowest slot.
 	for _, kids := range lt.children {
 		slices.SortStableFunc(kids, func(a, b SubtreeNode) int {
 			if a.Position == nil || b.Position == nil {
@@ -156,8 +158,8 @@ func (g *parityGen) remove(lt liveTree, nonRoot []SubtreeNode) parityOp {
 	return parityOp{kind: parityRemove, user: target.UserID, mode: mode}
 }
 
-// promoteCandidates lists the non-root nodes whose earliest child has width
-// children, and those whose earliest children tie on enrolled_at.
+// promoteCandidates lists the non-root nodes with at least two children whose
+// earliest child has width children, and those whose earliest children tie on enrolled_at.
 func promoteCandidates(lt liveTree, width int) (deep, tied []SubtreeNode) {
 	for _, n := range lt.nodes[1:] {
 		kids := lt.children[n.UserID]
@@ -197,7 +199,7 @@ type parityCounts struct {
 	ties, deepSearch, rootRemovals, tankChains, hasChildren int
 }
 
-// observe counts the forced cases op exercises on the tree lt describes.
+// observe counts the ties, deep searches and root removals op would meet on the tree lt describes.
 func (c *parityCounts) observe(op parityOp, lt liveTree, width int) {
 	if op.kind != parityRemove || width == 0 {
 		return
@@ -227,7 +229,8 @@ func (c parityCounts) requireForced(t *testing.T, treeType string) {
 		want = map[string]int{"enrollment ties among promoted siblings": c.ties, "promotions whose direct slots were full": c.deepSearch,
 			"root removals": c.rootRemovals, "chained holding-tank removals": c.tankChains}
 	}
-	for name, n := range want {
+	for _, name := range slices.Sorted(maps.Keys(want)) {
+		n := want[name]
 		if n == 0 {
 			t.Errorf("%s: the run produced no %s", treeType, name)
 		} else {
@@ -251,5 +254,36 @@ func TestParityGen_TheSameSeedDrawsTheSameOps(t *testing.T) {
 	}
 	if a, b := draw(), draw(); !slices.Equal(a, b) {
 		t.Fatalf("two draws from seed 7 differ:\n%v\n%v", a, b)
+	}
+}
+
+func TestParityCounts_ObserveFollowsTheSlotOrderedEarliestChild(t *testing.T) {
+	r := testUserUUID(1)
+	lt := indexLive([]SubtreeNode{
+		vrow(r, "", nil, 0, "", 0),
+		vrow("x", r, intPtr(0), 1, r, 1),
+		vrow("y", r, intPtr(1), 1, r, 1),
+		vrow("a", "x", intPtr(1), 2, r, 3),
+		vrow("b", "x", intPtr(0), 2, r, 3),
+		vrow("c", "y", intPtr(0), 2, r, 2),
+		vrow("b1", "b", intPtr(0), 3, r, 4),
+		vrow("b2", "b", intPtr(1), 3, r, 5),
+		vrow("c1", "c", intPtr(0), 3, r, 4),
+		vrow("c2", "c", intPtr(1), 3, r, 5),
+	})
+
+	deep, tied := promoteCandidates(lt, 2)
+	if len(deep) != 1 || deep[0].UserID != "x" || len(tied) != 1 || tied[0].UserID != "x" {
+		t.Fatalf("deep = %v, tied = %v, want only x in each", deep, tied)
+	}
+
+	var c parityCounts
+	c.observe(parityOp{kind: parityRemove, user: "x", mode: RemovalPromoteEarliest}, lt, 2)
+	c.observe(parityOp{kind: parityRemove, user: "y", mode: RemovalPromoteEarliest}, lt, 2)
+	c.observe(parityOp{kind: parityRemove, user: "x", mode: RemovalHoldingTank}, lt, 2)
+	c.observe(parityOp{kind: parityRemove, user: r, mode: RemovalHoldingTank}, lt, 2)
+	want := parityCounts{ties: 1, deepSearch: 1, rootRemovals: 1}
+	if c != want {
+		t.Fatalf("counts = %+v, want %+v", c, want)
 	}
 }

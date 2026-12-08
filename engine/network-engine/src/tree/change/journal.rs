@@ -56,13 +56,8 @@ impl Journal {
 
     /// Records a node, then hands it back for writing.
     pub(crate) fn node_mut<'a>(&mut self, arena: &'a mut Arena, idx: NodeIndex) -> &'a mut Node {
-        assert!(
-            arena.nodes[idx.0].user_id != Uuid::nil(),
-            "accessed tombstoned slot at index {}",
-            idx.0
-        );
         self.record_node(arena, idx);
-        &mut arena.nodes[idx.0]
+        arena.node_mut(idx)
     }
 
     /// The node's value before this change set, if the journal recorded it.
@@ -318,7 +313,6 @@ mod tests {
         let added = j.alloc(tree.arena_mut(), node(9, None, 0));
         tree.add_slot_entry(&mut j, added);
         tree.remove_slot_entry(&mut j, NodeIndex(3));
-        tree.add_slot_entry(&mut j, NodeIndex(3));
         tree.slots
             .insert(NodeIndex(0), SlotEntry::Binary([Some(added), None]));
         j.record_slot(NodeIndex(0), slots_before.get(&NodeIndex(0)).cloned());

@@ -331,7 +331,9 @@ fn detach_subtree<T: ChangeTree>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::matrix::SpilloverDirection;
     use crate::tree::binary::BinaryTree;
+    use crate::tree::matrix::{MatrixTree, PruningMode};
     use crate::tree::test_helpers::test_uuid;
     use crate::tree::unilevel::UnilevelTree;
 
@@ -513,7 +515,7 @@ mod tests {
         assert_eq!(arena.node(idx(&tree, 4)).sponsor, Some(idx(&tree, 3)));
     }
 
-    fn run_with(tree: &mut UnilevelTree, p: &mut Progress, first: usize, steps: &[Step]) {
+    fn run_with<T: ChangeTree>(tree: &mut T, p: &mut Progress, first: usize, steps: &[Step]) {
         let mut j = Journal::start(tree.arena());
         for (k, step) in steps.iter().enumerate() {
             run_step(tree, &mut j, p, first + k, step).unwrap();
@@ -588,16 +590,6 @@ mod tests {
         );
     }
 
-    use crate::config::matrix::SpilloverDirection;
-    use crate::tree::matrix::{MatrixTree, PruningMode};
-
-    fn run_progress<T: ChangeTree>(tree: &mut T, p: &mut Progress, first: usize, steps: &[Step]) {
-        let mut j = Journal::start(tree.arena());
-        for (k, step) in steps.iter().enumerate() {
-            run_step(tree, &mut j, p, first + k, step).unwrap();
-        }
-    }
-
     fn leaf(n: u8) -> Step {
         Step::DetachLeaf {
             user_id: test_uuid(n),
@@ -636,7 +628,7 @@ mod tests {
         let mut tree = UnilevelTree::new();
         let mut p = Progress::default();
         p.lost_sponsor.insert(NodeIndex(0), 0);
-        run_progress(&mut tree, &mut p, 1, &[root(1)]);
+        run_with(&mut tree, &mut p, 1, &[root(1)]);
         assert_eq!(idx(&tree, 1), NodeIndex(0));
         assert!(p.lost_sponsor.is_empty());
     }
@@ -673,11 +665,26 @@ mod tests {
     }
 
     #[test]
+    fn detach_subtree_refuses_the_root() {
+        let mut tree = uni(&[root(1), place(2, 1, 1)]);
+        assert_eq!(
+            run(
+                &mut tree,
+                &[Step::DetachSubtree {
+                    user_id: test_uuid(1),
+                    to_tank: false
+                }]
+            ),
+            Err(StepRefusal::RootCannotDetach(test_uuid(1)))
+        );
+    }
+
+    #[test]
     fn detach_node_leaves_children_parentless_and_touched() {
         let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 2, 1), place(4, 2, 1)]);
         let (three, four) = (idx(&tree, 3), idx(&tree, 4));
         let mut p = Progress::default();
-        run_progress(
+        run_with(
             &mut tree,
             &mut p,
             0,
@@ -697,7 +704,7 @@ mod tests {
         let mut tree = uni(&[root(1), place(2, 1, 1), place(4, 1, 2)]);
         let four = idx(&tree, 4);
         let mut p = Progress::default();
-        run_progress(&mut tree, &mut p, 0, &[leaf(2)]);
+        run_with(&mut tree, &mut p, 0, &[leaf(2)]);
         assert_eq!(tree.arena().node(four).sponsor, None);
         assert_eq!(p.touched.get(&four), Some(&0));
         assert_eq!(p.lost_sponsor.get(&four), Some(&0));
@@ -709,13 +716,13 @@ mod tests {
         let three = idx(&tree, 3);
         let mut p = Progress::default();
         p.move_subjects.push(three);
-        run_progress(&mut tree, &mut p, 0, &[leaf(2)]);
+        run_with(&mut tree, &mut p, 0, &[leaf(2)]);
         assert_eq!(p.touched.get(&three), Some(&0));
-        run_progress(&mut tree, &mut p, 1, &[leaf(3)]);
+        run_with(&mut tree, &mut p, 1, &[leaf(3)]);
         assert!(!p.touched.contains_key(&three));
         assert!(!p.lost_sponsor.contains_key(&three));
         assert!(!p.move_subjects.contains(&three));
-        run_progress(&mut tree, &mut p, 2, &[place(5, 1, 4), leaf(4)]);
+        run_with(&mut tree, &mut p, 2, &[place(5, 1, 4), leaf(4)]);
         assert_eq!(idx(&tree, 5), three);
         assert_eq!(p.lost_sponsor.get(&three), Some(&3));
     }
@@ -724,7 +731,7 @@ mod tests {
     fn detach_subtree_tombstones_descendants_breadth_first_then_the_user() {
         let mut tree = matrix_with_subtree();
         let mut p = Progress::default();
-        run_progress(
+        run_with(
             &mut tree,
             &mut p,
             0,
@@ -765,7 +772,7 @@ mod tests {
     fn detach_subtree_records_members_with_their_current_sponsor() {
         let mut tree = matrix_with_subtree();
         let mut p = Progress::default();
-        run_progress(
+        run_with(
             &mut tree,
             &mut p,
             0,

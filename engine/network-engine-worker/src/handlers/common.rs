@@ -737,13 +737,6 @@ mod tests {
             (StepRefusal::RootCannotMove(u), "ROOT_CANNOT_MOVE"),
             (StepRefusal::RootCannotDetach(u), "ROOT_CANNOT_DETACH"),
             (
-                StepRefusal::RootDetachLeavesNodes {
-                    user_id: u,
-                    others: 4,
-                },
-                "ROOT_DETACH_LEAVES_NODES",
-            ),
-            (
                 StepRefusal::RootCannotTakeSponsor(u),
                 "ROOT_CANNOT_TAKE_SPONSOR",
             ),
@@ -769,7 +762,6 @@ mod tests {
                 | StepRefusal::TargetInsideOwnSubtree { .. }
                 | StepRefusal::RootCannotMove(_)
                 | StepRefusal::RootCannotDetach(_)
-                | StepRefusal::RootDetachLeavesNodes { .. }
                 | StepRefusal::RootCannotTakeSponsor(_)
                 | StepRefusal::SponsorIsSelf(_)
                 | StepRefusal::SponsorCycle { .. } => {}

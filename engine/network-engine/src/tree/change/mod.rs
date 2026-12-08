@@ -152,10 +152,8 @@ pub enum StepRefusal {
     TargetInsideOwnSubtree { user_id: Uuid, parent_id: Uuid },
     #[error("cannot move the root {0}")]
     RootCannotMove(Uuid),
-    #[error("cannot detach the root {0} with this step")]
+    #[error("cannot detach the root {0}")]
     RootCannotDetach(Uuid),
-    #[error("cannot detach the root {user_id} while other live nodes remain ({others})")]
-    RootDetachLeavesNodes { user_id: Uuid, others: usize },
     #[error("the root {0} cannot take a sponsor")]
     RootCannotTakeSponsor(Uuid),
     #[error("user {0} cannot sponsor itself")]
@@ -174,7 +172,6 @@ impl StepRefusal {
             StepRefusal::TargetInsideOwnSubtree { .. } => Some("TARGET_INSIDE_OWN_SUBTREE"),
             StepRefusal::RootCannotMove(_) => Some("ROOT_CANNOT_MOVE"),
             StepRefusal::RootCannotDetach(_) => Some("ROOT_CANNOT_DETACH"),
-            StepRefusal::RootDetachLeavesNodes { .. } => Some("ROOT_DETACH_LEAVES_NODES"),
             StepRefusal::RootCannotTakeSponsor(_) => Some("ROOT_CANNOT_TAKE_SPONSOR"),
             StepRefusal::SponsorIsSelf(_) => Some("SPONSOR_IS_SELF"),
             StepRefusal::SponsorCycle { .. } => Some("SPONSOR_CYCLE_WOULD_FORM"),
@@ -519,10 +516,6 @@ mod tests {
             },
             StepRefusal::RootCannotMove(u),
             StepRefusal::RootCannotDetach(u),
-            StepRefusal::RootDetachLeavesNodes {
-                user_id: u,
-                others: 1,
-            },
             StepRefusal::RootCannotTakeSponsor(u),
             StepRefusal::SponsorIsSelf(u),
             StepRefusal::SponsorCycle {
@@ -541,7 +534,6 @@ mod tests {
                 "TARGET_INSIDE_OWN_SUBTREE",
                 "ROOT_CANNOT_MOVE",
                 "ROOT_CANNOT_DETACH",
-                "ROOT_DETACH_LEAVES_NODES",
                 "ROOT_CANNOT_TAKE_SPONSOR",
                 "SPONSOR_IS_SELF",
                 "SPONSOR_CYCLE_WOULD_FORM",

@@ -762,7 +762,9 @@ mod tests {
         for (reason, expected) in cases {
             // No wildcard arm: a new StepRefusal variant must get a row above.
             match &reason {
-                StepRefusal::Tree(_) => unreachable!("tree refusals have their own test"),
+                StepRefusal::Tree(_) => {
+                    unreachable!("Tree refusal in the rule-code table: {reason:?}")
+                }
                 StepRefusal::PositionRequired(_)
                 | StepRefusal::PositionNotAllowed { .. }
                 | StepRefusal::TargetInsideOwnSubtree { .. }

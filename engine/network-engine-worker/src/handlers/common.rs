@@ -166,7 +166,7 @@ pub(crate) fn tree_error_code(e: &TreeError) -> &'static str {
 }
 
 /// Maps a `ChangeError` to a `Response` with its wire code.
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn change_error_to_response(request_id: &str, e: ChangeError) -> Response {
     let rid = request_id.to_string();
     match e {
@@ -179,7 +179,7 @@ pub(crate) fn change_error_to_response(request_id: &str, e: ChangeError) -> Resp
                 StepRefusal::Tree(t) => tree_error_code(t),
                 other => other
                     .rule_code()
-                    .expect("a non-tree refusal has a rule code"),
+                    .unwrap_or_else(|| panic!("rule_code returned None for {other:?}")),
             };
             Response::error(
                 rid,
@@ -760,6 +760,19 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
 
         for (reason, expected) in cases {
+            // No wildcard arm: a new StepRefusal variant must get a row above.
+            match &reason {
+                StepRefusal::Tree(_) => unreachable!("tree refusals have their own test"),
+                StepRefusal::PositionRequired(_)
+                | StepRefusal::PositionNotAllowed { .. }
+                | StepRefusal::TargetInsideOwnSubtree { .. }
+                | StepRefusal::RootCannotMove(_)
+                | StepRefusal::RootCannotDetach(_)
+                | StepRefusal::RootDetachLeavesNodes { .. }
+                | StepRefusal::RootCannotTakeSponsor(_)
+                | StepRefusal::SponsorIsSelf(_)
+                | StepRefusal::SponsorCycle { .. } => {}
+            }
             let e = ChangeError::StepRefused {
                 index: 0,
                 kind: StepKind::Place,

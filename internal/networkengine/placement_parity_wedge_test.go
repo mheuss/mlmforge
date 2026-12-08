@@ -2,7 +2,7 @@ package networkengine
 
 import (
 	"context"
-	"fmt"
+	"maps"
 	"testing"
 )
 
@@ -55,7 +55,7 @@ func TestPlacementParity_WedgeTree(t *testing.T) {
 			for _, s := range steps {
 				kinds[s.Kind]++
 			}
-			if fmt.Sprint(kinds) != fmt.Sprint(tc.kinds) {
+			if !maps.Equal(kinds, tc.kinds) {
 				t.Errorf("plan step kinds = %v, want %v", kinds, tc.kinds)
 			}
 
@@ -63,7 +63,7 @@ func TestPlacementParity_WedgeTree(t *testing.T) {
 			if err := p.applyOracle(op); err != nil {
 				t.Fatalf("oracle wedge removal: %v", err)
 			}
-			if err := p.applySubject(op); err != nil {
+			if err := p.applySteps(steps); err != nil {
 				t.Fatalf("subject wedge removal: %v", err)
 			}
 			p.compare(t, "after the wedge removal")
@@ -71,7 +71,7 @@ func TestPlacementParity_WedgeTree(t *testing.T) {
 	}
 }
 
-// buildWedge places the 16,383-node width-2 wedge on both workers, every node sponsored by its parent.
+// buildWedge places the width-2 wedge on both workers, every node sponsored by its parent.
 func buildWedge(t *testing.T, p *parityPair) {
 	t.Helper()
 	ctx := context.Background()

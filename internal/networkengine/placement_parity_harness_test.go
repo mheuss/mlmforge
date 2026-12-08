@@ -171,8 +171,13 @@ func (p *parityPair) applySubject(op parityOp) error {
 			return err
 		}
 	}
+	return p.applySteps(steps)
+}
+
+// applySteps applies steps to the subject and records any members it sends to the tank.
+func (p *parityPair) applySteps(steps []ChangeStep) error {
 	p.events++
-	res, err := p.subject.ApplyChange(ctx, p.structure, steps, fmt.Sprintf("parity-%d", p.events))
+	res, err := p.subject.ApplyChange(context.Background(), p.structure, steps, fmt.Sprintf("parity-%d", p.events))
 	if err != nil {
 		return err
 	}

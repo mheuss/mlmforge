@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -13,8 +14,9 @@ const (
 
 func TestPlacementParity_V1MatchesTodaysEngine(t *testing.T) {
 	start := time.Now()
+	var completed atomic.Int64
 	t.Cleanup(func() {
-		t.Logf("parity: %d seeds of %d operations per tree type, wall time %s", paritySeeds, parityOps, time.Since(start).Round(time.Millisecond))
+		t.Logf("parity: %d seeds of %d operations completed across the tree types, wall time %s", completed.Load(), parityOps, time.Since(start).Round(time.Millisecond))
 	})
 	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
 		t.Run(treeType, func(t *testing.T) {
@@ -25,6 +27,7 @@ func TestPlacementParity_V1MatchesTodaysEngine(t *testing.T) {
 				width := 2 + int(seed%3)
 				p := newParityPair(treeType, width, oracle, subject, fmt.Sprintf("parity-%d", seed))
 				runParitySeed(t, p, newParityGen(seed, treeType, width), seed, &counts)
+				completed.Add(1)
 			}
 			counts.requireForced(t, treeType)
 			if n := sent.ops["place_from_tank"]; n != 0 {
@@ -52,13 +55,11 @@ func runParitySeed(t *testing.T, p *parityPair, gen *parityGen, seed uint64, cou
 		if refusal == policyCodeHasChildren {
 			counts.hasChildren++
 		}
-		if op.kind == parityRemove {
-			tank := refusal == "" && op.mode == RemovalHoldingTank
-			if tank && lastTankAccepted {
-				counts.tankChains++
-			}
-			lastTankAccepted = tank
+		tank := op.kind == parityRemove && refusal == "" && op.mode == RemovalHoldingTank
+		if tank && lastTankAccepted {
+			counts.tankChains++
 		}
+		lastTankAccepted = tank
 		lt = indexLive(p.compare(t, at))
 	}
 	p.drop(t)

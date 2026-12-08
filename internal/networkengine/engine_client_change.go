@@ -101,7 +101,7 @@ type SubtreeNode struct {
 	Sponsored  []string `json:"sponsored"`
 }
 
-// A nil pointer is an absent or null key.
+// subtreeNodeWire is one get_subtree entry as decoded, before its keys are checked.
 type subtreeNodeWire struct {
 	UserID     *string   `json:"user_id"`
 	ParentID   *string   `json:"parent_id"`

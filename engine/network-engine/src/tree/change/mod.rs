@@ -911,4 +911,176 @@ mod tests {
     fn the_result_phase_reads_as_building_the_result() {
         assert_eq!(Phase::Result.to_string(), "building the result");
     }
+
+    use proptest::prelude::*;
+    use proptest::strategy::ValueTree;
+    use proptest::test_runner::TestRunner;
+
+    fn any_user(n: u8) -> impl Strategy<Value = Uuid> {
+        prop_oneof![9 => (1..=n).prop_map(u), 1 => (1..=n + 3).prop_map(u)]
+    }
+
+    fn open_parent(n: u8, w: u8) -> impl Strategy<Value = Uuid> {
+        let first_open = n.saturating_sub(2) / w + 2;
+        prop_oneof![3 => (first_open.min(n)..=n).prop_map(u), 1 => any_user(n)]
+    }
+
+    fn new_user(n: u8) -> impl Strategy<Value = Uuid> {
+        prop_oneof![4 => (n + 1..=n + 3).prop_map(u), 1 => (1..=n + 3).prop_map(u)]
+    }
+
+    fn any_position(w: u8, slots: bool) -> BoxedStrategy<Option<u8>> {
+        if slots {
+            prop_oneof![1 => Just(None), 6 => (0..w).prop_map(Some), 1 => Just(Some(w))].boxed()
+        } else {
+            prop_oneof![Just(None), Just(Some(0))].boxed()
+        }
+    }
+
+    fn any_step(n: u8, w: u8, slots: bool) -> impl Strategy<Value = Step> {
+        let user = move || any_user(n);
+        let pos = move || any_position(w, slots);
+        prop_oneof![
+            1 => user().prop_map(|user_id| Step::PlaceRoot {
+                user_id,
+                enrolled_at: 0
+            }),
+            4 => (new_user(n), open_parent(n, w), pos(), user()).prop_map(
+                |(user_id, parent_id, position, sponsor_id)| Step::Place {
+                    user_id,
+                    parent_id,
+                    position,
+                    sponsor_id,
+                    enrolled_at: 0,
+                }
+            ),
+            3 => (user(), open_parent(n, w), pos()).prop_map(|(user_id, parent_id, position)| Step::Move {
+                user_id,
+                parent_id,
+                position
+            }),
+            2 => user().prop_map(|user_id| Step::DetachLeaf { user_id }),
+            1 => user().prop_map(|user_id| Step::DetachNode { user_id }),
+            1 => (user(), any::<bool>())
+                .prop_map(|(user_id, to_tank)| Step::DetachSubtree { user_id, to_tank }),
+            3 => (user(), user()).prop_map(|(user_id, sponsor_id)| Step::SetSponsor {
+                user_id,
+                sponsor_id
+            }),
+        ]
+    }
+
+    fn stamped(mut steps: Vec<Step>) -> Vec<Step> {
+        for (i, step) in steps.iter_mut().enumerate() {
+            if let Step::PlaceRoot { enrolled_at, .. } | Step::Place { enrolled_at, .. } = step {
+                *enrolled_at = 1000 + i as i64;
+            }
+        }
+        steps
+    }
+
+    fn change_set(w: u8, slots: bool) -> impl Strategy<Value = (u8, Vec<Step>)> {
+        (1u8..=40).prop_flat_map(move |n| {
+            (
+                Just(n),
+                proptest::collection::vec(any_step(n, w, slots), 1..=8).prop_map(stamped),
+            )
+        })
+    }
+
+    fn complete_tree_steps(n: u8, w: u8, slots: bool) -> Vec<Step> {
+        let mut steps = vec![Step::PlaceRoot {
+            user_id: u(1),
+            enrolled_at: 1,
+        }];
+        for k in 2..=n {
+            let parent = (k - 2) / w + 1;
+            steps.push(put(k, parent, slots.then_some((k - 2) % w), parent));
+        }
+        steps
+    }
+
+    macro_rules! change_set_properties {
+        ($name:ident, $ty:ty, $fresh:expr, $w:expr, $slots:expr) => {
+            mod $name {
+                use super::*;
+
+                const W: u8 = $w;
+                const SLOTS: bool = $slots;
+
+                fn built_tree(n: u8) -> $ty {
+                    let mut tree = $fresh;
+                    tree.apply_change(&complete_tree_steps(n, W, SLOTS))
+                        .expect("the complete tree is accepted");
+                    tree
+                }
+
+                proptest! {
+                    #![proptest_config(ProptestConfig::with_cases(256))]
+
+                    #[test]
+                    fn a_change_set_is_kept_whole_or_not_at_all((n, steps) in change_set(W, SLOTS)) {
+                        let mut tree = built_tree(n);
+                        let before = snapshot(&tree);
+                        match tree.apply_change(&steps) {
+                            Ok(_) => prop_assert!(tree.validate_restored().is_ok()),
+                            Err(ChangeError::RestoreFailed { .. }) => prop_assert!(false, "restore failed"),
+                            Err(_) => prop_assert_eq!(snapshot(&tree), before),
+                        }
+                    }
+
+                    #[test]
+                    fn check_change_gives_the_same_answer_as_apply_change((n, steps) in change_set(W, SLOTS)) {
+                        let mut a = built_tree(n);
+                        let mut b = built_tree(n);
+                        prop_assert_eq!(a.check_change(&steps), b.apply_change(&steps).map(|_| ()));
+                    }
+
+                    #[test]
+                    fn two_fresh_trees_give_the_same_result((n, steps) in change_set(W, SLOTS)) {
+                        let mut a = built_tree(n);
+                        let mut b = built_tree(n);
+                        prop_assert_eq!(a.apply_change(&steps), b.apply_change(&steps));
+                        prop_assert_eq!(snapshot(&a), snapshot(&b));
+                    }
+                }
+
+                #[test]
+                fn at_least_one_change_set_in_ten_is_accepted() {
+                    let mut runner = TestRunner::deterministic();
+                    let strategy = change_set(W, SLOTS);
+                    let total = 1000;
+                    let mut accepted = 0;
+                    let mut by_kind = std::collections::BTreeMap::new();
+                    for _ in 0..total {
+                        let (n, steps) = strategy.new_tree(&mut runner).unwrap().current();
+                        if built_tree(n).apply_change(&steps).is_ok() {
+                            accepted += 1;
+                            for step in &steps {
+                                *by_kind.entry(step.kind().to_string()).or_insert(0) += 1;
+                            }
+                        }
+                    }
+                    println!("{}: {accepted} of {total} change sets accepted; accepted steps by kind {by_kind:?}", stringify!($name));
+                    assert!(accepted * 10 >= total, "{accepted} of {total} change sets accepted");
+                }
+            }
+        };
+    }
+
+    change_set_properties!(
+        unilevel_change_sets,
+        UnilevelTree,
+        UnilevelTree::new(),
+        3,
+        false
+    );
+    change_set_properties!(binary_change_sets, BinaryTree, BinaryTree::new(), 2, true);
+    change_set_properties!(
+        matrix_change_sets,
+        MatrixTree,
+        MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap(),
+        3,
+        true
+    );
 }

@@ -199,18 +199,6 @@ fn set_sponsor<T: ChangeTree>(
     Ok(())
 }
 
-fn move_node<T: ChangeTree>(
-    _tree: &mut T,
-    _j: &mut Journal,
-    _p: &mut Progress,
-    _i: usize,
-    _user_id: Uuid,
-    _parent_id: Uuid,
-    _position: Option<u8>,
-) -> Result<(), StepRefusal> {
-    Ok(())
-}
-
 /// Tombstones one node whose parent link is already handled.
 fn tombstone_node<T: ChangeTree>(
     tree: &mut T,
@@ -335,11 +323,118 @@ fn detach_subtree<T: ChangeTree>(
     Ok(())
 }
 
+fn move_node<T: ChangeTree>(
+    tree: &mut T,
+    j: &mut Journal,
+    p: &mut Progress,
+    i: usize,
+    user_id: Uuid,
+    parent_id: Uuid,
+    position: Option<u8>,
+) -> Result<(), StepRefusal> {
+    let idx = tree.arena().resolve(user_id)?;
+    let parent = tree.arena().resolve(parent_id)?;
+    if tree.arena().root == Some(idx) {
+        return Err(StepRefusal::RootCannotMove(user_id));
+    }
+    let mut cursor = Some(parent);
+    for _ in 0..=tree.arena().nodes.len() {
+        match cursor {
+            Some(c) if c == idx => {
+                return Err(StepRefusal::TargetInsideOwnSubtree { user_id, parent_id });
+            }
+            Some(c) => cursor = tree.arena().nodes[c.0].parent,
+            None => break,
+        }
+    }
+    tree.detach_from_parent(j, idx);
+    tree.check_slot(parent, position)?;
+    tree.attach(j, idx, parent, position);
+    p.move_subjects.push(idx);
+    p.touched.insert(idx, i);
+    Ok(())
+}
+
+/// Sets the depth of every placed or moved node and of its descendants.
+pub(crate) fn recompute_depths<T: ChangeTree>(tree: &mut T, j: &mut Journal, p: &Progress) {
+    let starts: Vec<NodeIndex> = p
+        .placed
+        .iter()
+        .chain(p.move_subjects.iter())
+        .copied()
+        .collect();
+    for start in starts {
+        if tree.arena().nodes[start.0].user_id.is_nil() {
+            continue;
+        }
+        let mut hops = 0u32;
+        let mut cursor = start;
+        let mut reached_root = false;
+        for _ in 0..=tree.arena().nodes.len() {
+            match tree.arena().nodes[cursor.0].parent {
+                Some(up) => {
+                    hops += 1;
+                    cursor = up;
+                }
+                None => {
+                    reached_root = tree.arena().root == Some(cursor);
+                    break;
+                }
+            }
+        }
+        if !reached_root {
+            continue;
+        }
+        let mut queue = std::collections::VecDeque::from([(start, hops)]);
+        while let Some((n, depth)) = queue.pop_front() {
+            if tree.arena().nodes[n.0].depth != depth {
+                j.node_mut(tree.arena_mut(), n).depth = depth;
+            }
+            for &c in &tree.arena().nodes[n.0].children {
+                queue.push_back((c, depth + 1));
+            }
+        }
+    }
+}
+
+/// Every live node, present before this change set, whose parent, slot or depth changed.
+pub(crate) fn moved_nodes<T: ChangeTree>(
+    tree: &T,
+    j: &Journal,
+    p: &Progress,
+) -> Vec<super::MovedNode> {
+    let arena = tree.arena();
+    let mut moved: Vec<super::MovedNode> = arena
+        .index
+        .values()
+        .copied()
+        .filter(|idx| !p.placed.contains(idx))
+        .filter_map(|idx| {
+            let now = &arena.nodes[idx.0];
+            let prior = j.prior_node(idx)?;
+            let changed = prior.user_id == now.user_id
+                && (prior.parent != now.parent
+                    || prior.depth != now.depth
+                    || p.move_subjects.contains(&idx));
+            let parent = now.parent?;
+            changed.then(|| super::MovedNode {
+                user_id: now.user_id,
+                parent_id: arena.nodes[parent.0].user_id,
+                position: tree.position_of(idx),
+                depth: now.depth,
+            })
+        })
+        .collect();
+    moved.sort_by_key(|m| m.user_id);
+    moved
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::matrix::SpilloverDirection;
     use crate::tree::binary::BinaryTree;
+    use crate::tree::change::MovedNode;
     use crate::tree::matrix::{MatrixTree, PruningMode};
     use crate::tree::test_helpers::test_uuid;
     use crate::tree::unilevel::UnilevelTree;
@@ -828,5 +923,145 @@ mod tests {
                 members: vec![member(4, 2), member(5, 1), member(8, 4), member(2, 1)],
             }]
         );
+    }
+
+    fn run_all<T: ChangeTree>(tree: &mut T, steps: &[Step]) -> (Journal, Progress) {
+        let mut j = Journal::start(tree.arena());
+        let mut p = Progress::default();
+        for (i, step) in steps.iter().enumerate() {
+            run_step(tree, &mut j, &mut p, i, step).unwrap();
+        }
+        (j, p)
+    }
+
+    fn mv(n: u8, parent: u8, position: Option<u8>) -> Step {
+        Step::Move {
+            user_id: test_uuid(n),
+            parent_id: test_uuid(parent),
+            position,
+        }
+    }
+
+    fn promote_tree() -> MatrixTree {
+        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        run(
+            &mut tree,
+            &[
+                root(1),
+                at(2, 1, 0, 1),
+                at(4, 2, 0, 1),
+                at(5, 2, 1, 1),
+                at(8, 4, 0, 1),
+            ],
+        )
+        .unwrap();
+        tree
+    }
+
+    fn promote_steps() -> Vec<Step> {
+        vec![
+            Step::DetachNode {
+                user_id: test_uuid(2),
+            },
+            mv(4, 1, Some(0)),
+            mv(5, 4, Some(1)),
+        ]
+    }
+
+    #[test]
+    fn move_refuses_the_root() {
+        let mut tree = uni(&[root(1), place(2, 1, 1)]);
+        assert_eq!(
+            run(&mut tree, &[mv(1, 2, None)]),
+            Err(StepRefusal::RootCannotMove(test_uuid(1)))
+        );
+    }
+
+    #[test]
+    fn move_refuses_a_target_inside_its_own_subtree() {
+        let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 2, 1), place(4, 3, 1)]);
+        assert_eq!(
+            run(&mut tree, &[mv(2, 4, None)]),
+            Err(StepRefusal::TargetInsideOwnSubtree {
+                user_id: test_uuid(2),
+                parent_id: test_uuid(4)
+            })
+        );
+        assert_eq!(
+            run(&mut tree, &[mv(2, 2, None)]),
+            Err(StepRefusal::TargetInsideOwnSubtree {
+                user_id: test_uuid(2),
+                parent_id: test_uuid(2)
+            })
+        );
+    }
+
+    #[test]
+    fn move_refuses_an_occupied_slot() {
+        let mut tree = BinaryTree::new();
+        run(
+            &mut tree,
+            &[root(1), at(2, 1, 0, 1), at(3, 1, 1, 1), at(4, 2, 0, 1)],
+        )
+        .unwrap();
+        assert!(matches!(
+            run(&mut tree, &[mv(4, 1, Some(1))]),
+            Err(StepRefusal::Tree(TreeError::PositionOccupied {
+                position: 1,
+                ..
+            }))
+        ));
+    }
+
+    #[test]
+    fn move_into_its_own_current_slot_is_allowed() {
+        let mut tree = BinaryTree::new();
+        run(&mut tree, &[root(1), at(2, 1, 0, 1)]).unwrap();
+        let (mut j, p) = run_all(&mut tree, &[mv(2, 1, Some(0))]);
+        recompute_depths(&mut tree, &mut j, &p);
+        assert_eq!(
+            moved_nodes(&tree, &j, &p),
+            vec![MovedNode {
+                user_id: test_uuid(2),
+                parent_id: test_uuid(1),
+                position: Some(0),
+                depth: 1
+            }]
+        );
+    }
+
+    #[test]
+    fn unilevel_move_appends_to_the_new_parent() {
+        let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 1, 1), place(4, 2, 1)]);
+        run(&mut tree, &[mv(4, 1, None)]).unwrap();
+        assert_eq!(
+            tree.arena().node(idx(&tree, 1)).children,
+            vec![idx(&tree, 2), idx(&tree, 3), idx(&tree, 4)]
+        );
+    }
+
+    #[test]
+    fn promote_shape_recomputes_depths() {
+        let mut tree = promote_tree();
+        let (mut j, p) = run_all(&mut tree, &promote_steps());
+        recompute_depths(&mut tree, &mut j, &p);
+        let depth = |n: u8| tree.arena().node(idx(&tree, n)).depth;
+        assert_eq!((depth(4), depth(5), depth(8)), (1, 2, 2));
+    }
+
+    #[test]
+    fn moved_lists_every_live_node_whose_parent_slot_or_depth_changed() {
+        let mut tree = promote_tree();
+        let (mut j, p) = run_all(&mut tree, &promote_steps());
+        recompute_depths(&mut tree, &mut j, &p);
+        let m = |n: u8, parent: u8, position: u8, depth: u32| MovedNode {
+            user_id: test_uuid(n),
+            parent_id: test_uuid(parent),
+            position: Some(position),
+            depth,
+        };
+        let mut expected = vec![m(4, 1, 0, 1), m(5, 4, 1, 2), m(8, 4, 0, 2)];
+        expected.sort_by_key(|x| x.user_id);
+        assert_eq!(moved_nodes(&tree, &j, &p), expected);
     }
 }

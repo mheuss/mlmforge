@@ -9007,7 +9007,7 @@ fn no_profile_in_the_workspace_sets_panic_abort() {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
             !has_abort(&text),
-            "{} sets panic = \"abort\"",
+            "{} reads panic=abort once whitespace is dropped and single quotes read as double",
             path.display()
         );
     }
@@ -9021,7 +9021,7 @@ fn no_profile_in_the_workspace_sets_panic_abort() {
         if let Ok(text) = std::fs::read_to_string(&path) {
             assert!(
                 !has_abort(&text),
-                "{} sets panic = \"abort\"",
+                "{} reads panic=abort once whitespace is dropped and single quotes read as double",
                 path.display()
             );
         }

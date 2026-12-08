@@ -1,12 +1,14 @@
 {
-    "description": "apply_change answers a full result: moved is sorted by user ID though the steps moved 7 before 6, and tombstoned and members are in tombstone order, children before their parent",
+    "description": "apply_change answers a full result on a width-5 matrix. moved is sorted by user ID [7, 8, 9], which differs from step order [9, 7, 8], arena order [9, 8, 7] and position order [8, 9, 7]. tombstoned and members are breadth-first, then the detached user: [3, 4, 5, 2], where a depth-first walk would give [3, 5, 4, 2]",
     "setup": [
         {
             "id": "s-1",
             "op": "create_tree",
             "params": {
                 "structure": "test",
-                "tree_type": "unilevel"
+                "tree_type": "matrix",
+                "width": 5,
+                "spillover": "breadth_first"
             }
         },
         {
@@ -20,67 +22,97 @@
         },
         {
             "id": "s-3",
-            "op": "add_node",
+            "op": "add_node_at",
             "params": {
                 "structure": "test",
                 "user_id": "00000000-0000-0000-0000-000000000002",
                 "parent_id": "00000000-0000-0000-0000-000000000001",
                 "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "position": 0,
                 "enrolled_at": 2
             }
         },
         {
             "id": "s-4",
-            "op": "add_node",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000005",
-                "parent_id": "00000000-0000-0000-0000-000000000001",
-                "sponsor_id": "00000000-0000-0000-0000-000000000001",
-                "enrolled_at": 5
-            }
-        },
-        {
-            "id": "s-5",
-            "op": "add_node",
+            "op": "add_node_at",
             "params": {
                 "structure": "test",
                 "user_id": "00000000-0000-0000-0000-000000000003",
                 "parent_id": "00000000-0000-0000-0000-000000000002",
                 "sponsor_id": "00000000-0000-0000-0000-000000000002",
+                "position": 0,
                 "enrolled_at": 3
             }
         },
         {
-            "id": "s-6",
-            "op": "add_node",
+            "id": "s-5",
+            "op": "add_node_at",
             "params": {
                 "structure": "test",
                 "user_id": "00000000-0000-0000-0000-000000000004",
                 "parent_id": "00000000-0000-0000-0000-000000000002",
                 "sponsor_id": "00000000-0000-0000-0000-000000000002",
+                "position": 1,
                 "enrolled_at": 4
             }
         },
         {
+            "id": "s-6",
+            "op": "add_node_at",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000005",
+                "parent_id": "00000000-0000-0000-0000-000000000003",
+                "sponsor_id": "00000000-0000-0000-0000-000000000003",
+                "position": 0,
+                "enrolled_at": 5
+            }
+        },
+        {
             "id": "s-7",
-            "op": "add_node",
+            "op": "add_node_at",
             "params": {
                 "structure": "test",
                 "user_id": "00000000-0000-0000-0000-000000000006",
-                "parent_id": "00000000-0000-0000-0000-000000000005",
+                "parent_id": "00000000-0000-0000-0000-000000000001",
                 "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "position": 1,
                 "enrolled_at": 6
             }
         },
         {
             "id": "s-8",
-            "op": "add_node",
+            "op": "add_node_at",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000009",
+                "parent_id": "00000000-0000-0000-0000-000000000006",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "position": 0,
+                "enrolled_at": 9
+            }
+        },
+        {
+            "id": "s-9",
+            "op": "add_node_at",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000008",
+                "parent_id": "00000000-0000-0000-0000-000000000006",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "position": 1,
+                "enrolled_at": 8
+            }
+        },
+        {
+            "id": "s-10",
+            "op": "add_node_at",
             "params": {
                 "structure": "test",
                 "user_id": "00000000-0000-0000-0000-000000000007",
                 "parent_id": "00000000-0000-0000-0000-000000000006",
                 "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "position": 2,
                 "enrolled_at": 7
             }
         }
@@ -94,13 +126,21 @@
             "steps": [
                 {
                     "kind": "move",
-                    "user_id": "00000000-0000-0000-0000-000000000007",
-                    "parent_id": "00000000-0000-0000-0000-000000000001"
+                    "user_id": "00000000-0000-0000-0000-000000000009",
+                    "parent_id": "00000000-0000-0000-0000-000000000001",
+                    "position": 3
                 },
                 {
                     "kind": "move",
-                    "user_id": "00000000-0000-0000-0000-000000000006",
-                    "parent_id": "00000000-0000-0000-0000-000000000001"
+                    "user_id": "00000000-0000-0000-0000-000000000007",
+                    "parent_id": "00000000-0000-0000-0000-000000000001",
+                    "position": 4
+                },
+                {
+                    "kind": "move",
+                    "user_id": "00000000-0000-0000-0000-000000000008",
+                    "parent_id": "00000000-0000-0000-0000-000000000001",
+                    "position": 2
                 },
                 {
                     "kind": "detach_subtree",
@@ -117,25 +157,32 @@
             "tombstoned": [
                 "00000000-0000-0000-0000-000000000003",
                 "00000000-0000-0000-0000-000000000004",
+                "00000000-0000-0000-0000-000000000005",
                 "00000000-0000-0000-0000-000000000002"
             ],
             "moved": [
                 {
-                    "user_id": "00000000-0000-0000-0000-000000000006",
+                    "user_id": "00000000-0000-0000-0000-000000000007",
                     "parent_id": "00000000-0000-0000-0000-000000000001",
-                    "position": null,
+                    "position": 4,
                     "depth": 1
                 },
                 {
-                    "user_id": "00000000-0000-0000-0000-000000000007",
+                    "user_id": "00000000-0000-0000-0000-000000000008",
                     "parent_id": "00000000-0000-0000-0000-000000000001",
-                    "position": null,
+                    "position": 2,
+                    "depth": 1
+                },
+                {
+                    "user_id": "00000000-0000-0000-0000-000000000009",
+                    "parent_id": "00000000-0000-0000-0000-000000000001",
+                    "position": 3,
                     "depth": 1
                 }
             ],
             "detached_subtrees": [
                 {
-                    "step_index": 2,
+                    "step_index": 3,
                     "to_tank": false,
                     "members": [
                         {
@@ -147,6 +194,11 @@
                             "user_id": "00000000-0000-0000-0000-000000000004",
                             "sponsor_id": "00000000-0000-0000-0000-000000000002",
                             "enrolled_at": 4
+                        },
+                        {
+                            "user_id": "00000000-0000-0000-0000-000000000005",
+                            "sponsor_id": "00000000-0000-0000-0000-000000000003",
+                            "enrolled_at": 5
                         },
                         {
                             "user_id": "00000000-0000-0000-0000-000000000002",

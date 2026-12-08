@@ -1356,7 +1356,7 @@ return project(result.Tombstoned, result.Moved, result.DetachedSubtrees)
 **Added:** Unreleased (MLM-1249)
 **Files:** `engine/network-engine/src/tree/change/subtree.rs`, `engine/network-engine-worker/src/handlers/change.rs`, `internal/networkengine/engine_client_change.go`
 
-**Problem:** A caller that plans a change set needs every node under a user, with each node's parent, slot, depth and sponsor, without making one call per node.
+**Problem:** A caller that plans a change set needs every node under a user, with parent, slot, depth and sponsor, in one call.
 
 **Solution:** `GetSubtree` returns every node in a user's subtree as `SubtreeNode`s, breadth-first, with each parent's children in order. Each entry carries the parent, position, depth, sponsor, enrollment time and the users it sponsors.
 
@@ -1384,7 +1384,7 @@ for _, n := range nodes {
 **Added:** Unreleased (MLM-1249)
 **Files:** `engine/network-engine-worker/src/handlers/common.rs`, `engine/network-engine-worker/src/handlers/change.rs`, `engine/network-engine-worker/src/state.rs`, `engine/network-engine-worker/src/handlers/tree.rs`
 
-**Problem:** A panic during a change set, or a failed journal restore, can leave a tree half-changed, and serving calls from it would hand out wrong state.
+**Problem:** A panic or failed journal restore mid-change can leave a tree half-changed, so calls served from it would return wrong state.
 
 **Solution:** The worker records the structure in its unusable map, with the cause, the phase and the event ID. `refuse_unusable` runs first in every lookup that reads or changes a structure, so each such op answers `TREE_UNUSABLE` with that detail. `drop_structure` clears it.
 
@@ -1401,7 +1401,7 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 ```
 
 **Notes:**
-- Every op except `drop_structure` that reads or changes a structure under that name answers `TREE_UNUSABLE`, board plan and streamline ops included. A new handler that reads `state.trees` directly has to call `refuse_unusable` first.
-- `create_tree` and `restore_snapshot` answer `TREE_EXISTS` for that name, with a message that names the unusable tree.
+- Every op on the existing structure answers `TREE_UNUSABLE`, board plan and streamline ops included. `drop_structure` is the exception. A new handler that reads `state.trees` directly has to call `refuse_unusable` first.
+- Every op that creates or restores a structure under that name answers `TREE_EXISTS`. Only `create_tree` and `restore_snapshot` say an unusable tree holds the name.
 - The process stays up. Only the one structure stops serving calls.
 - A panic does not attempt a restore. The tree is left as the steps left it.

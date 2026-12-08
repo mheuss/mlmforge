@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::arena::Arena;
+use super::change::StepRefusal;
+use super::change::journal::{Journal, SlotEntry};
 use super::error::TreeError;
 use super::node::{Node, NodeIndex, Responsored};
 use crate::config::matrix::SpilloverDirection;
@@ -1097,10 +1099,132 @@ impl std::fmt::Debug for MatrixTree {
     }
 }
 
+impl crate::tree::change::ChangeTree for MatrixTree {
+    fn arena(&self) -> &Arena {
+        &self.arena
+    }
+    fn arena_mut(&mut self) -> &mut Arena {
+        &mut self.arena
+    }
+
+    fn check_slot(&self, parent: NodeIndex, position: Option<u8>) -> Result<(), StepRefusal> {
+        let parent_id = self.arena.node(parent).user_id;
+        let position = position.ok_or(StepRefusal::PositionRequired(parent_id))?;
+        if position >= self.width {
+            return Err(TreeError::PositionBeyondWidth {
+                user_id: parent_id,
+                position: position as usize,
+                width: self.width as usize,
+            }
+            .into());
+        }
+        if self.slots[&parent][position as usize].is_some() {
+            return Err(TreeError::PositionOccupied {
+                user_id: parent_id,
+                position: position as usize,
+            }
+            .into());
+        }
+        Ok(())
+    }
+
+    fn attach(
+        &mut self,
+        j: &mut Journal,
+        child: NodeIndex,
+        parent: NodeIndex,
+        position: Option<u8>,
+    ) {
+        let position = position.expect("check_slot runs before attach") as usize;
+        j.record_slot(parent, self.slot_entry(parent));
+        self.slots
+            .get_mut(&parent)
+            .expect("live node has a slot entry")[position] = Some(child);
+        j.node_mut(&mut self.arena, parent);
+        self.rebuild_children(parent);
+        j.node_mut(&mut self.arena, child).parent = Some(parent);
+    }
+
+    fn detach_from_parent(&mut self, j: &mut Journal, child: NodeIndex) {
+        if let Some(parent) = self.arena.node(child).parent {
+            j.record_slot(parent, self.slot_entry(parent));
+            let slots = self
+                .slots
+                .get_mut(&parent)
+                .expect("live node has a slot entry");
+            for slot in slots.iter_mut() {
+                if *slot == Some(child) {
+                    *slot = None;
+                }
+            }
+            j.node_mut(&mut self.arena, parent);
+            self.rebuild_children(parent);
+        }
+        j.node_mut(&mut self.arena, child).parent = None;
+    }
+
+    fn position_of(&self, child: NodeIndex) -> Option<u8> {
+        let parent = self.arena.node(child).parent?;
+        self.slots[&parent]
+            .iter()
+            .position(|s| *s == Some(child))
+            .map(|p| p as u8)
+    }
+
+    fn slot_entry(&self, idx: NodeIndex) -> Option<SlotEntry> {
+        self.slots.get(&idx).map(|s| SlotEntry::Matrix(s.clone()))
+    }
+
+    fn put_slot_entry(&mut self, idx: NodeIndex, entry: Option<SlotEntry>) {
+        match entry {
+            Some(SlotEntry::Matrix(s)) => {
+                self.slots.insert(idx, s);
+            }
+            None => {
+                self.slots.remove(&idx);
+            }
+            Some(SlotEntry::Binary(_)) => unreachable!("a matrix tree records matrix slot entries"),
+        }
+    }
+
+    fn add_slot_entry(&mut self, j: &mut Journal, idx: NodeIndex) {
+        j.record_slot(idx, self.slot_entry(idx));
+        self.slots.insert(idx, vec![None; self.width as usize]);
+    }
+
+    fn remove_slot_entry(&mut self, j: &mut Journal, idx: NodeIndex) {
+        j.record_slot(idx, self.slot_entry(idx));
+        self.slots.remove(&idx);
+    }
+
+    fn check_new_user(&self, user_id: Uuid) -> Result<(), TreeError> {
+        if self.holding_tank.iter().any(|e| e.user_id == user_id) {
+            return Err(TreeError::UserInHoldingTank(user_id));
+        }
+        Ok(())
+    }
+    fn slot_conflict(&self, parent: NodeIndex) -> bool {
+        let Some(slots) = self.slots.get(&parent) else {
+            return true;
+        };
+        let occupied: Vec<NodeIndex> = slots.iter().flatten().copied().collect();
+        let mut unique = occupied.clone();
+        unique.sort();
+        unique.dedup();
+        unique.len() != occupied.len() || occupied != self.arena.node(parent).children
+    }
+
+    fn validate(&self) -> Result<(), SnapshotConsistencyError> {
+        self.validate_restored()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::matrix::SpilloverDirection;
+    use crate::tree::change::journal::Journal;
+    use crate::tree::change::{ChangeTree, StepRefusal};
     use crate::tree::test_helpers::test_uuid;
 
     fn matrix_pair() -> (MatrixTree, NodeIndex) {
@@ -3910,5 +4034,116 @@ mod tests {
         assert_eq!(tree.get_holding_tank(None).len(), 1);
 
         assert_eq!(tree.user_ids(), vec![test_uuid(1)]);
+    }
+
+    fn change_node(n: u8) -> Node {
+        Node {
+            user_id: test_uuid(n),
+            parent: None,
+            children: vec![],
+            sponsor: None,
+            sponsored: vec![],
+            depth: 1,
+            enrolled_at: n as i64,
+        }
+    }
+
+    #[test]
+    fn change_tree_check_slot_refuses_bad_positions() {
+        let (tree, child) = change_matrix_pair();
+        let root = tree.arena.node(child).parent.unwrap();
+        assert_eq!(
+            ChangeTree::check_slot(&tree, root, None),
+            Err(StepRefusal::PositionRequired(test_uuid(1)))
+        );
+        assert!(matches!(
+            ChangeTree::check_slot(&tree, root, Some(3)),
+            Err(StepRefusal::Tree(TreeError::PositionBeyondWidth {
+                width: 3,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            ChangeTree::check_slot(&tree, root, Some(0)),
+            Err(StepRefusal::Tree(TreeError::PositionOccupied {
+                position: 0,
+                ..
+            }))
+        ));
+        assert_eq!(ChangeTree::check_slot(&tree, root, Some(1)), Ok(()));
+    }
+
+    #[test]
+    fn change_tree_attach_then_detach_restores_the_tree() {
+        let (mut tree, child) = change_matrix_pair();
+        let root = tree.arena.node(child).parent.unwrap();
+        let before = serde_json::to_value(&tree).unwrap();
+        let mut j = Journal::start(ChangeTree::arena(&tree));
+        let n = j.alloc(ChangeTree::arena_mut(&mut tree), change_node(9));
+        tree.add_slot_entry(&mut j, n);
+        tree.attach(&mut j, n, root, Some(1));
+        assert_eq!(tree.arena.node(root).children, vec![child, n]);
+        tree.detach_from_parent(&mut j, n);
+        tree.remove_slot_entry(&mut j, n);
+        j.tombstone(ChangeTree::arena_mut(&mut tree), n);
+        j.restore(&mut tree);
+        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
+    }
+
+    #[test]
+    fn change_tree_attach_keeps_children_in_slot_order() {
+        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let root = tree.add_root(test_uuid(1), 0).unwrap();
+        let mut j = Journal::start(ChangeTree::arena(&tree));
+        let a = j.alloc(ChangeTree::arena_mut(&mut tree), change_node(2));
+        tree.add_slot_entry(&mut j, a);
+        let b = j.alloc(ChangeTree::arena_mut(&mut tree), change_node(3));
+        tree.add_slot_entry(&mut j, b);
+        tree.attach(&mut j, a, root, Some(1));
+        tree.attach(&mut j, b, root, Some(0));
+        assert_eq!(tree.arena.node(root).children, vec![b, a]);
+        assert_eq!(tree.position_of(a), Some(1));
+        assert_eq!(tree.position_of(b), Some(0));
+    }
+
+    #[test]
+    fn change_tree_position_of_reads_the_slot() {
+        let (tree, child) = change_matrix_pair();
+        let root = tree.arena.node(child).parent.unwrap();
+        assert_eq!(tree.position_of(child), Some(0));
+        assert_eq!(tree.position_of(root), None);
+    }
+
+    #[test]
+    fn change_tree_slot_conflict_reads_the_slot_map() {
+        let (tree, child) = change_matrix_pair();
+        let root = tree.arena.node(child).parent.unwrap();
+        assert!(!tree.slot_conflict(root));
+
+        let (mut doubled, child) = change_matrix_pair();
+        doubled.slots.get_mut(&root).unwrap()[1] = Some(child);
+        assert!(doubled.slot_conflict(root));
+
+        let (mut cleared, _) = change_matrix_pair();
+        cleared.slots.get_mut(&root).unwrap()[0] = None;
+        assert!(cleared.slot_conflict(root));
+    }
+
+    fn change_matrix_pair() -> (MatrixTree, NodeIndex) {
+        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        tree.add_root(test_uuid(1), 0).unwrap();
+        tree.add_node(test_uuid(2), test_uuid(1), 0).unwrap();
+        let child = tree.arena.resolve(test_uuid(2)).unwrap();
+        (tree, child)
+    }
+
+    #[test]
+    fn change_tree_check_new_user_refuses_a_tanked_user() {
+        let tree = tree_with_tanked_user();
+        assert_eq!(
+            tree.check_new_user(test_uuid(2)),
+            Err(TreeError::UserInHoldingTank(test_uuid(2)))
+        );
+        assert_eq!(tree.check_new_user(test_uuid(3)), Ok(()));
     }
 }

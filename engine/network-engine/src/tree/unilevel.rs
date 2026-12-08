@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::arena::Arena;
+use super::change::StepRefusal;
+use super::change::journal::{Journal, SlotEntry};
 use super::error::TreeError;
 use super::node::{Node, NodeIndex, Responsored};
 use crate::snapshot::SnapshotConsistencyError;
@@ -219,9 +221,57 @@ impl std::fmt::Debug for UnilevelTree {
     }
 }
 
+impl crate::tree::change::ChangeTree for UnilevelTree {
+    fn arena(&self) -> &Arena {
+        &self.arena
+    }
+    fn arena_mut(&mut self) -> &mut Arena {
+        &mut self.arena
+    }
+
+    fn check_slot(&self, parent: NodeIndex, position: Option<u8>) -> Result<(), StepRefusal> {
+        match position {
+            None => Ok(()),
+            Some(position) => Err(StepRefusal::PositionNotAllowed {
+                parent_id: self.arena.node(parent).user_id,
+                position,
+            }),
+        }
+    }
+
+    fn attach(&mut self, j: &mut Journal, child: NodeIndex, parent: NodeIndex, _: Option<u8>) {
+        j.node_mut(&mut self.arena, parent).children.push(child);
+        j.node_mut(&mut self.arena, child).parent = Some(parent);
+    }
+
+    fn detach_from_parent(&mut self, j: &mut Journal, child: NodeIndex) {
+        if let Some(parent) = self.arena.node(child).parent {
+            j.node_mut(&mut self.arena, parent)
+                .children
+                .retain(|&c| c != child);
+        }
+        j.node_mut(&mut self.arena, child).parent = None;
+    }
+
+    fn position_of(&self, _: NodeIndex) -> Option<u8> {
+        None
+    }
+    fn slot_entry(&self, _: NodeIndex) -> Option<SlotEntry> {
+        None
+    }
+    fn put_slot_entry(&mut self, _: NodeIndex, _: Option<SlotEntry>) {}
+    fn add_slot_entry(&mut self, _: &mut Journal, _: NodeIndex) {}
+    fn remove_slot_entry(&mut self, _: &mut Journal, _: NodeIndex) {}
+    fn validate(&self) -> Result<(), SnapshotConsistencyError> {
+        self.validate_restored()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tree::change::journal::Journal;
+    use crate::tree::change::{ChangeTree, StepRefusal};
     use crate::tree::test_helpers::{test_uuid, test_uuid_u16};
 
     #[test]
@@ -1158,5 +1208,68 @@ mod tests {
             tree.check_remove_node(test_uuid(99)),
             Err(TreeError::UserNotFound(test_uuid(99)))
         );
+    }
+
+    fn change_node(n: u8) -> Node {
+        Node {
+            user_id: test_uuid(n),
+            parent: None,
+            children: vec![],
+            sponsor: None,
+            sponsored: vec![],
+            depth: 1,
+            enrolled_at: n as i64,
+        }
+    }
+
+    fn change_uni_pair() -> (UnilevelTree, NodeIndex, NodeIndex) {
+        let mut tree = UnilevelTree::new();
+        let root = tree.add_root(test_uuid(1), 0).unwrap();
+        let child = tree
+            .add_node(test_uuid(2), test_uuid(1), test_uuid(1), 0)
+            .unwrap();
+        (tree, root, child)
+    }
+
+    #[test]
+    fn change_tree_check_slot_refuses_bad_positions() {
+        let (tree, root, _) = change_uni_pair();
+        assert_eq!(
+            ChangeTree::check_slot(&tree, root, Some(0)),
+            Err(StepRefusal::PositionNotAllowed {
+                parent_id: test_uuid(1),
+                position: 0
+            })
+        );
+        assert_eq!(ChangeTree::check_slot(&tree, root, None), Ok(()));
+    }
+
+    #[test]
+    fn change_tree_attach_then_detach_restores_the_tree() {
+        let (mut tree, root, _) = change_uni_pair();
+        let before = serde_json::to_value(&tree).unwrap();
+        let mut j = Journal::start(ChangeTree::arena(&tree));
+        let n = j.alloc(ChangeTree::arena_mut(&mut tree), change_node(9));
+        tree.add_slot_entry(&mut j, n);
+        tree.attach(&mut j, n, root, None);
+        assert_eq!(tree.arena.node(root).children.len(), 2);
+        tree.detach_from_parent(&mut j, n);
+        tree.remove_slot_entry(&mut j, n);
+        j.tombstone(ChangeTree::arena_mut(&mut tree), n);
+        j.restore(&mut tree);
+        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
+    }
+
+    #[test]
+    fn change_tree_position_of_reads_the_slot() {
+        let (tree, _, child) = change_uni_pair();
+        assert_eq!(tree.position_of(child), None);
+    }
+
+    #[test]
+    fn change_tree_slot_conflict_is_false() {
+        let (tree, root, child) = change_uni_pair();
+        assert!(!tree.slot_conflict(root));
+        assert!(!tree.slot_conflict(child));
     }
 }

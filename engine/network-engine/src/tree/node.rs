@@ -5,7 +5,7 @@ use uuid::Uuid;
 ///
 /// Lightweight handle (one `usize`). Not a pointer.
 /// Only meaningful within the tree that created it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct NodeIndex(pub(crate) usize);
 
 /// A recruit whose sponsor a removal moved, and who it moved them to.

@@ -7,7 +7,7 @@ thread_local! {
     static FAIL_RESTORE: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Makes the next change set on this thread panic before step `k`.
+/// Makes every change set on this thread panic before step `k`, until reset with `None`.
 #[cfg(any(test, feature = "fault-injection"))]
 pub fn panic_at_step(k: Option<usize>) {
     PANIC_AT_STEP.with(|c| c.set(k));

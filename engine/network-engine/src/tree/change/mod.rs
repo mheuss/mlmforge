@@ -244,6 +244,87 @@ mod tests {
             ]
         );
         assert!(matches!(steps[2], Step::Place { position: None, .. }));
+        let (a, b, c) = (test_uuid(1), test_uuid(2), test_uuid(3));
+        assert_eq!(
+            steps[1],
+            Step::Place {
+                user_id: b,
+                parent_id: a,
+                position: Some(0),
+                sponsor_id: a,
+                enrolled_at: 2
+            }
+        );
+        assert_eq!(
+            steps[0],
+            Step::PlaceRoot {
+                user_id: a,
+                enrolled_at: 1
+            }
+        );
+        assert_eq!(
+            steps[3],
+            Step::Move {
+                user_id: b,
+                parent_id: c,
+                position: None
+            }
+        );
+        assert_eq!(
+            steps[6],
+            Step::DetachSubtree {
+                user_id: b,
+                to_tank: true
+            }
+        );
+        assert_eq!(
+            steps[7],
+            Step::SetSponsor {
+                user_id: b,
+                sponsor_id: c
+            }
+        );
+    }
+
+    #[test]
+    fn each_rule_refusal_has_its_own_wire_code() {
+        let u = test_uuid(1);
+        let codes: Vec<&str> = [
+            StepRefusal::PositionRequired(u),
+            StepRefusal::PositionNotAllowed {
+                parent_id: u,
+                position: 0,
+            },
+            StepRefusal::TargetInsideOwnSubtree {
+                user_id: u,
+                parent_id: u,
+            },
+            StepRefusal::RootCannotMove(u),
+            StepRefusal::RootCannotDetach(u),
+            StepRefusal::RootCannotTakeSponsor(u),
+            StepRefusal::SponsorIsSelf(u),
+            StepRefusal::SponsorCycle {
+                user_id: u,
+                sponsor_id: u,
+            },
+        ]
+        .iter()
+        .map(|r| r.rule_code().unwrap())
+        .collect();
+        assert_eq!(
+            codes,
+            [
+                "POSITION_REQUIRED",
+                "POSITION_NOT_ALLOWED",
+                "TARGET_INSIDE_OWN_SUBTREE",
+                "ROOT_CANNOT_MOVE",
+                "ROOT_CANNOT_DETACH",
+                "ROOT_CANNOT_TAKE_SPONSOR",
+                "SPONSOR_IS_SELF",
+                "SPONSOR_CYCLE_WOULD_FORM",
+            ]
+        );
+        assert_eq!(StepRefusal::Tree(TreeError::NilUserId).rule_code(), None);
     }
 
     #[test]

@@ -6,9 +6,9 @@ import "fmt"
 type v1Slots struct{}
 
 func (v1Slots) ChooseSlot(v TreeView, sponsorID string) (string, int, error) {
-	if v.Width() == 0 {
+	if v.Width() <= 0 {
 		return "", 0, &PolicyRefusal{Code: policyCodePositionRequired,
-			Message: fmt.Sprintf("the view of sponsor %s has width 0, so the placement needs an explicit parent and position", sponsorID)}
+			Message: fmt.Sprintf("the view of sponsor %s has width %d", sponsorID, v.Width())}
 	}
 	g, err := gridFrom(v, sponsorID)
 	if err != nil {
@@ -34,8 +34,11 @@ func gridFrom(v TreeView, start string) (slotGrid, error) {
 			continue
 		}
 		n, ok := v.Node(id)
-		if !ok || !n.InSubtree {
-			return slotGrid{}, fmt.Errorf("slot grid: %s is not in the viewed subtree", id)
+		if !ok {
+			return slotGrid{}, fmt.Errorf("slot grid: %s is not in the view", id)
+		}
+		if !n.InSubtree {
+			return slotGrid{}, fmt.Errorf("slot grid: %s is in the view but outside the viewed subtree", id)
 		}
 		row := make([]string, g.width)
 		for _, c := range n.Children {
@@ -45,6 +48,9 @@ func gridFrom(v TreeView, start string) (slotGrid, error) {
 			}
 			if child.Position == nil || *child.Position < 0 || *child.Position >= g.width {
 				return slotGrid{}, fmt.Errorf("slot grid: child %s of %s has position %s, outside width %d", c, id, positionText(child.Position), g.width)
+			}
+			if prev := row[*child.Position]; prev != "" {
+				return slotGrid{}, fmt.Errorf("slot grid: children %s and %s of %s both have position %d", prev, c, id, *child.Position)
 			}
 			row[*child.Position] = c
 			queue = append(queue, c)

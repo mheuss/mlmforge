@@ -43,6 +43,25 @@ func TestGridFrom_RefusesAChildOutsideTheWidth(t *testing.T) {
 	}
 }
 
+func TestGridFrom_RefusesABadChildPosition(t *testing.T) {
+	cases := []struct {
+		name string
+		rows []SubtreeNode
+		want string
+	}{
+		{"no position", []SubtreeNode{vrow("r", "", nil, 0, "", 1, "a"), vrow("a", "r", nil, 1, "r", 2)}, "child a of r has position null, outside width 2"},
+		{"a shared position", []SubtreeNode{vrow("r", "", nil, 0, "", 1, "a", "b"), vrow("a", "r", intPtr(0), 1, "r", 2), vrow("b", "r", intPtr(0), 1, "r", 3)}, "children a and b of r both have position 0"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := gridFrom(testView(t, 2, nil, tc.rows...), "r")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestSlotGrid_ASearchThatRunsOutNamesWhatItSearched(t *testing.T) {
 	g := slotGrid{width: 2, slots: map[string][]string{"a": {"b", "b"}, "b": {"a", "a"}}}
 	_, _, err := g.firstOpenSlot("a")

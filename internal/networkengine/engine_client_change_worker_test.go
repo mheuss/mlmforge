@@ -38,17 +38,17 @@ func buildStandardFixture(t *testing.T, client *EngineClient, structure, treeTyp
 	if err != nil {
 		t.Fatalf("create %s tree: %v", treeType, err)
 	}
-	cs := newChangeSet()
+	cs := NewChangeSet()
 	for _, r := range standardRows {
 		if r.parent == 0 {
-			cs.root(testUserUUID(r.user), int64(r.user))
+			cs.Root(testUserUUID(r.user), int64(r.user))
 			continue
 		}
 		pos := r.position
 		if treeType == treeTypeUnilevel {
 			pos = nil
 		}
-		cs.place(testUserUUID(r.user), testUserUUID(r.parent), pos, testUserUUID(r.sponsor), int64(r.user))
+		cs.Place(testUserUUID(r.user), testUserUUID(r.parent), pos, testUserUUID(r.sponsor), int64(r.user))
 	}
 	cs.apply(t, client, structure)
 }
@@ -124,7 +124,7 @@ func TestChangeSets_CheckChangeChangesNothing_OverARealWorker(t *testing.T) {
 	buildStandardFixture(t, client, "s", treeTypeMatrix)
 	before := comparableSubtree(t, client, "s")
 
-	if err := client.CheckChange(context.Background(), "s", newChangeSet().setSponsor(testUserUUID(6), testUserUUID(1)).steps); err != nil {
+	if err := client.CheckChange(context.Background(), "s", NewChangeSet().SetSponsor(testUserUUID(6), testUserUUID(1)).Steps()); err != nil {
 		t.Fatalf("check_change: %v", err)
 	}
 	if after := comparableSubtree(t, client, "s"); !reflect.DeepEqual(before, after) {
@@ -156,7 +156,7 @@ func TestChangeSets_CheckChangeRefuses_OverARealWorker(t *testing.T) {
 	buildStandardFixture(t, client, "s", treeTypeMatrix)
 	before := comparableSubtree(t, client, "s")
 
-	err := client.CheckChange(context.Background(), "s", newChangeSet().detachNode(testUserUUID(2)).steps)
+	err := client.CheckChange(context.Background(), "s", NewChangeSet().DetachNode(testUserUUID(2)).Steps())
 	if code := engineCodeOf(err); code != engineCodeChangeFinalStateRefused {
 		t.Fatalf("code = %q, want %q (err: %v)", code, engineCodeChangeFinalStateRefused, err)
 	}
@@ -170,12 +170,12 @@ func TestChangeSets_PromoteShape_OverARealWorker(t *testing.T) {
 	buildStandardFixture(t, client, "s", treeTypeMatrix)
 	u := testUserUUID
 
-	got := newChangeSet().
-		detachNode(u(2)).
-		move(u(4), u(1), intPtr(0)).
-		move(u(5), u(4), intPtr(1)).
-		setSponsor(u(4), u(1)).
-		setSponsor(u(5), u(1)).
+	got := NewChangeSet().
+		DetachNode(u(2)).
+		Move(u(4), u(1), intPtr(0)).
+		Move(u(5), u(4), intPtr(1)).
+		SetSponsor(u(4), u(1)).
+		SetSponsor(u(5), u(1)).
 		apply(t, client, "s")
 
 	if !reflect.DeepEqual(got.Tombstoned, []string{u(2)}) {
@@ -238,13 +238,13 @@ func TestChangeSets_Refusals_OverARealWorker(t *testing.T) {
 	u := testUserUUID
 	cases := []struct {
 		name  string
-		steps *changeSet
+		steps *ChangeSet
 		code  string
 		names string
 	}{
-		{"a place under a missing parent", newChangeSet().place(u(9), u(99), intPtr(0), u(1), 9), engineCodeChangeStepRefused, u(99)},
-		{"a detach_node that orphans its children", newChangeSet().detachNode(u(2)), engineCodeChangeFinalStateRefused, u(4)},
-		{"a detach_leaf that leaves a recruit sponsorless", newChangeSet().detachLeaf(u(3)), engineCodeSponsorlessNonRoot, u(6)},
+		{"a place under a missing parent", NewChangeSet().Place(u(9), u(99), intPtr(0), u(1), 9), engineCodeChangeStepRefused, u(99)},
+		{"a detach_node that orphans its children", NewChangeSet().DetachNode(u(2)), engineCodeChangeFinalStateRefused, u(4)},
+		{"a detach_leaf that leaves a recruit sponsorless", NewChangeSet().DetachLeaf(u(3)), engineCodeSponsorlessNonRoot, u(6)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -252,7 +252,7 @@ func TestChangeSets_Refusals_OverARealWorker(t *testing.T) {
 			buildStandardFixture(t, client, "s", treeTypeMatrix)
 			before := comparableSubtree(t, client, "s")
 
-			_, err := client.ApplyChange(context.Background(), "s", tc.steps.steps, "e-refused")
+			_, err := client.ApplyChange(context.Background(), "s", tc.steps.Steps(), "e-refused")
 			if code := engineCodeOf(err); code != tc.code {
 				t.Fatalf("code = %q, want %q (err: %v)", code, tc.code, err)
 			}

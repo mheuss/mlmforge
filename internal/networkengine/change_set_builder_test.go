@@ -5,49 +5,9 @@ import (
 	"testing"
 )
 
-// changeSet builds a list of change steps for tests.
-type changeSet struct{ steps []ChangeStep }
-
-func newChangeSet() *changeSet { return &changeSet{steps: []ChangeStep{}} }
-
-func (c *changeSet) root(user string, enrolledAt int64) *changeSet {
-	c.steps = append(c.steps, ChangeStep{Kind: StepPlaceRoot, UserID: user, EnrolledAt: &enrolledAt})
-	return c
-}
-
-func (c *changeSet) place(user, parent string, position *int, sponsor string, enrolledAt int64) *changeSet {
-	c.steps = append(c.steps, ChangeStep{Kind: StepPlace, UserID: user, ParentID: &parent, Position: position, SponsorID: &sponsor, EnrolledAt: &enrolledAt})
-	return c
-}
-
-func (c *changeSet) move(user, parent string, position *int) *changeSet {
-	c.steps = append(c.steps, ChangeStep{Kind: StepMove, UserID: user, ParentID: &parent, Position: position})
-	return c
-}
-
-func (c *changeSet) detachLeaf(user string) *changeSet {
-	c.steps = append(c.steps, ChangeStep{Kind: StepDetachLeaf, UserID: user})
-	return c
-}
-
-func (c *changeSet) detachNode(user string) *changeSet {
-	c.steps = append(c.steps, ChangeStep{Kind: StepDetachNode, UserID: user})
-	return c
-}
-
-func (c *changeSet) detachSubtree(user string, toTank bool) *changeSet {
-	c.steps = append(c.steps, ChangeStep{Kind: StepDetachSubtree, UserID: user, ToTank: &toTank})
-	return c
-}
-
-func (c *changeSet) setSponsor(user, sponsor string) *changeSet {
-	c.steps = append(c.steps, ChangeStep{Kind: StepSetSponsor, UserID: user, SponsorID: &sponsor})
-	return c
-}
-
-func (c *changeSet) apply(t *testing.T, client *EngineClient, structure string) ApplyChangeResult {
+func (c *ChangeSet) apply(t *testing.T, client *EngineClient, structure string) ApplyChangeResult {
 	t.Helper()
-	r, err := client.ApplyChange(context.Background(), structure, c.steps, "test-event")
+	r, err := client.ApplyChange(context.Background(), structure, c.Steps(), "test-event")
 	if err != nil {
 		t.Fatalf("apply_change: %v", err)
 	}
@@ -55,15 +15,15 @@ func (c *changeSet) apply(t *testing.T, client *EngineClient, structure string) 
 }
 
 func TestChangeSetBuilder_EmitsEveryStepKind(t *testing.T) {
-	steps := newChangeSet().
-		root("r", 1).
-		place("p", "r", intPtr(1), "r", 2).
-		move("p", "q", intPtr(0)).
-		detachLeaf("a").
-		detachNode("b").
-		detachSubtree("c", true).
-		setSponsor("d", "e").
-		steps
+	steps := NewChangeSet().
+		Root("r", 1).
+		Place("p", "r", intPtr(1), "r", 2).
+		Move("p", "q", intPtr(0)).
+		DetachLeaf("a").
+		DetachNode("b").
+		DetachSubtree("c", true).
+		SetSponsor("d", "e").
+		Steps()
 
 	kinds := []string{StepPlaceRoot, StepPlace, StepMove, StepDetachLeaf, StepDetachNode, StepDetachSubtree, StepSetSponsor}
 	if len(steps) != len(kinds) {
@@ -106,5 +66,17 @@ func TestChangeSetBuilder_EmitsEveryStepKind(t *testing.T) {
 	}
 	if s := steps[6]; s.UserID != "d" || str(s.SponsorID) != "e" || s.ParentID != nil {
 		t.Errorf("set_sponsor = %+v", s)
+	}
+}
+
+func TestChangeSetBuilder_CopiesThePosition(t *testing.T) {
+	pos := 1
+	cs := NewChangeSet().Move("a", "p", &pos)
+	pos = 2
+	cs.Move("b", "p", &pos)
+
+	steps := cs.Steps()
+	if *steps[0].Position != 1 || *steps[1].Position != 2 {
+		t.Fatalf("positions = %d, %d; want 1, 2", *steps[0].Position, *steps[1].Position)
 	}
 }

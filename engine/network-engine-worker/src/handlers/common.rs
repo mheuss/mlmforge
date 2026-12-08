@@ -1,6 +1,7 @@
 use network_engine::commission::PlanIdentity;
 use network_engine::config::CompensationPlan;
 use network_engine::tree::binary::BinaryTree;
+use network_engine::tree::change::{ChangeError, StepRefusal};
 use network_engine::tree::error::TreeError;
 use network_engine::tree::matrix::{MatrixTree, PruningMode};
 use network_engine::tree::node::Node;
@@ -135,7 +136,12 @@ pub(crate) fn get_tree_mut<'a>(
 
 /// Maps a `TreeError` to a `Response` with an appropriate error code.
 pub(crate) fn tree_error_to_response(request_id: &str, e: TreeError) -> Response {
-    let code = match &e {
+    Response::error(request_id.to_string(), tree_error_code(&e), e.to_string())
+}
+
+/// The wire code for a `TreeError`.
+pub(crate) fn tree_error_code(e: &TreeError) -> &'static str {
+    match e {
         TreeError::PositionOccupied { .. } => "POSITION_OCCUPIED",
         TreeError::PositionOutOfRange { .. } | TreeError::PositionBeyondWidth { .. } => {
             "INVALID_POSITION"
@@ -156,8 +162,39 @@ pub(crate) fn tree_error_to_response(request_id: &str, e: TreeError) -> Response
         TreeError::SponsorlessWithRecruits { .. } => "SPONSORLESS_WITH_RECRUITS",
         TreeError::SponsorCycle { .. } => "SPONSOR_CYCLE",
         TreeError::NilUserId => "NIL_USER_ID",
-    };
-    Response::error(request_id.to_string(), code, e.to_string())
+    }
+}
+
+/// Maps a `ChangeError` to a `Response` with its wire code.
+#[allow(dead_code)]
+pub(crate) fn change_error_to_response(request_id: &str, e: ChangeError) -> Response {
+    let rid = request_id.to_string();
+    match e {
+        ChangeError::StepRefused {
+            index,
+            kind,
+            reason,
+        } => {
+            let rule = match &reason {
+                StepRefusal::Tree(t) => tree_error_code(t),
+                other => other
+                    .rule_code()
+                    .expect("a non-tree refusal has a rule code"),
+            };
+            Response::error(
+                rid,
+                "CHANGE_STEP_REFUSED",
+                format!("step {index} ({kind}) refused: {rule}: {reason}"),
+            )
+        }
+        ChangeError::FinalStateRefused { .. } => {
+            Response::error(rid, "CHANGE_FINAL_STATE_REFUSED", e.to_string())
+        }
+        ChangeError::SponsorlessNonRoot { .. } => {
+            Response::error(rid, "SPONSORLESS_NON_ROOT", e.to_string())
+        }
+        ChangeError::RestoreFailed { .. } => Response::error(rid, "TREE_UNUSABLE", e.to_string()),
+    }
 }
 
 // --- Plan handler ---
@@ -491,6 +528,7 @@ pub(crate) fn parse_u32_param(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use network_engine::tree::change::{FinalCheck, StepKind};
 
     #[derive(Debug, serde::Deserialize)]
     struct Volumes {
@@ -646,5 +684,142 @@ mod tests {
             message.contains("within 7 steps"),
             "a reader cannot tell a cycle from a wrong bound unless the bound is printed: {message}"
         );
+    }
+
+    fn wire(resp: &Response) -> (String, String) {
+        let v = serde_json::to_value(resp).unwrap();
+        (
+            v["error"]["code"].as_str().unwrap_or("").to_string(),
+            v["error"]["message"].as_str().unwrap_or("").to_string(),
+        )
+    }
+
+    fn id(n: u128) -> Uuid {
+        Uuid::from_u128(0x5a5a_0000_0000_0000_0000_0000_0000_0000 + n)
+    }
+
+    #[test]
+    fn step_refused_names_the_step_kind_and_rule_code() {
+        let e = ChangeError::StepRefused {
+            index: 2,
+            kind: StepKind::Move,
+            reason: StepRefusal::Tree(TreeError::PositionOccupied {
+                user_id: id(7),
+                position: 1,
+            }),
+        };
+
+        let (code, message) = wire(&change_error_to_response("r", e));
+
+        assert_eq!(code, "CHANGE_STEP_REFUSED");
+        assert!(message.contains("step 2 (move)"), "{message}");
+        assert!(message.contains("POSITION_OCCUPIED"), "{message}");
+    }
+
+    #[test]
+    fn each_rule_refusal_names_its_own_code() {
+        let (u, p) = (id(11), id(12));
+        let cases = [
+            (StepRefusal::PositionRequired(u), "POSITION_REQUIRED"),
+            (
+                StepRefusal::PositionNotAllowed {
+                    parent_id: u,
+                    position: 3,
+                },
+                "POSITION_NOT_ALLOWED",
+            ),
+            (
+                StepRefusal::TargetInsideOwnSubtree {
+                    user_id: u,
+                    parent_id: p,
+                },
+                "TARGET_INSIDE_OWN_SUBTREE",
+            ),
+            (StepRefusal::RootCannotMove(u), "ROOT_CANNOT_MOVE"),
+            (StepRefusal::RootCannotDetach(u), "ROOT_CANNOT_DETACH"),
+            (
+                StepRefusal::RootDetachLeavesNodes {
+                    user_id: u,
+                    others: 4,
+                },
+                "ROOT_DETACH_LEAVES_NODES",
+            ),
+            (
+                StepRefusal::RootCannotTakeSponsor(u),
+                "ROOT_CANNOT_TAKE_SPONSOR",
+            ),
+            (StepRefusal::SponsorIsSelf(u), "SPONSOR_IS_SELF"),
+            (
+                StepRefusal::SponsorCycle {
+                    user_id: u,
+                    sponsor_id: p,
+                },
+                "SPONSOR_CYCLE_WOULD_FORM",
+            ),
+        ];
+        let mut seen = std::collections::HashSet::new();
+
+        for (reason, expected) in cases {
+            let e = ChangeError::StepRefused {
+                index: 0,
+                kind: StepKind::Place,
+                reason,
+            };
+            let (code, message) = wire(&change_error_to_response("r", e));
+
+            assert_eq!(code, "CHANGE_STEP_REFUSED", "{expected}");
+            assert!(message.contains(expected), "{expected}: {message}");
+            assert!(message.contains(&u.to_string()), "{expected}: {message}");
+            assert!(seen.insert(expected), "{expected} appears twice");
+        }
+    }
+
+    #[test]
+    fn final_state_refused_names_the_check_and_users() {
+        for (check, word) in [
+            (FinalCheck::Orphan, "orphan"),
+            (FinalCheck::SlotMap, "slot map"),
+        ] {
+            let e = ChangeError::FinalStateRefused {
+                check,
+                users: vec![id(21)],
+            };
+
+            let (code, message) = wire(&change_error_to_response("r", e));
+
+            assert_eq!(code, "CHANGE_FINAL_STATE_REFUSED");
+            assert!(message.contains(word), "{message}");
+            assert!(message.contains(&id(21).to_string()), "{message}");
+        }
+    }
+
+    #[test]
+    fn sponsorless_non_root_names_the_user_and_step() {
+        let e = ChangeError::SponsorlessNonRoot {
+            user_id: id(31),
+            step_index: 0,
+        };
+
+        let (code, message) = wire(&change_error_to_response("r", e));
+
+        assert_eq!(code, "SPONSORLESS_NON_ROOT");
+        assert!(message.contains(&id(31).to_string()), "{message}");
+        assert!(message.contains("step 0"), "{message}");
+    }
+
+    #[test]
+    fn restore_failed_answers_tree_unusable_with_the_refusal() {
+        let e = ChangeError::RestoreFailed {
+            failed_step: Some((3, StepKind::DetachNode)),
+            refusal: Some("step 3 (detach_node) refused: cannot detach the root".into()),
+            detail: "slot 9 holds no node".into(),
+        };
+
+        let (code, message) = wire(&change_error_to_response("r", e));
+
+        assert_eq!(code, "TREE_UNUSABLE");
+        assert!(message.contains("from step 3 (detach_node)"), "{message}");
+        assert!(message.contains("cannot detach the root"), "{message}");
+        assert!(message.contains("slot 9 holds no node"), "{message}");
     }
 }

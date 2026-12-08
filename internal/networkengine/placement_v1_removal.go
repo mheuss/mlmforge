@@ -15,14 +15,14 @@ func (r v1Removal) PlanRemoval(v TreeView, userID string, mode RemovalMode, spon
 		return nil, fmt.Errorf("plan removal: user %s is not in the viewed subtree", userID)
 	}
 	if x.ParentID == "" {
-		return nil, &PolicyRefusal{Code: policyCodeCannotRemoveRoot, Message: fmt.Sprintf("user %s is the root of the tree", userID)}
+		return nil, &PolicyRefusal{Code: policyCodeCannotRemoveRoot, Message: fmt.Sprintf("user %s has no parent", userID)}
 	}
 	if v.Width() == 0 {
 		if mode != RemovalLeaf {
 			return nil, fmt.Errorf("plan removal: a unilevel or binary removal takes mode %q, not %q", RemovalLeaf, mode)
 		}
 		if len(x.Children) > 0 {
-			return nil, &PolicyRefusal{Code: policyCodeHasChildren, Message: fmt.Sprintf("user %s has %d children", userID, len(x.Children))}
+			return nil, &PolicyRefusal{Code: policyCodeHasChildren, Message: fmt.Sprintf("user %s has children %v", userID, x.Children)}
 		}
 		return r.planLeaf(v, x)
 	}

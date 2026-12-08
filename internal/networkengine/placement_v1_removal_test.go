@@ -33,14 +33,21 @@ func TestV1PlanRemoval_RefusesAUnilevelMemberWithChildren(t *testing.T) {
 		vrow("a", "r", nil, 1, "r", 2, "b"),
 		vrow("b", "a", nil, 2, "a", 3))
 	_, err := planV1Removal(v, "a", RemovalLeaf)
-	requireRefusal(t, err, policyCodeHasChildren, "user a has 1 children")
+	requireRefusal(t, err, policyCodeHasChildren, "user a has children [b]")
 }
 
 func TestV1PlanRemoval_LeafDetachesAndRepairsRecruitsElsewhere(t *testing.T) {
 	v := testView(t, 0, upline("s", "r"),
-		vrow("x", "p", nil, 2, "s", 5, "y", "z"))
+		vrow("x", "p", nil, 2, "s", 5, "z", "y"))
 	got, err := planV1Removal(v, "x", RemovalLeaf)
-	requireSteps(t, got, err, NewChangeSet().DetachLeaf("x").SetSponsor("y", "s").SetSponsor("z", "s"))
+	requireSteps(t, got, err, NewChangeSet().DetachLeaf("x").SetSponsor("z", "s").SetSponsor("y", "s"))
+}
+
+func TestV1PlanRemoval_PassesASponsorRefusalThrough(t *testing.T) {
+	v := testView(t, 0, nil,
+		vrow("x", "p", nil, 2, "", 5, "y"))
+	_, err := planV1Removal(v, "x", RemovalLeaf)
+	requireRefusal(t, err, policyCodeSponsorlessWithRecruits, "recruit y")
 }
 
 func TestV1PlanRemoval_MatrixPromoteOnALeafPlansALeafRemoval(t *testing.T) {
@@ -63,8 +70,10 @@ func TestV1PlanRemoval_RefusesAModeTheTreeTypeDoesNotTake(t *testing.T) {
 
 func TestV1PlanRemoval_ErrorsOnAUserOutsideTheViewedSubtree(t *testing.T) {
 	v := testView(t, 0, upline("s"), vrow("x", "p", nil, 1, "s", 5))
-	if _, err := planV1Removal(v, "s", RemovalLeaf); err == nil || !strings.Contains(err.Error(), "user s is not in the viewed subtree") {
-		t.Fatalf("err = %v", err)
+	for _, user := range []string{"s", "zz"} {
+		if _, err := planV1Removal(v, user, RemovalLeaf); err == nil || !strings.Contains(err.Error(), "user "+user+" is not in the viewed subtree") {
+			t.Errorf("%s: err = %v", user, err)
+		}
 	}
 }
 

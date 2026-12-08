@@ -47,14 +47,14 @@ pub(crate) trait ChangeTree {
     /// Removes a tombstoned node's slot entry.
     fn remove_slot_entry(&mut self, j: &mut Journal, idx: NodeIndex);
     /// Refuses a user this tree cannot place.
-    fn check_new_user(&self, _user_id: uuid::Uuid) -> Result<(), TreeError> {
+    fn check_new_user(&self, _user_id: Uuid) -> Result<(), TreeError> {
         Ok(())
     }
     /// True when `parent`'s slot entry disagrees with its `children`, or holds one child twice.
     fn slot_conflict(&self, _parent: NodeIndex) -> bool {
         false
     }
-    /// Validates the whole tree, as a restore from a snapshot does.
+    /// Validates the whole tree.
     fn validate(&self) -> Result<(), SnapshotConsistencyError>;
 }
 

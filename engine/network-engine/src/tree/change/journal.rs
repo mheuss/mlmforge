@@ -1,6 +1,6 @@
 //! Records each cell's prior value before its first change in a change set.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
@@ -18,8 +18,7 @@ pub(crate) enum SlotEntry {
 /// Prior values of every cell a change set touched.
 pub(crate) struct Journal {
     nodes_len: usize,
-    nodes: Vec<(usize, Node)>,
-    seen_nodes: HashSet<usize>,
+    nodes: HashMap<usize, Node>,
     index: Vec<(Uuid, Option<NodeIndex>)>,
     seen_index: HashSet<Uuid>,
     free_list: Option<Vec<NodeIndex>>,
@@ -33,8 +32,7 @@ impl Journal {
     pub(crate) fn start(arena: &Arena) -> Self {
         Journal {
             nodes_len: arena.nodes.len(),
-            nodes: Vec::new(),
-            seen_nodes: HashSet::new(),
+            nodes: HashMap::new(),
             index: Vec::new(),
             seen_index: HashSet::new(),
             free_list: None,
@@ -45,9 +43,8 @@ impl Journal {
     }
 
     fn record_node(&mut self, arena: &Arena, idx: NodeIndex) {
-        // Records only slots that existed when the journal started, once each.
-        if idx.0 < self.nodes_len && self.seen_nodes.insert(idx.0) {
-            self.nodes.push((idx.0, arena.nodes[idx.0].clone()));
+        if idx.0 < self.nodes_len && !self.nodes.contains_key(&idx.0) {
+            self.nodes.insert(idx.0, arena.nodes[idx.0].clone());
         }
     }
 
@@ -59,18 +56,23 @@ impl Journal {
 
     /// Records a node, then hands it back for writing.
     pub(crate) fn node_mut<'a>(&mut self, arena: &'a mut Arena, idx: NodeIndex) -> &'a mut Node {
+        assert!(
+            arena.nodes[idx.0].user_id != Uuid::nil(),
+            "accessed tombstoned slot at index {}",
+            idx.0
+        );
         self.record_node(arena, idx);
         &mut arena.nodes[idx.0]
     }
 
     /// The node's value before this change set, if the journal recorded it.
     pub(crate) fn prior_node(&self, idx: NodeIndex) -> Option<&Node> {
-        self.nodes.iter().find(|(i, _)| *i == idx.0).map(|(_, n)| n)
+        self.nodes.get(&idx.0)
     }
 
     /// Every pre-existing node this change set wrote to.
     pub(crate) fn recorded_nodes(&self) -> impl Iterator<Item = NodeIndex> + '_ {
-        self.nodes.iter().map(|(i, _)| NodeIndex(*i))
+        self.nodes.keys().map(|&i| NodeIndex(i))
     }
 
     /// Allocates a slot through the arena, recording what it overwrites.
@@ -126,7 +128,7 @@ impl Journal {
         }
         let arena = tree.arena_mut();
         arena.nodes.truncate(self.nodes_len);
-        for (i, node) in self.nodes.into_iter().rev() {
+        for (i, node) in self.nodes {
             arena.nodes[i] = node;
         }
         for (user, prior) in self.index.into_iter().rev() {
@@ -160,6 +162,8 @@ mod tests {
     #[derive(serde::Serialize)]
     struct Bare {
         arena: Arena,
+        #[serde(skip)]
+        slots: HashMap<NodeIndex, SlotEntry>,
     }
 
     impl ChangeTree for Bare {
@@ -177,13 +181,28 @@ mod tests {
         fn position_of(&self, _: NodeIndex) -> Option<u8> {
             None
         }
-        fn slot_entry(&self, _: NodeIndex) -> Option<SlotEntry> {
-            None
+        fn slot_entry(&self, idx: NodeIndex) -> Option<SlotEntry> {
+            self.slots.get(&idx).cloned()
         }
-        fn put_slot_entry(&mut self, _: NodeIndex, _: Option<SlotEntry>) {}
-        fn add_slot_entry(&mut self, _: &mut Journal, _: NodeIndex) {}
-        fn remove_slot_entry(&mut self, _: &mut Journal, _: NodeIndex) {}
-        fn check_new_user(&self, _: uuid::Uuid) -> Result<(), TreeError> {
+        fn put_slot_entry(&mut self, idx: NodeIndex, entry: Option<SlotEntry>) {
+            match entry {
+                Some(e) => {
+                    self.slots.insert(idx, e);
+                }
+                None => {
+                    self.slots.remove(&idx);
+                }
+            }
+        }
+        fn add_slot_entry(&mut self, j: &mut Journal, idx: NodeIndex) {
+            j.record_slot(idx, self.slot_entry(idx));
+            self.slots.insert(idx, SlotEntry::Binary([None, None]));
+        }
+        fn remove_slot_entry(&mut self, j: &mut Journal, idx: NodeIndex) {
+            j.record_slot(idx, self.slot_entry(idx));
+            self.slots.remove(&idx);
+        }
+        fn check_new_user(&self, _: Uuid) -> Result<(), TreeError> {
             Ok(())
         }
         fn validate(&self) -> Result<(), SnapshotConsistencyError> {
@@ -203,7 +222,7 @@ mod tests {
         }
     }
 
-    fn two_node_tree_with_a_free_slot() -> Bare {
+    fn two_live_nodes_and_two_free_slots() -> Bare {
         let mut arena = Arena::new();
         let root = arena.alloc_slot(node(1, None, 0));
         arena.index.insert(test_uuid(1), root);
@@ -218,25 +237,32 @@ mod tests {
             arena.nodes[root.0].children.retain(|&c| c != i);
             arena.tombstone(i);
         }
-        Bare { arena }
+        let slots = [root, NodeIndex(3)]
+            .into_iter()
+            .map(|i| (i, SlotEntry::Binary([None, None])))
+            .collect();
+        Bare { arena, slots }
     }
 
     #[test]
     fn restore_undoes_alloc_tombstone_index_root_and_free_list() {
-        let mut tree = two_node_tree_with_a_free_slot();
+        let mut tree = two_live_nodes_and_two_free_slots();
         let before = serde_json::to_value(&tree).unwrap();
         let mut j = Journal::start(tree.arena());
 
-        let reused = j.alloc(tree.arena_mut(), node(9, None, 0));
-        let pushed = j.alloc(tree.arena_mut(), node(10, None, 0));
-        let pushed_again = j.alloc(tree.arena_mut(), node(11, None, 0));
-        j.set_index(tree.arena_mut(), test_uuid(9), Some(reused));
+        let reused_first = j.alloc(tree.arena_mut(), node(9, None, 0));
+        let reused_second = j.alloc(tree.arena_mut(), node(10, None, 0));
+        let appended = j.alloc(tree.arena_mut(), node(11, None, 0));
+        j.set_index(tree.arena_mut(), test_uuid(9), Some(reused_first));
         j.set_index(tree.arena_mut(), test_uuid(4), None);
         let four = NodeIndex(3);
         j.tombstone(tree.arena_mut(), four);
         j.set_root(tree.arena_mut(), None);
         j.node_mut(tree.arena_mut(), NodeIndex(0)).depth = 7;
-        assert_ne!(pushed, pushed_again);
+        assert_eq!(
+            [reused_first, reused_second, appended],
+            [NodeIndex(1), NodeIndex(2), NodeIndex(4)]
+        );
 
         j.restore(&mut tree);
         assert_eq!(serde_json::to_value(&tree).unwrap(), before);
@@ -244,7 +270,7 @@ mod tests {
 
     #[test]
     fn restore_keeps_the_free_list_order() {
-        let mut tree = two_node_tree_with_a_free_slot();
+        let mut tree = two_live_nodes_and_two_free_slots();
         let order_before = tree.arena.free_list.clone();
         let mut j = Journal::start(tree.arena());
         j.alloc(tree.arena_mut(), node(9, None, 0));
@@ -255,12 +281,57 @@ mod tests {
 
     #[test]
     fn a_cell_is_recorded_once() {
-        let mut tree = two_node_tree_with_a_free_slot();
+        let mut tree = two_live_nodes_and_two_free_slots();
         let mut j = Journal::start(tree.arena());
         j.node_mut(tree.arena_mut(), NodeIndex(0)).depth = 5;
         j.node_mut(tree.arena_mut(), NodeIndex(0)).depth = 6;
         assert_eq!(j.prior_node(NodeIndex(0)).unwrap().depth, 0);
         j.restore(&mut tree);
         assert_eq!(tree.arena.nodes[0].depth, 0);
+    }
+
+    #[test]
+    fn restore_brings_back_a_live_node_whose_slot_was_tombstoned_then_reused() {
+        let mut tree = two_live_nodes_and_two_free_slots();
+        let before = serde_json::to_value(&tree).unwrap();
+        let four = NodeIndex(3);
+        let mut j = Journal::start(tree.arena());
+        j.set_index(tree.arena_mut(), test_uuid(4), None);
+        j.tombstone(tree.arena_mut(), four);
+        let mut reused = None;
+        for n in [9u8, 10, 11] {
+            let i = j.alloc(tree.arena_mut(), node(n, None, 0));
+            if i == four {
+                reused = Some(i);
+            }
+        }
+        assert_eq!(reused, Some(four));
+        j.restore(&mut tree);
+        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
+    }
+
+    #[test]
+    fn restore_puts_slot_entries_back() {
+        let mut tree = two_live_nodes_and_two_free_slots();
+        let slots_before = tree.slots.clone();
+        let mut j = Journal::start(tree.arena());
+        let added = j.alloc(tree.arena_mut(), node(9, None, 0));
+        tree.add_slot_entry(&mut j, added);
+        tree.remove_slot_entry(&mut j, NodeIndex(3));
+        tree.add_slot_entry(&mut j, NodeIndex(3));
+        tree.slots
+            .insert(NodeIndex(0), SlotEntry::Binary([Some(added), None]));
+        j.record_slot(NodeIndex(0), slots_before.get(&NodeIndex(0)).cloned());
+        assert_ne!(tree.slots, slots_before);
+        j.restore(&mut tree);
+        assert_eq!(tree.slots, slots_before);
+    }
+
+    #[test]
+    #[should_panic(expected = "accessed tombstoned slot")]
+    fn node_mut_refuses_a_tombstoned_slot() {
+        let mut tree = two_live_nodes_and_two_free_slots();
+        let mut j = Journal::start(tree.arena());
+        j.node_mut(tree.arena_mut(), NodeIndex(1));
     }
 }

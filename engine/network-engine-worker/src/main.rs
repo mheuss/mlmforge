@@ -854,14 +854,20 @@ mod tests {
         ));
         let before = subtree(&mut state);
 
-        for (steps, expected) in [
+        for (steps, expected, named) in [
             (
                 serde_json::json!([{"kind": "detach_node", "user_id": A}]),
                 "CHANGE_FINAL_STATE_REFUSED",
+                vec!["orphan", B],
             ),
             (
-                serde_json::json!([{"kind": "set_sponsor", "user_id": B, "sponsor_id": ROOT}, {"kind": "detach_leaf", "user_id": B}, {"kind": "set_sponsor", "user_id": A, "sponsor_id": ROOT}, {"kind": "place", "user_id": C, "parent_id": ROOT, "sponsor_id": A, "enrolled_at": 5}, {"kind": "detach_leaf", "user_id": A}]),
+                serde_json::json!([
+                    {"kind": "detach_leaf", "user_id": B},
+                    {"kind": "place", "user_id": C, "parent_id": ROOT, "sponsor_id": A, "enrolled_at": 5},
+                    {"kind": "detach_leaf", "user_id": A},
+                ]),
                 "SPONSORLESS_NON_ROOT",
+                vec![C, "after step 2"],
             ),
         ] {
             let resp = dispatch(
@@ -872,6 +878,13 @@ mod tests {
                 ),
             );
             assert_eq!(code(&resp), expected, "{}", message(&resp));
+            for word in named {
+                assert!(
+                    message(&resp).contains(word),
+                    "{expected} lacks {word}: {}",
+                    message(&resp)
+                );
+            }
             assert_eq!(subtree(&mut state), before, "{expected}");
         }
     }

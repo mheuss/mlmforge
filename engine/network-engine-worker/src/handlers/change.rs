@@ -140,11 +140,7 @@ fn run_change(
     };
     match outcome {
         Err(payload) => {
-            let text = payload
-                .downcast_ref::<&str>()
-                .map(|s| s.to_string())
-                .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "non-string panic payload".to_string());
+            let text = panic_text(payload.as_ref());
             let phase = change::phase_in_progress().map(|ph| ph.to_string());
             let u = unusable(format!("{op} panicked: {text}"), phase);
             let resp = unusable_response(&request.id, structure, &u);
@@ -157,7 +153,10 @@ fn run_change(
             format!("{op} needs a unilevel, binary or matrix tree"),
         ),
         Ok(Some(Err(e @ ChangeError::RestoreFailed { .. }))) => {
-            let u = unusable(format!("{op} failed: {e}"), Some("restore".to_string()));
+            let u = unusable(
+                format!("{op} failed: {e}"),
+                Some(change::Phase::Restore.to_string()),
+            );
             let resp = unusable_response(&request.id, structure, &u);
             state.unusable.insert(structure.to_string(), u);
             resp
@@ -170,6 +169,15 @@ fn run_change(
     }
 }
 
+/// The text a panic carried, when it carried text.
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "non-string panic payload".to_string())
+}
+
 fn invoke<T: ChangeSets>(
     tree: &mut T,
     steps: &[Step],
@@ -180,5 +188,21 @@ fn invoke<T: ChangeSets>(
     } else {
         tree.check_change(steps)
             .map(|()| change::ApplyResult::default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::panic_text;
+
+    #[test]
+    fn panic_text_reads_a_literal_a_string_and_neither() {
+        let literal: Box<dyn std::any::Any + Send> = Box::new("literal text");
+        let owned: Box<dyn std::any::Any + Send> = Box::new(String::from("owned text"));
+        let number: Box<dyn std::any::Any + Send> = Box::new(7_i32);
+
+        assert_eq!(panic_text(literal.as_ref()), "literal text");
+        assert_eq!(panic_text(owned.as_ref()), "owned text");
+        assert_eq!(panic_text(number.as_ref()), "non-string panic payload");
     }
 }

@@ -43,6 +43,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-037: Applying an ordered change set all at once or not at all](#uc-net-037-applying-an-ordered-change-set-all-at-once-or-not-at-all)
 - [UC-NET-038: Reading a whole subtree in one call](#uc-net-038-reading-a-whole-subtree-in-one-call)
 - [UC-NET-039: Refusing every call on a tree that failed mid-change](#uc-net-039-refusing-every-call-on-a-tree-that-failed-mid-change)
+- [UC-NET-040: Planning a placement or removal in Go](#uc-net-040-planning-a-placement-or-removal-in-go)
 
 ---
 
@@ -1405,3 +1406,34 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 - Every op that creates or restores a structure under that name answers `TREE_EXISTS`. Only `create_tree` and `restore_snapshot` say an unusable tree holds the name.
 - The process stays up. Only the one structure stops serving calls.
 - A panic does not attempt a restore. The tree is left as the steps left it.
+
+### UC-NET-040: Planning a placement or removal in Go
+
+**Added:** Unreleased (MLM-1250)
+**Files:** `internal/networkengine/placement_policy.go`, `internal/networkengine/placement_view.go`, `internal/networkengine/placement_plan.go`
+
+**Problem:** Placement and removal rules have to change per tree and per version without changing the engine.
+
+**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`, whose `SlotChooser`, `RemovalPlanner`, `SponsorChooser` and `TankOrder` plan the change. The result is a list of `ChangeStep` for `ApplyChange`. v1 matches today's engine placement, which a parity test checks write by write.
+
+**Usage:**
+```go
+p := resolvePolicy(shape)
+v, err := loadTreeView(ctx, client, structure, userID, width)
+if err != nil {
+	return err
+}
+steps, err := planRemoval(v, p, userID, RemovalPromoteEarliest)
+var refusal *PolicyRefusal
+if errors.As(err, &refusal) {
+	return refusal // CANNOT_REMOVE_ROOT, HAS_CHILDREN, ...
+}
+_, err = client.ApplyChange(ctx, structure, steps, eventID)
+```
+
+**Notes:**
+- Nothing in production calls v1 yet. MLM-554 phase 3 wires it in.
+- v1 refuses every root removal.
+- `SponsorHistory` has no implementation yet. MLM-1177 is its first caller.
+- `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its depth, sponsor and enrolled_at, with no parent, position, children or recruits. A recruit outside the subtree carries only its sponsor.
+- Related: UC-NET-037, UC-NET-038.

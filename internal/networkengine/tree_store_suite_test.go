@@ -441,27 +441,24 @@ func runTreeStoreSuite(
 			"depth ascending, then enrolled_at ascending within a depth")
 	})
 
-	// EnrolledAt is caller-supplied, unlike CreatedAt and UpdatedAt, and it is
-	// the tiebreak key above. Compared with Equal rather than assert.Equal
-	// because Postgres returns TIMESTAMPTZ in the session zone while the
-	// memory store returns the value as given. Same instant, different
-	// representation, so assert.Equal fails on Postgres alone. HEU-795.
-	t.Run("ProjectInsert round-trips EnrolledAt", func(t *testing.T) {
+	// assert.Equal would also compare the location.
+	t.Run("ProjectInsert round-trips EnrolledAt as an instant to the microsecond", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 
 		tree := testTreeUUID(1)
 		user := testUserUUID(1)
 		node := makeUUIDNode(testNodeUUID(1), tree, user, 0, nil, nil, nil)
-		node.EnrolledAt = time.Date(2026, 5, 17, 13, 45, 6, 0, time.UTC)
+		node.EnrolledAt = time.Date(2026, 5, 17, 13, 45, 6, 123_456_789, time.FixedZone("UTC-5", -5*60*60))
 
 		require.NoError(t, s.ProjectInsert(ctx, node, 1))
 
 		got, err := s.GetNode(ctx, tree, user)
 		require.NoError(t, err)
 		require.NotNil(t, got)
-		assert.True(t, node.EnrolledAt.Equal(got.EnrolledAt),
-			"EnrolledAt round-trips as the same instant, got %v want %v", got.EnrolledAt, node.EnrolledAt)
+		want := node.EnrolledAt.Truncate(time.Microsecond)
+		assert.True(t, want.Equal(got.EnrolledAt.Truncate(time.Microsecond)),
+			"EnrolledAt read back as %v, want the instant %v", got.EnrolledAt, want)
 	})
 
 	t.Run("ProjectInsert keeps EnrolledAt to the microsecond, dropping the rest", func(t *testing.T) {
@@ -1336,38 +1333,34 @@ func runTreeStoreSuite(
 		})
 	}
 
-	t.Run("ProjectInsert drops a caller's removal fields", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		tree, root := testTreeUUID(1), testUserUUID(1)
-		removed := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-		row := makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, nil, nil)
-		row.RemovedAt, row.RemovedByEventID = &removed, ptr(testNodeUUID(9))
+	for _, tc := range []struct {
+		name  string
+		stamp func(row *TreeNodeRow)
+	}{
+		{"RemovedAt", func(row *TreeNodeRow) {
+			removed := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+			row.RemovedAt = &removed
+		}},
+		{"RemovedByEventID", func(row *TreeNodeRow) { row.RemovedByEventID = ptr(testNodeUUID(9)) }},
+	} {
+		t.Run("ProjectInsert refuses a row carrying "+tc.name, func(t *testing.T) {
+			s := newStore(t)
+			ctx := context.Background()
+			tree, root := testTreeUUID(1), testUserUUID(1)
+			row := makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, nil, nil)
+			tc.stamp(&row)
 
-		require.NoError(t, s.ProjectInsert(ctx, row, 1))
+			err := s.ProjectInsert(ctx, row, 1)
 
-		got, err := s.GetNode(ctx, tree, root)
-		require.NoError(t, err)
-		require.NotNil(t, got, "GetNode found no active row for the inserted user")
-		assert.Nil(t, got.RemovedAt)
-		assert.Nil(t, got.RemovedByEventID)
-	})
-
-	t.Run("ProjectInsert applies the active-user check to a row carrying RemovedAt", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		tree, root, child := testTreeUUID(1), testUserUUID(1), testUserUUID(2)
-		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, nil, nil), 1))
-		require.NoError(t, s.ProjectInsert(ctx,
-			makeUUIDNode(testNodeUUID(2), tree, child, 1, ptr(root), ptr(root), intPtr(0)), 2))
-		removed := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-		again := makeUUIDNode(testNodeUUID(3), tree, child, 1, ptr(root), ptr(root), intPtr(1))
-		again.RemovedAt = &removed
-
-		err := s.ProjectInsert(ctx, again, 3)
-
-		assert.ErrorIs(t, err, ErrActiveUserConflict)
-	})
+			require.ErrorIs(t, err, ErrInsertCarriesRemoval)
+			got, err := s.GetNodeIncludingRemoved(ctx, tree, root)
+			require.NoError(t, err)
+			assert.Nil(t, got, "a refused insert stored a row")
+			_, found, err := s.ProjectedVersion(ctx, tree)
+			require.NoError(t, err)
+			assert.False(t, found, "a refused insert recorded a projected version")
+		})
+	}
 
 	t.Run("GetNodeByRemovalEvent puts a stamped row with no removed_at ahead of a tombstone stored after it", func(t *testing.T) {
 		s := newStore(t)

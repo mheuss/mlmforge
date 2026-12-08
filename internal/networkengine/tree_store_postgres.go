@@ -260,6 +260,9 @@ func (s *PostgresTreeStore) ProjectedRows(ctx context.Context, treeID string) (i
 }
 
 func (s *PostgresTreeStore) ProjectInsert(ctx context.Context, node TreeNodeRow, eventVersion int64) error {
+	if err := refuseRemovalFields(node); err != nil {
+		return err
+	}
 	return s.project(ctx, node.TreeID, eventVersion, func(tx pgx.Tx) error {
 		return insertNode(ctx, tx, node)
 	})

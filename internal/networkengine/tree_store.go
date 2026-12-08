@@ -19,7 +19,7 @@ type TreeNodeRow struct {
 	SponsorID        *string
 	Position         *int
 	Depth            int
-	EnrolledAt       time.Time
+	EnrolledAt       time.Time // an instant, kept to the microsecond
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	RemovedAt        *time.Time
@@ -120,6 +120,16 @@ func checkEventVersion(treeID string, eventVersion int64) error {
 	return nil
 }
 
+// refuseRemovalFields refuses a row given to an insert already carrying a
+// removal.
+func refuseRemovalFields(node TreeNodeRow) error {
+	if node.RemovedAt == nil && node.RemovedByEventID == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: removed_at set=%t removed_by_event_id set=%t for tree=%s user=%s id=%s",
+		ErrInsertCarriesRemoval, node.RemovedAt != nil, node.RemovedByEventID != nil, node.TreeID, node.UserID, node.ID)
+}
+
 // stampsCoverExactly reports whether the users on stamped and users are the
 // same multiset, compared by uuid value.
 func stampsCoverExactly(stamped []TreeNodeRow, users []string) bool {
@@ -158,6 +168,10 @@ var (
 
 	// ErrRootConflict reports an active depth-0 row already rooting this tree.
 	ErrRootConflict = errors.New("an active row already roots this tree")
+
+	// ErrInsertCarriesRemoval reports a row given to an insert with removed_at
+	// or removed_by_event_id already set.
+	ErrInsertCarriesRemoval = errors.New("the row to insert carries a removal")
 
 	// ErrReplayedPlacement reports an event that carries no active row for its
 	// tree and user.

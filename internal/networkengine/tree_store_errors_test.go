@@ -41,6 +41,7 @@ func TestTreeStoreSentinelsAreDistinct(t *testing.T) {
 		"ErrSlotConflict":         ErrSlotConflict,
 		"ErrReplayedPlacement":    ErrReplayedPlacement,
 		"ErrRootConflict":         ErrRootConflict,
+		"ErrInsertCarriesRemoval": ErrInsertCarriesRemoval,
 	}
 
 	seen := make(map[string]string, len(sentinels))

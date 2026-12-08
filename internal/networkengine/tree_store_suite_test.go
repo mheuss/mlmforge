@@ -441,8 +441,7 @@ func runTreeStoreSuite(
 			"depth ascending, then enrolled_at ascending within a depth")
 	})
 
-	// Compares with Equal after truncating both sides. assert.Equal would also
-	// compare the location.
+	// assert.Equal would also compare the location.
 	t.Run("ProjectInsert round-trips EnrolledAt as an instant to the microsecond", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()

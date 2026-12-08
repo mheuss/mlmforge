@@ -206,7 +206,7 @@ func TestChangeSets_PromoteShape_OverARealWorker(t *testing.T) {
 	}{
 		{u(4), u(1), u(1), 1},
 		{u(5), u(4), u(1), 2},
-		{u(6), u(4), "", 2},
+		{u(6), u(4), u(3), 2},
 	}
 	for _, w := range wantRows {
 		n, ok := byUser[w.user]
@@ -217,7 +217,7 @@ func TestChangeSets_PromoteShape_OverARealWorker(t *testing.T) {
 		if got := stringOrNil(n.ParentID); got != w.parent {
 			t.Errorf("after apply, %s parent = %s, want %s", w.user, got, w.parent)
 		}
-		if got := stringOrNil(n.SponsorID); w.sponsor != "" && got != w.sponsor {
+		if got := stringOrNil(n.SponsorID); got != w.sponsor {
 			t.Errorf("after apply, %s sponsor = %s, want %s", w.user, got, w.sponsor)
 		}
 		if n.Depth != w.depth {

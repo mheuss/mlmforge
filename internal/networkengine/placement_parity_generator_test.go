@@ -17,7 +17,17 @@ type parityGen struct {
 }
 
 func newParityGen(seed uint64, treeType string, width int) *parityGen {
-	stream := map[string]uint64{treeTypeUnilevel: 1, treeTypeBinary: 2, treeTypeMatrix: 3}[treeType]
+	var stream uint64
+	switch treeType {
+	case treeTypeUnilevel:
+		stream = 1
+	case treeTypeBinary:
+		stream = 2
+	case treeTypeMatrix:
+		stream = 3
+	default:
+		panic("newParityGen: unknown tree type " + treeType)
+	}
 	return &parityGen{rng: rand.New(rand.NewPCG(seed, stream)), treeType: treeType, width: width, next: 2}
 }
 
@@ -158,8 +168,9 @@ func (g *parityGen) remove(lt liveTree, nonRoot []SubtreeNode) parityOp {
 	return parityOp{kind: parityRemove, user: target.UserID, mode: mode}
 }
 
-// promoteCandidates lists the non-root nodes with at least two children whose
-// earliest child has width children, and those whose earliest children tie on enrolled_at.
+// promoteCandidates lists the non-root nodes with at least two children
+// whose earliest child has width children, and those whose earliest
+// children tie on enrolled_at.
 func promoteCandidates(lt liveTree, width int) (deep, tied []SubtreeNode) {
 	for _, n := range lt.nodes[1:] {
 		kids := lt.children[n.UserID]
@@ -199,7 +210,8 @@ type parityCounts struct {
 	ties, deepSearch, rootRemovals, tankChains, hasChildren int
 }
 
-// observe counts the ties, deep searches and root removals op would meet on the tree lt describes.
+// observe counts the ties, deep searches and root removals op would meet
+// on the tree lt describes.
 func (c *parityCounts) observe(op parityOp, lt liveTree, width int) {
 	if op.kind != parityRemove || width == 0 {
 		return

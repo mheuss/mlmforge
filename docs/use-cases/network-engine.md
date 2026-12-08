@@ -1432,7 +1432,7 @@ _, err = client.ApplyChange(ctx, structure, steps, eventID)
 ```
 
 **Notes:**
-- Nothing in production calls v1 yet. MLM-554 phase 3 wires it in.
+- Nothing in production calls v1 yet. MLM-1251 wires it in.
 - v1 refuses every root removal.
 - `SponsorHistory` has no implementation yet. MLM-1177 is its first caller.
 - `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its depth, sponsor and enrolled_at, with no parent, position, children or recruits. A recruit outside the subtree carries only its sponsor.

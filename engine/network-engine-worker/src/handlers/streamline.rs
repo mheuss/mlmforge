@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::common::{
     extract_structure_name, parse_params, parse_params_as, parse_u32_param, parse_uuid,
-    require_plan, require_plan_identity,
+    refuse_unusable, require_plan, require_plan_identity,
 };
 use crate::protocol::{Request, Response};
 use crate::state::{TreeInstance, WorkerState};
@@ -25,6 +25,7 @@ fn get_streamline_mut<'a>(
     structure: &str,
     request_id: &str,
 ) -> Result<&'a mut StreamlineEngine, Response> {
+    refuse_unusable(state, structure, request_id)?;
     match state.trees.get_mut(structure) {
         Some(TreeInstance::Streamline(engine)) => Ok(engine),
         Some(_) => Err(Response::error(
@@ -45,6 +46,7 @@ fn get_streamline_ref<'a>(
     structure: &str,
     request_id: &str,
 ) -> Result<&'a StreamlineEngine, Response> {
+    refuse_unusable(state, structure, request_id)?;
     match state.trees.get(structure) {
         Some(TreeInstance::Streamline(engine)) => Ok(engine),
         Some(_) => Err(Response::error(

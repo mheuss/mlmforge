@@ -392,6 +392,65 @@ mod tests {
     }
 
     #[test]
+    fn board_plan_and_streamline_ops_on_an_unusable_tree_answer_tree_unusable() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../testdata/contracts/evaluate_ranks_base_rank.json"
+        ))
+        .unwrap();
+        let load_plan = fixture["setup_raw"][0].as_str().unwrap();
+        let mut state = WorkerState::default();
+        assert_ok(&dispatch(
+            &mut state,
+            &serde_json::from_str(load_plan).unwrap(),
+        ));
+        unusable_tree(
+            &mut state,
+            "u",
+            serde_json::json!({"structure": "u", "tree_type": "unilevel"}),
+        );
+        let params = serde_json::json!({
+            "structure": "u",
+            "user_id": ROOT,
+            "sponsor_id": ROOT,
+            "board_id": ROOT,
+            "member_ids": [ROOT],
+            "timestamp": 1,
+            "cutoff_timestamp": 1,
+            "total_allowed": 1,
+            "stream_id": 1,
+            "snapshots": null,
+            "volume": null,
+        });
+
+        for op in [
+            "board_add_member",
+            "board_remove_member",
+            "board_compress_inactive",
+            "board_detect_stalled",
+            "board_dissolve",
+            "board_get_state",
+            "board_get_member",
+            "board_list",
+            "streamline_add_member",
+            "streamline_remove_member",
+            "streamline_expand_streams",
+            "streamline_update_allowance",
+            "streamline_list_streams",
+            "streamline_get_member",
+            "streamline_get_stream",
+            "calculate_streamline",
+        ] {
+            let resp = dispatch(&mut state, &req(op, params.clone()));
+            assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
+            assert_eq!(
+                message(&resp),
+                "structure 'u' is unusable: apply_change panicked at step 2 (move), event e-1",
+                "op {op}"
+            );
+        }
+    }
+
+    #[test]
     fn evaluate_ranks_on_an_unusable_structure_answers_tree_unusable() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../testdata/contracts/evaluate_ranks_base_rank.json"

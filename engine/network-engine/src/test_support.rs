@@ -205,6 +205,172 @@ macro_rules! assert_d {
     };
 }
 
+/// Builds change sets for tests.
+pub mod change_set {
+    use uuid::Uuid;
+
+    use crate::tree::change::Step;
+
+    /// A deterministic, non-nil user ID.
+    pub fn u(n: u16) -> Uuid {
+        let b = n.to_le_bytes();
+        Uuid::from_bytes([b[0], b[1], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF])
+    }
+
+    /// Collects steps in call order.
+    #[derive(Default)]
+    pub struct ChangeSetBuilder {
+        steps: Vec<Step>,
+    }
+
+    impl ChangeSetBuilder {
+        /// Starts an empty change set.
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        /// Adds a `place_root` step.
+        pub fn root(mut self, user_id: Uuid, enrolled_at: i64) -> Self {
+            self.steps.push(Step::PlaceRoot {
+                user_id,
+                enrolled_at,
+            });
+            self
+        }
+
+        /// Adds a `place` step.
+        pub fn place(
+            mut self,
+            user_id: Uuid,
+            parent_id: Uuid,
+            position: Option<u8>,
+            sponsor_id: Uuid,
+            enrolled_at: i64,
+        ) -> Self {
+            self.steps.push(Step::Place {
+                user_id,
+                parent_id,
+                position,
+                sponsor_id,
+                enrolled_at,
+            });
+            self
+        }
+
+        /// Adds a `move` step.
+        pub fn move_to(mut self, user_id: Uuid, parent_id: Uuid, position: Option<u8>) -> Self {
+            self.steps.push(Step::Move {
+                user_id,
+                parent_id,
+                position,
+            });
+            self
+        }
+
+        /// Adds a `detach_leaf` step.
+        pub fn detach_leaf(mut self, user_id: Uuid) -> Self {
+            self.steps.push(Step::DetachLeaf { user_id });
+            self
+        }
+
+        /// Adds a `detach_node` step.
+        pub fn detach_node(mut self, user_id: Uuid) -> Self {
+            self.steps.push(Step::DetachNode { user_id });
+            self
+        }
+
+        /// Adds a `detach_subtree` step.
+        pub fn detach_subtree(mut self, user_id: Uuid, to_tank: bool) -> Self {
+            self.steps.push(Step::DetachSubtree { user_id, to_tank });
+            self
+        }
+
+        /// Adds a `set_sponsor` step.
+        pub fn set_sponsor(mut self, user_id: Uuid, sponsor_id: Uuid) -> Self {
+            self.steps.push(Step::SetSponsor {
+                user_id,
+                sponsor_id,
+            });
+            self
+        }
+
+        /// The steps, in call order.
+        pub fn build(self) -> Vec<Step> {
+            self.steps
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::config::matrix::SpilloverDirection;
+        use crate::tree::binary::BinaryTree;
+        use crate::tree::change::{ChangeSets, StepKind};
+        use crate::tree::matrix::MatrixTree;
+        use crate::tree::unilevel::UnilevelTree;
+
+        fn two_nodes(position: Option<u8>) -> Vec<Step> {
+            ChangeSetBuilder::new()
+                .root(u(1), 1)
+                .place(u(2), u(1), position, u(1), 2)
+                .build()
+        }
+
+        #[test]
+        fn builder_builds_a_unilevel_tree() {
+            let mut tree = UnilevelTree::new();
+            tree.apply_change(&two_nodes(None)).unwrap();
+            assert_eq!(tree.get_subtree(u(1)).unwrap().len(), 2);
+        }
+
+        #[test]
+        fn builder_builds_binary_and_matrix_trees() {
+            let mut binary = BinaryTree::new();
+            binary.apply_change(&two_nodes(Some(0))).unwrap();
+            assert_eq!(binary.get_subtree(u(1)).unwrap().len(), 2);
+
+            let mut matrix = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+            matrix.apply_change(&two_nodes(Some(1))).unwrap();
+            let entries = matrix.get_subtree(u(1)).unwrap();
+            assert_eq!(entries.len(), 2);
+            assert_eq!(entries[1].position, Some(1));
+        }
+
+        #[test]
+        fn builder_emits_every_step_kind() {
+            let steps = ChangeSetBuilder::new()
+                .root(u(1), 1)
+                .place(u(2), u(1), None, u(1), 2)
+                .move_to(u(2), u(1), None)
+                .detach_leaf(u(2))
+                .detach_node(u(3))
+                .detach_subtree(u(4), true)
+                .set_sponsor(u(5), u(1))
+                .build();
+            let kinds: Vec<StepKind> = steps.iter().map(Step::kind).collect();
+            assert_eq!(
+                kinds,
+                vec![
+                    StepKind::PlaceRoot,
+                    StepKind::Place,
+                    StepKind::Move,
+                    StepKind::DetachLeaf,
+                    StepKind::DetachNode,
+                    StepKind::DetachSubtree,
+                    StepKind::SetSponsor,
+                ]
+            );
+        }
+
+        #[test]
+        fn u_is_deterministic_and_never_nil() {
+            assert_eq!(u(7), u(7));
+            assert_ne!(u(0), Uuid::nil());
+            assert_ne!(u(1), u(256));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::decimal::Dec;

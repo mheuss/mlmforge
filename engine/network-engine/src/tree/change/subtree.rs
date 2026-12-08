@@ -1,4 +1,4 @@
-//! Reads a whole subtree in one call, for planning.
+//! Reads a whole subtree in one call.
 
 use std::collections::VecDeque;
 

@@ -97,7 +97,7 @@ pub enum Step {
     },
 }
 
-/// The kind of a step, for messages and results.
+/// The kind of a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepKind {
@@ -254,7 +254,7 @@ pub struct DetachedSubtree {
     pub members: Vec<DetachedMember>,
 }
 
-/// What an applied change set did, for the projection.
+/// What an applied change set did.
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
 pub struct ApplyResult {
     pub tombstoned: Vec<Uuid>,

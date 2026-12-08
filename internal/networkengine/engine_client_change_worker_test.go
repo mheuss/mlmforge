@@ -62,7 +62,7 @@ func subtreeOf(t *testing.T, client *EngineClient, structure string) []SubtreeNo
 	return got
 }
 
-// comparableSubtree reads the subtree with each Sponsored list sorted, because no op defines that order.
+// comparableSubtree reads the subtree with each Sponsored list sorted.
 func comparableSubtree(t *testing.T, client *EngineClient, structure string) []SubtreeNode {
 	t.Helper()
 	nodes := subtreeOf(t, client, structure)

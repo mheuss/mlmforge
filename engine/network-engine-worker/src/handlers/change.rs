@@ -100,7 +100,7 @@ pub(crate) fn handle_apply_change(state: &mut WorkerState, request: &Request) ->
     run_change(state, request, &p.structure, &p.steps, Some(p.event_id))
 }
 
-/// Answers a missing, unusable or unknown structure the way `get_subtree` does.
+/// Refuses a missing, unusable or unknown structure.
 fn refuse_before_parsing(state: &WorkerState, request: &Request) -> Result<(), Response> {
     let params = parse_params(request)?;
     get_tree(state, &params, &request.id).map(|_| ())

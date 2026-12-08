@@ -24,7 +24,7 @@ const (
 	engineCodeTreeUnusable            = "TREE_UNUSABLE"
 )
 
-// ChangeStep is one step of a change set, in the worker's wire shape.
+// ChangeStep is one step of a change set, in its wire shape.
 type ChangeStep struct {
 	Kind       string  `json:"kind"`
 	UserID     string  `json:"user_id"`

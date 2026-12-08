@@ -1,6 +1,7 @@
 package networkengine
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -8,10 +9,11 @@ import (
 type stubSlots struct {
 	parent   string
 	position int
+	err      error
 }
 
 func (s stubSlots) ChooseSlot(TreeView, string) (string, int, error) {
-	return s.parent, s.position, nil
+	return s.parent, s.position, s.err
 }
 
 type stubRemoval struct {
@@ -61,18 +63,36 @@ func TestPolicySeams_AStubSlotChooserDecidesThePlacement(t *testing.T) {
 	requireSteps(t, got, err, NewChangeSet().Place("u", "q", intPtr(1), "r", 9))
 }
 
+func TestPolicySeams_PlacementPassesASlotRefusalThrough(t *testing.T) {
+	p := resolvePolicy(treeShape{treeType: treeTypeMatrix, width: 2})
+	refusal := &PolicyRefusal{Code: policyCodePositionRequired, Message: "stub"}
+	p.Slots = stubSlots{err: refusal}
+	v := testView(t, 2, nil, vrow("r", "", nil, 0, "", 1))
+
+	got, err := planPlacement(v, p, "u", "r", 9)
+
+	if got != nil {
+		t.Errorf("steps = %v, want none", got)
+	}
+	var pr *PolicyRefusal
+	if !errors.As(err, &pr) || pr != refusal {
+		t.Fatalf("err = %v, want the stub's refusal", err)
+	}
+}
+
 func TestPolicySeams_AStubRemovalPlannerDecidesTheChangeSet(t *testing.T) {
 	p := resolvePolicy(treeShape{treeType: treeTypeMatrix, width: 2})
 	want := NewChangeSet().DetachLeaf("x")
 	var handed SponsorChooser
 	p.Removal = stubRemoval{steps: want.Steps(), got: &handed}
+	p.Sponsors = stubSponsors{sponsor: "handed"}
 	v := testView(t, 2, nil, vrow("r", "", nil, 0, "", 1))
 
 	got, err := planRemoval(v, p, "x", RemovalHoldingTank)
 
 	requireSteps(t, got, err, want)
-	if _, ok := handed.(v1Sponsors); !ok {
-		t.Errorf("the planner was handed sponsor chooser %T, want the policy's v1Sponsors", handed)
+	if handed != p.Sponsors {
+		t.Errorf("the planner was handed sponsor chooser %#v, want the policy's %#v", handed, p.Sponsors)
 	}
 }
 
@@ -87,13 +107,11 @@ func TestPolicySeams_AStubSponsorChooserDecidesTheRepair(t *testing.T) {
 	requireSteps(t, got, err, NewChangeSet().DetachLeaf("x").SetSponsor("y", "chosen"))
 }
 
-func TestPolicySeams_AStubTankOrderDecidesTheListing(t *testing.T) {
-	p := resolvePolicy(treeShape{treeType: treeTypeMatrix, width: 2})
-	p.Tank = reverseTank
+func TestPolicySeams_SortTankFollowsASwappedOrder(t *testing.T) {
 	a := TankEntry{UserID: "a", EnteredVersion: 1}
 	b := TankEntry{UserID: "b", EnteredVersion: 2}
 
-	got := SortTank([]TankEntry{a, b}, p.Tank)
+	got := SortTank([]TankEntry{a, b}, reverseTank)
 
 	if got[0].UserID != "b" || got[1].UserID != "a" {
 		t.Fatalf("order = %+v, want b then a", got)

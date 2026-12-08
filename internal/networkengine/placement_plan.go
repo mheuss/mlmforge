@@ -5,7 +5,7 @@ func resolvePolicy(_ treeShape) Policy {
 	return Policy{Slots: v1Slots{}, Removal: v1Removal{}, Sponsors: v1Sponsors{}, Tank: v1TankOrder}
 }
 
-// planPlacement returns the change set that places userID under sponsorID at p's chosen slot.
+// planPlacement returns the change set that places userID, sponsored by sponsorID, at the slot p chooses.
 func planPlacement(v TreeView, p Policy, userID, sponsorID string, enrolledAt int64) ([]ChangeStep, error) {
 	parent, position, err := p.Slots.ChooseSlot(v, sponsorID)
 	if err != nil {
@@ -14,7 +14,7 @@ func planPlacement(v TreeView, p Policy, userID, sponsorID string, enrolledAt in
 	return NewChangeSet().Place(userID, parent, &position, sponsorID, enrolledAt).Steps(), nil
 }
 
-// planRemoval returns the change set that removes userID in mode, repairing recruits with p's SponsorChooser.
+// planRemoval returns p's plan for removing userID in mode, handing it p's SponsorChooser.
 func planRemoval(v TreeView, p Policy, userID string, mode RemovalMode) ([]ChangeStep, error) {
 	return p.Removal.PlanRemoval(v, userID, mode, p.Sponsors)
 }

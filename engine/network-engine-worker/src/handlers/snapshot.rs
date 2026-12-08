@@ -158,7 +158,8 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
         }
     };
 
-    if state.trees.contains_key(&params.structure) {
+    if state.trees.contains_key(&params.structure) || state.unusable.contains_key(&params.structure)
+    {
         return Response::error(
             request.id.clone(),
             "TREE_EXISTS",

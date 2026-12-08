@@ -45,7 +45,7 @@ pub(crate) fn handle_create_tree(state: &mut WorkerState, request: &Request) -> 
         }
     };
 
-    if state.trees.contains_key(&structure) {
+    if state.trees.contains_key(&structure) || state.unusable.contains_key(&structure) {
         return Response::error(
             request.id.clone(),
             "TREE_EXISTS",

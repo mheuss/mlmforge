@@ -297,6 +297,25 @@ mod tests {
     }
 
     #[test]
+    fn a_name_only_the_unusable_map_holds_still_answers_tree_exists() {
+        let mut state = WorkerState::default();
+        state.unusable.insert("t".into(), unusable());
+
+        let create = serde_json::json!({"structure": "t", "tree_type": "unilevel"});
+        let restore = serde_json::json!({"structure": "t", "tree_type": "unilevel", "data": {}});
+        for (op, params) in [("create_tree", create), ("restore_snapshot", restore)] {
+            let resp = dispatch(&mut state, &req(op, params));
+            assert_eq!(code(&resp), "TREE_EXISTS", "op {op}: {}", message(&resp));
+            assert_eq!(
+                message(&resp),
+                "structure 't' is held by an unusable tree; drop it with drop_structure to clear it",
+                "op {op}"
+            );
+        }
+        assert!(!state.trees.contains_key("t"));
+    }
+
+    #[test]
     fn matrix_only_ops_on_an_unusable_matrix_answer_tree_unusable() {
         let mut state = WorkerState::default();
         unusable_tree(

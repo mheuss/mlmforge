@@ -4191,7 +4191,7 @@ mod tests {
         assert_eq!(
             final_checks(&tree, &j, &p),
             Err(ChangeError::FinalStateRefused {
-                check: FinalCheck::Slot,
+                check: FinalCheck::SlotMap,
                 users: vec![test_uuid(1)]
             })
         );

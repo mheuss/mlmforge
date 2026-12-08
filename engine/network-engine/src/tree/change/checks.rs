@@ -1,5 +1,7 @@
 //! Checks the state a change set leaves before it is kept.
 
+use std::collections::{HashSet, VecDeque};
+
 use uuid::Uuid;
 
 use super::journal::Journal;
@@ -16,10 +18,10 @@ pub(crate) fn final_checks<T: ChangeTree>(
     let arena = tree.arena();
     let live = |n: NodeIndex| !arena.nodes[n.0].user_id.is_nil();
     let mut examined: Vec<NodeIndex> = p.touched.keys().copied().filter(|&n| live(n)).collect();
-    let mut seen: std::collections::HashSet<NodeIndex> = std::collections::HashSet::new();
+    let mut seen: HashSet<NodeIndex> = HashSet::new();
     for &start in &p.move_subjects {
         if live(start) {
-            let mut queue = std::collections::VecDeque::from([start]);
+            let mut queue = VecDeque::from([start]);
             while let Some(n) = queue.pop_front() {
                 if !seen.insert(n) {
                     continue;
@@ -72,7 +74,7 @@ pub(crate) fn final_checks<T: ChangeTree>(
     if !conflicts.is_empty() {
         conflicts.sort();
         return Err(ChangeError::FinalStateRefused {
-            check: FinalCheck::Slot,
+            check: FinalCheck::SlotMap,
             users: conflicts,
         });
     }
@@ -311,5 +313,14 @@ mod tests {
     fn a_new_root_with_a_recruit_passes() {
         let mut tree = UnilevelTree::new();
         assert_eq!(checked(&mut tree, &[root(1), place(2, 1, 1)]), Ok(()));
+    }
+
+    #[test]
+    fn the_subtree_walk_ends_on_a_children_cycle() {
+        let mut tree = base();
+        let (mut j, p) = apply(&mut tree, &[mv(3, 2)]);
+        let (three, five) = (idx(&tree, 3), idx(&tree, 5));
+        j.node_mut(tree.arena_mut(), five).children.push(three);
+        assert_eq!(final_checks(&tree, &j, &p), Ok(()));
     }
 }

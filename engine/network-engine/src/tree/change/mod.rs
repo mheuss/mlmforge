@@ -186,6 +186,7 @@ impl StepRefusal {
 pub enum FinalCheck {
     Orphan,
     Slot,
+    SlotMap,
     Depth,
     DanglingSponsor,
 }
@@ -195,6 +196,7 @@ impl std::fmt::Display for FinalCheck {
         f.write_str(match self {
             FinalCheck::Orphan => "orphan",
             FinalCheck::Slot => "slot",
+            FinalCheck::SlotMap => "slot map",
             FinalCheck::Depth => "depth",
             FinalCheck::DanglingSponsor => "dangling sponsor",
         })

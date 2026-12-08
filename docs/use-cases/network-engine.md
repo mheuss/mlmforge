@@ -1414,7 +1414,7 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 
 **Problem:** Placement and removal rules have to change per tree and per version without changing the engine.
 
-**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`, whose `Slots`, `Removal` and `Sponsors` plan the change and whose `Tank` orders the holding tank. `planPlacement` and `planRemoval` return a list of `ChangeStep` for `ApplyChange`.
+**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`. Its `Slots`, `Removal` and `Sponsors` plan the change. Its `Tank` orders the holding tank. `planPlacement` and `planRemoval` return a list of `ChangeStep` for `ApplyChange`.
 
 **Usage:**
 ```go
@@ -1438,9 +1438,9 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 
 **Notes:**
 - Nothing in production calls v1 yet. MLM-1251 wires it in.
-- v1 matches today's engine placement, which a parity test checks write by write.
+- v1 matches today's engine placement. A parity test checks this write by write.
 - v1 refuses every root removal.
 - The removal mode depends on the tree. A unilevel or binary tree takes `RemovalLeaf`. A matrix takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
 - `SponsorHistory` has no implementation yet. MLM-1177 is its first caller.
-- `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its `Depth`, `SponsorID` and `EnrolledAt`, with no `ParentID`, `Position`, `Children` or `Sponsored`. A recruit outside the subtree carries only its `SponsorID`.
+- `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its `Depth`, `SponsorID` and `EnrolledAt`. It has no `ParentID`, `Position`, `Children` or `Sponsored`. A recruit outside the subtree carries only its `SponsorID`.
 - Related: UC-NET-037, UC-NET-038.

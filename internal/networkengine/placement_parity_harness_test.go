@@ -403,7 +403,7 @@ func TestParitySnapshot_SortsObjectKeysAndKeepsArrayOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(ca, cb) {
-		t.Errorf("key order or excluded fields changed the bytes:\n%s\n%s", ca, cb)
+		t.Errorf("paritySnapshot gave different bytes for inputs that differ only in key order and excluded fields:\n%s\n%s", ca, cb)
 	}
 	if bytes.Equal(ca, cr) {
 		t.Errorf("a reordered free_list compared equal: %s", cr)

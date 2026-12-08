@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// treeReader is the engine reads a TreeView is built from.
+// treeReader lists the engine reads a TreeView is built from.
 type treeReader interface {
 	GetSubtree(ctx context.Context, structure, userID string) ([]SubtreeNode, error)
 	GetSponsorUpline(ctx context.Context, structure, userID string, depth uint32) ([]EngineNode, error)

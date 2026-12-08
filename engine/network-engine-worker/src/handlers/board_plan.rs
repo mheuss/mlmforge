@@ -509,6 +509,9 @@ pub(crate) fn handle_board_calculate_commissions(
         Ok(p) => p,
         Err(e) => return Response::error(request.id.clone(), "INVALID_PARAMS", e),
     };
+    if let Err(resp) = refuse_unusable(state, &params.structure_name, &request.id) {
+        return resp;
+    }
 
     let structure = match find_board_plan_structure(plan, &params.structure_name) {
         Some(s) => s,

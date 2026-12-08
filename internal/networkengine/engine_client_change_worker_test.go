@@ -192,6 +192,46 @@ func TestChangeSets_PromoteShape_OverARealWorker(t *testing.T) {
 	if len(got.DetachedSubtrees) != 0 {
 		t.Errorf("detached_subtrees = %+v, want none", got.DetachedSubtrees)
 	}
+
+	byUser := map[string]SubtreeNode{}
+	for _, n := range subtreeOf(t, client, "s") {
+		byUser[n.UserID] = n
+	}
+	if n, ok := byUser[u(2)]; ok {
+		t.Errorf("after apply, get_subtree still lists user 2: %+v", n)
+	}
+	wantRows := []struct {
+		user, parent, sponsor string
+		depth                 uint32
+	}{
+		{u(4), u(1), u(1), 1},
+		{u(5), u(4), u(1), 2},
+		{u(6), u(4), "", 2},
+	}
+	for _, w := range wantRows {
+		n, ok := byUser[w.user]
+		if !ok {
+			t.Errorf("after apply, get_subtree has no row for %s", w.user)
+			continue
+		}
+		if got := stringOrNil(n.ParentID); got != w.parent {
+			t.Errorf("after apply, %s parent = %s, want %s", w.user, got, w.parent)
+		}
+		if got := stringOrNil(n.SponsorID); w.sponsor != "" && got != w.sponsor {
+			t.Errorf("after apply, %s sponsor = %s, want %s", w.user, got, w.sponsor)
+		}
+		if n.Depth != w.depth {
+			t.Errorf("after apply, %s depth = %d, want %d", w.user, n.Depth, w.depth)
+		}
+	}
+}
+
+// stringOrNil renders an optional ID for a test message.
+func stringOrNil(p *string) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return *p
 }
 
 func TestChangeSets_Refusals_OverARealWorker(t *testing.T) {

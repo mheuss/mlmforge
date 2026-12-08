@@ -420,9 +420,11 @@ mod tests {
             "stream_id": 1,
             "snapshots": null,
             "volume": null,
+            "cycle_events": [],
         });
 
         for op in [
+            "board_calculate_commissions",
             "board_add_member",
             "board_remove_member",
             "board_compress_inactive",

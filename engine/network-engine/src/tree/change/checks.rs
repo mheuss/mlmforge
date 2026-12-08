@@ -1,6 +1,6 @@
 //! Checks the state a change set leaves before it is kept.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use uuid::Uuid;
 
@@ -51,11 +51,20 @@ pub(crate) fn final_checks<T: ChangeTree>(
     failing(FinalCheck::Orphan, &|n| {
         arena.root != Some(n) && arena.nodes[n.0].parent.is_none()
     })?;
-    failing(FinalCheck::Slot, &|n| match arena.nodes[n.0].parent {
-        Some(parent) => {
-            let siblings = &arena.nodes[parent.0].children;
-            siblings.iter().filter(|&&c| c == n).count() != 1
+    let mut listed: HashMap<NodeIndex, HashMap<NodeIndex, usize>> = HashMap::new();
+    for &n in &examined {
+        if let Some(parent) = arena.nodes[n.0].parent {
+            listed.entry(parent).or_insert_with(|| {
+                let mut counts = HashMap::new();
+                for &c in &arena.nodes[parent.0].children {
+                    *counts.entry(c).or_insert(0) += 1;
+                }
+                counts
+            });
         }
+    }
+    failing(FinalCheck::Slot, &|n| match arena.nodes[n.0].parent {
+        Some(parent) => listed[&parent].get(&n).copied().unwrap_or(0) != 1,
         None => false,
     })?;
     let mut parents: Vec<NodeIndex> = j
@@ -234,6 +243,28 @@ mod tests {
                 users: vec![test_uuid(6)]
             })
         );
+    }
+
+    #[test]
+    fn a_child_listed_twice_by_its_parent_is_refused() {
+        let mut tree = base();
+        let (mut j, p) = apply(&mut tree, &[place(6, 1, 1), place(7, 1, 2)]);
+        let (one, six) = (idx(&tree, 1), idx(&tree, 6));
+        j.node_mut(tree.arena_mut(), one).children.push(six);
+        assert_eq!(
+            final_checks(&tree, &j, &p),
+            Err(ChangeError::FinalStateRefused {
+                check: FinalCheck::Slot,
+                users: vec![test_uuid(6)]
+            })
+        );
+    }
+
+    #[test]
+    fn siblings_each_listed_once_pass_the_slot_check() {
+        let mut tree = base();
+        let (j, p) = apply(&mut tree, &[place(6, 1, 1), place(7, 1, 2), place(8, 6, 1)]);
+        assert_eq!(final_checks(&tree, &j, &p), Ok(()));
     }
 
     #[test]

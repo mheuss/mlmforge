@@ -129,7 +129,7 @@ func subtreeFrom(entries []subtreeNodeWire) ([]SubtreeNode, error) {
 	out := make([]SubtreeNode, 0, len(entries))
 	for i, e := range entries {
 		if e.UserID == nil || *e.UserID == "" {
-			return nil, fmt.Errorf("get_subtree: entry %d has no \"user_id\"", i)
+			return nil, fmt.Errorf("get_subtree: entry %d has an absent, null or empty \"user_id\"", i)
 		}
 		if e.Depth == nil {
 			return nil, fmt.Errorf("get_subtree: entry for %s has no \"depth\"", *e.UserID)

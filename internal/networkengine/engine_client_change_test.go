@@ -276,8 +276,11 @@ func TestEngineClient_GetSubtree_RefusesAnEntryMissingARequiredField(t *testing.
 	cases := []struct {
 		name, entry, want string
 	}{
-		{"no user_id", strings.Replace(full, `"user_id":"u1",`, "", 1), `entry 0 has no "user_id"`},
-		{"an empty user_id", strings.Replace(full, `"user_id":"u1"`, `"user_id":""`, 1), `entry 0 has no "user_id"`},
+		{"no user_id", strings.Replace(full, `"user_id":"u1",`, "", 1), `entry 0 has an absent, null or empty "user_id"`},
+		{"a null user_id", strings.Replace(full, `"user_id":"u1"`, `"user_id":null`, 1), `entry 0 has an absent, null or empty "user_id"`},
+		{"an empty user_id", strings.Replace(full, `"user_id":"u1"`, `"user_id":""`, 1), `entry 0 has an absent, null or empty "user_id"`},
+		{"a null depth", strings.Replace(full, `"depth":0`, `"depth":null`, 1), `entry for u1 has no "depth"`},
+		{"a null enrolled_at", strings.Replace(full, `"enrolled_at":1`, `"enrolled_at":null`, 1), `entry for u1 has no "enrolled_at"`},
 		{"no depth", strings.Replace(full, `"depth":0,`, "", 1), `entry for u1 has no "depth"`},
 		{"no enrolled_at", strings.Replace(full, `"enrolled_at":1,`, "", 1), `entry for u1 has no "enrolled_at"`},
 		{"no sponsored", strings.Replace(full, `,"sponsored":[]`, "", 1), `entry for u1 has no "sponsored" list`},

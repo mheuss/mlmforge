@@ -1,9 +1,6 @@
 package networkengine
 
-import (
-	"context"
-	"fmt"
-)
+import "fmt"
 
 // ViewNode is one node of a TreeView.
 type ViewNode struct {
@@ -46,7 +43,7 @@ type RemovalPlanner interface {
 
 // SponsorHistory reads the last sponsor a tree recorded for a user, departed users included.
 type SponsorHistory interface {
-	SponsorOf(ctx context.Context, treeID, userID string) (sponsorID string, found bool, err error)
+	SponsorOf(userID string) (sponsorID string, found bool, err error)
 }
 
 // SponsorChooser picks a new sponsor for a recruit whose sponsor is leaving.

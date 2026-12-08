@@ -277,7 +277,7 @@ func (p *parityPair) firstDifference(t *testing.T, at string) ([]SubtreeNode, st
 	}
 	if p.treeType != treeTypeMatrix {
 		if len(p.tank) != 0 {
-			return got, fmt.Sprintf("the subject tanked %s on a %s tree, which has no tank", tankText(p.tank), p.treeType)
+			return got, fmt.Sprintf("the subject's tank holds %s on a %s tree", tankText(p.tank), p.treeType)
 		}
 		return got, ""
 	}
@@ -310,7 +310,7 @@ func (p *parityPair) tankDifference(t *testing.T, at string) string {
 		want[e.UserID] = e
 	}
 	if len(want) != len(entries) {
-		return fmt.Sprintf("the oracle's tank lists a user twice: %v", entries)
+		return fmt.Sprintf("the oracle's tank lists a user more than once: %v", entries)
 	}
 	return tankDiff(want, p.tank)
 }
@@ -486,10 +486,9 @@ func TestParityHarness_AUnilevelPairSeesATankAndASnapshotDifference(t *testing.T
 	requireDifference(t, p, "")
 
 	p.tank[u2] = HoldingTankEntryDTO{UserID: u2, EnrolledAt: 1}
-	requireDifference(t, p, "which has no tank")
+	requireDifference(t, p, "the subject's tank holds ")
 	delete(p.tank, u2)
 
-	// A place then a removal leaves get_subtree as it was, so only the snapshot can see it.
 	subjectOnly(t, p, NewChangeSet().Place(u3, p.root, nil, p.root, 2).DetachLeaf(u3))
 	requireDifference(t, p, "canonical snapshots differ: first difference at byte ")
 }

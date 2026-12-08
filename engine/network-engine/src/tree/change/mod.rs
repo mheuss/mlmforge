@@ -801,6 +801,22 @@ mod tests {
     }
 
     #[test]
+    fn a_panic_leaves_the_tree_as_the_steps_left_it() {
+        for k in 1..=3 {
+            let mut tree = uni();
+            let before = snapshot(&tree);
+            fault::panic_at_step(Some(k));
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                tree.apply_change(&valid_steps(false))
+            }));
+            fault::panic_at_step(None);
+            assert!(outcome.is_err(), "k {k}");
+            assert_ne!(snapshot(&tree), before, "k {k}: the tree was restored");
+            assert!(tree.get_parent(u(2)).is_ok(), "k {k}: step 0 placed user 2");
+        }
+    }
+
+    #[test]
     fn a_returned_change_set_clears_the_phase() {
         let mut tree = uni();
         tree.apply_change(&valid_steps(false)).unwrap();

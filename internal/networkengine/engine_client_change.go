@@ -101,9 +101,54 @@ type SubtreeNode struct {
 	Sponsored  []string `json:"sponsored"`
 }
 
+// A nil pointer is an absent or null key.
+type subtreeNodeWire struct {
+	UserID     *string   `json:"user_id"`
+	ParentID   *string   `json:"parent_id"`
+	Position   *int      `json:"position"`
+	Depth      *uint32   `json:"depth"`
+	SponsorID  *string   `json:"sponsor_id"`
+	EnrolledAt *int64    `json:"enrolled_at"`
+	Sponsored  *[]string `json:"sponsored"`
+}
+
 // GetSubtree reads every node in userID's subtree, breadth-first.
 func (c *EngineClient) GetSubtree(ctx context.Context, structure, userID string) ([]SubtreeNode, error) {
-	return callInto[[]SubtreeNode](c, ctx, "get_subtree", map[string]any{"structure": structure, "user_id": userID})
+	entries, err := callInto[[]subtreeNodeWire](c, ctx, "get_subtree", map[string]any{"structure": structure, "user_id": userID})
+	if err != nil {
+		return nil, err
+	}
+	if entries == nil {
+		return nil, fmt.Errorf("get_subtree: response is null, not a list")
+	}
+	return subtreeFrom(entries)
+}
+
+// subtreeFrom checks each decoded get_subtree entry and returns the entries.
+func subtreeFrom(entries []subtreeNodeWire) ([]SubtreeNode, error) {
+	out := make([]SubtreeNode, 0, len(entries))
+	for i, e := range entries {
+		if e.UserID == nil || *e.UserID == "" {
+			return nil, fmt.Errorf("get_subtree: entry %d has no \"user_id\"", i)
+		}
+		if e.Depth == nil {
+			return nil, fmt.Errorf("get_subtree: entry for %s has no \"depth\"", *e.UserID)
+		}
+		if e.EnrolledAt == nil {
+			return nil, fmt.Errorf("get_subtree: entry for %s has no \"enrolled_at\"", *e.UserID)
+		}
+		if e.Sponsored == nil {
+			return nil, fmt.Errorf("get_subtree: entry for %s has no \"sponsored\" list", *e.UserID)
+		}
+		for j, s := range *e.Sponsored {
+			if s == "" {
+				return nil, fmt.Errorf("get_subtree: entry for %s has an empty \"sponsored\" ID at index %d", *e.UserID, j)
+			}
+		}
+		out = append(out, SubtreeNode{UserID: *e.UserID, ParentID: e.ParentID, Position: e.Position, Depth: *e.Depth,
+			SponsorID: e.SponsorID, EnrolledAt: *e.EnrolledAt, Sponsored: *e.Sponsored})
+	}
+	return out, nil
 }
 
 // CheckChange asks whether apply_change would accept steps, changing nothing.

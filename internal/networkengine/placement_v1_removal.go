@@ -29,6 +29,8 @@ func (r v1Removal) PlanRemoval(v TreeView, userID string, mode RemovalMode, spon
 	switch {
 	case mode == RemovalPromoteEarliest && len(x.Children) == 0:
 		return r.planLeaf(v, x)
+	case mode == RemovalPromoteEarliest:
+		return r.planPromote(v, x)
 	case mode == RemovalHoldingTank:
 		return r.planTank(v, x)
 	default:

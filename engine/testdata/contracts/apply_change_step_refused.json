@@ -52,7 +52,7 @@
         "ok": false,
         "error": {
             "code": "CHANGE_STEP_REFUSED",
-            "message_contains": "USER_NOT_FOUND"
+            "message_contains": "step 0 (place) refused: USER_NOT_FOUND"
         }
     }
 }

@@ -8988,8 +8988,14 @@ fn check_change_then_get_subtree_shows_no_change() {
 #[test]
 fn no_profile_in_the_workspace_sets_panic_abort() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let has_abort =
-        |text: &str| text.contains(r#"panic = "abort""#) || text.contains(r#"panic="abort""#);
+    let has_abort = |text: &str| {
+        let squeezed: String = text
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .map(|c| if c == '\'' { '"' } else { c })
+            .collect();
+        squeezed.contains(r#"panic="abort""#) || squeezed.contains("panic=abort")
+    };
 
     for manifest in [
         "../Cargo.toml",

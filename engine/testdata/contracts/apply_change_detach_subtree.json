@@ -1,0 +1,161 @@
+{
+    "description": "apply_change answers a full result: moved is sorted by user ID though the steps moved 7 before 6, and tombstoned and members are in tombstone order, children before their parent",
+    "setup": [
+        {
+            "id": "s-1",
+            "op": "create_tree",
+            "params": {
+                "structure": "test",
+                "tree_type": "unilevel"
+            }
+        },
+        {
+            "id": "s-2",
+            "op": "add_root",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 1
+            }
+        },
+        {
+            "id": "s-3",
+            "op": "add_node",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000002",
+                "parent_id": "00000000-0000-0000-0000-000000000001",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 2
+            }
+        },
+        {
+            "id": "s-4",
+            "op": "add_node",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000005",
+                "parent_id": "00000000-0000-0000-0000-000000000001",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 5
+            }
+        },
+        {
+            "id": "s-5",
+            "op": "add_node",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000003",
+                "parent_id": "00000000-0000-0000-0000-000000000002",
+                "sponsor_id": "00000000-0000-0000-0000-000000000002",
+                "enrolled_at": 3
+            }
+        },
+        {
+            "id": "s-6",
+            "op": "add_node",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000004",
+                "parent_id": "00000000-0000-0000-0000-000000000002",
+                "sponsor_id": "00000000-0000-0000-0000-000000000002",
+                "enrolled_at": 4
+            }
+        },
+        {
+            "id": "s-7",
+            "op": "add_node",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000006",
+                "parent_id": "00000000-0000-0000-0000-000000000005",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 6
+            }
+        },
+        {
+            "id": "s-8",
+            "op": "add_node",
+            "params": {
+                "structure": "test",
+                "user_id": "00000000-0000-0000-0000-000000000007",
+                "parent_id": "00000000-0000-0000-0000-000000000006",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "enrolled_at": 7
+            }
+        }
+    ],
+    "request": {
+        "id": "ac-ds",
+        "op": "apply_change",
+        "params": {
+            "structure": "test",
+            "event_id": "e-1",
+            "steps": [
+                {
+                    "kind": "move",
+                    "user_id": "00000000-0000-0000-0000-000000000007",
+                    "parent_id": "00000000-0000-0000-0000-000000000001"
+                },
+                {
+                    "kind": "move",
+                    "user_id": "00000000-0000-0000-0000-000000000006",
+                    "parent_id": "00000000-0000-0000-0000-000000000001"
+                },
+                {
+                    "kind": "detach_subtree",
+                    "user_id": "00000000-0000-0000-0000-000000000002",
+                    "to_tank": false
+                }
+            ]
+        }
+    },
+    "expected_response": {
+        "id": "ac-ds",
+        "ok": true,
+        "result": {
+            "tombstoned": [
+                "00000000-0000-0000-0000-000000000003",
+                "00000000-0000-0000-0000-000000000004",
+                "00000000-0000-0000-0000-000000000002"
+            ],
+            "moved": [
+                {
+                    "user_id": "00000000-0000-0000-0000-000000000006",
+                    "parent_id": "00000000-0000-0000-0000-000000000001",
+                    "position": null,
+                    "depth": 1
+                },
+                {
+                    "user_id": "00000000-0000-0000-0000-000000000007",
+                    "parent_id": "00000000-0000-0000-0000-000000000001",
+                    "position": null,
+                    "depth": 1
+                }
+            ],
+            "detached_subtrees": [
+                {
+                    "step_index": 2,
+                    "to_tank": false,
+                    "members": [
+                        {
+                            "user_id": "00000000-0000-0000-0000-000000000003",
+                            "sponsor_id": "00000000-0000-0000-0000-000000000002",
+                            "enrolled_at": 3
+                        },
+                        {
+                            "user_id": "00000000-0000-0000-0000-000000000004",
+                            "sponsor_id": "00000000-0000-0000-0000-000000000002",
+                            "enrolled_at": 4
+                        },
+                        {
+                            "user_id": "00000000-0000-0000-0000-000000000002",
+                            "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                            "enrolled_at": 2
+                        }
+                    ]
+                }
+            ]
+        }
+    }
+}

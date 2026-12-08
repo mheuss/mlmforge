@@ -15,6 +15,49 @@ use uuid::Uuid;
 
 use super::error::TreeError;
 
+use super::arena::Arena;
+use super::node::NodeIndex;
+use crate::snapshot::SnapshotConsistencyError;
+use journal::{Journal, SlotEntry};
+
+/// What the change-set code needs from one tree type.
+pub(crate) trait ChangeTree {
+    fn arena(&self) -> &Arena;
+    fn arena_mut(&mut self) -> &mut Arena;
+    /// Refuses a slot this tree type cannot give `parent` right now.
+    fn check_slot(&self, parent: NodeIndex, position: Option<u8>) -> Result<(), StepRefusal>;
+    /// Puts `child` in `parent`'s slot and sets `child.parent`.
+    fn attach(
+        &mut self,
+        j: &mut Journal,
+        child: NodeIndex,
+        parent: NodeIndex,
+        position: Option<u8>,
+    );
+    /// Takes `child` out of its parent's slot and clears `child.parent`.
+    fn detach_from_parent(&mut self, j: &mut Journal, child: NodeIndex);
+    /// The slot `child` holds under its parent.
+    fn position_of(&self, child: NodeIndex) -> Option<u8>;
+    /// The slot entry for `idx`, if this tree type keeps one.
+    fn slot_entry(&self, idx: NodeIndex) -> Option<SlotEntry>;
+    /// Writes back a slot entry the journal recorded.
+    fn put_slot_entry(&mut self, idx: NodeIndex, entry: Option<SlotEntry>);
+    /// Gives a new node an empty slot entry.
+    fn add_slot_entry(&mut self, j: &mut Journal, idx: NodeIndex);
+    /// Removes a tombstoned node's slot entry.
+    fn remove_slot_entry(&mut self, j: &mut Journal, idx: NodeIndex);
+    /// Refuses a user this tree cannot place.
+    fn check_new_user(&self, _user_id: uuid::Uuid) -> Result<(), TreeError> {
+        Ok(())
+    }
+    /// True when `parent`'s slot entry disagrees with its `children`, or holds one child twice.
+    fn slot_conflict(&self, _parent: NodeIndex) -> bool {
+        false
+    }
+    /// Validates the whole tree, as a restore from a snapshot does.
+    fn validate(&self) -> Result<(), SnapshotConsistencyError>;
+}
+
 /// One decision in a change set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

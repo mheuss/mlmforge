@@ -846,8 +846,15 @@ mod tests {
             }));
             fault::panic_at_step(None);
             assert!(outcome.is_err(), "k {k}");
-            assert_ne!(snapshot(&tree), before, "k {k}: the tree was restored");
-            assert!(tree.get_parent(u(2)).is_ok(), "k {k}: step 0 placed user 2");
+            assert_ne!(
+                snapshot(&tree),
+                before,
+                "k {k}: expected the panic to leave the tree unrestored; it equals the snapshot taken before"
+            );
+            assert!(
+                tree.get_parent(u(2)).is_ok(),
+                "k {k}: expected user 2 to stay placed after the panic"
+            );
         }
     }
 

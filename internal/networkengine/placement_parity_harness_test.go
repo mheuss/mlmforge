@@ -203,6 +203,9 @@ func refusalCode(err error) string {
 // step runs op on both workers and returns the refusal code both gave, or "" when both accepted it.
 func (p *parityPair) step(t *testing.T, op parityOp, at string) string {
 	t.Helper()
+	if op.kind == parityPlace && (op.position == nil) != (p.treeType == treeTypeUnilevel) {
+		t.Fatalf("%s: place %s has position %s on a %s tree", at, op.user, positionText(op.position), p.treeType)
+	}
 	oErr := p.applyOracle(op)
 	sErr := p.applySubject(op)
 	oCode, sCode := refusalCode(oErr), refusalCode(sErr)
@@ -246,6 +249,16 @@ func (p *parityPair) rebuildOracle(t *testing.T, at string) {
 // compare fails unless both workers hold the same tree, snapshot and tank, and returns the subject's subtree.
 func (p *parityPair) compare(t *testing.T, at string) []SubtreeNode {
 	t.Helper()
+	got, d := p.firstDifference(t, at)
+	if d != "" {
+		t.Fatalf("%s: %s", at, d)
+	}
+	return got
+}
+
+// firstDifference returns the subject's subtree and the first way the workers differ, or "" when they do not.
+func (p *parityPair) firstDifference(t *testing.T, at string) ([]SubtreeNode, string) {
+	t.Helper()
 	ctx := context.Background()
 	want, err := p.oracle.GetSubtree(ctx, p.structure, p.root)
 	if err != nil {
@@ -256,16 +269,19 @@ func (p *parityPair) compare(t *testing.T, at string) []SubtreeNode {
 		t.Fatalf("%s: subject get_subtree: %v", at, err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("%s: get_subtree differs: %s", at, subtreeDiff(want, got))
+		return got, "get_subtree differs: " + subtreeDiff(want, got)
 	}
 	wantSnap, gotSnap := p.snapshot(t, p.oracle, at), p.snapshot(t, p.subject, at)
 	if !bytes.Equal(wantSnap, gotSnap) {
-		t.Fatalf("%s: canonical snapshots differ: %s", at, bytesDiff(wantSnap, gotSnap))
+		return got, "canonical snapshots differ: " + bytesDiff(wantSnap, gotSnap)
 	}
-	if p.treeType == treeTypeMatrix {
-		p.compareTank(t, at)
+	if p.treeType != treeTypeMatrix {
+		if len(p.tank) != 0 {
+			return got, fmt.Sprintf("the subject tanked %s on a %s tree, which has no tank", tankText(p.tank), p.treeType)
+		}
+		return got, ""
 	}
-	return got
+	return got, p.tankDifference(t, at)
 }
 
 // snapshot takes e's snapshot of the structure in canonical form.
@@ -282,8 +298,8 @@ func (p *parityPair) snapshot(t *testing.T, e *EngineClient, at string) []byte {
 	return b
 }
 
-// compareTank fails unless the oracle's tank holds the subject's tank entries, ignoring order.
-func (p *parityPair) compareTank(t *testing.T, at string) {
+// tankDifference describes how the oracle's tank and the subject's tank differ, ignoring order, or returns "".
+func (p *parityPair) tankDifference(t *testing.T, at string) string {
 	t.Helper()
 	entries, err := p.oracle.GetHoldingTank(context.Background(), p.structure, "")
 	if err != nil {
@@ -293,9 +309,10 @@ func (p *parityPair) compareTank(t *testing.T, at string) {
 	for _, e := range entries {
 		want[e.UserID] = e
 	}
-	if d := tankDiff(want, p.tank); d != "" {
-		t.Fatalf("%s: %s", at, d)
+	if len(want) != len(entries) {
+		return fmt.Sprintf("the oracle's tank lists a user twice: %v", entries)
 	}
+	return tankDiff(want, p.tank)
 }
 
 // tankDiff describes how two tanks differ, or returns "" when they hold the same entries.
@@ -431,7 +448,6 @@ func TestParityHarness_EachComparisonSeesADifference(t *testing.T) {
 	p := newParityPair(treeTypeMatrix, 2, oracle, subject, "parity-harness-diff")
 	p.start(t)
 	defer p.drop(t)
-	ctx := context.Background()
 	root, u2, u3, u4 := p.root, testUserUUID(2), testUserUUID(3), testUserUUID(4)
 
 	for i, op := range []parityOp{
@@ -443,44 +459,58 @@ func TestParityHarness_EachComparisonSeesADifference(t *testing.T) {
 			t.Fatalf("op %d (%s): refused with %s", i, op, code)
 		}
 	}
-	p.compare(t, "before the subject-only write")
+	requireDifference(t, p, "")
 
-	entries, err := p.oracle.GetHoldingTank(ctx, p.structure, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	oracleTank := map[string]HoldingTankEntryDTO{}
-	for _, e := range entries {
-		oracleTank[e.UserID] = e
-	}
 	if len(p.tank) == 0 {
 		t.Fatal("the holding-tank removal left the subject's tank empty")
 	}
-	fewer := maps.Clone(p.tank)
-	delete(fewer, slices.Sorted(maps.Keys(fewer))[0])
-	if tankDiff(oracleTank, fewer) == "" {
-		t.Errorf("tankDiff saw no difference with one tank member missing")
-	}
+	full := maps.Clone(p.tank)
+	delete(p.tank, slices.Sorted(maps.Keys(p.tank))[0])
+	requireDifference(t, p, "tank differs:")
+	p.tank = full
 
-	if _, err := p.subject.ApplyChange(ctx, p.structure, NewChangeSet().Place(u4, root, intPtr(1), root, 3).Steps(), "subject-only"); err != nil {
-		t.Fatalf("subject-only place: %v", err)
+	subjectOnly(t, p, NewChangeSet().Place(u4, root, intPtr(1), root, 4))
+	requireDifference(t, p, "get_subtree differs: entry ")
+}
+
+func TestParityHarness_AUnilevelPairSeesATankAndASnapshotDifference(t *testing.T) {
+	oracle, subject, _ := startParityWorkers(t)
+	p := newParityPair(treeTypeUnilevel, 0, oracle, subject, "parity-harness-unilevel")
+	p.start(t)
+	defer p.drop(t)
+	u2, u3 := testUserUUID(2), testUserUUID(3)
+
+	if code := p.step(t, parityOp{kind: parityPlace, user: u2, parent: p.root, sponsor: p.root, enrolledAt: 1}, "place"); code != "" {
+		t.Fatalf("place: refused with %s", code)
 	}
-	want, err := p.oracle.GetSubtree(ctx, p.structure, root)
-	if err != nil {
-		t.Fatal(err)
+	requireDifference(t, p, "")
+
+	p.tank[u2] = HoldingTankEntryDTO{UserID: u2, EnrolledAt: 1}
+	requireDifference(t, p, "which has no tank")
+	delete(p.tank, u2)
+
+	// A place then a removal leaves get_subtree as it was, so only the snapshot can see it.
+	subjectOnly(t, p, NewChangeSet().Place(u3, p.root, nil, p.root, 2).DetachLeaf(u3))
+	requireDifference(t, p, "canonical snapshots differ: first difference at byte ")
+}
+
+// subjectOnly applies cs to the subject alone.
+func subjectOnly(t *testing.T, p *parityPair, cs *ChangeSet) {
+	t.Helper()
+	p.events++
+	if _, err := p.subject.ApplyChange(context.Background(), p.structure, cs.Steps(), fmt.Sprintf("subject-only-%d", p.events)); err != nil {
+		t.Fatalf("subject-only change: %v", err)
 	}
-	got, err := p.subject.GetSubtree(ctx, p.structure, root)
-	if err != nil {
-		t.Fatal(err)
+}
+
+// requireDifference fails unless firstDifference reports want, or reports nothing when want is "".
+func requireDifference(t *testing.T, p *parityPair, want string) {
+	t.Helper()
+	_, d := p.firstDifference(t, "self-test")
+	if want == "" && d != "" {
+		t.Fatalf("difference = %q, want none", d)
 	}
-	if d := subtreeDiff(want, got); d == "no entry differs" {
-		t.Errorf("subtreeDiff saw no difference after a subject-only place")
-	}
-	wantSnap, gotSnap := p.snapshot(t, p.oracle, "oracle"), p.snapshot(t, p.subject, "subject")
-	if bytes.Equal(wantSnap, gotSnap) {
-		t.Fatalf("canonical snapshots are equal after a subject-only place")
-	}
-	if d := bytesDiff(wantSnap, gotSnap); !strings.Contains(d, "first difference at byte ") {
-		t.Errorf("bytesDiff = %q, want it to name a byte", d)
+	if want != "" && !strings.Contains(d, want) {
+		t.Fatalf("difference = %q, want it to contain %q", d, want)
 	}
 }

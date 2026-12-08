@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 use super::journal::Journal;
-use super::{ChangeTree, DetachedSubtree, Step, StepRefusal};
+use super::{ChangeTree, DetachedMember, DetachedSubtree, Step, StepRefusal};
 use crate::tree::error::TreeError;
 use crate::tree::node::{Node, NodeIndex};
 
@@ -211,34 +211,120 @@ fn move_node<T: ChangeTree>(
     Ok(())
 }
 
+/// Tombstones one node whose parent link is already handled.
+fn tombstone_node<T: ChangeTree>(
+    tree: &mut T,
+    j: &mut Journal,
+    p: &mut Progress,
+    i: usize,
+    idx: NodeIndex,
+) {
+    let node = tree.arena().node(idx).clone();
+    if let Some(s) = node.sponsor {
+        if !tree.arena().nodes[s.0].user_id.is_nil() {
+            j.node_mut(tree.arena_mut(), s)
+                .sponsored
+                .retain(|&r| r != idx);
+        }
+    }
+    for r in node.sponsored {
+        if !tree.arena().nodes[r.0].user_id.is_nil() {
+            j.node_mut(tree.arena_mut(), r).sponsor = None;
+            p.touched.insert(r, i);
+            p.lost_sponsor.entry(r).or_insert(i);
+        }
+    }
+    if tree.arena().root == Some(idx) {
+        j.set_root(tree.arena_mut(), None);
+    }
+    j.set_index(tree.arena_mut(), node.user_id, None);
+    tree.remove_slot_entry(j, idx);
+    j.tombstone(tree.arena_mut(), idx);
+    p.touched.remove(&idx);
+    p.lost_sponsor.remove(&idx);
+    p.move_subjects.retain(|&m| m != idx);
+    p.tombstoned.push(node.user_id);
+}
+
 fn detach_leaf<T: ChangeTree>(
-    _tree: &mut T,
-    _j: &mut Journal,
-    _p: &mut Progress,
-    _i: usize,
-    _user_id: Uuid,
+    tree: &mut T,
+    j: &mut Journal,
+    p: &mut Progress,
+    i: usize,
+    user_id: Uuid,
 ) -> Result<(), StepRefusal> {
+    let idx = tree.arena().resolve(user_id)?;
+    let children = tree.arena().node(idx).children.len();
+    if children > 0 {
+        return Err(TreeError::HasChildren(user_id, children).into());
+    }
+    tree.detach_from_parent(j, idx);
+    tombstone_node(tree, j, p, i, idx);
     Ok(())
 }
 
 fn detach_node<T: ChangeTree>(
-    _tree: &mut T,
-    _j: &mut Journal,
-    _p: &mut Progress,
-    _i: usize,
-    _user_id: Uuid,
+    tree: &mut T,
+    j: &mut Journal,
+    p: &mut Progress,
+    i: usize,
+    user_id: Uuid,
 ) -> Result<(), StepRefusal> {
+    let idx = tree.arena().resolve(user_id)?;
+    if tree.arena().root == Some(idx) {
+        return Err(StepRefusal::RootCannotDetach(user_id));
+    }
+    for child in tree.arena().node(idx).children.clone() {
+        tree.detach_from_parent(j, child);
+        p.touched.insert(child, i);
+    }
+    tree.detach_from_parent(j, idx);
+    tombstone_node(tree, j, p, i, idx);
     Ok(())
 }
 
 fn detach_subtree<T: ChangeTree>(
-    _tree: &mut T,
-    _j: &mut Journal,
-    _p: &mut Progress,
-    _i: usize,
-    _user_id: Uuid,
-    _to_tank: bool,
+    tree: &mut T,
+    j: &mut Journal,
+    p: &mut Progress,
+    i: usize,
+    user_id: Uuid,
+    to_tank: bool,
 ) -> Result<(), StepRefusal> {
+    let idx = tree.arena().resolve(user_id)?;
+    if tree.arena().root == Some(idx) {
+        return Err(StepRefusal::RootCannotDetach(user_id));
+    }
+    let mut order = Vec::new();
+    let mut queue = std::collections::VecDeque::from(tree.arena().node(idx).children.clone());
+    while let Some(n) = queue.pop_front() {
+        order.push(n);
+        queue.extend(tree.arena().node(n).children.iter().copied());
+    }
+    order.push(idx);
+    let sponsor_id = |t: &T, n: NodeIndex| {
+        t.arena()
+            .node(n)
+            .sponsor
+            .map(|s| t.arena().nodes[s.0].user_id)
+    };
+    let members = order
+        .iter()
+        .map(|&n| DetachedMember {
+            user_id: tree.arena().node(n).user_id,
+            sponsor_id: sponsor_id(tree, n),
+            enrolled_at: tree.arena().node(n).enrolled_at,
+        })
+        .collect();
+    tree.detach_from_parent(j, idx);
+    for &n in &order {
+        tombstone_node(tree, j, p, i, n);
+    }
+    p.detached.push(DetachedSubtree {
+        step_index: i,
+        to_tank,
+        members,
+    });
     Ok(())
 }
 
@@ -499,6 +585,204 @@ mod tests {
         assert_eq!(
             arena.node(idx(&tree, 1)).sponsored,
             vec![idx(&tree, 3), idx(&tree, 2)]
+        );
+    }
+
+    use crate::config::matrix::SpilloverDirection;
+    use crate::tree::matrix::{MatrixTree, PruningMode};
+
+    fn run_progress<T: ChangeTree>(tree: &mut T, p: &mut Progress, first: usize, steps: &[Step]) {
+        let mut j = Journal::start(tree.arena());
+        for (k, step) in steps.iter().enumerate() {
+            run_step(tree, &mut j, p, first + k, step).unwrap();
+        }
+    }
+
+    fn leaf(n: u8) -> Step {
+        Step::DetachLeaf {
+            user_id: test_uuid(n),
+        }
+    }
+
+    fn at(n: u8, parent: u8, position: u8, sponsor: u8) -> Step {
+        Step::Place {
+            user_id: test_uuid(n),
+            parent_id: test_uuid(parent),
+            position: Some(position),
+            sponsor_id: test_uuid(sponsor),
+            enrolled_at: n as i64,
+        }
+    }
+
+    fn matrix_with_subtree() -> MatrixTree {
+        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        run(
+            &mut tree,
+            &[
+                root(1),
+                at(2, 1, 0, 1),
+                at(3, 1, 1, 2),
+                at(4, 2, 0, 2),
+                at(5, 2, 1, 1),
+                at(8, 4, 0, 4),
+            ],
+        )
+        .unwrap();
+        tree
+    }
+
+    #[test]
+    fn place_root_clears_a_lost_sponsor_entry_left_on_its_slot() {
+        let mut tree = UnilevelTree::new();
+        let mut p = Progress::default();
+        p.lost_sponsor.insert(NodeIndex(0), 0);
+        run_progress(&mut tree, &mut p, 1, &[root(1)]);
+        assert_eq!(idx(&tree, 1), NodeIndex(0));
+        assert!(p.lost_sponsor.is_empty());
+    }
+
+    #[test]
+    fn detach_leaf_refuses_a_node_with_children() {
+        let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 2, 1)]);
+        assert_eq!(
+            run(&mut tree, &[leaf(2)]),
+            Err(StepRefusal::Tree(TreeError::HasChildren(test_uuid(2), 1)))
+        );
+    }
+
+    #[test]
+    fn detach_leaf_removes_a_childless_root_and_empties_the_tree() {
+        let mut tree = uni(&[root(1)]);
+        run(&mut tree, &[leaf(1)]).unwrap();
+        assert_eq!(tree.arena().root, None);
+        assert!(tree.arena().index.is_empty());
+    }
+
+    #[test]
+    fn detach_node_refuses_the_root() {
+        let mut tree = uni(&[root(1), place(2, 1, 1)]);
+        assert_eq!(
+            run(
+                &mut tree,
+                &[Step::DetachNode {
+                    user_id: test_uuid(1)
+                }]
+            ),
+            Err(StepRefusal::RootCannotDetach(test_uuid(1)))
+        );
+    }
+
+    #[test]
+    fn detach_node_leaves_children_parentless_and_touched() {
+        let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 2, 1), place(4, 2, 1)]);
+        let (three, four) = (idx(&tree, 3), idx(&tree, 4));
+        let mut p = Progress::default();
+        run_progress(
+            &mut tree,
+            &mut p,
+            0,
+            &[Step::DetachNode {
+                user_id: test_uuid(2),
+            }],
+        );
+        assert_eq!(tree.arena().node(three).parent, None);
+        assert_eq!(tree.arena().node(four).parent, None);
+        assert_eq!(p.touched.get(&three), Some(&0));
+        assert_eq!(p.touched.get(&four), Some(&0));
+        assert!(!tree.arena().index.contains_key(&test_uuid(2)));
+    }
+
+    #[test]
+    fn detach_clears_the_sponsor_of_each_recruit() {
+        let mut tree = uni(&[root(1), place(2, 1, 1), place(4, 1, 2)]);
+        let four = idx(&tree, 4);
+        let mut p = Progress::default();
+        run_progress(&mut tree, &mut p, 0, &[leaf(2)]);
+        assert_eq!(tree.arena().node(four).sponsor, None);
+        assert_eq!(p.touched.get(&four), Some(&0));
+        assert_eq!(p.lost_sponsor.get(&four), Some(&0));
+    }
+
+    #[test]
+    fn a_tombstone_clears_its_lost_sponsor_and_move_subject_entries() {
+        let mut tree = uni(&[root(1), place(2, 1, 1), place(3, 1, 2), place(4, 1, 1)]);
+        let three = idx(&tree, 3);
+        let mut p = Progress::default();
+        p.move_subjects.push(three);
+        run_progress(&mut tree, &mut p, 0, &[leaf(2), leaf(3)]);
+        assert!(!p.lost_sponsor.contains_key(&three));
+        assert!(!p.move_subjects.contains(&three));
+        run_progress(&mut tree, &mut p, 2, &[place(5, 1, 4), leaf(4)]);
+        assert_eq!(idx(&tree, 5), three);
+        assert_eq!(p.lost_sponsor.get(&three), Some(&3));
+    }
+
+    #[test]
+    fn detach_subtree_tombstones_descendants_breadth_first_then_the_user() {
+        let mut tree = matrix_with_subtree();
+        let mut p = Progress::default();
+        run_progress(
+            &mut tree,
+            &mut p,
+            0,
+            &[Step::DetachSubtree {
+                user_id: test_uuid(2),
+                to_tank: false,
+            }],
+        );
+        assert_eq!(
+            p.tombstoned,
+            vec![test_uuid(4), test_uuid(5), test_uuid(8), test_uuid(2)]
+        );
+    }
+
+    #[test]
+    fn detach_subtree_frees_slots_in_the_order_holding_tank_removal_does() {
+        let mut removed = matrix_with_subtree();
+        let result = removed
+            .remove_node(test_uuid(2), PruningMode::HoldingTank)
+            .unwrap();
+        assert!(!result.responsored.is_empty());
+        let mut changed = matrix_with_subtree();
+        let mut steps = vec![Step::DetachSubtree {
+            user_id: test_uuid(2),
+            to_tank: true,
+        }];
+        for r in &result.responsored {
+            steps.push(Step::SetSponsor {
+                user_id: r.user_id,
+                sponsor_id: r.new_sponsor_id,
+            });
+        }
+        run(&mut changed, &steps).unwrap();
+        assert_eq!(changed.arena().free_list, removed.arena().free_list);
+    }
+
+    #[test]
+    fn detach_subtree_records_members_with_their_current_sponsor() {
+        let mut tree = matrix_with_subtree();
+        let mut p = Progress::default();
+        run_progress(
+            &mut tree,
+            &mut p,
+            0,
+            &[Step::DetachSubtree {
+                user_id: test_uuid(2),
+                to_tank: true,
+            }],
+        );
+        let member = |n: u8, s: u8| DetachedMember {
+            user_id: test_uuid(n),
+            sponsor_id: Some(test_uuid(s)),
+            enrolled_at: n as i64,
+        };
+        assert_eq!(
+            p.detached,
+            vec![DetachedSubtree {
+                step_index: 0,
+                to_tank: true,
+                members: vec![member(4, 2), member(5, 1), member(8, 4), member(2, 1)],
+            }]
         );
     }
 }

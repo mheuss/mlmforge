@@ -401,24 +401,31 @@ pub(crate) fn recompute_depths<T: ChangeTree>(tree: &mut T, j: &mut Journal, p: 
     }
 }
 
-/// Every live node, present before this change set, that a step moved or whose parent, slot or depth changed.
+/// Every live non-root node this change set placed, or that a step moved or whose parent, slot or depth changed.
 pub(crate) fn moved_nodes<T: ChangeTree>(
     tree: &T,
     j: &Journal,
     p: &Progress,
 ) -> Vec<super::MovedNode> {
     let arena = tree.arena();
-    let mut moved: Vec<super::MovedNode> = j
-        .recorded_nodes()
-        .filter(|idx| !p.placed.contains(idx))
+    let mut candidates: Vec<NodeIndex> =
+        j.recorded_nodes().chain(p.placed.iter().copied()).collect();
+    candidates.sort();
+    candidates.dedup();
+    let mut moved: Vec<super::MovedNode> = candidates
+        .into_iter()
         .filter_map(|idx| {
             let now = &arena.nodes[idx.0];
-            let prior = j.prior_node(idx)?;
-            let changed = !now.user_id.is_nil()
-                && prior.user_id == now.user_id
-                && (prior.parent != now.parent
-                    || prior.depth != now.depth
-                    || p.move_subjects.contains(&idx));
+            if now.user_id.is_nil() {
+                return None;
+            }
+            let changed = p.placed.contains(&idx) || {
+                let prior = j.prior_node(idx)?;
+                prior.user_id == now.user_id
+                    && (prior.parent != now.parent
+                        || prior.depth != now.depth
+                        || p.move_subjects.contains(&idx))
+            };
             let parent = now.parent?;
             changed.then(|| super::MovedNode {
                 user_id: now.user_id,

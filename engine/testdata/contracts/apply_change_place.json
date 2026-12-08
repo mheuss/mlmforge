@@ -1,5 +1,5 @@
 {
-    "description": "apply_change places a node and answers an empty result",
+    "description": "apply_change places a node and lists it in moved",
     "setup": [
         {
             "id": "s-1",
@@ -52,7 +52,14 @@
         "ok": true,
         "result": {
             "tombstoned": [],
-            "moved": [],
+            "moved": [
+                {
+                    "user_id": "00000000-0000-0000-0000-000000000003",
+                    "parent_id": "00000000-0000-0000-0000-000000000002",
+                    "position": null,
+                    "depth": 2
+                }
+            ],
             "detached_subtrees": []
         }
     }

@@ -229,7 +229,7 @@ pub enum ChangeError {
     },
 }
 
-/// A live node whose parent, slot or depth a change set changed.
+/// A live node a change set placed, or whose parent, slot or depth it changed.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MovedNode {
     pub user_id: Uuid,
@@ -768,6 +768,41 @@ mod tests {
                 }],
             }
         );
+    }
+
+    #[test]
+    fn apply_change_reports_nodes_placed_in_the_same_set() {
+        let mut tree = mat();
+        tree.apply_change(&[
+            put(2, 1, Some(0), 1),
+            put(3, 1, Some(1), 1),
+            put(4, 3, Some(0), 1),
+        ])
+        .unwrap();
+        let moved = |n: u8, parent: u8, position: u8, depth: u32| MovedNode {
+            user_id: u(n),
+            parent_id: u(parent),
+            position: Some(position),
+            depth,
+        };
+
+        let result = tree
+            .apply_change(&[
+                put(5, 2, Some(0), 1),
+                Step::Move {
+                    user_id: u(2),
+                    parent_id: u(4),
+                    position: Some(0),
+                },
+            ])
+            .unwrap();
+        assert_eq!(result.moved, vec![moved(2, 4, 0, 3), moved(5, 2, 0, 4)]);
+
+        let result = tree
+            .apply_change(&[Step::DetachLeaf { user_id: u(5) }, put(6, 3, Some(1), 1)])
+            .unwrap();
+        assert_eq!(result.tombstoned, vec![u(5)]);
+        assert_eq!(result.moved, vec![moved(6, 3, 1, 2)]);
     }
 
     #[test]

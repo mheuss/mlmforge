@@ -35,7 +35,7 @@ type ChangeStep struct {
 	ToTank     *bool   `json:"to_tank,omitempty"`
 }
 
-// MovedNode is a live node whose parent, slot or depth a change set changed.
+// MovedNode is a live node a change set placed, or whose parent, slot or depth it changed.
 type MovedNode struct {
 	UserID   string
 	ParentID string

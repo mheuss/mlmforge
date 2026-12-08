@@ -1210,7 +1210,7 @@ return w.buildFromStream(ctx, tree, shape, projected, rows)
 - A drop recovers only from an engine refusal, or from a snapshot build that disagreed with the store. After a timeout, a cancellation or a worker crash, the client is closed or the worker is gone. Start a new worker instead. It starts empty.
 - Hold the client exclusively from the drop to the end of the rebuild. Nothing else enforces that.
 - The caller owns the structure name, not whatever an earlier holder built under it. A `TREE_EXISTS` from the restore means another structure already held the name. `snapshotFallsBack` refuses to drop it.
-- A `TREE_EXISTS` from the restore can also mean an unusable tree holds the name (UC-NET-039). Its message says so and names `drop_structure`.
+- A `TREE_EXISTS` from the restore can also mean an unusable tree holds the name (UC-NET-039).
 
 ---
 
@@ -1318,9 +1318,9 @@ err = store.RecordAttempt(recordCtx, networkengine.SnapshotAttempt{
 **Added:** Unreleased (MLM-1249)
 **Files:** `engine/network-engine/src/tree/change/mod.rs`, `engine/network-engine/src/tree/change/steps.rs`, `engine/network-engine/src/tree/change/checks.rs`, `engine/network-engine/src/tree/change/journal.rs`, `engine/network-engine-worker/src/handlers/change.rs`, `internal/networkengine/engine_client_change.go`
 
-**Problem:** One event can place, move, detach and re-sponsor several users. The tree has to take all of it or none of it, and a caller has to be able to ask first.
+**Problem:** One event can place, move, detach and re-sponsor several users, and the tree has to take all of it or none of it.
 
-**Solution:** `ApplyChange` sends an ordered list of `ChangeStep`s to unilevel, binary or matrix trees. The engine runs each step, then checks the final state, and undoes every write through a journal on any refusal. `CheckChange` runs the same steps and checks, then undoes them whether they passed or not. A refusal answers `CHANGE_STEP_REFUSED` with the step index and kind, `CHANGE_FINAL_STATE_REFUSED` with the check and users, or `SPONSORLESS_NON_ROOT`.
+**Solution:** `ApplyChange` sends an ordered list of `ChangeStep`s to unilevel, binary or matrix trees. The engine runs each step, then checks the final state, and undoes every write through a journal on any refusal. `CheckChange` runs the same steps and checks, then undoes them whether they passed or not.
 
 **Usage:**
 ```go
@@ -1331,7 +1331,7 @@ steps := []networkengine.ChangeStep{
 if err := client.CheckChange(ctx, tree, steps); err != nil {
 	var ee *networkengine.EngineError
 	if errors.As(err, &ee) && ee.Code == "CHANGE_STEP_REFUSED" {
-		return err // the message names the step index and kind
+		return refuseEvent(ee.Message)
 	}
 	return err
 }
@@ -1339,15 +1339,15 @@ result, err := client.ApplyChange(ctx, tree, steps, eventID)
 if err != nil {
 	return err
 }
-// result.Tombstoned, result.Moved and result.DetachedSubtrees describe what changed.
+return project(result.Tombstoned, result.Moved, result.DetachedSubtrees)
 ```
 
 **Notes:**
-- `moved` lists every live non-root node the set placed, and every node whose parent, slot or depth changed or that a step moved. It is sorted by user ID. A root placed by `place_root` is not listed.
+- A refusal answers `CHANGE_STEP_REFUSED` with the step index and kind, `CHANGE_FINAL_STATE_REFUSED` with the check and users, or `SPONSORLESS_NON_ROOT`.
+- `moved` lists every live non-root node the set placed. It also lists every node whose parent, slot or depth changed, and every node a step moved. It is sorted by user ID. A root placed by `place_root` is not listed.
 - `tombstoned` and each detached subtree's `members` are in tombstone order.
 - `event_id` must not be blank. It is carried into a `TREE_UNUSABLE` answer if the change fails partway (UC-NET-039).
 - A nil `steps` slice is sent as an empty list and applies nothing.
-- No production path calls these ops yet. The protocol number stays 33.
 
 ---
 
@@ -1356,7 +1356,7 @@ if err != nil {
 **Added:** Unreleased (MLM-1249)
 **Files:** `engine/network-engine/src/tree/change/subtree.rs`, `engine/network-engine-worker/src/handlers/change.rs`, `internal/networkengine/engine_client_change.go`
 
-**Problem:** A caller that plans a change set needs every node under a user, with each node's parent, slot, depth and sponsor. One call per node does not scale.
+**Problem:** A caller that plans a change set needs every node under a user, with each node's parent, slot, depth and sponsor, without making one call per node.
 
 **Solution:** `GetSubtree` returns every node in a user's subtree as `SubtreeNode`s, breadth-first, with each parent's children in order. Each entry carries the parent, position, depth, sponsor, enrollment time and the users it sponsors.
 
@@ -1375,7 +1375,7 @@ for _, n := range nodes {
 - The first entry is the requested user. Its `ParentID` is nil only when that user is the root.
 - `Sponsored` carries no defined order. Sort it before comparing.
 - An unknown user is refused.
-- It decodes through plain fields, so an absent field reads as its zero value with no error. MLM-1250 tracks a wire type for it.
+- `GetSubtree` decodes through plain fields, so an absent field reads as its zero value with no error.
 
 ---
 
@@ -1384,9 +1384,9 @@ for _, n := range nodes {
 **Added:** Unreleased (MLM-1249)
 **Files:** `engine/network-engine-worker/src/handlers/common.rs`, `engine/network-engine-worker/src/handlers/change.rs`, `engine/network-engine-worker/src/state.rs`, `engine/network-engine-worker/src/handlers/tree.rs`
 
-**Problem:** A panic during a change set, or a journal restore that fails, can leave a tree half-changed. Serving any further call from it would hand out wrong state.
+**Problem:** A panic during a change set, or a failed journal restore, can leave a tree half-changed, and serving calls from it would hand out wrong state.
 
-**Solution:** The worker records the structure in its unusable map, with the cause, the phase and the event ID. `refuse_unusable` runs first in every lookup that reads or changes a structure, so each such op answers `TREE_UNUSABLE` with that detail. Creating or restoring a structure under the same name answers `TREE_EXISTS`. `drop_structure` clears it.
+**Solution:** The worker records the structure in its unusable map, with the cause, the phase and the event ID. `refuse_unusable` runs first in every lookup that reads or changes a structure, so each such op answers `TREE_UNUSABLE` with that detail. `drop_structure` clears it.
 
 **Usage:**
 ```go
@@ -1401,6 +1401,7 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 ```
 
 **Notes:**
-- Every op that reads or changes a structure under that name answers `TREE_UNUSABLE`, board plan and streamline ops included. A new handler that reads `state.trees` directly has to call `refuse_unusable` first.
+- Every op except `drop_structure` that reads or changes a structure under that name answers `TREE_UNUSABLE`, board plan and streamline ops included. A new handler that reads `state.trees` directly has to call `refuse_unusable` first.
+- `create_tree` and `restore_snapshot` answer `TREE_EXISTS` for that name, with a message that names the unusable tree.
 - The process stays up. Only the one structure stops serving calls.
 - A panic does not attempt a restore. The tree is left as the steps left it.

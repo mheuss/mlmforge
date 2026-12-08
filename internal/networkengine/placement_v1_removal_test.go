@@ -23,7 +23,7 @@ func TestV1PlanRemoval_RefusesTheRootInEveryTreeType(t *testing.T) {
 				mode = RemovalPromoteEarliest
 			}
 			_, err := planV1Removal(testView(t, tc.width, nil, tc.rows...), "r", mode)
-			requireRefusal(t, err, policyCodeCannotRemoveRoot, "user r")
+			requireRefusal(t, err, policyCodeCannotRemoveRoot, "user r has no parent")
 		})
 	}
 }

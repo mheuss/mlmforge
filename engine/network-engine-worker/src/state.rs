@@ -38,6 +38,14 @@ impl TreeInstance {
     }
 }
 
+/// Why a structure stopped serving calls.
+#[derive(Debug, Clone)]
+pub struct UnusableTree {
+    pub phase: Option<String>,
+    pub event_id: Option<String>,
+    pub cause: String,
+}
+
 #[derive(Default)]
 pub struct WorkerState {
     pub plan: Option<CompensationPlan>,
@@ -50,4 +58,6 @@ pub struct WorkerState {
     pub plan_identity: Option<PlanIdentity>,
 
     pub trees: HashMap<String, TreeInstance>,
+
+    pub unusable: HashMap<String, UnusableTree>,
 }

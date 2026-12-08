@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::protocol::{Request, Response};
-use crate::state::{TreeInstance, WorkerState};
+use crate::state::{TreeInstance, UnusableTree, WorkerState};
 
 /// Serializable representation of a tree node for JSON responses.
 ///
@@ -42,6 +42,55 @@ impl NodeResponse {
 
 // --- Tree lookup helpers ---
 
+/// The `TREE_UNUSABLE` answer for a structure that stopped serving calls.
+pub(crate) fn unusable_response(request_id: &str, structure: &str, u: &UnusableTree) -> Response {
+    let step = u
+        .phase
+        .as_deref()
+        .map(|ph| format!(" at {ph}"))
+        .unwrap_or_default();
+    let event = u
+        .event_id
+        .as_deref()
+        .map(|e| format!(", event {e}"))
+        .unwrap_or_default();
+    Response::error(
+        request_id.to_string(),
+        "TREE_UNUSABLE",
+        format!(
+            "structure '{structure}' is unusable: {}{step}{event}",
+            u.cause
+        ),
+    )
+}
+
+/// Refuses a structure that stopped serving calls.
+pub(crate) fn refuse_unusable(
+    state: &WorkerState,
+    structure: &str,
+    request_id: &str,
+) -> Result<(), Response> {
+    match state.unusable.get(structure) {
+        Some(u) => Err(unusable_response(request_id, structure, u)),
+        None => Ok(()),
+    }
+}
+
+/// The `TREE_EXISTS` message for a name `state.trees` already holds.
+pub(crate) fn tree_exists_message(
+    state: &WorkerState,
+    structure: &str,
+    otherwise: String,
+) -> String {
+    if state.unusable.contains_key(structure) {
+        format!(
+            "structure '{structure}' is held by an unusable tree; drop it with drop_structure to clear it"
+        )
+    } else {
+        otherwise
+    }
+}
+
 /// Reads the "structure" param and looks up the named tree (immutable).
 pub(crate) fn get_tree<'a>(
     state: &'a WorkerState,
@@ -58,6 +107,7 @@ pub(crate) fn get_tree<'a>(
                 "missing structure name",
             )
         })?;
+    refuse_unusable(state, structure, request_id)?;
     state.trees.get(structure).ok_or_else(|| {
         Response::error(
             request_id.to_string(),
@@ -73,6 +123,7 @@ pub(crate) fn get_tree_mut<'a>(
     structure: &str,
     request_id: &str,
 ) -> Result<&'a mut TreeInstance, Response> {
+    refuse_unusable(state, structure, request_id)?;
     state.trees.get_mut(structure).ok_or_else(|| {
         Response::error(
             request_id.to_string(),
@@ -245,6 +296,7 @@ pub(crate) fn require_unilevel_tree<'a>(
     name: &str,
     request_id: &str,
 ) -> Result<&'a UnilevelTree, Response> {
+    refuse_unusable(state, name, request_id)?;
     match state.trees.get(name) {
         Some(TreeInstance::Unilevel(t)) => Ok(t),
         Some(other) => Err(Response::error(
@@ -269,6 +321,7 @@ pub(crate) fn require_binary_tree<'a>(
     name: &str,
     request_id: &str,
 ) -> Result<&'a BinaryTree, Response> {
+    refuse_unusable(state, name, request_id)?;
     match state.trees.get(name) {
         Some(TreeInstance::Binary(t)) => Ok(t),
         Some(other) => Err(Response::error(
@@ -293,6 +346,7 @@ pub(crate) fn require_matrix_tree<'a>(
     name: &str,
     request_id: &str,
 ) -> Result<&'a MatrixTree, Response> {
+    refuse_unusable(state, name, request_id)?;
     match state.trees.get(name) {
         Some(TreeInstance::Matrix(t)) => Ok(t),
         Some(other) => Err(Response::error(

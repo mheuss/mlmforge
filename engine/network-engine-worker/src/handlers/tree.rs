@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::common::{
     NodeResponse, extract_structure_name, get_tree, get_tree_mut, parse_params, parse_pruning_mode,
-    parse_u32_param, parse_uuid, tree_error_to_response, tree_type_name,
+    parse_u32_param, parse_uuid, tree_error_to_response, tree_exists_message, tree_type_name,
 };
 use crate::protocol::{Request, Response};
 use crate::state::{TreeInstance, WorkerState};
@@ -49,7 +49,11 @@ pub(crate) fn handle_create_tree(state: &mut WorkerState, request: &Request) -> 
         return Response::error(
             request.id.clone(),
             "TREE_EXISTS",
-            format!("tree '{}' already exists", structure),
+            tree_exists_message(
+                state,
+                &structure,
+                format!("tree '{}' already exists", structure),
+            ),
         );
     }
 
@@ -131,7 +135,9 @@ pub(crate) fn handle_drop_structure(state: &mut WorkerState, request: &Request) 
         Ok(s) => s,
         Err(resp) => return resp,
     };
-    let dropped = state.trees.remove(&structure).is_some();
+    let dropped_tree = state.trees.remove(&structure).is_some();
+    let dropped_unusable = state.unusable.remove(&structure).is_some();
+    let dropped = dropped_tree || dropped_unusable;
     Response::success(
         request.id.clone(),
         serde_json::json!({ "dropped": dropped }),

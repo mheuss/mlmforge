@@ -168,3 +168,221 @@ fn main() {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::UnusableTree;
+
+    const ROOT: &str = "00000000-0000-0000-0000-0000000000ff";
+
+    fn req(op: &str, params: serde_json::Value) -> Request {
+        serde_json::from_str(
+            &serde_json::json!({"id": "t", "op": op, "params": params}).to_string(),
+        )
+        .unwrap()
+    }
+
+    fn wire(resp: &Response) -> serde_json::Value {
+        serde_json::to_value(resp).unwrap()
+    }
+
+    fn code(resp: &Response) -> String {
+        wire(resp)["error"]["code"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    }
+
+    fn message(resp: &Response) -> String {
+        wire(resp)["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    }
+
+    fn unusable() -> UnusableTree {
+        UnusableTree {
+            phase: Some("step 2 (move)".into()),
+            event_id: Some("e-1".into()),
+            cause: "apply_change panicked".into(),
+        }
+    }
+
+    fn unusable_tree(state: &mut WorkerState, name: &str, create: serde_json::Value) {
+        dispatch(state, &req("create_tree", create));
+        dispatch(
+            state,
+            &req(
+                "add_root",
+                serde_json::json!({"structure": name, "user_id": ROOT, "enrolled_at": 1}),
+            ),
+        );
+        state.unusable.insert(name.into(), unusable());
+    }
+
+    fn tree_params(name: &str) -> serde_json::Value {
+        serde_json::json!({
+            "structure": name, "user_id": ROOT, "parent_id": ROOT, "sponsor_id": ROOT,
+            "ancestor_id": ROOT, "descendant_id": ROOT, "position": 0, "enrolled_at": 2,
+            "steps": [], "event_id": "e-2", "mutation": "add_root",
+        })
+    }
+
+    #[test]
+    fn every_tree_op_on_an_unusable_tree_answers_tree_unusable() {
+        let mut state = WorkerState::default();
+        unusable_tree(
+            &mut state,
+            "t",
+            serde_json::json!({"structure": "t", "tree_type": "unilevel"}),
+        );
+
+        let p = tree_params("t");
+        for op in [
+            "add_root",
+            "add_node",
+            "add_node_at",
+            "remove_node",
+            "check_mutation",
+            "get_parent",
+            "get_children",
+            "get_upline",
+            "get_downline",
+            "get_position",
+            "is_descendant_of",
+            "get_sponsor",
+            "get_sponsor_upline",
+            "get_sponsored",
+            "take_snapshot",
+        ] {
+            let resp = dispatch(&mut state, &req(op, p.clone()));
+            assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
+            assert_eq!(
+                message(&resp),
+                "structure 't' is unusable: apply_change panicked at step 2 (move), event e-1",
+                "op {op}"
+            );
+        }
+
+        let dropped = dispatch(
+            &mut state,
+            &req("drop_structure", serde_json::json!({"structure": "t"})),
+        );
+        assert_eq!(wire(&dropped)["result"]["dropped"], true);
+        assert!(!state.unusable.contains_key("t"));
+        let again = dispatch(
+            &mut state,
+            &req("drop_structure", serde_json::json!({"structure": "t"})),
+        );
+        assert_eq!(wire(&again)["result"]["dropped"], false);
+    }
+
+    #[test]
+    fn dropping_a_name_only_the_unusable_map_holds_answers_dropped() {
+        let mut state = WorkerState::default();
+        state.unusable.insert("t".into(), unusable());
+
+        let dropped = dispatch(
+            &mut state,
+            &req("drop_structure", serde_json::json!({"structure": "t"})),
+        );
+
+        assert_eq!(wire(&dropped)["result"]["dropped"], true);
+        assert!(state.unusable.is_empty());
+    }
+
+    #[test]
+    fn matrix_only_ops_on_an_unusable_matrix_answer_tree_unusable() {
+        let mut state = WorkerState::default();
+        unusable_tree(
+            &mut state,
+            "m",
+            serde_json::json!({"structure": "m", "tree_type": "matrix", "width": 2}),
+        );
+
+        let p = tree_params("m");
+        for op in ["get_holding_tank", "place_from_tank"] {
+            let resp = dispatch(&mut state, &req(op, p.clone()));
+            assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
+        }
+    }
+
+    #[test]
+    fn commission_ops_on_an_unusable_tree_answer_tree_unusable() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../testdata/contracts/evaluate_ranks_base_rank.json"
+        ))
+        .unwrap();
+        let load_plan = fixture["setup_raw"][0].as_str().unwrap();
+        let mut state = WorkerState::default();
+        dispatch(&mut state, &serde_json::from_str(load_plan).unwrap());
+        for (name, tree_type) in [("u", "unilevel"), ("b", "binary"), ("m", "matrix")] {
+            unusable_tree(
+                &mut state,
+                name,
+                serde_json::json!({"structure": name, "tree_type": tree_type, "width": 2}),
+            );
+        }
+
+        for (op, name) in [
+            ("calculate_unilevel", "u"),
+            ("calculate_generation", "u"),
+            ("calculate_stairstep", "u"),
+            ("calculate_binary_pairing", "b"),
+            ("calculate_matrix", "m"),
+        ] {
+            let params = serde_json::json!({"structure": name, "snapshots": null, "volume": null});
+            let resp = dispatch(&mut state, &req(op, params));
+            assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
+        }
+    }
+
+    #[test]
+    fn evaluate_ranks_on_an_unusable_structure_answers_tree_unusable() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../testdata/contracts/evaluate_ranks_base_rank.json"
+        ))
+        .unwrap();
+        let mut state = WorkerState::default();
+        for line in fixture["setup_raw"].as_array().unwrap() {
+            let setup: Request = serde_json::from_str(line.as_str().unwrap()).unwrap();
+            dispatch(&mut state, &setup);
+        }
+        state.unusable.insert("Test".into(), unusable());
+
+        let request: Request = serde_json::from_value(fixture["request"].clone()).unwrap();
+        let resp = dispatch(&mut state, &request);
+
+        assert_eq!(code(&resp), "TREE_UNUSABLE", "{}", message(&resp));
+        assert!(message(&resp).contains("'Test'"), "{}", message(&resp));
+    }
+
+    #[test]
+    fn an_unusable_name_still_answers_tree_exists_and_says_why() {
+        let mut state = WorkerState::default();
+        let create = serde_json::json!({"structure": "t", "tree_type": "unilevel"});
+        unusable_tree(&mut state, "t", create.clone());
+
+        let restore = serde_json::json!({"structure": "t", "tree_type": "unilevel", "data": {}});
+        for (op, params) in [
+            ("create_tree", create.clone()),
+            ("restore_snapshot", restore),
+        ] {
+            let resp = dispatch(&mut state, &req(op, params));
+            assert_eq!(code(&resp), "TREE_EXISTS", "op {op}");
+            assert_eq!(
+                message(&resp),
+                "structure 't' is held by an unusable tree; drop it with drop_structure to clear it",
+                "op {op}"
+            );
+        }
+
+        dispatch(
+            &mut state,
+            &req("drop_structure", serde_json::json!({"structure": "t"})),
+        );
+        let created = dispatch(&mut state, &req("create_tree", create));
+        assert_eq!(wire(&created)["ok"], true, "{}", message(&created));
+    }
+}

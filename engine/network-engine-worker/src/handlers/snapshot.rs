@@ -4,7 +4,7 @@ use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::matrix::MatrixTree;
 use network_engine::tree::unilevel::UnilevelTree;
 
-use super::common::{parse_params, parse_params_as};
+use super::common::{parse_params, parse_params_as, refuse_unusable, tree_exists_message};
 use crate::protocol::{Request, Response};
 use crate::state::{TreeInstance, WorkerState};
 
@@ -40,6 +40,9 @@ pub(crate) fn handle_take_snapshot(state: &WorkerState, request: &Request) -> Re
         }
     };
 
+    if let Err(resp) = refuse_unusable(state, structure, &request.id) {
+        return resp;
+    }
     let tree = match state.trees.get(structure) {
         Some(t) => t,
         None => {
@@ -159,9 +162,13 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
         return Response::error(
             request.id.clone(),
             "TREE_EXISTS",
-            format!(
-                "structure '{}' already exists; drop it with drop_structure before restoring",
-                params.structure
+            tree_exists_message(
+                state,
+                &params.structure,
+                format!(
+                    "structure '{}' already exists; drop it with drop_structure before restoring",
+                    params.structure
+                ),
             ),
         );
     }

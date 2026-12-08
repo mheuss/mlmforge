@@ -302,6 +302,7 @@ fn run<T: ChangeTree>(
     steps: &[Step],
     effect: Effect,
 ) -> Result<ApplyResult, ChangeError> {
+    IN_PROGRESS.with(|c| c.set(None));
     let result = run_phases(tree, steps, effect);
     // A panic skips this line, so the phase stays set.
     IN_PROGRESS.with(|c| c.set(None));
@@ -647,7 +648,7 @@ mod tests {
             let before = snapshot(&tree);
             let err = tree.apply_change(&refused_at(k, slots)).unwrap_err();
             assert!(
-                matches!(err, ChangeError::StepRefused { index, .. } if index == k),
+                matches!(&err, ChangeError::StepRefused { index, reason: StepRefusal::Tree(TreeError::UserNotFound(missing)), .. } if *index == k && *missing == u(99)),
                 "step {k}: {err:?}"
             );
             assert_eq!(snapshot(&tree), before, "step {k}");
@@ -677,6 +678,14 @@ mod tests {
 
     fn check_leaves_unchanged<T: ChangeSets + serde::Serialize>(fresh: fn() -> T, slots: bool) {
         let mut tree = fresh();
+        let pos = |p: u8| slots.then_some(p);
+        tree.apply_change(&[put(5, 1, pos(0), 1), put(6, 1, pos(1), 1)])
+            .unwrap();
+        tree.apply_change(&[
+            Step::DetachLeaf { user_id: u(6) },
+            Step::DetachLeaf { user_id: u(5) },
+        ])
+        .unwrap();
         let before = snapshot(&tree);
         assert_eq!(tree.check_change(&valid_steps(slots)), Ok(()));
         assert_eq!(snapshot(&tree), before);
@@ -782,21 +791,59 @@ mod tests {
         assert_eq!(phase_in_progress(), None);
     }
 
-    #[test]
-    fn check_and_apply_give_the_same_refusal() {
+    fn same_refusal<T: ChangeSets>(fresh: fn() -> T, slots: bool) {
         for k in 0..6 {
-            let steps = refused_at(k, true);
+            let steps = refused_at(k, slots);
             assert_eq!(
-                mat().check_change(&steps),
-                mat().apply_change(&steps).map(|_| ()),
+                fresh().check_change(&steps),
+                fresh().apply_change(&steps).map(|_| ()),
                 "step {k}"
             );
         }
+    }
+
+    #[test]
+    fn check_and_apply_give_the_same_refusal() {
+        same_refusal(uni, false);
+        same_refusal(bin, true);
+        same_refusal(mat, true);
         let (mut checked, steps) = orphan_case();
         let (mut applied, _) = orphan_case();
         assert_eq!(
             checked.check_change(&steps),
             applied.apply_change(&steps).map(|_| ())
+        );
+    }
+
+    fn with_bad_depth_off_the_path() -> UnilevelTree {
+        let mut tree = uni();
+        tree.apply_change(&[put(7, 1, None, 1)]).unwrap();
+        let seven = tree.arena().index[&u(7)];
+        tree.arena_mut().nodes[seven.0].depth = 9;
+        tree
+    }
+
+    #[test]
+    fn a_refused_change_on_an_invalid_tree_reports_restore_failed() {
+        let result = with_bad_depth_off_the_path().apply_change(&refused_at(0, false));
+        assert!(
+            matches!(&result, Err(ChangeError::RestoreFailed { failed_step: Some((0, StepKind::Place)), detail }) if !detail.is_empty()),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn a_passing_check_on_an_invalid_tree_reports_restore_failed() {
+        let result = with_bad_depth_off_the_path().check_change(&valid_steps(false));
+        assert!(
+            matches!(
+                &result,
+                Err(ChangeError::RestoreFailed {
+                    failed_step: None,
+                    ..
+                })
+            ),
+            "{result:?}"
         );
     }
 }

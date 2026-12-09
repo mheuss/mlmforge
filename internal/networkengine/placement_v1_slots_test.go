@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -34,12 +35,17 @@ func TestV1ChooseSlot_RefusesATreeWithNoWidth(t *testing.T) {
 	requireRefusal(t, err, policyCodePositionRequired, "sponsor r", "width 0")
 }
 
-func TestV1ChooseSlot_ErrorsOnANegativeWidth(t *testing.T) {
-	v := testView(t, -1, nil, vrow("r", "", nil, 0, "", 1))
-	_, _, err := v1Slots{}.ChooseSlot(v, "r")
-	var refusal *PolicyRefusal
-	if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), "sponsor r has width -1") {
-		t.Fatalf("err = %v, want a plain error naming width -1", err)
+func TestV1ChooseSlot_ErrorsOnAWidthNoMatrixHas(t *testing.T) {
+	for _, width := range []int{-1, 1} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			v := testView(t, width, nil, vrow("r", "", nil, 0, "", 1))
+			_, _, err := v1Slots{}.ChooseSlot(v, "r")
+			var refusal *PolicyRefusal
+			want := fmt.Sprintf("sponsor r has width %d", width)
+			if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %v, want a plain error naming width %d", err, width)
+			}
+		})
 	}
 }
 

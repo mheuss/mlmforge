@@ -6,7 +6,7 @@ import "fmt"
 type v1Slots struct{}
 
 func (v1Slots) ChooseSlot(v TreeView, sponsorID string) (string, int, error) {
-	if v.Width() < 0 {
+	if v.Width() < 0 || v.Width() == 1 {
 		return "", 0, fmt.Errorf("choose slot: the view of sponsor %s has width %d", sponsorID, v.Width())
 	}
 	if v.Width() == 0 {

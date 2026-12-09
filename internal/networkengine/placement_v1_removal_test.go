@@ -1,9 +1,25 @@
 package networkengine
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
+
+func TestV1PlanRemoval_ErrorsOnAWidthNoMatrixHas(t *testing.T) {
+	for _, width := range []int{-1, 1} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			v := testView(t, width, upline("p"), vrow("x", "p", intPtr(0), 1, "p", 2))
+			_, err := planV1Removal(v, "x", RemovalPromoteEarliest)
+			var refusal *PolicyRefusal
+			want := fmt.Sprintf("the view of x has width %d", width)
+			if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %v, want a plain error naming width %d", err, width)
+			}
+		})
+	}
+}
 
 func TestV1PlanRemoval_RefusesTheRootInEveryTreeType(t *testing.T) {
 	cases := []struct {

@@ -55,7 +55,10 @@ func (r v1Removal) repair(v TreeView, cs *ChangeSet, leavingInOrder []string) ([
 		leaving[id] = true
 	}
 	for _, id := range leavingInOrder {
-		n, _ := v.Node(id)
+		n, ok := v.Node(id)
+		if !ok {
+			return nil, fmt.Errorf("repair: leaving user %s is not in the view", id)
+		}
 		for _, recruit := range n.Sponsored {
 			if leaving[recruit] {
 				continue

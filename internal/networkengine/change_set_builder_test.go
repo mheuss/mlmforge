@@ -112,10 +112,15 @@ func TestChangeSetBuilder_StepsCopiesEveryPointerField(t *testing.T) {
 	sv, wv := reflect.ValueOf(&step).Elem(), reflect.ValueOf(&want).Elem()
 	var pointers []string
 	for i := range sv.NumField() {
-		if f := sv.Field(i); f.Kind() == reflect.Pointer {
+		f := sv.Field(i)
+		switch f.Kind() {
+		case reflect.String:
+		case reflect.Pointer:
 			f.Set(reflect.New(f.Type().Elem()))
 			wv.Field(i).Set(reflect.New(f.Type().Elem()))
 			pointers = append(pointers, sv.Type().Field(i).Name)
+		default:
+			t.Fatalf("ChangeStep field %s is a %s; decide how Steps copies it, then add a case here", sv.Type().Field(i).Name, f.Kind())
 		}
 	}
 	if len(pointers) == 0 {

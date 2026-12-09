@@ -23,7 +23,7 @@ func (v engineView) Node(userID string) (ViewNode, bool) {
 	if !ok {
 		return ViewNode{}, false
 	}
-	n.Position = copyPosition(n.Position)
+	n.Position = copyPointer(n.Position)
 	n.Children = slices.Clone(n.Children)
 	n.Sponsored = slices.Clone(n.Sponsored)
 	return n, true

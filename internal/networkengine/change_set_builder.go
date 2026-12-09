@@ -16,13 +16,13 @@ func (c *ChangeSet) Root(user string, enrolledAt int64) *ChangeSet {
 
 // Place appends a place step.
 func (c *ChangeSet) Place(user, parent string, position *int, sponsor string, enrolledAt int64) *ChangeSet {
-	c.steps = append(c.steps, ChangeStep{Kind: StepPlace, UserID: user, ParentID: &parent, Position: copyPosition(position), SponsorID: &sponsor, EnrolledAt: &enrolledAt})
+	c.steps = append(c.steps, ChangeStep{Kind: StepPlace, UserID: user, ParentID: &parent, Position: copyPointer(position), SponsorID: &sponsor, EnrolledAt: &enrolledAt})
 	return c
 }
 
 // Move appends a move step.
 func (c *ChangeSet) Move(user, parent string, position *int) *ChangeSet {
-	c.steps = append(c.steps, ChangeStep{Kind: StepMove, UserID: user, ParentID: &parent, Position: copyPosition(position)})
+	c.steps = append(c.steps, ChangeStep{Kind: StepMove, UserID: user, ParentID: &parent, Position: copyPointer(position)})
 	return c
 }
 
@@ -51,10 +51,20 @@ func (c *ChangeSet) SetSponsor(user, sponsor string) *ChangeSet {
 }
 
 // Steps returns the steps in the order they were added.
-func (c *ChangeSet) Steps() []ChangeStep { return slices.Clone(c.steps) }
+func (c *ChangeSet) Steps() []ChangeStep {
+	out := slices.Clone(c.steps)
+	for i, s := range out {
+		out[i].ParentID = copyPointer(s.ParentID)
+		out[i].Position = copyPointer(s.Position)
+		out[i].SponsorID = copyPointer(s.SponsorID)
+		out[i].EnrolledAt = copyPointer(s.EnrolledAt)
+		out[i].ToTank = copyPointer(s.ToTank)
+	}
+	return out
+}
 
-// copyPosition returns a pointer the caller does not share, or nil.
-func copyPosition(p *int) *int {
+// copyPointer returns a pointer the caller does not share, or nil.
+func copyPointer[T any](p *T) *T {
 	if p == nil {
 		return nil
 	}

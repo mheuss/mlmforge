@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"reflect"
 	"testing"
 )
 
@@ -103,5 +104,46 @@ func TestChangeSetBuilder_StepsIsACopy(t *testing.T) {
 
 	if cs.Steps()[0].UserID != "a" {
 		t.Fatalf("builder step = %q after editing the returned slice; want \"a\"", cs.Steps()[0].UserID)
+	}
+}
+
+func TestChangeSetBuilder_StepsCopiesEveryPointerField(t *testing.T) {
+	var step, want ChangeStep
+	sv, wv := reflect.ValueOf(&step).Elem(), reflect.ValueOf(&want).Elem()
+	var pointers []string
+	for i := range sv.NumField() {
+		if f := sv.Field(i); f.Kind() == reflect.Pointer {
+			f.Set(reflect.New(f.Type().Elem()))
+			wv.Field(i).Set(reflect.New(f.Type().Elem()))
+			pointers = append(pointers, sv.Type().Field(i).Name)
+		}
+	}
+	if len(pointers) == 0 {
+		t.Fatal("ChangeStep has no pointer fields; this test checks nothing")
+	}
+	cs := &ChangeSet{steps: []ChangeStep{step}}
+
+	got := cs.Steps()
+	gv := reflect.ValueOf(&got[0]).Elem()
+	for _, name := range pointers {
+		elem := gv.FieldByName(name).Elem()
+		switch elem.Kind() {
+		case reflect.String:
+			elem.SetString("changed")
+		case reflect.Int, reflect.Int64:
+			elem.SetInt(99)
+		case reflect.Bool:
+			elem.SetBool(true)
+		default:
+			t.Fatalf("field %s points to a %s; add a case that changes it", name, elem.Kind())
+		}
+	}
+
+	after := cs.Steps()
+	for _, name := range pointers {
+		a, w := reflect.ValueOf(after[0]).FieldByName(name).Elem(), wv.FieldByName(name).Elem()
+		if !reflect.DeepEqual(a.Interface(), w.Interface()) {
+			t.Errorf("%s = %v after a write through an earlier copy, want %v", name, a.Interface(), w.Interface())
+		}
 	}
 }

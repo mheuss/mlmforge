@@ -31,7 +31,7 @@ func TestV1PlanRemoval_HoldingTankRepairsMembersBreadthFirstInSlotOrder(t *testi
 		SetSponsor("ox", "p").SetSponsor("oa", "p").SetSponsor("ob", "p").SetSponsor("oc", "p"))
 }
 
-// mapView is a TreeView built by hand, so a test can give it shapes a real view refuses.
+// mapView is a TreeView whose nodes a test sets directly.
 type mapView struct {
 	width int
 	nodes map[string]ViewNode

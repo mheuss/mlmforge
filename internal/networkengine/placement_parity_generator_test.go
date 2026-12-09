@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// parityGen draws seeded tree writes, including removals aimed at the root or at nodes with children.
+// parityGen draws seeded tree writes, including matrix removals aimed at the root and removals aimed at nodes with children.
 type parityGen struct {
 	rng      *rand.Rand
 	treeType string

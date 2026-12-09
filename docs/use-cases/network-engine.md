@@ -43,6 +43,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-037: Applying an ordered change set all at once or not at all](#uc-net-037-applying-an-ordered-change-set-all-at-once-or-not-at-all)
 - [UC-NET-038: Reading a whole subtree in one call](#uc-net-038-reading-a-whole-subtree-in-one-call)
 - [UC-NET-039: Refusing every call on a tree that failed mid-change](#uc-net-039-refusing-every-call-on-a-tree-that-failed-mid-change)
+- [UC-NET-040: Planning a placement or removal in Go](#uc-net-040-planning-a-placement-or-removal-in-go)
 
 ---
 
@@ -1375,7 +1376,7 @@ for _, n := range nodes {
 - The first entry is the requested user. Its `ParentID` is nil only when that user is the root.
 - `Sponsored` carries no defined order. Sort it before comparing.
 - An unknown user is refused.
-- `GetSubtree` decodes through plain fields, so an absent field reads as its zero value with no error.
+- `GetSubtree` refuses a null response. It also refuses an entry with an absent, null or empty `user_id`. So does an entry with no `depth`, `enrolled_at` or `sponsored`, or an empty ID in `sponsored`. So does an entry with an empty `parent_id` or `sponsor_id`. An absent or null `parent_id`, `position` or `sponsor_id` reads as nil.
 
 ---
 
@@ -1401,7 +1402,46 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 ```
 
 **Notes:**
-- Every op on the existing structure answers `TREE_UNUSABLE`, board plan and streamline ops included. `drop_structure` is the exception. A new handler that reads `state.trees` directly has to call `refuse_unusable` first.
+- Every op on the existing structure answers `TREE_UNUSABLE`, board plan and streamline ops included. `drop_structure` is the exception. A handler that reads or changes an existing structure refuses an unusable tree before it touches the tree.
 - Every op that creates or restores a structure under that name answers `TREE_EXISTS`. Only `create_tree` and `restore_snapshot` say an unusable tree holds the name.
 - The process stays up. Only the one structure stops serving calls.
 - A panic does not attempt a restore. The tree is left as the steps left it.
+
+### UC-NET-040: Planning a placement or removal in Go
+
+**Added:** Unreleased (MLM-1250)
+**Files:** `internal/networkengine/placement_policy.go`, `internal/networkengine/placement_view.go`, `internal/networkengine/placement_plan.go`
+
+**Problem:** Placement and removal rules have to change per tree and per version without changing the engine.
+
+**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`. Its `Slots`, `Removal` and `Sponsors` plan the change. Its `Tank` orders the holding tank. `planPlacement` and `planRemoval` return a list of `ChangeStep` for `ApplyChange`.
+
+**Usage:**
+```go
+p := resolvePolicy(shape)
+v, err := loadTreeView(ctx, client, structure, userID, width)
+if err != nil {
+	return err
+}
+steps, err := planRemoval(v, p, userID, RemovalPromoteEarliest)
+var refusal *PolicyRefusal
+if errors.As(err, &refusal) {
+	return refusal // CANNOT_REMOVE_ROOT, HAS_CHILDREN, ...
+}
+if err != nil {
+	return err
+}
+if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
+	return err
+}
+```
+
+**Notes:**
+- Nothing in production calls v1 yet. MLM-1251 wires it in.
+- v1 matches today's engine placement. A parity test checks this write by write.
+- v1 refuses every root removal. Today's `remove_node` still removes a unilevel or binary root with no children, and answers `HAS_CHILDREN` for one with children. `apply_change` already refuses to detach a root. MLM-1259 makes `remove_node` refuse the root too. Until then, parity does not send a unilevel or binary root removal.
+- `planPlacement` is for a placement where the policy chooses the slot, the matrix spillover. A unilevel placement names its parent. A binary placement names its parent and position. Both go straight to `ChangeSet.Place`. v1's `ChooseSlot` refuses a width-0 view with `POSITION_REQUIRED`.
+- The removal mode depends on the tree. A unilevel or binary tree takes `RemovalLeaf`. A matrix takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
+- `SponsorHistory` has no implementation yet. MLM-1177 is its first caller.
+- `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its `Depth`, `SponsorID` and `EnrolledAt`. It has no `ParentID`, `Position`, `Children` or `Sponsored`. A recruit outside the subtree carries only its `SponsorID`.
+- Related: UC-NET-037, UC-NET-038.

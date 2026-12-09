@@ -270,3 +270,40 @@ func TestEngineClient_GetSubtree_DecodesEntries(t *testing.T) {
 		t.Errorf("child = %+v", child)
 	}
 }
+
+func TestEngineClient_GetSubtree_RefusesAnEntryMissingARequiredField(t *testing.T) {
+	full := `"user_id":"u1","parent_id":null,"position":null,"depth":0,"sponsor_id":null,"enrolled_at":1,"sponsored":[]`
+	cases := []struct {
+		name, entry, want string
+	}{
+		{"no user_id", strings.Replace(full, `"user_id":"u1",`, "", 1), `entry 0 has an absent, null or empty "user_id"`},
+		{"a null user_id", strings.Replace(full, `"user_id":"u1"`, `"user_id":null`, 1), `entry 0 has an absent, null or empty "user_id"`},
+		{"an empty user_id", strings.Replace(full, `"user_id":"u1"`, `"user_id":""`, 1), `entry 0 has an absent, null or empty "user_id"`},
+		{"a null depth", strings.Replace(full, `"depth":0`, `"depth":null`, 1), `entry for u1 has no "depth"`},
+		{"a null enrolled_at", strings.Replace(full, `"enrolled_at":1`, `"enrolled_at":null`, 1), `entry for u1 has no "enrolled_at"`},
+		{"no depth", strings.Replace(full, `"depth":0,`, "", 1), `entry for u1 has no "depth"`},
+		{"no enrolled_at", strings.Replace(full, `"enrolled_at":1,`, "", 1), `entry for u1 has no "enrolled_at"`},
+		{"no sponsored", strings.Replace(full, `,"sponsored":[]`, "", 1), `entry for u1 has no "sponsored" list`},
+		{"a null sponsored", strings.Replace(full, `"sponsored":[]`, `"sponsored":null`, 1), `entry for u1 has no "sponsored" list`},
+		{"an empty sponsored ID", strings.Replace(full, `"sponsored":[]`, `"sponsored":["u2",""]`, 1), `empty "sponsored" ID at index 1`},
+		{"an empty parent_id", strings.Replace(full, `"parent_id":null`, `"parent_id":""`, 1), `entry for u1 has an empty "parent_id"`},
+		{"an empty sponsor_id", strings.Replace(full, `"sponsor_id":null`, `"sponsor_id":""`, 1), `entry for u1 has an empty "sponsor_id"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newEngineClientWithTransport(&mockTransport{response: json.RawMessage("[{" + tc.entry + "}]")})
+			_, err := client.GetSubtree(context.Background(), "s", "u1")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestEngineClient_GetSubtree_RefusesANullResponse(t *testing.T) {
+	client := newEngineClientWithTransport(&mockTransport{response: json.RawMessage(`null`)})
+	_, err := client.GetSubtree(context.Background(), "s", "u1")
+	if err == nil || !strings.Contains(err.Error(), "get_subtree: response is null") {
+		t.Fatalf("err = %v", err)
+	}
+}

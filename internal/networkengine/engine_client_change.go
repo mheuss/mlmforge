@@ -131,6 +131,12 @@ func subtreeFrom(entries []subtreeNodeWire) ([]SubtreeNode, error) {
 		if e.UserID == nil || *e.UserID == "" {
 			return nil, fmt.Errorf("get_subtree: entry %d has an absent, null or empty \"user_id\"", i)
 		}
+		if e.ParentID != nil && *e.ParentID == "" {
+			return nil, fmt.Errorf("get_subtree: entry for %s has an empty \"parent_id\"", *e.UserID)
+		}
+		if e.SponsorID != nil && *e.SponsorID == "" {
+			return nil, fmt.Errorf("get_subtree: entry for %s has an empty \"sponsor_id\"", *e.UserID)
+		}
 		if e.Depth == nil {
 			return nil, fmt.Errorf("get_subtree: entry for %s has no \"depth\"", *e.UserID)
 		}

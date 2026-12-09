@@ -286,6 +286,8 @@ func TestEngineClient_GetSubtree_RefusesAnEntryMissingARequiredField(t *testing.
 		{"no sponsored", strings.Replace(full, `,"sponsored":[]`, "", 1), `entry for u1 has no "sponsored" list`},
 		{"a null sponsored", strings.Replace(full, `"sponsored":[]`, `"sponsored":null`, 1), `entry for u1 has no "sponsored" list`},
 		{"an empty sponsored ID", strings.Replace(full, `"sponsored":[]`, `"sponsored":["u2",""]`, 1), `empty "sponsored" ID at index 1`},
+		{"an empty parent_id", strings.Replace(full, `"parent_id":null`, `"parent_id":""`, 1), `entry for u1 has an empty "parent_id"`},
+		{"an empty sponsor_id", strings.Replace(full, `"sponsor_id":null`, `"sponsor_id":""`, 1), `entry for u1 has an empty "sponsor_id"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

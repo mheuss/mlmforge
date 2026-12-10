@@ -297,8 +297,9 @@ A property test that only asserts something holds after each op passes just as
 well when the ops stop doing anything. Twice on the restore-validation branch,
 the net looked complete and mostly tested an empty engine.
 
-* Streamline. Only a stream owner can sponsor an enrolment. With sponsors drawn
-  from all members, about half of adds failed and runs stayed near four members.
+* Streamline. At the time, only a stream owner could sponsor an enrolment. With
+  sponsors drawn from all members, about half of adds failed and runs stayed
+  near four members.
 * Board plan. Removed members stay in `sponsor_map`. Once every member was
   removed, no later add had a sponsor, and 205 of 256 runs sat on an empty
   engine.

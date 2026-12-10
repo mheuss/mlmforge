@@ -374,7 +374,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child))
 	})
 
-	t.Run("a node_removed event at the version leaves the store unchanged", func(t *testing.T) {
+	t.Run("a nodes_changed event at the version leaves the store unchanged", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 		removal := testNodeUUID(9)
@@ -391,7 +391,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child, recruit))
 	})
 
-	t.Run("a node_removed event at the version given uppercase ids converges", func(t *testing.T) {
+	t.Run("a nodes_changed event at the version given uppercase ids converges", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 		removal := testNodeUUID(9)

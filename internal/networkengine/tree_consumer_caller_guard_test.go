@@ -29,7 +29,7 @@ const consumerFile = writerPackageDir + "/tree_consumer.go"
 var consumerHandlers = map[string]bool{
 	"handleRootAdded":     true,
 	"handleNodePlaced":    true,
-	"handleNodeRemoved":   true,
+	"handleNodesChanged":  true,
 	"handleEventRejected": true,
 }
 
@@ -116,7 +116,7 @@ func (c *TreeEventConsumer) dispatch() { _ = c.handleNodePlaced() }
 func replayAll(c *TreeEventConsumer) {
 	_ = c.handleRootAdded()
 	_ = c.handleNodePlaced()
-	_ = c.handleNodeRemoved()
+	_ = c.handleNodesChanged()
 	_ = c.handleEventRejected()
 	_ = c.handleOther()
 }
@@ -144,7 +144,7 @@ func main() { _ = consumer.HandleEvent(ctx, shape, ev) }
 		"internal/networkengine/tree_consumer.go:8: HandleEvent",
 		"internal/networkengine/tree_replay.go:4: handleRootAdded",
 		"internal/networkengine/tree_replay.go:5: handleNodePlaced",
-		"internal/networkengine/tree_replay.go:6: handleNodeRemoved",
+		"internal/networkengine/tree_replay.go:6: handleNodesChanged",
 		"internal/networkengine/tree_replay.go:7: handleEventRejected",
 		"internal/networkengine/tree_writer.go:5: handleNodePlaced",
 	}, scan.others)

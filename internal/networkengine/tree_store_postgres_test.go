@@ -488,18 +488,21 @@ func TestPostgresTreeStore_ProjectsALargeRemovalInsideTheWriteTimeout(t *testing
 	root := testUserUUID(1)
 	promote := RemovalProjection{Users: []string{r},
 		Relocated: []RelocatedNode{{UserID: p, ParentID: root, Position: intPtr(0), Depth: 1}}}
-	tank := RemovalProjection{Users: []string{r, p}}
+	tank := RemovalProjection{EnteredAt: time.Now()}
 	for _, n := range under {
 		promote.Relocated = append(promote.Relocated,
 			RelocatedNode{UserID: n.UserID, ParentID: *n.ParentID, Position: n.Position, Depth: n.Depth - 1})
+	}
+	for _, n := range rows[1:] {
 		tank.Users = append(tank.Users, n.UserID)
+		tank.Tanked = append(tank.Tanked, TankedUser{UserID: n.UserID, SponsorID: n.SponsorID, EnrolledAt: n.EnrolledAt})
 	}
 	for _, tc := range []struct {
 		name string
 		r    RemovalProjection
 	}{
 		{"a promotion relocating 10,001 rows", promote},
-		{"a holding-tank removal tombstoning 10,002 rows", tank},
+		{"a holding-tank removal tombstoning and tanking 10,002 rows", tank},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := newTestPostgresTreeStore(t)
@@ -521,6 +524,7 @@ func TestPostgresTreeStore_ProjectsALargeRemovalInsideTheWriteTimeout(t *testing
 			t.Logf("N2: %s projected in %s, against a %s timeout", tc.name, elapsed, storeWriteTimeout)
 			require.NoError(t, err)
 			assert.Less(t, elapsed, storeWriteTimeout)
+			assert.Len(t, heldUsers(t, store, tree), len(tc.r.Tanked))
 		})
 	}
 }

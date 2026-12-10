@@ -478,7 +478,10 @@ func TestMigrations_TreeNodesVersionsFailsOnATableThatHoldsRows(t *testing.T) {
 	t.Cleanup(func() {
 		_, err := pool.Exec(context.Background(), `DELETE FROM tree_nodes`)
 		assert.NoError(t, err, "delete the row this test inserted")
-		assert.NoError(t, m.Force(13), "set the migration record to 13, clean")
+		_, dirty, err := m.Version()
+		if assert.NoError(t, err, "read the migration record") && dirty {
+			assert.NoError(t, m.Force(13), "set the migration record to 13, clean")
+		}
 	})
 
 	err = m.Migrate(14)

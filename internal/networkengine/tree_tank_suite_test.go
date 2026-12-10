@@ -211,7 +211,7 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		got, err := s.HoldingTank(ctx, tree, nil, v1TankOrder)
 
 		require.NoError(t, err)
-		assert.Equal(t, []TankEntry{
+		require.Equal(t, []TankEntry{
 			{UserID: child, SponsorID: root, EnrolledAt: row.enrolledAt.Unix(), FirstPlacedVersion: v(4), EnteredVersion: 9},
 			{UserID: recruit, EnrolledAt: row.enrolledAt.Unix(), EnteredVersion: 8},
 		}, got)
@@ -515,8 +515,8 @@ func runTreeTankMovesSuite(t *testing.T, newStore func(t *testing.T) TreeStore) 
 
 		rows := readTank(t, s, tree)
 		require.Len(t, rows, 3)
-		assert.Equal(t, testNodeUUID(80), *rows[0].leftByEventID)
-		assert.Equal(t, placement, *rows[1].leftByEventID)
+		assert.Equal(t, ptr(testNodeUUID(80)), rows[0].leftByEventID)
+		assert.Equal(t, ptr(placement), rows[1].leftByEventID)
 	})
 
 	t.Run("rejecting the placement puts its user back in the tank, once", func(t *testing.T) {

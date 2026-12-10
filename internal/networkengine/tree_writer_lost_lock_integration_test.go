@@ -412,13 +412,13 @@ type pausedRemovalStore struct {
 	once    sync.Once
 }
 
-func (s *pausedRemovalStore) ProjectRemoval(ctx context.Context, treeID string, r RemovalProjection,
+func (s *pausedRemovalStore) ProjectChange(ctx context.Context, treeID string, r RemovalProjection,
 	removalEventID string, eventVersion int64) error {
 	s.once.Do(func() {
 		close(s.reached)
 		<-s.release
 	})
-	return s.TreeStore.ProjectRemoval(ctx, treeID, r, removalEventID, eventVersion)
+	return s.TreeStore.ProjectChange(ctx, treeID, r, removalEventID, eventVersion)
 }
 
 // guardReadStore records the projected version when an insert for user is
@@ -584,7 +584,4 @@ func TestTreeWriter_AGuardReadBehindALateRemovalRefusesThePlacement(t *testing.T
 	requireTheRaceRan(t, it, race, tree, root, x)
 	assert.ErrorIs(t, race.first.ProjectionErr, ErrReplayedPlacement)
 	assert.Equal(t, &ProjectionObservation{Version: 3, Found: true}, race.first.Observed)
-	pos, err := race.lateEngine.GetPosition(context.Background(), tree, x)
-	assert.True(t, isEngineCode(err, engineCodeUserNotFound),
-		"GetPosition for %s on the first writer's engine returned position %+v and error %v", x, pos, err)
 }

@@ -140,7 +140,7 @@ func TestTreeWriterReject_RefusesAMismatchedRemovalTheStoreAlreadyStamped(t *tes
 	placeUnilevelChild(t, it, tree, root, a)
 	foreign := appendForeign(t, it, tree, EventTypeNodeRemoved, NodeRemovedPayload{
 		TreeID: tree, UserID: a, RemovedAt: writeTime.Add(2 * time.Hour), TreeType: treeTypeBinary})
-	require.NoError(t, it.store.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{a}}, foreign.ID, foreign.Version))
+	require.NoError(t, it.store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{a}}, foreign.ID, foreign.Version))
 
 	res, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: foreign.ID, Reason: "stamped before the check"})
 

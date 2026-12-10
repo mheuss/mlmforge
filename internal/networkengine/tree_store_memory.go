@@ -282,7 +282,7 @@ func (s *MemoryTreeStore) ProjectInsert(ctx context.Context, node TreeNodeRow, e
 	return nil
 }
 
-func (s *MemoryTreeStore) ProjectRemoval(
+func (s *MemoryTreeStore) ProjectChange(
 	ctx context.Context,
 	treeID string,
 	r RemovalProjection,
@@ -370,8 +370,8 @@ func (s *MemoryTreeStore) stageRemoval(treeID, given string, r RemovalProjection
 	relocated := map[int]bool{}
 	for _, m := range r.Relocated {
 		if i := active(m.UserID); i >= 0 {
-			parent, position := uuidKey(m.ParentID), m.Position
-			rows[i].ParentID, rows[i].Position, rows[i].Depth, rows[i].UpdatedAt = &parent, &position, m.Depth, now
+			parent := uuidKey(m.ParentID)
+			rows[i].ParentID, rows[i].Position, rows[i].Depth, rows[i].UpdatedAt = &parent, copyPointer(m.Position), m.Depth, now
 			relocated[i] = true
 		}
 	}
@@ -389,7 +389,7 @@ func (s *MemoryTreeStore) stageRemoval(treeID, given string, r RemovalProjection
 // checkRelocationTargets refuses a relocation that moves a row into a slot an
 // active row of treeID holds before any relocation runs. A row that keeps its
 // own slot passes. A relocation whose user has no active row is skipped.
-func checkRelocationTargets(rows []TreeNodeRow, treeID string, relocated []Relocation) error {
+func checkRelocationTargets(rows []TreeNodeRow, treeID string, relocated []RelocatedNode) error {
 	type slot struct {
 		parent   string
 		position int
@@ -406,13 +406,13 @@ func checkRelocationTargets(rows []TreeNodeRow, treeID string, relocated []Reloc
 		}
 	}
 	for _, m := range relocated {
-		if !active[uuidKey(m.UserID)] {
+		if !active[uuidKey(m.UserID)] || m.Position == nil {
 			continue
 		}
-		holder, ok := held[slot{uuidKey(m.ParentID), m.Position}]
+		holder, ok := held[slot{uuidKey(m.ParentID), *m.Position}]
 		if ok && uuidKey(holder) != uuidKey(m.UserID) {
 			return fmt.Errorf("%w: tree=%s parent=%s position=%d (held by %s, relocating %s)",
-				ErrSlotConflict, treeID, m.ParentID, m.Position, holder, m.UserID)
+				ErrSlotConflict, treeID, m.ParentID, *m.Position, holder, m.UserID)
 		}
 	}
 	return nil
@@ -524,7 +524,10 @@ func insertIntFields(node TreeNodeRow) []intField {
 func relocationIntFields(r RemovalProjection) []intField {
 	var fields []intField
 	for _, m := range r.Relocated {
-		fields = append(fields, intField{"relocated position", m.Position}, intField{"relocated depth", m.Depth})
+		if m.Position != nil {
+			fields = append(fields, intField{"relocated position", *m.Position})
+		}
+		fields = append(fields, intField{"relocated depth", m.Depth})
 	}
 	return fields
 }
@@ -633,46 +636,6 @@ func (s *MemoryTreeStore) SponsorOf(ctx context.Context, treeID, userID string) 
 		}
 	}
 	return "", false, nil
-}
-
-func (s *MemoryTreeStore) UndoRootProjection(ctx context.Context, treeID, userID string, eventVersion int64) error {
-	givenTree, givenUser := treeID, userID
-	if err := checkEventVersion(givenTree, eventVersion); err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := refuseNonUUID("undo root projection", givenTree, idField{"tree_id", givenTree}); err != nil {
-		return err
-	}
-	treeID = uuidKey(treeID)
-	projected, found := s.projected[treeID]
-	if !found {
-		return fmt.Errorf("tree %s has no projection row; the root row for %s at version %d was not deleted",
-			givenTree, givenUser, eventVersion)
-	}
-	if projected != eventVersion {
-		return fmt.Errorf("tree %s has projected version %d, not %d; the root row for %s was not deleted",
-			givenTree, projected, eventVersion, givenUser)
-	}
-	if err := refuseNonUUID("undo root projection", givenTree, idField{"user_id", givenUser}); err != nil {
-		return err
-	}
-	userID = uuidKey(userID)
-	row, err := s.GetNode(ctx, treeID, userID)
-	if err != nil {
-		return err
-	}
-	if row == nil {
-		return fmt.Errorf("soft delete for root %s in tree %s matched 0 active rows; the projected version was not changed",
-			givenUser, givenTree)
-	}
-	if err := s.deleteNode(ctx, treeID, userID); err != nil {
-		return err
-	}
-	s.projected[treeID] = eventVersion - 1
-	return nil
 }
 
 // refuseBelow refuses an event version below 1, or below the tree's projected

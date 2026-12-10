@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mlmforge/mlmforge/internal/networkengine"
+	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -404,7 +405,13 @@ func TestTreePlace_ARedeliveryTimeoutNamesItsSource(t *testing.T) {
 				t.Skip("Postgres container not available")
 			}
 			treeID := testTreeID(801)
-			out, err := placeAgainstAHeldLock(t, treeID, tc.statement, tc.lock, func(string) {
+			out, err := placeAgainstAHeldLock(t, treeID, tc.statement, tc.lock, func(root string) {
+				pool, err := pgxpool.New(t.Context(), pgContainer.DSN)
+				require.NoError(t, err)
+				t.Cleanup(pool.Close)
+				appendUnprojected(t, platform.NewPostgresEventStore(pool), treeID, 1, networkengine.EventTypeNodePlaced,
+					networkengine.NodePlacedPayload{TreeID: treeID, UserID: testUserID(3), ParentID: root, SponsorID: root,
+						TreeType: "unilevel", EnrolledAt: rejectTime})
 				holdProjectionRow(t, treeID)
 			})
 
@@ -421,7 +428,7 @@ func TestTreePlace_ARedeliveryTimeoutNamesItsSource(t *testing.T) {
 			var top int64
 			require.NoError(t, conn.QueryRow(ctx,
 				"SELECT max(version) FROM events WHERE stream = $1", "tree-"+treeID).Scan(&top))
-			assert.Equal(t, int64(1), top)
+			assert.Equal(t, int64(2), top)
 		})
 	}
 }

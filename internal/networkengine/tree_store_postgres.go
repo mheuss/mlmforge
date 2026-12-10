@@ -31,9 +31,6 @@ const insertNodeSQL = `INSERT INTO tree_nodes (id, tree_id, user_id, parent_id, 
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		 ON CONFLICT (id) DO NOTHING`
 
-const softDeleteRootSQL = `UPDATE tree_nodes SET removed_at = $3, updated_at = $3
-		 WHERE tree_id = $1 AND user_id = $2 AND removed_at IS NULL`
-
 // tombstoneTime reads the clock once inside tx.
 func tombstoneTime(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	var at time.Time
@@ -299,7 +296,7 @@ func chunkRange(lo, hi, n int) string {
 	return fmt.Sprintf("rows %d-%d of %d", lo+1, hi, n)
 }
 
-func (s *PostgresTreeStore) ProjectRemoval(
+func (s *PostgresTreeStore) ProjectChange(
 	ctx context.Context,
 	treeID string,
 	r RemovalProjection,
@@ -378,7 +375,7 @@ func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProj
 			hi := min(lo+chunk, len(r.Relocated))
 			users := make([]string, hi-lo)
 			parents := make([]string, hi-lo)
-			positions := make([]int, hi-lo)
+			positions := make([]*int, hi-lo)
 			depths := make([]int, hi-lo)
 			for i, m := range r.Relocated[lo:hi] {
 				users[i], parents[i], positions[i], depths[i] = m.UserID, m.ParentID, m.Position, m.Depth
@@ -520,47 +517,6 @@ func (s *PostgresTreeStore) project(ctx context.Context, treeID string, eventVer
 		if _, err := tx.Exec(ctx, setProjectionSQL, treeID, eventVersion); err != nil {
 			return err
 		}
-	}
-	return tx.Commit(ctx)
-}
-
-func (s *PostgresTreeStore) UndoRootProjection(ctx context.Context, treeID, userID string, eventVersion int64) error {
-	if err := checkEventVersion(treeID, eventVersion); err != nil {
-		return err
-	}
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	var projected int64
-	err = tx.QueryRow(ctx, lockProjectionSQL, treeID).Scan(&projected)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("tree %s has no projection row; the root row for %s at version %d was not deleted",
-			treeID, userID, eventVersion)
-	}
-	if err != nil {
-		return err
-	}
-	at, err := tombstoneTime(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if projected != eventVersion {
-		return fmt.Errorf("tree %s has projected version %d, not %d; the root row for %s was not deleted",
-			treeID, projected, eventVersion, userID)
-	}
-	tag, err := tx.Exec(ctx, softDeleteRootSQL, treeID, userID, at)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 1 {
-		return fmt.Errorf("soft delete for root %s in tree %s matched %d active rows; the projected version was not changed",
-			userID, treeID, tag.RowsAffected())
-	}
-	if _, err := tx.Exec(ctx, setProjectionSQL, treeID, eventVersion-1); err != nil {
-		return err
 	}
 	return tx.Commit(ctx)
 }

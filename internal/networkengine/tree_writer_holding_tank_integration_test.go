@@ -62,26 +62,18 @@ func TestTreeWriterReject_ClearsATankedUsersPlacementItDeliversFirst(t *testing.
 	assert.Equal(t, RejectOutcomeRejected, rejected.Outcome)
 	var caught *CatchUpFailedError
 	require.ErrorAs(t, rejected.RetryErr, &caught)
-	var engineErr *EngineError
-	require.ErrorAs(t, rejected.RetryErr, &engineErr)
-	assert.Equal(t, "USER_IN_HOLDING_TANK", engineErr.Code)
+	requireStepRefusal(t, rejected.RetryErr, "USER_IN_HOLDING_TANK")
 	assert.NoError(t, rejected.ProjectionErr)
 	placeAfterRejecting(t, it, tree, root, a, b, load)
 }
 
-func TestTreeWriterReject_ClearsATankedUsersPlacementAWriteDeliveredFirst(t *testing.T) {
+func TestTreeWriterReject_ClearsATankedUsersStoredPlacement(t *testing.T) {
 	it := newWriterIntegration(t)
 	ctx := context.Background()
 	tree, root, a, b := testTreeUUID(9301), testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	foreign, load := tankedPlacement(t, it, tree, root, a)
-	_, writeErr := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: b, ParentID: root, SponsorID: root,
-		Position: intPtr(1), EnrolledAt: writeTime.Add(3 * time.Hour)})
-	var engineErr *EngineError
-	require.ErrorAs(t, writeErr, &engineErr)
-	require.Equal(t, "USER_IN_HOLDING_TANK", engineErr.Code)
-	projected, _, err := it.store.ProjectedVersion(ctx, tree)
-	require.NoError(t, err)
-	require.Equal(t, foreign.Version, projected, "projected version after the refused write was %d, expected %d", projected, foreign.Version)
+	require.NoError(t, it.store.ProjectInsert(ctx, TreeNodeRow{ID: foreign.ID, TreeID: tree, UserID: a, ParentID: &root,
+		SponsorID: &root, Position: intPtr(0), Depth: 1, EnrolledAt: writeTime.Add(2 * time.Hour)}, foreign.Version))
 
 	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: foreign.ID, Reason: "the user is in the holding tank"})
 
@@ -92,8 +84,7 @@ func TestTreeWriterReject_ClearsATankedUsersPlacementAWriteDeliveredFirst(t *tes
 	assert.Equal(t, TreeReplayStageReplay, replay.Stage)
 	assert.Equal(t, foreign.Version, replay.FailedVersion)
 	assert.True(t, sameUUID(foreign.ID, replay.FailedEventID), "replay failed on event %s, not %s", replay.FailedEventID, foreign.ID)
-	require.ErrorAs(t, rejected.RetryErr, &engineErr)
-	assert.Equal(t, "USER_IN_HOLDING_TANK", engineErr.Code)
+	requireStepRefusal(t, rejected.RetryErr, "USER_IN_HOLDING_TANK")
 	assert.NoError(t, rejected.ProjectionErr)
 	placeAfterRejecting(t, it, tree, root, a, b, load)
 }

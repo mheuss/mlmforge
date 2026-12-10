@@ -10,15 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// placementUsers returns the user each placement call named, in call order.
-func placementUsers(engine *fakeWriterEngine) []string {
-	var out []string
-	for _, m := range engine.placements {
-		out = append(out, m.params["user_id"].(string))
-	}
-	return out
-}
-
 func TestTreeWriter_LoadBuildsTheEngineInStreamOrder(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
@@ -36,7 +27,7 @@ func TestTreeWriter_LoadBuildsTheEngineInStreamOrder(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 3, res.Nodes)
-	assert.Equal(t, []string{writerChild, writerOther}, placementUsers(engine))
+	assert.Equal(t, []string{writerChild, writerOther}, placedUsers(engine))
 }
 
 // writeCountingStore fails the test on any store write.
@@ -50,18 +41,13 @@ func (s writeCountingStore) ProjectInsert(context.Context, TreeNodeRow, int64) e
 	return nil
 }
 
-func (s writeCountingStore) ProjectRemoval(context.Context, string, RemovalProjection, string, int64) error {
+func (s writeCountingStore) ProjectChange(context.Context, string, RemovalProjection, string, int64) error {
 	s.t.Error("the load wrote a removal")
 	return nil
 }
 
 func (s writeCountingStore) ProjectRejection(context.Context, string, string, string, int64) error {
 	s.t.Error("the load wrote a rejection")
-	return nil
-}
-
-func (s writeCountingStore) UndoRootProjection(context.Context, string, string, int64) error {
-	s.t.Error("the load undid a root")
 	return nil
 }
 

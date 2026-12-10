@@ -44,6 +44,12 @@ type fakeWriterEngine struct {
 	calls []string
 	// placements holds each placement call, in the form of its check.
 	placements []Mutation
+	// checkedSteps and appliedSteps hold the steps of each change set checked
+	// and applied, in order.
+	checkedSteps [][]ChangeStep
+	appliedSteps [][]ChangeStep
+	// applyErr is what every ApplyChange returns.
+	applyErr error
 	// failAdd fails every add of the keyed user.
 	failAdd map[string]error
 	// downlineErr is what every GetDownline returns.
@@ -67,6 +73,11 @@ type fakeWriterEngine struct {
 	// call had dropped it first.
 	dropReportsAbsent bool
 }
+
+const (
+	engineCodeUserAlreadyExists = "USER_ALREADY_EXISTS"
+	engineCodeRootAlreadyExists = "ROOT_ALREADY_EXISTS"
+)
 
 type fakeEngineTree struct {
 	treeType string

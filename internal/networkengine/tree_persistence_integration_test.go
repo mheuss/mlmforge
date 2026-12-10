@@ -199,46 +199,6 @@ func TestTreePersistence_StreamLoadMatchesTheWritingWorker(t *testing.T) {
 	}
 }
 
-func TestTreePersistence_EngineFailureRetry(t *testing.T) {
-	_, treeStore, _, _ := newIntegrationDeps(t)
-	ctx := context.Background()
-
-	treeID := testTreeUUID(1)
-	rootUserID := testUserUUID(1)
-
-	// Use a failN transport instead of a real engine to test retry behavior.
-	transport := newFailNTransport(1)
-	mockEngine := newEngineClientWithTransport(transport)
-	consumer := NewTreeEventConsumer(treeStore, mockEngine)
-
-	rootPayload := RootAddedPayload{
-		TreeID:     treeID,
-		UserID:     rootUserID,
-		SponsorID:  rootUserID,
-		EnrolledAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-	}
-	data, err := json.Marshal(rootPayload)
-	require.NoError(t, err)
-	event := platform.Event{
-		ID:      nextEventUUID(),
-		Stream:  TreeStreamName(treeID),
-		Type:    EventTypeRootAdded,
-		Version: 1,
-		Payload: data,
-	}
-
-	err = deliver(ctx, consumer, event)
-	require.NoError(t, err)
-
-	// Verify store projection succeeded.
-	node, err := treeStore.GetNode(ctx, treeID, rootUserID)
-	require.NoError(t, err)
-	require.NotNil(t, node, "store should have the node despite engine failure on first try")
-
-	// Verify engine received 2 calls (initial fail + 1 retry success).
-	assert.Len(t, transport.calls, 2)
-}
-
 // TestTreePersistence_MatrixMultiNodeRoundTrip proves a multi-node matrix tree
 // with admin-override placements rebuilds from its stream with identical
 // topology on a real worker.
@@ -462,10 +422,9 @@ func TestTreePersistence_MatrixConsumerRoundTrip(t *testing.T) {
 	assert.Len(t, downline, 4)
 }
 
-// TestTreePersistence_SlotConflictFailsCleanAndTreeReloads proves migration
-// 000004's consequence: a second active claim on an occupied (tree, parent,
-// position) fails at the store insert, before the engine. The tree reloads once
-// the conflicting event is rejected.
+// TestTreePersistence_SlotConflictFailsCleanAndTreeReloads proves that a second
+// claim on an occupied slot fails at the engine, before the store. The tree
+// reloads once the conflicting event is rejected.
 func TestTreePersistence_SlotConflictFailsCleanAndTreeReloads(t *testing.T) {
 	it := newWriterIntegration(t)
 	ctx := context.Background()
@@ -493,13 +452,12 @@ func TestTreePersistence_SlotConflictFailsCleanAndTreeReloads(t *testing.T) {
 		TreeID: tree, UserID: u3, ParentID: u1, SponsorID: u1,
 		Position: intPtr(0), TreeType: treeTypeMatrix, EnrolledAt: base.Add(2 * time.Hour)})
 	err = deliver(ctx, NewTreeEventConsumer(it.store, engine), conflict)
-	assert.ErrorIs(t, err, ErrSlotConflict)
+	requireStepRefusal(t, err, "POSITION_OCCUPIED")
 
 	rows, err := it.store.GetByTree(ctx, tree)
 	require.NoError(t, err)
 	assert.Len(t, rows, 2, "conflicting claim left no row")
 
-	// The insert failed before the engine call (store-before-engine, ADR-021).
 	_, posErr := engine.GetPosition(ctx, tree, u3)
 	require.True(t, isEngineCode(posErr, engineCodeUserNotFound),
 		"the code lives in a field, not in the message text: %v", posErr)
@@ -510,7 +468,7 @@ func TestTreePersistence_SlotConflictFailsCleanAndTreeReloads(t *testing.T) {
 	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: conflict.ID, Reason: "claims the slot u2 holds"})
 	require.NoError(t, err)
 	require.Equal(t, RejectOutcomeRejected, rejected.Outcome, "the retry returned %v", rejected.RetryErr)
-	assert.ErrorIs(t, rejected.RetryErr, ErrSlotConflict)
+	requireStepRefusal(t, rejected.RetryErr, "POSITION_OCCUPIED")
 	require.NoError(t, rejected.ProjectionErr)
 
 	reload := it.engine(t)
@@ -531,9 +489,9 @@ func TestTreePersistence_SlotConflictFailsCleanAndTreeReloads(t *testing.T) {
 	assert.Equal(t, 0, got.Position)
 }
 
-// TestTreePersistence_DuplicateDeliveryConverges pins that redelivering an
-// already-projected event succeeds against the real worker and Postgres.
-func TestTreePersistence_DuplicateDeliveryConverges(t *testing.T) {
+// TestTreePersistence_DuplicateDeliveryChangesNothing pins that the real worker
+// refuses a placement it already holds, and that neither side changes.
+func TestTreePersistence_DuplicateDeliveryChangesNothing(t *testing.T) {
 	eventStore, treeStore, engine, _ := newIntegrationDeps(t)
 	ctx := context.Background()
 
@@ -557,7 +515,7 @@ func TestTreePersistence_DuplicateDeliveryConverges(t *testing.T) {
 	})
 	require.NoError(t, deliver(ctx, consumer, okEvent))
 
-	require.NoError(t, deliver(ctx, consumer, okEvent))
+	requireStepRefusal(t, deliver(ctx, consumer, okEvent), engineCodeUserAlreadyExists)
 
 	rows, err := treeStore.GetByTree(ctx, treeID)
 	require.NoError(t, err)
@@ -709,7 +667,13 @@ func TestTreePersistence_SupersededRedeliveryIsRefused(t *testing.T) {
 	before, err := treeStore.GetByTree(ctx, treeID)
 	require.NoError(t, err)
 
-	rerr := deliver(ctx, consumer, okEvent)
+	late, err := NewEngineClient(ctx, findWorkerBinary(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = late.Stop() })
+	require.NoError(t, late.CreateMatrixTree(ctx, treeID, 3, "breadth_first"))
+	require.NoError(t, late.AddRoot(ctx, treeID, u1, base.Unix()))
+
+	rerr := deliver(ctx, NewTreeEventConsumer(treeStore, late), okEvent)
 	require.Error(t, rerr, "a superseded redelivery is refused")
 	assert.True(t,
 		errors.Is(rerr, ErrReplayedPlacement) ||
@@ -720,10 +684,6 @@ func TestTreePersistence_SupersededRedeliveryIsRefused(t *testing.T) {
 	after, err := treeStore.GetByTree(ctx, treeID)
 	require.NoError(t, err)
 	assert.Len(t, after, len(before), "the refusal wrote no row")
-
-	downline, err := engine.GetDownline(ctx, treeID, u1, 0)
-	require.NoError(t, err)
-	assert.Len(t, downline, 1, "the refusal added no engine node")
 }
 
 // gatedTransport refuses one op while gated and forwards everything else to
@@ -758,12 +718,13 @@ func newGatedEngine(t *testing.T, op string) (*EngineClient, *gatedTransport) {
 	return engine, gate
 }
 
-// The store write lands and the engine call does not. The redelivery must
-// finish the engine side without writing a second row.
-func TestTreePersistence_RedeliveryAfterPartialProjection(t *testing.T) {
+// The engine call fails, so nothing is stored. The redelivery must apply the
+// event once on each side.
+func TestTreePersistence_RedeliveryAfterAFailedApply(t *testing.T) {
 	eventStore, treeStore, _, _ := newIntegrationDeps(t)
 	ctx := context.Background()
-	engine, gate := newGatedEngine(t, "add_node_at")
+	engine, gate := newGatedEngine(t, "apply_change")
+	gate.gated.Store(false)
 
 	treeID := testTreeUUID(1)
 	u1, u2 := testUserUUID(1), testUserUUID(2)
@@ -787,12 +748,13 @@ func TestTreePersistence_RedeliveryAfterPartialProjection(t *testing.T) {
 		Position: &pos, TreeType: treeTypeMatrix, EnrolledAt: base.Add(time.Hour),
 	})
 
+	gate.gated.Store(true)
 	require.Error(t, deliver(ctx, consumer, placed), "the gated engine call fails")
-	require.Positive(t, gate.forced.Load(), "the gate returned at least one refusal for add_node_at")
+	require.Equal(t, int64(1), gate.forced.Load(), "apply_change calls the gate refused")
 
-	stored, err := treeStore.GetNode(ctx, treeID, u2)
+	stored, err := treeStore.GetNodeIncludingRemoved(ctx, treeID, u2)
 	require.NoError(t, err)
-	require.NotNil(t, stored, "a row for the user exists after the failed delivery")
+	require.Nil(t, stored)
 	_, perr := engine.GetPosition(ctx, treeID, u2)
 	require.True(t, isEngineCode(perr, engineCodeUserNotFound),
 		"the code lives in a field, not in the message text: %v", perr)
@@ -802,7 +764,7 @@ func TestTreePersistence_RedeliveryAfterPartialProjection(t *testing.T) {
 
 	rows, err := treeStore.GetByTree(ctx, treeID)
 	require.NoError(t, err)
-	assert.Len(t, rows, 2, "the redelivery wrote no second row")
+	assert.Len(t, rows, 2, "the redelivery wrote one row")
 
 	reread, err := treeStore.GetNode(ctx, treeID, u2)
 	require.NoError(t, err)
@@ -984,74 +946,4 @@ func TestTreePersistence_RedeliveredRemovalFailsWhenTheStoreNeverLanded(t *testi
 	require.NotNil(t, orphaned)
 	require.NotNil(t, orphaned.SponsorID)
 	assert.Equal(t, recruiterID, *orphaned.SponsorID, "recruit sponsor_id after the failed removal")
-}
-
-// E1 places U, R1 removes U, E2 places U again with the engine call failing,
-// then R1 is redelivered. R1 projected in full before E2 arrived, so the
-// redelivery is below the projected version and is refused.
-func TestTreePersistence_RedeliveredRemovalAfterAFailedReplacement(t *testing.T) {
-	eventStore, treeStore, _, _ := newIntegrationDeps(t)
-	ctx := context.Background()
-	engine, gate := newGatedEngine(t, "add_node")
-	gate.gated.Store(false)
-
-	treeID := testTreeUUID(1)
-	rootID, userID := testUserUUID(1), testUserUUID(2)
-	stream := TreeStreamName(treeID)
-	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	require.NoError(t, engine.CreateTree(ctx, treeID, treeTypeUnilevel))
-	consumer := NewTreeEventConsumer(treeStore, engine)
-
-	rootEvent := appendTreeEvent(t, eventStore, stream, 0, EventTypeRootAdded, RootAddedPayload{
-		TreeID: treeID, UserID: rootID, SponsorID: rootID, EnrolledAt: base,
-	})
-	require.NoError(t, deliver(ctx, consumer, rootEvent))
-
-	e1 := appendTreeEvent(t, eventStore, stream, 1, EventTypeNodePlaced, NodePlacedPayload{
-		TreeID: treeID, UserID: userID, ParentID: rootID, SponsorID: rootID,
-		TreeType: treeTypeUnilevel, EnrolledAt: base.Add(time.Hour),
-	})
-	require.NoError(t, deliver(ctx, consumer, e1))
-
-	r1 := appendTreeEvent(t, eventStore, stream, 2, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: treeID, UserID: userID, RemovedAt: base.Add(2 * time.Hour),
-	})
-	require.NoError(t, deliver(ctx, consumer, r1))
-
-	tomb, err := treeStore.GetNodeIncludingRemoved(ctx, treeID, userID)
-	require.NoError(t, err)
-	require.NotNil(t, tomb, "no row for the user after R1's first delivery")
-	require.Equal(t, e1.ID, tomb.ID, "the newest row for the user after R1's first delivery")
-	require.NotNil(t, tomb.RemovedAt, "E1's row is still active after R1's first delivery")
-	require.NotNil(t, tomb.RemovedByEventID, "E1's tombstone carries no removal stamp")
-	require.Equal(t, r1.ID, *tomb.RemovedByEventID, "E1's tombstone stamp")
-
-	gate.gated.Store(true)
-	e2 := appendTreeEvent(t, eventStore, stream, 3, EventTypeNodePlaced, NodePlacedPayload{
-		TreeID: treeID, UserID: userID, ParentID: rootID, SponsorID: rootID,
-		TreeType: treeTypeUnilevel, EnrolledAt: base.Add(3 * time.Hour),
-	})
-	require.Error(t, deliver(ctx, consumer, e2), "the gated engine call fails")
-	require.Positive(t, gate.forced.Load(), "the gate returned at least one refusal for add_node")
-	gate.gated.Store(false)
-
-	active, err := treeStore.GetNode(ctx, treeID, userID)
-	require.NoError(t, err)
-	require.NotNil(t, active, "no active row for the user after E2's failed delivery")
-	require.Equal(t, e2.ID, active.ID, "the active row after E2's failed delivery")
-	_, perr := engine.GetPosition(ctx, treeID, userID)
-	require.True(t, isEngineCode(perr, engineCodeUserNotFound),
-		"engine GetPosition for the user after E2's failed delivery returned %v", perr)
-
-	var refused *ProjectionRefusedError
-	require.ErrorAs(t, deliver(ctx, consumer, r1), &refused, "the redelivered removal")
-	_, perr = engine.GetPosition(ctx, treeID, userID)
-	assert.True(t, isEngineCode(perr, engineCodeUserNotFound),
-		"engine GetPosition for the user after R1's redelivery returned %v", perr)
-
-	survivor, err := treeStore.GetNode(ctx, treeID, userID)
-	require.NoError(t, err)
-	require.NotNil(t, survivor, "no active row for the user after R1's redelivery")
-	assert.Equal(t, e2.ID, survivor.ID, "the active row after R1's redelivery")
 }

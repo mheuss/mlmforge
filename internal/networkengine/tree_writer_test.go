@@ -46,7 +46,7 @@ func TestTreeWriterAddRoot_AppendsAndProjectsTheRoot(t *testing.T) {
 	row, err := env.store.GetNode(context.Background(), writerTree, writerRoot)
 	require.NoError(t, err)
 	require.NotNil(t, row, "the root must be projected into the store")
-	assert.Equal(t, []Mutation{CheckAddRoot(writerRoot, writeTime.Unix())}, engine.checks)
+	assert.Equal(t, [][]ChangeStep{NewChangeSet().Root(writerRoot, writeTime.Unix()).Steps()}, engine.checkedSteps)
 }
 
 func TestTreeWriterAddRoot_RecordsMatrixParameters(t *testing.T) {
@@ -134,11 +134,9 @@ func TestTreeWriterAddRoot_TakesAnExistingTreesShapeFromVersion1(t *testing.T) {
 
 	_, err := w.AddRoot(context.Background(), req)
 
-	var engineErr *EngineError
-	require.ErrorAs(t, err, &engineErr, "a request without matrix flags must reach the engine check")
-	assert.Equal(t, engineCodeRootAlreadyExists, engineErr.Code)
-	assert.Equal(t, []Mutation{CheckAddRoot(writerOther, writeTime.Unix())}, engine.checks)
-	assert.Equal(t, []string{"create_matrix_tree 3 breadth_first", "check add_root"}, engine.calls)
+	requireStepRefusal(t, err, engineCodeRootAlreadyExists)
+	assert.Equal(t, [][]ChangeStep{NewChangeSet().Root(writerOther, writeTime.Unix()).Steps()}, engine.checkedSteps)
+	assert.Equal(t, []string{"create_matrix_tree 3 breadth_first", "check_change place_root"}, engine.calls)
 }
 
 func TestTreeWriterAddRoot_RefusesMatrixParametersThatDifferFromVersion1(t *testing.T) {
@@ -189,9 +187,7 @@ func TestTreeWriterAddRoot_AcceptsMatrixParametersThatMatchVersion1(t *testing.T
 
 	_, err := w.AddRoot(context.Background(), req)
 
-	var engineErr *EngineError
-	require.ErrorAs(t, err, &engineErr, "matching matrix flags must reach the engine check")
-	assert.Equal(t, engineCodeRootAlreadyExists, engineErr.Code)
+	requireStepRefusal(t, err, engineCodeRootAlreadyExists)
 }
 
 func TestTreeWriterAddRoot_LocksThenCreatesThenChecks(t *testing.T) {
@@ -219,7 +215,7 @@ func TestTreeWriterAddRoot_LocksThenCreatesThenChecks(t *testing.T) {
 			_, err := w.AddRoot(context.Background(), req)
 
 			require.NoError(t, err)
-			assert.Equal(t, []string{"lock", tc.create, "check add_root"}, engine.calls)
+			assert.Equal(t, []string{"lock", tc.create, "check_change place_root"}, engine.calls)
 		})
 	}
 }
@@ -261,7 +257,7 @@ func TestTreeWriterAddRoot_ReportsAReleaseFailureAlongsideARefusal(t *testing.T)
 
 	res, err := w.AddRoot(context.Background(), unilevelRootRequest())
 
-	require.ErrorContains(t, err, "check_mutation for add_root in tree "+writerTree+" returned: ")
+	require.ErrorContains(t, err, "check_change in tree "+writerTree+" returned: ")
 	assert.Equal(t, unlockErr, res.ReleaseErr)
 	assert.Empty(t, streamEvents(t, env.events, TreeStreamName(writerTree)))
 }
@@ -444,11 +440,10 @@ func TestTreeWriterPlace_ChecksTheEngineCallTheConsumerMakes(t *testing.T) {
 	cases := []struct {
 		treeType string
 		position *int
-		want     Mutation
 	}{
-		{treeTypeUnilevel, nil, CheckAddNode(writerChild, writerRoot, writerRoot, writeTime.Unix())},
-		{treeTypeBinary, &one, CheckAddNode(writerChild, writerRoot, writerRoot, writeTime.Unix(), WithPosition(1))},
-		{treeTypeMatrix, &two, CheckAddNodeAt(writerChild, writerRoot, writerRoot, 2, writeTime.Unix())},
+		{treeTypeUnilevel, nil},
+		{treeTypeBinary, &one},
+		{treeTypeMatrix, &two},
 	}
 	for _, tc := range cases {
 		t.Run(tc.treeType, func(t *testing.T) {
@@ -460,9 +455,10 @@ func TestTreeWriterPlace_ChecksTheEngineCallTheConsumerMakes(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NoError(t, res.ProjectionErr)
-			assert.Equal(t, []Mutation{tc.want}, engine.checks)
-			require.Len(t, engine.placements, 1, "placements: %v", engine.placements)
-			assert.Equal(t, engine.checks, engine.placements)
+			want := NewChangeSet().Place(writerChild, writerRoot, tc.position, writerRoot, writeTime.Unix()).Steps()
+			assert.Equal(t, [][]ChangeStep{want}, engine.checkedSteps)
+			root := NewChangeSet().Root(writerRoot, writeTime.Unix()).Steps()
+			assert.Equal(t, [][]ChangeStep{root, want}, engine.appliedSteps)
 		})
 	}
 }
@@ -603,7 +599,6 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 	placeOther := func(w *TreeWriter) (WriteResult, error) {
 		return w.Place(context.Background(), placeRequest(writerOther, &zero))
 	}
-	absentParent := testUserUUID(8)
 	placed := func(treeType, user string, position int) func(*testing.T, *writerEnv) {
 		return func(t *testing.T, env *writerEnv) {
 			mustAddRoot(t, env, treeType)
@@ -657,10 +652,7 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 	sponsorless := "cannot remove user " + writerChild +
 		": no node in its sponsor chain survives this removal. Recruits that outlive it: 1"
 	cycle := "sponsor chain from user " + writerChild + " did not reach an end within 2 steps"
-	const (
-		writerNeverSends = "writer never sends this request"
-		noReachableState = "no reachable state provokes it"
-	)
+	const noReachableState = "no reachable state provokes it"
 	cases := []struct {
 		mutation, code  string
 		setup           func(*testing.T, *writerEnv)
@@ -669,26 +661,16 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 		scriptedBecause string
 		matrixRemoval   bool
 	}{
-		{"add_root", "ROOT_ALREADY_EXISTS", rooted(treeTypeUnilevel), addOtherRoot, "tree already has a root node", "", false},
-		{"add_node", "USER_ALREADY_EXISTS", placed(treeTypeBinary, writerOther, 1), placeOther,
+		{"place_root", "ROOT_ALREADY_EXISTS", rooted(treeTypeUnilevel), addOtherRoot, "tree already has a root node", "", false},
+		{"place", "USER_ALREADY_EXISTS", placed(treeTypeBinary, writerOther, 1), placeOther,
 			"user " + writerOther + " already exists in tree", "", false},
-		{"add_node", "USER_NOT_FOUND", rooted(treeTypeBinary), placeAt(absentParent, writerRoot, 0),
-			"user " + absentParent + " not found in tree", "", false},
-		{"add_node", "POSITION_OCCUPIED", placed(treeTypeBinary, writerChild, 0), placeOther,
+		{"place", "USER_NOT_FOUND", rejectedMatrixRoot, placeOther, "user " + writerRoot + " not found in tree", "", false},
+		{"place", "POSITION_OCCUPIED", placed(treeTypeBinary, writerChild, 0), placeOther,
 			"position 0 already occupied for user " + writerRoot, "", false},
-		{"add_node", "INVALID_POSITION", rooted(treeTypeBinary), placeOther,
-			"position 2 out of range for user " + writerRoot + " (width 2)", writerNeverSends, false},
-		{"add_node_at", "TREE_EMPTY", rejectedMatrixRoot, placeOther, "tree has no root node", "", false},
-		{"add_node_at", "INVALID_POSITION", rooted(treeTypeMatrix), placeAt(writerRoot, writerRoot, 3),
+		{"place", "INVALID_POSITION", rooted(treeTypeMatrix), placeAt(writerRoot, writerRoot, 3),
 			"position 3 out of range for user " + writerRoot + " (width 3)", "", false},
-		{"add_node_at", "USER_ALREADY_EXISTS", placed(treeTypeMatrix, writerOther, 1), placeOther,
-			"user " + writerOther + " already exists in tree", "", false},
-		{"add_node_at", "USER_NOT_FOUND", rooted(treeTypeMatrix), placeAt(absentParent, writerRoot, 0),
-			"user " + absentParent + " not found in tree", "", false},
-		{"add_node_at", "SPONSOR_NOT_FOUND", rooted(treeTypeMatrix), placeAt(writerRoot, writerAbsentSponsor, 0),
+		{"place", "SPONSOR_NOT_FOUND", rooted(treeTypeMatrix), placeAt(writerRoot, writerAbsentSponsor, 0),
 			"sponsor " + writerAbsentSponsor + " not found in tree", "", false},
-		{"add_node_at", "POSITION_OCCUPIED", placed(treeTypeMatrix, writerChild, 0), placeOther,
-			"position 0 already occupied for user " + writerRoot, "", false},
 		{"remove_node", "USER_NOT_FOUND", rooted(treeTypeUnilevel), remove(writerOther),
 			"user " + writerOther + " not found in tree", "", false},
 		{"remove_node", "HAS_CHILDREN", withGrandchild, remove(writerChild),
@@ -726,16 +708,21 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 
 			var engineErr *EngineError
 			require.ErrorAs(t, err, &engineErr)
+			assert.Contains(t, err.Error(), "nothing was appended")
+			assert.Len(t, streamEvents(t, env.events, stream), before)
+			if tc.mutation != "remove_node" {
+				assert.Equal(t, engineCodeChangeStepRefused, engineErr.Code)
+				assert.Equal(t, "step 0 ("+tc.mutation+") refused: "+tc.code+": "+tc.message, engineErr.Message)
+				assert.Len(t, engine.checkedSteps, 1)
+				return
+			}
 			assert.Equal(t, tc.code, engineErr.Code)
 			assert.Equal(t, tc.message, engineErr.Message)
-			assert.Contains(t, err.Error(), "nothing was appended")
 			require.Len(t, engine.checks, 1)
-			assert.Equal(t, tc.mutation, engine.checks[0].op)
 			if tc.matrixRemoval {
 				assert.Equal(t, string(PruningPromoteEarliest), engine.checks[0].params["pruning_mode"],
 					"pruning_mode of the check")
 			}
-			assert.Len(t, streamEvents(t, env.events, stream), before)
 		})
 	}
 }
@@ -930,20 +917,21 @@ func TestTreeWriterCatchUp_ProjectsTheLastEventBeforeTheCheck(t *testing.T) {
 	assert.Equal(t, int64(2), res.CaughtUp.Version)
 }
 
-func TestTreeWriterCatchUp_ConvergesOnAProjectedPlacement(t *testing.T) {
+func TestTreeWriterCatchUp_SkipsAProjectedPlacement(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
-	placed := mustPlace(t, env, writerChild, nil)
-	w, _ := env.writer()
+	mustPlace(t, env, writerChild, nil)
+	w, engine := env.writer()
 
 	res, err := w.Place(context.Background(), placeRequest(writerOther, nil))
 
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
-	assert.Equal(t, &CaughtUpEvent{EventID: placed.EventID, Version: 2, Type: EventTypeNodePlaced}, res.CaughtUp)
+	assert.Nil(t, res.CaughtUp)
+	assert.Equal(t, []string{writerChild, writerOther}, placedUsers(engine))
 }
 
-func TestTreeWriterCatchUp_ConvergesOnAProjectedRemoval(t *testing.T) {
+func TestTreeWriterCatchUp_SkipsAProjectedRemoval(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	mustPlace(t, env, writerChild, nil)
@@ -957,7 +945,7 @@ func TestTreeWriterCatchUp_ConvergesOnAProjectedRemoval(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
-	assert.Equal(t, &CaughtUpEvent{EventID: removed.EventID, Version: 3, Type: EventTypeNodeRemoved}, res.CaughtUp)
+	assert.Nil(t, res.CaughtUp)
 }
 
 func TestTreeWriterCatchUp_RefusesALastEventOfAnotherType(t *testing.T) {
@@ -985,8 +973,9 @@ func TestTreeWriterCatchUp_ReportsAFailedRedeliveryAndAppendsNothing(t *testing.
 	_, err := w.Place(context.Background(), placeRequest(testUserUUID(4), nil))
 
 	require.EqualError(t, err, "redelivering event "+orphan.ID+" (tree.node_placed) at version 2 in stream "+
-		TreeStreamName(writerTree)+" returned: parent node "+writerOther+" not found in tree "+writerTree+
-		"; nothing was appended")
+		TreeStreamName(writerTree)+" returned: engine apply_change for "+writerChild+" in tree "+writerTree+
+		": engine error [CHANGE_STEP_REFUSED]: step 0 (place) refused: USER_NOT_FOUND: user "+writerOther+
+		" not found in tree; nothing was appended")
 	var failed *CatchUpFailedError
 	require.ErrorAs(t, err, &failed)
 	assert.Equal(t, orphan.ID, failed.EventID)
@@ -1005,7 +994,7 @@ func scriptedEnv(t *testing.T) (*writerEnv, *scriptedEvents) {
 	return env, scripted
 }
 
-func TestTreeWriterCatchUp_LeavesTheRowOfAnEventTheEngineRefused(t *testing.T) {
+func TestTreeWriterCatchUp_LeavesNoRowForAnEventTheEngineRefused(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	refused := appendDirect(t, env.events, EventTypeNodePlaced, NodePlacedPayload{
@@ -1019,13 +1008,11 @@ func TestTreeWriterCatchUp_LeavesTheRowOfAnEventTheEngineRefused(t *testing.T) {
 	var failed *CatchUpFailedError
 	require.ErrorAs(t, err, &failed)
 	assert.Equal(t, refused.ID, failed.EventID)
-	assert.True(t, isEngineCode(err, "SPONSOR_NOT_FOUND"), "got %v", err)
+	requireStepRefusal(t, err, "SPONSOR_NOT_FOUND")
 	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 2)
-	row, err := env.store.GetNode(context.Background(), writerTree, writerChild)
+	row, err := env.store.GetNodeIncludingRemoved(context.Background(), writerTree, writerChild)
 	require.NoError(t, err)
-	require.NotNil(t, row, "no active row for %s after the refused redelivery", writerChild)
-	assert.Equal(t, refused.ID, row.ID)
-	assert.Nil(t, row.RemovedAt)
+	assert.Nil(t, row)
 }
 
 func TestTreeWriterAppend_ConfirmsACommitWhoseReplyWasLost(t *testing.T) {
@@ -1185,9 +1172,7 @@ func TestTreeWriterAddRoot_ChecksARootOfTheSameShapeThatLandedBeforeTheLock(t *t
 
 	res, err := w.AddRoot(context.Background(), unilevelRootRequest())
 
-	var engineErr *EngineError
-	require.ErrorAs(t, err, &engineErr)
-	assert.Equal(t, engineCodeRootAlreadyExists, engineErr.Code)
+	requireStepRefusal(t, err, engineCodeRootAlreadyExists)
 	require.NotNil(t, res.CaughtUp)
 	assert.Equal(t, int64(1), res.CaughtUp.Version)
 	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 1)

@@ -464,7 +464,7 @@ func TestTreeWriter_LoadLeavesAFailedVersionReadAfterTheRedeliveryUntyped(t *tes
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	pending := appendDirect(t, env.events, EventTypeNodePlaced, childPlacedPayload(writerChild))
-	store := &readCountingStore{TreeStore: env.store, versionErr: errors.New("connection reset"), versionErrFrom: 1}
+	store := &readCountingStore{TreeStore: env.store, versionErr: errors.New("connection reset"), versionErrFrom: 2}
 	w := NewTreeWriter(env.events, store, env.snapshots, newFakeWriterEngine(), env.locker)
 
 	res, err := w.Load(context.Background(), loadRequest())

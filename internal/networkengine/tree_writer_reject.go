@@ -92,6 +92,10 @@ var rejectionRefusalCodes = map[string]bool{
 	"SPONSOR_CYCLE":             true,
 	"NIL_USER_ID":               true,
 	"USER_IN_HOLDING_TANK":      true,
+
+	engineCodeChangeStepRefused:       true,
+	engineCodeChangeFinalStateRefused: true,
+	engineCodeSponsorlessNonRoot:      true,
 }
 
 // rejectionSentinels are the errors that count as evidence that an event
@@ -242,6 +246,10 @@ func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result Reject
 	}
 	defer func() {
 		result.ReleaseErr = unlock()
+	}()
+	defer func() {
+		err = w.dropUnusable(ctx, tree, err)
+		result.ProjectionErr = w.dropUnusable(ctx, tree, result.ProjectionErr)
 	}()
 
 	projected, projectedFound, err := w.store.ProjectedVersion(ctx, tree)

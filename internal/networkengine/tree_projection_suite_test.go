@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,7 +77,7 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 	}
 	remove := func(name, treeID string, r RemovalProjection, event string) badIDWrite {
 		return badIDWrite{"removal " + name, func(ctx context.Context, s TreeStore) error {
-			return s.ProjectRemoval(ctx, treeID, r, event, 4)
+			return s.ProjectChange(ctx, treeID, r, event, 4)
 		}}
 	}
 	onlyChild := RemovalProjection{Users: []string{child}}
@@ -88,12 +87,9 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 		insert("with every id valid", func(*TreeNodeRow) {}),
 		remove("with every id valid", tree, RemovalProjection{Users: []string{child},
 			Responsored: []Responsored{{UserID: recruit, NewSponsorID: root}},
-			Relocated:   []Relocation{{UserID: recruit, ParentID: root, Position: 5, Depth: 1}}}, testNodeUUID(9)),
+			Relocated:   []RelocatedNode{{UserID: recruit, ParentID: root, Position: intPtr(5), Depth: 1}}}, testNodeUUID(9)),
 		{"rejection with every id valid", func(ctx context.Context, s TreeStore) error {
 			return s.ProjectRejection(ctx, tree, testNodeUUID(2), testNodeUUID(90), 4)
-		}},
-		{"undo root with every id valid", func(ctx context.Context, s TreeStore) error {
-			return s.UndoRootProjection(ctx, tree, root, 3)
 		}},
 	}
 	return []badIDWrite{
@@ -114,20 +110,14 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 		remove("new_sponsor_id", tree, RemovalProjection{Users: []string{child},
 			Responsored: []Responsored{{UserID: recruit, NewSponsorID: notAUUID}}}, testNodeUUID(9)),
 		remove("relocated user_id", tree, RemovalProjection{Users: []string{child},
-			Relocated: []Relocation{{UserID: notAUUID, ParentID: root, Position: 5, Depth: 1}}}, testNodeUUID(9)),
+			Relocated: []RelocatedNode{{UserID: notAUUID, ParentID: root, Position: intPtr(5), Depth: 1}}}, testNodeUUID(9)),
 		remove("relocated parent_id", tree, RemovalProjection{Users: []string{child},
-			Relocated: []Relocation{{UserID: recruit, ParentID: notAUUID, Position: 5, Depth: 1}}}, testNodeUUID(9)),
+			Relocated: []RelocatedNode{{UserID: recruit, ParentID: notAUUID, Position: intPtr(5), Depth: 1}}}, testNodeUUID(9)),
 		{"rejection tree_id", func(ctx context.Context, s TreeStore) error {
 			return s.ProjectRejection(ctx, notAUUID, testNodeUUID(2), testNodeUUID(90), 4)
 		}},
 		{"rejection rejected_event_id", func(ctx context.Context, s TreeStore) error {
 			return s.ProjectRejection(ctx, tree, notAUUID, testNodeUUID(90), 4)
-		}},
-		{"undo root tree_id", func(ctx context.Context, s TreeStore) error {
-			return s.UndoRootProjection(ctx, notAUUID, root, 3)
-		}},
-		{"undo root user_id", func(ctx context.Context, s TreeStore) error {
-			return s.UndoRootProjection(ctx, tree, notAUUID, 3)
 		}},
 	}, controls
 }
@@ -154,8 +144,8 @@ func int4Writes(tree, root, child, recruit string) (bad, controls []int4Write) {
 	}
 	relocate := func(name string, position, depth int) int4Write {
 		return int4Write{"a relocation with a " + name, recruit, position, depth, func(ctx context.Context, s TreeStore) error {
-			return s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child},
-				Relocated: []Relocation{{UserID: recruit, ParentID: root, Position: position, Depth: depth}}},
+			return s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child},
+				Relocated: []RelocatedNode{{UserID: recruit, ParentID: root, Position: intPtr(position), Depth: depth}}},
 				testNodeUUID(9), 4)
 		}}
 	}
@@ -224,10 +214,9 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 				return err
 			}},
 			{"ProjectInsert", func() error { return s.ProjectInsert(ctx, childRow, 2) }},
-			{"ProjectRemoval", func() error {
-				return s.ProjectRemoval(ctx, tree, onlyChild, testNodeUUID(9), 2)
+			{"ProjectChange", func() error {
+				return s.ProjectChange(ctx, tree, onlyChild, testNodeUUID(9), 2)
 			}},
-			{"UndoRootProjection", func() error { return s.UndoRootProjection(ctx, tree, root, 1) }},
 			{"ProjectRejection", func() error { return s.ProjectRejection(ctx, tree, childRow.ID, testNodeUUID(90), 4) }},
 		}
 		for _, c := range calls {
@@ -272,7 +261,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 4))
 		before := readProjectionState(t, s, tree, root, child, recruit)
 
-		err := s.ProjectRemoval(ctx, tree,
+		err := s.ProjectChange(ctx, tree,
 			RemovalProjection{Users: []string{child}, Responsored: []Responsored{{UserID: recruit, NewSponsorID: root}}},
 			testNodeUUID(9), 3)
 
@@ -288,7 +277,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, testNodeUUID(9), 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, testNodeUUID(9), 3))
 
 		got := readProjectionState(t, s, tree, child)
 		assert.Equal(t, int64(3), got.version)
@@ -303,7 +292,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
 
-		require.NoError(t, s.ProjectRemoval(ctx, tree,
+		require.NoError(t, s.ProjectChange(ctx, tree,
 			RemovalProjection{Users: []string{child}, Responsored: []Responsored{{UserID: recruit, NewSponsorID: root}}},
 			testNodeUUID(9), 4))
 
@@ -323,7 +312,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, grandRow, 4))
 		before := readProjectionState(t, s, tree, root, child, recruit, grand)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{grand}, Responsored: []Responsored{
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{grand}, Responsored: []Responsored{
 			{UserID: recruit, NewSponsorID: root},
 			{UserID: recruit, NewSponsorID: child},
 		}}, testNodeUUID(9), 5)
@@ -343,7 +332,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		absent := testUserUUID(7)
 		before := readProjectionState(t, s, tree, root, child, recruit)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child}, Responsored: []Responsored{
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child}, Responsored: []Responsored{
 			{UserID: recruit, NewSponsorID: root},
 			{UserID: absent, NewSponsorID: root},
 		}}, testNodeUUID(9), 4)
@@ -385,10 +374,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
 		moved := []Responsored{{UserID: recruit, NewSponsorID: root}}
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child}, Responsored: moved}, removal, 4))
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child}, Responsored: moved}, removal, 4))
 		before := readProjectionState(t, s, tree, root, child, recruit)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child}, Responsored: moved}, removal, 4)
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child}, Responsored: moved}, removal, 4)
 
 		require.NoError(t, err)
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child, recruit))
@@ -401,11 +390,11 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		hr, hc := hexUser(1), hexUser(2)
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, hr, 0, nil, ptr(hr), nil), 1))
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(2), tree, hc, 1, ptr(hr), ptr(hr), intPtr(0)), 2))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{hc}}, removal, 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{hc}}, removal, 3))
 		before := readProjectionState(t, s, tree, hr, hc)
 		up := strings.ToUpper
 
-		err := s.ProjectRemoval(ctx, up(tree), RemovalProjection{Users: []string{up(hc)}}, up(removal), 3)
+		err := s.ProjectChange(ctx, up(tree), RemovalProjection{Users: []string{up(hc)}}, up(removal), 3)
 
 		require.NoError(t, err)
 		assert.Equal(t, before, readProjectionState(t, s, tree, hr, hc))
@@ -418,10 +407,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		absent := testUserUUID(5)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, removal, 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, removal, 3))
 		before := readProjectionState(t, s, tree, root, child, absent)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child, absent}}, removal, 3)
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child, absent}}, removal, 3)
 
 		require.ErrorContains(t, err,
 			"tombstoning removed users ["+child+" "+absent+"] in tree "+tree+" matched 0 of 2 active rows")
@@ -436,10 +425,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, removal, 4))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, removal, 4))
 		before := readProjectionState(t, s, tree, root, child, recruit)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child, recruit}}, removal, 4)
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child, recruit}}, removal, 4)
 
 		require.ErrorContains(t, err,
 			"tombstoning removed users ["+child+" "+recruit+"] in tree "+tree+" matched 1 of 2 active rows")
@@ -454,10 +443,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child, recruit}}, removal, 4))
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child, recruit}}, removal, 4))
 		before := readProjectionState(t, s, tree, root, child, recruit)
 
-		err := s.ProjectRemoval(ctx, tree, onlyChild, removal, 4)
+		err := s.ProjectChange(ctx, tree, onlyChild, removal, 4)
 
 		require.ErrorContains(t, err, "tombstoning removed users ["+child+"] in tree "+tree+" matched 0 of 1 active rows")
 		requireRemovalMismatch(t, err, 0)
@@ -471,11 +460,11 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		other := testTreeUUID(2)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, removal, 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, removal, 3))
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(11), other, root, 0, nil, ptr(root), nil), 1))
 		before := readProjectionState(t, s, other, root, child)
 
-		err := s.ProjectRemoval(ctx, other, onlyChild, removal, 1)
+		err := s.ProjectChange(ctx, other, onlyChild, removal, 1)
 
 		require.ErrorContains(t, err, "tombstoning removed users ["+child+"] in tree "+other+" matched 0 of 1 active rows")
 		requireRemovalMismatch(t, err, 0)
@@ -487,10 +476,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		ctx := context.Background()
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, testNodeUUID(8), 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, testNodeUUID(8), 3))
 		before := readProjectionState(t, s, tree, root, child)
 
-		err := s.ProjectRemoval(ctx, tree, onlyChild, testNodeUUID(9), 3)
+		err := s.ProjectChange(ctx, tree, onlyChild, testNodeUUID(9), 3)
 
 		require.ErrorContains(t, err, "tombstoning removed users ["+child+"] in tree "+tree+" matched 0 of 1 active rows")
 		requireRemovalMismatch(t, err, 0)
@@ -503,10 +492,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		removal := testNodeUUID(9)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, removal, 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, removal, 3))
 		before := readProjectionState(t, s, tree, root, child)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child, child}}, removal, 3)
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child, child}}, removal, 3)
 
 		require.ErrorContains(t, err,
 			"tombstoning removed users ["+child+" "+child+"] in tree "+tree+" matched 0 of 2 active rows")
@@ -521,10 +510,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		absent := testUserUUID(5)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, removal, 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, removal, 3))
 		before := readProjectionState(t, s, tree, root, child, absent)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{absent}}, removal, 3)
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{absent}}, removal, 3)
 
 		require.ErrorContains(t, err, "tombstoning removed users ["+absent+"] in tree "+tree+" matched 0 of 1 active rows")
 		requireRemovalMismatch(t, err, 0)
@@ -537,15 +526,15 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		removal := testNodeUUID(9)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, removal, 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, removal, 3))
 		before := readProjectionState(t, s, tree, root, child)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child},
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child},
 			Responsored: []Responsored{{UserID: notAUUID, NewSponsorID: root}}}, removal, 3)
 		require.ErrorContains(t, err, "re-sponsored user_id \""+notAUUID+"\" is not a UUID; nothing was written")
 
-		err = s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child},
-			Relocated: []Relocation{{UserID: root, ParentID: root, Position: math.MaxInt32 + 1, Depth: 1}}}, removal, 3)
+		err = s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child},
+			Relocated: []RelocatedNode{{UserID: root, ParentID: root, Position: intPtr(math.MaxInt32 + 1), Depth: 1}}}, removal, 3)
 		require.ErrorContains(t, err, "relocated position 2147483648 is outside the int4 range; nothing was written")
 
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child))
@@ -558,10 +547,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child, recruit}}, removal, 4))
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child, recruit}}, removal, 4))
 		before := readProjectionState(t, s, tree, root, child, recruit)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{recruit, child}}, removal, 4)
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{recruit, child}}, removal, 4)
 
 		require.NoError(t, err)
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child, recruit))
@@ -595,139 +584,19 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		assert.False(t, got.found)
 	})
 
-	t.Run("undoing a root at version 1 restores version 0", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
-
-		require.NoError(t, s.UndoRootProjection(ctx, tree, root, 1))
-
-		got := readProjectionState(t, s, tree, root)
-		assert.True(t, got.found)
-		assert.Equal(t, int64(0), got.version)
-		require.NotNil(t, got.rows[root])
-		assert.NotNil(t, got.rows[root].RemovedAt)
-	})
-
-	t.Run("undoing a root at a later version restores the version before it", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		require.NoError(t, s.ProjectInsert(ctx, rootRow, 4))
-
-		require.NoError(t, s.UndoRootProjection(ctx, tree, root, 4))
-
-		got := readProjectionState(t, s, tree, root)
-		assert.Equal(t, int64(3), got.version)
-		require.NotNil(t, got.rows[root])
-		assert.NotNil(t, got.rows[root].RemovedAt)
-	})
-
-	t.Run("undoing a root with no active row leaves the version where it was", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
-		before := readProjectionState(t, s, tree, root, child)
-
-		err := s.UndoRootProjection(ctx, tree, child, 1)
-
-		require.ErrorContains(t, err, "soft delete for root "+child+" in tree "+tree+" matched 0 active rows")
-		assert.Equal(t, before, readProjectionState(t, s, tree, root, child))
-	})
-
-	t.Run("undoing a root in a tree with no projection row deletes nothing", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		require.NoError(t, insertRow(ctx, s, rootRow))
-		before := readProjectionState(t, s, tree, root)
-
-		err := s.UndoRootProjection(ctx, tree, root, 1)
-
-		require.EqualError(t, err, "tree "+tree+" has no projection row; the root row for "+root+" at version 1 was not deleted")
-		assert.Equal(t, before, readProjectionState(t, s, tree, root))
-	})
-
 	t.Run("an event version below 1 is refused and writes nothing", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 
 		insertErr := s.ProjectInsert(ctx, rootRow, 0)
-		removeErr := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{root}}, testNodeUUID(9), 0)
-		undoErr := s.UndoRootProjection(ctx, tree, root, 0)
+		removeErr := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{root}}, testNodeUUID(9), 0)
 
 		want := "tree " + tree + " was given event version 0, below 1; nothing was written"
 		require.EqualError(t, insertErr, want)
 		require.EqualError(t, removeErr, want)
-		require.EqualError(t, undoErr, want)
 		got := readProjectionState(t, s, tree, root)
 		assert.False(t, got.found)
 		assert.Nil(t, got.rows[root])
-	})
-
-	t.Run("undoing a root at a version the tree is not at deletes nothing", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
-		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		before := readProjectionState(t, s, tree, root)
-
-		err := s.UndoRootProjection(ctx, tree, root, 1)
-
-		require.EqualError(t, err, "tree "+tree+" has projected version 2, not 1; the root row for "+root+" was not deleted")
-		assert.Equal(t, before, readProjectionState(t, s, tree, root))
-	})
-
-	for _, tc := range []struct {
-		name       string
-		undoSecond bool
-	}{
-		{"the tree whose root went in second", true},
-		{"the tree whose root went in first", false},
-	} {
-		t.Run("undoing a root does not cross tree boundaries, undoing "+tc.name, func(t *testing.T) {
-			s := newStore(t)
-			ctx := context.Background()
-			other := testTreeUUID(2)
-			require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
-			require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(5), other, root, 0, nil, ptr(root), nil), 1))
-			undone, kept := other, tree
-			if !tc.undoSecond {
-				undone, kept = tree, other
-			}
-
-			require.NoError(t, s.UndoRootProjection(ctx, undone, root, 1))
-
-			inKept, err := s.GetNode(ctx, kept, root)
-			require.NoError(t, err)
-			assert.NotNil(t, inKept, "no active root read back in the kept tree after an undo in the other")
-			inUndone, err := s.GetNode(ctx, undone, root)
-			require.NoError(t, err)
-			assert.Nil(t, inUndone, "active root read back in the tree whose root was undone")
-			keptVersion, keptFound, err := s.ProjectedVersion(ctx, kept)
-			require.NoError(t, err)
-			assert.True(t, keptFound, "no projection row read back for the kept tree")
-			assert.Equal(t, int64(1), keptVersion, "projected version read back for the kept tree")
-		})
-	}
-
-	t.Run("undoing a root leaves the user's row and the version of another tree", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		other := testTreeUUID(2)
-		otherRoot := testUserUUID(9)
-		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
-		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(5), other, otherRoot, 0, nil, ptr(otherRoot), nil), 1))
-		require.NoError(t, s.ProjectInsert(ctx,
-			makeUUIDNode(testNodeUUID(6), other, root, 1, ptr(otherRoot), ptr(otherRoot), intPtr(0)), 2))
-
-		require.NoError(t, s.UndoRootProjection(ctx, tree, root, 1))
-
-		member, err := s.GetNode(ctx, other, root)
-		require.NoError(t, err)
-		assert.NotNil(t, member, "no active member row read back in the other tree after the undo")
-		version, found, err := s.ProjectedVersion(ctx, other)
-		require.NoError(t, err)
-		assert.True(t, found, "no projection row read back for the other tree")
-		assert.Equal(t, int64(2), version, "projected version read back for the other tree")
 	})
 
 	t.Run("a rejection soft-deletes the rejected event's row and records its version", func(t *testing.T) {
@@ -803,7 +672,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		ctx := context.Background()
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, testNodeUUID(9), 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, testNodeUUID(9), 3))
 		before := readProjectionState(t, s, tree, child)
 
 		require.NoError(t, s.ProjectRejection(ctx, tree, childRow.ID, testNodeUUID(90), 4))
@@ -824,10 +693,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		cancel()
 
 		assert.ErrorIs(t, s.ProjectInsert(cancelled, grandRow, 4), context.Canceled, "ProjectInsert")
-		assert.ErrorIs(t, s.ProjectRemoval(cancelled, tree, RemovalProjection{
+		assert.ErrorIs(t, s.ProjectChange(cancelled, tree, RemovalProjection{
 			Users:       []string{child},
 			Responsored: []Responsored{{UserID: recruit, NewSponsorID: root}},
-		}, testNodeUUID(9), 4), context.Canceled, "ProjectRemoval")
+		}, testNodeUUID(9), 4), context.Canceled, "ProjectChange")
 
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child, recruit, grand))
 	})
@@ -878,10 +747,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		s := newStore(t)
 		ctx := context.Background()
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
-		require.NoError(t, s.UndoRootProjection(ctx, tree, root, 1))
-		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(6), tree, testUserUUID(6), 0, nil, ptr(testUserUUID(6)), nil), 2))
+		require.NoError(t, s.ProjectRejection(ctx, tree, rootRow.ID, testNodeUUID(90), 2))
+		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(6), tree, testUserUUID(6), 0, nil, ptr(testUserUUID(6)), nil), 3))
 
-		err := s.ProjectInsert(ctx, rootRow, 2)
+		err := s.ProjectInsert(ctx, rootRow, 3)
 
 		require.ErrorIs(t, err, ErrNodeAlreadyProjected)
 		for _, conflict := range []error{ErrActiveUserConflict, ErrSlotConflict, ErrRootConflict} {
@@ -894,7 +763,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		ctx := context.Background()
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, testNodeUUID(9), 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, testNodeUUID(9), 3))
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(5), tree, child, 1, ptr(root), ptr(root), intPtr(0)), 4))
 
 		err := s.ProjectInsert(ctx, childRow, 4)
@@ -924,7 +793,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		ctx := context.Background()
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, testNodeUUID(9), 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, testNodeUUID(9), 3))
 
 		version, _, rows, err := s.ProjectedRows(ctx, tree)
 
@@ -964,7 +833,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 		before := readProjectionState(t, s, tree, root, child)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{}, testNodeUUID(9), 3)
+		err := s.ProjectChange(ctx, tree, RemovalProjection{}, testNodeUUID(9), 3)
 
 		require.EqualError(t, err, "project removal in tree "+tree+": the removal names no users")
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child))
@@ -977,7 +846,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 		require.NoError(t, s.ProjectInsert(ctx, grandRow, 3))
 
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{grand, child}}, testNodeUUID(9), 4))
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{grand, child}}, testNodeUUID(9), 4))
 
 		got := readProjectionState(t, s, tree, child, grand)
 		assert.Equal(t, int64(4), got.version)
@@ -999,7 +868,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, grandRow, 3))
 		before := readProjectionState(t, s, tree, root, child, grand)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{grand, child, testUserUUID(7)}}, testNodeUUID(9), 4)
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{grand, child, testUserUUID(7)}}, testNodeUUID(9), 4)
 
 		requireRemovalMismatch(t, err, 2)
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child, grand))
@@ -1012,9 +881,9 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 		require.NoError(t, s.ProjectInsert(ctx, grandRow, 3))
 
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{
 			Users:     []string{child},
-			Relocated: []Relocation{{UserID: grand, ParentID: root, Position: 0, Depth: 1}},
+			Relocated: []RelocatedNode{{UserID: grand, ParentID: root, Position: intPtr(0), Depth: 1}},
 		}, testNodeUUID(9), 4))
 
 		got := readProjectionState(t, s, tree, grand)
@@ -1035,9 +904,9 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, grandRow, 4))
 		before := readProjectionState(t, s, tree, root, child, recruit, grand)
 
-		err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{grand}, Relocated: []Relocation{
-			{UserID: child, ParentID: root, Position: 0, Depth: 1},
-			{UserID: child, ParentID: root, Position: 2, Depth: 1},
+		err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{grand}, Relocated: []RelocatedNode{
+			{UserID: child, ParentID: root, Position: intPtr(0), Depth: 1},
+			{UserID: child, ParentID: root, Position: intPtr(2), Depth: 1},
 		}}, testNodeUUID(9), 5)
 
 		require.ErrorContains(t, err, "relocating 2 survivors in tree "+tree+" updated 1 active rows")
@@ -1057,16 +926,16 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, grandRow, 4))
 		require.NoError(t, s.ProjectInsert(ctx, secondRow, 5))
 
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{
 			Users: []string{child},
 			Responsored: []Responsored{
 				{UserID: recruit, NewSponsorID: root},
 				{UserID: grand, NewSponsorID: root},
 				{UserID: second, NewSponsorID: root},
 			},
-			Relocated: []Relocation{
-				{UserID: grand, ParentID: root, Position: 0, Depth: 1},
-				{UserID: second, ParentID: root, Position: 2, Depth: 1},
+			Relocated: []RelocatedNode{
+				{UserID: grand, ParentID: root, Position: intPtr(0), Depth: 1},
+				{UserID: second, ParentID: root, Position: intPtr(2), Depth: 1},
 			},
 		}, testNodeUUID(9), 6))
 
@@ -1092,20 +961,20 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		wantIs error
 	}{
 		{"a relocation names no active row", RemovalProjection{Users: []string{child},
-			Relocated: []Relocation{{UserID: testUserUUID(7), ParentID: root, Position: 1, Depth: 1}}}, nil},
+			Relocated: []RelocatedNode{{UserID: testUserUUID(7), ParentID: root, Position: intPtr(1), Depth: 1}}}, nil},
 		{"a re-sponsored user has no active row", RemovalProjection{Users: []string{child},
 			Responsored: []Responsored{{UserID: testUserUUID(7), NewSponsorID: root}}}, nil},
 		{"a relocation targets an occupied slot", RemovalProjection{Users: []string{child},
-			Relocated: []Relocation{{UserID: grand, ParentID: root, Position: 1, Depth: 1}}}, ErrSlotConflict},
+			Relocated: []RelocatedNode{{UserID: grand, ParentID: root, Position: intPtr(1), Depth: 1}}}, ErrSlotConflict},
 		{"a removed user has no active row", RemovalProjection{Users: []string{child, testUserUUID(7)}}, nil},
 		{"a re-sponsored user is the removed user", RemovalProjection{Users: []string{child},
 			Responsored: []Responsored{{UserID: child, NewSponsorID: root}}}, nil},
 		{"a relocated user is the removed user", RemovalProjection{Users: []string{child},
-			Relocated: []Relocation{{UserID: child, ParentID: root, Position: 5, Depth: 1}}}, nil},
+			Relocated: []RelocatedNode{{UserID: child, ParentID: root, Position: intPtr(5), Depth: 1}}}, nil},
 		{"two relocations swap their slots", RemovalProjection{Users: []string{grand},
-			Relocated: []Relocation{
-				{UserID: child, ParentID: root, Position: 1, Depth: 1},
-				{UserID: recruit, ParentID: root, Position: 0, Depth: 1},
+			Relocated: []RelocatedNode{
+				{UserID: child, ParentID: root, Position: intPtr(1), Depth: 1},
+				{UserID: recruit, ParentID: root, Position: intPtr(0), Depth: 1},
 			}}, ErrSlotConflict},
 	} {
 		t.Run("a removal fails after the tombstone step and writes nothing when "+tc.name, func(t *testing.T) {
@@ -1117,7 +986,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 			require.NoError(t, s.ProjectInsert(ctx, grandRow, 4))
 			before := readProjectionState(t, s, tree, root, child, recruit, grand)
 
-			err := s.ProjectRemoval(ctx, tree, tc.r, testNodeUUID(9), 5)
+			err := s.ProjectChange(ctx, tree, tc.r, testNodeUUID(9), 5)
 
 			require.Error(t, err)
 			if tc.wantIs != nil {
@@ -1147,7 +1016,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		assert.Equal(t, int64(2), version)
 		assert.Equal(t, []string{root, child}, nodeUserIDs(rows))
 
-		require.NoError(t, s.ProjectRemoval(ctx, upper, onlyChild, testNodeUUID(9), 3))
+		require.NoError(t, s.ProjectChange(ctx, upper, onlyChild, testNodeUUID(9), 3))
 
 		got := readProjectionState(t, s, tree, child)
 		assert.Equal(t, int64(3), got.version)
@@ -1168,7 +1037,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 			call func() error
 		}{
 			{"ProjectInsert", func() error { return s.ProjectInsert(ctx, low, 2) }},
-			{"ProjectRemoval", func() error { return s.ProjectRemoval(ctx, upper, onlyChild, testNodeUUID(9), 2) }},
+			{"ProjectChange", func() error { return s.ProjectChange(ctx, upper, onlyChild, testNodeUUID(9), 2) }},
 			{"ProjectRejection", func() error { return s.ProjectRejection(ctx, upper, childRow.ID, testNodeUUID(90), 2) }},
 		}
 		for _, c := range calls {
@@ -1178,36 +1047,23 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		}
 	})
 
-	t.Run("removal and undo messages report uppercase ids as given", func(t *testing.T) {
+	t.Run("removal and rejection messages report uppercase ids as given", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 		up := strings.ToUpper
 		r := hexUser(1)
-		upTree, upRoot, upAbsent := up(tree), up(r), up(hexUser(5))
+		upTree, upAbsent := up(tree), up(hexUser(5))
 
-		err := s.ProjectRemoval(ctx, upTree, RemovalProjection{}, testNodeUUID(9), 1)
+		err := s.ProjectChange(ctx, upTree, RemovalProjection{}, testNodeUUID(9), 1)
 		assert.EqualError(t, err, fmt.Sprintf("project removal in tree %s: the removal names no users", upTree))
 
-		err = s.ProjectRemoval(ctx, upTree, onlyChild, testNodeUUID(9), 0)
+		err = s.ProjectChange(ctx, upTree, onlyChild, testNodeUUID(9), 0)
 		assert.EqualError(t, err, fmt.Sprintf(
 			"tree %s was given event version 0, below 1; nothing was written", upTree))
 
-		err = s.UndoRootProjection(ctx, upTree, upRoot, 1)
-		assert.EqualError(t, err, fmt.Sprintf(
-			"tree %s has no projection row; the root row for %s at version 1 was not deleted", upTree, upRoot))
-
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(11), tree, r, 0, nil, ptr(r), nil), 1))
 
-		err = s.UndoRootProjection(ctx, upTree, upRoot, 2)
-		assert.EqualError(t, err, fmt.Sprintf(
-			"tree %s has projected version 1, not 2; the root row for %s was not deleted", upTree, upRoot))
-
-		err = s.UndoRootProjection(ctx, upTree, upAbsent, 1)
-		assert.EqualError(t, err, fmt.Sprintf(
-			"soft delete for root %s in tree %s matched 0 active rows; the projected version was not changed",
-			upAbsent, upTree))
-
-		err = s.ProjectRemoval(ctx, upTree, RemovalProjection{Users: []string{upAbsent}}, testNodeUUID(9), 2)
+		err = s.ProjectChange(ctx, upTree, RemovalProjection{Users: []string{upAbsent}}, testNodeUUID(9), 2)
 		assert.EqualError(t, err, fmt.Sprintf(
 			"tombstoning removed users [%s] in tree %s matched 0 of 1 active rows", upAbsent, upTree))
 		requireRemovalMismatch(t, err, 0)
@@ -1216,7 +1072,6 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		upRow := makeUUIDNode(testNodeUUID(12), upTree, hexUser(2), 1, ptr(r), ptr(r), intPtr(0))
 		assert.EqualError(t, s.ProjectInsert(ctx, upRow, 0), below, "ProjectInsert")
 		assert.EqualError(t, s.ProjectRejection(ctx, upTree, testNodeUUID(12), testNodeUUID(90), 0), below, "ProjectRejection")
-		assert.EqualError(t, s.UndoRootProjection(ctx, upTree, upRoot, 0), below, "UndoRootProjection")
 	})
 
 	t.Run("a row projected under an uppercase tree id advances the canonical version", func(t *testing.T) {
@@ -1245,10 +1100,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx,
 			makeUUIDNode(testNodeUUID(14), tree, g, 2, ptr(c), ptr(c), intPtr(0)), 4))
 
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{
 			Users:       []string{c},
 			Responsored: []Responsored{{UserID: rec, NewSponsorID: up(r)}},
-			Relocated:   []Relocation{{UserID: g, ParentID: up(r), Position: 0, Depth: 1}},
+			Relocated:   []RelocatedNode{{UserID: g, ParentID: up(r), Position: intPtr(0), Depth: 1}},
 		}, testNodeUUID(19), 5))
 
 		got := readProjectionState(t, s, tree, rec, g)
@@ -1280,7 +1135,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 
-		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, strings.ToUpper(event), 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, onlyChild, strings.ToUpper(event), 3))
 
 		got := readProjectionState(t, s, tree, child)
 		require.NotNil(t, got.rows[child])
@@ -1288,7 +1143,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		assert.Equal(t, event, *got.rows[child].RemovedByEventID)
 	})
 
-	t.Run("an uppercase tree id reaches the same row for a rejection and an undo", func(t *testing.T) {
+	t.Run("an uppercase tree id reaches the same row for a rejection", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 		upper := strings.ToUpper(tree)
@@ -1296,14 +1151,11 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 
 		require.NoError(t, s.ProjectRejection(ctx, upper, childRow.ID, testNodeUUID(90), 3))
-		require.NoError(t, s.UndoRootProjection(ctx, upper, root, 3))
 
-		got := readProjectionState(t, s, tree, root, child)
-		assert.Equal(t, int64(2), got.version)
+		got := readProjectionState(t, s, tree, child)
+		assert.Equal(t, int64(3), got.version)
 		require.NotNil(t, got.rows[child])
 		assert.NotNil(t, got.rows[child].RemovedAt, "the rejection under tree %s left the row active", upper)
-		require.NotNil(t, got.rows[root])
-		assert.NotNil(t, got.rows[root].RemovedAt, "the undo under tree %s left the root active", upper)
 	})
 
 	activeIDs := func(t *testing.T, s TreeStore) []string {
@@ -1395,7 +1247,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		ctx := context.Background()
 		seedBadIDTree(t, s, tree, root, child, recruit)
 
-		require.Error(t, s.ProjectRemoval(ctx, tree, onlyChild, notAUUID, 4))
+		require.Error(t, s.ProjectChange(ctx, tree, onlyChild, notAUUID, 4))
 
 		got, err := s.GetNodeIncludingRemoved(ctx, tree, child)
 		require.NoError(t, err)
@@ -1406,7 +1258,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 
 	t.Run("a removal below version 1 with a non-UUID tree id reports the version", func(t *testing.T) {
 		s := newStore(t)
-		err := s.ProjectRemoval(context.Background(), notAUUID, onlyChild, testNodeUUID(9), 0)
+		err := s.ProjectChange(context.Background(), notAUUID, onlyChild, testNodeUUID(9), 0)
 		require.EqualError(t, err, "tree "+notAUUID+" was given event version 0, below 1; nothing was written")
 	})
 
@@ -1416,11 +1268,6 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.EqualError(t, err, "tree "+notAUUID+" was given event version 0, below 1; nothing was written")
 	})
 
-	t.Run("an undo below version 1 with a non-UUID tree id reports the version", func(t *testing.T) {
-		s := newStore(t)
-		err := s.UndoRootProjection(context.Background(), notAUUID, root, 0)
-		require.EqualError(t, err, "tree "+notAUUID+" was given event version 0, below 1; nothing was written")
-	})
 }
 
 func TestMemoryTreeStore_ProjectionSuite(t *testing.T) {
@@ -1560,45 +1407,4 @@ func runLowerVersionQueuedBehindHigher(t *testing.T, store *PostgresTreeStore, w
 	row, err := store.GetNode(ctx, tree, testUserUUID(3))
 	require.NoError(t, err)
 	assert.Nil(t, row, "the lower version's row landed")
-}
-
-func TestPostgresTreeStore_AnUndoQueuedBehindAHigherProjectionIsRefusedUnderRepeatableRead(t *testing.T) {
-	store, app := repeatableReadStore(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	t.Cleanup(cancel)
-	tree, root := testTreeUUID(1), testUserUUID(1)
-	require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
-
-	blocker, err := store.pool.Begin(ctx)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = blocker.Rollback(context.Background()) })
-	_, err = blocker.Exec(ctx, `SELECT 1 FROM tree_projections WHERE tree_id = $1 FOR UPDATE`, tree)
-	require.NoError(t, err)
-
-	higher, undo := make(chan error, 1), make(chan error, 1)
-	go func() {
-		higher <- store.ProjectInsert(ctx,
-			makeUUIDNode(testNodeUUID(2), tree, testUserUUID(2), 1, ptr(root), ptr(root), intPtr(0)), 2)
-	}()
-	// The undo must queue second. Started first, this test no longer
-	// exercises the race it is named for.
-	waitForAppLockWaiters(t, store.pool, app, 1)
-	go func() { undo <- store.UndoRootProjection(ctx, tree, root, 1) }()
-	waitForAppLockWaiters(t, store.pool, app, 2)
-	require.NoError(t, blocker.Commit(ctx))
-
-	require.NoError(t, receiveWithin(t, higher, 10*time.Second, "the projection at version 2"))
-	undoErr := receiveWithin(t, undo, 10*time.Second, "the undo of the root at version 1")
-	require.Error(t, undoErr, "the undo of the root at version 1 returned nil after version 2 was projected")
-	var pgErr *pgconn.PgError
-	if errors.As(undoErr, &pgErr) {
-		t.Fatalf("the undo returned SQLSTATE %s (%s); want the projected-version error", pgErr.Code, pgErr.Message)
-	}
-	assert.Contains(t, undoErr.Error(), "has projected version 2, not 1")
-	row, err := store.GetNode(ctx, tree, root)
-	require.NoError(t, err)
-	assert.NotNil(t, row, "GetNode returned no active row for the root")
-	version, _, err := store.ProjectedVersion(ctx, tree)
-	require.NoError(t, err)
-	assert.Equal(t, int64(2), version)
 }

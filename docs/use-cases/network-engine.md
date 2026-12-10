@@ -1104,7 +1104,7 @@ if errors.As(err, &unknown) {
 
 **Problem:** A writer that loses its lock can project its event after later events have projected. The store then goes backwards. Nothing reports it. A writer that loses its lock after loading can also append from an engine that missed events.
 
-**Solution:** `tree_projections` holds each tree's projected version. `ProjectInsert` and `ProjectRemoval` check it in the same transaction as their row writes. They refuse an event below it with `ProjectionRefusedError`. `UndoRootProjection` runs only when the version equals the event's. The writer reads the version before it loads. It appends only when the stream's last event is at that version or one past it.
+**Solution:** `tree_projections` holds each tree's projected version. `ProjectInsert` and `ProjectChange` check it in the same transaction as their row writes. They refuse an event below it with `ProjectionRefusedError`. The writer reads the version before it loads. It appends only when the stream's last event is at that version or one past it.
 
 **Usage:**
 ```go
@@ -1233,7 +1233,7 @@ return w.buildFromStream(ctx, tree, shape, projected, rows)
 
 **Problem:** A removal can tombstone more than one user and move survivors. The store has to follow all of it or none of it.
 
-**Solution:** The engine reports what moved, and `ProjectRemoval` takes it as one `RemovalProjection`. Postgres tombstones the removed set, then repoints sponsors, then moves the relocated rows, in one transaction. The memory twin stages the whole result and validates it before it changes a row.
+**Solution:** The engine reports what moved, and `ProjectChange` takes it as one `RemovalProjection`. Postgres tombstones the removed set, then repoints sponsors, then moves the relocated rows, in one transaction. The memory twin stages the whole result and validates it before it changes a row.
 
 **Usage:**
 ```go
@@ -1246,7 +1246,7 @@ projection := networkengine.RemovalProjection{
 	Responsored: r.Responsored,
 	Relocated:   r.Relocated,
 }
-return store.ProjectRemoval(ctx, treeID, projection, eventID, eventVersion)
+return store.ProjectChange(ctx, treeID, projection, eventID, eventVersion)
 ```
 
 **Notes:**

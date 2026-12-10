@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -143,7 +144,7 @@ func (e *restoreCountingEngine) RestoreSnapshot(ctx context.Context, structure, 
 	return e.TreeRebuilder.RestoreSnapshot(ctx, structure, treeType, data)
 }
 
-// refuseAfterRestoreEngine refuses one AddNode after a successful restore, and
+// refuseAfterRestoreEngine refuses one placement after a successful restore, and
 // counts restores, drops and creates.
 type refuseAfterRestoreEngine struct {
 	TreeRebuilder
@@ -162,15 +163,19 @@ func (e *refuseAfterRestoreEngine) RestoreSnapshot(ctx context.Context, structur
 	return err
 }
 
-// AddNode names an absent parent on the first call after a successful restore,
-// and records what that call returned.
-func (e *refuseAfterRestoreEngine) AddNode(ctx context.Context, structure, userID, parentID, sponsorID string, enrolledAt int64, opts ...AddNodeOption) error {
+// ApplyChange names an absent parent on the first call after a successful
+// restore, and records what that call returned.
+func (e *refuseAfterRestoreEngine) ApplyChange(ctx context.Context, structure string, steps []ChangeStep, eventID string) (ApplyChangeResult, error) {
 	if e.refuse && e.restored {
 		e.refuse = false
-		e.refusal = e.TreeRebuilder.AddNode(ctx, structure, userID, testUserUUID(999), sponsorID, enrolledAt, opts...)
-		return e.refusal
+		absent := testUserUUID(999)
+		steps = slices.Clone(steps)
+		steps[0].ParentID = &absent
+		var result ApplyChangeResult
+		result, e.refusal = e.TreeRebuilder.ApplyChange(ctx, structure, steps, eventID)
+		return result, e.refusal
 	}
-	return e.TreeRebuilder.AddNode(ctx, structure, userID, parentID, sponsorID, enrolledAt, opts...)
+	return e.TreeRebuilder.ApplyChange(ctx, structure, steps, eventID)
 }
 
 func (e *refuseAfterRestoreEngine) DropStructure(ctx context.Context, structure string) (bool, error) {
@@ -253,10 +258,7 @@ func TestTreeWriter_ASnapshotBuildTheEngineRefusesIsDroppedAndReplayedInFull(t *
 		Load(ctx, LoadRequest{TreeID: tree, TreeType: treeTypeUnilevel})
 
 	require.NoError(t, err)
-	var refused *EngineError
-	if assert.ErrorAs(t, engine.refusal, &refused, "no placement was refused after the restore") {
-		assert.Equal(t, engineCodeUserNotFound, refused.Code)
-	}
+	requireStepRefusal(t, engine.refusal, engineCodeUserNotFound)
 	assert.Equal(t, 1, engine.drops, "drop count")
 	assert.Equal(t, 1, engine.restores)
 	assert.Equal(t, 1, engine.creates, "create count")

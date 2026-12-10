@@ -368,7 +368,7 @@ func TestReplayStream_ReportsAnEngineRefusalBeforeTheLastEvent(t *testing.T) {
 	require.ErrorAs(t, err, &replay)
 	assert.Equal(t, int64(2), replay.FailedVersion)
 	assert.Equal(t, int64(1), replay.ReachedVersion)
-	assert.True(t, isEngineCode(err, "SPONSOR_NOT_FOUND"), "got %v", err)
+	requireStepRefusal(t, err, "SPONSOR_NOT_FOUND")
 	assert.NotContains(t, env.users(), writerOther)
 }
 
@@ -397,7 +397,7 @@ func TestReplayStream_ReportsReachedFromAPartWayStart(t *testing.T) {
 	require.ErrorAs(t, err, &replay)
 	assert.Equal(t, int64(2), replay.ReachedVersion)
 	assert.Equal(t, int64(3), replay.FailedVersion)
-	assert.True(t, isEngineCode(err, "SPONSOR_NOT_FOUND"), "got %v", err)
+	requireStepRefusal(t, err, "SPONSOR_NOT_FOUND")
 }
 
 func TestReplayStream_LeavesNoRootWhenTheRootIsRejected(t *testing.T) {
@@ -430,7 +430,7 @@ func TestReplayStream_ReportsTheStartWhenTheFirstEventFails(t *testing.T) {
 	require.ErrorAs(t, err, &replay)
 	assert.Equal(t, int64(1), replay.ReachedVersion)
 	assert.Equal(t, int64(2), replay.FailedVersion)
-	assert.True(t, isEngineCode(err, "SPONSOR_NOT_FOUND"), "got %v", err)
+	requireStepRefusal(t, err, "SPONSOR_NOT_FOUND")
 }
 
 func TestReplayStream_RefusesAPayloadForAnotherTree(t *testing.T) {
@@ -480,9 +480,7 @@ func TestReplayStream_ReportsTheEventAnEngineRefused(t *testing.T) {
 	assert.Equal(t, int64(1), replay.ReachedVersion)
 	placed := streamEvents(t, env.events, TreeStreamName(writerTree))[1]
 	assert.True(t, sameUUID(placed.ID, replay.FailedEventID), "replay named event %q, not %s", replay.FailedEventID, placed.ID)
-	var engineErr *EngineError
-	require.True(t, errors.As(err, &engineErr), "the engine's refusal is not reachable through errors.As")
-	assert.Equal(t, "SPONSOR_NOT_FOUND", engineErr.Code)
+	requireStepRefusal(t, err, "SPONSOR_NOT_FOUND")
 }
 
 func TestReplayStream_ReportsARootRemovalTheEngineRefused(t *testing.T) {
@@ -648,7 +646,7 @@ func TestReplayStream_RefusesAnIDThatIsNotCanonical(t *testing.T) {
 			assert.True(t, sameUUID(bad.ID, replay.FailedEventID), "replay named event %q, not %s", replay.FailedEventID, bad.ID)
 			assert.EqualError(t, replay.Err, c.want)
 			assert.Equal(t, []string{writerRoot}, engine.roots)
-			assert.Equal(t, 1, engine.totalCalls(), "engine calls beyond the root's add_root")
+			assert.Equal(t, 1, engine.totalCalls(), "engine calls beyond the root's placement")
 		})
 	}
 }

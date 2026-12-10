@@ -56,12 +56,12 @@ func TestTreeWriter_ARemovalWhoseReplyWasLostConvergesOnTheStampAnotherWriterLef
 }
 
 // mismatchRemovalStore returns a RemovalMismatchError from every
-// ProjectRemoval and passes every other call through.
+// ProjectChange and passes every other call through.
 type mismatchRemovalStore struct {
 	TreeStore
 }
 
-func (s *mismatchRemovalStore) ProjectRemoval(_ context.Context, treeID string, r RemovalProjection,
+func (s *mismatchRemovalStore) ProjectChange(_ context.Context, treeID string, r RemovalProjection,
 	_ string, _ int64) error {
 	return &RemovalMismatchError{TreeID: treeID, Users: r.Users, Matched: 0}
 }
@@ -155,14 +155,10 @@ func TestTreeWriter_ARemovalOfAUserWhosePlacementWasRejectedIsRefused(t *testing
 	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: stuck.ID, Reason: "sponsor never enrolled"})
 	require.NoError(t, err)
 	require.Equal(t, RejectOutcomeRejected, rejected.Outcome, "the retry returned %v", rejected.RetryErr)
-	var engineErr *EngineError
-	require.ErrorAs(t, rejected.RetryErr, &engineErr)
-	assert.Equal(t, "SPONSOR_NOT_FOUND", engineErr.Code)
-	tomb, err := it.store.GetNodeIncludingRemoved(ctx, tree, b)
+	requireStepRefusal(t, rejected.RetryErr, "SPONSOR_NOT_FOUND")
+	row, err := it.store.GetNodeIncludingRemoved(ctx, tree, b)
 	require.NoError(t, err)
-	require.NotNil(t, tomb, "the rejected placement left no row for %s", b)
-	require.NotNil(t, tomb.RemovedAt, "the rejected placement's row for %s is active", b)
-	assert.Nil(t, tomb.RemovedByEventID, "the rejection's tombstone carries a removal stamp")
+	require.Nil(t, row)
 
 	removeRes, removeErr := it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: b,
 		RemovedAt: writeTime.Add(2 * time.Hour), PruningMode: PruningPromoteEarliest})

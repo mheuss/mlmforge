@@ -9,13 +9,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// failingRemovalStore fails every ProjectRemoval.
+// failingRemovalStore fails every ProjectChange.
 type failingRemovalStore struct {
 	TreeStore
 }
 
-func (s failingRemovalStore) ProjectRemoval(context.Context, string, RemovalProjection, string, int64) error {
-	return errors.New("failingRemovalStore: ProjectRemoval refused")
+func (s failingRemovalStore) ProjectChange(context.Context, string, RemovalProjection, string, int64) error {
+	return errors.New("failingRemovalStore: ProjectChange refused")
 }
 
 // cancellingInsertStore cancels the write's context, then fails the insert,
@@ -43,7 +43,7 @@ func TestTreeWriter_ObservesNothingWhenTheProjectionSucceeds(t *testing.T) {
 	assert.Nil(t, res.Observed)
 }
 
-func TestTreeWriter_ObservesTheStoreCurrentAfterAnEngineFailure(t *testing.T) {
+func TestTreeWriter_ObservesTheStoreBehindAfterAnEngineFailure(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	w, engine := env.writer()
@@ -53,7 +53,7 @@ func TestTreeWriter_ObservesTheStoreCurrentAfterAnEngineFailure(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Error(t, res.ProjectionErr)
-	assert.Equal(t, &ProjectionObservation{Version: 2, Found: true}, res.Observed)
+	assert.Equal(t, &ProjectionObservation{Version: 1, Found: true}, res.Observed)
 }
 
 func TestTreeWriter_ObservesTheStoreBehindAfterAStoreFailure(t *testing.T) {

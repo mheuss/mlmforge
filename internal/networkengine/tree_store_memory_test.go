@@ -246,10 +246,10 @@ func TestMemoryTreeStore_RefusesARelocationIntoASlotAnotherRelocationVacates(t *
 	before, err := s.GetByTree(ctx, tree)
 	require.NoError(t, err)
 
-	err = s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{grand},
-		Relocated: []Relocation{
-			{UserID: recruit, ParentID: root, Position: 2, Depth: 1},
-			{UserID: child, ParentID: root, Position: 1, Depth: 1},
+	err = s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{grand},
+		Relocated: []RelocatedNode{
+			{UserID: recruit, ParentID: root, Position: intPtr(2), Depth: 1},
+			{UserID: child, ParentID: root, Position: intPtr(1), Depth: 1},
 		}}, testNodeUUID(9), 5)
 
 	require.ErrorIs(t, err, ErrSlotConflict)
@@ -264,7 +264,7 @@ func TestMemoryTreeStore_RefusesARelocationIntoASlotAnotherRelocationVacates(t *
 func hexUser(n int) string { return fmt.Sprintf("0000000a-0000-0000-0000-%012d", n) }
 
 // Postgres compares uuid columns by value, so the memory twin must too.
-func TestMemoryTreeStore_ProjectRemovalMatchesRowsWhateverTheCase(t *testing.T) {
+func TestMemoryTreeStore_ProjectChangeMatchesRowsWhateverTheCase(t *testing.T) {
 	s := NewMemoryTreeStore()
 	ctx := context.Background()
 	tree, root, x, a, b := testTreeUUID(1), hexUser(1), hexUser(2), hexUser(3), hexUser(4)
@@ -274,9 +274,9 @@ func TestMemoryTreeStore_ProjectRemovalMatchesRowsWhateverTheCase(t *testing.T) 
 	require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(4), tree, b, 1, ptr(root), ptr(x), intPtr(1)), 4))
 	up := strings.ToUpper
 
-	err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{up(x)},
+	err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{up(x)},
 		Responsored: []Responsored{{UserID: up(b), NewSponsorID: root}},
-		Relocated:   []Relocation{{UserID: up(a), ParentID: root, Position: 0, Depth: 1}}}, testNodeUUID(9), 5)
+		Relocated:   []RelocatedNode{{UserID: up(a), ParentID: root, Position: intPtr(0), Depth: 1}}}, testNodeUUID(9), 5)
 
 	require.NoError(t, err)
 	rows, err := s.GetByTree(ctx, tree)
@@ -302,9 +302,9 @@ func TestMemoryTreeStore_RefusesARelocationIntoAHeldSlotWhateverTheCase(t *testi
 	require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(3), tree, b, 1, ptr(root), ptr(root), intPtr(1)), 3))
 	require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(4), tree, a, 2, ptr(x), ptr(x), intPtr(0)), 4))
 
-	err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{x},
+	err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{x},
 		Responsored: []Responsored{{UserID: a, NewSponsorID: root}},
-		Relocated:   []Relocation{{UserID: a, ParentID: strings.ToUpper(root), Position: 1, Depth: 1}}}, testNodeUUID(9), 5)
+		Relocated:   []RelocatedNode{{UserID: a, ParentID: strings.ToUpper(root), Position: intPtr(1), Depth: 1}}}, testNodeUUID(9), 5)
 
 	require.ErrorIs(t, err, ErrSlotConflict)
 }
@@ -319,10 +319,10 @@ func TestMemoryTreeStore_TwoRelocationsIntoOneEmptySlotWhateverTheCase(t *testin
 	require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(3), tree, a, 2, ptr(x), ptr(x), intPtr(0)), 3))
 	require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(4), tree, c, 2, ptr(x), ptr(x), intPtr(1)), 4))
 
-	err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{x},
+	err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{x},
 		Responsored: []Responsored{{UserID: a, NewSponsorID: root}, {UserID: c, NewSponsorID: root}},
-		Relocated: []Relocation{{UserID: a, ParentID: root, Position: 1, Depth: 1},
-			{UserID: c, ParentID: strings.ToUpper(root), Position: 1, Depth: 1}}}, testNodeUUID(9), 5)
+		Relocated: []RelocatedNode{{UserID: a, ParentID: root, Position: intPtr(1), Depth: 1},
+			{UserID: c, ParentID: strings.ToUpper(root), Position: intPtr(1), Depth: 1}}}, testNodeUUID(9), 5)
 
 	require.ErrorIs(t, err, ErrSlotConflict)
 }
@@ -338,10 +338,10 @@ func TestMemoryTreeStore_RelocationIntoAVacatedSlotWhateverTheCase(t *testing.T)
 	require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(3), tree, b, 1, ptr(root), ptr(root), intPtr(1)), 3))
 	require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(4), tree, a, 2, ptr(x), ptr(x), intPtr(0)), 4))
 
-	err := s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{x},
+	err := s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{x},
 		Responsored: []Responsored{{UserID: a, NewSponsorID: root}},
-		Relocated: []Relocation{{UserID: a, ParentID: strings.ToUpper(root), Position: 1, Depth: 1},
-			{UserID: b, ParentID: root, Position: 0, Depth: 1}}}, testNodeUUID(9), 5)
+		Relocated: []RelocatedNode{{UserID: a, ParentID: strings.ToUpper(root), Position: intPtr(1), Depth: 1},
+			{UserID: b, ParentID: root, Position: intPtr(0), Depth: 1}}}, testNodeUUID(9), 5)
 
 	require.ErrorIs(t, err, ErrSlotConflict)
 }
@@ -375,12 +375,12 @@ func TestMemoryTreeStore_ProjectInsertNamesTheRefusedID(t *testing.T) {
 	require.EqualError(t, err, `project insert in tree `+tree+`: user_id "u-4" is not a UUID; nothing was written`)
 }
 
-func TestMemoryTreeStore_ProjectRemovalNamesTheRefusedID(t *testing.T) {
+func TestMemoryTreeStore_ProjectChangeNamesTheRefusedID(t *testing.T) {
 	tree, root, child, recruit := testTreeUUID(1), testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	s := NewMemoryTreeStore()
 	seedBadIDTree(t, s, tree, root, child, recruit)
 
-	err := s.ProjectRemoval(context.Background(), tree, RemovalProjection{Users: []string{child}}, "evt-1", 4)
+	err := s.ProjectChange(context.Background(), tree, RemovalProjection{Users: []string{child}}, "evt-1", 4)
 
 	require.EqualError(t, err, `project removal in tree `+tree+`: removal_event_id "evt-1" is not a UUID; nothing was written`)
 }
@@ -393,16 +393,6 @@ func TestMemoryTreeStore_ProjectRejectionNamesTheRefusedID(t *testing.T) {
 	err := s.ProjectRejection(context.Background(), tree, "rej-1", testNodeUUID(90), 4)
 
 	require.EqualError(t, err, `project rejection in tree `+tree+`: rejected_event_id "rej-1" is not a UUID; nothing was written`)
-}
-
-func TestMemoryTreeStore_UndoRootProjectionNamesTheRefusedID(t *testing.T) {
-	tree, root, child, recruit := testTreeUUID(1), testUserUUID(1), testUserUUID(2), testUserUUID(3)
-	s := NewMemoryTreeStore()
-	seedBadIDTree(t, s, tree, root, child, recruit)
-
-	err := s.UndoRootProjection(context.Background(), tree, "u-1", 3)
-
-	require.EqualError(t, err, `undo root projection in tree `+tree+`: user_id "u-1" is not a UUID; nothing was written`)
 }
 
 func TestMemoryTreeStore_AppendUncheckedKeepsEnrolledAtToTheMicrosecond(t *testing.T) {
@@ -432,14 +422,14 @@ func TestMemoryTreeStore_ProjectInsertNamesTheOutOfRangeValue(t *testing.T) {
 		`project insert in tree `+tree+`: position 2147483648 is outside the int4 range; nothing was written`)
 }
 
-func TestMemoryTreeStore_ProjectRemovalNamesTheOutOfRangeValue(t *testing.T) {
+func TestMemoryTreeStore_ProjectChangeNamesTheOutOfRangeValue(t *testing.T) {
 	s := NewMemoryTreeStore()
 	tree := testTreeUUID(1)
 	root, child, recruit := testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	seedBadIDTree(t, s, tree, root, child, recruit)
 
-	err := s.ProjectRemoval(context.Background(), tree, RemovalProjection{Users: []string{child},
-		Relocated: []Relocation{{UserID: recruit, ParentID: root, Position: 5, Depth: -1 << 32}}}, testNodeUUID(9), 4)
+	err := s.ProjectChange(context.Background(), tree, RemovalProjection{Users: []string{child},
+		Relocated: []RelocatedNode{{UserID: recruit, ParentID: root, Position: intPtr(5), Depth: -1 << 32}}}, testNodeUUID(9), 4)
 
 	require.EqualError(t, err,
 		`project removal in tree `+tree+`: relocated depth -4294967296 is outside the int4 range; nothing was written`)

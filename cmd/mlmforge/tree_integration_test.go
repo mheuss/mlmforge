@@ -301,15 +301,13 @@ func TestTreeWrite_AddRootPlaceRemoveThenLoad(t *testing.T) {
 	require.NoError(t, err, out.stderr.String())
 	require.Regexp(t, `^appended event `+eventIDPattern+` at version 1 to stream `+stream+`; projected\n$`, out.stdout.String())
 	require.Empty(t, out.stderr.String())
-	rootEvent := appendedEventID(t, out.stdout.String())
 
 	out, err = runTreeCmd(t, append([]string{"place", "--user-id", child, "--parent-id", root,
 		"--sponsor-id", root, "--enrolled-at", "2026-09-23T13:00:00Z"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
-	require.Regexp(t, `^redelivered event `+rootEvent+` at version 1\nappended event `+eventIDPattern+
+	require.Regexp(t, `^appended event `+eventIDPattern+
 		` at version 2 to stream `+stream+`; projected\n$`, out.stdout.String())
 	require.Empty(t, out.stderr.String())
-	placeEvent := appendedEventID(t, out.stdout.String())
 
 	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "unilevel"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
@@ -318,7 +316,7 @@ func TestTreeWrite_AddRootPlaceRemoveThenLoad(t *testing.T) {
 	out, err = runTreeCmd(t, append([]string{"remove", "--user-id", child,
 		"--removed-at", "2026-09-23T14:00:00Z"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
-	require.Regexp(t, `^redelivered event `+placeEvent+` at version 2\nappended event `+eventIDPattern+
+	require.Regexp(t, `^appended event `+eventIDPattern+
 		` at version 3 to stream `+stream+`; projected\n$`, out.stdout.String())
 	require.Empty(t, out.stderr.String())
 
@@ -338,14 +336,13 @@ func TestTreeWrite_ARefusedPlacementExitsNonZeroAndAppendsNothing(t *testing.T) 
 	out, err := runTreeCmd(t, append([]string{"add-root", "--user-id", root, "--sponsor-id", root,
 		"--tree-type", "unilevel"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
-	rootEvent := appendedEventID(t, out.stdout.String())
 
 	out, err = runTreeCmd(t, append([]string{"place", "--user-id", root, "--parent-id", root,
 		"--sponsor-id", root}, conn...)...)
 
 	require.Error(t, err)
-	require.Equal(t, "redelivered event "+rootEvent+" at version 1\n", out.stdout.String())
-	require.Contains(t, out.stderr.String(), "check_mutation for add_node in tree "+tree+" returned: ")
+	require.Empty(t, out.stdout.String())
+	require.Contains(t, out.stderr.String(), "check_change in tree "+tree+" returned: ")
 	require.Contains(t, out.stderr.String(), "USER_ALREADY_EXISTS")
 	require.Contains(t, out.stderr.String(), "nothing was appended")
 	stored, err := platform.NewPostgresEventStore(pool).ReadStream(t.Context(), "tree-"+tree, 1, 0)

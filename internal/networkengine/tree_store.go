@@ -51,7 +51,16 @@ type tankRow struct {
 type RemovalProjection struct {
 	Users       []string
 	Responsored []Responsored
-	Relocated   []Relocation
+	Relocated   []RelocatedNode
+}
+
+// RelocatedNode is where a removal leaves one surviving user. Position is nil
+// in a unilevel tree.
+type RelocatedNode struct {
+	UserID   string
+	ParentID string
+	Position *int
+	Depth    int
 }
 
 // TreeStore is the repository interface for tree node persistence.
@@ -104,16 +113,11 @@ type TreeStore interface {
 	// and records eventVersion as the tree's projected version.
 	ProjectInsert(ctx context.Context, node TreeNodeRow, eventVersion int64) error
 
-	// ProjectRemoval tombstones each removed user's row and stamps the removal
+	// ProjectChange tombstones each removed user's row and stamps the removal
 	// event on it, repoints the re-sponsored recruits, and moves the relocated
 	// rows, for the removal event at eventVersion. It records eventVersion as
 	// the tree's projected version. All of it lands or none of it does.
-	ProjectRemoval(ctx context.Context, treeID string, r RemovalProjection, removalEventID string, eventVersion int64) error
-
-	// UndoRootProjection soft-deletes the root row that the event at
-	// eventVersion inserted, and returns the tree's projected version to
-	// eventVersion - 1.
-	UndoRootProjection(ctx context.Context, treeID, userID string, eventVersion int64) error
+	ProjectChange(ctx context.Context, treeID string, r RemovalProjection, removalEventID string, eventVersion int64) error
 
 	// ProjectRejection soft-deletes the tree's active row whose ID is
 	// rejectedEventID, stamps it with rejectionEventID, and records

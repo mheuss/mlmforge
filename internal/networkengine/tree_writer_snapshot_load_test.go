@@ -48,7 +48,7 @@ func TestTreeWriterSnapshotLoad_ReplaysOnlyTheEventsAfterTheSnapshot(t *testing.
 	assert.Empty(t, res.Warnings)
 	assert.Equal(t, 3, res.Nodes)
 	assert.Contains(t, engine.calls, "restore_snapshot")
-	assert.Equal(t, []string{writerOther}, placementUsers(engine))
+	assert.Equal(t, []string{writerOther}, placedUsers(engine))
 }
 
 func TestTreeWriterSnapshotLoad_DeletesASnapshotAboveTheProjectedVersion(t *testing.T) {
@@ -169,7 +169,7 @@ func TestTreeWriterSnapshotLoad_RedeliversTheLastEventOnceAfterARestore(t *testi
 	require.NoError(t, err)
 	require.NotNil(t, res.CaughtUp)
 	assert.Equal(t, int64(3), res.CaughtUp.Version)
-	assert.Equal(t, []string{writerOther}, placementUsers(engine))
+	assert.Equal(t, []string{writerOther}, placedUsers(engine))
 }
 
 func TestTreeWriterSnapshotLoad_DeletesASnapshotWhoseNextEventRejectsIt(t *testing.T) {

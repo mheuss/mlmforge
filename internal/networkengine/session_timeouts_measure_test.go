@@ -291,14 +291,14 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 				EnrolledAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, next())
 		}),
 		// Run r removes node r+1 and re-sponsors its ten children to the root.
-		measure(t, "TreeStore.ProjectRemoval (ten children)", nil, nil, func(run int) error {
+		measure(t, "TreeStore.ProjectChange (ten children)", nil, nil, func(run int) error {
 			removed := run + 1
 			var res []Responsored
 			for c := removed*10 + 1; c <= removed*10+10; c++ {
 				res = append(res, Responsored{UserID: measureUser(c), NewSponsorID: measureUser(0)})
 			}
 			removalIDs[run] = nextEventUUID()
-			return store.ProjectRemoval(ctx, tree.id, RemovalProjection{Users: []string{measureUser(removed)}, Responsored: res},
+			return store.ProjectChange(ctx, tree.id, RemovalProjection{Users: []string{measureUser(removed)}, Responsored: res},
 				removalIDs[run], next())
 		}),
 		measure(t, "TreeStore.GetNodeByRemovalEvent (stamped)", nil, nil, func(run int) error {
@@ -330,13 +330,6 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 	_, found, err := snaps.Get(ctx, tree.id)
 	require.NoError(t, err)
 	require.False(t, found, "a snapshot was still stored after the last Delete")
-
-	rootTree, root := testTreeUUID(802), testUserUUID(1)
-	require.NoError(t, store.ProjectInsert(ctx, TreeNodeRow{ID: nextEventUUID(), TreeID: rootTree, UserID: root,
-		SponsorID: &root, Depth: 0, EnrolledAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, 1))
-	undoStart := time.Now()
-	require.NoError(t, store.UndoRootProjection(ctx, rootTree, root, 1))
-	results = append(results, timing{name: "TreeStore.UndoRootProjection", cold: time.Since(undoStart)})
 
 	for _, m := range results {
 		warm := make([]string, len(m.warm))
@@ -542,9 +535,9 @@ func measureMatrixRemovals(t *testing.T, chunk int) {
 		}
 		tree.version++
 		begin := time.Now()
-		require.NoError(t, store.ProjectRemoval(ctx, tree.id, projection, eventID, tree.version))
+		require.NoError(t, store.ProjectChange(ctx, tree.id, projection, eventID, tree.version))
 		elapsed := time.Since(begin)
-		t.Logf("query TreeStore.ProjectRemoval (%s of node %d, generated subtree %d) first run, cache not controlled %8s ms: %d tombstoned, %d re-sponsored, %d relocated",
+		t.Logf("query TreeStore.ProjectChange (%s of node %d, generated subtree %d) first run, cache not controlled %8s ms: %d tombstoned, %d re-sponsored, %d relocated",
 			r.mode, r.user, m.subtreeSize(r.user, n), ms(elapsed), len(projection.Users), len(projection.Responsored), len(projection.Relocated))
 		if r.mode == PruningPromoteEarliest {
 			replay = relocationReplay(tree.id, projection.Relocated)
@@ -556,7 +549,7 @@ func measureMatrixRemovals(t *testing.T, chunk int) {
 }
 
 // relocationReplay is the relocation UPDATE with the given relocations as its arguments.
-func relocationReplay(treeID string, relocated []Relocation) *explainable {
+func relocationReplay(treeID string, relocated []RelocatedNode) *explainable {
 	args := relocateArgs(treeID, relocated, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	return &explainable{sql: relocateSurvivorsSQL, args: func() []any { return args }}
 }

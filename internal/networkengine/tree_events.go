@@ -54,6 +54,7 @@ const (
 	EventTypeRootAdded     = "tree.root_added"
 	EventTypeNodePlaced    = "tree.node_placed"
 	EventTypeNodeRemoved   = "tree.node_removed"
+	EventTypeNodesChanged  = "tree.nodes_changed"
 	EventTypeEventRejected = "tree.event_rejected"
 )
 
@@ -88,9 +89,8 @@ const (
 // NodePlacedPayload is the event payload when a node is placed under a parent.
 //
 // TreeType is required and names the structure the tree was created with
-// (unilevel, binary, matrix). The consumer dispatches on it: matrix
-// placements project through add_node_at, everything else through add_node.
-// An event with a missing or unknown type is rejected before projection.
+// (unilevel, binary, matrix). An event with a missing or unknown type is
+// rejected before projection.
 //
 // For matrix and binary trees, Position is required. Unilevel events must
 // omit Position: unilevel trees have no slots. Placement is the producer's
@@ -213,6 +213,111 @@ func checkNodeRemovedOnStream(p NodeRemovedPayload, streamType string) error {
 	return checkNodeRemovedShape(p)
 }
 
+// Values a nodes_changed payload carries.
+const (
+	nodesChangedSchema = 1
+	changeReasonRemove = "remove"
+	policyNameV1       = "v1"
+)
+
+// ChangeReason says what request a change set answers.
+type ChangeReason struct {
+	Kind   string      `json:"kind"`
+	UserID string      `json:"user_id"`
+	Mode   RemovalMode `json:"mode"`
+}
+
+// NodesChangedPayload is the event payload when a change set removes nodes.
+type NodesChangedPayload struct {
+	Schema    int          `json:"schema"`
+	TreeID    string       `json:"tree_id"`
+	TreeType  string       `json:"tree_type"`
+	ChangedAt time.Time    `json:"changed_at"`
+	Steps     []ChangeStep `json:"steps"`
+	Reason    ChangeReason `json:"reason"`
+	Policy    string       `json:"policy"`
+}
+
+// changeStepIDs names the ID fields each step kind of a nodes_changed carries.
+var changeStepIDs = map[string][]string{
+	StepMove:          {"user_id", "parent_id"},
+	StepDetachLeaf:    {"user_id"},
+	StepDetachNode:    {"user_id"},
+	StepDetachSubtree: {"user_id"},
+	StepSetSponsor:    {"user_id", "sponsor_id"},
+}
+
+// checkNodesChangedShape refuses a nodes_changed payload that is not valid for
+// a stream recording streamType.
+func checkNodesChangedShape(p NodesChangedPayload, streamType string) error {
+	if p.Schema != nodesChangedSchema {
+		return fmt.Errorf("nodes_changed in tree %s has schema %d, not %d", p.TreeID, p.Schema, nodesChangedSchema)
+	}
+	if p.TreeType != streamType {
+		return fmt.Errorf("nodes_changed in tree %s has tree_type %q, and the stream records tree type %s",
+			p.TreeID, p.TreeType, streamType)
+	}
+	if p.ChangedAt.IsZero() {
+		return fmt.Errorf("nodes_changed in tree %s has no changed_at", p.TreeID)
+	}
+	detaches := 0
+	for i, step := range p.Steps {
+		if err := checkChangeStep(p, i, step); err != nil {
+			return err
+		}
+		switch step.Kind {
+		case StepDetachLeaf, StepDetachNode, StepDetachSubtree:
+			detaches++
+		}
+	}
+	if detaches == 0 {
+		return fmt.Errorf("nodes_changed in tree %s has %d steps, and none detaches a user", p.TreeID, len(p.Steps))
+	}
+	return nil
+}
+
+// checkChangeStep refuses step i of p when its kind, IDs, position or to_tank
+// is not valid.
+func checkChangeStep(p NodesChangedPayload, i int, step ChangeStep) error {
+	name := fmt.Sprintf("nodes_changed step %d (%s)", i, step.Kind)
+	fields, ok := changeStepIDs[step.Kind]
+	if !ok {
+		return fmt.Errorf("%s in tree %s has a kind nodes_changed does not carry", name, p.TreeID)
+	}
+	ids := map[string]string{"user_id": step.UserID, "parent_id": derefID(step.ParentID), "sponsor_id": derefID(step.SponsorID)}
+	for _, field := range fields {
+		if err := checkCanonicalID(name, p.TreeID, field, ids[field], false); err != nil {
+			return err
+		}
+	}
+	if (step.Kind == StepDetachSubtree) != (step.ToTank != nil) {
+		return fmt.Errorf("%s in tree %s: to_tank set=%t; only a detach_subtree step carries it", name, p.TreeID, step.ToTank != nil)
+	}
+	if step.Kind != StepMove {
+		return nil
+	}
+	return checkMovePosition(name, p, step)
+}
+
+// checkMovePosition refuses a move step whose position its tree type does not allow.
+func checkMovePosition(name string, p NodesChangedPayload, step ChangeStep) error {
+	top := map[string]int{treeTypeBinary: 1, treeTypeMatrix: math.MaxUint8}
+	ceiling, slotted := top[p.TreeType]
+	switch {
+	case !slotted && step.Position != nil:
+		return fmt.Errorf("%s of %s in tree %s carries position %d; %s trees have no slots",
+			name, step.UserID, p.TreeID, *step.Position, p.TreeType)
+	case !slotted:
+		return nil
+	case step.Position == nil:
+		return fmt.Errorf("%s of %s in tree %s has no position", name, step.UserID, p.TreeID)
+	case *step.Position < 0 || *step.Position > ceiling:
+		return fmt.Errorf("%s of %s in tree %s has position %d, outside 0 to %d",
+			name, step.UserID, p.TreeID, *step.Position, ceiling)
+	}
+	return nil
+}
+
 // EventRejectedPayload is the event payload when an operator rejects a
 // tree stream's last event. RejectedVersion is the rejection's own version
 // minus one.
@@ -226,7 +331,8 @@ type EventRejectedPayload struct {
 
 // rejectableEventTypes are the event types a rejection may name.
 var rejectableEventTypes = map[string]bool{
-	EventTypeRootAdded:   true,
-	EventTypeNodePlaced:  true,
-	EventTypeNodeRemoved: true,
+	EventTypeRootAdded:    true,
+	EventTypeNodePlaced:   true,
+	EventTypeNodeRemoved:  true,
+	EventTypeNodesChanged: true,
 }

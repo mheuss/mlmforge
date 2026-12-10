@@ -14,11 +14,14 @@ type failingAddEngine struct {
 	TreeRebuilder
 }
 
-func (failingAddEngine) AddNode(context.Context, string, string, string, string, int64, ...AddNodeOption) error {
-	return errors.New("failingAddEngine: add_node refused")
+func (e failingAddEngine) ApplyChange(ctx context.Context, structure string, steps []ChangeStep, eventID string) (ApplyChangeResult, error) {
+	if steps[0].Kind == StepPlace {
+		return ApplyChangeResult{}, errors.New("failingAddEngine: placement refused")
+	}
+	return e.TreeRebuilder.ApplyChange(ctx, structure, steps, eventID)
 }
 
-func TestTreeWriter_ObservesTheStoreCurrentWhenTheEngineFailsAfterTheInsert(t *testing.T) {
+func TestTreeWriter_ObservesTheStoreBehindWhenTheEngineRefusesThePlacement(t *testing.T) {
 	it := newWriterIntegration(t)
 	ctx := context.Background()
 	tree, root, child := testTreeUUID(320), testUserUUID(1), testUserUUID(2)
@@ -29,9 +32,9 @@ func TestTreeWriter_ObservesTheStoreCurrentWhenTheEngineFailsAfterTheInsert(t *t
 	res, err := w.Place(ctx, PlaceRequest{TreeID: tree, UserID: child, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
 
 	require.NoError(t, err)
-	require.ErrorContains(t, res.ProjectionErr, "failingAddEngine: add_node refused")
-	assert.Equal(t, &ProjectionObservation{Version: 2, Found: true}, res.Observed)
-	row, err := it.store.GetNode(ctx, tree, child)
+	require.ErrorContains(t, res.ProjectionErr, "failingAddEngine: placement refused")
+	assert.Equal(t, &ProjectionObservation{Version: 1, Found: true}, res.Observed)
+	row, err := it.store.GetNodeIncludingRemoved(ctx, tree, child)
 	require.NoError(t, err)
-	assert.NotNil(t, row, "GetNode for the placed user returned no row after the engine refused add_node")
+	assert.Nil(t, row)
 }

@@ -80,8 +80,8 @@ func receive[T any](t *testing.T, ch chan T, timeout time.Duration) T {
 	}
 }
 
-// heldEngine holds its first AddNode until release is closed, and logs when
-// that call returns.
+// heldEngine holds its first placement until release is closed, and logs when
+// each placement returns.
 type heldEngine struct {
 	TreeRebuilder
 	log         *orderLog
@@ -92,7 +92,7 @@ type heldEngine struct {
 	releaseOnce sync.Once
 }
 
-// open lets the held AddNode continue. It is safe to call more than once.
+// open lets the held placement continue. It is safe to call more than once.
 func (g *heldEngine) open() {
 	g.releaseOnce.Do(func() { close(g.release) })
 }
@@ -104,14 +104,17 @@ func newHeldEngine(engine TreeRebuilder, log *orderLog, name string) *heldEngine
 	}
 }
 
-func (g *heldEngine) AddNode(ctx context.Context, structure, userID, parentID, sponsorID string, enrolledAt int64, opts ...AddNodeOption) error {
+func (g *heldEngine) ApplyChange(ctx context.Context, structure string, steps []ChangeStep, eventID string) (ApplyChangeResult, error) {
+	if steps[0].Kind != StepPlace {
+		return g.TreeRebuilder.ApplyChange(ctx, structure, steps, eventID)
+	}
 	g.once.Do(func() {
 		close(g.entered)
 		<-g.release
 	})
-	err := g.TreeRebuilder.AddNode(ctx, structure, userID, parentID, sponsorID, enrolledAt, opts...)
-	g.log.add(g.name + " AddNode returned")
-	return err
+	result, err := g.TreeRebuilder.ApplyChange(ctx, structure, steps, eventID)
+	g.log.add(g.name + " placement returned")
+	return result, err
 }
 
 // loggingLocker records each lock request before passing it on.
@@ -170,9 +173,9 @@ func assertTwoWritersSerialise(t *testing.T, it *writerIntegration, firstTreeID,
 	require.NoError(t, receive(t, second, 30*time.Second))
 
 	entries := log.snapshot()
-	projected, loaded := slices.Index(entries, "w1 AddNode returned"), slices.Index(entries, "w2 load")
+	projected, loaded := slices.Index(entries, "w1 placement returned"), slices.Index(entries, "w2 load")
 	require.GreaterOrEqual(t, projected, 0, "%v", entries)
-	assert.Less(t, projected, loaded, "\"w2 load\" came before \"w1 AddNode returned\": %v", entries)
+	assert.Less(t, projected, loaded, "\"w2 load\" came before \"w1 placement returned\": %v", entries)
 }
 
 func TestTreeWriter_RootPlacementAndRemoval(t *testing.T) {
@@ -193,8 +196,7 @@ func TestTreeWriter_RootPlacementAndRemoval(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, placed.ProjectionErr)
 	assert.Equal(t, int64(2), placed.Version)
-	require.NotNil(t, placed.CaughtUp)
-	assert.Equal(t, added.EventID, placed.CaughtUp.EventID)
+	assert.Nil(t, placed.CaughtUp)
 	row, err := it.store.GetNode(ctx, tree, child)
 	require.NoError(t, err)
 	require.NotNil(t, row)
@@ -253,16 +255,13 @@ func TestTreeWriter_MatrixPlacementAtAnExplicitSlot(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, next.ProjectionErr)
-	require.NotNil(t, next.CaughtUp, "CaughtUp is nil after the second matrix placement")
-	assert.Equal(t, placed.EventID, next.CaughtUp.EventID)
+	assert.Nil(t, next.CaughtUp)
 
 	past := 3
 	_, err = it.writer(t).Place(ctx, PlaceRequest{
 		TreeID: tree, UserID: other, ParentID: root, SponsorID: root, Position: &past, EnrolledAt: writeTime,
 	})
-	var engineErr *EngineError
-	require.ErrorAs(t, err, &engineErr)
-	assert.Equal(t, "INVALID_POSITION", engineErr.Code)
+	requireStepRefusal(t, err, "INVALID_POSITION")
 	stored, err := it.events.ReadStream(ctx, TreeStreamName(tree), 1, 0)
 	require.NoError(t, err)
 	assert.Len(t, stored, 3)
@@ -278,9 +277,7 @@ func TestTreeWriter_RefusesWhatTheEngineRefuses(t *testing.T) {
 		TreeID: tree, UserID: root, ParentID: root, SponsorID: root, EnrolledAt: writeTime,
 	})
 
-	var engineErr *EngineError
-	require.ErrorAs(t, err, &engineErr)
-	assert.Equal(t, "USER_ALREADY_EXISTS", engineErr.Code)
+	requireStepRefusal(t, err, engineCodeUserAlreadyExists)
 	stored, err := it.events.ReadStream(ctx, TreeStreamName(tree), 1, 0)
 	require.NoError(t, err)
 	assert.Len(t, stored, 1)
@@ -379,7 +376,7 @@ func TestTreeWriter_RefusesToRemoveOrReplaceTheRoot(t *testing.T) {
 	_, err = it.writer(t).AddRoot(ctx, AddRootRequest{
 		TreeID: tree, UserID: second, SponsorID: second, TreeType: treeTypeUnilevel, EnrolledAt: writeTime.Add(2 * time.Hour),
 	})
-	require.True(t, isEngineCode(err, engineCodeRootAlreadyExists), "got %v", err)
+	requireStepRefusal(t, err, engineCodeRootAlreadyExists)
 	stored, err := it.events.ReadStream(ctx, TreeStreamName(tree), 1, 0)
 	require.NoError(t, err)
 	assert.Len(t, stored, 1)

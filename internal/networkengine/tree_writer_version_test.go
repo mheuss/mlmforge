@@ -137,20 +137,19 @@ func TestTreeWriter_ConvergesWhenTheLastEventProjectsAfterTheLoadRead(t *testing
 
 	assert.Equal(t, []string{"ProjectedRows"}, store.calls)
 	assert.Equal(t, &CaughtUpEvent{EventID: pending.ID, Version: 2, Type: EventTypeNodePlaced}, res.CaughtUp)
-	assert.Equal(t, []string{writerChild, writerOther}, placementUsers(engine), "only the redelivery placed the child")
+	assert.Equal(t, []string{writerChild, writerOther}, placedUsers(engine), "only the redelivery placed the child")
 	assert.Equal(t, int64(3), res.Version)
 	version, _, err := env.store.ProjectedVersion(context.Background(), writerTree)
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), version)
 }
 
-func TestTreeWriter_ConvergesWhenTheLastEventProjectsBeforeTheLoadRead(t *testing.T) {
-	env, store, engine, pending, res := runLateProjection(t, true)
+func TestTreeWriter_SkipsTheLastEventWhenItProjectsBeforeTheLoadRead(t *testing.T) {
+	env, store, engine, _, res := runLateProjection(t, true)
 
 	assert.Equal(t, []string{"ProjectedRows"}, store.calls)
-	assert.Equal(t, &CaughtUpEvent{EventID: pending.ID, Version: 2, Type: EventTypeNodePlaced}, res.CaughtUp)
-	assert.Equal(t, []string{writerChild, writerChild, writerOther}, placementUsers(engine),
-		"the replay placed the child, then the redelivery asked to place it again")
+	assert.Nil(t, res.CaughtUp)
+	assert.Equal(t, []string{writerChild, writerOther}, placedUsers(engine), "only the replay placed the child")
 	down, err := engine.GetDownline(context.Background(), writerTree, writerRoot, 0)
 	require.NoError(t, err)
 	var held []string

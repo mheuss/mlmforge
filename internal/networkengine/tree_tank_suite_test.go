@@ -79,7 +79,7 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(2), tree, child, 1, ptr(root), ptr(root), intPtr(0)), 2))
 
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child}}, testNodeUUID(9), 3))
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child}}, testNodeUUID(9), 3))
 
 		got, err := s.GetNodeIncludingRemoved(ctx, tree, child)
 		require.NoError(t, err)
@@ -200,7 +200,7 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(2), tree, child, 1, ptr(root), ptr(root), intPtr(0)), 2))
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(3), tree, recruit, 2, ptr(child), ptr(child), intPtr(0)), 3))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{recruit}}, testNodeUUID(9), 4))
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{recruit}}, testNodeUUID(9), 4))
 
 		sponsor, found, err := s.SponsorOf(ctx, tree, recruit)
 
@@ -214,7 +214,7 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(2), tree, child, 1, ptr(root), ptr(root), intPtr(0)), 2))
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(3), tree, recruit, 1, ptr(root), ptr(root), intPtr(1)), 3))
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{recruit}}, testNodeUUID(9), 4))
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{recruit}}, testNodeUUID(9), 4))
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(5), tree, recruit, 2, ptr(child), ptr(child), intPtr(0)), 5))
 
 		sponsor, found, err := s.SponsorOf(ctx, tree, recruit)

@@ -29,7 +29,7 @@ func (s *removalStub) RemoveMatrixNode(_ context.Context, structure, userID stri
 	return s.matrix, nil
 }
 
-func TestNodePlacedCall_SendsAMatrixPlacementThroughAddNodeAt(t *testing.T) {
+func TestNodePlacedCall_SendsAMatrixPlacementAsAPlaceStep(t *testing.T) {
 	engine := newFakeWriterEngine()
 	require.NoError(t, engine.CreateMatrixTree(context.Background(), writerTree, 3, "breadth_first"))
 	require.NoError(t, engine.AddRoot(context.Background(), writerTree, writerRoot, writeTime.Unix()))
@@ -37,15 +37,16 @@ func TestNodePlacedCall_SendsAMatrixPlacementThroughAddNodeAt(t *testing.T) {
 	p := NodePlacedPayload{TreeID: writerTree, UserID: writerChild, ParentID: writerRoot, SponsorID: writerRoot,
 		Position: &two, TreeType: treeTypeMatrix, EnrolledAt: writeTime}
 
-	call := nodePlacedCall(p)
-	_, err := call.apply(context.Background(), engine)
+	call := nodePlacedCall(p, testNodeUUID(1))
+	out, err := call.apply(context.Background(), engine)
 
 	require.NoError(t, err)
-	assert.Equal(t, "add_node_at", call.op)
-	assert.Equal(t, []Mutation{CheckAddNodeAt(writerChild, writerRoot, writerRoot, 2, writeTime.Unix())}, engine.placements)
+	assert.Equal(t, []RelocatedNode{{UserID: writerChild, ParentID: writerRoot, Position: p.Position, Depth: 1}}, out.relocated)
+	assert.Equal(t, "apply_change", call.op)
+	assert.Equal(t, [][]ChangeStep{placedSteps(p)}, engine.appliedSteps)
 }
 
-func TestNodePlacedCall_SendsABinaryPlacementThroughAddNodeWithItsPosition(t *testing.T) {
+func TestNodePlacedCall_SendsABinaryPlacementAsAPlaceStep(t *testing.T) {
 	engine := newFakeWriterEngine()
 	require.NoError(t, engine.CreateTree(context.Background(), writerTree, treeTypeBinary))
 	require.NoError(t, engine.AddRoot(context.Background(), writerTree, writerRoot, writeTime.Unix()))
@@ -53,12 +54,13 @@ func TestNodePlacedCall_SendsABinaryPlacementThroughAddNodeWithItsPosition(t *te
 	p := NodePlacedPayload{TreeID: writerTree, UserID: writerChild, ParentID: writerRoot, SponsorID: writerRoot,
 		Position: &one, TreeType: treeTypeBinary, EnrolledAt: writeTime}
 
-	call := nodePlacedCall(p)
-	_, err := call.apply(context.Background(), engine)
+	call := nodePlacedCall(p, testNodeUUID(1))
+	out, err := call.apply(context.Background(), engine)
 
 	require.NoError(t, err)
-	assert.Equal(t, "add_node", call.op)
-	assert.Equal(t, []Mutation{CheckAddNode(writerChild, writerRoot, writerRoot, writeTime.Unix(), WithPosition(1))}, engine.placements)
+	assert.Equal(t, []RelocatedNode{{UserID: writerChild, ParentID: writerRoot, Position: p.Position, Depth: 1}}, out.relocated)
+	assert.Equal(t, "apply_change", call.op)
+	assert.Equal(t, [][]ChangeStep{placedSteps(p)}, engine.appliedSteps)
 }
 
 func TestNodeRemovedCall_RefusesAMatrixPayloadWithNoMode(t *testing.T) {
@@ -104,7 +106,7 @@ func TestNodeRemovedCall_SendsAPromoteEarliestRemovalThroughRemoveMatrixNode(t *
 	assert.Equal(t, []string{"remove_matrix_node " + writerTree + " " + writerChild + " promote_earliest"}, stub.calls)
 	assert.Equal(t, engineOutcome{
 		responsored: stub.matrix.Responsored,
-		relocated:   stub.matrix.Relocated,
+		relocated:   []RelocatedNode{{UserID: writerOther, ParentID: writerRoot, Position: intPtr(0), Depth: 1}},
 		removed:     []string{writerChild},
 	}, out)
 }
@@ -127,7 +129,6 @@ func TestNodeRemovedCall_ReportsAHoldingTankRemovalsWholeSetAsRemoved(t *testing
 	assert.Equal(t, []string{"remove_matrix_node " + writerTree + " " + writerChild + " holding_tank"}, stub.calls)
 	assert.Equal(t, engineOutcome{
 		responsored: stub.matrix.Responsored,
-		relocated:   stub.matrix.Relocated,
 		removed:     []string{writerOther, writerChild},
 	}, out)
 }

@@ -47,7 +47,6 @@ func TestTreeConsumer_DeterministicRefusalsCarryErrUnprojectableEvent(t *testing
 			mustJSON(t, NodeRemovedPayload{TreeID: consumerTree, UserID: userChild})},
 		{"node_placed with a shape the engine cannot apply", EventTypeNodePlaced, "tree-" + consumerTree,
 			placed(func(p *NodePlacedPayload) { p.TreeType = "ring" })},
-		{"node_placed whose parent has no row", EventTypeNodePlaced, "tree-" + consumerTree, placed(func(*NodePlacedPayload) {})},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -71,20 +70,6 @@ type getNodeFailingStore struct{ TreeStore }
 
 func (getNodeFailingStore) GetNode(context.Context, string, string) (*TreeNodeRow, error) {
 	return nil, errors.New("connection reset by peer")
-}
-
-func TestTreeConsumer_AFailedParentReadIsNotUnprojectable(t *testing.T) {
-	transport := newRecordingTransport()
-	consumer := NewTreeEventConsumer(getNodeFailingStore{NewMemoryTreeStore()}, newEngineClientWithTransport(transport))
-	event := makeEvent(EventTypeNodePlaced, NodePlacedPayload{
-		TreeID: consumerTree, UserID: userChild, ParentID: userRoot, SponsorID: userRoot,
-		TreeType: treeTypeUnilevel, EnrolledAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
-	})
-
-	err := deliver(context.Background(), consumer, event)
-
-	require.EqualError(t, err, "get parent node: connection reset by peer")
-	assert.NotErrorIs(t, err, ErrUnprojectableEvent)
 }
 
 func TestTreeConsumer_RefusesATreeTypeTheStreamDoesNotRecord(t *testing.T) {
@@ -245,5 +230,5 @@ func TestTreeConsumer_ProjectsARootWhoseSponsorIsTheNilUUID(t *testing.T) {
 	require.NotNil(t, row)
 	assert.Equal(t, nilID, *row.SponsorID)
 	require.Len(t, transport.calls, 1)
-	assert.Equal(t, "add_root", transport.calls[0].op)
+	assert.Equal(t, "apply_change", transport.calls[0].op)
 }

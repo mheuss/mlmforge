@@ -1210,10 +1210,10 @@ mod tests {
                         }
                     }
                 }
-                if let (Step::Place { user_id, .. }, Some(i)) = (&mut step, again)
-                    && !detached.is_empty()
-                {
-                    *user_id = detached[i as usize % detached.len()];
+                if let (Step::Place { user_id, .. }, Some(i)) = (&mut step, again) {
+                    if !detached.is_empty() {
+                        *user_id = detached[i as usize % detached.len()];
+                    }
                 }
                 match &step {
                     Step::PlaceRoot { user_id, .. } | Step::Place { user_id, .. } => {
@@ -1253,12 +1253,16 @@ mod tests {
 
     fn change_set(w: u8, slots: bool) -> impl Strategy<Value = (u8, Vec<Step>)> {
         let pick = || proptest::option::weighted(0.4, any::<u8>());
+        let again = || proptest::option::weighted(0.2, any::<u8>());
         (1u8..=40).prop_flat_map(move |n| {
             (
                 Just(n),
-                proptest::collection::vec((any_step(n, w, slots), (pick(), pick(), pick())), 1..=8)
-                    .prop_map(with_pool)
-                    .prop_map(stamped),
+                proptest::collection::vec(
+                    (any_step(n, w, slots), (pick(), pick(), again())),
+                    1..=8,
+                )
+                .prop_map(with_pool)
+                .prop_map(stamped),
             )
         })
     }

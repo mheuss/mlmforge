@@ -1233,7 +1233,7 @@ return w.buildFromStream(ctx, tree, shape, projected, rows)
 
 **Problem:** A removal can tombstone more than one user and move survivors. The store has to follow all of it or none of it.
 
-**Solution:** The engine reports what moved, and `ProjectChange` takes it as one `RemovalProjection`. Postgres tombstones the removed set, then repoints sponsors, then moves the relocated rows, in one transaction. The memory twin stages the whole result and validates it before it changes a row.
+**Solution:** The engine reports what moved, and `ProjectChange` takes it as one `RemovalProjection`. In one transaction, Postgres enters the tanked users, tombstones the removed set, repoints sponsors, then moves the relocated rows. The memory twin stages the whole result and validates it before it changes a row.
 
 **Usage:**
 ```go

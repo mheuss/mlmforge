@@ -751,7 +751,7 @@ func runTreeStoreSuite(
 		require.True(t, backdated.UpdatedAt.Equal(stale),
 			"UpdatedAt read back as %v after setUpdatedAt, want %v", backdated.UpdatedAt, stale)
 
-		require.NoError(t, s.ProjectRejection(ctx, tree, testNodeUUID(1), 2))
+		require.NoError(t, s.ProjectRejection(ctx, tree, testNodeUUID(1), testNodeUUID(90), 2))
 
 		got, err := s.GetNodeIncludingRemoved(ctx, tree, user)
 		require.NoError(t, err)

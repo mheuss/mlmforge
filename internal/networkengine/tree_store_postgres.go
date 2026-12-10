@@ -27,8 +27,8 @@ type PostgresTreeStore struct {
 // redelivered event is skipped and reports zero rows instead of raising, while
 // the partial unique indexes still raise. Changing the arbiter changes which
 // conflict is silent.
-const insertNodeSQL = `INSERT INTO tree_nodes (id, tree_id, user_id, parent_id, sponsor_id, position, depth, enrolled_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+const insertNodeSQL = `INSERT INTO tree_nodes (id, tree_id, user_id, parent_id, sponsor_id, position, depth, enrolled_at, placed_version)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		 ON CONFLICT (id) DO NOTHING`
 
 const softDeleteRootSQL = `UPDATE tree_nodes SET removed_at = $3, updated_at = $3
@@ -75,7 +75,7 @@ func conflictError(err error) error {
 
 // treeNodeSelectColumns is the SELECT column list for tree_nodes queries.
 // Order must match the scanTreeNode/scanTreeNodes Scan call.
-const treeNodeSelectColumns = `id, tree_id, user_id, parent_id, sponsor_id, position, depth, enrolled_at, created_at, updated_at, removed_at, removed_by_event_id`
+const treeNodeSelectColumns = `id, tree_id, user_id, parent_id, sponsor_id, position, depth, enrolled_at, created_at, updated_at, removed_at, removed_by_event_id, placed_version, removed_version, rejected_by_event_id`
 
 const getNodeSQL = `SELECT ` + treeNodeSelectColumns + ` FROM tree_nodes WHERE tree_id = $1 AND user_id = $2 AND removed_at IS NULL`
 const getChildrenSQL = `SELECT ` + treeNodeSelectColumns + ` FROM tree_nodes WHERE tree_id = $1 AND parent_id = $2 AND removed_at IS NULL`
@@ -110,6 +110,7 @@ type execer interface {
 func insertNode(ctx context.Context, db execer, node TreeNodeRow) error {
 	tag, err := db.Exec(ctx, insertNodeSQL,
 		node.ID, node.TreeID, node.UserID, node.ParentID, node.SponsorID, node.Position, node.Depth, node.EnrolledAt,
+		node.PlacedVersion,
 	)
 	if err != nil {
 		if c := conflictError(err); c != nil {
@@ -172,7 +173,7 @@ func scanTreeNode(row pgx.Row) (*TreeNodeRow, error) {
 	err := row.Scan(
 		&n.ID, &n.TreeID, &n.UserID, &n.ParentID, &n.SponsorID,
 		&n.Position, &n.Depth, &n.EnrolledAt, &n.CreatedAt, &n.UpdatedAt, &n.RemovedAt,
-		&n.RemovedByEventID,
+		&n.RemovedByEventID, &n.PlacedVersion, &n.RemovedVersion, &n.RejectedByEventID,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -191,7 +192,7 @@ func scanTreeNodes(rows pgx.Rows) ([]TreeNodeRow, error) {
 		err := rows.Scan(
 			&n.ID, &n.TreeID, &n.UserID, &n.ParentID, &n.SponsorID,
 			&n.Position, &n.Depth, &n.EnrolledAt, &n.CreatedAt, &n.UpdatedAt, &n.RemovedAt,
-			&n.RemovedByEventID,
+			&n.RemovedByEventID, &n.PlacedVersion, &n.RemovedVersion, &n.RejectedByEventID,
 		)
 		if err != nil {
 			return nil, err
@@ -264,12 +265,13 @@ func (s *PostgresTreeStore) ProjectInsert(ctx context.Context, node TreeNodeRow,
 		return err
 	}
 	return s.project(ctx, node.TreeID, eventVersion, func(tx pgx.Tx) error {
+		node.PlacedVersion = eventVersion
 		return insertNode(ctx, tx, node)
 	})
 }
 
 const (
-	tombstoneRemovedSQL = `UPDATE tree_nodes SET removed_at = $4, updated_at = $4, removed_by_event_id = $3
+	tombstoneRemovedSQL = `UPDATE tree_nodes SET removed_at = $4, updated_at = $4, removed_by_event_id = $3, removed_version = $5
 		 WHERE tree_id = $1 AND user_id = ANY($2::text[]::uuid[]) AND removed_at IS NULL`
 	responsorRemovedSQL = `UPDATE tree_nodes AS n SET sponsor_id = m.new_sponsor_id, updated_at = $4
 		 FROM unnest($2::text[]::uuid[], $3::text[]::uuid[]) AS m(user_id, new_sponsor_id)
@@ -309,12 +311,13 @@ func (s *PostgresTreeStore) ProjectRemoval(
 	}
 	chunk := s.chunk()
 	return s.project(ctx, treeID, eventVersion, func(tx pgx.Tx) error {
-		return projectRemoval(ctx, tx, treeID, r, removalEventID, chunk)
+		return projectRemoval(ctx, tx, treeID, r, removalEventID, eventVersion, chunk)
 	})
 }
 
 // projectRemoval runs a removal's three steps in tx, in statements that write at most chunk rows.
-func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProjection, removalEventID string, chunk int) error {
+func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProjection, removalEventID string,
+	eventVersion int64, chunk int) error {
 	// Tombstones first. A relocation run before them collides with the slot a
 	// removed row still holds.
 	at, err := tombstoneTime(ctx, tx)
@@ -324,7 +327,7 @@ func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProj
 	var tombstoned int64
 	for lo := 0; lo < len(r.Users); lo += chunk {
 		hi := min(lo+chunk, len(r.Users))
-		tag, err := tx.Exec(ctx, tombstoneRemovedSQL, treeID, r.Users[lo:hi], removalEventID, at)
+		tag, err := tx.Exec(ctx, tombstoneRemovedSQL, treeID, r.Users[lo:hi], removalEventID, at, eventVersion)
 		if err != nil {
 			return fmt.Errorf("tombstone removed users in tree %s, %s: %w", treeID, chunkRange(lo, hi, len(r.Users)), err)
 		}
@@ -424,18 +427,65 @@ func removalAlreadyHeld(ctx context.Context, tx pgx.Tx, treeID string, users []s
 	return stampsCoverExactly(stamped, users), nil
 }
 
-const softDeleteRejectedSQL = `UPDATE tree_nodes SET removed_at = $3, updated_at = $3
+const softDeleteRejectedSQL = `UPDATE tree_nodes SET removed_at = $3, updated_at = $3, removed_version = $5, rejected_by_event_id = $4
 		 WHERE tree_id = $1 AND id = $2 AND removed_at IS NULL`
 
-func (s *PostgresTreeStore) ProjectRejection(ctx context.Context, treeID, rejectedEventID string, eventVersion int64) error {
+func (s *PostgresTreeStore) ProjectRejection(ctx context.Context, treeID, rejectedEventID, rejectionEventID string,
+	eventVersion int64) error {
 	return s.project(ctx, treeID, eventVersion, func(tx pgx.Tx) error {
 		at, err := tombstoneTime(ctx, tx)
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, softDeleteRejectedSQL, treeID, rejectedEventID, at)
+		_, err = tx.Exec(ctx, softDeleteRejectedSQL, treeID, rejectedEventID, at, rejectionEventID, eventVersion)
 		return err
 	})
+}
+
+const holdingTankSQL = `SELECT user_id::text, COALESCE(sponsor_id::text, ''), enrolled_at, first_placed_version, entered_version
+		 FROM holding_tank
+		 WHERE tree_id = $1 AND left_at IS NULL AND ($2::uuid IS NULL OR sponsor_id = $2::uuid)`
+
+func (s *PostgresTreeStore) HoldingTank(ctx context.Context, treeID string, sponsorID *string, order TankOrder) ([]TankEntry, error) {
+	if err := refuseNilOrder(treeID, order); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, holdingTankSQL, treeID, sponsorID)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (TankEntry, error) {
+		var e TankEntry
+		var enrolledAt time.Time
+		err := row.Scan(&e.UserID, &e.SponsorID, &enrolledAt, &e.FirstPlacedVersion, &e.EnteredVersion)
+		e.EnrolledAt = enrolledAt.Unix()
+		return e, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return SortTank(entries, order), nil
+}
+
+const sponsorOfSQL = `SELECT sponsor_id::text FROM (
+		   (SELECT sponsor_id, 1 AS rank FROM tree_nodes
+		     WHERE tree_id = $1 AND user_id = $2 AND rejected_by_event_id IS NULL
+		     ORDER BY placed_version DESC LIMIT 1)
+		   UNION ALL
+		   SELECT sponsor_id, 2 AS rank FROM holding_tank
+		     WHERE tree_id = $1 AND user_id = $2 AND left_at IS NULL
+		 ) AS s WHERE sponsor_id IS NOT NULL ORDER BY rank LIMIT 1`
+
+func (s *PostgresTreeStore) SponsorOf(ctx context.Context, treeID, userID string) (string, bool, error) {
+	var sponsor string
+	err := s.pool.QueryRow(ctx, sponsorOfSQL, treeID, userID).Scan(&sponsor)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return sponsor, true, nil
 }
 
 // project runs write in one transaction that refuses an event below the tree's

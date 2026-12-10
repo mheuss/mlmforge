@@ -430,3 +430,85 @@ func TestMigrations_QualificationHistoryPeriodCollationDownUp(t *testing.T) {
 		require.ErrorIs(t, err, migrate.ErrNoChange, "restore the shared container to head")
 	}
 }
+
+// TestMigrations_HoldingTankDownUp checks that migration 000013 creates and drops the tank table.
+func TestMigrations_HoldingTankDownUp(t *testing.T) {
+	m := migrateShared(t)
+	tableExists := func() bool {
+		return sharedRowExists(t, `SELECT 1 FROM information_schema.tables
+			WHERE table_schema = 'public' AND table_name = 'holding_tank'`)
+	}
+
+	require.True(t, tableExists(), "table present at head")
+	require.NoError(t, m.Migrate(12), "migrate down to version 12 (drops 000013)")
+	require.False(t, tableExists(), "table present after migrating down to 12")
+	require.NoError(t, m.Migrate(13), "migrate back up to version 13")
+	require.True(t, tableExists(), "table absent after migrating up to 13")
+}
+
+// TestMigrations_TreeNodesVersionsDownUp checks that migration 000014 adds and drops its columns.
+func TestMigrations_TreeNodesVersionsDownUp(t *testing.T) {
+	m := migrateShared(t)
+	columnExists := func(name, nullable string) bool {
+		return sharedRowExists(t, `SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'tree_nodes' AND column_name = $1 AND is_nullable = $2`,
+			name, nullable)
+	}
+	all := func() []bool {
+		return []bool{columnExists("placed_version", "NO"), columnExists("removed_version", "YES"),
+			columnExists("rejected_by_event_id", "YES")}
+	}
+
+	require.Equal(t, []bool{true, true, true}, all(), "columns present at head")
+	require.NoError(t, m.Migrate(13), "migrate down to version 13 (drops 000014)")
+	require.Equal(t, []bool{false, false, false}, all(), "columns present after migrating down to 13")
+	require.NoError(t, m.Migrate(14), "migrate back up to version 14")
+	require.Equal(t, []bool{true, true, true}, all(), "columns present after migrating up to 14")
+}
+
+func TestMigrations_TreeNodesVersionsFailsOnATableThatHoldsRows(t *testing.T) {
+	m := migrateShared(t)
+	require.NoError(t, m.Migrate(13), "migrate down to version 13 (drops 000014)")
+	pool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	_, err = pool.Exec(context.Background(), `INSERT INTO tree_nodes (tree_id, user_id, depth, enrolled_at)
+		VALUES (gen_random_uuid(), gen_random_uuid(), 0, now())`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := pool.Exec(context.Background(), `DELETE FROM tree_nodes`)
+		assert.NoError(t, err, "delete the row this test inserted")
+		assert.NoError(t, m.Force(13), "set the migration record to 13, clean")
+	})
+
+	err = m.Migrate(14)
+
+	require.ErrorContains(t, err, `column "placed_version" of relation "tree_nodes" contains null values`)
+}
+
+// migrateShared returns a migrator for the shared container, restored to head when the test ends.
+func migrateShared(t *testing.T) *migrate.Migrate {
+	t.Helper()
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	absPath, err := filepath.Abs("../../migrations")
+	require.NoError(t, err)
+	m, err := migrate.New(fmt.Sprintf("file://%s", absPath), migrationContainer.DSN)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = m.Close() })
+	requireCleanContainer(t, m)
+	t.Cleanup(restoreHead(t, m))
+	return m
+}
+
+// sharedRowExists reports whether query returns a row in the shared container.
+func sharedRowExists(t *testing.T, query string, args ...any) bool {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+	require.NoError(t, err)
+	defer pool.Close()
+	var exists bool
+	require.NoError(t, pool.QueryRow(context.Background(), "SELECT EXISTS ("+query+")", args...).Scan(&exists))
+	return exists
+}

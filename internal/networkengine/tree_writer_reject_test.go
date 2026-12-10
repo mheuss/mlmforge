@@ -209,7 +209,7 @@ func TestTreeWriterCatchUp_RedeliversAnAppliedRejection(t *testing.T) {
 	mustPlace(t, env, writerChild, nil)
 	placed := streamEvents(t, env.events, TreeStreamName(writerTree))[1]
 	rejection := appendRejection(t, env, placed)
-	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, placed.ID, 3))
+	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, placed.ID, testNodeUUID(90), 3))
 	w, engine := env.writer()
 
 	res, err := w.Place(context.Background(), placeRequest(writerOther, nil))
@@ -239,7 +239,7 @@ func TestTreeWriter_RefusesAnAppliedRejectionThatNamesTheWrongEvent(t *testing.T
 				RejectedType: EventTypeNodePlaced, Reason: "appended by the test"}
 			c.mutate(&p)
 			bad := appendDirect(t, env.events, EventTypeEventRejected, p)
-			require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), 3))
+			require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), testNodeUUID(90), 3))
 			want := fmt.Sprintf("rejection %s at version 3 of stream %s names event %s (%s), and version 2 holds event %s (%s); nothing was appended",
 				bad.ID, TreeStreamName(writerTree), p.RejectedEventID, p.RejectedType, placed.ID, EventTypeNodePlaced) +
 				fmt.Sprintf("; the build had also failed: load tree %s; nothing was appended: build tree %s at stage replay: "+
@@ -294,7 +294,7 @@ func TestTreeWriterCatchUp_RefusesAnAppliedRejectionThatNamesTheWrongEvent(t *te
 		TreeID: writerTree, RejectedEventID: other, RejectedVersion: 2,
 		RejectedType: EventTypeNodePlaced, Reason: "appended by the test",
 	})
-	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), 3))
+	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), testNodeUUID(90), 3))
 	w, _ := env.writer()
 
 	_, err := w.catchUp(context.Background(), writerTree, stream, unilevelShape, bad, 3, true)
@@ -396,7 +396,7 @@ func TestTreeWriter_RefusesAnAppliedRejectionWithATamperedVersion(t *testing.T) 
 		TreeID: writerTree, RejectedEventID: placed.ID, RejectedVersion: 1,
 		RejectedType: EventTypeNodePlaced, Reason: "appended by the test",
 	})
-	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), 3))
+	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), testNodeUUID(90), 3))
 	want := fmt.Sprintf("rejection %s at version 3 of stream %s names rejected version 1, not 2; nothing was appended", bad.ID, stream) +
 		fmt.Sprintf("; the build had also failed: load tree %s; nothing was appended: build tree %s at stage replay: "+
 			"reached version 1 of projected version 3; event %s at version 3 of type %s failed; "+
@@ -919,12 +919,12 @@ type rejectionFailingStore struct {
 	failures int
 }
 
-func (s *rejectionFailingStore) ProjectRejection(ctx context.Context, treeID, rejectedEventID string, eventVersion int64) error {
+func (s *rejectionFailingStore) ProjectRejection(ctx context.Context, treeID, rejectedEventID, rejectionEventID string, eventVersion int64) error {
 	if s.failures > 0 {
 		s.failures--
 		return errors.New("connection reset by peer")
 	}
-	return s.TreeStore.ProjectRejection(ctx, treeID, rejectedEventID, eventVersion)
+	return s.TreeStore.ProjectRejection(ctx, treeID, rejectedEventID, rejectionEventID, eventVersion)
 }
 
 func TestTreeWriterReject_ARerunProjectsAPendingRejectionAndAppendsNothing(t *testing.T) {

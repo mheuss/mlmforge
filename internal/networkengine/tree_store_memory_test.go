@@ -390,7 +390,7 @@ func TestMemoryTreeStore_ProjectRejectionNamesTheRefusedID(t *testing.T) {
 	s := NewMemoryTreeStore()
 	seedBadIDTree(t, s, tree, root, child, recruit)
 
-	err := s.ProjectRejection(context.Background(), tree, "rej-1", 4)
+	err := s.ProjectRejection(context.Background(), tree, "rej-1", testNodeUUID(90), 4)
 
 	require.EqualError(t, err, `project rejection in tree `+tree+`: rejected_event_id "rej-1" is not a UUID; nothing was written`)
 }

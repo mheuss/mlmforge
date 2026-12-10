@@ -65,7 +65,7 @@ func timeRelocation(t *testing.T, it *writerIntegration, treeID string, removed 
 	tx, err := it.pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
-	_, err = tx.Exec(ctx, tombstoneRemovedSQL, treeID, removed, testNodeUUID(999_998), at)
+	_, err = tx.Exec(ctx, tombstoneRemovedSQL, treeID, removed, testNodeUUID(999_998), at, int64(1))
 	require.NoError(t, err)
 	args := relocateArgs(treeID, moves, at)
 	start := time.Now()

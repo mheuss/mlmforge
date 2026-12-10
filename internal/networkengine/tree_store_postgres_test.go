@@ -361,15 +361,15 @@ func TestPostgresTreeStore_RemovalStampLookupReadsOnlyTheStampedRow(t *testing.T
 	// Enough rows that a sequential scan costs more than the index. At 50
 	// rows Postgres was seen to prefer the scan with the index present.
 	_, err := store.pool.Exec(ctx, `
-		INSERT INTO tree_nodes (tree_id, user_id, depth, enrolled_at, removed_at, removed_by_event_id)
-		SELECT $1, gen_random_uuid(), 1, now(),
+		INSERT INTO tree_nodes (tree_id, user_id, depth, enrolled_at, placed_version, removed_at, removed_by_event_id)
+		SELECT $1, gen_random_uuid(), 1, now(), 1,
 		       CASE WHEN g % 2 = 0 THEN now() END,
 		       CASE WHEN g % 2 = 0 THEN gen_random_uuid() END
 		FROM generate_series(1, 5000) g`, tree1)
 	require.NoError(t, err)
 	_, err = store.pool.Exec(ctx, `
-		INSERT INTO tree_nodes (tree_id, user_id, depth, enrolled_at, removed_at, removed_by_event_id)
-		VALUES ($1, gen_random_uuid(), 1, now(), now(), $2)`, tree1, stamp)
+		INSERT INTO tree_nodes (tree_id, user_id, depth, enrolled_at, placed_version, removed_at, removed_by_event_id)
+		VALUES ($1, gen_random_uuid(), 1, now(), 1, now(), $2)`, tree1, stamp)
 	require.NoError(t, err)
 	_, err = store.pool.Exec(ctx, `ANALYZE tree_nodes`)
 	require.NoError(t, err)
@@ -607,7 +607,7 @@ func TestPostgresTreeStore_ARejectionThatWaitedOnTheLockStampsAfterIt(t *testing
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() {
-		done <- store.ProjectRejection(ctx, tree, r2, 3)
+		done <- store.ProjectRejection(ctx, tree, r2, testNodeUUID(90), 3)
 	}()
 	waitForLockWaiters(t, store.pool, 1)
 	_, err = holder.Exec(ctx,

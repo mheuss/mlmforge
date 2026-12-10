@@ -55,7 +55,7 @@ func (s writeCountingStore) ProjectRemoval(context.Context, string, RemovalProje
 	return nil
 }
 
-func (s writeCountingStore) ProjectRejection(context.Context, string, string, int64) error {
+func (s writeCountingStore) ProjectRejection(context.Context, string, string, string, int64) error {
 	s.t.Error("the load wrote a rejection")
 	return nil
 }

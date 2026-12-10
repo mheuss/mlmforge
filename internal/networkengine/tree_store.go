@@ -24,6 +24,27 @@ type TreeNodeRow struct {
 	UpdatedAt        time.Time
 	RemovedAt        *time.Time
 	RemovedByEventID *string
+	// The stream versions of the events that placed and tombstoned the row.
+	PlacedVersion  int64
+	RemovedVersion *int64
+	// The rejection that tombstoned the row, when one did.
+	RejectedByEventID *string
+}
+
+// tankRow represents a row in the holding_tank table.
+type tankRow struct {
+	treeID             string
+	userID             string
+	entryReason        string
+	sponsorID          *string
+	enrolledAt         time.Time
+	placedVersion      *int64
+	firstPlacedVersion *int64
+	enteredVersion     int64
+	enteredAt          time.Time
+	enteredByEventID   string
+	leftAt             *time.Time
+	leftByEventID      *string
 }
 
 // RemovalProjection is what one removal changes in the store.
@@ -94,9 +115,20 @@ type TreeStore interface {
 	// eventVersion - 1.
 	UndoRootProjection(ctx context.Context, treeID, userID string, eventVersion int64) error
 
-	// ProjectRejection soft-deletes the tree's active rows whose ID is
-	// rejectedEventID, and records eventVersion as the tree's projected version.
-	ProjectRejection(ctx context.Context, treeID, rejectedEventID string, eventVersion int64) error
+	// ProjectRejection soft-deletes the tree's active row whose ID is
+	// rejectedEventID, stamps it with rejectionEventID, and records
+	// eventVersion as the tree's projected version.
+	ProjectRejection(ctx context.Context, treeID, rejectedEventID, rejectionEventID string, eventVersion int64) error
+
+	// HoldingTank returns the tree's active holding-tank entries in order's
+	// listing order. A non-nil sponsorID keeps only that sponsor's entries.
+	HoldingTank(ctx context.Context, treeID string, sponsorID *string, order TankOrder) ([]TankEntry, error)
+
+	// SponsorOf returns the sponsor the user's latest placement in the tree
+	// records, counting removed placements and skipping rejected ones. A user
+	// with no such placement falls back to their active holding-tank entry.
+	// found is false when neither names a sponsor.
+	SponsorOf(ctx context.Context, treeID, userID string) (sponsorID string, found bool, err error)
 }
 
 // ProjectionRefusedError reports a projection whose event version was below
@@ -116,6 +148,14 @@ func (e *ProjectionRefusedError) Error() string {
 func checkEventVersion(treeID string, eventVersion int64) error {
 	if eventVersion < 1 {
 		return fmt.Errorf("tree %s was given event version %d, below 1; nothing was written", treeID, eventVersion)
+	}
+	return nil
+}
+
+// refuseNilOrder refuses a holding-tank read given no listing order.
+func refuseNilOrder(treeID string, order TankOrder) error {
+	if order == nil {
+		return fmt.Errorf("read the holding tank of tree %s: the read was given no tank order", treeID)
 	}
 	return nil
 }

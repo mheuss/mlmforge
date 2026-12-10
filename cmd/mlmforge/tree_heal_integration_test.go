@@ -67,8 +67,8 @@ func TestTreeAddRoot_ExitsThreeThenTreeLoadHeals(t *testing.T) {
 func holdChildInsert(t *testing.T, treeID, userID, parentID string) pgx.Tx {
 	t.Helper()
 	tx := holdTx(t)
-	_, err := tx.Exec(context.Background(), `INSERT INTO tree_nodes (id, tree_id, user_id, parent_id, sponsor_id, depth, enrolled_at)
-VALUES (gen_random_uuid(), $1, $2, $3, $3, 1, now())`, treeID, userID, parentID)
+	_, err := tx.Exec(context.Background(), `INSERT INTO tree_nodes (id, tree_id, user_id, parent_id, sponsor_id, depth, enrolled_at, placed_version)
+VALUES (gen_random_uuid(), $1, $2, $3, $3, 1, now(), 1)`, treeID, userID, parentID)
 	require.NoError(t, err)
 	return tx
 }

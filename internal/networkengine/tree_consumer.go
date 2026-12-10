@@ -443,7 +443,7 @@ func (c *TreeEventConsumer) handleEventRejected(ctx context.Context, event platf
 	if err != nil {
 		return fmt.Errorf("event_rejected %s names rejected_event_id %q, which is not a UUID: %w", event.ID, p.RejectedEventID, err)
 	}
-	if err := c.store.ProjectRejection(ctx, p.TreeID, rejected.String(), event.Version); err != nil {
+	if err := c.store.ProjectRejection(ctx, p.TreeID, rejected.String(), event.ID, event.Version); err != nil {
 		return fmt.Errorf("project event_rejected %s: %w", event.ID, err)
 	}
 	return nil

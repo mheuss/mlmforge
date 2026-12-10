@@ -367,8 +367,8 @@ func holdProjectionRow(t *testing.T, treeID string) {
 // holdUserRowInsert inserts an active row for userID in treeID and holds it uncommitted until the test ends.
 func holdUserRowInsert(t *testing.T, treeID, userID, parentID string) {
 	t.Helper()
-	_, err := holdTx(t).Exec(context.Background(), `INSERT INTO tree_nodes (id, tree_id, user_id, parent_id, sponsor_id, depth, enrolled_at)
-VALUES (gen_random_uuid(), $1, $2, $3, $3, 1, now())`, treeID, userID, parentID)
+	_, err := holdTx(t).Exec(context.Background(), `INSERT INTO tree_nodes (id, tree_id, user_id, parent_id, sponsor_id, depth, enrolled_at, placed_version)
+VALUES (gen_random_uuid(), $1, $2, $3, $3, 1, now(), 1)`, treeID, userID, parentID)
 	require.NoError(t, err)
 }
 

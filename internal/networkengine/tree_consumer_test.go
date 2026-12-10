@@ -2981,9 +2981,9 @@ func (s *writeSpyStore) UndoRootProjection(ctx context.Context, treeID, userID s
 	return s.MemoryTreeStore.UndoRootProjection(ctx, treeID, userID, v)
 }
 
-func (s *writeSpyStore) ProjectRejection(ctx context.Context, treeID, eventID string, v int64) error {
+func (s *writeSpyStore) ProjectRejection(ctx context.Context, treeID, eventID, rejectionID string, v int64) error {
 	s.writes = append(s.writes, "ProjectRejection")
-	return s.MemoryTreeStore.ProjectRejection(ctx, treeID, eventID, v)
+	return s.MemoryTreeStore.ProjectRejection(ctx, treeID, eventID, rejectionID, v)
 }
 
 func TestTreeConsumer_AMatrixRemovalWhoseReplyWasLostRefusesAndWritesNothing(t *testing.T) {

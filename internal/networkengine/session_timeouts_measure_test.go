@@ -101,7 +101,7 @@ func generateMeasuredTree(t *testing.T, es *platform.PostgresEventStore, engine 
 	for i := 1; i < n; i++ {
 		depth[i] = depth[measureParent(i)] + 1
 	}
-	cols := []string{"id", "tree_id", "user_id", "parent_id", "sponsor_id", "position", "depth", "enrolled_at"}
+	cols := []string{"id", "tree_id", "user_id", "parent_id", "sponsor_id", "position", "depth", "enrolled_at", "placed_version"}
 	_, err := pool.CopyFrom(ctx, pgx.Identifier{"tree_nodes"}, cols, pgx.CopyFromSlice(n, func(i int) ([]any, error) {
 		var parent any
 		sponsor := measureUser(0)
@@ -109,7 +109,7 @@ func generateMeasuredTree(t *testing.T, es *platform.PostgresEventStore, engine 
 			parent = measureUser(measureParent(i))
 			sponsor = measureUser(measureParent(i))
 		}
-		return []any{tree.eventIDs[i], tree.id, measureUser(i), parent, sponsor, nil, depth[i], enrolled}, nil
+		return []any{tree.eventIDs[i], tree.id, measureUser(i), parent, sponsor, nil, depth[i], enrolled, int64(i + 1)}, nil
 	}))
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, "INSERT INTO tree_projections (tree_id, projected_version) VALUES ($1, $2)", tree.id, tree.version)
@@ -309,7 +309,7 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 			return err
 		}),
 		measure(t, "TreeStore.ProjectRejection (one leaf)", nil, nil, func(run int) error {
-			return store.ProjectRejection(ctx, tree.id, tree.eventIDs[n-1-run], next())
+			return store.ProjectRejection(ctx, tree.id, tree.eventIDs[n-1-run], testNodeUUID(90), next())
 		}),
 		measure(t, "SnapshotStore.Delete (stored row)", nil,
 			func(run int) {
@@ -480,7 +480,7 @@ func generateMatrixTree(t *testing.T, es *platform.PostgresEventStore, engine *E
 	for i := 1; i < n; i++ {
 		depth[i] = depth[m.parent(i)] + 1
 	}
-	cols := []string{"id", "tree_id", "user_id", "parent_id", "sponsor_id", "position", "depth", "enrolled_at"}
+	cols := []string{"id", "tree_id", "user_id", "parent_id", "sponsor_id", "position", "depth", "enrolled_at", "placed_version"}
 	_, err := pool.CopyFrom(ctx, pgx.Identifier{"tree_nodes"}, cols, pgx.CopyFromSlice(n, func(i int) ([]any, error) {
 		var parent, position any
 		sponsor := measureUser(0)
@@ -489,7 +489,7 @@ func generateMatrixTree(t *testing.T, es *platform.PostgresEventStore, engine *E
 			sponsor = measureUser(m.parent(i))
 			position = m.position(i)
 		}
-		return []any{tree.eventIDs[i], tree.id, measureUser(i), parent, sponsor, position, depth[i], enrolled}, nil
+		return []any{tree.eventIDs[i], tree.id, measureUser(i), parent, sponsor, position, depth[i], enrolled, int64(i + 1)}, nil
 	}))
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, "INSERT INTO tree_projections (tree_id, projected_version) VALUES ($1, $2)", tree.id, tree.version)
@@ -536,7 +536,7 @@ func measureMatrixRemovals(t *testing.T, chunk int) {
 			one := relocationReplay(tree.id, projection.Relocated[:min(defaultRemovalChunk, len(projection.Relocated))])
 			at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 			one.prep = tombstoneRemovedSQL
-			one.prepArgs = func() []any { return []any{tree.id, projection.Users, eventID, at} }
+			one.prepArgs = func() []any { return []any{tree.id, projection.Users, eventID, at, tree.version} }
 			plan := explainRolledBack(t, ctx, pool, one)
 			t.Logf("plan for one relocation chunk, before the timed run and rolled back:\n%s", strings.Join(plan, "\n"))
 		}
@@ -588,7 +588,7 @@ func breakdownPass(t *testing.T, ctx context.Context, pool *pgxpool.Pool, treeID
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
 	begin := time.Now()
-	tag, err := tx.Exec(ctx, tombstoneRemovedSQL, treeID, outcome.removed, nextEventUUID(), at)
+	tag, err := tx.Exec(ctx, tombstoneRemovedSQL, treeID, outcome.removed, nextEventUUID(), at, int64(1))
 	require.NoError(t, err)
 	tombstone := time.Since(begin)
 	require.EqualValues(t, len(outcome.removed), tag.RowsAffected(), "rows tombstoned")

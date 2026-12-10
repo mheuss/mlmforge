@@ -207,8 +207,8 @@ func TestTreeLoad_ReadsTheStoredRows(t *testing.T) {
 	// One active row for the orphan, with no projection row beside it.
 	_, err := pool.Exec(t.Context(), `INSERT INTO tree_nodes
 		(id, tree_id, user_id, parent_id, sponsor_id, position, depth, enrolled_at,
-		 created_at, updated_at, removed_at, removed_by_event_id)
-		VALUES ($1, $2, $3, $4, $5, NULL, 1, $6, now(), now(), NULL, NULL)`,
+		 created_at, updated_at, removed_at, removed_by_event_id, placed_version)
+		VALUES ($1, $2, $3, $4, $5, NULL, 1, $6, now(), now(), NULL, NULL, 1)`,
 		testTreeID(110), tree, orphan, absent, absent, time.Unix(1, 0).UTC())
 	require.NoError(t, err)
 

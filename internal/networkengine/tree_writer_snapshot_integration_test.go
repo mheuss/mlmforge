@@ -106,7 +106,7 @@ func TestTreeWriterSnapshot_AStraySnapshotOfARejectedEventIsDeletedAtLoad(t *tes
 		Reason: "appended by the test"})
 	require.NoError(t, err)
 	require.NoError(t, it.events.Append(ctx, stream, snapshotInterval, []platform.NewEvent{rejection}))
-	require.NoError(t, it.store.ProjectRejection(ctx, tree, rejected.ID, snapshotInterval+1))
+	require.NoError(t, it.store.ProjectRejection(ctx, tree, rejected.ID, testNodeUUID(90), snapshotInterval+1))
 	_, found, err := it.snapshots.Get(ctx, tree)
 	require.NoError(t, err)
 	require.True(t, found, "the stray writer stored no snapshot")

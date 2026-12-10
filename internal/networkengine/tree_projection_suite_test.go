@@ -90,7 +90,7 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 			Responsored: []Responsored{{UserID: recruit, NewSponsorID: root}},
 			Relocated:   []Relocation{{UserID: recruit, ParentID: root, Position: 5, Depth: 1}}}, testNodeUUID(9)),
 		{"rejection with every id valid", func(ctx context.Context, s TreeStore) error {
-			return s.ProjectRejection(ctx, tree, testNodeUUID(2), 4)
+			return s.ProjectRejection(ctx, tree, testNodeUUID(2), testNodeUUID(90), 4)
 		}},
 		{"undo root with every id valid", func(ctx context.Context, s TreeStore) error {
 			return s.UndoRootProjection(ctx, tree, root, 3)
@@ -118,10 +118,10 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 		remove("relocated parent_id", tree, RemovalProjection{Users: []string{child},
 			Relocated: []Relocation{{UserID: recruit, ParentID: notAUUID, Position: 5, Depth: 1}}}, testNodeUUID(9)),
 		{"rejection tree_id", func(ctx context.Context, s TreeStore) error {
-			return s.ProjectRejection(ctx, notAUUID, testNodeUUID(2), 4)
+			return s.ProjectRejection(ctx, notAUUID, testNodeUUID(2), testNodeUUID(90), 4)
 		}},
 		{"rejection rejected_event_id", func(ctx context.Context, s TreeStore) error {
-			return s.ProjectRejection(ctx, tree, notAUUID, 4)
+			return s.ProjectRejection(ctx, tree, notAUUID, testNodeUUID(90), 4)
 		}},
 		{"undo root tree_id", func(ctx context.Context, s TreeStore) error {
 			return s.UndoRootProjection(ctx, notAUUID, root, 3)
@@ -228,7 +228,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 				return s.ProjectRemoval(ctx, tree, onlyChild, testNodeUUID(9), 2)
 			}},
 			{"UndoRootProjection", func() error { return s.UndoRootProjection(ctx, tree, root, 1) }},
-			{"ProjectRejection", func() error { return s.ProjectRejection(ctx, tree, childRow.ID, 4) }},
+			{"ProjectRejection", func() error { return s.ProjectRejection(ctx, tree, childRow.ID, testNodeUUID(90), 4) }},
 		}
 		for _, c := range calls {
 			assert.ErrorIs(t, c.call(), context.Canceled, c.name)
@@ -736,7 +736,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 
-		require.NoError(t, s.ProjectRejection(ctx, tree, childRow.ID, 3))
+		require.NoError(t, s.ProjectRejection(ctx, tree, childRow.ID, testNodeUUID(90), 3))
 
 		got := readProjectionState(t, s, tree, root, child)
 		assert.Equal(t, int64(3), got.version)
@@ -752,10 +752,10 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		ctx := context.Background()
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
-		require.NoError(t, s.ProjectRejection(ctx, tree, childRow.ID, 3))
+		require.NoError(t, s.ProjectRejection(ctx, tree, childRow.ID, testNodeUUID(90), 3))
 		before := readProjectionState(t, s, tree, root, child)
 
-		require.NoError(t, s.ProjectRejection(ctx, tree, childRow.ID, 3))
+		require.NoError(t, s.ProjectRejection(ctx, tree, childRow.ID, testNodeUUID(90), 3))
 
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child))
 	})
@@ -765,7 +765,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		ctx := context.Background()
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 
-		require.NoError(t, s.ProjectRejection(ctx, tree, testNodeUUID(8), 3))
+		require.NoError(t, s.ProjectRejection(ctx, tree, testNodeUUID(8), testNodeUUID(90), 3))
 
 		got := readProjectionState(t, s, tree, root)
 		assert.Equal(t, int64(3), got.version, "ProjectRejection returned nil; the projected version is not 3")
@@ -776,7 +776,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 	t.Run("a rejection on a tree with no projection row creates it", func(t *testing.T) {
 		s := newStore(t)
 
-		require.NoError(t, s.ProjectRejection(context.Background(), tree, testNodeUUID(8), 2))
+		require.NoError(t, s.ProjectRejection(context.Background(), tree, testNodeUUID(8), testNodeUUID(90), 2))
 
 		got := readProjectionState(t, s, tree)
 		assert.True(t, got.found)
@@ -790,7 +790,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 3))
 		before := readProjectionState(t, s, tree, root, child)
 
-		err := s.ProjectRejection(ctx, tree, childRow.ID, 2)
+		err := s.ProjectRejection(ctx, tree, childRow.ID, testNodeUUID(90), 2)
 
 		var refused *ProjectionRefusedError
 		require.ErrorAs(t, err, &refused)
@@ -806,7 +806,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectRemoval(ctx, tree, onlyChild, testNodeUUID(9), 3))
 		before := readProjectionState(t, s, tree, child)
 
-		require.NoError(t, s.ProjectRejection(ctx, tree, childRow.ID, 4))
+		require.NoError(t, s.ProjectRejection(ctx, tree, childRow.ID, testNodeUUID(90), 4))
 
 		got := readProjectionState(t, s, tree, child)
 		assert.Equal(t, int64(4), got.version)
@@ -841,7 +841,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		cancelled, cancel := context.WithCancel(ctx)
 		cancel()
 
-		require.ErrorIs(t, s.ProjectRejection(cancelled, tree, childRow.ID, 3), context.Canceled)
+		require.ErrorIs(t, s.ProjectRejection(cancelled, tree, childRow.ID, testNodeUUID(90), 3), context.Canceled)
 
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child))
 	})
@@ -849,7 +849,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 	t.Run("a rejection at event version 0 is refused and writes nothing", func(t *testing.T) {
 		s := newStore(t)
 
-		err := s.ProjectRejection(context.Background(), tree, childRow.ID, 0)
+		err := s.ProjectRejection(context.Background(), tree, childRow.ID, testNodeUUID(90), 0)
 
 		require.EqualError(t, err, "tree "+tree+" was given event version 0, below 1; nothing was written")
 		assert.False(t, readProjectionState(t, s, tree).found)
@@ -1169,7 +1169,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		}{
 			{"ProjectInsert", func() error { return s.ProjectInsert(ctx, low, 2) }},
 			{"ProjectRemoval", func() error { return s.ProjectRemoval(ctx, upper, onlyChild, testNodeUUID(9), 2) }},
-			{"ProjectRejection", func() error { return s.ProjectRejection(ctx, upper, childRow.ID, 2) }},
+			{"ProjectRejection", func() error { return s.ProjectRejection(ctx, upper, childRow.ID, testNodeUUID(90), 2) }},
 		}
 		for _, c := range calls {
 			var refused *ProjectionRefusedError
@@ -1215,7 +1215,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		below := fmt.Sprintf("tree %s was given event version 0, below 1; nothing was written", upTree)
 		upRow := makeUUIDNode(testNodeUUID(12), upTree, hexUser(2), 1, ptr(r), ptr(r), intPtr(0))
 		assert.EqualError(t, s.ProjectInsert(ctx, upRow, 0), below, "ProjectInsert")
-		assert.EqualError(t, s.ProjectRejection(ctx, upTree, testNodeUUID(12), 0), below, "ProjectRejection")
+		assert.EqualError(t, s.ProjectRejection(ctx, upTree, testNodeUUID(12), testNodeUUID(90), 0), below, "ProjectRejection")
 		assert.EqualError(t, s.UndoRootProjection(ctx, upTree, upRoot, 0), below, "UndoRootProjection")
 	})
 
@@ -1266,7 +1266,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 
-		require.NoError(t, s.ProjectRejection(ctx, tree, strings.ToUpper(childRow.ID), 3))
+		require.NoError(t, s.ProjectRejection(ctx, tree, strings.ToUpper(childRow.ID), testNodeUUID(90), 3))
 
 		got := readProjectionState(t, s, tree, child)
 		require.NotNil(t, got.rows[child])
@@ -1295,7 +1295,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 
-		require.NoError(t, s.ProjectRejection(ctx, upper, childRow.ID, 3))
+		require.NoError(t, s.ProjectRejection(ctx, upper, childRow.ID, testNodeUUID(90), 3))
 		require.NoError(t, s.UndoRootProjection(ctx, upper, root, 3))
 
 		got := readProjectionState(t, s, tree, root, child)
@@ -1412,7 +1412,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 
 	t.Run("a rejection below version 1 with a non-UUID tree id reports the version", func(t *testing.T) {
 		s := newStore(t)
-		err := s.ProjectRejection(context.Background(), notAUUID, testNodeUUID(1), 0)
+		err := s.ProjectRejection(context.Background(), notAUUID, testNodeUUID(1), testNodeUUID(90), 0)
 		require.EqualError(t, err, "tree "+notAUUID+" was given event version 0, below 1; nothing was written")
 	})
 
@@ -1449,7 +1449,7 @@ func TestPostgresTreeStore_AFailedRejectionLeavesTheVersion(t *testing.T) {
 	tree, root := testTreeUUID(1), testUserUUID(1)
 	require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
 
-	err := store.ProjectRejection(ctx, tree, "not-a-uuid", 2)
+	err := store.ProjectRejection(ctx, tree, "not-a-uuid", testNodeUUID(90), 2)
 
 	require.Error(t, err, "Postgres accepted a rejected event ID that is not a UUID")
 	assert.Equal(t, int64(1), readProjectionState(t, store, tree).version)

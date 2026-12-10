@@ -180,7 +180,7 @@ func TestTreeWriterSnapshotLoad_DeletesASnapshotWhoseNextEventRejectsIt(t *testi
 	child := streamEvents(t, env.events, TreeStreamName(writerTree))[1]
 	seedSnapshot(t, env, 2)
 	rejection := appendDirect(t, env.events, EventTypeEventRejected, rejectionOf(child))
-	require.NoError(t, env.store.ProjectRejection(ctx, writerTree, child.ID, 3))
+	require.NoError(t, env.store.ProjectRejection(ctx, writerTree, child.ID, testNodeUUID(90), 3))
 	w, _ := env.writer()
 
 	res, err := w.Load(ctx, loadRequest())
@@ -442,7 +442,7 @@ func TestTreeWriterSnapshotLoad_RefusesAPendingRejectionOfTheSnapshotVersion(t *
 	assert.Empty(t, res.Warnings)
 	assert.True(t, snapshotStored(t, env))
 
-	require.NoError(t, env.store.ProjectRejection(ctx, writerTree, child.ID, 3))
+	require.NoError(t, env.store.ProjectRejection(ctx, writerTree, child.ID, testNodeUUID(90), 3))
 	w, engine := env.writer()
 	res, err = w.Load(ctx, loadRequest())
 

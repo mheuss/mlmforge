@@ -1345,6 +1345,7 @@ return project(result.Tombstoned, result.Moved, result.DetachedSubtrees)
 
 **Notes:**
 - A refusal answers `CHANGE_STEP_REFUSED` with the step index and kind, `CHANGE_FINAL_STATE_REFUSED` with the check and users, or `SPONSORLESS_NON_ROOT`.
+- A change set cannot place a user whom one of its earlier steps detached. The refusal names the rule `DETACHED_USER_CANNOT_BE_PLACED`. A later change set can place them.
 - `moved` lists every live non-root node the set placed. It also lists every node whose parent, slot or depth changed, and every node a step moved. It is sorted by user ID. A root placed by `place_root` is not listed.
 - `tombstoned` and each detached subtree's `members` are in tombstone order.
 - `event_id` must not be blank. It is carried into a `TREE_UNUSABLE` answer if the change fails partway (UC-NET-039).

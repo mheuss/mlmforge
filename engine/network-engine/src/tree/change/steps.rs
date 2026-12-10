@@ -67,12 +67,15 @@ pub(crate) fn run_step<T: ChangeTree>(
     }
 }
 
-fn check_new_user<T: ChangeTree>(tree: &T, user_id: Uuid) -> Result<(), StepRefusal> {
+fn check_new_user<T: ChangeTree>(tree: &T, p: &Progress, user_id: Uuid) -> Result<(), StepRefusal> {
     if user_id.is_nil() {
         return Err(TreeError::NilUserId.into());
     }
     if tree.arena().index.contains_key(&user_id) {
         return Err(TreeError::UserAlreadyExists(user_id).into());
+    }
+    if p.tombstoned.contains(&user_id) {
+        return Err(StepRefusal::DetachedUserCannotBePlaced(user_id));
     }
     tree.check_new_user(user_id)?;
     Ok(())
@@ -104,7 +107,7 @@ fn place_root<T: ChangeTree>(
     if tree.arena().root.is_some() {
         return Err(TreeError::RootAlreadyExists.into());
     }
-    check_new_user(tree, user_id)?;
+    check_new_user(tree, p, user_id)?;
     let idx = j.alloc(tree.arena_mut(), new_node(user_id, None, 0, enrolled_at));
     j.set_index(tree.arena_mut(), user_id, Some(idx));
     j.set_root(tree.arena_mut(), Some(idx));
@@ -127,7 +130,7 @@ fn place<T: ChangeTree>(
     sponsor_id: Uuid,
     enrolled_at: i64,
 ) -> Result<(), StepRefusal> {
-    check_new_user(tree, user_id)?;
+    check_new_user(tree, p, user_id)?;
     let parent = tree.arena().resolve(parent_id)?;
     let sponsor = tree
         .arena()

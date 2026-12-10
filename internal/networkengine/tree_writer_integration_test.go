@@ -368,34 +368,31 @@ func TestTreeWriter_CompletesOnAOneConnectionPool(t *testing.T) {
 	}
 }
 
-func TestTreeWriter_ReRootsATreeWhoseOnlyRootWasRemoved(t *testing.T) {
+func TestTreeWriter_RefusesToRemoveOrReplaceTheRoot(t *testing.T) {
 	it := newWriterIntegration(t)
 	ctx := context.Background()
 	tree, first, second := testTreeUUID(308), testUserUUID(1), testUserUUID(2)
 	it.addUnilevelRoot(t, tree, first)
 
-	removed, err := it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: first, RemovedAt: writeTime.Add(time.Hour)})
-	require.NoError(t, err)
-	require.NoError(t, removed.ProjectionErr)
-	rerooted, err := it.writer(t).AddRoot(ctx, AddRootRequest{
+	_, err := it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: first, RemovedAt: writeTime.Add(time.Hour)})
+	require.True(t, isEngineCode(err, "CANNOT_REMOVE_ROOT"), "got %v", err)
+	_, err = it.writer(t).AddRoot(ctx, AddRootRequest{
 		TreeID: tree, UserID: second, SponsorID: second, TreeType: treeTypeUnilevel, EnrolledAt: writeTime.Add(2 * time.Hour),
 	})
+	require.True(t, isEngineCode(err, engineCodeRootAlreadyExists), "got %v", err)
+	stored, err := it.events.ReadStream(ctx, TreeStreamName(tree), 1, 0)
 	require.NoError(t, err)
-	require.NoError(t, rerooted.ProjectionErr)
-	require.NoError(t, rerooted.ReleaseErr)
-	assert.Equal(t, int64(3), rerooted.Version)
-	require.NotNil(t, rerooted.CaughtUp)
-	assert.Equal(t, removed.EventID, rerooted.CaughtUp.EventID)
+	assert.Len(t, stored, 1)
 
 	engine := it.engine(t)
 	loaded, err := NewTreeWriter(it.events, it.store, it.snapshots, engine, NewPostgresTreeLocker(it.dsn)).
 		Load(ctx, LoadRequest{TreeID: tree, TreeType: treeTypeUnilevel})
 	require.NoError(t, err)
 	assert.Equal(t, 1, loaded.Nodes)
-	pos, err := engine.GetPosition(ctx, tree, second)
+	pos, err := engine.GetPosition(ctx, tree, first)
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, pos.Depth)
-	gone, err := it.store.GetNode(ctx, tree, first)
+	row, err := it.store.GetNode(ctx, tree, first)
 	require.NoError(t, err)
-	assert.Nil(t, gone)
+	assert.NotNil(t, row)
 }

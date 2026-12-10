@@ -196,6 +196,9 @@ impl BinaryTree {
     /// Refuses a removal this tree cannot make. Changes nothing.
     pub fn check_remove_node(&self, user_id: Uuid) -> Result<(), TreeError> {
         let idx = self.arena.resolve(user_id)?;
+        if self.arena.root == Some(idx) {
+            return Err(TreeError::CannotRemoveRoot);
+        }
         let child_count = self.arena.node(idx).children.len();
         if child_count > 0 {
             return Err(TreeError::HasChildren(user_id, child_count));
@@ -205,12 +208,12 @@ impl BinaryTree {
 
     /// Removes a leaf node from the tree.
     ///
-    /// The node must have no children. Removing a node with children
+    /// The root cannot be removed. The node must have no children. Removing a node with children
     /// would orphan its subtree, which is a data integrity error.
     /// The caller must remove children first, working from leaves up.
     ///
     /// The removed slot is added to the free list for reuse by the
-    /// next `add_root` or `add_node` call.
+    /// next `add_node` call.
     pub fn remove_node(&mut self, user_id: Uuid) -> Result<Vec<Responsored>, TreeError> {
         self.check_remove_node(user_id)?;
         let idx = self.arena.resolve(user_id)?;
@@ -233,10 +236,6 @@ impl BinaryTree {
                 .node_mut(sponsor_idx)
                 .sponsored
                 .retain(|&s| s != idx);
-        }
-
-        if self.arena.root == Some(idx) {
-            self.arena.root = None;
         }
 
         let moved = self.arena.reparent_sponsored(&[idx]);
@@ -1145,8 +1144,43 @@ mod tests {
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
             .unwrap();
-        let result = tree.remove_node(test_uuid(1));
+        tree.add_node(test_uuid(3), test_uuid(2), 0, test_uuid(1), 3000)
+            .unwrap();
+        let result = tree.remove_node(test_uuid(2));
         assert!(matches!(result, Err(TreeError::HasChildren(_, 1))));
+    }
+
+    #[test]
+    fn remove_root_fails() {
+        let mut tree = BinaryTree::new();
+        tree.add_root(test_uuid(1), 1000).unwrap();
+        let before = serde_json::to_value(&tree).unwrap();
+
+        assert_eq!(
+            tree.remove_node(test_uuid(1)),
+            Err(TreeError::CannotRemoveRoot)
+        );
+        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
+    }
+
+    #[test]
+    fn check_remove_node_refuses_the_root_and_changes_nothing() {
+        let mut tree = BinaryTree::new();
+        tree.add_root(test_uuid(1), 1000).unwrap();
+        for with_child in [false, true] {
+            if with_child {
+                tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
+                    .unwrap();
+            }
+            let before = serde_json::to_value(&tree).unwrap();
+
+            assert_eq!(
+                tree.check_remove_node(test_uuid(1)),
+                Err(TreeError::CannotRemoveRoot),
+                "with a child: {with_child}"
+            );
+            assert_eq!(serde_json::to_value(&tree).unwrap(), before);
+        }
     }
 
     #[test]
@@ -1537,15 +1571,17 @@ mod tests {
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
             .unwrap();
+        tree.add_node(test_uuid(3), test_uuid(2), 0, test_uuid(1), 3000)
+            .unwrap();
 
-        assert_eq!(tree.check_remove_node(test_uuid(2)), Ok(()));
+        assert_eq!(tree.check_remove_node(test_uuid(3)), Ok(()));
         assert!(
-            tree.contains(test_uuid(2)),
+            tree.contains(test_uuid(3)),
             "a passing check must not remove the node"
         );
         assert_eq!(
-            tree.check_remove_node(test_uuid(1)),
-            Err(TreeError::HasChildren(test_uuid(1), 1))
+            tree.check_remove_node(test_uuid(2)),
+            Err(TreeError::HasChildren(test_uuid(2), 1))
         );
         assert_eq!(
             tree.check_remove_node(test_uuid(9)),

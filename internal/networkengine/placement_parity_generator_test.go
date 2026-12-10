@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// parityGen draws seeded tree writes, including matrix removals aimed at the root and removals aimed at nodes with children.
+// parityGen draws seeded tree writes, including removals aimed at the root and removals aimed at nodes with children.
 type parityGen struct {
 	rng      *rand.Rand
 	treeType string
@@ -102,7 +102,7 @@ func (g *parityGen) op(lt liveTree) parityOp {
 		return g.spill(lt)
 	case !wantRemove && g.treeType != treeTypeMatrix && roll < 60:
 		return g.place(lt)
-	case len(nonRoot) == 0 && (g.treeType != treeTypeMatrix || g.rng.IntN(100) >= 15):
+	case len(nonRoot) == 0 && g.rng.IntN(100) >= 15:
 		return g.place(lt)
 	}
 	return g.remove(lt, nonRoot)
@@ -144,9 +144,12 @@ func (g *parityGen) remove(lt liveTree, nonRoot []SubtreeNode) parityOp {
 				parents = append(parents, n)
 			}
 		}
-		target := g.pick(nonRoot)
-		if len(parents) > 0 && g.rng.IntN(100) < 50 {
-			target = g.pick(parents)
+		target := lt.nodes[0]
+		if len(nonRoot) > 0 && g.rng.IntN(100) >= 15 {
+			target = g.pick(nonRoot)
+			if len(parents) > 0 && g.rng.IntN(100) < 50 {
+				target = g.pick(parents)
+			}
 		}
 		return parityOp{kind: parityRemove, user: target.UserID, mode: RemovalLeaf}
 	}
@@ -207,17 +210,23 @@ func earliestChild(kids []SubtreeNode) (SubtreeNode, int) {
 
 // parityCounts tallies the cases the generator's weights exist to force.
 type parityCounts struct {
-	ties, deepSearch, rootRemovals, tankChains, hasChildren int
+	ties, deepSearch, rootRemovals, loneRootRemovals, tankChains, hasChildren int
 }
 
 // observe counts the ties, deep searches and root removals op would meet
 // on the tree lt describes.
 func (c *parityCounts) observe(op parityOp, lt liveTree, width int) {
-	if op.kind != parityRemove || width == 0 {
+	if op.kind != parityRemove {
 		return
 	}
 	if op.user == lt.nodes[0].UserID {
 		c.rootRemovals++
+		if len(lt.nodes) == 1 {
+			c.loneRootRemovals++
+		}
+		return
+	}
+	if width == 0 {
 		return
 	}
 	kids := lt.children[op.user]
@@ -236,10 +245,13 @@ func (c *parityCounts) observe(op parityOp, lt liveTree, width int) {
 // requireForced fails for each forced case treeType should have hit and did not.
 func (c parityCounts) requireForced(t *testing.T, treeType string) {
 	t.Helper()
-	want := map[string]int{"HAS_CHILDREN refusals": c.hasChildren}
+	want := map[string]int{"root removals": c.rootRemovals, "removals of a root with no children": c.loneRootRemovals}
 	if treeType == treeTypeMatrix {
-		want = map[string]int{"enrollment ties among promoted siblings": c.ties, "promotions whose direct slots were full": c.deepSearch,
-			"root removals": c.rootRemovals, "chained holding-tank removals": c.tankChains}
+		want["enrollment ties among promoted siblings"] = c.ties
+		want["promotions whose direct slots were full"] = c.deepSearch
+		want["chained holding-tank removals"] = c.tankChains
+	} else {
+		want["HAS_CHILDREN refusals"] = c.hasChildren
 	}
 	for _, name := range slices.Sorted(maps.Keys(want)) {
 		n := want[name]
@@ -295,6 +307,21 @@ func TestParityCounts_ObserveFollowsTheSlotOrderedEarliestChild(t *testing.T) {
 	c.observe(parityOp{kind: parityRemove, user: "x", mode: RemovalHoldingTank}, lt, 2)
 	c.observe(parityOp{kind: parityRemove, user: r, mode: RemovalHoldingTank}, lt, 2)
 	want := parityCounts{ties: 1, deepSearch: 1, rootRemovals: 1}
+	if c != want {
+		t.Fatalf("counts = %+v, want %+v", c, want)
+	}
+}
+
+func TestParityCounts_ObserveCountsRootRemovalsOutsideMatrix(t *testing.T) {
+	r := testUserUUID(1)
+	lone := indexLive([]SubtreeNode{vrow(r, "", nil, 0, "", 0)})
+	withChild := indexLive([]SubtreeNode{vrow(r, "", nil, 0, "", 0), vrow("x", r, nil, 1, r, 1)})
+
+	var c parityCounts
+	c.observe(parityOp{kind: parityRemove, user: r, mode: RemovalLeaf}, lone, 0)
+	c.observe(parityOp{kind: parityRemove, user: r, mode: RemovalLeaf}, withChild, 0)
+	c.observe(parityOp{kind: parityRemove, user: "x", mode: RemovalLeaf}, withChild, 0)
+	want := parityCounts{rootRemovals: 2, loneRootRemovals: 1}
 	if c != want {
 		t.Fatalf("counts = %+v, want %+v", c, want)
 	}

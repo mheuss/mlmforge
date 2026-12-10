@@ -1440,7 +1440,7 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 **Notes:**
 - Nothing in production calls v1 yet. MLM-1251 wires it in.
 - v1 matches today's engine placement. A parity test checks this write by write.
-- v1 refuses every root removal. Today's `remove_node` still removes a unilevel or binary root with no children, and answers `HAS_CHILDREN` for one with children. `apply_change` already refuses to detach a root. MLM-1259 makes `remove_node` refuse the root too. Until then, parity does not send a unilevel or binary root removal.
+- v1 refuses every root removal with `CANNOT_REMOVE_ROOT`, and so does `remove_node` on every tree type. The root check comes before the `HAS_CHILDREN` check.
 - `planPlacement` is for a placement where the policy chooses the slot, the matrix spillover. A unilevel placement names its parent. A binary placement names its parent and position. Both go straight to `ChangeSet.Place`. v1's `ChooseSlot` refuses a width-0 view with `POSITION_REQUIRED`.
 - The removal mode depends on the tree. A unilevel or binary tree takes `RemovalLeaf`. A matrix takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
 - `SponsorHistory` has no implementation yet. MLM-1177 is its first caller.

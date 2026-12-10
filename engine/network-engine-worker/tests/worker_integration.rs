@@ -4886,19 +4886,12 @@ fn calculate_streamline_at_depth_255() {
     // This has to be an integration test. `make_engine` in the streamline unit
     // tests takes `n_members: u8`, so 256 ancestors is unreachable from there.
     //
-    // Every member after the bootstrap sponsors from member 1, not from its
-    // predecessor. In sponsor_stream mode placement requires the sponsor to own
-    // a stream and only the bootstrap member does, so a predecessor chain would
-    // return NoOwnedStreams. The physical chain is linear regardless, because
-    // add_member always appends to the stream's current bottom. Same shape
-    // `make_engine` uses.
-    //
     // The bootstrap discards its sponsor argument, so 999 is arbitrary. It is a
     // high number for the same reason make_engine uses test_uuid(99): it reads
     // as "not one of the members".
     let uid = |i: u32| format!("00000000-0000-0000-0000-{:012}", i);
     for i in 1..=257u32 {
-        let sponsor = if i == 1 { uid(999) } else { uid(1) };
+        let sponsor = if i == 1 { uid(999) } else { uid(i - 1) };
         sl_add_member(
             &mut worker,
             &format!("m-{i}"),

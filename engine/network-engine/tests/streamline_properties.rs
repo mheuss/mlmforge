@@ -509,13 +509,6 @@ fn build_multi_stream_engine(stream_count: u32) -> StreamlineEngine {
             .expect("stream root should place");
     }
 
-    // Only stream 1 can take a second member, and that is an engine limit
-    // rather than a choice. SponsorStream placement needs a sponsor who owns a
-    // stream, and only member 1 does. The stream_id_override path needs the
-    // sponsor to resolve inside the target stream's tree, which member 1 does
-    // not once that stream has a root of its own. Reaching for it anyway
-    // panics rather than returning an error. See HEU-694.
-
     engine
         .add_member(stream_one_child(), uuid_from_index(1), 2000, None)
         .expect("stream 1 child should place");

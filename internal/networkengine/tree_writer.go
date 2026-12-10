@@ -818,7 +818,7 @@ func (w *TreeWriter) unusableReason(ctx context.Context, tree string, shape tree
 // restore landed.
 func (w *TreeWriter) buildFromSnapshot(ctx context.Context, tree string, shape treeShape, projected int64,
 	rows []TreeNodeRow, snap Snapshot) (restored bool, err error) {
-	if err := w.engine.RestoreSnapshot(ctx, tree, snap.TreeType, json.RawMessage(snap.Data)); err != nil {
+	if err := w.engine.RestoreSnapshot(ctx, tree, snap.Format, snap.TreeType, json.RawMessage(snap.Data)); err != nil {
 		return false, &TreeReplayError{TreeID: tree, Stage: TreeReplayStageRestore, ProjectedVersion: projected,
 			Err: fmt.Errorf("restore the snapshot at version %d: %w", snap.Version, err)}
 	}
@@ -1030,7 +1030,8 @@ func (w *TreeWriter) takeSnapshot(ctx context.Context, tree string, shape treeSh
 		return fmt.Sprintf("take_snapshot for tree %s at version %d returned tree type %s, and version 1 records %s; no snapshot was stored",
 			tree, version, taken.TreeType, shape.treeType), true, false
 	}
-	stored, err = w.snapshots.Put(ctx, Snapshot{TreeID: tree, Version: version, TreeType: taken.TreeType, Data: taken.Data})
+	stored, err = w.snapshots.Put(ctx, Snapshot{TreeID: tree, Version: version, Format: taken.Format,
+		TreeType: taken.TreeType, Data: taken.Data})
 	if err != nil {
 		return fmt.Sprintf("storing the snapshot of tree %s at version %d returned: %s", tree, version, err), true, false
 	}

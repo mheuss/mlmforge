@@ -45,8 +45,8 @@ func restoreWithoutSponsor(t *testing.T, client, fake removalAgreementEngine, us
 		s.Nodes[user] = n
 		s.Sponsored[sponsor] = slices.DeleteFunc(s.Sponsored[sponsor], func(id string) bool { return id == user })
 	})
-	require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType, workerData), "the worker's restore")
-	require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType, fakeData), "the fake's restore")
+	require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType, workerData), "the worker's restore")
+	require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType, fakeData), "the fake's restore")
 }
 
 func TestFakeWriterEngine_RefusesATankRemovalInTheWorkersOrder(t *testing.T) {

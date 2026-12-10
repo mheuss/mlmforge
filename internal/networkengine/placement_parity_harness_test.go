@@ -328,8 +328,8 @@ func tankDiff(want, got map[string]HoldingTankEntryDTO) string {
 	return fmt.Sprintf("tank differs:\noracle:  %s\nsubject: %s", tankText(want), tankText(got))
 }
 
-// paritySnapshot drops the snapshot fields parity excludes and re-encodes the
-// rest with every object's keys sorted. Arrays keep their order.
+// paritySnapshot re-encodes snapshot data with every object's keys sorted.
+// Arrays keep their order.
 func paritySnapshot(data json.RawMessage) ([]byte, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -337,8 +337,6 @@ func paritySnapshot(data json.RawMessage) ([]byte, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, err
 	}
-	delete(v, "holding_tank")
-	delete(v, "spillover")
 	return json.Marshal(v)
 }
 
@@ -386,8 +384,8 @@ func tankText(tank map[string]HoldingTankEntryDTO) string {
 }
 
 func TestParitySnapshot_SortsObjectKeysAndKeepsArrayOrder(t *testing.T) {
-	a := `{"arena":{"index":{"u2":1,"u1":0},"free_list":[3,2]},"slots":{"1":[null,2],"0":[1,null]},"holding_tank":[1],"spillover":"x"}`
-	b := `{"slots":{"0":[1,null],"1":[null,2]},"arena":{"free_list":[3,2],"index":{"u1":0,"u2":1}},"holding_tank":[],"spillover":"y"}`
+	a := `{"arena":{"index":{"u2":1,"u1":0},"free_list":[3,2]},"slots":{"1":[null,2],"0":[1,null]}}`
+	b := `{"slots":{"0":[1,null],"1":[null,2]},"arena":{"free_list":[3,2],"index":{"u1":0,"u2":1}}}`
 	reordered := `{"arena":{"index":{"u1":0,"u2":1},"free_list":[2,3]},"slots":{"0":[1,null],"1":[null,2]}}`
 
 	ca, err := paritySnapshot(json.RawMessage(a))

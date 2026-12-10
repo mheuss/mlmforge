@@ -138,7 +138,7 @@ func TestTreeWriter_AUnilevelSnapshotLoadWithRemovalsReloadsAsTheSameTree(t *tes
 	it.loadUnilevel(t, seeding, tree)
 	taken, err := seeding.TakeSnapshot(ctx, tree)
 	require.NoError(t, err)
-	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: 5, TreeType: taken.TreeType, Data: taken.Data})
+	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: 5, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})
 
 	placeUnilevel(t, it.writer(t), tree, c, b, b, 5*time.Hour)
 	placeUnilevel(t, it.writer(t), tree, d, root, x, 6*time.Hour)

@@ -16,7 +16,7 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 	// A duplicate key and odd spacing prove the bytes come back exactly.
 	data := []byte(`{"a":1,  "a":2}`)
 	snap := func(version int64, payload string) Snapshot {
-		return Snapshot{TreeID: tree, Version: version, TreeType: treeTypeUnilevel, Data: []byte(payload)}
+		return Snapshot{TreeID: tree, Version: version, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: []byte(payload)}
 	}
 
 	t.Run("a tree with no snapshot reports none", func(t *testing.T) {
@@ -28,7 +28,7 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 	t.Run("Get returns exactly what Put stored", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
-		stored, err := s.Put(ctx, Snapshot{TreeID: tree, Version: 1000, TreeType: treeTypeMatrix, Data: data})
+		stored, err := s.Put(ctx, Snapshot{TreeID: tree, Version: 1000, Format: 7, TreeType: treeTypeMatrix, Data: data})
 		require.NoError(t, err)
 		assert.True(t, stored, "the first put")
 
@@ -36,13 +36,15 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 
 		require.NoError(t, err)
 		require.True(t, found)
-		assert.Equal(t, Snapshot{TreeID: tree, Version: 1000, TreeType: treeTypeMatrix, Data: data}, got)
+		assert.Equal(t, Snapshot{TreeID: tree, Version: 1000, Format: 7, TreeType: treeTypeMatrix, Data: data}, got)
 	})
 
 	t.Run("a put at a higher version replaces the snapshot", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
-		requireStored(t, ctx, s, snap(1000, `"old"`))
+		old := snap(1000, `"old"`)
+		old.Format = 1
+		requireStored(t, ctx, s, old)
 		stored, err := s.Put(ctx, snap(2000, `"new"`))
 		require.NoError(t, err)
 		assert.True(t, stored, "the higher put")
@@ -99,7 +101,7 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 		ctx := context.Background()
 		other := testTreeUUID(2)
 		requireStored(t, ctx, s, snap(1000, `"one"`))
-		requireStored(t, ctx, s, Snapshot{TreeID: other, Version: 1000, TreeType: treeTypeUnilevel, Data: []byte(`"two"`)})
+		requireStored(t, ctx, s, Snapshot{TreeID: other, Version: 1000, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: []byte(`"two"`)})
 
 		require.NoError(t, s.Delete(ctx, tree, 1000))
 
@@ -115,8 +117,9 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 
 		for name, bad := range map[string]Snapshot{
 			"version 0":         snap(0, `"x"`),
-			"unknown tree type": {TreeID: tree, Version: 1, TreeType: "board_plan", Data: []byte(`"x"`)},
-			"nil data":          {TreeID: tree, Version: 1, TreeType: treeTypeUnilevel},
+			"format 0":          {TreeID: tree, Version: 1, TreeType: treeTypeUnilevel, Data: []byte(`"x"`)},
+			"unknown tree type": {TreeID: tree, Version: 1, Format: testSnapshotFormat, TreeType: "board_plan", Data: []byte(`"x"`)},
+			"nil data":          {TreeID: tree, Version: 1, Format: testSnapshotFormat, TreeType: treeTypeUnilevel},
 		} {
 			stored, err := s.Put(ctx, bad)
 			assert.Error(t, err, name)
@@ -132,7 +135,7 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 		s := newStore(t)
 		ctx := context.Background()
 		in := []byte(`"abc"`)
-		requireStored(t, ctx, s, Snapshot{TreeID: tree, Version: 1000, TreeType: treeTypeUnilevel, Data: in})
+		requireStored(t, ctx, s, Snapshot{TreeID: tree, Version: 1000, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: in})
 		in[1] = 'z'
 		first, found, err := s.Get(ctx, tree)
 		require.NoError(t, err)
@@ -150,14 +153,14 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 		ctx := context.Background()
 		other := testTreeUUID(2)
 		requireStored(t, ctx, s, snap(1000, `"one"`))
-		requireStored(t, ctx, s, Snapshot{TreeID: other, Version: 3000, TreeType: treeTypeBinary, Data: []byte(`"two"`)})
+		requireStored(t, ctx, s, Snapshot{TreeID: other, Version: 3000, Format: testSnapshotFormat, TreeType: treeTypeBinary, Data: []byte(`"two"`)})
 
 		got, _, err := s.Get(ctx, tree)
 		require.NoError(t, err)
 		assert.Equal(t, snap(1000, `"one"`), got)
 		got, _, err = s.Get(ctx, other)
 		require.NoError(t, err)
-		assert.Equal(t, Snapshot{TreeID: other, Version: 3000, TreeType: treeTypeBinary, Data: []byte(`"two"`)}, got)
+		assert.Equal(t, Snapshot{TreeID: other, Version: 3000, Format: testSnapshotFormat, TreeType: treeTypeBinary, Data: []byte(`"two"`)}, got)
 	})
 
 	attempt := func(version int64, stored bool, observed string) SnapshotAttempt {
@@ -335,7 +338,7 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 			requireStored(t, ctx, s, snap(1000, `"x"`))
 			require.NoError(t, s.RecordAttempt(ctx, attempt(1000, true, "")))
 
-			stored, err := s.Put(ctx, Snapshot{TreeID: bad, Version: 2000, TreeType: treeTypeUnilevel, Data: []byte(`"y"`)})
+			stored, err := s.Put(ctx, Snapshot{TreeID: bad, Version: 2000, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: []byte(`"y"`)})
 			assert.Error(t, err, "Put")
 			assert.False(t, stored, "Put")
 			_, found, err := s.Get(ctx, bad)
@@ -365,13 +368,13 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 			got, found, err := s.Get(ctx, spelling)
 			require.NoError(t, err)
 			require.True(t, found, "Get")
-			assert.Equal(t, Snapshot{TreeID: spelling, Version: 1000, TreeType: treeTypeUnilevel, Data: []byte(`"x"`)}, got)
+			assert.Equal(t, Snapshot{TreeID: spelling, Version: 1000, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: []byte(`"x"`)}, got)
 			last, found, err := s.LastAttempt(ctx, spelling)
 			require.NoError(t, err)
 			require.True(t, found, "LastAttempt")
 			assert.Equal(t, SnapshotAttempt{TreeID: spelling, Version: 1000, Stored: true}, last)
 
-			requireStored(t, ctx, s, Snapshot{TreeID: spelling, Version: 2000, TreeType: treeTypeUnilevel, Data: []byte(`"y"`)})
+			requireStored(t, ctx, s, Snapshot{TreeID: spelling, Version: 2000, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: []byte(`"y"`)})
 			require.NoError(t, s.RecordAttempt(ctx, SnapshotAttempt{TreeID: spelling, Version: 2000, Observed: "seen"}))
 			got, found, err = s.Get(ctx, tree)
 			require.NoError(t, err)

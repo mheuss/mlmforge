@@ -119,26 +119,33 @@ func TestTreeLoad_FallsBackFromASnapshotTheWorkerRefuses(t *testing.T) {
 		t.Skip("Postgres container not available")
 	}
 	worker := requireWorker(t)
-	pool := pgContainer.NewPool(t)
-	tree := testTreeID(1110)
-	conn := snapshotAtTheInterval(t, pool, worker, tree)
-	tag, err := pool.Exec(t.Context(), `UPDATE tree_snapshots SET data = convert_to('{}', 'UTF8') WHERE tree_id = $1`, tree)
-	require.NoError(t, err)
-	require.Equal(t, int64(1), tag.RowsAffected())
+	for i, tc := range []struct{ name, set, refusal string }{
+		{"data the worker cannot read", `data = convert_to('{}', 'UTF8')`, "failed to deserialize unilevel snapshot"},
+		{"another snapshot format", `format = 1`, "snapshot format is 1; this worker restores format 2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := pgContainer.NewPool(t)
+			tree := testTreeID(1110 + 100*i)
+			conn := snapshotAtTheInterval(t, pool, worker, tree)
+			tag, err := pool.Exec(t.Context(), `UPDATE tree_snapshots SET `+tc.set+` WHERE tree_id = $1`, tree)
+			require.NoError(t, err)
+			require.Equal(t, int64(1), tag.RowsAffected())
 
-	out, err := runTreeCmd(t, append([]string{"load", "--tree-type", "unilevel"}, conn...)...)
+			out, err := runTreeCmd(t, append([]string{"load", "--tree-type", "unilevel"}, conn...)...)
 
-	require.NoError(t, err, out.stderr.String())
-	require.Equal(t, "loaded tree "+tree+" (1000 nodes)\n", out.stdout.String())
-	stderr := out.stderr.String()
-	require.Contains(t, stderr, "warning: the snapshot of tree "+tree+" at version 1000 could not be used (build tree "+
-		tree+" at stage restore: ")
-	require.Contains(t, stderr, "engine error [INVALID_PARAMS]: failed to deserialize unilevel snapshot")
-	require.Contains(t, stderr, "); dropped the structure; deleted the snapshot\n")
-	require.Equal(t, 1, strings.Count(stderr, "warning: "), "stderr: %s", stderr)
-	var left int
-	require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM tree_snapshots WHERE tree_id = $1`, tree).Scan(&left))
-	require.Zero(t, left)
+			require.NoError(t, err, out.stderr.String())
+			require.Equal(t, "loaded tree "+tree+" (1000 nodes)\n", out.stdout.String())
+			stderr := out.stderr.String()
+			require.Contains(t, stderr, "warning: the snapshot of tree "+tree+" at version 1000 could not be used (build tree "+
+				tree+" at stage restore: ")
+			require.Contains(t, stderr, "engine error [INVALID_PARAMS]: "+tc.refusal)
+			require.Contains(t, stderr, "); dropped the structure; deleted the snapshot\n")
+			require.Equal(t, 1, strings.Count(stderr, "warning: "), "stderr: %s", stderr)
+			var left int
+			require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM tree_snapshots WHERE tree_id = $1`, tree).Scan(&left))
+			require.Zero(t, left)
+		})
+	}
 }
 
 func TestTreeLoad_FallsBackToAReplayOfTheStream(t *testing.T) {

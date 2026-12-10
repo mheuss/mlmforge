@@ -66,13 +66,10 @@ func editWorkerSnapshot(t *testing.T, data json.RawMessage, edit func(*workerAre
 // editFakeSnapshot decodes a fake snapshot, applies edit, and encodes the result.
 func editFakeSnapshot(t *testing.T, data json.RawMessage, edit func(*fakeSnapshot)) json.RawMessage {
 	t.Helper()
-	var fields map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(data, &fields))
-	_, withTank := fields["holding_tank"]
 	var snap fakeSnapshot
 	require.NoError(t, json.Unmarshal(data, &snap))
 	edit(&snap)
-	out, err := marshalFakeSnapshot(snap, withTank)
+	out, err := json.Marshal(snap)
 	require.NoError(t, err)
 	return out
 }
@@ -85,9 +82,6 @@ func TestFakeSnapshotEditor_RoundTripsTheFakesSnapshot(t *testing.T) {
 			restoreSetup(t, fake, treeType)
 			taken, err := fake.TakeSnapshot(ctx, writerTree)
 			require.NoError(t, err)
-			if treeType == treeTypeMatrix {
-				require.Contains(t, string(taken.Data), `"holding_tank":[]`, "the fake's matrix snapshot")
-			}
 
 			edited := editFakeSnapshot(t, taken.Data, func(*fakeSnapshot) {})
 
@@ -139,7 +133,7 @@ func TestWorkerSnapshotEditor_RoundTripsTheWorkersArena(t *testing.T) {
 			require.NotNil(t, edited.Root, "the worker's root slot")
 			assert.Equal(t, edited.slot(t, writerRoot), *edited.Root, "the root slot")
 			assert.Len(t, edited.FreeList, 1, "the tombstone from removing writerRemoved")
-			require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, taken.TreeType, data), "the worker's restore")
+			require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, taken.Format, taken.TreeType, data), "the worker's restore")
 		})
 	}
 }
@@ -167,9 +161,9 @@ func TestFakeWriterEngine_RefusesToRemoveASponsorlessUserWithRecruits(t *testing
 				s.Nodes[writerChild] = n
 				delete(s.Sponsored, writerRoot)
 			})
-			require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType, workerData),
+			require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType, workerData),
 				"the worker's restore")
-			require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType, fakeData))
+			require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType, fakeData))
 
 			check := removeCheck(writerChild, tt.mode)
 			workerCheck := client.CheckMutation(ctx, restoredTree, check)
@@ -232,8 +226,8 @@ func restoreSponsorlessMatrixParent(t *testing.T, client, fake removalAgreementE
 		s.Nodes[writerChild] = n
 		s.Sponsored[writerRoot] = slices.DeleteFunc(s.Sponsored[writerRoot], func(id string) bool { return id == writerChild })
 	})
-	require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType, workerData), "the worker's restore")
-	require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType, fakeData))
+	require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType, workerData), "the worker's restore")
+	require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType, fakeData))
 }
 
 func TestFakeWriterEngine_RefusesASponsorlessMatrixParentBeforeItsChildren(t *testing.T) {
@@ -825,12 +819,12 @@ func TestFakeWriterEngine_RefusesTheSnapshotsTheWorkerRefuses(t *testing.T) {
 				fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
 				require.NoError(t, err)
 
-				workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+				workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType,
 					editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
 						requireSlotsInUserIDOrder(t, a)
 						shape.editWorker(t, a)
 					}))
-				fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+				fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType,
 					editFakeSnapshot(t, fakeTaken.Data, shape.editFake))
 
 				var workerRefusal *EngineError
@@ -857,13 +851,13 @@ func TestFakeWriterEngine_RestoresAnAbsentOwnersEmptyRecruitListAsTheWorkerDoes(
 			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
 			require.NoError(t, err)
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType,
 				editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
 					tomb := a.tombstone(t)
 					require.Empty(t, a.Nodes[tomb].Sponsored, "the tombstone's recruit list")
 					a.Nodes[tomb].Sponsored = []int{}
 				}))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType,
 				editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
 					_, held := s.Nodes[writerRemoved]
 					require.False(t, held, "the fake snapshot holds the removed user")
@@ -902,14 +896,14 @@ func TestFakeWriterEngine_RefusesAnEarlierAbsentOwnersRecruitListFirst(t *testin
 			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
 			require.NoError(t, err)
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType,
 				editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
 					tomb, y := a.tombstone(t), a.slot(t, writerOther)
 					require.Less(t, tomb, y, "the tombstone's slot against writerOther's slot")
 					a.Nodes[tomb].Sponsored = []int{y}
 					a.Nodes[y].Sponsor = &tomb
 				}))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType,
 				editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
 					s.Sponsored[writerChild] = []string{writerOther}
 					setFakeSponsor(s, writerOther, writerChild)
@@ -953,7 +947,7 @@ func TestFakeWriterEngine_RefusesANullRecruitListAsTheWorkerDoes(t *testing.T) {
 				fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
 				require.NoError(t, err)
 
-				workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+				workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType,
 					editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
 						slot := a.tombstone(t)
 						if owner == "a user in the tree" {
@@ -961,7 +955,7 @@ func TestFakeWriterEngine_RefusesANullRecruitListAsTheWorkerDoes(t *testing.T) {
 						}
 						a.Nodes[slot].Sponsored = nil
 					}))
-				fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+				fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType,
 					editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
 						user := writerRemoved
 						if owner == "a user in the tree" {
@@ -997,8 +991,8 @@ func TestFakeWriterEngine_RefusesAWholeSnapshotOfAnotherTreeTypeAsTheWorkerDoes(
 				require.NoError(t, err)
 
 				requireRefusalsAgree(t,
-					client.RestoreSnapshot(ctx, restoredTree, to, workerTaken.Data),
-					fake.RestoreSnapshot(ctx, restoredTree, to, fakeTaken.Data))
+					client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, to, workerTaken.Data),
+					fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, to, fakeTaken.Data))
 				assert.NotContains(t, fake.trees, restoredTree)
 			})
 		}
@@ -1008,7 +1002,7 @@ func TestFakeWriterEngine_RefusesAWholeSnapshotOfAnotherTreeTypeAsTheWorkerDoes(
 var snapshotFieldsInDeclarationOrder = map[string][]string{
 	treeTypeUnilevel: {"arena"},
 	treeTypeBinary:   {"arena", "slots"},
-	treeTypeMatrix:   {"arena", "width", "spillover", "slots", "holding_tank"},
+	treeTypeMatrix:   {"arena", "width", "slots"},
 }
 
 // workerSnapshotAsArray returns a worker snapshot's field values as a JSON array.
@@ -1053,9 +1047,9 @@ func TestFakeWriterEngine_RefusesArraySnapshotDataAsTheWorkerDoes(t *testing.T) 
 			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
 			require.NoError(t, err)
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType,
 				workerSnapshotAsArray(t, treeType, workerTaken.Data))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType,
 				fakeSnapshotAsArray(t, fakeTaken.Data))
 
 			want := treeType + " snapshot data is a JSON array, not an object"
@@ -1068,17 +1062,17 @@ func TestFakeWriterEngine_RefusesArraySnapshotDataAsTheWorkerDoes(t *testing.T) 
 			padded := func(array json.RawMessage) json.RawMessage {
 				return append(json.RawMessage(" \t\r\n"), array...)
 			}
-			workerErr = client.RestoreSnapshot(ctx, restoredTree, workerTaken.TreeType,
+			workerErr = client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType,
 				padded(workerSnapshotAsArray(t, treeType, workerTaken.Data)))
-			fakeErr = fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.TreeType,
+			fakeErr = fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType,
 				padded(fakeSnapshotAsArray(t, fakeTaken.Data)))
 			requireEngineRefusal(t, workerErr, "INVALID_PARAMS", want)
 			requireEngineRefusal(t, fakeErr, "INVALID_PARAMS", want)
 			assert.NotContains(t, fake.trees, restoredTree)
 
-			workerErr = client.RestoreSnapshot(ctx, writerTree, workerTaken.TreeType,
+			workerErr = client.RestoreSnapshot(ctx, writerTree, workerTaken.Format, workerTaken.TreeType,
 				workerSnapshotAsArray(t, treeType, workerTaken.Data))
-			fakeErr = fake.RestoreSnapshot(ctx, writerTree, fakeTaken.TreeType,
+			fakeErr = fake.RestoreSnapshot(ctx, writerTree, fakeTaken.Format, fakeTaken.TreeType,
 				fakeSnapshotAsArray(t, fakeTaken.Data))
 			taken := "structure '" + writerTree + "' already exists; drop it with drop_structure before restoring"
 			requireEngineRefusal(t, workerErr, engineCodeTreeExists, taken)

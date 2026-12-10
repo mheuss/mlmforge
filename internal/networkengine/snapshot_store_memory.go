@@ -53,6 +53,9 @@ func (s *MemorySnapshotStore) Put(ctx context.Context, snap Snapshot) (bool, err
 	if snap.Version < 1 {
 		return false, fmt.Errorf("snapshot of tree %s has version %d, below 1", snap.TreeID, snap.Version)
 	}
+	if snap.Format < 1 {
+		return false, fmt.Errorf("snapshot of tree %s has format %d, below 1", snap.TreeID, snap.Format)
+	}
 	if !supportedTreeTypes[snap.TreeType] {
 		return false, fmt.Errorf("snapshot of tree %s has tree type %q, not a supported tree type", snap.TreeID, snap.TreeType)
 	}

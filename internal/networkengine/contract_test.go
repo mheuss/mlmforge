@@ -470,12 +470,13 @@ func TestContractBoardPlan_SnapshotRoundTrip(t *testing.T) {
 	// Take snapshot.
 	snapshot, err := client.TakeSnapshot(ctx, structure)
 	require.NoError(t, err)
+	assert.Equal(t, testSnapshotFormat, snapshot.Format)
 	assert.Equal(t, "board_plan", snapshot.TreeType)
 	assert.NotEmpty(t, snapshot.Data, "snapshot data should not be empty")
 
 	// Restore to a new structure name using the snapshot data.
 	const restored = "snapshot_restored"
-	err = client.RestoreSnapshot(ctx, restored, snapshot.TreeType, snapshot.Data)
+	err = client.RestoreSnapshot(ctx, restored, snapshot.Format, snapshot.TreeType, snapshot.Data)
 	require.NoError(t, err)
 
 	// Verify the restored structure has the same member.

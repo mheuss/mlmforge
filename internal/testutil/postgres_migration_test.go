@@ -512,3 +512,19 @@ func sharedRowExists(t *testing.T, query string, args ...any) bool {
 	require.NoError(t, pool.QueryRow(context.Background(), "SELECT EXISTS ("+query+")", args...).Scan(&exists))
 	return exists
 }
+
+// TestMigrations_TreeSnapshotsFormatDownUp checks that migration 000015 adds and drops its column.
+func TestMigrations_TreeSnapshotsFormatDownUp(t *testing.T) {
+	m := migrateShared(t)
+	columnExists := func() bool {
+		return sharedRowExists(t, `SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'tree_snapshots' AND column_name = 'format'
+			  AND is_nullable = 'NO' AND column_default IS NULL`)
+	}
+
+	require.True(t, columnExists(), "column present at head")
+	require.NoError(t, m.Migrate(14), "migrate down to version 14 (drops 000015)")
+	require.False(t, columnExists(), "column present after migrating down to 14")
+	require.NoError(t, m.Migrate(15), "migrate back up to version 15")
+	require.True(t, columnExists(), "column absent after migrating up to 15")
+}

@@ -132,6 +132,20 @@ fn matrix_step(tree: &mut MatrixTree, live: &mut Vec<Uuid>, next: &mut usize, op
     }
 }
 
+/// `matrix_step` without `place_from_tank`.
+fn matrix_step_without_tank_placement(
+    tree: &mut MatrixTree,
+    live: &mut Vec<Uuid>,
+    next: &mut usize,
+    op: Op,
+) {
+    let (kind, a, b, c) = op;
+    match kind {
+        6.. => matrix_step(tree, live, next, (0, a, b, c)),
+        _ => matrix_step(tree, live, next, op),
+    }
+}
+
 fn streamline_step(engine: &mut StreamlineEngine, live: &mut Vec<Uuid>, next: &mut usize, op: Op) {
     let (kind, a, b, c) = op;
     let timestamp = 1000 + *next as i64;
@@ -327,7 +341,7 @@ proptest! {
         split in 0usize..80,
     ) {
         let tree = MatrixTree::new(width, SpilloverDirection::BreadthFirst).unwrap();
-        assert_restored_twin_tracks_original(tree, &ops, split, matrix_step)?;
+        assert_restored_twin_tracks_original(tree, &ops, split, matrix_step_without_tank_placement)?;
     }
 
     #[test]

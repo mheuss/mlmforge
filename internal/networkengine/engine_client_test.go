@@ -2905,7 +2905,7 @@ func TestEngineClient_StreamlineSnapshotRoundTrip(t *testing.T) {
 	assert.Equal(t, "streamline", snapshot.TreeType)
 
 	// Restore under different name.
-	err = client.RestoreSnapshot(ctx, "Restored", snapshot.TreeType, snapshot.Data)
+	err = client.RestoreSnapshot(ctx, "Restored", snapshot.Format, snapshot.TreeType, snapshot.Data)
 	require.NoError(t, err)
 
 	// Verify restored.

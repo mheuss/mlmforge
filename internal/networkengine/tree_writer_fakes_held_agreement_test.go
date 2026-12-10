@@ -13,7 +13,7 @@ import (
 type heldAgreementEngine interface {
 	agreementEngine
 	TakeSnapshot(ctx context.Context, structure string) (*SnapshotResultDTO, error)
-	RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error
+	RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error
 	DropStructure(ctx context.Context, structure string) (bool, error)
 }
 
@@ -69,16 +69,16 @@ func TestFakeWriterEngine_RefusesAHeldStructureAsTheWorkerDoes(t *testing.T) {
 			assertHeldUnchanged(t, client, workerBefore, "worker", "create")
 			assertHeldUnchanged(t, fake, fakeBefore, "fake", "create")
 
-			workerErr = client.RestoreSnapshot(ctx, writerTree, workerRootOnly.TreeType, workerRootOnly.Data)
-			fakeErr = fake.RestoreSnapshot(ctx, writerTree, fakeRootOnly.TreeType, fakeRootOnly.Data)
+			workerErr = client.RestoreSnapshot(ctx, writerTree, workerRootOnly.Format, workerRootOnly.TreeType, workerRootOnly.Data)
+			fakeErr = fake.RestoreSnapshot(ctx, writerTree, fakeRootOnly.Format, fakeRootOnly.TreeType, fakeRootOnly.Data)
 
 			assert.Equal(t, engineCodeTreeExists, engineCodeOf(workerErr), "the worker's answer to restore_snapshot on a held structure")
 			assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr), "restore_snapshot on a held structure")
 			assertHeldUnchanged(t, client, workerBefore, "worker", "restore_snapshot")
 			assertHeldUnchanged(t, fake, fakeBefore, "fake", "restore_snapshot")
 
-			workerErr = client.RestoreSnapshot(ctx, writerTree, workerBefore.TreeType, workerBefore.Data)
-			fakeErr = fake.RestoreSnapshot(ctx, writerTree, fakeBefore.TreeType, fakeBefore.Data)
+			workerErr = client.RestoreSnapshot(ctx, writerTree, workerBefore.Format, workerBefore.TreeType, workerBefore.Data)
+			fakeErr = fake.RestoreSnapshot(ctx, writerTree, fakeBefore.Format, fakeBefore.TreeType, fakeBefore.Data)
 
 			assert.Equal(t, engineCodeTreeExists, engineCodeOf(workerErr),
 				"the worker's answer to restore_snapshot of the held structure's own snapshot")
@@ -86,8 +86,8 @@ func TestFakeWriterEngine_RefusesAHeldStructureAsTheWorkerDoes(t *testing.T) {
 				"restore_snapshot of the held structure's own snapshot")
 
 			payload := json.RawMessage(`{"nodes":1}`)
-			workerErr = client.RestoreSnapshot(ctx, writerTree, treeType, payload)
-			fakeErr = fake.RestoreSnapshot(ctx, writerTree, treeType, payload)
+			workerErr = client.RestoreSnapshot(ctx, writerTree, testSnapshotFormat, treeType, payload)
+			fakeErr = fake.RestoreSnapshot(ctx, writerTree, testSnapshotFormat, treeType, payload)
 
 			assert.Equal(t, engineCodeTreeExists, engineCodeOf(workerErr),
 				"the worker's answer to restore_snapshot of %s on a held structure", payload)
@@ -96,8 +96,8 @@ func TestFakeWriterEngine_RefusesAHeldStructureAsTheWorkerDoes(t *testing.T) {
 			assertHeldUnchanged(t, client, workerBefore, "worker", "restore_snapshot of "+string(payload))
 			assertHeldUnchanged(t, fake, fakeBefore, "fake", "restore_snapshot of "+string(payload))
 
-			workerErr = client.RestoreSnapshot(ctx, restoredTree, treeType, payload)
-			fakeErr = fake.RestoreSnapshot(ctx, restoredTree, treeType, payload)
+			workerErr = client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeType, payload)
+			fakeErr = fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeType, payload)
 
 			assert.NotEmpty(t, engineCodeOf(workerErr),
 				"the worker's answer to restore_snapshot of %s on an unheld structure", payload)

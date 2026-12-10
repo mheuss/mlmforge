@@ -209,7 +209,7 @@ func TestTreeWriter_BinarySnapshotRestoreReloadsEveryField(t *testing.T) {
 	require.Empty(t, seeded.Warnings)
 	taken, err := seeding.TakeSnapshot(ctx, tree)
 	require.NoError(t, err)
-	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: 6, TreeType: taken.TreeType, Data: taken.Data})
+	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: 6, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})
 	it.binaryPlace(t, tree, binaryPlacement{user: binaryLLR, parent: binaryLL, sponsor: binaryLR, slot: 1})
 	last := it.binaryRemove(t, tree, binaryLR)
 

@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSnapshotStore_CarriesAMatrixHoldingTankThroughARestore(t *testing.T) {
+func TestSnapshotStore_AMatrixRestoreHoldsNoHoldingTank(t *testing.T) {
 	worker := findWorkerBinary(t)
 	ctx := context.Background()
 	first, err := NewEngineClient(ctx, worker)
@@ -29,7 +29,7 @@ func TestSnapshotStore_CarriesAMatrixHoldingTankThroughARestore(t *testing.T) {
 	taken, err := first.TakeSnapshot(ctx, tree)
 	require.NoError(t, err)
 	store := NewMemorySnapshotStore()
-	requireStored(t, ctx, store, Snapshot{TreeID: tree, Version: 1000, TreeType: taken.TreeType, Data: taken.Data})
+	requireStored(t, ctx, store, Snapshot{TreeID: tree, Version: 1000, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})
 	stored, found, err := store.Get(ctx, tree)
 	require.NoError(t, err)
 	require.True(t, found)
@@ -37,9 +37,9 @@ func TestSnapshotStore_CarriesAMatrixHoldingTankThroughARestore(t *testing.T) {
 	second, err := NewEngineClient(ctx, worker)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = second.Stop() })
-	require.NoError(t, second.RestoreSnapshot(ctx, tree, stored.TreeType, json.RawMessage(stored.Data)))
+	require.NoError(t, second.RestoreSnapshot(ctx, tree, stored.Format, stored.TreeType, json.RawMessage(stored.Data)))
 	after, err := second.GetHoldingTank(ctx, tree, "")
 	require.NoError(t, err)
 
-	assert.Equal(t, before, after)
+	assert.Empty(t, after, "the restored worker's holding tank")
 }

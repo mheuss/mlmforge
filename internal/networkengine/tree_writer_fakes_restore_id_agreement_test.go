@@ -18,7 +18,6 @@ const (
 	idRestoreRoot  = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	idRestoreChild = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
 	idRestoreOther = "cccccccc-dddd-eeee-ffff-aaaaaaaaaaaa"
-	idRestoreTank  = "dddddddd-eeee-ffff-aaaa-bbbbbbbbbbbb"
 )
 
 // nonUUIDSnapshotIDs are user IDs that are not UUIDs, each in a different shape.
@@ -69,11 +68,6 @@ func idRestoreSetup(t *testing.T, e removalAgreementEngine, treeType string) {
 	require.NoError(t, e.AddRoot(context.Background(), writerTree, idRestoreRoot, 100))
 	placeInSlot(t, e, treeType, idRestoreChild, idRestoreRoot, idRestoreRoot, 0, 200)
 	placeInSlot(t, e, treeType, idRestoreOther, idRestoreRoot, idRestoreChild, 1, 300)
-	if treeType == treeTypeMatrix {
-		placeInSlot(t, e, treeType, idRestoreTank, idRestoreOther, idRestoreChild, 0, 400)
-		_, err := e.RemoveMatrixNode(context.Background(), writerTree, idRestoreTank, PruningHoldingTank)
-		require.NoError(t, err)
-	}
 }
 
 // respellIDs replaces every quoted occurrence of each user's ID in data with spell's spelling of it.
@@ -119,7 +113,7 @@ func restoredIdentity(pos *EnginePosition) [3]string {
 func TestFakeWriterEngine_RestoresEverySnapshotIDSpellingTheWorkerAccepts(t *testing.T) {
 	ctx := context.Background()
 	canonicalTree := testTreeUUID(3)
-	users := []string{idRestoreRoot, idRestoreChild, idRestoreOther, idRestoreTank}
+	users := []string{idRestoreRoot, idRestoreChild, idRestoreOther}
 	spellings := []struct {
 		name  string
 		spell func(string) string
@@ -142,8 +136,8 @@ func TestFakeWriterEngine_RestoresEverySnapshotIDSpellingTheWorkerAccepts(t *tes
 					taken, err := e.TakeSnapshot(ctx, writerTree)
 					require.NoError(t, err)
 					spelled := respellIDs(t, taken.Data, users, sp.spell)
-					require.NoError(t, e.RestoreSnapshot(ctx, restoredTree, treeType, spelled), "the spelled restore")
-					require.NoError(t, e.RestoreSnapshot(ctx, canonicalTree, treeType, taken.Data), "the canonical restore")
+					require.NoError(t, e.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeType, spelled), "the spelled restore")
+					require.NoError(t, e.RestoreSnapshot(ctx, canonicalTree, testSnapshotFormat, treeType, taken.Data), "the canonical restore")
 				}
 
 				for _, user := range []string{idRestoreRoot, idRestoreChild, idRestoreOther} {
@@ -154,16 +148,6 @@ func TestFakeWriterEngine_RestoresEverySnapshotIDSpellingTheWorkerAccepts(t *tes
 						require.NoError(t, err, "the fake's lookup of %q", lookup)
 						assert.Equal(t, user, workerPos.UserID, "the user the worker found for %q", lookup)
 						assert.Equal(t, restoredIdentity(workerPos), restoredIdentity(fakePos), "the IDs found for %q", lookup)
-					}
-				}
-				if treeType == treeTypeMatrix {
-					for _, lookup := range []string{idRestoreTank, sp.spell(idRestoreTank)} {
-						place := CheckAddNodeAt(lookup, idRestoreRoot, idRestoreRoot, 2, 900)
-						workerErr := client.CheckMutation(ctx, restoredTree, place)
-						require.Equal(t, "USER_IN_HOLDING_TANK", engineCodeOf(workerErr),
-							"the worker's check of placing tanked user %q", lookup)
-						assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fake.CheckMutation(ctx, restoredTree, place)),
-							"placing tanked user %q", lookup)
 					}
 				}
 				assert.Equal(t, fake.trees[canonicalTree], fake.trees[restoredTree],
@@ -192,7 +176,7 @@ func TestFakeWriterEngine_RefusesANonUUIDSnapshotIDAsTheWorkerDoes(t *testing.T)
 					taken, err := e.TakeSnapshot(ctx, writerTree)
 					require.NoError(t, err)
 					data := respellIDs(t, taken.Data, []string{idRestoreOther}, func(string) string { return bad.value })
-					errs = append(errs, e.RestoreSnapshot(ctx, restoredTree, treeType, data))
+					errs = append(errs, e.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeType, data))
 				}
 
 				requireSnapshotIDRefusalsAgree(t, treeType, errs[0], errs[1])
@@ -236,8 +220,8 @@ func TestFakeWriterEngine_RefusesASnapshotHoldingOneUserUnderTwoSpellings(t *tes
 			fake := newFakeWriterEngine()
 			workerData, fakeData := twoSpellingsSnapshots(t, client, fake, treeType)
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, treeType, workerData)
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, treeType, fakeData)
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeType, workerData)
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeType, fakeData)
 
 			var workerRefusal *EngineError
 			require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
@@ -254,7 +238,7 @@ func TestFakeWriterEngine_RefusesASnapshotHoldingOneUserUnderTwoSpellings(t *tes
 			taken, err := fake.TakeSnapshot(ctx, writerTree)
 			require.NoError(t, err)
 
-			err = fake.RestoreSnapshot(ctx, restoredTree, treeType, editFakeSnapshot(t, taken.Data, func(s *fakeSnapshot) {
+			err = fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeType, editFakeSnapshot(t, taken.Data, func(s *fakeSnapshot) {
 				s.Sponsored[strings.ToUpper(idRestoreChild)] = s.Sponsored[idRestoreChild]
 			}))
 
@@ -282,8 +266,8 @@ func TestFakeWriterEngine_RefusesASmallMatrixWidthBeforeAUserUnderTwoSpellings(t
 				return out
 			}
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, setWidth(workerData))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, setWidth(fakeData))
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeTypeMatrix, setWidth(workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeTypeMatrix, setWidth(fakeData))
 
 			require.Equal(t, "INCONSISTENT_SNAPSHOT: the tree declares a width of "+width+"; a matrix width is at least 2",
 				engineErrorOf(workerErr), "the worker's answer")
@@ -295,34 +279,24 @@ func TestFakeWriterEngine_RefusesASmallMatrixWidthBeforeAUserUnderTwoSpellings(t
 
 func TestFakeWriterEngine_RefusesADecodeFaultBeforeAUserUnderTwoSpellings(t *testing.T) {
 	ctx := context.Background()
-	for _, tc := range []struct{ name, treeType, field, badUser string }{
-		{"binary without slots", treeTypeBinary, "slots", ""},
-		{"matrix without width", treeTypeMatrix, "width", ""},
-		{"matrix with a non-UUID tank user", treeTypeMatrix, "", idRestoreTank},
+	for _, tc := range []struct{ name, treeType, field string }{
+		{"binary without slots", treeTypeBinary, "slots"},
+		{"matrix without width", treeTypeMatrix, "width"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := startWorker(t)
 			fake := newFakeWriterEngine()
 			workerData, fakeData := twoSpellingsSnapshots(t, client, fake, tc.treeType)
-			edit := func(data json.RawMessage) json.RawMessage {
-				if tc.field != "" {
-					return withoutField(t, data, tc.field)
-				}
-				return respellIDs(t, data, []string{tc.badUser}, func(string) string { return "not-a-uuid" })
-			}
+			edit := func(data json.RawMessage) json.RawMessage { return withoutField(t, data, tc.field) }
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, tc.treeType, edit(workerData))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, tc.treeType, edit(fakeData))
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, tc.treeType, edit(workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, tc.treeType, edit(fakeData))
 
-			if tc.field == "" {
-				requireSnapshotIDRefusalsAgree(t, tc.treeType, workerErr, fakeErr)
-			} else {
-				var workerRefusal *EngineError
-				require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
-				require.Regexp(t, `^failed to deserialize `+tc.treeType+" snapshot: missing field `"+tc.field+"`"+
-					snapshotPositionNote, workerRefusal.Message, "the worker's message")
-				requireRefusalsAgree(t, workerErr, fakeErr)
-			}
+			var workerRefusal *EngineError
+			require.ErrorAs(t, workerErr, &workerRefusal, "the worker's answer")
+			require.Regexp(t, `^failed to deserialize `+tc.treeType+" snapshot: missing field `"+tc.field+"`"+
+				snapshotPositionNote, workerRefusal.Message, "the worker's message")
+			requireRefusalsAgree(t, workerErr, fakeErr)
 			assert.NotContains(t, fake.trees, restoredTree)
 		})
 	}
@@ -351,7 +325,7 @@ func TestFakeWriterEngine_RefusesABadSnapshotIDBeforeAMissingField(t *testing.T)
 					if badID {
 						data = respellIDs(t, data, []string{idRestoreOther}, func(string) string { return "not-a-uuid" })
 					}
-					errs = append(errs, e.RestoreSnapshot(ctx, restoredTree, tc.treeType, data))
+					errs = append(errs, e.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, tc.treeType, data))
 				}
 
 				if badID {

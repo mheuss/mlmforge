@@ -71,7 +71,7 @@ func TestTreeWriterSnapshot_AStrayWritersSnapshotMatchesTheStreamAtItsVersion(t 
 	require.Equal(t, int64(snapshotInterval), snap.Version)
 
 	restored := it.engine(t)
-	require.NoError(t, restored.RestoreSnapshot(ctx, tree, snap.TreeType, json.RawMessage(snap.Data)))
+	require.NoError(t, restored.RestoreSnapshot(ctx, tree, snap.Format, snap.TreeType, json.RawMessage(snap.Data)))
 	replayed := it.engine(t)
 	require.NoError(t, replayed.CreateTree(ctx, tree, treeTypeUnilevel))
 	_, err = replayStream(ctx, it.events, replayed, tree, treeShape{treeType: treeTypeUnilevel}, 1, snap.Version)
@@ -139,9 +139,9 @@ func (e *restoreCountingEngine) CreateTree(ctx context.Context, structure, treeT
 	return e.TreeRebuilder.CreateTree(ctx, structure, treeType)
 }
 
-func (e *restoreCountingEngine) RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error {
+func (e *restoreCountingEngine) RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error {
 	e.restores++
-	return e.TreeRebuilder.RestoreSnapshot(ctx, structure, treeType, data)
+	return e.TreeRebuilder.RestoreSnapshot(ctx, structure, format, treeType, data)
 }
 
 // refuseAfterRestoreEngine refuses one placement after a successful restore, and
@@ -156,9 +156,9 @@ type refuseAfterRestoreEngine struct {
 	creates  int
 }
 
-func (e *refuseAfterRestoreEngine) RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error {
+func (e *refuseAfterRestoreEngine) RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error {
 	e.restores++
-	err := e.TreeRebuilder.RestoreSnapshot(ctx, structure, treeType, data)
+	err := e.TreeRebuilder.RestoreSnapshot(ctx, structure, format, treeType, data)
 	e.restored = err == nil
 	return err
 }
@@ -208,7 +208,7 @@ func TestTreeWriter_ALoadRestoresAStoredSnapshotAndReplaysTheRest(t *testing.T) 
 	require.Empty(t, seeded.Warnings)
 	taken, err := seeding.TakeSnapshot(ctx, tree)
 	require.NoError(t, err)
-	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: 3, TreeType: taken.TreeType, Data: taken.Data})
+	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: 3, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})
 	place(testUserUUID(4))
 	place(testUserUUID(5))
 
@@ -249,7 +249,7 @@ func TestTreeWriter_ASnapshotBuildTheEngineRefusesIsDroppedAndReplayedInFull(t *
 	require.NoError(t, err)
 	taken, err := seeding.TakeSnapshot(ctx, tree)
 	require.NoError(t, err)
-	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: 3, TreeType: taken.TreeType, Data: taken.Data})
+	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: 3, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})
 	place(testUserUUID(4))
 	place(testUserUUID(5))
 

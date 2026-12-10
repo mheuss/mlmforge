@@ -679,7 +679,7 @@ func TestTreeWriterRemove_ARemovalThePolicyRefusesIsNotCheckedAndAppendsNothing(
 			require.NoError(t, res.ProjectionErr)
 			taken, err := engine.TakeSnapshot(context.Background(), writerTree)
 			require.NoError(t, err)
-			snap := Snapshot{TreeID: writerTree, Version: res.Version, TreeType: taken.TreeType}
+			snap := Snapshot{TreeID: writerTree, Version: res.Version, Format: taken.Format, TreeType: taken.TreeType}
 			snap.Data = editFakeSnapshot(t, taken.Data, func(s *fakeSnapshot) {
 				n := s.Nodes[writerChild]
 				n.SponsorUserID = nil

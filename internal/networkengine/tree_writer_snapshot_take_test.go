@@ -34,6 +34,7 @@ func TestTreeWriterSnapshot_TakesTheFirstSnapshotAtVersion1000(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, int64(snapshotInterval), snap.Version)
+	assert.Equal(t, testSnapshotFormat, snap.Format)
 	assert.Equal(t, treeTypeUnilevel, snap.TreeType)
 	var held fakeSnapshot
 	require.NoError(t, json.Unmarshal(snap.Data, &held))

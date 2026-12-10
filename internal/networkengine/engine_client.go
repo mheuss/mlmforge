@@ -1119,10 +1119,11 @@ func (c *EngineClient) TakeSnapshot(ctx context.Context, structure string) (*Sna
 	return &r, nil
 }
 
-// RestoreSnapshot restores a structure from a previously taken snapshot.
-func (c *EngineClient) RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error {
+// RestoreSnapshot restores a structure from a snapshot taken in format.
+func (c *EngineClient) RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error {
 	_, err := c.call(ctx, "restore_snapshot", map[string]any{
 		"structure": structure,
+		"format":    format,
 		"tree_type": treeType,
 		"data":      json.RawMessage(data),
 	})

@@ -138,7 +138,7 @@ func engineCopy(t *testing.T, engine *EngineClient, tree string) *EngineClient {
 	second, err := NewEngineClient(ctx, findWorkerBinary(t))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = second.Stop() })
-	require.NoError(t, second.RestoreSnapshot(ctx, tree, taken.TreeType, taken.Data))
+	require.NoError(t, second.RestoreSnapshot(ctx, tree, taken.Format, taken.TreeType, taken.Data))
 	return second
 }
 
@@ -258,9 +258,9 @@ type matrixRestoreCounter struct {
 	restores int
 }
 
-func (e *matrixRestoreCounter) RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error {
+func (e *matrixRestoreCounter) RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error {
 	e.restores++
-	return e.TreeRebuilder.RestoreSnapshot(ctx, structure, treeType, data)
+	return e.TreeRebuilder.RestoreSnapshot(ctx, structure, format, treeType, data)
 }
 
 // seedRealSnapshot loads tree into a fresh worker, snapshots it, and stores the
@@ -274,7 +274,7 @@ func seedRealSnapshot(t *testing.T, it *writerIntegration, tree string, width in
 	require.NoError(t, err)
 	taken, err := engine.TakeSnapshot(ctx, tree)
 	require.NoError(t, err)
-	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: version, TreeType: taken.TreeType, Data: taken.Data})
+	requireStored(t, ctx, it.snapshots, Snapshot{TreeID: tree, Version: version, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})
 }
 
 func TestTreeWriter_AMatrixRemovalWhoseProjectionFailedConvergesOnTheNextWrite(t *testing.T) {
@@ -469,7 +469,7 @@ func TestTreeWriter_RefusesToPlaceAUserInTheHoldingTank(t *testing.T) {
 	require.NoError(t, err)
 	taken, err := loaded.TakeSnapshot(ctx, tree)
 	require.NoError(t, err)
-	assert.NoError(t, it.engine(t).RestoreSnapshot(ctx, tree, taken.TreeType, taken.Data))
+	assert.NoError(t, it.engine(t).RestoreSnapshot(ctx, tree, taken.Format, taken.TreeType, taken.Data))
 }
 
 func TestTreeConsumer_SeededMatrixRemovalsKeepEveryRowOnTheEngineInSmallChunks(t *testing.T) {

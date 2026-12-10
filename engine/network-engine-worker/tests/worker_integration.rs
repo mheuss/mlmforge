@@ -3907,7 +3907,7 @@ const SL_UNSORTED_SNAPSHOT_REKEYED: &str = r#"{"config":{"assignment_mode":"spon
 
 fn restore_streamline_snapshot(worker: &mut std::process::Child, data: &str) {
     let request = format!(
-        r#"{{"id":"sl-restore","op":"restore_snapshot","params":{{"structure":"{}","tree_type":"streamline","data":{}}}}}"#,
+        r#"{{"id":"sl-restore","op":"restore_snapshot","params":{{"structure":"{}","format":2,"tree_type":"streamline","data":{}}}}}"#,
         SL_STRUCTURE, data
     );
     let resp = common::send_receive(worker, &request);
@@ -4696,6 +4696,7 @@ fn streamline_snapshot_round_trip() {
         "op": "restore_snapshot",
         "params": {
             "structure": restore_name,
+            "format": 2,
             "tree_type": "streamline",
             "data": snapshot_data,
         }
@@ -7142,7 +7143,7 @@ fn restore_under(
     let req = serde_json::json!({
         "id": "restore-bad",
         "op": "restore_snapshot",
-        "params": { "structure": name, "tree_type": tree_type, "data": data }
+        "params": { "structure": name, "format": 2, "tree_type": tree_type, "data": data }
     });
     common::send_receive(worker, &req.to_string())
 }
@@ -8071,7 +8072,7 @@ fn binary_snapshot_round_trip_survives_a_vacated_slot() {
 }
 
 #[test]
-fn matrix_snapshot_round_trip_survives_a_holding_tank_entry() {
+fn matrix_snapshot_round_trip_keeps_positions_and_drops_the_holding_tank() {
     // A width-2 matrix fills fast, so the third enrollment under the root
     // spills or lands in the tank. Both are states the matrix checks touch.
     let mut worker = common::spawn_worker();
@@ -8105,8 +8106,7 @@ fn matrix_snapshot_round_trip_survives_a_holding_tank_entry() {
         );
     }
 
-    // Without a removal under holding_tank the tank stays empty and this
-    // test compares two empty arrays.
+    // Fills the tank, so an empty one after the restore means it was dropped.
     let tanked = "bbbbbbbb-0000-0000-0000-000000000004";
     let resp = common::send_receive(
         &mut worker,
@@ -8150,16 +8150,16 @@ fn matrix_snapshot_round_trip_survives_a_holding_tank_entry() {
     );
 
     let data = take_snapshot_data(&mut worker, "MRT");
+    let mut keys: Vec<&String> = data.as_object().expect("an object").keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["arena", "slots", "width"]);
     restore_expecting_success(&mut worker, "MRT2", "matrix", data);
 
     let after = query(
         &mut worker,
         r#"{"id":"h2","op":"get_holding_tank","params":{"structure":"MRT2"}}"#,
     );
-    assert_eq!(
-        before, after,
-        "the restored holding tank differs from the original"
-    );
+    assert_eq!(after, serde_json::json!([]), "the restored holding tank");
 
     // A spilled user, not the root: the root's slot is trivially fixed, and
     // the slots map is what the assertions below read.
@@ -8415,7 +8415,7 @@ fn restore_snapshot_rejects_a_duplicate_struct_field() {
     let resp = common::send_receive(
         &mut worker,
         &format!(
-            r#"{{"id":"dup","op":"restore_snapshot","params":{{"structure":"Restored","tree_type":"unilevel","data":{duplicated}}}}}"#
+            r#"{{"id":"dup","op":"restore_snapshot","params":{{"structure":"Restored","format":2,"tree_type":"unilevel","data":{duplicated}}}}}"#
         ),
     );
 
@@ -8451,7 +8451,7 @@ fn restore_snapshot_accepts_deep_nesting_under_an_ignored_field() {
     let resp = common::send_receive(
         &mut worker,
         &format!(
-            r#"{{"id":"deep","op":"restore_snapshot","params":{{"structure":"Restored","tree_type":"unilevel","data":{padded}}}}}"#
+            r#"{{"id":"deep","op":"restore_snapshot","params":{{"structure":"Restored","format":2,"tree_type":"unilevel","data":{padded}}}}}"#
         ),
     );
 
@@ -8464,11 +8464,49 @@ fn restore_snapshot_accepts_deep_nesting_under_an_ignored_field() {
     worker.wait().unwrap();
 }
 
+// ---- snapshot format ---------------------------------------------------------
+
+#[test]
+fn restore_snapshot_refuses_any_format_but_2() {
+    let mut worker = common::spawn_worker();
+    build_three_node_chain(&mut worker);
+    let taken = snapshot_response(&mut worker, TREE_NAME)["result"].clone();
+    assert_eq!(taken["format"], 2, "take_snapshot returned: {taken}");
+
+    for (format, message) in [
+        (
+            Some(1),
+            "snapshot format is 1; this worker restores format 2",
+        ),
+        (
+            Some(3),
+            "snapshot format is 3; this worker restores format 2",
+        ),
+        (None, "missing field `format`"),
+    ] {
+        let mut params = serde_json::json!({
+            "structure": "Restored", "tree_type": "unilevel", "data": []
+        });
+        if let Some(format) = format {
+            params["format"] = serde_json::json!(format);
+        }
+        let req = serde_json::json!({"id": "fmt", "op": "restore_snapshot", "params": params});
+        let resp = common::send_receive(&mut worker, &req.to_string());
+        assert!(
+            resp.contains("INVALID_PARAMS") && resp.contains(message),
+            "format {format:?}: expected INVALID_PARAMS containing {message:?}, got: {resp}"
+        );
+        assert_not_restored(&mut worker, "Restored");
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
 // ---- restore_snapshot under another tree type --------------------------------
 
-/// Builds a width-2 matrix with CHILD in slot 0 and GRANDCHILD in the holding
-/// tank, and returns its snapshot data.
-fn tanked_matrix_snapshot(worker: &mut std::process::Child) -> serde_json::Value {
+/// Builds a width-2 matrix with CHILD in slot 0, and returns its snapshot data.
+fn two_node_matrix_snapshot(worker: &mut std::process::Child) -> serde_json::Value {
     create_matrix_tree_with_width(worker, TREE_NAME, 2);
     for req in [
         format!(
@@ -8476,12 +8514,6 @@ fn tanked_matrix_snapshot(worker: &mut std::process::Child) -> serde_json::Value
         ),
         format!(
             r#"{{"id":"m-2","op":"add_node_at","params":{{"structure":"{TREE_NAME}","user_id":"{CHILD}","sponsor_id":"{ROOT}","parent_id":"{ROOT}","position":0,"enrolled_at":200}}}}"#
-        ),
-        format!(
-            r#"{{"id":"m-3","op":"add_node_at","params":{{"structure":"{TREE_NAME}","user_id":"{GRANDCHILD}","sponsor_id":"{ROOT}","parent_id":"{ROOT}","position":1,"enrolled_at":300}}}}"#
-        ),
-        format!(
-            r#"{{"id":"m-4","op":"remove_node","params":{{"structure":"{TREE_NAME}","user_id":"{GRANDCHILD}","pruning_mode":"holding_tank"}}}}"#
         ),
     ] {
         let resp = common::send_receive(worker, &req);
@@ -8528,13 +8560,13 @@ fn assert_not_restored(worker: &mut std::process::Child, name: &str) {
 #[test]
 fn restore_snapshot_refuses_a_matrix_snapshot_sent_as_unilevel() {
     let mut worker = common::spawn_worker();
-    let data = tanked_matrix_snapshot(&mut worker);
+    let data = two_node_matrix_snapshot(&mut worker);
 
     let resp = restore_under(&mut worker, "Restored", "unilevel", data);
 
     assert_invalid_params_message(
         &resp,
-        "snapshot data carries fields a unilevel snapshot does not have: holding_tank, slots, spillover, width",
+        "snapshot data carries fields a unilevel snapshot does not have: slots, width",
     );
     assert_not_restored(&mut worker, "Restored");
 
@@ -8545,13 +8577,13 @@ fn restore_snapshot_refuses_a_matrix_snapshot_sent_as_unilevel() {
 #[test]
 fn restore_snapshot_refuses_a_matrix_snapshot_sent_as_binary() {
     let mut worker = common::spawn_worker();
-    let data = tanked_matrix_snapshot(&mut worker);
+    let data = two_node_matrix_snapshot(&mut worker);
 
     let resp = restore_under(&mut worker, "Restored", "binary", data);
 
     assert_invalid_params_message(
         &resp,
-        "snapshot data carries fields a binary snapshot does not have: holding_tank, spillover, width",
+        "snapshot data carries fields a binary snapshot does not have: width",
     );
     assert_not_restored(&mut worker, "Restored");
 
@@ -8593,7 +8625,7 @@ fn restore_snapshot_refuses_a_wide_matrix_snapshot_sent_as_binary() {
 
     assert_invalid_params_message(
         &resp,
-        "snapshot data carries fields a binary snapshot does not have: holding_tank, spillover, width",
+        "snapshot data carries fields a binary snapshot does not have: width",
     );
     assert_not_restored(&mut worker, "Restored");
 
@@ -8642,7 +8674,7 @@ fn restore_snapshot_keeps_missing_field_messages_for_a_poorer_snapshot() {
 #[test]
 fn restore_snapshot_answers_tree_exists_before_a_field_mismatch() {
     let mut worker = common::spawn_worker();
-    let data = tanked_matrix_snapshot(&mut worker);
+    let data = two_node_matrix_snapshot(&mut worker);
 
     let resp = restore_under(&mut worker, TREE_NAME, "unilevel", data);
 
@@ -8662,18 +8694,18 @@ fn restore_snapshot_refuses_an_escaped_foreign_key() {
         .strip_prefix('{')
         .and_then(|d| d.strip_suffix('}'))
         .expect("snapshot data is a JSON object");
-    let escaped_key = format!("holding\\u{:04x}tank", '_' as u32);
+    let escaped_key = format!("w\\u{:04x}dth", 'i' as u32);
 
     let resp = common::send_receive(
         &mut worker,
         &format!(
-            r#"{{"id":"esc","op":"restore_snapshot","params":{{"structure":"Restored","tree_type":"unilevel","data":{{{fields},"{escaped_key}":[]}}}}}}"#
+            r#"{{"id":"esc","op":"restore_snapshot","params":{{"structure":"Restored","format":2,"tree_type":"unilevel","data":{{{fields},"{escaped_key}":2}}}}}}"#
         ),
     );
 
     assert_invalid_params_message(
         &resp,
-        "snapshot data carries fields a unilevel snapshot does not have: holding_tank",
+        "snapshot data carries fields a unilevel snapshot does not have: width",
     );
     assert_not_restored(&mut worker, "Restored");
 

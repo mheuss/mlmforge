@@ -244,17 +244,17 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 			&explainable{
 				sql: putSnapshotSQL,
 				args: func() []any {
-					return []any{tree.id, version + 1000, treeTypeUnilevel, snapData}
+					return []any{tree.id, version + 1000, testSnapshotFormat, treeTypeUnilevel, snapData}
 				},
 				// Explain the conflict branch, not the plain insert.
 				prep: putSnapshotSQL,
 				prepArgs: func() []any {
-					return []any{tree.id, version + 999, treeTypeUnilevel, snapData}
+					return []any{tree.id, version + 999, testSnapshotFormat, treeTypeUnilevel, snapData}
 				},
 			}, nil,
 			func(int) error {
 				putVersion = next()
-				stored, err := snaps.Put(ctx, Snapshot{TreeID: tree.id, Version: putVersion, TreeType: treeTypeUnilevel, Data: snapData})
+				stored, err := snaps.Put(ctx, Snapshot{TreeID: tree.id, Version: putVersion, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: snapData})
 				if err == nil && !stored {
 					return fmt.Errorf("Put at version %d stored nothing", putVersion)
 				}
@@ -319,7 +319,7 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 					require.False(t, found, "a snapshot was still stored after the previous Delete")
 				}
 				putVersion = next()
-				stored, err := snaps.Put(ctx, Snapshot{TreeID: tree.id, Version: putVersion, TreeType: treeTypeUnilevel, Data: snapData})
+				stored, err := snaps.Put(ctx, Snapshot{TreeID: tree.id, Version: putVersion, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: snapData})
 				require.NoError(t, err)
 				require.True(t, stored, "the untimed Put before Delete stored nothing")
 			},

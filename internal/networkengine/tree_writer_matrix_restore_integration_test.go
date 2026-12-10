@@ -30,9 +30,9 @@ func (e *matrixLoadCounter) CreateTree(ctx context.Context, structure, treeType 
 	return e.TreeRebuilder.CreateTree(ctx, structure, treeType)
 }
 
-func (e *matrixLoadCounter) RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error {
+func (e *matrixLoadCounter) RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error {
 	e.restores++
-	return e.TreeRebuilder.RestoreSnapshot(ctx, structure, treeType, data)
+	return e.TreeRebuilder.RestoreSnapshot(ctx, structure, format, treeType, data)
 }
 
 var (
@@ -110,7 +110,7 @@ func (it *writerIntegration) matrixStoreSnapshot(t *testing.T, tree string) {
 	taken, err := seeding.TakeSnapshot(ctx, tree)
 	require.NoError(t, err)
 	requireStored(t, ctx, it.snapshots,
-		Snapshot{TreeID: tree, Version: matrixFixtureVersion, TreeType: taken.TreeType, Data: taken.Data})
+		Snapshot{TreeID: tree, Version: matrixFixtureVersion, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})
 }
 
 // matrixRemove removes matrixA from tree under mode, through a writer over

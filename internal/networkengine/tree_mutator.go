@@ -67,7 +67,7 @@ type TreeRebuilder interface {
 	treeReader
 	GetDownline(ctx context.Context, structure, userID string, depth uint32) ([]EngineNode, error)
 	TakeSnapshot(ctx context.Context, structure string) (*SnapshotResultDTO, error)
-	RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error
+	RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error
 }
 
 var _ TreeRebuilder = (*EngineClient)(nil)

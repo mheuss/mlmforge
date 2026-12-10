@@ -5,6 +5,7 @@
         "op": "restore_snapshot",
         "params": {
             "structure": "Restored",
+            "format": 2,
             "tree_type": "binary",
             "data": {
                 "arena": {
@@ -26,15 +27,13 @@
                     "root": 0
                 },
                 "width": 3,
-                "spillover": "breadth_first",
                 "slots": {
                     "0": [
                         null,
                         null,
                         null
                     ]
-                },
-                "holding_tank": []
+                }
             }
         }
     },
@@ -43,7 +42,7 @@
         "ok": false,
         "error": {
             "code": "INVALID_PARAMS",
-            "message_contains": "snapshot data carries fields a binary snapshot does not have: holding_tank, spillover, width"
+            "message_contains": "snapshot data carries fields a binary snapshot does not have: width"
         }
     }
 }

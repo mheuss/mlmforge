@@ -48,7 +48,7 @@ type handleEventScan struct {
 // findHandleEventReferences reports each selector naming HandleEvent outside
 // handleEventWriterFile, or naming a consumer handler outside consumerFile, in
 // a non-test Go file of the module at root. A call and a method value count
-// alike. It also reports each consumer handler consumerFile does not declare.
+// alike. It also reports each consumer handler with no method in consumerFile.
 func findHandleEventReferences(root string) (handleEventScan, error) {
 	var scan handleEventScan
 	declared := map[string]bool{}
@@ -145,6 +145,8 @@ func replayAll(c *TreeEventConsumer) {
 	_ = c.handleEventRejected()
 	_ = c.handleOther()
 }
+
+func (c *TreeEventConsumer) handleNodesChanged() error { return nil }
 `)
 	write("cmd/tool/main.go", `package main
 

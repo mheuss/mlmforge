@@ -126,7 +126,7 @@ Removed nodes are tombstoned: cleared to `Uuid::nil()` with empty fields, then a
 
 Clear the slot on removal. This releases heap allocations (the children Vec) and marks the slot as dead so stale data is never accidentally read.
 
-Removal is leaf-only. Removing a node with children returns an error. The caller must remove children first, working from leaves up.
+Removal is leaf-only. Removing a node with children returns an error. The caller must remove children first, working from leaves up. `remove_node` refuses the root on every tree type.
 
 A live node never holds `Uuid::nil()`. Every mutation that adds a user to a tree refuses it with `NilUserId`. The streamline engine refuses it before it touches any state. (HEU-710)
 
@@ -285,6 +285,11 @@ A refusal fails at runtime, not in a test. A fall-through does not fail at all.
 Proptest writes a `.proptest-regressions` seed file next to a test the first time a case fails. The project checks the legitimate ones in (see `binary_commission_properties.proptest-regressions`) so saved edge cases re-run for everyone.
 
 Two gotchas show up when hardening these tests. A vacuity check deliberately breaks an assertion to confirm it fails, then reverts. That leaves a stray regression file for the artificial failure. Delete it before committing. Scope the delete to the exact file. A `rm tests/*.proptest-regressions` glob also wipes the checked-in ones. Separately, the `FileFailurePersistence::SourceParallel set, but failed to find lib.rs or main.rs` line during integration-test runs is benign. Proptest just cannot locate the crate root from the test binary. A saved seed replays proptest's random stream, not the shrunk input. The `# shrinks to` text after it is a comment. Describe a seed by the test it fails, never by its shrunk case. Came up in HEU-997.
+
+Two more apply when mutating `apply_change` to check that its tests can fail:
+
+* A mutation that breaks `apply_change` for every change set also breaks the test setup that calls it. The resulting failures prove nothing. Narrow the mutation to the step kind under test.
+* A property test that fails under a mutation writes `engine/network-engine/proptest-regressions/tree/change/mod.txt`. Delete that file by name before committing.
 
 ### A property net can go quiet without failing
 

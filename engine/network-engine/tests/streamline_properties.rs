@@ -467,8 +467,7 @@ fn stream_root(stream: u32) -> uuid::Uuid {
     }
 }
 
-/// Stream 1 is the only stream that can take a second member, so this needs no
-/// stream argument. See `build_multi_stream_engine`.
+/// The member placed beneath stream 1's root.
 fn stream_one_child() -> uuid::Uuid {
     uuid_from_index(201)
 }
@@ -508,13 +507,6 @@ fn build_multi_stream_engine(stream_count: u32) -> StreamlineEngine {
             .add_member(stream_root(s), uuid_from_index(1), 1000 + s as i64, Some(s))
             .expect("stream root should place");
     }
-
-    // Only stream 1 can take a second member, and that is an engine limit
-    // rather than a choice. SponsorStream placement needs a sponsor who owns a
-    // stream, and only member 1 does. The stream_id_override path needs the
-    // sponsor to resolve inside the target stream's tree, which member 1 does
-    // not once that stream has a root of its own. Reaching for it anyway
-    // panics rather than returning an error. See HEU-694.
 
     engine
         .add_member(stream_one_child(), uuid_from_index(1), 2000, None)

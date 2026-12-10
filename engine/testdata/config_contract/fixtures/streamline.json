@@ -69,7 +69,7 @@
       "qualification": {
         "structures": [
           {
-            "structure": "StreamlineTree",
+            "structure": "PrimaryUnilevel",
             "personal_volume": 0,
             "group_volume": 0,
             "max_group_volume_per_leg": 0,
@@ -86,7 +86,7 @@
       "qualification": {
         "structures": [
           {
-            "structure": "StreamlineTree",
+            "structure": "PrimaryUnilevel",
             "personal_volume": 100,
             "group_volume": 1000,
             "max_group_volume_per_leg": 0,
@@ -103,7 +103,7 @@
       "qualification": {
         "structures": [
           {
-            "structure": "StreamlineTree",
+            "structure": "PrimaryUnilevel",
             "personal_volume": 200,
             "group_volume": 5000,
             "max_group_volume_per_leg": 0,

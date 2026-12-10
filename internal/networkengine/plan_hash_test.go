@@ -225,7 +225,7 @@ var pinnedPlanHashes = map[string]string{
 	"minimal-unilevel.yaml":          "sha256:0f9bfec6de355ee8e0967dab30be9570f24a71343238c3cbaacc37cbaa05a0a5",
 	"multi-tier-stairstep-plan.yaml": "sha256:b25c9d6689ac61037a2376fd8801f8c3e924831cefd999150a594644b5e95ca1",
 	"stairstep-plan.yaml":            "sha256:eeaa6afda6667a4f59f5f6d493ab070d67ad40d05fa165913723aaf3f3d5bf58",
-	"streamline-plan.yaml":           "sha256:14d94a31643fffc604aea5d3f328a55570acb18dde34e465edb177eeb80bf553",
+	"streamline-plan.yaml":           "sha256:c42140f96e8ceb7e2fbbd8e9c126c8c3f3372d621f51fdbdd93d41038c33aafd",
 	"tenure-rank-plan.yaml":          "sha256:1f37b28023b9703e164318ddf4547b8ade9ec1fda5b26d5ae27692ca037a8a0d",
 	"windowed-rank-plan.yaml":        "sha256:6ecfdcc441ef76521d9887558532fee647b455a13b54e7fa3ccd50e7efc00809",
 }

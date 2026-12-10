@@ -124,7 +124,7 @@ which maps every `TreeError` variant, plus a few handler-level checks.
 | `STREAM_CHOICE_NOT_ALLOWED` | Caller supplied a stream but the config does not permit enrollment stream choice |
 | `SPONSOR_NOT_OWNER` | Sponsor does not own the stream they named |
 | `NO_STREAMS_AVAILABLE` | No stream can take the placement |
-| `NO_OWNED_STREAMS` | Sponsor owns no stream to place into |
+| `NO_OWNED_STREAMS` | The user whose stream allowance is being updated owns no stream |
 | `TREE_ERROR` | A `TreeError` surfaced from inside a stream's underlying `UnilevelTree` |
 | `STREAMLINE_ERROR` | Fallback for a streamline condition with no dedicated code |
 

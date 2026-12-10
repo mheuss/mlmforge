@@ -1007,38 +1007,30 @@ mod tests {
     }
 
     #[test]
-    fn add_member_reports_a_sponsor_the_target_tree_does_not_hold() {
-        // A stream owner sits in the stream they were enrolled in, not the one
-        // they own, so the owner is resolvable engine-wide and absent from this
-        // tree. Reaching add_node with them as sponsor must not panic.
-        let mut engine = seeded_streamline();
-        let outsider = test_uuid(50);
-        let second = engine.create_stream(outsider, 1001);
-        engine
-            .streams
-            .get_mut(&second)
-            .expect("just created")
-            .tree
-            .add_root(test_uuid(60), 1002)
-            .expect("empty tree has no root");
-        engine
-            .streams
-            .get_mut(&second)
-            .expect("just created")
-            .bottom = Some(test_uuid(60));
-        engine
-            .user_streams
-            .entry(test_uuid(60))
-            .or_default()
-            .push(second);
-        engine.user_streams.entry(outsider).or_default().push(1);
+    fn add_member_returns_tree_error_when_the_sponsor_is_not_in_the_target_tree() {
+        let mut engine = StreamlineEngine::new(round_robin_config(), 1000);
+        let owner = test_uuid(1);
+        engine.add_member(owner, test_uuid(99), 1000, None).unwrap();
+        engine.expand_streams(owner, 2, 1001).unwrap();
+        for (n, stream_id) in [(2, 2), (3, 1)] {
+            let result = engine
+                .add_member(test_uuid(n), owner, 1000 + n as i64, None)
+                .unwrap();
+            assert_eq!(result.stream_id, stream_id);
+        }
+        assert!(!engine.get_stream(2).unwrap().tree.contains(owner));
 
-        let result = engine.add_member(test_uuid(70), outsider, 1003, None);
+        let err = engine
+            .add_member(test_uuid(4), owner, 1004, None)
+            .unwrap_err();
 
-        assert!(
-            matches!(result, Err(StreamlineError::TreeError(_))),
-            "expected a coded rejection, got {result:?}"
+        assert_eq!(
+            err,
+            StreamlineError::TreeError(
+                crate::tree::error::TreeError::SponsorNotFound(owner).to_string()
+            )
         );
+        assert!(!engine.contains_member(test_uuid(4)));
     }
 
     #[test]

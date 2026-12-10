@@ -467,8 +467,7 @@ fn stream_root(stream: u32) -> uuid::Uuid {
     }
 }
 
-/// Stream 1 is the only stream that can take a second member, so this needs no
-/// stream argument. See `build_multi_stream_engine`.
+/// The member placed beneath stream 1's root.
 fn stream_one_child() -> uuid::Uuid {
     uuid_from_index(201)
 }

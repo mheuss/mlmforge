@@ -599,11 +599,11 @@ draw a conclusion neither read supports.
 When the second read carries this operation's own evidence, trust it over the
 first. The later read saw more.
 
-HEU-868 hit this in the removal reconcile. The stamp read found nothing. Another
-writer then projected the same removal. The user read returned a tombstone
-stamped by this event. The reconcile refused the event with a message naming it
-twice. It now converges when the user read's tombstone carries this event's
-stamp.
+HEU-868 hit this in the removal reconcile, which MLM-1251 later removed. The
+stamp read found nothing. Another writer then projected the same removal. The
+user read returned a tombstone stamped by this event. The reconcile refused the
+event with a message naming it twice. The fix let it converge when the user
+read's tombstone carried this event's stamp.
 
 ## `now()` is the transaction timestamp
 

@@ -515,8 +515,10 @@ func runTreeTankMovesSuite(t *testing.T, newStore func(t *testing.T) TreeStore) 
 
 		rows := readTank(t, s, tree)
 		require.Len(t, rows, 3)
-		assert.Equal(t, ptr(testNodeUUID(80)), rows[0].leftByEventID)
-		assert.Equal(t, ptr(placement), rows[1].leftByEventID)
+		require.NotNil(t, rows[0].leftByEventID)
+		require.NotNil(t, rows[1].leftByEventID)
+		assert.Equal(t, testNodeUUID(80), *rows[0].leftByEventID)
+		assert.Equal(t, placement, *rows[1].leftByEventID)
 	})
 
 	t.Run("rejecting the placement puts its user back in the tank, once", func(t *testing.T) {

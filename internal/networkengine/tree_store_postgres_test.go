@@ -498,11 +498,12 @@ func TestPostgresTreeStore_ProjectsALargeRemovalInsideTheWriteTimeout(t *testing
 		tank.Tanked = append(tank.Tanked, TankedUser{UserID: n.UserID, SponsorID: n.SponsorID, EnrolledAt: n.EnrolledAt})
 	}
 	for _, tc := range []struct {
-		name string
-		r    RemovalProjection
+		name   string
+		r      RemovalProjection
+		tanked int
 	}{
-		{"a promotion relocating 10,001 rows", promote},
-		{"a holding-tank removal tombstoning and tanking 10,002 rows", tank},
+		{"a promotion relocating 10,001 rows", promote, 0},
+		{"a holding-tank removal tombstoning and tanking 10,002 rows", tank, 10_002},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := newTestPostgresTreeStore(t)
@@ -524,7 +525,7 @@ func TestPostgresTreeStore_ProjectsALargeRemovalInsideTheWriteTimeout(t *testing
 			t.Logf("N2: %s projected in %s, against a %s timeout", tc.name, elapsed, storeWriteTimeout)
 			require.NoError(t, err)
 			assert.Less(t, elapsed, storeWriteTimeout)
-			assert.Len(t, heldUsers(t, store, tree), len(tc.r.Tanked))
+			assert.Len(t, heldUsers(t, store, tree), tc.tanked)
 		})
 	}
 }

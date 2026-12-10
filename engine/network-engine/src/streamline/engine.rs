@@ -1019,6 +1019,8 @@ mod tests {
             assert_eq!(result.stream_id, stream_id);
         }
         assert!(!engine.get_stream(2).unwrap().tree.contains(owner));
+        let before = serde_json::to_value(&engine).unwrap();
+        let owners_before = engine.stream_owners.clone();
 
         let err = engine
             .add_member(test_uuid(4), owner, 1004, None)
@@ -1031,6 +1033,8 @@ mod tests {
             )
         );
         assert!(!engine.contains_member(test_uuid(4)));
+        assert_eq!(engine.stream_owners, owners_before);
+        assert_eq!(serde_json::to_value(&engine).unwrap(), before);
     }
 
     #[test]

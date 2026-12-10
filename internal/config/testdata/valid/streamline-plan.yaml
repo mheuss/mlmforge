@@ -22,7 +22,7 @@ ranks:
     ordinal: 1
     qualification:
       structures:
-        - structure: StreamlineTree
+        - structure: PrimaryUnilevel
           personal_volume: 0
           group_volume: 0
 
@@ -30,7 +30,7 @@ ranks:
     ordinal: 2
     qualification:
       structures:
-        - structure: StreamlineTree
+        - structure: PrimaryUnilevel
           personal_volume: 100
           group_volume: 1000
 
@@ -38,7 +38,7 @@ ranks:
     ordinal: 3
     qualification:
       structures:
-        - structure: StreamlineTree
+        - structure: PrimaryUnilevel
           personal_volume: 200
           group_volume: 5000
 

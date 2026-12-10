@@ -278,6 +278,13 @@ func (s *MemoryTreeStore) ProjectInsert(ctx context.Context, node TreeNodeRow, e
 	if err := s.insertNode(ctx, node); err != nil {
 		return err
 	}
+	now := time.Now()
+	user, event := uuidKey(node.UserID), uuidKey(node.ID)
+	for i := range s.tank {
+		if row := &s.tank[i]; row.treeID == node.TreeID && row.userID == user && row.leftAt == nil {
+			row.leftAt, row.leftByEventID = &now, &event
+		}
+	}
 	s.advance(node.TreeID, eventVersion)
 	return nil
 }
@@ -312,13 +319,69 @@ func (s *MemoryTreeStore) ProjectChange(
 	if err := refuseNonInt4("project removal", given, relocationIntFields(r)...); err != nil {
 		return err
 	}
+	entries, err := s.stageTank(treeID, given, r, uuidKey(removalEventID), eventVersion)
+	if err != nil {
+		return err
+	}
 	staged, err := s.stageRemoval(treeID, given, r, uuidKey(removalEventID), eventVersion)
 	if err != nil {
 		return err
 	}
+	// A removal already held leaves the rows as they were and enters no one.
+	if len(entries) != len(r.Tanked) && !s.tankHeld(treeID, uuidKey(removalEventID), r) {
+		return &TankMismatchError{TreeID: given, Users: len(r.Tanked), Entered: len(entries)}
+	}
 	s.nodes = staged
+	s.tank = append(s.tank, entries...)
 	s.advance(treeID, eventVersion)
 	return nil
+}
+
+// stageTank returns the holding-tank rows the removal enters, one for each
+// tanked user with an active row. It changes nothing in s.
+func (s *MemoryTreeStore) stageTank(treeID, given string, r RemovalProjection, removalEventID string,
+	eventVersion int64) ([]tankRow, error) {
+	var out []tankRow
+	for _, t := range r.Tanked {
+		user := uuidKey(t.UserID)
+		var placed, first *int64
+		for _, n := range s.nodes {
+			if n.TreeID != treeID || n.UserID != user || n.RejectedByEventID != nil {
+				continue
+			}
+			version := n.PlacedVersion
+			if n.RemovedAt == nil {
+				placed = &version
+			}
+			if first == nil || version < *first {
+				first = &version
+			}
+		}
+		if placed == nil {
+			continue
+		}
+		for _, row := range s.tank {
+			if row.treeID == treeID && row.userID == user && row.leftAt == nil {
+				return nil, fmt.Errorf("%w: tree=%s user=%s", ErrTankConflict, given, t.UserID)
+			}
+		}
+		out = append(out, tankRow{treeID: treeID, userID: user, entryReason: tankReasonRemoval, sponsorID: uuidKeyPtr(t.SponsorID),
+			enrolledAt: t.EnrolledAt.Truncate(time.Microsecond), placedVersion: placed, firstPlacedVersion: first,
+			enteredVersion: eventVersion, enteredAt: r.EnteredAt.Truncate(time.Microsecond), enteredByEventID: removalEventID})
+	}
+	return out, nil
+}
+
+// tankHeld reports whether the users removalEventID entered in treeID's tank
+// are exactly the ones r tanks.
+func (s *MemoryTreeStore) tankHeld(treeID, removalEventID string, r RemovalProjection) bool {
+	var entered []string
+	for _, row := range s.tank {
+		if row.treeID == treeID && row.enteredByEventID == removalEventID {
+			entered = append(entered, row.userID)
+		}
+	}
+	return sameUsers(entered, tankedIDs(r.Tanked))
 }
 
 // stageRemoval returns the rows as the removal leaves them, or the first fault
@@ -344,7 +407,8 @@ func (s *MemoryTreeStore) stageRemoval(treeID, given string, r RemovalProjection
 			tombstoned[i] = true
 		}
 	}
-	if len(tombstoned) == 0 && stampsCoverExactly(stampedBy(rows, treeID, removalEventID), r.Users) {
+	if len(tombstoned) == 0 && stampsCoverExactly(stampedBy(rows, treeID, removalEventID), r.Users) &&
+		s.tankHeld(treeID, removalEventID, r) {
 		return rows, nil
 	}
 	if len(tombstoned) != len(r.Users) {
@@ -489,6 +553,12 @@ func removalIDFields(r RemovalProjection, removalEventID string) []idField {
 	for _, m := range r.Relocated {
 		fields = append(fields, idField{"relocated user_id", m.UserID}, idField{"relocated parent_id", m.ParentID})
 	}
+	for _, t := range r.Tanked {
+		fields = append(fields, idField{"tanked user_id", t.UserID})
+		if t.SponsorID != nil {
+			fields = append(fields, idField{"tanked sponsor_id", *t.SponsorID})
+		}
+	}
 	return fields
 }
 
@@ -583,6 +653,11 @@ func (s *MemoryTreeStore) ProjectRejection(ctx context.Context, treeID, rejected
 			s.nodes[i].RejectedByEventID = &rejectionEventID
 		}
 	}
+	for i := range s.tank {
+		if row := &s.tank[i]; row.treeID == treeID && row.leftByEventID != nil && *row.leftByEventID == rejectedEventID {
+			row.leftAt, row.leftByEventID = nil, nil
+		}
+	}
 	s.advance(treeID, eventVersion)
 	return nil
 }
@@ -611,6 +686,16 @@ func (s *MemoryTreeStore) HoldingTank(ctx context.Context, treeID string, sponso
 		entries = append(entries, e)
 	}
 	return SortTank(entries, order), nil
+}
+
+func (s *MemoryTreeStore) InHoldingTank(ctx context.Context, treeID, userID string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	treeID, userID = uuidKey(treeID), uuidKey(userID)
+	return slices.ContainsFunc(s.tank, func(row tankRow) bool {
+		return row.treeID == treeID && row.userID == userID && row.leftAt == nil
+	}), nil
 }
 
 func (s *MemoryTreeStore) SponsorOf(ctx context.Context, treeID, userID string) (string, bool, error) {

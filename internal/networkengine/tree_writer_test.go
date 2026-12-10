@@ -521,29 +521,47 @@ func TestTreeWriterRemove_RefusesAMismatchedPruningModeBeforeTheLock(t *testing.
 	}
 }
 
-func TestTreeWriterRemove_AppendsAndProjectsAMatrixRemoval(t *testing.T) {
-	for _, mode := range []PruningMode{PruningPromoteEarliest, PruningHoldingTank} {
-		t.Run(string(mode), func(t *testing.T) {
+func TestTreeWriterRemove_RecordsTheModeItWasAskedFor(t *testing.T) {
+	zero := 0
+	for _, tc := range []struct {
+		treeType string
+		position *int
+		mode     PruningMode
+		want     RemovalMode
+		steps    string
+	}{
+		{treeTypeUnilevel, nil, "", RemovalLeaf, " detach_leaf"},
+		{treeTypeBinary, &zero, "", RemovalLeaf, " detach_leaf"},
+		{treeTypeMatrix, &zero, PruningPromoteEarliest, RemovalPromoteEarliest, " detach_leaf"},
+		{treeTypeMatrix, &zero, PruningHoldingTank, RemovalHoldingTank, " detach_subtree"},
+	} {
+		t.Run(strings.TrimSpace(tc.treeType+" "+string(tc.mode)), func(t *testing.T) {
 			env := newWriterEnv()
-			mustAddRoot(t, env, treeTypeMatrix)
-			mustPlace(t, env, writerChild, intPtr(2))
+			mustAddRoot(t, env, tc.treeType)
+			mustPlace(t, env, writerChild, tc.position)
 			w, engine := env.writer()
 
 			res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild,
-				RemovedAt: writeTime, PruningMode: mode})
+				RemovedAt: writeTime, PruningMode: tc.mode})
 
 			require.NoError(t, err)
 			require.NoError(t, res.ProjectionErr)
-			assert.Equal(t, []Mutation{CheckRemoveMatrixNode(writerChild, mode)}, engine.checks)
+			assert.Equal(t, int64(3), res.Version)
 			events := streamEvents(t, env.events, TreeStreamName(writerTree))
 			require.Len(t, events, 3)
-			var payload NodeRemovedPayload
+			assert.Equal(t, EventTypeNodesChanged, events[2].Type)
+			var payload NodesChangedPayload
 			require.NoError(t, json.Unmarshal(events[2].Payload, &payload))
-			assert.Equal(t, treeTypeMatrix, payload.TreeType)
-			assert.Equal(t, mode, payload.PruningMode)
-			row, err := env.store.GetNode(context.Background(), writerTree, writerChild)
+			assert.Equal(t, tc.steps, stepKinds(payload.Steps))
+			assert.Equal(t, NodesChangedPayload{Schema: 1, TreeID: writerTree, TreeType: tc.treeType, ChangedAt: writeTime,
+				Steps: payload.Steps, Reason: ChangeReason{Kind: "remove", UserID: writerChild, Mode: tc.want}, Policy: "v1"}, payload)
+			assert.Equal(t, [][]ChangeStep{payload.Steps}, engine.checkedSteps)
+			active, err := env.store.GetNode(context.Background(), writerTree, writerChild)
 			require.NoError(t, err)
-			assert.Nil(t, row)
+			assert.Nil(t, active)
+			stamped, err := env.store.GetNodeByRemovalEvent(context.Background(), writerTree, res.EventID)
+			require.NoError(t, err)
+			assert.NotNil(t, stamped)
 		})
 	}
 }
@@ -579,18 +597,6 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 	rooted := func(treeType string) func(*testing.T, *writerEnv) {
 		return func(t *testing.T, env *writerEnv) { mustAddRoot(t, env, treeType) }
 	}
-	withChild := func(t *testing.T, env *writerEnv) {
-		mustAddRoot(t, env, treeTypeUnilevel)
-		mustPlace(t, env, writerChild, nil)
-	}
-	withGrandchild := func(t *testing.T, env *writerEnv) {
-		withChild(t, env)
-		w, _ := env.writer()
-		res, err := w.Place(context.Background(), PlaceRequest{TreeID: writerTree, UserID: writerOther,
-			ParentID: writerChild, SponsorID: writerRoot, EnrolledAt: writeTime})
-		require.NoError(t, err)
-		require.NoError(t, res.ProjectionErr)
-	}
 	addOtherRoot := func(w *TreeWriter) (WriteResult, error) {
 		req := unilevelRootRequest()
 		req.UserID, req.SponsorID = writerOther, writerOther
@@ -611,16 +617,51 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 				ParentID: parent, SponsorID: sponsor, Position: &position, EnrolledAt: writeTime})
 		}
 	}
-	remove := func(user string) func(*TreeWriter) (WriteResult, error) {
-		return func(w *TreeWriter) (WriteResult, error) {
-			return w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: user, RemovedAt: writeTime})
-		}
+	cases := []struct {
+		mutation, code string
+		setup          func(*testing.T, *writerEnv)
+		run            func(*TreeWriter) (WriteResult, error)
+		message        string
+	}{
+		{"place_root", "ROOT_ALREADY_EXISTS", rooted(treeTypeUnilevel), addOtherRoot, "tree already has a root node"},
+		{"place", "USER_ALREADY_EXISTS", placed(treeTypeBinary, writerOther, 1), placeOther,
+			"user " + writerOther + " already exists in tree"},
+		{"place", "USER_NOT_FOUND", rejectedMatrixRoot, placeOther, "user " + writerRoot + " not found in tree"},
+		{"place", "POSITION_OCCUPIED", placed(treeTypeBinary, writerChild, 0), placeOther,
+			"position 0 already occupied for user " + writerRoot},
+		{"place", "INVALID_POSITION", rooted(treeTypeMatrix), placeAt(writerRoot, writerRoot, 3),
+			"position 3 out of range for user " + writerRoot + " (width 3)"},
+		{"place", "SPONSOR_NOT_FOUND", rooted(treeTypeMatrix), placeAt(writerRoot, writerAbsentSponsor, 0),
+			"sponsor " + writerAbsentSponsor + " not found in tree"},
 	}
-	removeMatrix := func(user string) func(*TreeWriter) (WriteResult, error) {
-		return func(w *TreeWriter) (WriteResult, error) {
-			return w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: user, RemovedAt: writeTime,
-				PruningMode: PruningPromoteEarliest})
-		}
+	for _, tc := range cases {
+		t.Run(tc.mutation+" "+tc.code, func(t *testing.T) {
+			env := newWriterEnv()
+			tc.setup(t, env)
+			before := readWritten(t, env.events, env.store)
+			w, engine := env.writer()
+
+			_, err := tc.run(w)
+
+			var engineErr *EngineError
+			require.ErrorAs(t, err, &engineErr)
+			assert.Contains(t, err.Error(), "nothing was appended")
+			assert.Equal(t, before, readWritten(t, env.events, env.store))
+			assert.Equal(t, engineCodeChangeStepRefused, engineErr.Code)
+			assert.Equal(t, "step 0 ("+tc.mutation+") refused: "+tc.code+": "+tc.message, engineErr.Message)
+			assert.Len(t, engine.checkedSteps, 1)
+		})
+	}
+}
+
+func TestTreeWriterRemove_ARemovalThePolicyRefusesIsNotCheckedAndAppendsNothing(t *testing.T) {
+	zero := 0
+	rooted := func(treeType string) func(*testing.T, *writerEnv) {
+		return func(t *testing.T, env *writerEnv) { mustAddRoot(t, env, treeType) }
+	}
+	withChild := func(t *testing.T, env *writerEnv) {
+		mustAddRoot(t, env, treeTypeUnilevel)
+		mustPlace(t, env, writerChild, nil)
 	}
 	sponsorCutInStoredSnapshot := func(treeType string) func(*testing.T, *writerEnv) {
 		return func(t *testing.T, env *writerEnv) {
@@ -649,80 +690,60 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 			requireStored(t, context.Background(), env.snapshots, snap)
 		}
 	}
-	sponsorless := "cannot remove user " + writerChild +
-		": no node in its sponsor chain survives this removal. Recruits that outlive it: 1"
-	cycle := "sponsor chain from user " + writerChild + " did not reach an end within 2 steps"
-	const noReachableState = "no reachable state provokes it"
-	cases := []struct {
-		mutation, code  string
-		setup           func(*testing.T, *writerEnv)
-		run             func(*TreeWriter) (WriteResult, error)
-		message         string
-		scriptedBecause string
-		matrixRemoval   bool
+	for _, tc := range []struct {
+		name  string
+		code  string
+		mode  PruningMode
+		user  string
+		setup func(*testing.T, *writerEnv)
 	}{
-		{"place_root", "ROOT_ALREADY_EXISTS", rooted(treeTypeUnilevel), addOtherRoot, "tree already has a root node", "", false},
-		{"place", "USER_ALREADY_EXISTS", placed(treeTypeBinary, writerOther, 1), placeOther,
-			"user " + writerOther + " already exists in tree", "", false},
-		{"place", "USER_NOT_FOUND", rejectedMatrixRoot, placeOther, "user " + writerRoot + " not found in tree", "", false},
-		{"place", "POSITION_OCCUPIED", placed(treeTypeBinary, writerChild, 0), placeOther,
-			"position 0 already occupied for user " + writerRoot, "", false},
-		{"place", "INVALID_POSITION", rooted(treeTypeMatrix), placeAt(writerRoot, writerRoot, 3),
-			"position 3 out of range for user " + writerRoot + " (width 3)", "", false},
-		{"place", "SPONSOR_NOT_FOUND", rooted(treeTypeMatrix), placeAt(writerRoot, writerAbsentSponsor, 0),
-			"sponsor " + writerAbsentSponsor + " not found in tree", "", false},
-		{"remove_node", "USER_NOT_FOUND", rooted(treeTypeUnilevel), remove(writerOther),
-			"user " + writerOther + " not found in tree", "", false},
-		{"remove_node", "HAS_CHILDREN", withGrandchild, remove(writerChild),
-			"cannot remove user " + writerChild + ": has 1 children (must remove children first)", "", false},
-		{"remove_node", "CANNOT_REMOVE_ROOT", rooted(treeTypeUnilevel), remove(writerRoot),
-			"cannot remove root node", "", false},
-		{"remove_node", "SPONSORLESS_WITH_RECRUITS", sponsorCutInStoredSnapshot(treeTypeUnilevel), remove(writerChild),
-			sponsorless, "", false},
-		{"remove_node", "SPONSOR_CYCLE", withChild, remove(writerChild), cycle, noReachableState, false},
-		{"remove_node", "USER_NOT_FOUND", rooted(treeTypeMatrix), removeMatrix(writerOther),
-			"user " + writerOther + " not found in tree", "", true},
-		{"remove_node", "CANNOT_REMOVE_ROOT", rooted(treeTypeMatrix), removeMatrix(writerRoot),
-			"cannot remove root node", "", true},
-		{"remove_node", "SPONSORLESS_WITH_RECRUITS", sponsorCutInStoredSnapshot(treeTypeMatrix),
-			removeMatrix(writerChild), sponsorless, "", true},
-		{"remove_node", "SPONSOR_CYCLE", placed(treeTypeMatrix, writerChild, 0), removeMatrix(writerChild),
-			cycle, noReachableState, true},
-	}
-	for _, tc := range cases {
-		name := tc.mutation + " " + tc.code
-		if tc.matrixRemoval {
-			name = "matrix " + name
-		}
-		t.Run(name, func(t *testing.T) {
+		{"a unilevel root with children", policyCodeCannotRemoveRoot, "", writerRoot, withChild},
+		{"a lone unilevel root", policyCodeCannotRemoveRoot, "", writerRoot, rooted(treeTypeUnilevel)},
+		{"a lone binary root", policyCodeCannotRemoveRoot, "", writerRoot, rooted(treeTypeBinary)},
+		{"a matrix root", policyCodeCannotRemoveRoot, PruningPromoteEarliest, writerRoot, rooted(treeTypeMatrix)},
+		{"a unilevel member with children", policyCodeHasChildren, "", writerChild, func(t *testing.T, env *writerEnv) {
+			withChild(t, env)
+			w, _ := env.writer()
+			req := placeRequest(writerOther, nil)
+			req.ParentID = writerChild
+			_, err := w.Place(context.Background(), req)
+			require.NoError(t, err)
+		}},
+		{"a unilevel member whose recruits have no sponsor left", policyCodeSponsorlessWithRecruits, "", writerChild,
+			sponsorCutInStoredSnapshot(treeTypeUnilevel)},
+		{"a matrix member whose recruits have no sponsor left", policyCodeSponsorlessWithRecruits, PruningPromoteEarliest, writerChild,
+			sponsorCutInStoredSnapshot(treeTypeMatrix)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			env := newWriterEnv()
 			tc.setup(t, env)
-			stream := TreeStreamName(writerTree)
-			before := len(streamEvents(t, env.events, stream))
+			before := readWritten(t, env.events, env.store)
 			w, engine := env.writer()
-			if tc.scriptedBecause != "" {
-				engine.checkErr = &EngineError{Code: tc.code, Message: tc.message}
-			}
 
-			_, err := tc.run(w)
+			_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: tc.user, RemovedAt: writeTime, PruningMode: tc.mode})
 
-			var engineErr *EngineError
-			require.ErrorAs(t, err, &engineErr)
-			assert.Contains(t, err.Error(), "nothing was appended")
-			assert.Len(t, streamEvents(t, env.events, stream), before)
-			if tc.mutation != "remove_node" {
-				assert.Equal(t, engineCodeChangeStepRefused, engineErr.Code)
-				assert.Equal(t, "step 0 ("+tc.mutation+") refused: "+tc.code+": "+tc.message, engineErr.Message)
-				assert.Len(t, engine.checkedSteps, 1)
-				return
-			}
-			assert.Equal(t, tc.code, engineErr.Code)
-			assert.Equal(t, tc.message, engineErr.Message)
-			require.Len(t, engine.checks, 1)
-			if tc.matrixRemoval {
-				assert.Equal(t, string(PruningPromoteEarliest), engine.checks[0].params["pruning_mode"],
-					"pruning_mode of the check")
-			}
+			requireRefusal(t, err, tc.code)
+			assert.ErrorContains(t, err, "plan the removal of "+tc.user+" from tree "+writerTree+": ")
+			assert.ErrorContains(t, err, "nothing was appended")
+			assert.Empty(t, engine.checkedSteps)
+			assert.Equal(t, before, readWritten(t, env.events, env.store))
+		})
+	}
+}
+
+func TestTreeWriterRemove_AUserTheTreeDoesNotHoldIsNotPlannedAndAppendsNothing(t *testing.T) {
+	for treeType, mode := range map[string]PruningMode{treeTypeUnilevel: "", treeTypeMatrix: PruningPromoteEarliest} {
+		t.Run(treeType, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, treeType)
+			w, engine := env.writer()
+
+			_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerOther, RemovedAt: writeTime, PruningMode: mode})
+
+			require.Equal(t, engineCodeUserNotFound, engineCodeOf(err), "%v", err)
+			assert.ErrorContains(t, err, "nothing was appended")
+			assert.Empty(t, engine.checkedSteps)
+			assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 1)
 		})
 	}
 }
@@ -847,31 +868,6 @@ func TestTreeWriterPlace_ReportsAReadBackAtAnotherVersionWithoutProjecting(t *te
 	row, err := env.store.GetNode(context.Background(), writerTree, writerChild)
 	require.NoError(t, err)
 	assert.Nil(t, row)
-}
-
-func TestTreeWriterRemove_AppendsAndProjectsARemoval(t *testing.T) {
-	env := newWriterEnv()
-	mustAddRoot(t, env, treeTypeUnilevel)
-	mustPlace(t, env, writerChild, nil)
-	w, engine := env.writer()
-
-	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
-
-	require.NoError(t, err)
-	require.NoError(t, res.ProjectionErr)
-	assert.Equal(t, int64(3), res.Version)
-	assert.Equal(t, []Mutation{CheckRemoveNode(writerChild)}, engine.checks)
-	active, err := env.store.GetNode(context.Background(), writerTree, writerChild)
-	require.NoError(t, err)
-	assert.Nil(t, active)
-	stamped, err := env.store.GetNodeByRemovalEvent(context.Background(), writerTree, res.EventID)
-	require.NoError(t, err)
-	assert.NotNil(t, stamped)
-	events := streamEvents(t, env.events, TreeStreamName(writerTree))
-	var payload NodeRemovedPayload
-	require.NoError(t, json.Unmarshal(events[len(events)-1].Payload, &payload))
-	assert.Equal(t, treeTypeUnilevel, payload.TreeType)
-	assert.Empty(t, payload.PruningMode)
 }
 
 func TestTreeWriterCatchUp_ProjectsAnUnprojectedLastEventBeforeAppending(t *testing.T) {

@@ -360,6 +360,7 @@ func TestMemoryTreeStore_ARefusedWriteLeavesTheStoreAsItWas(t *testing.T) {
 			require.ErrorContains(t, err, "is not a UUID; nothing was written")
 			assert.Equal(t, nodes, s.nodes)
 			assert.Equal(t, projected, s.projected)
+			assert.Empty(t, s.tank)
 		})
 	}
 }

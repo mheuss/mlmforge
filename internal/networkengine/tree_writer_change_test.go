@@ -87,15 +87,38 @@ func TestTreeWriter_APlacementTheEngineRefusesStoresNothing(t *testing.T) {
 	assert.Equal(t, int64(1), version)
 }
 
-// removalOf returns a nodes_changed that detaches user from a unilevel tree,
-// after steps.
+// removalOf returns a nodes_changed that detaches user from writerTree, a
+// unilevel tree, after steps.
 func removalOf(user string, steps ...ChangeStep) NodesChangedPayload {
+	return removalIn(writerTree, treeTypeUnilevel, user, steps...)
+}
+
+// removalIn returns a nodes_changed that detaches user from tree, after steps.
+func removalIn(tree, treeType, user string, steps ...ChangeStep) NodesChangedPayload {
 	return NodesChangedPayload{
-		Schema: nodesChangedSchema, TreeID: writerTree, TreeType: treeTypeUnilevel, ChangedAt: writeTime.Add(time.Hour),
+		Schema: nodesChangedSchema, TreeID: tree, TreeType: treeType, ChangedAt: writeTime.Add(time.Hour),
 		Steps:  append(steps, NewChangeSet().DetachLeaf(user).Steps()...),
 		Reason: ChangeReason{Kind: changeReasonRemove, UserID: user, Mode: RemovalLeaf},
 		Policy: policyNameV1,
 	}
+}
+
+// plannedRemoval returns the nodes_changed the resolved policy plans to remove
+// user from tree as engine holds it.
+func plannedRemoval(t *testing.T, engine treeReader, tree string, shape treeShape, user string, mode RemovalMode) NodesChangedPayload {
+	t.Helper()
+	view, err := loadTreeView(context.Background(), engine, tree, user, shape.width)
+	require.NoError(t, err)
+	p := removalIn(tree, shape.treeType, user)
+	p.Reason.Mode = mode
+	p.Steps, err = planRemoval(view, resolvePolicy(shape, nil), user, mode)
+	require.NoError(t, err)
+	return p
+}
+
+// matrixShapeOf returns the shape of a matrix tree of width.
+func matrixShapeOf(width int) treeShape {
+	return treeShape{treeType: treeTypeMatrix, width: width, spillover: "breadth_first"}
 }
 
 func TestTreeWriter_ANodesChangedIsCaughtUpInTheStoreAndTheEngine(t *testing.T) {

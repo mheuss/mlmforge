@@ -222,9 +222,7 @@ func TestTreeWriter_LoadReportsARedeliveryThatFailed(t *testing.T) {
 func TestTreeWriter_LoadRefusesARedeliveredRemovalOfAUserTheStoreNeverHeld(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
-	pending := appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: writerTree, UserID: writerOther, RemovedAt: writeTime,
-	})
+	pending := appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerOther))
 	w, _ := env.writer()
 
 	res, err := w.Load(context.Background(), loadRequest())
@@ -232,7 +230,7 @@ func TestTreeWriter_LoadRefusesARedeliveredRemovalOfAUserTheStoreNeverHeld(t *te
 	var failed *CatchUpFailedError
 	require.ErrorAs(t, err, &failed)
 	assert.Equal(t, pending.ID, failed.EventID)
-	assert.ErrorIs(t, err, ErrUnprojectableEvent)
+	requireStepRefusal(t, err, "USER_NOT_FOUND")
 	assert.Nil(t, res.CaughtUp)
 	version, found, verr := env.store.ProjectedVersion(context.Background(), writerTree)
 	require.NoError(t, verr)

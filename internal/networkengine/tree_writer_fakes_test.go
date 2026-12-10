@@ -75,6 +75,7 @@ type fakeWriterEngine struct {
 }
 
 const (
+	engineCodeUserNotFound      = "USER_NOT_FOUND"
 	engineCodeUserAlreadyExists = "USER_ALREADY_EXISTS"
 	engineCodeRootAlreadyExists = "ROOT_ALREADY_EXISTS"
 )

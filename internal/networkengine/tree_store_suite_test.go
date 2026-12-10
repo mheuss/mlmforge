@@ -729,6 +729,18 @@ func runTreeStoreSuite(
 				_, err := s.GetByTreeDepthOrdered(ctx, tree)
 				return err
 			}},
+			{"HoldingTank", func() error {
+				_, err := s.HoldingTank(ctx, tree, nil, v1TankOrder)
+				return err
+			}},
+			{"InHoldingTank", func() error {
+				_, err := s.InHoldingTank(ctx, tree, user)
+				return err
+			}},
+			{"SponsorOf", func() error {
+				_, _, err := s.SponsorOf(ctx, tree, user)
+				return err
+			}},
 		}
 		for _, c := range calls {
 			assert.ErrorIs(t, c.call(), context.Canceled, c.name)
@@ -1147,6 +1159,30 @@ func runTreeStoreSuite(
 		children, err := s.GetChildren(ctx, tree, strings.ToUpper(root))
 		require.NoError(t, err)
 		assert.Equal(t, []string{child}, nodeUserIDs(children))
+	})
+
+	t.Run("an uppercase id reads the same tank entry and sponsor", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		tree := testTreeUUID(1)
+		up := strings.ToUpper
+		user, sponsor := hexUser(1), hexUser(2)
+		row := makeTankRow(tree, user, 4, nil)
+		row.sponsorID = ptr(sponsor)
+		require.NoError(t, insertTank(ctx, s, row))
+
+		entries, err := s.HoldingTank(ctx, up(tree), ptr(up(sponsor)), v1TankOrder)
+		require.NoError(t, err)
+		assert.Equal(t, []string{user}, tankUsers(entries))
+
+		held, err := s.InHoldingTank(ctx, up(tree), up(user))
+		require.NoError(t, err)
+		assert.True(t, held)
+
+		got, found, err := s.SponsorOf(ctx, up(tree), up(user))
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, sponsor, got)
 	})
 
 	t.Run("an uppercase id removes the same row and reads its tombstone", func(t *testing.T) {

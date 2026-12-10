@@ -47,14 +47,9 @@ func timeoutStore(t *testing.T, timeout time.Duration, chunk int) *PostgresTreeS
 // wedgeFixture builds the matrix and computes its near-root promotion on a scratch engine.
 func wedgeFixture(t *testing.T, it *writerIntegration) (measuredTree, engineOutcome) {
 	t.Helper()
-	ctx := context.Background()
 	scratch := it.engine(t)
 	tree := generateMatrixTree(t, it.events, scratch, it.pool, matrixShape{width: 2}, wedgeNodes)
-	call, err := nodeRemovedCall(NodeRemovedPayload{TreeID: tree.id, UserID: measureUser(1), PruningMode: PruningPromoteEarliest}, treeTypeMatrix)
-	require.NoError(t, err)
-	outcome, err := call.apply(ctx, scratch)
-	require.NoError(t, err)
-	return tree, outcome
+	return tree, applyMatrixRemoval(t, scratch, tree.id, 2, measureUser(1), RemovalPromoteEarliest)
 }
 
 // timeRelocation runs the tombstone step and then the relocation of moves in one rolled-back transaction, and returns how long the relocation took.

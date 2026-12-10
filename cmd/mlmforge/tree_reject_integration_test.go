@@ -177,6 +177,17 @@ func TestTreeRejectEvent_RecoversARefusedRoot(t *testing.T) {
 	require.Equal(t, 0, active.Depth)
 }
 
+// detachLeafEvent returns a nodes_changed that detaches user from tree, a
+// unilevel tree.
+func detachLeafEvent(tree, user string) networkengine.NodesChangedPayload {
+	return networkengine.NodesChangedPayload{
+		Schema: 1, TreeID: tree, TreeType: "unilevel", ChangedAt: rejectTime,
+		Steps:  networkengine.NewChangeSet().DetachLeaf(user).Steps(),
+		Reason: networkengine.ChangeReason{Kind: "remove", UserID: user, Mode: networkengine.RemovalLeaf},
+		Policy: "v1",
+	}
+}
+
 func TestTreeRejectEvent_RecoversARefusedRemoval(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
@@ -198,9 +209,7 @@ func TestTreeRejectEvent_RecoversARefusedRemoval(t *testing.T) {
 	childRow, err := store.GetNode(t.Context(), tree, child)
 	require.NoError(t, err)
 	require.NotNil(t, childRow)
-	removal := appendUnprojected(t, events, tree, 3, networkengine.EventTypeNodeRemoved, networkengine.NodeRemovedPayload{
-		TreeID: tree, UserID: child, RemovedAt: rejectTime,
-	})
+	removal := appendUnprojected(t, events, tree, 3, networkengine.EventTypeNodesChanged, detachLeafEvent(tree, child))
 	_, err = runTreeCmd(t, append([]string{"place", "--user-id", next, "--parent-id", root, "--sponsor-id", root}, conn...)...)
 	var failed *networkengine.CatchUpFailedError
 	require.ErrorAs(t, err, &failed)

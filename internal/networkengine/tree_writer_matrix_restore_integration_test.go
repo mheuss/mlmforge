@@ -127,10 +127,13 @@ func (it *writerIntegration) matrixRemove(t *testing.T, engine TreeRebuilder, sn
 	require.Equal(t, int64(matrixFixtureVersion+1), res.Version, "stream version after the removal")
 }
 
-// matrixLoad loads tree into engine through a writer over snapshots.
+// matrixLoad loads tree into engine through a writer over snapshots that has
+// no policy to ask.
 func (it *writerIntegration) matrixLoad(t *testing.T, engine TreeRebuilder, snapshots SnapshotStore, tree string) LoadResult {
 	t.Helper()
-	loaded, err := it.matrixWriterOver(engine, snapshots).Load(context.Background(),
+	w := it.matrixWriterOver(engine, snapshots)
+	w.policy = func(treeShape, SponsorHistory) Policy { panic("the load asked for a policy") }
+	loaded, err := w.Load(context.Background(),
 		LoadRequest{TreeID: tree, TreeType: treeTypeMatrix, MatrixWidth: &matrixWidth, MatrixSpillover: &matrixSpillover})
 	require.NoError(t, err)
 	require.NoError(t, loaded.ReleaseErr)
@@ -142,11 +145,6 @@ func (it *writerIntegration) matrixLoad(t *testing.T, engine TreeRebuilder, snap
 func matrixNode(parent, sponsor *string, depth uint32, slot int, after time.Duration) restoredNode {
 	return restoredNode{Parent: parent, Sponsor: sponsor, Depth: depth, Slot: &slot,
 		EnrolledAt: writeTime.Add(after).Unix()}
-}
-
-// matrixTankEntry is an expected holding tank entry.
-func matrixTankEntry(user, sponsor string, after time.Duration) HoldingTankEntryDTO {
-	return HoldingTankEntryDTO{UserID: user, SponsorUserID: ptr(sponsor), EnrolledAt: writeTime.Add(after).Unix()}
 }
 
 // matrixAfterPromoteEarliest is matrixFixture after matrixA's promote_earliest
@@ -165,19 +163,34 @@ func matrixAfterPromoteEarliest() treeState {
 // matrixAfterHoldingTank is matrixFixture after matrixA's holding_tank
 // removal.
 func matrixAfterHoldingTank() treeState {
-	return treeState{
-		Nodes: map[string]restoredNode{
-			matrixRoot: matrixNode(nil, nil, 0, 0, 0),
-			matrixX:    matrixNode(&matrixRoot, &matrixRoot, 1, 1, 2*time.Hour),
-		},
-		Tank: []HoldingTankEntryDTO{
-			matrixTankEntry(matrixB, matrixA, 4*time.Hour),
-			matrixTankEntry(matrixC, matrixA, 3*time.Hour),
-			matrixTankEntry(matrixE, matrixX, 6*time.Hour),
-			matrixTankEntry(matrixD, matrixC, 5*time.Hour),
-			matrixTankEntry(matrixA, matrixRoot, time.Hour),
-		},
+	return treeState{Nodes: map[string]restoredNode{
+		matrixRoot: matrixNode(nil, nil, 0, 0, 0),
+		matrixX:    matrixNode(&matrixRoot, &matrixRoot, 1, 1, 2*time.Hour),
+	}}
+}
+
+// matrixTankAfterHoldingTank is the holding tank after matrixA's holding_tank
+// removal, in tank order.
+func matrixTankAfterHoldingTank() []TankEntry {
+	entry := func(user, sponsor string, placed int64, after time.Duration) TankEntry {
+		return TankEntry{UserID: user, SponsorID: sponsor, EnrolledAt: writeTime.Add(after).Unix(),
+			FirstPlacedVersion: &placed, EnteredVersion: matrixFixtureVersion + 1}
 	}
+	return []TankEntry{
+		entry(matrixA, matrixRoot, 2, time.Hour),
+		entry(matrixC, matrixA, 4, 3*time.Hour),
+		entry(matrixB, matrixA, 5, 4*time.Hour),
+		entry(matrixD, matrixC, 6, 5*time.Hour),
+		entry(matrixE, matrixX, 7, 6*time.Hour),
+	}
+}
+
+// matrixRequireTank fails t unless the store's holding tank for tree is want.
+func (it *writerIntegration) matrixRequireTank(t *testing.T, tree string, want []TankEntry) {
+	t.Helper()
+	got, err := it.writer(t).HoldingTank(context.Background(), tree, nil)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
 }
 
 // matrixRequireState fails t unless engine holds want in tree, every user and
@@ -198,12 +211,13 @@ func TestTreeWriter_AMatrixRemovalRestartsAsTheSameTree(t *testing.T) {
 		mode     PruningMode
 		snapshot bool
 		want     func() treeState
+		tank     []TankEntry
 		nodes    int
 	}{
-		{PruningPromoteEarliest, false, matrixAfterPromoteEarliest, 6},
-		{PruningPromoteEarliest, true, matrixAfterPromoteEarliest, 6},
-		{PruningHoldingTank, false, matrixAfterHoldingTank, 2},
-		{PruningHoldingTank, true, matrixAfterHoldingTank, 2},
+		{PruningPromoteEarliest, false, matrixAfterPromoteEarliest, []TankEntry{}, 6},
+		{PruningPromoteEarliest, true, matrixAfterPromoteEarliest, []TankEntry{}, 6},
+		{PruningHoldingTank, false, matrixAfterHoldingTank, matrixTankAfterHoldingTank(), 2},
+		{PruningHoldingTank, true, matrixAfterHoldingTank, matrixTankAfterHoldingTank(), 2},
 	}
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%s, snapshot %t", tc.mode, tc.snapshot), func(t *testing.T) {
@@ -222,8 +236,9 @@ func TestTreeWriter_AMatrixRemovalRestartsAsTheSameTree(t *testing.T) {
 			require.Zero(t, writing.restores, "restores by the writing worker")
 			require.Equal(t, 1, writing.creates, "creates by the writing worker")
 			matrixRequireState(t, base, tree, want, "writing")
+			it.matrixRequireTank(t, tree, tc.tank)
 			requireAbsent(t, base, tree, matrixA)
-			for _, e := range want.Tank {
+			for _, e := range tc.tank {
 				requireAbsent(t, base, tree, e.UserID)
 			}
 			if !tc.snapshot {
@@ -247,8 +262,9 @@ func TestTreeWriter_AMatrixRemovalRestartsAsTheSameTree(t *testing.T) {
 				assert.Equal(t, 1, reloading.creates, "creates by the reloading worker")
 			}
 			matrixRequireState(t, fresh, tree, want, "reloading")
+			it.matrixRequireTank(t, tree, tc.tank)
 			requireAbsent(t, fresh, tree, matrixA)
-			for _, e := range want.Tank {
+			for _, e := range tc.tank {
 				requireAbsent(t, fresh, tree, e.UserID)
 			}
 			requireSameTree(t, base, fresh, tree, matrixRoot, treeTypeMatrix)

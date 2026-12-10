@@ -219,7 +219,7 @@ func TestTreeWriter_RootPlacementAndRemoval(t *testing.T) {
 	for _, e := range stored {
 		types = append(types, e.Type)
 	}
-	assert.Equal(t, []string{EventTypeRootAdded, EventTypeNodePlaced, EventTypeNodeRemoved}, types)
+	assert.Equal(t, []string{EventTypeRootAdded, EventTypeNodePlaced, EventTypeNodesChanged}, types)
 
 	loaded, err := it.writer(t).Load(ctx, LoadRequest{TreeID: tree, TreeType: treeTypeUnilevel})
 	require.NoError(t, err)
@@ -372,7 +372,7 @@ func TestTreeWriter_RefusesToRemoveOrReplaceTheRoot(t *testing.T) {
 	it.addUnilevelRoot(t, tree, first)
 
 	_, err := it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: first, RemovedAt: writeTime.Add(time.Hour)})
-	require.True(t, isEngineCode(err, "CANNOT_REMOVE_ROOT"), "got %v", err)
+	requireRefusal(t, err, policyCodeCannotRemoveRoot)
 	_, err = it.writer(t).AddRoot(ctx, AddRootRequest{
 		TreeID: tree, UserID: second, SponsorID: second, TreeType: treeTypeUnilevel, EnrolledAt: writeTime.Add(2 * time.Hour),
 	})

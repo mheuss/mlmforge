@@ -218,7 +218,7 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 	cmd := &cobra.Command{
 		Use:   "remove",
 		Short: "Append a node's removal and try to project it",
-		Long: "Opens a database pool, starts the engine worker, appends one tree.node_removed event, tries to project it, and exits. " +
+		Long: "Opens a database pool, starts the engine worker, appends one tree.nodes_changed event, tries to project it, and exits. " +
 			"A matrix tree needs --pruning-mode, promote_earliest or holding_tank. Any other tree refuses it. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"The exception is a removal whose tombstone matched fewer active rows than the users the event removes. " +

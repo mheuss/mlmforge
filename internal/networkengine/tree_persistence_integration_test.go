@@ -140,9 +140,7 @@ func TestTreePersistence_PlaceAndRemove(t *testing.T) {
 	require.NotNil(t, childPos)
 
 	// Remove child.
-	removeEvent := appendTreeEvent(t, eventStore, stream, 2, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: treeID, UserID: childID, RemovedAt: time.Now(),
-	})
+	removeEvent := appendTreeEvent(t, eventStore, stream, 2, EventTypeNodesChanged, removalIn(treeID, treeTypeUnilevel, childID))
 	require.NoError(t, deliver(ctx, consumer, removeEvent))
 
 	// Verify child is soft-deleted in table (has removed_at).
@@ -788,8 +786,6 @@ func TestTreePersistence_ReplayedPlacementRefused(t *testing.T) {
 	stream := TreeStreamName(treeID)
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	// Unilevel rather than matrix: a matrix removal fails before the engine
-	// call, HEU-582.
 	require.NoError(t, engine.CreateTree(ctx, treeID, treeTypeUnilevel))
 	consumer := NewTreeEventConsumer(treeStore, engine)
 
@@ -804,9 +800,7 @@ func TestTreePersistence_ReplayedPlacementRefused(t *testing.T) {
 	})
 	require.NoError(t, deliver(ctx, consumer, placed))
 
-	removed := appendTreeEvent(t, eventStore, stream, 2, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: treeID, UserID: u2, RemovedAt: base.Add(2 * time.Hour),
-	})
+	removed := appendTreeEvent(t, eventStore, stream, 2, EventTypeNodesChanged, removalIn(treeID, treeTypeUnilevel, u2))
 	require.NoError(t, deliver(ctx, consumer, removed))
 
 	err := deliver(ctx, consumer, placed)
@@ -878,9 +872,9 @@ func TestTreePersistence_RedeliveredRemovalConverges(t *testing.T) {
 	consumer := NewTreeEventConsumer(treeStore, engine)
 	next := seedRecruiterAndRecruit(t, eventStore, consumer, treeID, rootID, recruiterID, recruitID, base)
 
-	removeEvent := appendTreeEvent(t, eventStore, stream, next, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: treeID, UserID: recruiterID, RemovedAt: base.Add(72 * time.Hour),
-	})
+	removeEvent := appendTreeEvent(t, eventStore, stream, next, EventTypeNodesChanged,
+		plannedRemoval(t, engine, treeID, unilevelShape, recruiterID, RemovalLeaf))
+	before := engineCopy(t, engine, treeID)
 	require.NoError(t, deliver(ctx, consumer, removeEvent))
 
 	// Without this, a converged redelivery and a recruiter the store never
@@ -896,8 +890,8 @@ func TestTreePersistence_RedeliveredRemovalConverges(t *testing.T) {
 	require.NotNil(t, first.SponsorID)
 	require.Equal(t, rootID, *first.SponsorID, "recruit sponsor_id after the first delivery")
 
-	require.NoError(t, deliver(ctx, consumer, removeEvent),
-		"second HandleEvent of the same node_removed event returned an error")
+	require.NoError(t, deliver(ctx, NewTreeEventConsumer(treeStore, before), removeEvent),
+		"second HandleEvent of the same nodes_changed event returned an error")
 
 	after, err := treeStore.GetNode(ctx, treeID, recruitID)
 	require.NoError(t, err)
@@ -906,8 +900,7 @@ func TestTreePersistence_RedeliveredRemovalConverges(t *testing.T) {
 	assert.Equal(t, *first.SponsorID, *after.SponsorID, "recruit sponsor_id after the redelivery")
 }
 
-// The engine applied the removal and the store write never landed.
-func TestTreePersistence_RedeliveredRemovalFailsWhenTheStoreNeverLanded(t *testing.T) {
+func TestTreePersistence_ARemovalTheEngineRefusesWritesNothing(t *testing.T) {
 	eventStore, treeStore, engine, _ := newIntegrationDeps(t)
 	ctx := context.Background()
 
@@ -920,22 +913,14 @@ func TestTreePersistence_RedeliveredRemovalFailsWhenTheStoreNeverLanded(t *testi
 	consumer := NewTreeEventConsumer(treeStore, engine)
 	next := seedRecruiterAndRecruit(t, eventStore, consumer, treeID, rootID, recruiterID, recruitID, base)
 
-	// Straight to the engine, so the store keeps an active row for a user the
-	// engine has already dropped.
-	_, err := engine.RemoveNode(ctx, treeID, recruiterID)
+	planned := plannedRemoval(t, engine, treeID, unilevelShape, recruiterID, RemovalLeaf)
+	_, err := nodesChangedCall(planned, nextEventUUID()).apply(ctx, engine)
 	require.NoError(t, err)
-
-	removeEvent := appendTreeEvent(t, eventStore, stream, next, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: treeID, UserID: recruiterID, RemovedAt: base.Add(72 * time.Hour),
-	})
+	removeEvent := appendTreeEvent(t, eventStore, stream, next, EventTypeNodesChanged, planned)
 
 	err = deliver(ctx, consumer, removeEvent)
 
-	var typed *RemovalNotProjectedError
-	require.ErrorAs(t, err, &typed)
-	assert.Equal(t, treeID, typed.TreeID)
-	assert.Equal(t, recruiterID, typed.UserID)
-	assert.Equal(t, removeEvent.ID, typed.EventID)
+	requireStepRefusal(t, err, "USER_NOT_FOUND")
 
 	still, err := treeStore.GetNode(ctx, treeID, recruiterID)
 	require.NoError(t, err)

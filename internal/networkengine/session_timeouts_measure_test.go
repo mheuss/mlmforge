@@ -512,20 +512,18 @@ func measureMatrixRemovals(t *testing.T, chunk int) {
 
 	removals := []struct {
 		user int
-		mode PruningMode
+		mode RemovalMode
 	}{
-		{1, PruningPromoteEarliest},
-		{2, PruningHoldingTank},
+		{1, RemovalPromoteEarliest},
+		{2, RemovalHoldingTank},
 	}
 	var replay *explainable
 	for _, r := range removals {
-		call, err := nodeRemovedCall(NodeRemovedPayload{TreeID: tree.id, UserID: measureUser(r.user), PruningMode: r.mode}, treeTypeMatrix)
-		require.NoError(t, err)
-		outcome, err := call.apply(ctx, engine)
-		require.NoError(t, err)
-		projection := RemovalProjection{Users: outcome.removed, Responsored: outcome.responsored, Relocated: outcome.relocated}
+		outcome := applyMatrixRemoval(t, engine, tree.id, m.width, measureUser(r.user), r.mode)
+		projection := RemovalProjection{Users: outcome.removed, Responsored: outcome.responsored, Relocated: outcome.relocated,
+			Tanked: outcome.tanked, EnteredAt: writeTime}
 		eventID := nextEventUUID()
-		if r.mode == PruningPromoteEarliest {
+		if r.mode == RemovalPromoteEarliest {
 			one := relocationReplay(tree.id, projection.Relocated[:min(defaultRemovalChunk, len(projection.Relocated))])
 			at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 			one.prep = tombstoneRemovedSQL
@@ -537,9 +535,9 @@ func measureMatrixRemovals(t *testing.T, chunk int) {
 		begin := time.Now()
 		require.NoError(t, store.ProjectChange(ctx, tree.id, projection, eventID, tree.version))
 		elapsed := time.Since(begin)
-		t.Logf("query TreeStore.ProjectChange (%s of node %d, generated subtree %d) first run, cache not controlled %8s ms: %d tombstoned, %d re-sponsored, %d relocated",
-			r.mode, r.user, m.subtreeSize(r.user, n), ms(elapsed), len(projection.Users), len(projection.Responsored), len(projection.Relocated))
-		if r.mode == PruningPromoteEarliest {
+		t.Logf("query TreeStore.ProjectChange (%s of node %d, generated subtree %d) first run, cache not controlled %8s ms: %d tombstoned, %d re-sponsored, %d relocated, %d tanked",
+			r.mode, r.user, m.subtreeSize(r.user, n), ms(elapsed), len(projection.Users), len(projection.Responsored), len(projection.Relocated), len(projection.Tanked))
+		if r.mode == RemovalPromoteEarliest {
 			replay = relocationReplay(tree.id, projection.Relocated)
 		}
 	}
@@ -561,10 +559,7 @@ func TestMeasureMatrixRemovalChunkBreakdown(t *testing.T) {
 	es, _, engine, pool := newIntegrationDeps(t)
 	ctx := context.Background()
 	tree := generateMatrixTree(t, es, engine, pool, m, n)
-	call, err := nodeRemovedCall(NodeRemovedPayload{TreeID: tree.id, UserID: measureUser(1), PruningMode: PruningPromoteEarliest}, treeTypeMatrix)
-	require.NoError(t, err)
-	outcome, err := call.apply(ctx, engine)
-	require.NoError(t, err)
+	outcome := applyMatrixRemoval(t, engine, tree.id, m.width, measureUser(1), RemovalPromoteEarliest)
 	// Each size runs twice, in mirrored order, so no size always meets the coldest cache.
 	for _, chunk := range []int{len(outcome.relocated), 25_000, 50_000, 50_000, 25_000, len(outcome.relocated)} {
 		_, err := pool.Exec(ctx, "VACUUM tree_nodes")

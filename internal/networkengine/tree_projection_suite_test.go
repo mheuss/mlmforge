@@ -87,7 +87,8 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 		insert("with every id valid", func(*TreeNodeRow) {}),
 		remove("with every id valid", tree, RemovalProjection{Users: []string{child},
 			Responsored: []Responsored{{UserID: recruit, NewSponsorID: root}},
-			Relocated:   []RelocatedNode{{UserID: recruit, ParentID: root, Position: intPtr(5), Depth: 1}}}, testNodeUUID(9)),
+			Relocated:   []RelocatedNode{{UserID: recruit, ParentID: root, Position: intPtr(5), Depth: 1}},
+			EnteredAt:   tankTime, Tanked: []TankedUser{{UserID: child, SponsorID: ptr(root), EnrolledAt: tankTime}}}, testNodeUUID(9)),
 		{"rejection with every id valid", func(ctx context.Context, s TreeStore) error {
 			return s.ProjectRejection(ctx, tree, testNodeUUID(2), testNodeUUID(90), 4)
 		}},
@@ -119,6 +120,13 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 		{"rejection rejected_event_id", func(ctx context.Context, s TreeStore) error {
 			return s.ProjectRejection(ctx, tree, notAUUID, testNodeUUID(90), 4)
 		}},
+		{"rejection rejection_event_id", func(ctx context.Context, s TreeStore) error {
+			return s.ProjectRejection(ctx, tree, testNodeUUID(2), notAUUID, 4)
+		}},
+		remove("tanked user_id", tree, RemovalProjection{Users: []string{child}, EnteredAt: tankTime,
+			Tanked: []TankedUser{{UserID: notAUUID, SponsorID: ptr(root), EnrolledAt: tankTime}}}, testNodeUUID(9)),
+		remove("tanked sponsor_id", tree, RemovalProjection{Users: []string{child}, EnteredAt: tankTime,
+			Tanked: []TankedUser{{UserID: child, SponsorID: ptr(notAUUID), EnrolledAt: tankTime}}}, testNodeUUID(9)),
 	}, controls
 }
 
@@ -1128,6 +1136,36 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		assert.NotNil(t, got.rows[child].RemovedAt, "the rejection of %s left the row active", strings.ToUpper(childRow.ID))
 	})
 
+	t.Run("a rejection stamps an uppercase rejection event id in canonical form", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		rejection := testNodeUUID(90)
+		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
+		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
+
+		require.NoError(t, s.ProjectRejection(ctx, tree, childRow.ID, strings.ToUpper(rejection), 3))
+
+		got := readProjectionState(t, s, tree, child)
+		require.NotNil(t, got.rows[child])
+		require.NotNil(t, got.rows[child].RejectedByEventID)
+		assert.Equal(t, rejection, *got.rows[child].RejectedByEventID)
+	})
+
+	t.Run("a relocation with no position clears the row's position", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		seedBadIDTree(t, s, tree, root, child, recruit)
+
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child},
+			Responsored: []Responsored{{UserID: recruit, NewSponsorID: root}},
+			Relocated:   []RelocatedNode{{UserID: recruit, ParentID: root, Depth: 1}}}, testNodeUUID(9), 4))
+
+		got, err := s.GetNode(ctx, tree, recruit)
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Nil(t, got.Position)
+	})
+
 	t.Run("a removal stamps an uppercase removal event id in canonical form", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -1197,6 +1235,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 			require.Error(t, w.write(ctx, s))
 			assert.Equal(t, before, readProjectionState(t, s, tree, root, child, recruit))
 			assert.Equal(t, beforeIDs, activeIDs(t, s), "active rows in tree %s", tree)
+			assert.Empty(t, readTank(t, s, tree))
 		})
 	}
 

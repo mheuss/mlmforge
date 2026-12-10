@@ -92,6 +92,7 @@ type matrixConsumerEnv struct {
 	engine   *EngineClient
 	consumer *TreeEventConsumer
 	tree     string
+	shape    treeShape
 	version  int64
 }
 
@@ -102,7 +103,8 @@ func newMatrixConsumerEnv(t *testing.T, tree string, width int) *matrixConsumerE
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = engine.Stop() })
 	require.NoError(t, engine.CreateMatrixTree(context.Background(), tree, width, "breadth_first"))
-	env := &matrixConsumerEnv{store: store, engine: engine, consumer: NewTreeEventConsumer(store, engine), tree: tree}
+	env := &matrixConsumerEnv{store: store, engine: engine, consumer: NewTreeEventConsumer(store, engine), tree: tree,
+		shape: matrixShapeOf(width)}
 	spillover := "breadth_first"
 	env.handle(t, EventTypeRootAdded, RootAddedPayload{TreeID: tree, UserID: testUserUUID(1), SponsorID: testUserUUID(1),
 		EnrolledAt: writeTime, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover})
@@ -122,10 +124,32 @@ func (e *matrixConsumerEnv) place(t *testing.T, user, parent string, position in
 		Position: &position, TreeType: treeTypeMatrix, EnrolledAt: writeTime.Add(after)})
 }
 
-func (e *matrixConsumerEnv) remove(t *testing.T, user string, mode PruningMode) {
+func (e *matrixConsumerEnv) remove(t *testing.T, user string, mode RemovalMode) {
 	t.Helper()
-	e.handle(t, EventTypeNodeRemoved, NodeRemovedPayload{TreeID: e.tree, UserID: user, RemovedAt: writeTime,
-		TreeType: treeTypeMatrix, PruningMode: mode})
+	e.handle(t, EventTypeNodesChanged, plannedRemoval(t, e.engine, e.tree, e.shape, user, mode))
+}
+
+// engineCopy returns a new worker holding tree as engine holds it.
+func engineCopy(t *testing.T, engine *EngineClient, tree string) *EngineClient {
+	t.Helper()
+	ctx := context.Background()
+	taken, err := engine.TakeSnapshot(ctx, tree)
+	require.NoError(t, err)
+	second, err := NewEngineClient(ctx, findWorkerBinary(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = second.Stop() })
+	require.NoError(t, second.RestoreSnapshot(ctx, tree, taken.TreeType, taken.Data))
+	return second
+}
+
+// applyMatrixRemoval removes user from tree through a planned change set, and
+// returns what it changed.
+func applyMatrixRemoval(t *testing.T, engine *EngineClient, tree string, width int, user string, mode RemovalMode) engineOutcome {
+	t.Helper()
+	out, err := nodesChangedCall(plannedRemoval(t, engine, tree, matrixShapeOf(width), user, mode), nextEventUUID()).
+		apply(context.Background(), engine)
+	require.NoError(t, err)
+	return out
 }
 
 func TestTreeConsumer_ARedeliveredHoldingTankRemovalConverges(t *testing.T) {
@@ -133,25 +157,29 @@ func TestTreeConsumer_ARedeliveredHoldingTankRemovalConverges(t *testing.T) {
 	root, x, a := testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	env.place(t, x, root, 0, time.Hour)
 	env.place(t, a, x, 0, 2*time.Hour)
-	removal := versionedEvent(t, env.tree, 4, EventTypeNodeRemoved, NodeRemovedPayload{TreeID: env.tree, UserID: x,
-		RemovedAt: writeTime, TreeType: treeTypeMatrix, PruningMode: PruningHoldingTank})
+	before := engineCopy(t, env.engine, env.tree)
+	removal := versionedEvent(t, env.tree, 4, EventTypeNodesChanged,
+		plannedRemoval(t, env.engine, env.tree, env.shape, x, RemovalHoldingTank))
 	require.NoError(t, deliver(context.Background(), env.consumer, removal))
-	before := readProjectionState(t, env.store, env.tree, root, x, a)
+	projected := readProjectionState(t, env.store, env.tree, root, x, a)
+	tank := readTank(t, env.store, env.tree)
+	require.Equal(t, []string{x, a}, heldUsers(t, env.store, env.tree))
 
-	err := deliver(context.Background(), env.consumer, removal)
+	err := deliver(context.Background(), NewTreeEventConsumer(env.store, before), removal)
 
 	require.NoError(t, err)
-	assert.Equal(t, before, readProjectionState(t, env.store, env.tree, root, x, a))
-	requireRowsMatchEngine(t, env.store, env.engine, env.tree)
+	assert.Equal(t, projected, readProjectionState(t, env.store, env.tree, root, x, a))
+	assert.Equal(t, tank, readTank(t, env.store, env.tree))
+	requireRowsMatchEngine(t, env.store, before, env.tree)
 }
 
 func TestTreeConsumer_ProjectsAMatrixRemovalTheEngineAgreesWith(t *testing.T) {
 	for i, tc := range []struct {
-		mode   PruningMode
+		mode   RemovalMode
 		active int
 	}{
-		{PruningPromoteEarliest, 5},
-		{PruningHoldingTank, 1},
+		{RemovalPromoteEarliest, 5},
+		{RemovalHoldingTank, 1},
 	} {
 		t.Run(string(tc.mode), func(t *testing.T) {
 			env := newMatrixConsumerEnv(t, testTreeUUID(5821+i), 2)
@@ -172,7 +200,7 @@ func TestTreeConsumer_ProjectsAMatrixRemovalTheEngineAgreesWith(t *testing.T) {
 	}
 }
 
-func TestTreeWriter_ReplaysAHoldingTankRemovalIntoAFreshWorker(t *testing.T) {
+func TestTreeWriter_AHoldingTankRemovalIsTankedInTheStoreAndNotInAFreshWorker(t *testing.T) {
 	it := newWriterIntegration(t)
 	ctx := context.Background()
 	tree, root, a, b, c := testTreeUUID(5824), testUserUUID(1), testUserUUID(2), testUserUUID(3), testUserUUID(4)
@@ -191,21 +219,20 @@ func TestTreeWriter_ReplaysAHoldingTankRemovalIntoAFreshWorker(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)
 	}
-	first := it.engine(t)
-	res, err = writer(first).Remove(ctx, RemoveRequest{TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: PruningHoldingTank})
+	res, err = writer(it.engine(t)).Remove(ctx, RemoveRequest{TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: PruningHoldingTank})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
-	before, err := first.GetHoldingTank(ctx, tree, "")
-	require.NoError(t, err)
-	require.Len(t, before, 3, "holding tank entries after the holding_tank removal of %s", a)
 
 	fresh := it.engine(t)
 	_, err = writer(fresh).Load(ctx, LoadRequest{TreeID: tree, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover})
 	require.NoError(t, err)
-	after, err := fresh.GetHoldingTank(ctx, tree, "")
-	require.NoError(t, err)
 
-	assert.Equal(t, before, after)
+	held, err := fresh.GetHoldingTank(ctx, tree, "")
+	require.NoError(t, err)
+	assert.Empty(t, held, "the worker's holding tank")
+	tank, err := writer(fresh).HoldingTank(ctx, tree, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{a, b, c}, tankUsers(tank))
 }
 
 // failOnceRemovalStore fails its first ProjectChange and passes every other
@@ -320,6 +347,11 @@ func TestTreeWriter_AMatrixRemovalWhoseProjectionFailedConvergesOnTheNextWrite(t
 			rows, err := it.store.GetByTree(ctx, tree)
 			require.NoError(t, err)
 			assert.Len(t, rows, tc.active)
+			tanked := []string{}
+			if tc.mode == PruningHoldingTank {
+				tanked = []string{a, b, c}
+			}
+			assert.Equal(t, tanked, heldUsers(t, it.store, tree))
 		})
 	}
 }
@@ -344,9 +376,9 @@ func runSeededMatrixRemoval(t *testing.T, store TreeStore, engine *EngineClient,
 	rng := rand.New(rand.NewPCG(seed, 582))
 	width := 2 + rng.IntN(4)
 	nodes := 2 + rng.IntN(39)
-	mode := PruningPromoteEarliest
+	mode := RemovalPromoteEarliest
 	if rng.IntN(2) == 1 {
-		mode = PruningHoldingTank
+		mode = RemovalHoldingTank
 	}
 	tree := fmt.Sprintf("eeeeeeee-eeee-eeee-5820-%012d", seed)
 	user := func(i int) string { return fmt.Sprintf("00000000-0000-0000-%04d-%012d", seed, i) }
@@ -382,12 +414,11 @@ func runSeededMatrixRemoval(t *testing.T, store TreeStore, engine *EngineClient,
 			EnrolledAt: writeTime.Add(time.Duration(rng.IntN(50)) * time.Minute)})
 	}
 	removed := 1 + rng.IntN(nodes-1)
-	handle(EventTypeNodeRemoved, NodeRemovedPayload{TreeID: tree, UserID: user(removed),
-		RemovedAt: writeTime, TreeType: treeTypeMatrix, PruningMode: mode})
+	handle(EventTypeNodesChanged, plannedRemoval(t, engine, tree, matrixShapeOf(width), user(removed), mode))
 
 	requireRowsMatchEngine(t, store, engine, tree)
 	gone := 1
-	if mode == PruningHoldingTank {
+	if mode == RemovalHoldingTank {
 		gone = 0
 		for i := range nodes {
 			for n := i; n != 0; n = parentOf[n] {
@@ -423,7 +454,7 @@ func TestTreeWriter_RefusesToPlaceAUserInTheHoldingTank(t *testing.T) {
 	_, err = it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: a, ParentID: root, SponsorID: root,
 		Position: intPtr(1), EnrolledAt: writeTime.Add(2 * time.Hour)})
 
-	requireStepRefusal(t, err, "USER_IN_HOLDING_TANK")
+	requireRefusal(t, err, policyCodeUserInHoldingTank)
 	stored, err := it.events.ReadStream(ctx, TreeStreamName(tree), 1, 0)
 	require.NoError(t, err)
 	assert.Len(t, stored, 3)
@@ -464,10 +495,7 @@ func TestPostgresTreeStore_AReversedRelocationInChunksOfOneMatchesTheEngine(t *t
 	ctx := context.Background()
 	m := matrixShape{width: 2}
 	tree := generateMatrixTree(t, es, engine, pool, m, 255)
-	call, err := nodeRemovedCall(NodeRemovedPayload{TreeID: tree.id, UserID: measureUser(1), PruningMode: PruningPromoteEarliest}, treeTypeMatrix)
-	require.NoError(t, err)
-	outcome, err := call.apply(ctx, engine)
-	require.NoError(t, err)
+	outcome := applyMatrixRemoval(t, engine, tree.id, m.width, measureUser(1), RemovalPromoteEarliest)
 	slotChanges := 0
 	for _, r := range outcome.relocated {
 		row, err := store.GetNode(ctx, tree.id, r.UserID)
@@ -511,7 +539,7 @@ func TestTreeConsumer_AUnilevelRemovalReSponsorsInChunksOfOne(t *testing.T) {
 			TreeType: treeTypeUnilevel, EnrolledAt: writeTime.Add(time.Duration(i+1) * time.Minute)})
 	}
 
-	handle(EventTypeNodeRemoved, NodeRemovedPayload{TreeID: tree, UserID: x, RemovedAt: writeTime, TreeType: treeTypeUnilevel})
+	handle(EventTypeNodesChanged, plannedRemoval(t, engine, tree, unilevelShape, x, RemovalLeaf))
 
 	rows, err := store.GetByTree(ctx, tree)
 	require.NoError(t, err)

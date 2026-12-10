@@ -130,6 +130,7 @@ func TestFakeWriterEngine_AnswersChangeSetsAsTheWorkerDoes(t *testing.T) {
 				assert.ErrorContains(t, answers["fake"].check, tc.rule)
 			}
 			assert.Equal(t, results["worker"], results["fake"])
+			assertSameView(t, client, fake)
 		})
 	}
 }

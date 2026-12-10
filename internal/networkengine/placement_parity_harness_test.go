@@ -86,7 +86,7 @@ func newParityPair(treeType string, width int, oracle, subject *EngineClient, st
 		width = 0
 	}
 	return &parityPair{treeType: treeType, width: width, oracle: oracle, subject: subject, structure: structure,
-		root: testUserUUID(1), policy: resolvePolicy(treeShape{treeType: treeType, width: width}),
+		root: testUserUUID(1), policy: resolvePolicy(treeShape{treeType: treeType, width: width}, nil),
 		tank: map[string]HoldingTankEntryDTO{}}
 }
 

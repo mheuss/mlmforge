@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -16,23 +15,19 @@ import (
 // TreeEventConsumer projects tree events into the adjacency table and Rust
 // engine.
 type TreeEventConsumer struct {
-	store      TreeStore
-	engine     TreeEngine
-	maxRetries int
-	retryDelay time.Duration
+	store  TreeStore
+	engine TreeEngine
 	// removalFloor and removalPerRow set a removal projection's deadline.
 	removalFloor  time.Duration
 	removalPerRow time.Duration
 }
 
 // NewTreeEventConsumer creates a consumer that projects events into
-// the given store and engine. Default retry count is 2.
+// the given store and engine.
 func NewTreeEventConsumer(store TreeStore, engine TreeEngine) *TreeEventConsumer {
 	return &TreeEventConsumer{
 		store:         store,
 		engine:        engine,
-		maxRetries:    2,
-		retryDelay:    50 * time.Millisecond,
 		removalFloor:  defaultRemovalFloor,
 		removalPerRow: defaultRemovalPerRow,
 	}
@@ -46,7 +41,8 @@ func (c *TreeEventConsumer) HandleEvent(ctx context.Context, shape treeShape, ev
 	case EventTypeNodePlaced:
 		return c.handleNodePlaced(ctx, shape, event)
 	case EventTypeNodeRemoved:
-		return c.handleNodeRemoved(ctx, shape, event)
+		return fmt.Errorf("event %s at version %d in stream %s has type %s, which is not projected",
+			event.ID, event.Version, event.Stream, event.Type)
 	case EventTypeNodesChanged:
 		return c.handleNodesChanged(ctx, shape, event)
 	case EventTypeEventRejected:
@@ -214,18 +210,19 @@ func (c *TreeEventConsumer) handleNodesChanged(ctx context.Context, shape treeSh
 	if err != nil {
 		return err
 	}
-	return c.projectChange(ctx, payload.TreeID, event, out)
+	return c.projectChange(ctx, payload, event, out)
 }
 
 // projectChange stores what a removal changed. The outcome cannot be rebuilt
 // here, so the write outlives the caller's context.
-func (c *TreeEventConsumer) projectChange(ctx context.Context, treeID string, event platform.Event, out engineOutcome) error {
-	projection := RemovalProjection{Users: out.removed, Responsored: out.responsored, Relocated: out.relocated}
+func (c *TreeEventConsumer) projectChange(ctx context.Context, payload NodesChangedPayload, event platform.Event, out engineOutcome) error {
+	projection := RemovalProjection{Users: out.removed, Responsored: out.responsored, Relocated: out.relocated,
+		Tanked: out.tanked, EnteredAt: payload.ChangedAt}
 	rows := removalRows(projection)
 	limit := c.removalFloor + time.Duration(rows)*c.removalPerRow
 	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancelWrite()
-	if err := c.store.ProjectChange(writeCtx, treeID, projection, event.ID, event.Version); err != nil {
+	if err := c.store.ProjectChange(writeCtx, payload.TreeID, projection, event.ID, event.Version); err != nil {
 		if writeCtx.Err() != nil {
 			return fmt.Errorf("remove node and re-sponsor recruits: the removal projection's %s deadline, for %d rows, ended: %w: %w",
 				limit, rows, writeCtx.Err(), err)
@@ -233,97 +230,6 @@ func (c *TreeEventConsumer) projectChange(ctx context.Context, treeID string, ev
 		return fmt.Errorf("remove node and re-sponsor recruits: %w", err)
 	}
 	return nil
-}
-
-func (c *TreeEventConsumer) handleNodeRemoved(ctx context.Context, shape treeShape, event platform.Event) error {
-	var payload NodeRemovedPayload
-	if err := json.Unmarshal(event.Payload, &payload); err != nil {
-		return unprojectable(fmt.Errorf("unmarshal node_removed payload: %w", err))
-	}
-
-	if err := checkStream(event, "node_removed", payload.TreeID, payload.UserID); err != nil {
-		return unprojectable(err)
-	}
-	if err := checkNodeRemovedIDs(payload); err != nil {
-		return unprojectable(err)
-	}
-	if err := checkNodeRemovedOnStream(payload, shape.treeType); err != nil {
-		return unprojectable(err)
-	}
-	call, callErr := nodeRemovedCall(payload, shape.treeType)
-	if callErr != nil {
-		return unprojectable(callErr)
-	}
-
-	if err := c.refuseBelow(ctx, payload.TreeID, event.Version); err != nil {
-		return err
-	}
-
-	var outcome engineOutcome
-
-	// withRetry returning nil cannot say whether this call removed the node or
-	// found it already gone, and the two need different work afterwards. The
-	// flag carries that out, the way outcome already does.
-	alreadyProjected := false
-
-	if err := c.withRetry(ctx, call.op, payload.TreeID, payload.UserID, func() error {
-		out, err := call.apply(ctx, c.engine)
-		outcome = out
-		return err
-	}, func(ctx context.Context, err error) (reconcileOutcome, error) {
-		if !isEngineCode(err, engineCodeUserNotFound) {
-			return reconcileNotApplicable, nil
-		}
-		// The stamp read answers whether an earlier delivery of this event
-		// already projected. The tree-and-user read below it separates an active
-		// row, a tombstone this event stamped, and any other tombstone or no row.
-		stamped, serr := c.store.GetNodeByRemovalEvent(ctx, payload.TreeID, event.ID)
-		if serr != nil {
-			return reconcileInconclusive, fmt.Errorf("read the row this removal stamped: %w", serr)
-		}
-		if stamped != nil {
-			alreadyProjected = true
-			return reconcileConverged, nil
-		}
-		existing, gerr := c.store.GetNodeIncludingRemoved(ctx, payload.TreeID, payload.UserID)
-		if gerr != nil {
-			return reconcileInconclusive, fmt.Errorf("read the user's row: %w", gerr)
-		}
-		if existing != nil && existing.RemovedAt == nil {
-			// The engine applied the removal and no store write has landed.
-			// Converging here would skip the store write for that removal.
-			return reconcileDiverged, &RemovalNotProjectedError{
-				TreeID:  payload.TreeID,
-				UserID:  payload.UserID,
-				EventID: event.ID,
-			}
-		}
-		// The user read runs after the stamp read, so it can see a stamp another
-		// writer committed in between. When it does, trust the later read.
-		if existing != nil && existing.RemovedByEventID != nil && sameUUID(*existing.RemovedByEventID, event.ID) {
-			alreadyProjected = true
-			return reconcileConverged, nil
-		}
-		stamp := ""
-		if existing != nil {
-			stamp = ", with no removal stamp"
-			if existing.RemovedByEventID != nil {
-				stamp = ", stamped by removal event " + *existing.RemovedByEventID
-			}
-		}
-		return reconcileDiverged, unprojectable(fmt.Errorf(
-			"engine %s for %s in tree %s returned %s; no row carries removal event %s, and the read for that user returned %s%s",
-			call.op, payload.UserID, payload.TreeID, engineCodeUserNotFound, event.ID, describeExistingRow(existing), stamp))
-	}); err != nil {
-		return err
-	}
-
-	// A converged reconcile leaves no store write to make.
-	if alreadyProjected {
-		return nil
-	}
-
-	return c.projectChange(ctx, payload.TreeID, event, outcome)
 }
 
 // handleEventRejected applies an operator's rejection of the event before it.
@@ -366,12 +272,6 @@ func (c *TreeEventConsumer) handleEventRejected(ctx context.Context, event platf
 	return nil
 }
 
-// Worker error codes. The Rust worker maps its TreeError variants to these
-// strings, so they are a contract with it rather than values chosen here.
-const (
-	engineCodeUserNotFound = "USER_NOT_FOUND"
-)
-
 // isEngineCode reports whether err carries the given worker error code.
 //
 // errors.As rather than a type assertion, so a caller does not depend on how
@@ -409,7 +309,7 @@ const (
 
 // removalRows returns how many rows projecting r writes.
 func removalRows(r RemovalProjection) int {
-	return len(r.Users) + len(r.Responsored) + len(r.Relocated)
+	return len(r.Users) + len(r.Responsored) + len(r.Relocated) + len(r.Tanked)
 }
 
 // detachedWrite returns a context a store write can finish on after the caller
@@ -427,100 +327,4 @@ func detachedWrite(ctx context.Context) (context.Context, context.CancelFunc) {
 // given up, still bounded so it cannot hang.
 func detachedRead(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), storeWriteTimeout)
-}
-
-// reconcileOutcome is what an inspection concluded about a mutation the
-// engine refused.
-type reconcileOutcome int
-
-const (
-	// reconcileNotApplicable: the error is not one reconcile can speak to.
-	reconcileNotApplicable reconcileOutcome = iota
-	// reconcileConverged: the engine already holds what this event asked for.
-	reconcileConverged
-	// reconcileDiverged: the engine holds something else. Not retryable.
-	reconcileDiverged
-	// reconcileInconclusive: the inspection itself failed, so nothing was
-	// learned. Kept apart from diverged so a timed-out query is retried
-	// rather than reported as the engine disagreeing.
-	reconcileInconclusive
-)
-
-// withRetry executes fn with retries. Respects context cancellation between
-// attempts. Logs at ERROR level when all retries are exhausted (interim
-// notification path until HEU-296).
-//
-// reconcile may be nil. When set, it is consulted on each failed attempt and
-// decides whether the failure is really a failure. It is not consulted once
-// the context is done.
-//
-// A converged outcome returns nil without fn having succeeded, so anything
-// the closure was meant to assign is still unset. A non-nil error alongside
-// converged or notApplicable is logged and discarded; only diverged and
-// inconclusive read it.
-func (c *TreeEventConsumer) withRetry(
-	ctx context.Context, op, treeID, userID string,
-	fn func() error,
-	reconcile func(ctx context.Context, err error) (reconcileOutcome, error),
-) error {
-	var lastErr error
-	for attempt := 0; attempt <= c.maxRetries; attempt++ {
-		if err := fn(); err != nil {
-			lastErr = err
-
-			// Inspecting through a cancelled context cannot answer, and the
-			// failure would be logged as an inspection fault on every clean
-			// shutdown. The select below reports the cancellation instead.
-			if reconcile != nil && ctx.Err() == nil {
-				outcome, rerr := reconcile(ctx, err)
-				switch outcome {
-				case reconcileConverged:
-					if rerr != nil {
-						log.Printf("INFO tree consumer: reconcile converged with a non-nil error, discarding it op=%s tree_id=%s user_id=%s err=%v",
-							op, treeID, userID, rerr)
-					}
-					return nil
-				case reconcileNotApplicable:
-					if rerr != nil {
-						log.Printf("INFO tree consumer: reconcile not applicable with a non-nil error, discarding it op=%s tree_id=%s user_id=%s err=%v",
-							op, treeID, userID, rerr)
-					}
-				case reconcileDiverged:
-					// A caller returning diverged with no error would
-					// otherwise report the one outcome that means the store
-					// and the engine disagree as success. The engine error is
-					// the only concrete evidence there is, so it is carried.
-					if rerr == nil {
-						rerr = fmt.Errorf(
-							"engine %s: reconcile reported divergence and returned no error, tree_id=%s user_id=%s, engine error: %w",
-							op, treeID, userID, err)
-					}
-					return rerr
-				case reconcileInconclusive:
-					log.Printf("ERROR tree consumer: reconcile inspection failed op=%s tree_id=%s user_id=%s err=%v",
-						op, treeID, userID, rerr)
-				default:
-					// Stops rather than retries, so an outcome with no case
-					// here cannot pass on a later attempt.
-					return fmt.Errorf(
-						"engine %s: reconcile returned an unrecognised outcome %d, tree_id=%s user_id=%s, reconcile error: %v, engine error: %w",
-						op, outcome, treeID, userID, rerr, err)
-				}
-			}
-
-			if attempt < c.maxRetries {
-				select {
-				case <-ctx.Done():
-					return fmt.Errorf("engine %s cancelled during retry: %w", op, ctx.Err())
-				case <-time.After(c.retryDelay):
-				}
-			}
-			continue
-		}
-		return nil
-	}
-
-	log.Printf("ERROR tree consumer: engine %s failed after %d retries tree_id=%s user_id=%s err=%v",
-		op, c.maxRetries, treeID, userID, lastErr)
-	return fmt.Errorf("engine %s failed after %d retries: %w", op, c.maxRetries, lastErr)
 }

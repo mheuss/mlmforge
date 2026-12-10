@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
@@ -101,15 +100,11 @@ func (r *replayer) flush(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	out, err := call.apply(ctx, r.engine)
-	if err != nil {
+	if _, err := call.apply(ctx, r.engine); err != nil {
 		return r.failEvent(ev, fmt.Errorf("engine %s for %s: %w", call.op, call.userID, err))
 	}
-	switch {
-	case ev.Type == EventTypeRootAdded:
+	if ev.Type == EventTypeRootAdded {
 		r.res.root = root
-	case slices.ContainsFunc(out.removed, func(id string) bool { return sameUUID(id, r.res.root) }):
-		r.res.root = ""
 	}
 	r.res.reached = ev.Version
 	return nil
@@ -171,25 +166,6 @@ func (r *replayer) call(ev platform.Event) (engineCall, string, error) {
 			return engineCall{}, "", r.failEvent(ev, err)
 		}
 		return nodePlacedCall(p, ev.ID), "", nil
-	case EventTypeNodeRemoved:
-		var p NodeRemovedPayload
-		if err := json.Unmarshal(ev.Payload, &p); err != nil {
-			return engineCall{}, "", r.failEvent(ev, fmt.Errorf("unmarshal node_removed payload: %w", err))
-		}
-		if err := r.checkTree(ev, p.TreeID); err != nil {
-			return engineCall{}, "", err
-		}
-		if err := checkNodeRemovedIDs(p); err != nil {
-			return engineCall{}, "", r.failEvent(ev, err)
-		}
-		if err := checkNodeRemovedOnStream(p, r.shape.treeType); err != nil {
-			return engineCall{}, "", r.failEvent(ev, err)
-		}
-		call, err := nodeRemovedCall(p, r.shape.treeType)
-		if err != nil {
-			return engineCall{}, "", r.failEvent(ev, err)
-		}
-		return call, "", nil
 	case EventTypeNodesChanged:
 		var p NodesChangedPayload
 		if err := json.Unmarshal(ev.Payload, &p); err != nil {

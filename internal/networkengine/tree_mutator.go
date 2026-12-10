@@ -64,6 +64,7 @@ var _ TreeEngineChecker = (*EngineClient)(nil)
 type TreeRebuilder interface {
 	TreeEngineChecker
 	StructureDropper
+	treeReader
 	GetDownline(ctx context.Context, structure, userID string, depth uint32) ([]EngineNode, error)
 	TakeSnapshot(ctx context.Context, structure string) (*SnapshotResultDTO, error)
 	RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error

@@ -56,9 +56,7 @@ func unprojectedRemoval(t *testing.T, env *writerEnv) platform.Event {
 	t.Helper()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	mustPlace(t, env, writerChild, nil)
-	return appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
-	})
+	return appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild))
 }
 
 // appendRejection appends a rejection naming stuck, and projects nothing.
@@ -241,7 +239,7 @@ func TestTreeWriter_RefusesAnAppliedRejectionThatNamesTheWrongEvent(t *testing.T
 		mutate func(p *EventRejectedPayload)
 	}{
 		{"another event's ID", func(p *EventRejectedPayload) { p.RejectedEventID = uuid.NewString() }},
-		{"another type", func(p *EventRejectedPayload) { p.RejectedType = EventTypeNodeRemoved }},
+		{"another type", func(p *EventRejectedPayload) { p.RejectedType = EventTypeNodesChanged }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -564,9 +562,7 @@ func TestReject_RemovalLeavesUserActive(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, grandchild.ProjectionErr)
-	removal := appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
-	})
+	removal := appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild))
 	w, _ := env.writer()
 
 	res, err := w.Reject(context.Background(), rejectRequest(removal.ID))
@@ -676,9 +672,7 @@ func TestTreeWriterReject_RefusesALoadFailureTheTieRuleDoesNotAccept(t *testing.
 			mustAddRoot(t, env, treeTypeUnilevel)
 			mustPlace(t, env, writerChild, nil)
 			require.NoError(t, env.store.insertNode(context.Background(), orphanRow()))
-			removal := appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-				TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
-			})
+			removal := appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild))
 			w, _ := env.writer()
 			return w, removal
 		}},
@@ -1024,7 +1018,7 @@ func TestTreeWriterReject_RefusesAResumedRejectionThatNamesTheWrongEvent(t *test
 		mutate func(p *EventRejectedPayload)
 	}{
 		{"another event's ID", func(p *EventRejectedPayload) { p.RejectedEventID = uuid.NewString() }},
-		{"another type", func(p *EventRejectedPayload) { p.RejectedType = EventTypeNodeRemoved }},
+		{"another type", func(p *EventRejectedPayload) { p.RejectedType = EventTypeNodesChanged }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

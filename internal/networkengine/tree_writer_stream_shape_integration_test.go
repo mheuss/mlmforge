@@ -56,8 +56,7 @@ func TestTreeWriter_AForeignRemovalLabelledBinaryOnAUnilevelStreamIsRefusedAndRe
 	it := newWriterIntegration(t)
 	tree, root, a, x := testTreeUUID(9420), testUserUUID(1), testUserUUID(2), testUserUUID(7)
 	placeUnilevelChild(t, it, tree, root, a)
-	foreign := appendForeign(t, it, tree, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: tree, UserID: a, RemovedAt: writeTime.Add(2 * time.Hour), TreeType: treeTypeBinary})
+	foreign := appendForeign(t, it, tree, EventTypeNodesChanged, removalIn(tree, treeTypeBinary, a))
 
 	refuseThenReject(t, it, foreign,
 		PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(3 * time.Hour)},
@@ -73,9 +72,7 @@ func TestTreeWriter_AForeignRemovalLabelledMatrixOnAUnilevelStreamIsRefusedAndRe
 	it := newWriterIntegration(t)
 	tree, root, a, x := testTreeUUID(9421), testUserUUID(1), testUserUUID(2), testUserUUID(7)
 	placeUnilevelChild(t, it, tree, root, a)
-	foreign := appendForeign(t, it, tree, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: tree, UserID: a, RemovedAt: writeTime.Add(2 * time.Hour), TreeType: treeTypeMatrix,
-		PruningMode: PruningPromoteEarliest})
+	foreign := appendForeign(t, it, tree, EventTypeNodesChanged, removalIn(tree, treeTypeMatrix, a))
 
 	refuseThenReject(t, it, foreign,
 		PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(3 * time.Hour)},
@@ -100,8 +97,7 @@ func TestTreeWriter_AForeignRemovalWithNoTreeTypeOnAMatrixStreamIsRefusedAndReje
 		Position: intPtr(0), EnrolledAt: writeTime.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, placedA.ProjectionErr)
-	foreign := appendForeign(t, it, tree, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: tree, UserID: a, RemovedAt: writeTime.Add(2 * time.Hour)})
+	foreign := appendForeign(t, it, tree, EventTypeNodesChanged, removalIn(tree, "", a))
 
 	refuseThenReject(t, it, foreign,
 		PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, Position: intPtr(1),
@@ -138,8 +134,7 @@ func TestTreeWriterReject_RefusesAMismatchedRemovalTheStoreAlreadyStamped(t *tes
 	ctx := context.Background()
 	tree, root, a := testTreeUUID(9424), testUserUUID(1), testUserUUID(2)
 	placeUnilevelChild(t, it, tree, root, a)
-	foreign := appendForeign(t, it, tree, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: tree, UserID: a, RemovedAt: writeTime.Add(2 * time.Hour), TreeType: treeTypeBinary})
+	foreign := appendForeign(t, it, tree, EventTypeNodesChanged, removalIn(tree, treeTypeBinary, a))
 	require.NoError(t, it.store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{a}}, foreign.ID, foreign.Version))
 
 	res, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: foreign.ID, Reason: "stamped before the check"})
@@ -150,7 +145,7 @@ func TestTreeWriterReject_RefusesAMismatchedRemovalTheStoreAlreadyStamped(t *tes
 	require.ErrorAs(t, res.RetryErr, &replay)
 	assert.Equal(t, TreeReplayStageReplay, replay.Stage)
 	assert.Equal(t, foreign.Version, replay.FailedVersion)
-	assert.Equal(t, EventTypeNodeRemoved, replay.FailedType)
+	assert.Equal(t, EventTypeNodesChanged, replay.FailedType)
 	assert.ErrorContains(t, replay.Err, "the stream records tree type unilevel")
 	last, err := it.events.ReadLastEvent(ctx, TreeStreamName(tree))
 	require.NoError(t, err)

@@ -36,8 +36,8 @@ func (r *recordingTransport) Call(_ context.Context, op string, params json.RawM
 	return r.response, r.err
 }
 
-// applyAnswer answers an apply_change whose steps only place users, with each
-// placed user one level below the root.
+// applyAnswer answers an apply_change whose steps place users or detach single
+// nodes, with each placed user one level below the root.
 func applyAnswer(params json.RawMessage) (json.RawMessage, error) {
 	var p struct {
 		Steps []ChangeStep `json:"steps"`
@@ -45,13 +45,16 @@ func applyAnswer(params json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
 	}
-	moved := []map[string]any{}
+	moved, gone := []map[string]any{}, []string{}
 	for _, step := range p.Steps {
-		if step.Kind == StepPlace {
+		switch step.Kind {
+		case StepPlace:
 			moved = append(moved, map[string]any{"user_id": step.UserID, "parent_id": step.ParentID, "position": step.Position, "depth": 1})
+		case StepDetachLeaf, StepDetachNode:
+			gone = append(gone, step.UserID)
 		}
 	}
-	return json.Marshal(map[string]any{"tombstoned": []string{}, "moved": moved, "detached_subtrees": []string{}})
+	return json.Marshal(map[string]any{"tombstoned": gone, "moved": moved, "detached_subtrees": []string{}})
 }
 
 func (r *recordingTransport) Close() error {
@@ -329,10 +332,9 @@ func TestTreeConsumer_NodePlacedRejectsEmptyUserID(t *testing.T) {
 	assert.Empty(t, transport.calls, "no engine call for a rejected event")
 }
 
-func TestTreeConsumer_HandleNodeRemoved(t *testing.T) {
+func TestTreeConsumer_HandleNodesChanged(t *testing.T) {
 	store := NewMemoryTreeStore()
 	transport := newRecordingTransport()
-	transport.response = json.RawMessage(`{"removed":true,"responsored":[]}`)
 	engine := newEngineClientWithTransport(transport)
 	consumer := NewTreeEventConsumer(store, engine)
 
@@ -340,12 +342,7 @@ func TestTreeConsumer_HandleNodeRemoved(t *testing.T) {
 	node := makeNode(consumerTree, userLeaf, 1, ptr(userRoot), ptr(userRoot), nil)
 	require.NoError(t, store.insertNode(context.Background(), node))
 
-	payload := NodeRemovedPayload{
-		TreeID:    consumerTree,
-		UserID:    userLeaf,
-		RemovedAt: time.Now(),
-	}
-	event := makeEvent(EventTypeNodeRemoved, payload)
+	event := makeEvent(EventTypeNodesChanged, removalIn(consumerTree, treeTypeUnilevel, userLeaf))
 
 	err := deliver(context.Background(), consumer, event)
 	require.NoError(t, err)
@@ -355,33 +352,39 @@ func TestTreeConsumer_HandleNodeRemoved(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, got, "node should be soft-deleted")
 
-	// Verify engine call (remove_node).
 	require.Len(t, transport.calls, 1)
-	assert.Equal(t, "remove_node", transport.calls[0].op)
+	assert.Equal(t, "apply_change", transport.calls[0].op)
 }
 
-func TestTreeConsumer_NodeRemovedRejectsWrongStream(t *testing.T) {
+func TestTreeConsumer_RefusesANodeRemovedByName(t *testing.T) {
+	store := &writeSpyStore{MemoryTreeStore: NewMemoryTreeStore()}
+	transport := newRecordingTransport()
+	consumer := NewTreeEventConsumer(store, newEngineClientWithTransport(transport))
+	event := makeEvent(EventTypeNodeRemoved, map[string]string{"tree_id": consumerTree, "user_id": userLeaf})
+
+	err := consumer.HandleEvent(context.Background(), treeShape{treeType: treeTypeUnilevel}, event)
+
+	require.EqualError(t, err, "event "+event.ID+" at version 1 in stream tree-"+consumerTree+" has type tree.node_removed, which is not projected")
+	assert.Empty(t, transport.calls)
+	assert.Empty(t, store.writes)
+}
+
+func TestTreeConsumer_NodesChangedRejectsWrongStream(t *testing.T) {
 	store := NewMemoryTreeStore()
 	transport := newRecordingTransport()
-	transport.response = json.RawMessage(`{"removed":true,"responsored":[]}`)
 	engine := newEngineClientWithTransport(transport)
 	consumer := NewTreeEventConsumer(store, engine)
 
 	node := makeNode(consumerTree, userLeaf, 1, ptr(userRoot), ptr(userRoot), nil)
 	require.NoError(t, store.insertNode(context.Background(), node))
 
-	payload := NodeRemovedPayload{
-		TreeID:    consumerTree,
-		UserID:    userLeaf,
-		RemovedAt: time.Now(),
-	}
-	event := makeEvent(EventTypeNodeRemoved, payload)
+	event := makeEvent(EventTypeNodesChanged, removalIn(consumerTree, treeTypeUnilevel, userLeaf))
 	event.Stream = "tree-other"
 
 	err := deliver(context.Background(), consumer, event)
 	require.Error(t, err)
 	assert.EqualError(t, err,
-		`node_removed for `+userLeaf+` in tree `+consumerTree+` arrived on stream "tree-other", want "tree-`+consumerTree+`"`,
+		`nodes_changed for `+userLeaf+` in tree `+consumerTree+` arrived on stream "tree-other", want "tree-`+consumerTree+`"`,
 		"the message names the event, the node, the tree, and both streams")
 
 	assert.Empty(t, transport.calls, "no engine call for a rejected event")
@@ -562,7 +565,7 @@ func TestTreeConsumer_MalformedNodePlaced(t *testing.T) {
 	assert.Empty(t, transport.calls, "engine should not be called on bad payload")
 }
 
-func TestTreeConsumer_MalformedNodeRemoved(t *testing.T) {
+func TestTreeConsumer_MalformedNodesChanged(t *testing.T) {
 	store := NewMemoryTreeStore()
 	transport := newRecordingTransport()
 	engine := newEngineClientWithTransport(transport)
@@ -571,14 +574,14 @@ func TestTreeConsumer_MalformedNodeRemoved(t *testing.T) {
 	event := platform.Event{
 		ID:      "00000000-0000-0000-0000-000000000001",
 		Stream:  "tree-" + consumerTree,
-		Type:    EventTypeNodeRemoved,
+		Type:    EventTypeNodesChanged,
 		Version: 1,
 		Payload: json.RawMessage(`{not json}`),
 	}
 
 	err := deliver(context.Background(), consumer, event)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unmarshal node_removed payload")
+	assert.Contains(t, err.Error(), "unmarshal nodes_changed payload")
 	assert.Empty(t, transport.calls, "engine should not be called on bad payload")
 }
 
@@ -602,220 +605,6 @@ func TestTreeConsumer_NilPayload(t *testing.T) {
 	assert.Empty(t, transport.calls, "engine should not be called on nil payload")
 }
 
-// newRetryTestConsumer builds a consumer with no retry delay, so the retry
-// tests do not spend maxRetries * retryDelay sleeping.
-func newRetryTestConsumer() *TreeEventConsumer {
-	c := NewTreeEventConsumer(NewMemoryTreeStore(), &stubMutator{})
-	c.retryDelay = 0
-	return c
-}
-
-func TestWithRetry_DoesNotReconcileOnFirstSuccess(t *testing.T) {
-	c := newRetryTestConsumer()
-	reconcileCalls := 0
-
-	err := c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error { return nil },
-		func(context.Context, error) (reconcileOutcome, error) {
-			reconcileCalls++
-			return reconcileNotApplicable, nil
-		})
-
-	require.NoError(t, err)
-	assert.Equal(t, 0, reconcileCalls, "reconcile must not run when fn succeeds")
-}
-
-func TestWithRetry_ConvergedStopsAndSucceeds(t *testing.T) {
-	c := newRetryTestConsumer()
-	attempts := 0
-
-	err := c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error { attempts++; return errors.New("USER_ALREADY_EXISTS") },
-		func(context.Context, error) (reconcileOutcome, error) {
-			return reconcileConverged, nil
-		})
-
-	require.NoError(t, err, "a mutation the engine already applied is not a failure")
-	assert.Equal(t, 1, attempts, "converged must not retry")
-}
-
-func TestWithRetry_DivergedReturnsTheReconcileError(t *testing.T) {
-	c := newRetryTestConsumer()
-	attempts := 0
-	divergence := errors.New("engine holds a different parent")
-
-	err := c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error { attempts++; return errors.New("USER_ALREADY_EXISTS") },
-		func(context.Context, error) (reconcileOutcome, error) {
-			return reconcileDiverged, divergence
-		})
-
-	require.ErrorIs(t, err, divergence)
-	assert.Equal(t, 1, attempts, "divergence is not retryable")
-}
-
-// A handler returning diverged with no error would otherwise make withRetry
-// return nil, so the consumer would report success for the one outcome that
-// means the store and the engine disagree.
-func TestWithRetry_DivergedWithoutAnErrorStillFails(t *testing.T) {
-	c := newRetryTestConsumer()
-	attempts := 0
-
-	err := c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error { attempts++; return errors.New("USER_ALREADY_EXISTS") },
-		func(context.Context, error) (reconcileOutcome, error) {
-			return reconcileDiverged, nil
-		})
-
-	assert.Equal(t, 1, attempts, "divergence is not retryable, synthesised error or not")
-	require.Error(t, err, "diverged must never read as success")
-	assert.Contains(t, err.Error(), "add_node")
-	assert.Contains(t, err.Error(), "tree-42")
-	assert.Contains(t, err.Error(), "user-99")
-}
-
-func TestWithRetry_UnrecognisedOutcomeStopsAndFails(t *testing.T) {
-	c := newRetryTestConsumer()
-	attempts := 0
-	engineErr := errors.New("USER_ALREADY_EXISTS")
-
-	err := c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error { attempts++; return engineErr },
-		func(context.Context, error) (reconcileOutcome, error) {
-			return reconcileOutcome(99), errors.New("closure reason")
-		})
-
-	require.ErrorIs(t, err, engineErr)
-	assert.Contains(t, err.Error(), "unrecognised outcome 99")
-	assert.Contains(t, err.Error(), "closure reason", "the closure's own error is kept")
-	assert.Equal(t, 1, attempts, "an unrecognised outcome is not retried")
-}
-
-func TestWithRetry_NotApplicableRetriesAndReportsTheEngineError(t *testing.T) {
-	c := newRetryTestConsumer()
-	attempts := 0
-	engineErr := errors.New("PIPE_DESYNC")
-
-	err := c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error { attempts++; return engineErr },
-		func(context.Context, error) (reconcileOutcome, error) {
-			return reconcileNotApplicable, nil
-		})
-
-	require.ErrorIs(t, err, engineErr)
-	assert.Equal(t, c.maxRetries+1, attempts)
-}
-
-// The inconclusive case is why there are four outcomes rather than three. An
-// inspection that could not answer must not be read as divergence, and the
-// error the caller sees has to name the mutation that failed rather than the
-// inspection that could not check it.
-func TestWithRetry_InconclusiveRetriesAndReportsTheEngineError(t *testing.T) {
-	c := newRetryTestConsumer()
-	attempts := 0
-	engineErr := errors.New("USER_ALREADY_EXISTS")
-	inspectErr := errors.New("get_position timed out")
-
-	err := c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error { attempts++; return engineErr },
-		func(context.Context, error) (reconcileOutcome, error) {
-			return reconcileInconclusive, inspectErr
-		})
-
-	assert.Equal(t, c.maxRetries+1, attempts, "an inconclusive inspection retries")
-	require.ErrorIs(t, err, engineErr, "the caller is told what failed to apply")
-	assert.NotErrorIs(t, err, inspectErr, "not what failed to inspect")
-}
-
-func TestWithRetry_ReconcileSeesTheEngineError(t *testing.T) {
-	c := newRetryTestConsumer()
-	engineErr := errors.New("USER_ALREADY_EXISTS")
-	var seen error
-
-	_ = c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error { return engineErr },
-		func(_ context.Context, err error) (reconcileOutcome, error) {
-			seen = err
-			return reconcileDiverged, errors.New("x")
-		})
-
-	assert.ErrorIs(t, seen, engineErr, "reconcile decides from the error fn returned")
-}
-
-func TestWithRetry_NilReconcileKeepsTheOldBehavior(t *testing.T) {
-	c := newRetryTestConsumer()
-	attempts := 0
-	engineErr := errors.New("boom")
-
-	err := c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error { attempts++; return engineErr }, nil)
-
-	require.ErrorIs(t, err, engineErr)
-	assert.Equal(t, c.maxRetries+1, attempts)
-}
-
-// Gating the reconcile call to the first attempt leaves every other test in
-// this file green, so nothing else observes that it runs on later ones.
-func TestWithRetry_ReconcileRunsOnEveryFailedAttempt(t *testing.T) {
-	c := newRetryTestConsumer()
-	reconcileCalls := 0
-
-	err := c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error { return errors.New("PIPE_DESYNC") },
-		func(context.Context, error) (reconcileOutcome, error) {
-			reconcileCalls++
-			return reconcileNotApplicable, nil
-		})
-
-	require.Error(t, err)
-	assert.Equal(t, c.maxRetries+1, reconcileCalls, "every failed attempt is inspected, not just the first")
-}
-
-// The lost-reply case the ticket exists for. Attempt 0 fails in transit and
-// reconcile cannot speak to it; attempt 1 reports USER_ALREADY_EXISTS because
-// attempt 0 actually landed, and reconcile converges.
-func TestWithRetry_ConvergesOnALaterAttempt(t *testing.T) {
-	c := newRetryTestConsumer()
-	attempts := 0
-
-	err := c.withRetry(context.Background(), "add_node", "tree-42", "user-99",
-		func() error {
-			attempts++
-			if attempts == 1 {
-				return errors.New("PIPE_DESYNC")
-			}
-			return errors.New("USER_ALREADY_EXISTS")
-		},
-		func(_ context.Context, err error) (reconcileOutcome, error) {
-			if err.Error() == "USER_ALREADY_EXISTS" {
-				return reconcileConverged, nil
-			}
-			return reconcileNotApplicable, nil
-		})
-
-	require.NoError(t, err, "the mutation landed; the reply was lost")
-	assert.Equal(t, 2, attempts)
-}
-
-// A cancelled context cannot carry an inspection RPC, and consulting reconcile
-// anyway fills the ERROR log on every clean shutdown.
-func TestWithRetry_DoesNotReconcileOnACancelledContext(t *testing.T) {
-	c := newRetryTestConsumer()
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	reconcileCalls := 0
-
-	err := c.withRetry(ctx, "add_node", "tree-42", "user-99",
-		func() error { return errors.New("PIPE_DESYNC") },
-		func(context.Context, error) (reconcileOutcome, error) {
-			reconcileCalls++
-			return reconcileNotApplicable, nil
-		})
-
-	require.Error(t, err)
-	assert.Equal(t, 0, reconcileCalls, "nothing is inspected once the context is done")
-}
-
 func TestIsEngineCode(t *testing.T) {
 	tests := []struct {
 		name string
@@ -836,25 +625,22 @@ func TestIsEngineCode(t *testing.T) {
 			want: false,
 		},
 		{
-			// The transport returns a bare EngineError and nothing between it
-			// and reconcile wraps it, so the first row is the live shape. This
-			// row exists so a caller need not know that. A type assertion in
-			// place of errors.As passes every other row and fails this one.
+			// A type assertion in place of errors.As fails this row.
 			name: "wrapped EngineError with the code",
-			err:  fmt.Errorf("engine remove_node failed after 2 retries: %w", &EngineError{Code: engineCodeChangeStepRefused}),
+			err:  fmt.Errorf("engine apply_change failed: %w", &EngineError{Code: engineCodeChangeStepRefused}),
 			code: engineCodeChangeStepRefused,
 			want: true,
 		},
 		{
 			name: "twice-wrapped EngineError with the code",
-			err: fmt.Errorf("handle node_removed: %w",
-				fmt.Errorf("engine remove_node failed: %w", &EngineError{Code: engineCodeSponsorlessNonRoot})),
+			err: fmt.Errorf("handle nodes_changed: %w",
+				fmt.Errorf("engine apply_change failed: %w", &EngineError{Code: engineCodeSponsorlessNonRoot})),
 			code: engineCodeSponsorlessNonRoot,
 			want: true,
 		},
 		{
 			name: "wrapped EngineError with a different code",
-			err:  fmt.Errorf("engine remove_node failed: %w", &EngineError{Code: engineCodeChangeStepRefused}),
+			err:  fmt.Errorf("engine apply_change failed: %w", &EngineError{Code: engineCodeChangeStepRefused}),
 			code: engineCodeUserNotFound,
 			want: false,
 		},
@@ -906,10 +692,7 @@ type modeledReply struct {
 	state string
 }
 
-var (
-	modelUserAbsentOnRemoveNode = modeledReply{"remove_node", engineCodeUserNotFound, "the tree does not hold the user"}
-	modelParentOnRemoveNode     = modeledReply{"remove_node", "HAS_CHILDREN", "the user has children in the tree"}
-)
+var modelRefusedStep = modeledReply{"apply_change", engineCodeChangeStepRefused, "the user a detach_leaf names has children"}
 
 // reconcileTransport scripts the mutation's reply and answers get_position
 // separately.
@@ -989,34 +772,34 @@ func (r *reconcileTransport) requireModeled(op string, err error) error {
 }
 
 func TestReconcileTransport_AScriptedRefusalNeedsAModeledPair(t *testing.T) {
-	refusal := &EngineError{Code: engineCodeUserNotFound}
+	refusal := &EngineError{Code: engineCodeChangeStepRefused}
 
 	t.Run("an unmodeled refusal panics with its op and code", func(t *testing.T) {
 		tr := &reconcileTransport{mutationErr: refusal}
 
 		assert.PanicsWithValue(t,
-			"reconcileTransport scripted USER_NOT_FOUND for remove_node; its models list holds no entry for that pair",
-			func() { _, _ = tr.Call(context.Background(), "remove_node", nil) })
+			"reconcileTransport scripted CHANGE_STEP_REFUSED for apply_change; its models list holds no entry for that pair",
+			func() { _, _ = tr.Call(context.Background(), "apply_change", nil) })
 	})
 	t.Run("a modeled refusal is returned", func(t *testing.T) {
-		tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: refusal}
+		tr := &reconcileTransport{models: []modeledReply{modelRefusedStep}, mutationErr: refusal}
 
-		_, err := tr.Call(context.Background(), "remove_node", nil)
+		_, err := tr.Call(context.Background(), "apply_change", nil)
 
 		assert.Same(t, refusal, err)
 	})
 	t.Run("a model for another op does not cover the refusal", func(t *testing.T) {
-		tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: refusal}
+		tr := &reconcileTransport{models: []modeledReply{modelRefusedStep}, mutationErr: refusal}
 
-		assert.Panics(t, func() { _, _ = tr.Call(context.Background(), "add_node", nil) })
+		assert.Panics(t, func() { _, _ = tr.Call(context.Background(), "check_change", nil) })
 	})
 	t.Run("an unmodeled refusal in a reply sequence panics", func(t *testing.T) {
 		tr := &reconcileTransport{mutationErrs: []error{errors.New("simulated transport failure"), refusal}}
 
-		_, err := tr.Call(context.Background(), "remove_node", nil)
+		_, err := tr.Call(context.Background(), "apply_change", nil)
 
 		assert.EqualError(t, err, "simulated transport failure")
-		assert.Panics(t, func() { _, _ = tr.Call(context.Background(), "remove_node", nil) })
+		assert.Panics(t, func() { _, _ = tr.Call(context.Background(), "apply_change", nil) })
 	})
 	t.Run("a scripted get_position refusal needs a model", func(t *testing.T) {
 		tr := &reconcileTransport{positionErr: &EngineError{Code: engineCodeUserNotFound}}
@@ -1028,7 +811,7 @@ func TestReconcileTransport_AScriptedRefusalNeedsAModeledPair(t *testing.T) {
 	t.Run("a scripted transport failure needs no model", func(t *testing.T) {
 		tr := &reconcileTransport{mutationErr: errors.New("simulated transport failure")}
 
-		_, err := tr.Call(context.Background(), "remove_node", nil)
+		_, err := tr.Call(context.Background(), "apply_change", nil)
 
 		assert.EqualError(t, err, "simulated transport failure")
 	})
@@ -1071,7 +854,6 @@ func newReconcileConsumer(t *testing.T, tr *reconcileTransport) (*TreeEventConsu
 	store := NewMemoryTreeStore()
 	seedParent(t, store)
 	c := NewTreeEventConsumer(store, newEngineClientWithTransport(tr))
-	c.retryDelay = 0
 	return c, store
 }
 
@@ -1087,7 +869,6 @@ func rootPayload() RootAddedPayload {
 func newRootConsumer(tr *reconcileTransport) (*TreeEventConsumer, *MemoryTreeStore) {
 	store := NewMemoryTreeStore()
 	c := NewTreeEventConsumer(store, newEngineClientWithTransport(tr))
-	c.retryDelay = 0
 	return c, store
 }
 
@@ -1117,8 +898,8 @@ func (c *responsorRecordingStore) ProjectChange(
 	return c.MemoryTreeStore.ProjectChange(ctx, treeID, r, removalEventID, eventVersion)
 }
 
-func removedPayload() NodeRemovedPayload {
-	return NodeRemovedPayload{TreeID: consumerTree, UserID: posUser, RemovedAt: posEnrolled}
+func removedPayload() NodesChangedPayload {
+	return removalIn(consumerTree, treeTypeUnilevel, posUser)
 }
 
 // seedRemovable puts an active row in the store for the user the event removes.
@@ -1133,178 +914,39 @@ func seedRemovable(t *testing.T, store *responsorRecordingStore) {
 func newRemovalConsumer(tr *reconcileTransport) (*TreeEventConsumer, *responsorRecordingStore) {
 	store := &responsorRecordingStore{MemoryTreeStore: NewMemoryTreeStore()}
 	c := NewTreeEventConsumer(store, newEngineClientWithTransport(tr))
-	c.retryDelay = 0
 	return c, store
 }
 
-func TestHandleNodeRemoved_RefusesWhenOnlyAnUnstampedTombstoneExists(t *testing.T) {
-	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
-	c, store := newRemovalConsumer(tr)
-	ctx := context.Background()
-	seedRemovable(t, store)
-	require.NoError(t, store.deleteNode(ctx, consumerTree, posUser))
-	tomb, err := store.GetNodeIncludingRemoved(ctx, consumerTree, posUser)
-	require.NoError(t, err)
-	require.NotNil(t, tomb)
-	require.NotNil(t, tomb.RemovedAt)
-	event := makeEvent(EventTypeNodeRemoved, removedPayload())
-
-	err = deliver(ctx, c, event)
-
-	require.ErrorIs(t, err, ErrUnprojectableEvent)
-	assert.EqualError(t, err, "engine remove_node for "+posUser+" in tree "+consumerTree+" returned USER_NOT_FOUND; no row carries removal event "+
-		event.ID+", and the read for that user returned a row carrying event cafe0000-0000-4000-8000-0000000000aa, removed at "+
-		tomb.RemovedAt.UTC().Format(time.RFC3339Nano)+", with no removal stamp")
-	assert.Empty(t, store.responsors, "a refused removal writes nothing")
-	_, found, verr := store.ProjectedVersion(ctx, consumerTree)
-	require.NoError(t, verr)
-	assert.False(t, found, "ProjectedVersion found a row for "+consumerTree)
-	assert.Len(t, tr.mutationOps, 1, "engine mutation calls")
-}
-
-// The engine applied the removal and the store write never landed. The moved
-// list is gone with the reply, so this cannot be repaired here.
-func TestHandleNodeRemoved_ReconcileFailsWhenAnActiveRowRemains(t *testing.T) {
-	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
+func TestHandleNodesChanged_AnEngineRefusalIsNotRetriedAndWritesNothing(t *testing.T) {
+	refusal := &EngineError{Code: engineCodeChangeStepRefused, Message: "step 0 (detach_leaf) refused: HAS_CHILDREN: 2 children"}
+	tr := &reconcileTransport{models: []modeledReply{modelRefusedStep}, mutationErr: refusal}
 	c, store := newRemovalConsumer(tr)
 	seedRemovable(t, store)
 
-	err := deliver(context.Background(), c, makeEvent(EventTypeNodeRemoved, removedPayload()))
+	err := deliver(context.Background(), c, makeEvent(EventTypeNodesChanged, removedPayload()))
 
-	var target *RemovalNotProjectedError
-	require.ErrorAs(t, err, &target)
-	assert.Equal(t, posUser, target.UserID)
-	assert.Equal(t, consumerTree, target.TreeID)
-	assert.NotEmpty(t, target.EventID, "the error carries the event that could not be completed")
-	assert.Empty(t, store.responsors, "an unrepairable removal writes nothing")
-}
-
-func TestHandleNodeRemoved_RefusesWhenOnlyAnotherRemovalsTombstoneExists(t *testing.T) {
-	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
-	c, store := newRemovalConsumer(tr)
-	ctx := context.Background()
-	seedRemovable(t, store)
-	earlier := makeEvent(EventTypeNodeRemoved, removedPayload())
-	require.NoError(t, stampRemoval(ctx, store.MemoryTreeStore, consumerTree, posUser, earlier.ID, 1))
-	tomb, err := store.GetNodeIncludingRemoved(ctx, consumerTree, posUser)
-	require.NoError(t, err)
-	require.NotNil(t, tomb)
-	require.NotNil(t, tomb.RemovedAt)
-	event := makeEvent(EventTypeNodeRemoved, removedPayload())
-
-	err = deliver(ctx, c, event)
-
-	require.ErrorIs(t, err, ErrUnprojectableEvent)
-	assert.EqualError(t, err, "engine remove_node for "+posUser+" in tree "+consumerTree+" returned USER_NOT_FOUND; no row carries removal event "+
-		event.ID+", and the read for that user returned a row carrying event cafe0000-0000-4000-8000-0000000000aa, removed at "+
-		tomb.RemovedAt.UTC().Format(time.RFC3339Nano)+", stamped by removal event "+earlier.ID)
-	assert.Empty(t, store.responsors, "a refused removal writes nothing")
-	assert.Len(t, tr.mutationOps, 1, "engine mutation calls")
-}
-
-// staleStampReadStore answers the stamp read with no row, and every other read
-// from the embedded store.
-type staleStampReadStore struct {
-	*MemoryTreeStore
-}
-
-func (staleStampReadStore) GetNodeByRemovalEvent(context.Context, string, string) (*TreeNodeRow, error) {
-	return nil, nil
-}
-
-func TestHandleNodeRemoved_ConvergesWhenTheUserReadFindsThisRemovalsStamp(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		spell func(string) string
-	}{
-		{"the stamp spelled as the event id", func(id string) string { return id }},
-		{"the stamp in upper case", strings.ToUpper},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
-			mem := NewMemoryTreeStore()
-			c := NewTreeEventConsumer(staleStampReadStore{mem}, newEngineClientWithTransport(tr))
-			c.retryDelay = 0
-			ctx := context.Background()
-			require.NoError(t, mem.insertNode(ctx, TreeNodeRow{
-				ID: "cafe0000-0000-4000-8000-0000000000a0", TreeID: consumerTree, UserID: posParent, EnrolledAt: posEnrolled,
-			}))
-			require.NoError(t, mem.insertNode(ctx, TreeNodeRow{
-				ID: "cafe0000-0000-4000-8000-0000000000aa", TreeID: consumerTree,
-				UserID: posUser, Depth: 1, ParentID: ptr(posParent), EnrolledAt: posEnrolled,
-			}))
-			event := makeEvent(EventTypeNodeRemoved, removedPayload())
-			// Keep this above the stamp's version on the next line.
-			event.Version = 3
-			require.NoError(t, stampRemoval(ctx, mem, consumerTree, posUser, tc.spell(event.ID), 1))
-			before, err := mem.GetByTree(ctx, consumerTree)
-			require.NoError(t, err)
-			require.Len(t, before, 1, "active rows before HandleEvent")
-			versionBefore, foundBefore, err := mem.ProjectedVersion(ctx, consumerTree)
-			require.NoError(t, err)
-
-			err = deliver(ctx, c, event)
-
-			require.NoError(t, err)
-			assert.Len(t, tr.mutationOps, 1, "engine mutation calls")
-			after, err := mem.GetByTree(ctx, consumerTree)
-			require.NoError(t, err)
-			assert.Equal(t, before, after, "active rows after HandleEvent")
-			versionAfter, foundAfter, verr := mem.ProjectedVersion(ctx, consumerTree)
-			require.NoError(t, verr)
-			assert.Equal(t, foundBefore, foundAfter, "found flag of "+consumerTree+"'s projection row, before vs after HandleEvent")
-			assert.Equal(t, versionBefore, versionAfter, "projected version of "+consumerTree+", before vs after HandleEvent")
-		})
-	}
-}
-
-func TestHandleNodeRemoved_RefusesWhenTheStoreHoldsNoRow(t *testing.T) {
-	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
-	c, store := newRemovalConsumer(tr)
-	event := makeEvent(EventTypeNodeRemoved, removedPayload())
-
-	err := deliver(context.Background(), c, event)
-
-	require.ErrorIs(t, err, ErrUnprojectableEvent)
-	assert.EqualError(t, err, "engine remove_node for "+posUser+" in tree "+consumerTree+" returned USER_NOT_FOUND; no row carries removal event "+
-		event.ID+", and the read for that user returned no row")
-	assert.Empty(t, store.responsors, "a refused removal writes nothing")
-	rows, rerr := store.GetByTree(context.Background(), consumerTree)
-	require.NoError(t, rerr)
-	assert.Empty(t, rows, "a refused removal wrote a row")
-	assert.Len(t, tr.mutationOps, 1, "engine mutation calls")
-}
-
-func TestHandleNodeRemoved_ReconcileSkipsOtherEngineErrors(t *testing.T) {
-	tr := &reconcileTransport{models: []modeledReply{modelParentOnRemoveNode}, mutationErr: &EngineError{Code: "HAS_CHILDREN"}}
-	c, store := newRemovalConsumer(tr)
-	seedRemovable(t, store)
-
-	err := deliver(context.Background(), c, makeEvent(EventTypeNodeRemoved, removedPayload()))
-
-	require.Error(t, err)
-	assert.Len(t, tr.mutationOps, c.maxRetries+1, "an error reconcile cannot speak to still retries")
+	require.ErrorIs(t, err, refusal)
+	assert.Equal(t, []string{"apply_change"}, tr.mutationOps)
 	assert.Empty(t, store.responsors)
 }
 
-// The ordinary path is unchanged: the engine removes, then the store writes.
-func TestHandleNodeRemoved_SucceedsAndWritesTheStore(t *testing.T) {
-	tr := &reconcileTransport{mutationResponse: json.RawMessage(`{"responsored":[]}`)}
+func TestHandleNodesChanged_SucceedsAndWritesTheStore(t *testing.T) {
+	tr := &reconcileTransport{}
 	c, store := newRemovalConsumer(tr)
 	seedRemovable(t, store)
 
-	err := deliver(context.Background(), c, makeEvent(EventTypeNodeRemoved, removedPayload()))
+	err := deliver(context.Background(), c, makeEvent(EventTypeNodesChanged, removedPayload()))
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{posUser}, store.responsors, "the store write still runs")
 	assert.Nil(t, activeRow(t, store.MemoryTreeStore, posUser))
 }
 
-func TestHandleNodeRemoved_StampsTheTombstoneWithTheEventID(t *testing.T) {
-	tr := &reconcileTransport{mutationResponse: json.RawMessage(`{"responsored":[]}`)}
+func TestHandleNodesChanged_StampsTheTombstoneWithTheEventID(t *testing.T) {
+	tr := &reconcileTransport{}
 	c, store := newRemovalConsumer(tr)
 	seedRemovable(t, store)
-	event := makeEvent(EventTypeNodeRemoved, removedPayload())
+	event := makeEvent(EventTypeNodesChanged, removedPayload())
 
 	require.NoError(t, deliver(context.Background(), c, event))
 
@@ -1315,111 +957,16 @@ func TestHandleNodeRemoved_StampsTheTombstoneWithTheEventID(t *testing.T) {
 	assert.Equal(t, event.ID, *tomb.RemovedByEventID)
 }
 
-// seedReplacement puts a later active placement for the removed user in the
-// store, behind whatever tombstone the test already wrote.
-func seedReplacement(t *testing.T, store *responsorRecordingStore) string {
-	t.Helper()
-	id := "cafe0000-0000-4000-8000-0000000000bb"
-	require.NoError(t, store.insertNode(context.Background(), TreeNodeRow{
-		ID: id, TreeID: consumerTree,
-		UserID: posUser, Depth: 1, ParentID: ptr(posParent), EnrolledAt: posEnrolled,
-	}))
-	return id
-}
-
-func TestHandleNodeRemoved_ReconcileConvergesOnItsOwnTombstoneBehindALaterPlacement(t *testing.T) {
-	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
-	c, store := newRemovalConsumer(tr)
-	ctx := context.Background()
-	seedRemovable(t, store)
-	event := makeEvent(EventTypeNodeRemoved, removedPayload())
-	require.NoError(t, stampRemoval(ctx, store.MemoryTreeStore, consumerTree, posUser, event.ID, 1))
-	later := seedReplacement(t, store)
-
-	err := deliver(ctx, c, event)
-
-	require.NoError(t, err, "this removal's own tombstone is in the store")
-	assert.Empty(t, store.responsors, "the store write must not run a second time")
-	assert.Len(t, tr.mutationOps, 1, "converged does not retry")
-	active := activeRow(t, store.MemoryTreeStore, posUser)
-	require.NotNil(t, active, "no active row for the user after the redelivery")
-	assert.Equal(t, later, active.ID, "the active row after the redelivery")
-}
-
-func TestHandleNodeRemoved_ReconcileFailsWhenOnlyAnEarlierRemovalsTombstoneExists(t *testing.T) {
-	tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
-	c, store := newRemovalConsumer(tr)
-	ctx := context.Background()
-	seedRemovable(t, store)
-	earlier := makeEvent(EventTypeNodeRemoved, removedPayload())
-	require.NoError(t, stampRemoval(ctx, store.MemoryTreeStore, consumerTree, posUser, earlier.ID, 1))
-	seedReplacement(t, store)
-	event := makeEvent(EventTypeNodeRemoved, removedPayload())
-
-	err := deliver(ctx, c, event)
-
-	var target *RemovalNotProjectedError
-	require.ErrorAs(t, err, &target)
-	assert.Equal(t, event.ID, target.EventID)
-	assert.Empty(t, store.responsors, "an unrepairable removal writes nothing")
-	assert.Len(t, tr.mutationOps, 1, "diverged does not retry")
-}
-
-// removalReadFailingStore fails the read keyed on the removal event and leaves
-// every other method to the embedded store.
-type removalReadFailingStore struct {
-	*MemoryTreeStore
-	err error
-}
-
-func (s *removalReadFailingStore) GetNodeByRemovalEvent(_ context.Context, _, _ string) (*TreeNodeRow, error) {
-	return nil, s.err
-}
-
-func TestHandleNodeRemoved_ReconcileRetriesWhenAReadFails(t *testing.T) {
-	cases := map[string]func(*MemoryTreeStore) TreeStore{
-		"the removal event read": func(m *MemoryTreeStore) TreeStore {
-			return &removalReadFailingStore{MemoryTreeStore: m, err: errors.New("read failed")}
-		},
-		"the tree and user read": func(m *MemoryTreeStore) TreeStore {
-			return &readFailingStore{MemoryTreeStore: m, err: errors.New("read failed")}
-		},
-	}
-	for name, wrap := range cases {
-		t.Run(name, func(t *testing.T) {
-			tr := &reconcileTransport{models: []modeledReply{modelUserAbsentOnRemoveNode}, mutationErr: &EngineError{Code: engineCodeUserNotFound}}
-			mem := NewMemoryTreeStore()
-			require.NoError(t, mem.insertNode(context.Background(), TreeNodeRow{
-				ID: "cafe0000-0000-4000-8000-0000000000aa", TreeID: consumerTree,
-				UserID: posUser, Depth: 1, ParentID: ptr(posParent), EnrolledAt: posEnrolled,
-			}))
-			c := NewTreeEventConsumer(wrap(mem), newEngineClientWithTransport(tr))
-			c.retryDelay = 0
-
-			err := deliver(context.Background(), c, makeEvent(EventTypeNodeRemoved, removedPayload()))
-
-			require.Error(t, err)
-			var target *RemovalNotProjectedError
-			assert.False(t, errors.As(err, &target), "a failed read reported as a divergence: %v", err)
-			assert.Len(t, tr.mutationOps, c.maxRetries+1, "an inconclusive reconcile retries")
-		})
-	}
-}
-
 // The engine has already applied the removal and its reply carried the only
 // copy of moved, so giving up on the store write is not a clean abort.
-func TestHandleNodeRemoved_StoreWriteSurvivesCancellation(t *testing.T) {
+func TestHandleNodesChanged_StoreWriteSurvivesCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	tr := &reconcileTransport{
-		mutationResponse: json.RawMessage(`{"responsored":[]}`),
-		onMutation:       cancel,
-	}
+	tr := &reconcileTransport{onMutation: cancel}
 	store := &responsorRecordingStore{MemoryTreeStore: NewMemoryTreeStore()}
 	c := NewTreeEventConsumer(store, newEngineClientWithTransport(tr))
-	c.retryDelay = 0
 	seedRemovable(t, store)
 
-	err := deliver(ctx, c, makeEvent(EventTypeNodeRemoved, removedPayload()))
+	err := deliver(ctx, c, makeEvent(EventTypeNodesChanged, removedPayload()))
 
 	require.NoError(t, err, "the removal completes even though the caller gave up")
 	assert.Equal(t, []string{posUser}, store.wroteResponsors, "the store write landed")
@@ -1622,7 +1169,6 @@ func TestHandleNodePlaced_SkippedInsertReportsAFailedRead(t *testing.T) {
 	seedParent(t, backing)
 	store := &readFailingStore{MemoryTreeStore: backing, err: errors.New("read timed out")}
 	c := NewTreeEventConsumer(store, newEngineClientWithTransport(tr))
-	c.retryDelay = 0
 	ev := makeEvent(EventTypeNodePlaced, placedPayload(treeTypeBinary, intPtr(1)))
 	seedRow(t, backing, ev.ID, posUser, nil)
 
@@ -1714,7 +1260,6 @@ func TestCheckReplayedInsert_PostgresMessageText(t *testing.T) {
 	require.NoError(t, insertNode(ctx, store.pool, makeUUIDNode(evID, tree, posOther, 1, ptr(posParent), ptr(posSponsor), intPtr(0))))
 
 	c := NewTreeEventConsumer(store, newEngineClientWithTransport(&reconcileTransport{}))
-	c.retryDelay = 0
 	payload := placedPayload(treeTypeBinary, intPtr(1))
 	payload.TreeID = tree
 	ev := makeEvent(EventTypeNodePlaced, payload)
@@ -1732,17 +1277,20 @@ func TestCheckReplayedInsert_PostgresMessageText(t *testing.T) {
 }
 
 func TestTreeConsumer_ARemovalTombstonesTheUserOnEveryTreeType(t *testing.T) {
+	leaf := NewChangeSet().DetachLeaf(writerChild).Steps()
 	for _, tc := range []struct {
+		name     string
 		treeType string
-		mode     PruningMode
+		steps    []ChangeStep
 		position *int
 	}{
-		{treeTypeUnilevel, "", nil},
-		{treeTypeBinary, "", intPtr(0)},
-		{treeTypeMatrix, PruningPromoteEarliest, intPtr(0)},
-		{treeTypeMatrix, PruningHoldingTank, intPtr(0)},
+		{"unilevel", treeTypeUnilevel, leaf, nil},
+		{"binary", treeTypeBinary, leaf, intPtr(0)},
+		{"matrix leaf", treeTypeMatrix, leaf, intPtr(0)},
+		{"matrix node", treeTypeMatrix, NewChangeSet().DetachNode(writerChild).Steps(), intPtr(0)},
+		{"matrix subtree", treeTypeMatrix, NewChangeSet().DetachSubtree(writerChild, true).Steps(), intPtr(0)},
 	} {
-		t.Run(strings.TrimSpace(tc.treeType+" "+string(tc.mode)), func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			store := NewMemoryTreeStore()
 			engine := newFakeWriterEngine()
@@ -1766,9 +1314,9 @@ func TestTreeConsumer_ARemovalTombstonesTheUserOnEveryTreeType(t *testing.T) {
 				ptr(writerRoot), ptr(writerRoot), tc.position)))
 			consumer := NewTreeEventConsumer(store, engine)
 
-			event := versionedEvent(t, writerTree, 3, EventTypeNodeRemoved, NodeRemovedPayload{
-				TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime, TreeType: tc.treeType, PruningMode: tc.mode,
-			})
+			payload := removalIn(writerTree, tc.treeType, writerChild)
+			payload.Steps = tc.steps
+			event := versionedEvent(t, writerTree, 3, EventTypeNodesChanged, payload)
 
 			err := deliver(ctx, consumer, event)
 
@@ -1785,39 +1333,29 @@ func TestTreeConsumer_ARemovalTombstonesTheUserOnEveryTreeType(t *testing.T) {
 	}
 }
 
-func TestTreeConsumer_RefusesARemovalWhoseShapeTheEngineCannotApply(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		treeType string
-		mode     PruningMode
-	}{
-		{"a mode on a unilevel removal", treeTypeUnilevel, PruningHoldingTank},
-		{"an unknown mode on a matrix removal", treeTypeMatrix, "prune_all"},
-		{"an unsupported tree_type", "ternary", ""},
+func TestTreeConsumer_RefusesANodesChangedWhoseShapeItCannotProject(t *testing.T) {
+	for name, mutate := range map[string]func(*NodesChangedPayload){
+		"another schema": func(p *NodesChangedPayload) { p.Schema = 2 },
+		"a placement": func(p *NodesChangedPayload) {
+			p.Steps = append(NewChangeSet().Place(writerOther, writerRoot, nil, writerRoot, 1).Steps(), p.Steps...)
+		},
+		"no steps": func(p *NodesChangedPayload) { p.Steps = nil },
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			store := NewMemoryTreeStore()
 			engine := newFakeWriterEngine()
-			var position *int
-			if tc.treeType == treeTypeMatrix {
-				position = intPtr(0)
-				require.NoError(t, engine.CreateMatrixTree(ctx, writerTree, 3, "breadth_first"))
-				require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix()))
-				require.NoError(t, engine.AddNodeAt(ctx, writerTree, writerChild, writerRoot, writerRoot, 0, writeTime.Unix()))
-			} else {
-				require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-				require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix()))
-				require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, writeTime.Unix()))
-			}
+			require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
+			require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix()))
+			require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, writeTime.Unix()))
 			require.NoError(t, store.insertNode(ctx, makeUUIDNode(testNodeUUID(1), writerTree, writerRoot, 0, nil, ptr(writerRoot), nil)))
 			require.NoError(t, store.insertNode(ctx, makeUUIDNode(testNodeUUID(2), writerTree, writerChild, 1,
-				ptr(writerRoot), ptr(writerRoot), position)))
+				ptr(writerRoot), ptr(writerRoot), nil)))
 			consumer := NewTreeEventConsumer(store, engine)
+			payload := removalOf(writerChild)
+			mutate(&payload)
 
-			err := deliver(ctx, consumer, versionedEvent(t, writerTree, 3, EventTypeNodeRemoved, NodeRemovedPayload{
-				TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime, TreeType: tc.treeType, PruningMode: tc.mode,
-			}))
+			err := deliver(ctx, consumer, versionedEvent(t, writerTree, 3, EventTypeNodesChanged, payload))
 
 			require.ErrorIs(t, err, ErrUnprojectableEvent)
 			assert.Contains(t, engine.trees[writerTree].nodes, writerChild, "the engine removed %s", writerChild)
@@ -1826,22 +1364,6 @@ func TestTreeConsumer_RefusesARemovalWhoseShapeTheEngineCannotApply(t *testing.T
 			assert.NotNil(t, row, "the store removed %s", writerChild)
 		})
 	}
-}
-
-// lostReplyMatrixEngine passes every matrix removal to its fake. If the first
-// removal succeeds, it replaces the reply with an error, as if it was lost.
-type lostReplyMatrixEngine struct {
-	*fakeWriterEngine
-	attempts int
-}
-
-func (e *lostReplyMatrixEngine) RemoveMatrixNode(ctx context.Context, structure, userID string, mode PruningMode) (*MatrixRemovalResult, error) {
-	e.attempts++
-	r, err := e.fakeWriterEngine.RemoveMatrixNode(ctx, structure, userID, mode)
-	if err == nil && e.attempts == 1 {
-		return nil, errors.New("lostReplyMatrixEngine: the reply to the first removal was lost")
-	}
-	return r, err
 }
 
 // writeSpyStore records each write it overrides before delegating.
@@ -1865,35 +1387,6 @@ func (s *writeSpyStore) ProjectRejection(ctx context.Context, treeID, eventID, r
 	return s.MemoryTreeStore.ProjectRejection(ctx, treeID, eventID, rejectionID, v)
 }
 
-func TestTreeConsumer_AMatrixRemovalWhoseReplyWasLostRefusesAndWritesNothing(t *testing.T) {
-	ctx := context.Background()
-	inner := NewMemoryTreeStore()
-	require.NoError(t, inner.insertNode(ctx, makeUUIDNode(testNodeUUID(1), writerTree, writerRoot, 0, nil, ptr(writerRoot), nil)))
-	require.NoError(t, inner.insertNode(ctx, makeUUIDNode(testNodeUUID(2), writerTree, writerChild, 1,
-		ptr(writerRoot), ptr(writerRoot), intPtr(0))))
-	store := &writeSpyStore{MemoryTreeStore: inner}
-	engine := &lostReplyMatrixEngine{fakeWriterEngine: newFakeWriterEngine()}
-	require.NoError(t, engine.CreateMatrixTree(ctx, writerTree, 3, "breadth_first"))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix()))
-	require.NoError(t, engine.AddNodeAt(ctx, writerTree, writerChild, writerRoot, writerRoot, 0, writeTime.Unix()))
-	consumer := NewTreeEventConsumer(store, engine)
-	consumer.retryDelay = 0
-	event := versionedEvent(t, writerTree, 3, EventTypeNodeRemoved, NodeRemovedPayload{TreeID: writerTree,
-		UserID: writerChild, RemovedAt: writeTime, TreeType: treeTypeMatrix, PruningMode: PruningPromoteEarliest})
-	before := readProjectionState(t, inner, writerTree, writerRoot, writerChild)
-
-	err := deliver(ctx, consumer, event)
-
-	var notProjected *RemovalNotProjectedError
-	require.ErrorAs(t, err, &notProjected)
-	assert.Equal(t, writerTree, notProjected.TreeID)
-	assert.Equal(t, writerChild, notProjected.UserID)
-	assert.Equal(t, event.ID, notProjected.EventID)
-	assert.Equal(t, 2, engine.attempts)
-	assert.Empty(t, store.writes)
-	assert.Equal(t, before, readProjectionState(t, inner, writerTree, writerRoot, writerChild))
-}
-
 // deadlineRecordingStore records the time left on ProjectChange's context. It blocks until the context ends when block is set,
 // and otherwise returns nil without writing.
 type deadlineRecordingStore struct {
@@ -1914,31 +1407,41 @@ func (s *deadlineRecordingStore) ProjectChange(ctx context.Context, _ string, _ 
 	return nil
 }
 
-func TestHandleNodeRemoved_GivesTheStoreADeadlineCountingEveryList(t *testing.T) {
-	sponsored := `{"user_id":"` + testUserUUID(31) + `","new_sponsor_id":"` + posSponsor + `"}`
-	moved := `{"user_id":"` + testUserUUID(41) + `","parent_id":"` + posParent + `","position":0,"depth":1}`
-	matrix := removedPayload()
-	matrix.TreeType, matrix.PruningMode = treeTypeMatrix, PruningPromoteEarliest
+func TestHandleNodesChanged_GivesTheStoreADeadlineCountingEveryList(t *testing.T) {
+	one, two, three := testUserUUID(31), testUserUUID(32), testUserUUID(33)
+	answer := func(moved, detached string, tombstoned ...string) json.RawMessage {
+		return json.RawMessage(`{"tombstoned":["` + strings.Join(tombstoned, `","`) + `"],"moved":[` + moved + `],"detached_subtrees":[` + detached + `]}`)
+	}
+	move := func(user string) string {
+		return `{"user_id":"` + user + `","parent_id":"` + posParent + `","position":null,"depth":1}`
+	}
+	member := func(user string) string { return `{"user_id":"` + user + `","sponsor_id":null,"enrolled_at":1}` }
 	cases := []struct {
 		name     string
-		response string
-		payload  NodeRemovedPayload
+		response json.RawMessage
+		steps    []ChangeStep
 		rows     int
 	}{
-		{"the removed user alone", `{"responsored":[]}`, removedPayload(), 1},
-		{"three re-sponsored recruits", `{"responsored":[` + sponsored + `,` + sponsored + `,` + sponsored + `]}`, removedPayload(), 4},
-		{"two relocated survivors", `{"removed":"` + posUser + `","moved_to_tank":[],"responsored":[],"relocated":[` +
-			moved + `,` + moved + `]}`, matrix, 3},
+		{"the removed user alone", answer("", "", posUser), NewChangeSet().DetachLeaf(posUser).Steps(), 1},
+		{"three re-sponsored recruits", answer("", "", posUser), NewChangeSet().DetachLeaf(posUser).
+			SetSponsor(one, posSponsor).SetSponsor(two, posSponsor).SetSponsor(three, posSponsor).Steps(), 4},
+		{"two relocated survivors", answer(move(one)+","+move(two), "", posUser), NewChangeSet().DetachNode(posUser).
+			Move(one, posParent, nil).Move(two, posParent, nil).Steps(), 3},
+		{"two tanked users", answer("", `{"step_index":0,"to_tank":true,"members":[`+member(posUser)+`,`+member(one)+`]}`, posUser, one),
+			NewChangeSet().DetachSubtree(posUser, true).Steps(), 4},
+		{"two detached users kept out of the tank", answer("", `{"step_index":0,"to_tank":false,"members":[`+member(posUser)+`,`+member(one)+`]}`, posUser, one),
+			NewChangeSet().DetachSubtree(posUser, false).Steps(), 2},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tr := &reconcileTransport{mutationResponse: json.RawMessage(tc.response)}
+			tr := &reconcileTransport{mutationResponse: tc.response}
 			store := &deadlineRecordingStore{responsorRecordingStore: &responsorRecordingStore{MemoryTreeStore: NewMemoryTreeStore()}}
 			c := NewTreeEventConsumer(store, newEngineClientWithTransport(tr))
-			c.retryDelay = 0
 			c.removalFloor, c.removalPerRow = 3*time.Second, time.Second
+			payload := removedPayload()
+			payload.Steps = tc.steps
 
-			require.NoError(t, deliver(context.Background(), c, makeEvent(EventTypeNodeRemoved, tc.payload)))
+			require.NoError(t, deliver(context.Background(), c, makeEvent(EventTypeNodesChanged, payload)))
 
 			want := 3*time.Second + time.Duration(tc.rows)*time.Second
 			require.True(t, store.ok, "ProjectChange got a context with no deadline")
@@ -1948,20 +1451,19 @@ func TestHandleNodeRemoved_GivesTheStoreADeadlineCountingEveryList(t *testing.T)
 	}
 }
 
-func TestHandleNodeRemoved_DefaultsToAFiveSecondFloorAndAHundredMicrosecondsARow(t *testing.T) {
+func TestHandleNodesChanged_DefaultsToAFiveSecondFloorAndAHundredMicrosecondsARow(t *testing.T) {
 	c := NewTreeEventConsumer(NewMemoryTreeStore(), nil)
 	assert.Equal(t, 5*time.Second, c.removalFloor)
 	assert.Equal(t, 100*time.Microsecond, c.removalPerRow)
 }
 
-func TestHandleNodeRemoved_ARemovalPastItsDeadlineNamesTheDeadline(t *testing.T) {
-	tr := &reconcileTransport{mutationResponse: json.RawMessage(`{"responsored":[]}`)}
+func TestHandleNodesChanged_ARemovalPastItsDeadlineNamesTheDeadline(t *testing.T) {
+	tr := &reconcileTransport{}
 	store := &deadlineRecordingStore{responsorRecordingStore: &responsorRecordingStore{MemoryTreeStore: NewMemoryTreeStore()}, block: true}
 	c := NewTreeEventConsumer(store, newEngineClientWithTransport(tr))
-	c.retryDelay = 0
 	c.removalFloor, c.removalPerRow = 20*time.Millisecond, 0
 
-	err := deliver(context.Background(), c, makeEvent(EventTypeNodeRemoved, removedPayload()))
+	err := deliver(context.Background(), c, makeEvent(EventTypeNodesChanged, removedPayload()))
 
 	require.ErrorContains(t, err, "remove node and re-sponsor recruits: the removal projection's 20ms deadline, for 1 rows, ended: context deadline exceeded: blocked write: ")
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
@@ -1977,14 +1479,13 @@ func (s *opaqueTimeoutStore) ProjectChange(ctx context.Context, _ string, _ Remo
 	return errors.New("ERROR: canceling statement due to user request (SQLSTATE 57014)")
 }
 
-func TestHandleNodeRemoved_ADeadlineStaysReachableWhenTheStoreDropsIt(t *testing.T) {
-	tr := &reconcileTransport{mutationResponse: json.RawMessage(`{"responsored":[]}`)}
+func TestHandleNodesChanged_ADeadlineStaysReachableWhenTheStoreDropsIt(t *testing.T) {
+	tr := &reconcileTransport{}
 	store := &opaqueTimeoutStore{responsorRecordingStore: &responsorRecordingStore{MemoryTreeStore: NewMemoryTreeStore()}}
 	c := NewTreeEventConsumer(store, newEngineClientWithTransport(tr))
-	c.retryDelay = 0
 	c.removalFloor, c.removalPerRow = 20*time.Millisecond, 0
 
-	err := deliver(context.Background(), c, makeEvent(EventTypeNodeRemoved, removedPayload()))
+	err := deliver(context.Background(), c, makeEvent(EventTypeNodesChanged, removedPayload()))
 
 	require.ErrorContains(t, err, "the removal projection's 20ms deadline, for 1 rows, ended: ")
 	assert.ErrorIs(t, err, context.DeadlineExceeded)

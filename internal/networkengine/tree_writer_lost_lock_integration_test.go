@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -109,8 +110,8 @@ func TestTreeWriter_ARemovalProjectedAfterItsLockWasLostLeavesNoStaleSponsor(t *
 	assert.Contains(t, first.ReleaseErr.Error(), "the pg_advisory_unlock query for tree "+tree+" failed")
 }
 
-// parkedRemovalEngine delays the return of its first RemoveNode until open is
-// called, and closes parked when the delay begins.
+// parkedRemovalEngine delays the return of its first change set that detaches a
+// user until open is called, and closes parked when the delay begins.
 type parkedRemovalEngine struct {
 	TreeRebuilder
 	parked   chan struct{}
@@ -128,13 +129,15 @@ func (e *parkedRemovalEngine) open() {
 	e.openOnce.Do(func() { close(e.release) })
 }
 
-func (e *parkedRemovalEngine) RemoveNode(ctx context.Context, structure, userID string) ([]Responsored, error) {
-	moved, err := e.TreeRebuilder.RemoveNode(ctx, structure, userID)
-	e.once.Do(func() {
-		close(e.parked)
-		<-e.release
-	})
-	return moved, err
+func (e *parkedRemovalEngine) ApplyChange(ctx context.Context, structure string, steps []ChangeStep, eventID string) (ApplyChangeResult, error) {
+	r, err := e.TreeRebuilder.ApplyChange(ctx, structure, steps, eventID)
+	if strings.Contains(stepKinds(steps), "detach_") {
+		e.once.Do(func() {
+			close(e.parked)
+			<-e.release
+		})
+	}
+	return r, err
 }
 
 func TestTreeWriter_ACatchUpBehindALateProjectionOfTheSameEventConvergesAndAppends(t *testing.T) {
@@ -317,12 +320,12 @@ func TestTreeWriter_ARemovalAfterALockLostBeforeItsAppendMovesEveryRecruit(t *te
 	require.NoError(t, err)
 	removalAppended := false
 	for _, ev := range stored {
-		if ev.Version <= placedE.Version || ev.Type != EventTypeNodeRemoved {
+		if ev.Version <= placedE.Version || ev.Type != EventTypeNodesChanged {
 			continue
 		}
-		var p NodeRemovedPayload
+		var p NodesChangedPayload
 		require.NoError(t, json.Unmarshal(ev.Payload, &p))
-		removalAppended = removalAppended || p.UserID == b
+		removalAppended = removalAppended || p.Reason.UserID == b
 	}
 	// Judged after one more write, which may finish a projection the first
 	// writer left undone.

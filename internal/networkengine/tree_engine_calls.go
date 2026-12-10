@@ -2,7 +2,7 @@ package networkengine
 
 import (
 	"context"
-	"fmt"
+	"time"
 )
 
 const engineCodeTreeExists = "TREE_EXISTS"
@@ -12,6 +12,7 @@ type engineOutcome struct {
 	responsored []Responsored
 	relocated   []RelocatedNode
 	removed     []string
+	tanked      []TankedUser
 }
 
 // engineCall is the engine mutation one tree event makes.
@@ -50,6 +51,15 @@ func changeOutcome(steps []ChangeStep, r ApplyChangeResult) engineOutcome {
 	for _, m := range r.Moved {
 		out.relocated = append(out.relocated, RelocatedNode{UserID: m.UserID, ParentID: m.ParentID,
 			Position: copyPointer(m.Position), Depth: int(m.Depth)})
+	}
+	for _, sub := range r.DetachedSubtrees {
+		if !sub.ToTank {
+			continue
+		}
+		for _, m := range sub.Members {
+			out.tanked = append(out.tanked, TankedUser{UserID: m.UserID, SponsorID: copyPointer(m.SponsorID),
+				EnrolledAt: time.Unix(m.EnrolledAt, 0).UTC()})
+		}
 	}
 	gone := make(map[string]bool, len(r.Tombstoned))
 	for _, id := range r.Tombstoned {
@@ -95,38 +105,4 @@ func nodePlacedCall(p NodePlacedPayload, eventID string) engineCall {
 // nodesChangedCall returns the engine call the nodes_changed event eventID makes.
 func nodesChangedCall(p NodesChangedPayload, eventID string) engineCall {
 	return changeSetCall(p.TreeID, eventID, p.Reason.UserID, p.Steps)
-}
-
-// nodeRemovedCall returns the engine call a node_removed event makes in a tree
-// of treeType.
-func nodeRemovedCall(p NodeRemovedPayload, treeType string) (engineCall, error) {
-	if treeType == treeTypeMatrix {
-		if p.PruningMode == "" {
-			return engineCall{}, fmt.Errorf(
-				"node_removed for %s in tree %s: the caller names the tree matrix, and the payload carries no pruning mode",
-				p.UserID, p.TreeID)
-		}
-		return engineCall{op: "remove_node", userID: p.UserID,
-			apply: func(ctx context.Context, engine TreeMutator) (engineOutcome, error) {
-				r, err := engine.RemoveMatrixNode(ctx, p.TreeID, p.UserID, p.PruningMode)
-				if err != nil {
-					return engineOutcome{}, err
-				}
-				removed := []string{p.UserID}
-				if p.PruningMode == PruningHoldingTank {
-					removed = r.MovedToTank
-				}
-				out := engineOutcome{responsored: r.Responsored, removed: removed}
-				for _, m := range r.Relocated {
-					out.relocated = append(out.relocated, RelocatedNode{UserID: m.UserID, ParentID: m.ParentID,
-						Position: &m.Position, Depth: m.Depth})
-				}
-				return out, nil
-			}}, nil
-	}
-	return engineCall{op: "remove_node", userID: p.UserID,
-		apply: func(ctx context.Context, engine TreeMutator) (engineOutcome, error) {
-			moved, err := engine.RemoveNode(ctx, p.TreeID, p.UserID)
-			return engineOutcome{responsored: moved, removed: []string{p.UserID}}, err
-		}}, nil
 }

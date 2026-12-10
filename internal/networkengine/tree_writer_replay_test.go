@@ -86,7 +86,7 @@ func TestTreeWriter_ALoadAfterARefusedRootRemovalKeepsTheRoot(t *testing.T) {
 	mustAddRoot(t, env, treeTypeUnilevel)
 	w, _ := env.writer()
 	_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerRoot, RemovedAt: writeTime})
-	require.True(t, isEngineCode(err, "CANNOT_REMOVE_ROOT"), "got %v", err)
+	requireRefusal(t, err, policyCodeCannotRemoveRoot)
 
 	w, _ = env.writer()
 	loaded, err := w.Load(context.Background(), loadRequest())

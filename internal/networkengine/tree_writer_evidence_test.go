@@ -160,9 +160,7 @@ func TestRejectionEvidence_RefusesARemovalWhileAnotherRowBreaksTheLoad(t *testin
 	mustAddRoot(t, env, treeTypeUnilevel)
 	mustPlace(t, env, writerChild, nil)
 	require.NoError(t, env.store.insertNode(context.Background(), orphanRow()))
-	removal := appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
-	})
+	removal := appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild))
 	w, _ := env.writer()
 	_, retryErr := w.Place(context.Background(), placeRequest(writerOther, nil))
 	require.ErrorContains(t, retryErr, "references sponsor "+testUserUUID(6))
@@ -274,7 +272,7 @@ func TestRejectionEvidence_CountsReplayRefusingTheLastPlacement(t *testing.T) {
 func TestRejectionEvidence_RefusesAReplayFailureThatIsNotTheLastPlacementsRefusal(t *testing.T) {
 	w, _ := newWriterEnv().writer()
 	placement := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodePlaced, Version: 2}
-	removal := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodeRemoved, Version: 2}
+	removal := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodesChanged, Version: 2}
 	root := platform.Event{ID: testNodeUUID(5), Type: EventTypeRootAdded, Version: 2}
 	earlier := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodePlaced, Version: 1}
 	sameVersion := platform.Event{ID: testNodeUUID(6), Type: EventTypeNodePlaced, Version: 2}
@@ -283,7 +281,7 @@ func TestRejectionEvidence_RefusesAReplayFailureThatIsNotTheLastPlacementsRefusa
 		last platform.Event
 		err  error
 	}{
-		{"a removal replay refused", removal, replayRefusal(removal, "HAS_CHILDREN")},
+		{"a removal replay refused", removal, replayRefusal(removal, engineCodeChangeStepRefused)},
 		{"a root replay refused", root, replayRefusal(root, "NIL_USER_ID")},
 		{"an earlier placement replay refused", placement, replayRefusal(earlier, "POSITION_OCCUPIED")},
 		{"another event at the same version", placement, replayRefusal(sameVersion, "POSITION_OCCUPIED")},

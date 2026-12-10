@@ -127,9 +127,7 @@ func TestTreeRejectEvent_APendingRemovalRejectionNamesTheCommand(t *testing.T) {
 		require.NoError(t, err, out.stderr.String())
 	}
 	events := platform.NewPostgresEventStore(pool)
-	removal := appendUnprojected(t, events, tree, 3, networkengine.EventTypeNodeRemoved, networkengine.NodeRemovedPayload{
-		TreeID: tree, UserID: child, RemovedAt: rejectTime,
-	})
+	removal := appendUnprojected(t, events, tree, 3, networkengine.EventTypeNodesChanged, detachLeafEvent(tree, child))
 	place := append([]string{"place", "--user-id", next, "--parent-id", root, "--sponsor-id", root}, conn...)
 	_, err := runTreeCmd(t, place...)
 	require.ErrorContains(t, err, "HAS_CHILDREN")

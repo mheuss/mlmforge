@@ -33,8 +33,8 @@ func TestTreeWriterReject_ClearsAForeignEventWhoseIDIsNotCanonical(t *testing.T)
 			return NodePlacedPayload{TreeID: tree, UserID: "urn:uuid:" + testUserUUID(2), ParentID: root, SponsorID: root,
 				TreeType: treeTypeUnilevel, EnrolledAt: writeTime.Add(time.Hour)}
 		}},
-		{"a removal whose user is not a UUID", testTreeUUID(9333), EventTypeNodeRemoved, func(tree, _ string) any {
-			return NodeRemovedPayload{TreeID: tree, UserID: "nope", RemovedAt: writeTime.Add(time.Hour), TreeType: treeTypeUnilevel}
+		{"a removal whose user is not a UUID", testTreeUUID(9333), EventTypeNodesChanged, func(tree, _ string) any {
+			return removalIn(tree, treeTypeUnilevel, "nope")
 		}},
 	}
 	for _, c := range cases {

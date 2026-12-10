@@ -1195,19 +1195,25 @@ mod tests {
         }
     }
 
-    type PoolPicks = (Option<u8>, Option<u8>);
+    type PoolPicks = (Option<u8>, Option<u8>, Option<u8>);
 
     fn with_pool(drawn: Vec<(Step, PoolPicks)>) -> Vec<Step> {
         let mut pool: Vec<Uuid> = Vec::new();
+        let mut detached: Vec<Uuid> = Vec::new();
         drawn
             .into_iter()
-            .map(|(mut step, (first, second))| {
+            .map(|(mut step, (first, second, again))| {
                 if !pool.is_empty() {
                     for (field, pick) in pool_fields(&mut step).into_iter().zip([first, second]) {
                         if let Some(i) = pick {
                             *field = pool[i as usize % pool.len()];
                         }
                     }
+                }
+                if let (Step::Place { user_id, .. }, Some(i)) = (&mut step, again)
+                    && !detached.is_empty()
+                {
+                    *user_id = detached[i as usize % detached.len()];
                 }
                 match &step {
                     Step::PlaceRoot { user_id, .. } | Step::Place { user_id, .. } => {
@@ -1217,7 +1223,10 @@ mod tests {
                     }
                     Step::DetachLeaf { user_id }
                     | Step::DetachNode { user_id }
-                    | Step::DetachSubtree { user_id, .. } => pool.retain(|p| p != user_id),
+                    | Step::DetachSubtree { user_id, .. } => {
+                        pool.retain(|p| p != user_id);
+                        detached.push(*user_id);
+                    }
                     Step::Move { .. } | Step::SetSponsor { .. } => {}
                 }
                 step
@@ -1247,7 +1256,7 @@ mod tests {
         (1u8..=40).prop_flat_map(move |n| {
             (
                 Just(n),
-                proptest::collection::vec((any_step(n, w, slots), (pick(), pick())), 1..=8)
+                proptest::collection::vec((any_step(n, w, slots), (pick(), pick(), pick())), 1..=8)
                     .prop_map(with_pool)
                     .prop_map(stamped),
             )
@@ -1332,7 +1341,16 @@ mod tests {
                         let mut tree = built_tree(n);
                         let before = snapshot(&tree);
                         match tree.apply_change(&steps) {
-                            Ok(_) => prop_assert!(tree.validate_restored().is_ok()),
+                            Ok(result) => {
+                                prop_assert!(tree.validate_restored().is_ok());
+                                for m in &result.moved {
+                                    prop_assert!(
+                                        !result.tombstoned.contains(&m.user_id),
+                                        "{} is in both moved and tombstoned: {result:?}",
+                                        m.user_id
+                                    );
+                                }
+                            }
                             Err(e @ ChangeError::RestoreFailed { .. }) => prop_assert!(false, "{e}"),
                             Err(e @ ChangeError::FinalStateRefused { .. })
                                 if !matches!(&e, ChangeError::FinalStateRefused { check: FinalCheck::Orphan, .. }) =>

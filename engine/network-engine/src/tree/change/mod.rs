@@ -160,6 +160,8 @@ pub enum StepRefusal {
     SponsorIsSelf(Uuid),
     #[error("sponsoring {user_id} by {sponsor_id} would make a sponsor cycle")]
     SponsorCycle { user_id: Uuid, sponsor_id: Uuid },
+    #[error("cannot place user {0}, which an earlier step of this change set detached")]
+    DetachedUserCannotBePlaced(Uuid),
 }
 
 impl StepRefusal {
@@ -175,6 +177,7 @@ impl StepRefusal {
             StepRefusal::RootCannotTakeSponsor(_) => Some("ROOT_CANNOT_TAKE_SPONSOR"),
             StepRefusal::SponsorIsSelf(_) => Some("SPONSOR_IS_SELF"),
             StepRefusal::SponsorCycle { .. } => Some("SPONSOR_CYCLE_WOULD_FORM"),
+            StepRefusal::DetachedUserCannotBePlaced(_) => Some("DETACHED_USER_CANNOT_BE_PLACED"),
         }
     }
 }
@@ -522,6 +525,7 @@ mod tests {
                 user_id: u,
                 sponsor_id: u,
             },
+            StepRefusal::DetachedUserCannotBePlaced(u),
         ]
         .iter()
         .map(|r| r.rule_code().unwrap())
@@ -537,6 +541,7 @@ mod tests {
                 "ROOT_CANNOT_TAKE_SPONSOR",
                 "SPONSOR_IS_SELF",
                 "SPONSOR_CYCLE_WOULD_FORM",
+                "DETACHED_USER_CANNOT_BE_PLACED",
             ]
         );
         assert_eq!(StepRefusal::Tree(TreeError::NilUserId).rule_code(), None);
@@ -797,6 +802,141 @@ mod tests {
         assert_eq!(result.moved, vec![moved(6, 3, 1, 2)]);
     }
 
+    fn detach_kinds(user_id: Uuid) -> [Step; 4] {
+        [
+            Step::DetachLeaf { user_id },
+            Step::DetachNode { user_id },
+            Step::DetachSubtree {
+                user_id,
+                to_tank: false,
+            },
+            Step::DetachSubtree {
+                user_id,
+                to_tank: true,
+            },
+        ]
+    }
+
+    fn refuses_to_place_detached<T: ChangeSets + serde::Serialize>(
+        tree: &mut T,
+        steps: &[Step],
+        index: usize,
+        n: u8,
+    ) {
+        let refusal = || ChangeError::StepRefused {
+            index,
+            kind: StepKind::Place,
+            reason: StepRefusal::DetachedUserCannotBePlaced(u(n)),
+        };
+        let before = snapshot(tree);
+        assert_eq!(tree.check_change(steps), Err(refusal()), "{steps:?}");
+        assert_eq!(snapshot(tree), before, "after check_change {steps:?}");
+        assert_eq!(tree.apply_change(steps), Err(refusal()), "{steps:?}");
+        assert_eq!(snapshot(tree), before, "after apply_change {steps:?}");
+    }
+
+    fn place_after_each_detach_kind<T: ChangeSets + serde::Serialize>(
+        fresh: fn() -> T,
+        slots: bool,
+    ) {
+        let place_two = || put(2, 1, slots.then_some(0), 1);
+        for detach in detach_kinds(u(2)) {
+            let mut tree = fresh();
+            refuses_to_place_detached(&mut tree, &[place_two(), detach.clone(), place_two()], 2, 2);
+            tree.apply_change(&[place_two()]).unwrap();
+            refuses_to_place_detached(&mut tree, &[detach, place_two()], 1, 2);
+        }
+    }
+
+    #[test]
+    fn place_refuses_a_user_an_earlier_step_detached() {
+        place_after_each_detach_kind(uni, false);
+        place_after_each_detach_kind(bin, true);
+        place_after_each_detach_kind(mat, true);
+    }
+
+    fn place_of_a_detached_descendant<T: ChangeSets + serde::Serialize>(
+        fresh: fn() -> T,
+        slots: bool,
+    ) {
+        let pos = |p: u8| slots.then_some(p);
+        for to_tank in [false, true] {
+            let mut tree = fresh();
+            tree.apply_change(&[put(2, 1, pos(0), 1), put(4, 2, pos(0), 1)])
+                .unwrap();
+            let detach = Step::DetachSubtree {
+                user_id: u(2),
+                to_tank,
+            };
+            refuses_to_place_detached(&mut tree, &[detach, put(4, 1, pos(0), 1)], 1, 4);
+        }
+    }
+
+    #[test]
+    fn place_refuses_a_descendant_of_a_subtree_an_earlier_step_detached() {
+        place_of_a_detached_descendant(uni, false);
+        place_of_a_detached_descendant(bin, true);
+        place_of_a_detached_descendant(mat, true);
+    }
+
+    #[test]
+    fn place_names_the_detached_user_before_the_missing_parent() {
+        let mut tree = uni();
+        tree.apply_change(&[put(2, 1, None, 1)]).unwrap();
+        refuses_to_place_detached(
+            &mut tree,
+            &[Step::DetachLeaf { user_id: u(2) }, put(2, 99, None, 1)],
+            1,
+            2,
+        );
+    }
+
+    fn place_in_a_later_set<T: ChangeSets>(fresh: fn() -> T, slots: bool) {
+        let place_two = || put(2, 1, slots.then_some(0), 1);
+        for detach in detach_kinds(u(2)) {
+            let mut tree = fresh();
+            tree.apply_change(&[place_two()]).unwrap();
+            let detached = tree.apply_change(std::slice::from_ref(&detach)).unwrap();
+            assert_eq!(detached.tombstoned, vec![u(2)], "{detach:?}");
+
+            let placed = tree.apply_change(&[place_two()]).unwrap();
+
+            assert!(placed.tombstoned.is_empty(), "{detach:?}: {placed:?}");
+            assert_eq!(
+                placed.moved.iter().map(|m| m.user_id).collect::<Vec<_>>(),
+                vec![u(2)],
+                "{detach:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn place_accepts_a_user_an_earlier_change_set_detached() {
+        place_in_a_later_set(uni, false);
+        place_in_a_later_set(bin, true);
+        place_in_a_later_set(mat, true);
+    }
+
+    #[test]
+    fn place_root_of_a_detached_user_is_refused_for_the_existing_root() {
+        let mut tree = uni();
+        tree.apply_change(&[put(2, 1, None, 1)]).unwrap();
+        assert_eq!(
+            tree.apply_change(&[
+                Step::DetachLeaf { user_id: u(2) },
+                Step::PlaceRoot {
+                    user_id: u(2),
+                    enrolled_at: 2,
+                },
+            ]),
+            Err(ChangeError::StepRefused {
+                index: 1,
+                kind: StepKind::PlaceRoot,
+                reason: StepRefusal::Tree(TreeError::RootAlreadyExists),
+            })
+        );
+    }
+
     #[test]
     fn a_failed_restore_reports_restore_failed() {
         let mut tree = uni();
@@ -1055,18 +1195,24 @@ mod tests {
         }
     }
 
-    type PoolPicks = (Option<u8>, Option<u8>);
+    type PoolPicks = (Option<u8>, Option<u8>, Option<u8>);
 
     fn with_pool(drawn: Vec<(Step, PoolPicks)>) -> Vec<Step> {
         let mut pool: Vec<Uuid> = Vec::new();
+        let mut detached: Vec<Uuid> = Vec::new();
         drawn
             .into_iter()
-            .map(|(mut step, (first, second))| {
+            .map(|(mut step, (first, second, again))| {
                 if !pool.is_empty() {
                     for (field, pick) in pool_fields(&mut step).into_iter().zip([first, second]) {
                         if let Some(i) = pick {
                             *field = pool[i as usize % pool.len()];
                         }
+                    }
+                }
+                if let (Step::Place { user_id, .. }, Some(i)) = (&mut step, again) {
+                    if !detached.is_empty() {
+                        *user_id = detached[i as usize % detached.len()];
                     }
                 }
                 match &step {
@@ -1077,7 +1223,10 @@ mod tests {
                     }
                     Step::DetachLeaf { user_id }
                     | Step::DetachNode { user_id }
-                    | Step::DetachSubtree { user_id, .. } => pool.retain(|p| p != user_id),
+                    | Step::DetachSubtree { user_id, .. } => {
+                        pool.retain(|p| p != user_id);
+                        detached.push(*user_id);
+                    }
                     Step::Move { .. } | Step::SetSponsor { .. } => {}
                 }
                 step
@@ -1104,12 +1253,16 @@ mod tests {
 
     fn change_set(w: u8, slots: bool) -> impl Strategy<Value = (u8, Vec<Step>)> {
         let pick = || proptest::option::weighted(0.4, any::<u8>());
+        let again = || proptest::option::weighted(0.2, any::<u8>());
         (1u8..=40).prop_flat_map(move |n| {
             (
                 Just(n),
-                proptest::collection::vec((any_step(n, w, slots), (pick(), pick())), 1..=8)
-                    .prop_map(with_pool)
-                    .prop_map(stamped),
+                proptest::collection::vec(
+                    (any_step(n, w, slots), (pick(), pick(), again())),
+                    1..=8,
+                )
+                .prop_map(with_pool)
+                .prop_map(stamped),
             )
         })
     }
@@ -1158,6 +1311,7 @@ mod tests {
         "SponsorIsSelf",
         "SponsorCycle",
         "TargetInsideOwnSubtree",
+        "DetachedUserCannotBePlaced",
         "final orphan",
         "sponsorless",
     ];
@@ -1191,7 +1345,16 @@ mod tests {
                         let mut tree = built_tree(n);
                         let before = snapshot(&tree);
                         match tree.apply_change(&steps) {
-                            Ok(_) => prop_assert!(tree.validate_restored().is_ok()),
+                            Ok(result) => {
+                                prop_assert!(tree.validate_restored().is_ok());
+                                for m in &result.moved {
+                                    prop_assert!(
+                                        !result.tombstoned.contains(&m.user_id),
+                                        "{} is in both moved and tombstoned: {result:?}",
+                                        m.user_id
+                                    );
+                                }
+                            }
                             Err(e @ ChangeError::RestoreFailed { .. }) => prop_assert!(false, "{e}"),
                             Err(e @ ChangeError::FinalStateRefused { .. })
                                 if !matches!(&e, ChangeError::FinalStateRefused { check: FinalCheck::Orphan, .. }) =>

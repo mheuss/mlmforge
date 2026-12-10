@@ -369,7 +369,7 @@ impl StreamlineEngine {
             }
             stream
                 .tree
-                .remove_node(user_id)
+                .remove_node_allowing_root(user_id)
                 .map_err(|e| StreamlineError::TreeError(format!("remove target {user_id}: {e}")))?;
 
             // Re-add descendants under the removed node's parent.

@@ -135,6 +135,11 @@ func TestEngineClient_CheckMutation_AgreesWithTheRealOp(t *testing.T) {
 		}
 	}
 
+	withGrandchild := func(t *testing.T, c *EngineClient) {
+		withChild(treeTypeUnilevel)(t, c)
+		require.NoError(t, c.AddNode(ctx, tree, other, child, root, 300))
+	}
+
 	cases := []struct {
 		name     string
 		setup    func(*testing.T, *EngineClient)
@@ -172,8 +177,16 @@ func TestEngineClient_CheckMutation_AgreesWithTheRealOp(t *testing.T) {
 			func(c *EngineClient) error { return c.AddNodeAt(ctx, tree, child, root, root, 3, 200) }, "INVALID_POSITION"},
 		{"remove_node of a leaf", withChild(treeTypeUnilevel), CheckRemoveNode(child),
 			func(c *EngineClient) error { _, err := c.RemoveNode(ctx, tree, child); return err }, ""},
-		{"remove_node of a parent", withChild(treeTypeUnilevel), CheckRemoveNode(root),
-			func(c *EngineClient) error { _, err := c.RemoveNode(ctx, tree, root); return err }, "HAS_CHILDREN"},
+		{"remove_node of a parent", withGrandchild, CheckRemoveNode(child),
+			func(c *EngineClient) error { _, err := c.RemoveNode(ctx, tree, child); return err }, "HAS_CHILDREN"},
+		{"unilevel remove_node of a lone root", withRoot(treeTypeUnilevel), CheckRemoveNode(root),
+			func(c *EngineClient) error { _, err := c.RemoveNode(ctx, tree, root); return err }, "CANNOT_REMOVE_ROOT"},
+		{"unilevel remove_node of a root with a child", withChild(treeTypeUnilevel), CheckRemoveNode(root),
+			func(c *EngineClient) error { _, err := c.RemoveNode(ctx, tree, root); return err }, "CANNOT_REMOVE_ROOT"},
+		{"binary remove_node of a lone root", withRoot(treeTypeBinary), CheckRemoveNode(root),
+			func(c *EngineClient) error { _, err := c.RemoveNode(ctx, tree, root); return err }, "CANNOT_REMOVE_ROOT"},
+		{"binary remove_node of a root with a child", withChild(treeTypeBinary), CheckRemoveNode(root),
+			func(c *EngineClient) error { _, err := c.RemoveNode(ctx, tree, root); return err }, "CANNOT_REMOVE_ROOT"},
 		{"matrix remove_node, promote_earliest", withChild(treeTypeMatrix), CheckRemoveMatrixNode(child, PruningPromoteEarliest),
 			func(c *EngineClient) error {
 				_, err := c.RemoveMatrixNode(ctx, tree, child, PruningPromoteEarliest)

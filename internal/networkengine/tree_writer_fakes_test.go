@@ -215,6 +215,9 @@ func (t *fakeEngineTree) checkRemoval(userID string) error {
 	if _, ok := t.nodes[userID]; !ok {
 		return fakeEngineError(engineCodeUserNotFound, "user %s not found in tree", userID)
 	}
+	if t.root == userID {
+		return fakeEngineError("CANNOT_REMOVE_ROOT", "cannot remove root node")
+	}
 	if n := t.childCount(userID); n > 0 {
 		return fakeEngineError("HAS_CHILDREN", "cannot remove user %s: has %d children (must remove children first)", userID, n)
 	}
@@ -767,9 +770,6 @@ func (f *fakeWriterEngine) RemoveNode(_ context.Context, structure, userID strin
 	moved := t.moveRecruits(userID)
 	t.closeSiblingGap(userID)
 	t.deleteNode(userID)
-	if t.root == userID {
-		t.root = ""
-	}
 	return moved, nil
 }
 

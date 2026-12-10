@@ -95,19 +95,18 @@ func TestTreeWriter_LoadFailsWhenTheStoreHoldsARowTheStreamLacks(t *testing.T) {
 	assert.Contains(t, replay.Mismatch, "only in the store: ["+writerOther+"]")
 }
 
-func TestTreeWriter_ALoadAfterTheRootIsRemovedLeavesAnEmptyTree(t *testing.T) {
+func TestTreeWriter_ALoadAfterARefusedRootRemovalKeepsTheRoot(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	w, _ := env.writer()
-	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerRoot, RemovedAt: writeTime})
-	require.NoError(t, err)
-	require.NoError(t, res.ProjectionErr)
+	_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerRoot, RemovedAt: writeTime})
+	require.True(t, isEngineCode(err, "CANNOT_REMOVE_ROOT"), "got %v", err)
 
 	w, _ = env.writer()
 	loaded, err := w.Load(context.Background(), loadRequest())
 
 	require.NoError(t, err)
-	assert.Zero(t, loaded.Nodes)
+	assert.Equal(t, 1, loaded.Nodes)
 }
 
 func TestTreeWriter_ALoadAppliesAnEventWhoseRejectionIsPending(t *testing.T) {

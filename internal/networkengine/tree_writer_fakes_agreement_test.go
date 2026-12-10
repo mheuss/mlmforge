@@ -64,6 +64,18 @@ func agreementWithChild(treeType string) func(*testing.T, agreementEngine) {
 	}
 }
 
+// agreementWithGrandchild places writerOther under writerChild.
+func agreementWithGrandchild(treeType string) func(*testing.T, agreementEngine) {
+	return func(t *testing.T, e agreementEngine) {
+		agreementWithChild(treeType)(t, e)
+		var opts []AddNodeOption
+		if treeType == treeTypeBinary {
+			opts = append(opts, WithPosition(0))
+		}
+		require.NoError(t, e.AddNode(context.Background(), writerTree, writerOther, writerChild, writerRoot, 300, opts...))
+	}
+}
+
 // agreementTanked removes writerChild from a matrix in holding_tank mode, then
 // places writerOther at slot 1.
 func agreementTanked(t *testing.T, e agreementEngine) {
@@ -134,8 +146,16 @@ func agreementCases() []agreementCase {
 		removeNodeCase("remove_node of a user the tree does not hold", engineCodeUserNotFound,
 			agreementRooted(treeTypeUnilevel), writerOther),
 		removeNodeCase("remove_node of a unilevel parent", "HAS_CHILDREN",
-			agreementWithChild(treeTypeUnilevel), writerRoot),
+			agreementWithGrandchild(treeTypeUnilevel), writerChild),
 		removeNodeCase("remove_node of a binary parent", "HAS_CHILDREN",
+			agreementWithGrandchild(treeTypeBinary), writerChild),
+		removeNodeCase("remove_node of a lone unilevel root", "CANNOT_REMOVE_ROOT",
+			agreementRooted(treeTypeUnilevel), writerRoot),
+		removeNodeCase("remove_node of a unilevel root with a child", "CANNOT_REMOVE_ROOT",
+			agreementWithChild(treeTypeUnilevel), writerRoot),
+		removeNodeCase("remove_node of a lone binary root", "CANNOT_REMOVE_ROOT",
+			agreementRooted(treeTypeBinary), writerRoot),
+		removeNodeCase("remove_node of a binary root with a child", "CANNOT_REMOVE_ROOT",
 			agreementWithChild(treeTypeBinary), writerRoot),
 		addNodeCase("binary add_node at a held slot", "POSITION_OCCUPIED",
 			agreementWithChild(treeTypeBinary), writerOther, writerRoot, writerRoot, WithPosition(0)),

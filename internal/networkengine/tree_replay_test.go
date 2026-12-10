@@ -485,16 +485,19 @@ func TestReplayStream_ReportsTheEventAnEngineRefused(t *testing.T) {
 	assert.Equal(t, "SPONSOR_NOT_FOUND", engineErr.Code)
 }
 
-func TestReplayStream_LeavesNoRootAfterTheRootIsRemoved(t *testing.T) {
+func TestReplayStream_ReportsARootRemovalTheEngineRefused(t *testing.T) {
 	env := newReplayEnv(t)
 	appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
 		TreeID: writerTree, UserID: writerRoot, RemovedAt: writeTime,
 	})
 
-	res, err := env.replay(1, 2)
+	_, err := env.replay(1, 2)
 
-	require.NoError(t, err)
-	assert.Empty(t, res.root)
+	var replay *TreeReplayError
+	require.ErrorAs(t, err, &replay)
+	assert.Equal(t, int64(2), replay.FailedVersion)
+	assert.Equal(t, int64(1), replay.ReachedVersion)
+	assert.True(t, isEngineCode(err, "CANNOT_REMOVE_ROOT"), "got %v", err)
 }
 
 func TestReplayStream_ReplaysAMatrixRemoval(t *testing.T) {

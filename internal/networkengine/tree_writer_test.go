@@ -587,6 +587,14 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 		mustAddRoot(t, env, treeTypeUnilevel)
 		mustPlace(t, env, writerChild, nil)
 	}
+	withGrandchild := func(t *testing.T, env *writerEnv) {
+		withChild(t, env)
+		w, _ := env.writer()
+		res, err := w.Place(context.Background(), PlaceRequest{TreeID: writerTree, UserID: writerOther,
+			ParentID: writerChild, SponsorID: writerRoot, EnrolledAt: writeTime})
+		require.NoError(t, err)
+		require.NoError(t, res.ProjectionErr)
+	}
 	addOtherRoot := func(w *TreeWriter) (WriteResult, error) {
 		req := unilevelRootRequest()
 		req.UserID, req.SponsorID = writerOther, writerOther
@@ -683,8 +691,10 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 			"position 0 already occupied for user " + writerRoot, "", false},
 		{"remove_node", "USER_NOT_FOUND", rooted(treeTypeUnilevel), remove(writerOther),
 			"user " + writerOther + " not found in tree", "", false},
-		{"remove_node", "HAS_CHILDREN", withChild, remove(writerRoot),
-			"cannot remove user " + writerRoot + ": has 1 children (must remove children first)", "", false},
+		{"remove_node", "HAS_CHILDREN", withGrandchild, remove(writerChild),
+			"cannot remove user " + writerChild + ": has 1 children (must remove children first)", "", false},
+		{"remove_node", "CANNOT_REMOVE_ROOT", rooted(treeTypeUnilevel), remove(writerRoot),
+			"cannot remove root node", "", false},
 		{"remove_node", "SPONSORLESS_WITH_RECRUITS", sponsorCutInStoredSnapshot(treeTypeUnilevel), remove(writerChild),
 			sponsorless, "", false},
 		{"remove_node", "SPONSOR_CYCLE", withChild, remove(writerChild), cycle, noReachableState, false},

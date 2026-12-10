@@ -748,6 +748,10 @@ mod tests {
                 },
                 "SPONSOR_CYCLE_WOULD_FORM",
             ),
+            (
+                StepRefusal::DetachedUserCannotBePlaced(u),
+                "DETACHED_USER_CANNOT_BE_PLACED",
+            ),
         ];
         let mut seen = std::collections::HashSet::new();
 
@@ -764,7 +768,8 @@ mod tests {
                 | StepRefusal::RootCannotDetach(_)
                 | StepRefusal::RootCannotTakeSponsor(_)
                 | StepRefusal::SponsorIsSelf(_)
-                | StepRefusal::SponsorCycle { .. } => {}
+                | StepRefusal::SponsorCycle { .. }
+                | StepRefusal::DetachedUserCannotBePlaced(_) => {}
             }
             let e = ChangeError::StepRefused {
                 index: 0,

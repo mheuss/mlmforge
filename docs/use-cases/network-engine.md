@@ -1345,6 +1345,7 @@ return project(result.Tombstoned, result.Moved, result.DetachedSubtrees)
 
 **Notes:**
 - A refusal answers `CHANGE_STEP_REFUSED` with the step index and kind, `CHANGE_FINAL_STATE_REFUSED` with the check and users, or `SPONSORLESS_NON_ROOT`.
+- A change set cannot place a user whom one of its earlier steps detached. The refusal names the rule `DETACHED_USER_CANNOT_BE_PLACED`. A later change set can place them.
 - `moved` lists every live non-root node the set placed. It also lists every node whose parent, slot or depth changed, and every node a step moved. It is sorted by user ID. A root placed by `place_root` is not listed.
 - `tombstoned` and each detached subtree's `members` are in tombstone order.
 - `event_id` must not be blank. It is carried into a `TREE_UNUSABLE` answer if the change fails partway (UC-NET-039).
@@ -1439,7 +1440,7 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 **Notes:**
 - Nothing in production calls v1 yet. MLM-1251 wires it in.
 - v1 matches today's engine placement. A parity test checks this write by write.
-- v1 refuses every root removal. Today's `remove_node` still removes a unilevel or binary root with no children, and answers `HAS_CHILDREN` for one with children. `apply_change` already refuses to detach a root. MLM-1259 makes `remove_node` refuse the root too. Until then, parity does not send a unilevel or binary root removal.
+- v1 refuses every root removal with `CANNOT_REMOVE_ROOT`. `remove_node` does the same on every tree type. The root check comes before the `HAS_CHILDREN` check.
 - `planPlacement` is for a placement where the policy chooses the slot, the matrix spillover. A unilevel placement names its parent. A binary placement names its parent and position. Both go straight to `ChangeSet.Place`. v1's `ChooseSlot` refuses a width-0 view with `POSITION_REQUIRED`.
 - The removal mode depends on the tree. A unilevel or binary tree takes `RemovalLeaf`. A matrix takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
 - `SponsorHistory` has no implementation yet. MLM-1177 is its first caller.

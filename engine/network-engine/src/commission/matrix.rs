@@ -1336,7 +1336,6 @@ mod tests {
 
     #[test]
     fn matching_topology_calculates() {
-        // The widths match, so the guard does not fire.
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 

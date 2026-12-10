@@ -716,8 +716,7 @@ func newGatedEngine(t *testing.T, op string) (*EngineClient, *gatedTransport) {
 	return engine, gate
 }
 
-// The engine call fails, so nothing is stored. The redelivery must apply the
-// event once on each side.
+// The engine call fails. The redelivery must apply the event once on each side.
 func TestTreePersistence_RedeliveryAfterAFailedApply(t *testing.T) {
 	eventStore, treeStore, _, _ := newIntegrationDeps(t)
 	ctx := context.Background()
@@ -762,7 +761,7 @@ func TestTreePersistence_RedeliveryAfterAFailedApply(t *testing.T) {
 
 	rows, err := treeStore.GetByTree(ctx, treeID)
 	require.NoError(t, err)
-	assert.Len(t, rows, 2, "the redelivery wrote one row")
+	assert.Len(t, rows, 2, "rows stored after the redelivery")
 
 	reread, err := treeStore.GetNode(ctx, treeID, u2)
 	require.NoError(t, err)

@@ -138,7 +138,7 @@ func TestTreeWriter_ConvergesWhenTheLastEventProjectsAfterTheLoadRead(t *testing
 
 	assert.Equal(t, []string{"ProjectedRows"}, store.calls)
 	assert.Equal(t, &CaughtUpEvent{EventID: pending.ID, Version: 2, Type: EventTypeNodePlaced}, res.CaughtUp)
-	assert.Equal(t, []string{writerChild, writerOther}, placedUsers(engine), "only the redelivery placed the child")
+	assert.Equal(t, []string{writerChild, writerOther}, placedUsers(engine), "users the engine placed")
 	assert.Equal(t, int64(3), res.Version)
 	version, _, err := env.store.ProjectedVersion(context.Background(), writerTree)
 	require.NoError(t, err)
@@ -150,7 +150,7 @@ func TestTreeWriter_SkipsTheLastEventWhenItProjectsBeforeTheLoadRead(t *testing.
 
 	assert.Equal(t, []string{"ProjectedRows"}, store.calls)
 	assert.Nil(t, res.CaughtUp)
-	assert.Equal(t, []string{writerChild, writerOther}, placedUsers(engine), "only the replay placed the child")
+	assert.Equal(t, []string{writerChild, writerOther}, placedUsers(engine), "users the engine placed")
 	down, err := engine.GetDownline(context.Background(), writerTree, writerRoot, 0)
 	require.NoError(t, err)
 	var held []string

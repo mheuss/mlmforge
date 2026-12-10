@@ -377,7 +377,7 @@ func (s *PostgresTreeStore) ProjectChange(
 	})
 }
 
-// projectRemoval runs a removal's four steps in tx, in statements that write at most chunk rows.
+// projectRemoval runs a removal's steps in tx, in statements that write at most chunk rows.
 func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProjection, removalEventID string,
 	eventVersion int64, chunk int) error {
 	// The tank before the tombstones, because an entry copies the live row's

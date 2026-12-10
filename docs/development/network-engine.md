@@ -1616,7 +1616,7 @@ Inside step 4 the row order is undefined. So a relocation that changes parent or
 
 Each step runs as set-based statements of at most a fixed size, all inside the one transaction. The removal's deadline grows with the rows it writes.
 
-The `holding_tank` table holds the tank.
+The `holding_tank` table holds an entry for each user a removal sent to the tank.
 
 The engine refuses to place a user who is in the holding tank. `add_root`, `add_node`, `add_node_at` and a `check_mutation` for `add_root` or `add_node_at` answer `USER_IN_HOLDING_TANK` (HEU-930). `place_from_tank` is the only way out of the tank, and the event path has no event for it. `place_from_tank` answers `SPONSOR_IN_HOLDING_TANK` for a user whose stored sponsor is still in the tank, until that sponsor is placed. `restore_snapshot` refuses a matrix tank whose sponsor links loop back through the tank, with `INCONSISTENT_SNAPSHOT`. That covers an entry that sponsors itself, entries that sponsor each other, and an entry whose sponsor chain runs into such a loop (HEU-1008). `restore_snapshot` also refuses a tank entry for the nil UUID (HEU-951). `get_holding_tank` lists a removed subtree's descendants before the removed node. A caller that places entries in that order is refused with `SPONSOR_IN_HOLDING_TANK` for any entry whose stored sponsor is still in the tank. Place each sponsor before the users it sponsors.
 

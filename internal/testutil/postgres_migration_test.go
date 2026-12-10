@@ -431,7 +431,7 @@ func TestMigrations_QualificationHistoryPeriodCollationDownUp(t *testing.T) {
 	}
 }
 
-// TestMigrations_HoldingTankDownUp checks that migration 000013 creates and drops the tank table.
+// TestMigrations_HoldingTankDownUp checks that the tank table is created going up and dropped going down.
 func TestMigrations_HoldingTankDownUp(t *testing.T) {
 	m := migrateShared(t)
 	tableExists := func() bool {
@@ -446,7 +446,7 @@ func TestMigrations_HoldingTankDownUp(t *testing.T) {
 	require.True(t, tableExists(), "table absent after migrating up to 13")
 }
 
-// TestMigrations_TreeNodesVersionsDownUp checks that migration 000014 adds and drops its columns.
+// TestMigrations_TreeNodesVersionsDownUp checks that the version columns are added going up and dropped going down.
 func TestMigrations_TreeNodesVersionsDownUp(t *testing.T) {
 	m := migrateShared(t)
 	columnExists := func(name, nullable string) bool {
@@ -513,7 +513,7 @@ func sharedRowExists(t *testing.T, query string, args ...any) bool {
 	return exists
 }
 
-// TestMigrations_TreeSnapshotsFormatDownUp checks that migration 000015 adds and drops its column.
+// TestMigrations_TreeSnapshotsFormatDownUp checks that the format column is added going up and dropped going down.
 func TestMigrations_TreeSnapshotsFormatDownUp(t *testing.T) {
 	m := migrateShared(t)
 	columnExists := func() bool {

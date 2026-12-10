@@ -131,7 +131,6 @@ func TestTreeConsumer_HandleRootAdded(t *testing.T) {
 	assert.Equal(t, 0, node.Depth)
 	assert.Nil(t, node.ParentID)
 
-	// Verify engine call (apply_change).
 	require.Len(t, transport.calls, 1)
 	assert.Equal(t, "apply_change", transport.calls[0].op)
 }
@@ -216,7 +215,6 @@ func TestTreeConsumer_HandleNodePlaced(t *testing.T) {
 	assert.Equal(t, userRoot, *node.ParentID)
 	assert.Equal(t, 1, node.Depth)
 
-	// Verify engine call (apply_change).
 	require.Len(t, transport.calls, 1)
 	assert.Equal(t, "apply_change", transport.calls[0].op)
 }

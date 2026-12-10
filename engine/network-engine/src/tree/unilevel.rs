@@ -141,7 +141,7 @@ impl UnilevelTree {
         self.check_remove_node_allowing_root(user_id)
     }
 
-    /// Refuses a leaf removal this tree cannot make, the root's included.
+    /// Refuses a removal this tree cannot make, but allows the root's.
     /// Changes nothing.
     fn check_remove_node_allowing_root(&self, user_id: Uuid) -> Result<(), TreeError> {
         let idx = self.arena.resolve(user_id)?;
@@ -152,14 +152,7 @@ impl UnilevelTree {
         self.arena.check_sponsored_removable(&[idx])
     }
 
-    /// Removes a leaf node from the tree.
-    ///
-    /// The root cannot be removed. The node must have no children. Removing a node with children
-    /// would orphan its subtree, which is a data integrity error.
-    /// The caller must remove children first, working from leaves up.
-    ///
-    /// The removed slot is added to the free list for reuse by the
-    /// next `add_node` call.
+    /// Removes a leaf node, other than the root, from the tree.
     pub fn remove_node(&mut self, user_id: Uuid) -> Result<Vec<Responsored>, TreeError> {
         self.check_remove_node(user_id)?;
         self.remove_node_allowing_root(user_id)

@@ -76,7 +76,7 @@ impl BinaryTree {
     }
 
     /// Refuses a root this tree cannot take. Changes nothing.
-    pub fn check_add_root(&self, user_id: Uuid) -> Result<(), TreeError> {
+    pub(crate) fn check_add_root(&self, user_id: Uuid) -> Result<(), TreeError> {
         Arena::check_user_id(user_id)?;
         if self.arena.root.is_some() {
             return Err(TreeError::RootAlreadyExists);
@@ -115,7 +115,7 @@ impl BinaryTree {
     }
 
     /// Refuses a placement this tree cannot take. Changes nothing.
-    pub fn check_add_node(
+    pub(crate) fn check_add_node(
         &self,
         user_id: Uuid,
         parent_id: Uuid,

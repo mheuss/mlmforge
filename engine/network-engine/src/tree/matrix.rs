@@ -87,7 +87,7 @@ impl MatrixTree {
     }
 
     /// Refuses a root this tree cannot take. Changes nothing.
-    pub fn check_add_root(&self, user_id: Uuid) -> Result<(), TreeError> {
+    pub(crate) fn check_add_root(&self, user_id: Uuid) -> Result<(), TreeError> {
         Arena::check_user_id(user_id)?;
         if self.arena.root.is_some() {
             return Err(TreeError::RootAlreadyExists);
@@ -139,7 +139,7 @@ impl MatrixTree {
     }
 
     /// Refuses an explicit placement this tree cannot take. Changes nothing.
-    pub fn check_add_node_at(
+    pub(crate) fn check_add_node_at(
         &self,
         user_id: Uuid,
         sponsor_id: Uuid,

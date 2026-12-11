@@ -1223,7 +1223,6 @@ func validateCrossFieldRules(plan *CompensationPlan, ranks map[string]bool) []Va
 		if s.Structure == nil {
 			continue
 		}
-		// An empty value passes: this guard is not the required-field check.
 		if sd := s.Structure.SpilloverDirection; sd != "" && sd != "breadth_first" {
 			errs = append(errs, ValidationError{
 				Path:     fmt.Sprintf("/structures/%d/structure/spillover_direction", i),

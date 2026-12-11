@@ -158,7 +158,7 @@
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)
-- The engine's placement policy for unilevel, binary and matrix trees, its matrix holding tank and seven worker ops: `add_root`, `add_node`, `add_node_at`, `remove_node`, `place_from_tank`, `get_holding_tank` and `check_mutation`. The worker answers `UNKNOWN_OP` for each. Go plans every change to those trees, and `apply_change` makes it. The Go client loses the matching methods, and the tree store loses `GetNodeByRemovalEvent`. (MLM-1252)
+- The engine's placement policy for unilevel, binary and matrix trees, and its matrix holding tank. Seven worker ops go with them: `add_root`, `add_node`, `add_node_at`, `remove_node`, `place_from_tank`, `get_holding_tank` and `check_mutation`. The worker answers `UNKNOWN_OP` for each. Go plans every change to those trees. `apply_change` makes it. The Go client loses the matching methods. The tree store loses `GetNodeByRemovalEvent`. (MLM-1252)
 
 ---
 

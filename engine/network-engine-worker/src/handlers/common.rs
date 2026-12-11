@@ -92,7 +92,7 @@ pub(crate) fn tree_exists_message(
     }
 }
 
-/// Reads the "structure" param and looks up the named tree (immutable).
+/// Reads the "structure" param and looks up the named tree.
 pub(crate) fn get_tree<'a>(
     state: &'a WorkerState,
     params: &serde_json::Value,
@@ -389,8 +389,6 @@ pub(crate) fn require_matrix_tree<'a>(
 // --- Param parsing helpers ---
 
 /// Extracts the "structure" field as a `String` from parsed params.
-/// Used by mutation handlers that need an owned structure name for mutable
-/// tree lookup.
 pub(crate) fn extract_structure_name(
     params: &serde_json::Value,
     request_id: &str,

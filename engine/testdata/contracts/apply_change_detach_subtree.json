@@ -11,135 +11,17 @@
                 "spillover": "breadth_first"
             }
         },
-        {
-            "id": "s-2",
-            "op": "add_root",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000001",
-                "enrolled_at": 1
-            }
-        },
-        {
-            "id": "s-3",
-            "op": "add_node_at",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000002",
-                "parent_id": "00000000-0000-0000-0000-000000000001",
-                "sponsor_id": "00000000-0000-0000-0000-000000000001",
-                "position": 0,
-                "enrolled_at": 2
-            }
-        },
-        {
-            "id": "s-4",
-            "op": "add_node_at",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000003",
-                "parent_id": "00000000-0000-0000-0000-000000000002",
-                "sponsor_id": "00000000-0000-0000-0000-000000000002",
-                "position": 0,
-                "enrolled_at": 3
-            }
-        },
-        {
-            "id": "s-5",
-            "op": "add_node_at",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000004",
-                "parent_id": "00000000-0000-0000-0000-000000000002",
-                "sponsor_id": "00000000-0000-0000-0000-000000000002",
-                "position": 1,
-                "enrolled_at": 4
-            }
-        },
-        {
-            "id": "s-6",
-            "op": "add_node_at",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000005",
-                "parent_id": "00000000-0000-0000-0000-000000000003",
-                "sponsor_id": "00000000-0000-0000-0000-000000000003",
-                "position": 0,
-                "enrolled_at": 5
-            }
-        },
-        {
-            "id": "s-7",
-            "op": "add_node_at",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000006",
-                "parent_id": "00000000-0000-0000-0000-000000000001",
-                "sponsor_id": "00000000-0000-0000-0000-000000000001",
-                "position": 1,
-                "enrolled_at": 6
-            }
-        },
-        {
-            "id": "s-8",
-            "op": "add_node_at",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000009",
-                "parent_id": "00000000-0000-0000-0000-000000000006",
-                "sponsor_id": "00000000-0000-0000-0000-000000000001",
-                "position": 0,
-                "enrolled_at": 9
-            }
-        },
-        {
-            "id": "s-9",
-            "op": "add_node_at",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000008",
-                "parent_id": "00000000-0000-0000-0000-000000000006",
-                "sponsor_id": "00000000-0000-0000-0000-000000000001",
-                "position": 1,
-                "enrolled_at": 8
-            }
-        },
-        {
-            "id": "s-10",
-            "op": "add_node_at",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000007",
-                "parent_id": "00000000-0000-0000-0000-000000000006",
-                "sponsor_id": "00000000-0000-0000-0000-000000000001",
-                "position": 2,
-                "enrolled_at": 7
-            }
-        },
-        {
-            "id": "s-11",
-            "op": "add_node_at",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000011",
-                "parent_id": "00000000-0000-0000-0000-000000000006",
-                "sponsor_id": "00000000-0000-0000-0000-000000000001",
-                "position": 3,
-                "enrolled_at": 11
-            }
-        },
-        {
-            "id": "s-12",
-            "op": "add_node_at",
-            "params": {
-                "structure": "test",
-                "user_id": "00000000-0000-0000-0000-000000000010",
-                "parent_id": "00000000-0000-0000-0000-000000000006",
-                "sponsor_id": "00000000-0000-0000-0000-000000000001",
-                "position": 4,
-                "enrolled_at": 10
-            }
-        }
+        {"id": "s-2", "op": "apply_change", "params": {"structure": "test", "event_id": "s-2", "steps": [{"kind": "place_root", "user_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 1}]}},
+        {"id": "s-3", "op": "apply_change", "params": {"structure": "test", "event_id": "s-3", "steps": [{"kind": "place", "user_id": "00000000-0000-0000-0000-000000000002", "parent_id": "00000000-0000-0000-0000-000000000001", "position": 0, "sponsor_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 2}]}},
+        {"id": "s-4", "op": "apply_change", "params": {"structure": "test", "event_id": "s-4", "steps": [{"kind": "place", "user_id": "00000000-0000-0000-0000-000000000003", "parent_id": "00000000-0000-0000-0000-000000000002", "position": 0, "sponsor_id": "00000000-0000-0000-0000-000000000002", "enrolled_at": 3}]}},
+        {"id": "s-5", "op": "apply_change", "params": {"structure": "test", "event_id": "s-5", "steps": [{"kind": "place", "user_id": "00000000-0000-0000-0000-000000000004", "parent_id": "00000000-0000-0000-0000-000000000002", "position": 1, "sponsor_id": "00000000-0000-0000-0000-000000000002", "enrolled_at": 4}]}},
+        {"id": "s-6", "op": "apply_change", "params": {"structure": "test", "event_id": "s-6", "steps": [{"kind": "place", "user_id": "00000000-0000-0000-0000-000000000005", "parent_id": "00000000-0000-0000-0000-000000000003", "position": 0, "sponsor_id": "00000000-0000-0000-0000-000000000003", "enrolled_at": 5}]}},
+        {"id": "s-7", "op": "apply_change", "params": {"structure": "test", "event_id": "s-7", "steps": [{"kind": "place", "user_id": "00000000-0000-0000-0000-000000000006", "parent_id": "00000000-0000-0000-0000-000000000001", "position": 1, "sponsor_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 6}]}},
+        {"id": "s-8", "op": "apply_change", "params": {"structure": "test", "event_id": "s-8", "steps": [{"kind": "place", "user_id": "00000000-0000-0000-0000-000000000009", "parent_id": "00000000-0000-0000-0000-000000000006", "position": 0, "sponsor_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 9}]}},
+        {"id": "s-9", "op": "apply_change", "params": {"structure": "test", "event_id": "s-9", "steps": [{"kind": "place", "user_id": "00000000-0000-0000-0000-000000000008", "parent_id": "00000000-0000-0000-0000-000000000006", "position": 1, "sponsor_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 8}]}},
+        {"id": "s-10", "op": "apply_change", "params": {"structure": "test", "event_id": "s-10", "steps": [{"kind": "place", "user_id": "00000000-0000-0000-0000-000000000007", "parent_id": "00000000-0000-0000-0000-000000000006", "position": 2, "sponsor_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 7}]}},
+        {"id": "s-11", "op": "apply_change", "params": {"structure": "test", "event_id": "s-11", "steps": [{"kind": "place", "user_id": "00000000-0000-0000-0000-000000000011", "parent_id": "00000000-0000-0000-0000-000000000006", "position": 3, "sponsor_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 11}]}},
+        {"id": "s-12", "op": "apply_change", "params": {"structure": "test", "event_id": "s-12", "steps": [{"kind": "place", "user_id": "00000000-0000-0000-0000-000000000010", "parent_id": "00000000-0000-0000-0000-000000000006", "position": 4, "sponsor_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 10}]}}
     ],
     "request": {
         "id": "ac-ds",

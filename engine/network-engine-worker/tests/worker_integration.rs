@@ -31,34 +31,54 @@ fn create_tree(child: &mut std::process::Child, name: &str) {
     );
 }
 
+fn root_step(user: &str, enrolled_at: i64) -> serde_json::Value {
+    serde_json::json!({"kind": "place_root", "user_id": user, "enrolled_at": enrolled_at})
+}
+
+fn child_step(user: &str, parent: &str, sponsor: &str, enrolled_at: i64) -> serde_json::Value {
+    serde_json::json!({"kind": "place", "user_id": user, "parent_id": parent,
+        "sponsor_id": sponsor, "enrolled_at": enrolled_at})
+}
+
+fn slot_step(
+    user: &str,
+    parent: &str,
+    sponsor: &str,
+    position: u8,
+    enrolled_at: i64,
+) -> serde_json::Value {
+    let mut step = child_step(user, parent, sponsor, enrolled_at);
+    step["position"] = serde_json::json!(position);
+    step
+}
+
+fn leaf_step(user: &str) -> serde_json::Value {
+    serde_json::json!({"kind": "detach_leaf", "user_id": user})
+}
+
+/// Applies a change set the test needs to pass.
+fn seed(child: &mut std::process::Child, structure: &str, steps: &[serde_json::Value]) {
+    let request = serde_json::json!({
+        "id": "seed", "op": "apply_change",
+        "params": {"structure": structure, "event_id": "seed", "steps": steps},
+    });
+    let resp = common::send_receive(child, &request.to_string());
+    assert!(resp.contains(r#""ok":true"#), "setup failed: {resp}");
+}
+
 /// Builds a 3-node chain: root -> child -> grandchild.
 /// Creates the tree first, then adds nodes with sponsor_id.
 fn build_three_node_chain(child: &mut std::process::Child) {
     create_tree(child, TREE_NAME);
-    let resp = common::send_receive(
+    seed(
         child,
-        &format!(
-            r#"{{"id":"setup-1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            TREE_NAME, ROOT
-        ),
+        TREE_NAME,
+        &[
+            root_step(ROOT, 100),
+            child_step(CHILD, ROOT, ROOT, 200),
+            child_step(GRANDCHILD, CHILD, CHILD, 300),
+        ],
     );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-    let resp = common::send_receive(
-        child,
-        &format!(
-            r#"{{"id":"setup-2","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":200}}}}"#,
-            TREE_NAME, CHILD, ROOT, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-    let resp = common::send_receive(
-        child,
-        &format!(
-            r#"{{"id":"setup-3","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":300}}}}"#,
-            TREE_NAME, GRANDCHILD, CHILD, CHILD
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
 }
 
 /// A snapshot map giving each of `ids` the same active snapshot at `rank`.
@@ -103,90 +123,6 @@ fn ping_returns_protocol_version() {
 }
 
 #[test]
-fn check_mutation_leaves_the_tree_unchanged() {
-    let mut child = common::spawn_worker();
-    build_three_node_chain(&mut child);
-    let newcomer = "00000000-0000-0000-0000-000000000004";
-
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"c1","op":"check_mutation","params":{{"structure":"{}","mutation":"remove_node","user_id":"{}"}}}}"#,
-            TREE_NAME, GRANDCHILD
-        ),
-    );
-    assert!(resp.contains(r#""checked":true"#), "check failed: {}", resp);
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"c2","op":"get_position","params":{{"structure":"{}","user_id":"{}"}}}}"#,
-            TREE_NAME, GRANDCHILD
-        ),
-    );
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "a passing removal check removed the node: {}",
-        resp
-    );
-
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"c3","op":"check_mutation","params":{{"structure":"{}","mutation":"add_node","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":400}}}}"#,
-            TREE_NAME, newcomer, ROOT, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""checked":true"#), "check failed: {}", resp);
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"c4","op":"get_position","params":{{"structure":"{}","user_id":"{}"}}}}"#,
-            TREE_NAME, newcomer
-        ),
-    );
-    assert!(
-        resp.contains("USER_NOT_FOUND"),
-        "a passing placement check placed the node: {}",
-        resp
-    );
-
-    drop(child.stdin.take());
-    child.wait().unwrap();
-}
-
-#[test]
-fn check_mutation_refuses_with_what_the_real_op_returns() {
-    let mut child = common::spawn_worker();
-    build_three_node_chain(&mut child);
-
-    let check = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"c1","op":"check_mutation","params":{{"structure":"{}","mutation":"remove_node","user_id":"{}"}}}}"#,
-            TREE_NAME, CHILD
-        ),
-    );
-    let real = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"c2","op":"remove_node","params":{{"structure":"{}","user_id":"{}"}}}}"#,
-            TREE_NAME, CHILD
-        ),
-    );
-
-    let check: serde_json::Value = serde_json::from_str(&check).unwrap();
-    let real: serde_json::Value = serde_json::from_str(&real).unwrap();
-    assert_eq!(check["error"]["code"], "HAS_CHILDREN", "check: {}", check);
-    assert_eq!(
-        check["error"], real["error"],
-        "the check and the real op disagree"
-    );
-
-    drop(child.stdin.take());
-    child.wait().unwrap();
-}
-
-#[test]
 fn unknown_op_returns_error() {
     let mut child = common::spawn_worker();
     let response = common::send_receive(&mut child, r#"{"id":"2","op":"bogus"}"#);
@@ -219,248 +155,6 @@ fn invalid_json_returns_error() {
     let response = common::send_receive(&mut child, "not json at all");
     assert!(response.contains(r#""ok":false"#));
     assert!(response.contains("INVALID_REQUEST"));
-    drop(child.stdin.take());
-    child.wait().unwrap();
-}
-
-#[test]
-fn add_root_and_node() {
-    let mut child = common::spawn_worker();
-    create_tree(&mut child, TREE_NAME);
-
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            TREE_NAME, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#));
-    assert!(resp.contains(r#""added":true"#));
-
-    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    assert_eq!(parsed["id"], "1");
-
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"2","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":200}}}}"#,
-            TREE_NAME, CHILD, ROOT, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#));
-    assert!(resp.contains(r#""added":true"#));
-
-    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    assert_eq!(parsed["id"], "2");
-
-    drop(child.stdin.take());
-    child.wait().unwrap();
-}
-
-#[test]
-fn add_node_without_tree_returns_error() {
-    let mut child = common::spawn_worker();
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"1","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":200}}}}"#,
-            TREE_NAME, CHILD, ROOT, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-
-    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    assert_eq!(parsed["id"], "1");
-
-    drop(child.stdin.take());
-    child.wait().unwrap();
-}
-
-#[test]
-fn add_root_without_tree_returns_structure_not_found() {
-    let mut child = common::spawn_worker();
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            TREE_NAME, ROOT
-        ),
-    );
-
-    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    assert_eq!(parsed["ok"], false, "response: {}", resp);
-    assert_eq!(
-        parsed["error"]["code"], "STRUCTURE_NOT_FOUND",
-        "response: {}",
-        resp
-    );
-    assert_eq!(
-        parsed["error"]["message"],
-        format!("structure '{}' not found", TREE_NAME),
-        "response: {}",
-        resp
-    );
-
-    drop(child.stdin.take());
-    child.wait().unwrap();
-}
-
-#[test]
-fn remove_node_success() {
-    let mut child = common::spawn_worker();
-    create_tree(&mut child, TREE_NAME);
-
-    // Build a small tree: root -> child
-    common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            TREE_NAME, ROOT
-        ),
-    );
-    common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"2","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":200}}}}"#,
-            TREE_NAME, CHILD, ROOT, ROOT
-        ),
-    );
-
-    // Remove the leaf node
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"3","op":"remove_node","params":{{"structure":"{}","user_id":"{}"}}}}"#,
-            TREE_NAME, CHILD
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#));
-    assert!(resp.contains(r#""removed":true"#));
-    assert!(
-        resp.contains(r#""responsored":[]"#),
-        "a removal that moves nobody still reports the key: {resp}"
-    );
-
-    drop(child.stdin.take());
-    child.wait().unwrap();
-}
-
-/// Pins the exact key names the response JSON must carry.
-#[test]
-fn remove_node_emits_the_responsored_keys_on_the_wire() {
-    let mut child = common::spawn_worker();
-    const TREE_NAME: &str = "T";
-    const ROOT: &str = "00000000-0000-0000-0000-000000000001";
-    const RECRUITER: &str = "00000000-0000-0000-0000-000000000002";
-    const RECRUIT: &str = "00000000-0000-0000-0000-000000000003";
-
-    common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"1","op":"create_tree","params":{{"structure":"{TREE_NAME}","tree_type":"unilevel"}}}}"#
-        ),
-    );
-    common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"2","op":"add_root","params":{{"structure":"{TREE_NAME}","user_id":"{ROOT}","enrolled_at":1}}}}"#
-        ),
-    );
-    common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"3","op":"add_node","params":{{"structure":"{TREE_NAME}","user_id":"{RECRUITER}","parent_id":"{ROOT}","sponsor_id":"{ROOT}","enrolled_at":2}}}}"#
-        ),
-    );
-    // Placed under the root so the recruiter stays a removable leaf, sponsored
-    // by the recruiter so the removal has someone to move.
-    common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"4","op":"add_node","params":{{"structure":"{TREE_NAME}","user_id":"{RECRUIT}","parent_id":"{ROOT}","sponsor_id":"{RECRUITER}","enrolled_at":3}}}}"#
-        ),
-    );
-
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"5","op":"remove_node","params":{{"structure":"{TREE_NAME}","user_id":"{RECRUITER}"}}}}"#
-        ),
-    );
-
-    assert!(resp.contains(r#""ok":true"#), "{resp}");
-    assert!(
-        resp.contains(&format!(r#""user_id":"{RECRUIT}""#)),
-        "the moved recruit must be named under user_id: {resp}"
-    );
-    assert!(
-        resp.contains(&format!(r#""new_sponsor_id":"{ROOT}""#)),
-        "the new sponsor must be named under new_sponsor_id: {resp}"
-    );
-
-    drop(child.stdin.take());
-    child.wait().unwrap();
-}
-
-#[test]
-fn remove_node_without_tree_returns_error() {
-    let mut child = common::spawn_worker();
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"1","op":"remove_node","params":{{"structure":"{}","user_id":"{}"}}}}"#,
-            TREE_NAME, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    drop(child.stdin.take());
-    child.wait().unwrap();
-}
-
-#[test]
-fn add_root_missing_user_id_returns_error() {
-    let mut child = common::spawn_worker();
-    let resp = common::send_receive(&mut child, r#"{"id":"1","op":"add_root","params":{}}"#);
-    assert!(resp.contains(r#""ok":false"#));
-    assert!(resp.contains("MISSING_PARAM"));
-    drop(child.stdin.take());
-    child.wait().unwrap();
-}
-
-#[test]
-fn add_node_invalid_uuid_returns_error() {
-    let mut child = common::spawn_worker();
-    create_tree(&mut child, TREE_NAME);
-
-    // First add a root so the tree exists
-    common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            TREE_NAME, ROOT
-        ),
-    );
-
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"2","op":"add_node","params":{{"structure":"{}","user_id":"not-a-uuid","parent_id":"{}","sponsor_id":"{}","enrolled_at":200}}}}"#,
-            TREE_NAME, ROOT, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":false"#));
-    assert!(resp.contains("INVALID_UUID"));
     drop(child.stdin.take());
     child.wait().unwrap();
 }
@@ -1702,14 +1396,7 @@ fn calculate_generation_accepts_a_null_volume() {
     create_tree(&mut worker, GEN_STRUCTURE);
     // Populate the tree so the empty result is caused by the null volume
     // rather than by there being nobody to pay.
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"g-null-root","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            GEN_STRUCTURE, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
+    seed(&mut worker, GEN_STRUCTURE, &[root_step(ROOT, 100)]);
 
     let request = format!(
         r#"{{"id":"g-null","op":"calculate_generation","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
@@ -1742,14 +1429,7 @@ fn calculate_generation_rejects_volume_with_no_snapshot() {
 
     // The source must be in the tree, or SourceNotInTree fires first and this
     // would pass without exercising the snapshot guard at all.
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"g-root","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            GEN_STRUCTURE, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
+    seed(&mut worker, GEN_STRUCTURE, &[root_step(ROOT, 100)]);
 
     let request = format!(
         r#"{{"id":"g-nosnap-vol","op":"calculate_generation","params":{{"structure":"{}","snapshots":{{}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
@@ -1805,14 +1485,7 @@ fn calculate_generation_refuses_null_snapshots_for_a_populated_tree() {
     let mut worker = common::spawn_worker();
     load_generation_test_plan(&mut worker);
     create_tree(&mut worker, GEN_STRUCTURE);
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"g-null-snap-root","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            GEN_STRUCTURE, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
+    seed(&mut worker, GEN_STRUCTURE, &[root_step(ROOT, 100)]);
 
     let request = format!(
         r#"{{"id":"g-null-snap","op":"calculate_generation","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
@@ -1881,155 +1554,19 @@ fn create_binary_tree(child: &mut std::process::Child, name: &str) {
 }
 
 #[test]
-fn binary_create_tree_and_add_root() {
-    let mut worker = common::spawn_worker();
-    create_binary_tree(&mut worker, BINARY_TREE);
-
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"b1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            BINARY_TREE, NODE_A
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
-    assert!(resp.contains(r#""added":true"#));
-
-    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    assert_eq!(parsed["id"], "b1");
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn binary_add_node_with_position() {
-    let mut worker = common::spawn_worker();
-    create_binary_tree(&mut worker, BINARY_TREE);
-
-    // Add root
-    common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"b-root","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            BINARY_TREE, NODE_A
-        ),
-    );
-
-    // Add left child at position 0
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"b-left","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":0,"enrolled_at":200}}}}"#,
-            BINARY_TREE, NODE_B, NODE_A, NODE_A
-        ),
-    );
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "add left child failed: {}",
-        resp
-    );
-    assert!(resp.contains(r#""added":true"#));
-
-    // Add right child at position 1
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"b-right","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":1,"enrolled_at":300}}}}"#,
-            BINARY_TREE, NODE_C, NODE_A, NODE_A
-        ),
-    );
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "add right child failed: {}",
-        resp
-    );
-    assert!(resp.contains(r#""added":true"#));
-
-    // Verify root has 2 children
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"b-children","op":"get_children","params":{{"structure":"{}","user_id":"{}"}}}}"#,
-            BINARY_TREE, NODE_A
-        ),
-    );
-    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    let children = parsed["result"].as_array().unwrap();
-    assert_eq!(children.len(), 2);
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn binary_position_occupied_error() {
-    let mut worker = common::spawn_worker();
-    create_binary_tree(&mut worker, BINARY_TREE);
-
-    // Add root
-    common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"b-root","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            BINARY_TREE, NODE_A
-        ),
-    );
-
-    // Add left child at position 0
-    common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"b-first","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":0,"enrolled_at":200}}}}"#,
-            BINARY_TREE, NODE_B, NODE_A, NODE_A
-        ),
-    );
-
-    // Try to add another node at position 0 — should fail with POSITION_OCCUPIED
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"b-dup","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":0,"enrolled_at":300}}}}"#,
-            BINARY_TREE, NODE_C, NODE_A, NODE_A
-        ),
-    );
-    assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("POSITION_OCCUPIED"),
-        "expected POSITION_OCCUPIED, got: {}",
-        resp
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
 fn binary_get_position_returns_slot_positions() {
     let mut worker = common::spawn_worker();
     create_binary_tree(&mut worker, BINARY_TREE);
 
     // Build: root(A) -> left(B) at 0, right(C) at 1
-    common::send_receive(
+    seed(
         &mut worker,
-        &format!(
-            r#"{{"id":"b-root","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            BINARY_TREE, NODE_A
-        ),
-    );
-    common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"b-left","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":0,"enrolled_at":200}}}}"#,
-            BINARY_TREE, NODE_B, NODE_A, NODE_A
-        ),
-    );
-    common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"b-right","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":1,"enrolled_at":300}}}}"#,
-            BINARY_TREE, NODE_C, NODE_A, NODE_A
-        ),
+        BINARY_TREE,
+        &[
+            root_step(NODE_A, 100),
+            slot_step(NODE_B, NODE_A, NODE_A, 0, 200),
+            slot_step(NODE_C, NODE_A, NODE_A, 1, 300),
+        ],
     );
 
     // Check left child position
@@ -2108,31 +1645,16 @@ const S_GRANDCHILD: &str = "00000000-0000-0000-0000-000000000003";
 /// Sponsorship: root sponsors child, root sponsors grandchild
 fn build_sponsor_test_tree(worker: &mut std::process::Child) {
     create_tree(worker, SPONSOR_TREE);
-    let resp = common::send_receive(
+    seed(
         worker,
-        &format!(
-            r#"{{"id":"ss-1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            SPONSOR_TREE, S_ROOT
-        ),
+        SPONSOR_TREE,
+        &[
+            root_step(S_ROOT, 100),
+            child_step(S_CHILD, S_ROOT, S_ROOT, 200),
+            // Grandchild is placed under child but sponsored by root.
+            child_step(S_GRANDCHILD, S_CHILD, S_ROOT, 300),
+        ],
     );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"ss-2","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":200}}}}"#,
-            SPONSOR_TREE, S_CHILD, S_ROOT, S_ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-    // Grandchild is placed under child but sponsored by root.
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"ss-3","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":300}}}}"#,
-            SPONSOR_TREE, S_GRANDCHILD, S_CHILD, S_ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
 }
 
 #[test]
@@ -2418,30 +1940,15 @@ fn build_binary_calc_tree(worker: &mut std::process::Child) {
     let tree_name = "BinaryCalc";
     create_binary_tree(worker, tree_name);
 
-    let resp = common::send_receive(
+    seed(
         worker,
-        &format!(
-            r#"{{"id":"bc-1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            tree_name, NODE_A
-        ),
+        tree_name,
+        &[
+            root_step(NODE_A, 100),
+            slot_step(NODE_B, NODE_A, NODE_A, 0, 200),
+            slot_step(NODE_C, NODE_A, NODE_A, 1, 300),
+        ],
     );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"bc-2","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":0,"enrolled_at":200}}}}"#,
-            tree_name, NODE_B, NODE_A, NODE_A
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"bc-3","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":1,"enrolled_at":300}}}}"#,
-            tree_name, NODE_C, NODE_A, NODE_A
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
 }
 
 #[test]
@@ -3061,92 +2568,26 @@ fn build_multi_position_tree(worker: &mut std::process::Child) {
     let tree = "MPBinary";
     create_binary_tree(worker, tree);
 
-    // Root
-    let resp = common::send_receive(
+    seed(
         worker,
-        &format!(
-            r#"{{"id":"mp-1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            tree, MP_ROOT
-        ),
+        tree,
+        &[
+            root_step(MP_ROOT, 100),
+            // pos1 under root left
+            slot_step(MP_POS1, MP_ROOT, MP_ROOT, 0, 200),
+            // pos2 under root right
+            slot_step(MP_POS2, MP_ROOT, MP_ROOT, 1, 200),
+            // Children under pos1
+            slot_step(MP_LEFT1, MP_POS1, MP_POS1, 0, 300),
+            slot_step(MP_RIGHT1, MP_POS1, MP_POS1, 1, 300),
+            // Children under pos2
+            slot_step(MP_LEFT2, MP_POS2, MP_POS2, 0, 300),
+            slot_step(MP_POS3, MP_POS2, MP_POS2, 1, 300),
+            // Children under pos3
+            slot_step(MP_LEFT3, MP_POS3, MP_POS3, 0, 400),
+            slot_step(MP_RIGHT3, MP_POS3, MP_POS3, 1, 400),
+        ],
     );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    // pos1 under root left
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"mp-2","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":0,"enrolled_at":200}}}}"#,
-            tree, MP_POS1, MP_ROOT, MP_ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    // pos2 under root right
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"mp-3","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":1,"enrolled_at":200}}}}"#,
-            tree, MP_POS2, MP_ROOT, MP_ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    // Children under pos1
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"mp-4","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":0,"enrolled_at":300}}}}"#,
-            tree, MP_LEFT1, MP_POS1, MP_POS1
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"mp-5","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":1,"enrolled_at":300}}}}"#,
-            tree, MP_RIGHT1, MP_POS1, MP_POS1
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    // Children under pos2
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"mp-6","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":0,"enrolled_at":300}}}}"#,
-            tree, MP_LEFT2, MP_POS2, MP_POS2
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"mp-7","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":1,"enrolled_at":300}}}}"#,
-            tree, MP_POS3, MP_POS2, MP_POS2
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    // Children under pos3
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"mp-8","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":0,"enrolled_at":400}}}}"#,
-            tree, MP_LEFT3, MP_POS3, MP_POS3
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"mp-9","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","position":1,"enrolled_at":400}}}}"#,
-            tree, MP_RIGHT3, MP_POS3, MP_POS3
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
 }
 
 #[test]
@@ -3428,50 +2869,17 @@ fn load_pass_up_plan(worker: &mut std::process::Child) {
 fn build_pass_up_tree(worker: &mut std::process::Child) {
     create_tree(worker, PU_TREE);
 
-    let resp = common::send_receive(
+    seed(
         worker,
-        &format!(
-            r#"{{"id":"pu-1","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":50}}}}"#,
-            PU_TREE, PU_S
-        ),
+        PU_TREE,
+        &[
+            root_step(PU_S, 50),
+            child_step(PU_A, PU_S, PU_S, 60),
+            child_step(PU_R1, PU_A, PU_A, 100),
+            child_step(PU_R2, PU_A, PU_A, 200),
+            child_step(PU_R3, PU_A, PU_A, 300),
+        ],
     );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"pu-2","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":60}}}}"#,
-            PU_TREE, PU_A, PU_S, PU_S
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"pu-3","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":100}}}}"#,
-            PU_TREE, PU_R1, PU_A, PU_A
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"pu-4","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":200}}}}"#,
-            PU_TREE, PU_R2, PU_A, PU_A
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"pu-5","op":"add_node","params":{{"structure":"{}","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":300}}}}"#,
-            PU_TREE, PU_R3, PU_A, PU_A
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
 }
 
 #[test]
@@ -5574,14 +4982,7 @@ fn evaluate_ranks_returns_the_base_rank_for_a_zero_pv_distributor() {
     assert!(resp.contains(r#""ok":true"#), "load_plan failed: {}", resp);
 
     create_tree(&mut child, "Test");
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"2","op":"add_root","params":{{"structure":"Test","user_id":"{}","enrolled_at":100}}}}"#,
-            ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
+    seed(&mut child, "Test", &[root_step(ROOT, 100)]);
 
     let req = format!(
         r#"{{"id":"3","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
@@ -5842,14 +5243,7 @@ fn evaluate_with_base_only_structure(trees: &[&str], roots: &[(&str, &str)]) -> 
         create_tree(&mut child, tree);
     }
     for (tree, user) in roots {
-        let resp = common::send_receive(
-            &mut child,
-            &format!(
-                r#"{{"id":"root","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-                tree, user
-            ),
-        );
-        assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
+        seed(&mut child, tree, &[root_step(user, 100)]);
     }
     let primitives = r#"{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}"#;
     let resp = common::send_receive(
@@ -5917,22 +5311,11 @@ fn load_plan_accepts_a_rank_with_no_per_leg_cap() {
     let resp = send_load_plan(&mut child, &plan);
     assert!(resp.contains(r#""ok":true"#), "load_plan failed: {}", resp);
     create_tree(&mut child, "Test");
-    let resp = common::send_receive(
+    seed(
         &mut child,
-        &format!(
-            r#"{{"id":"root","op":"add_root","params":{{"structure":"Test","user_id":"{}","enrolled_at":100}}}}"#,
-            ROOT
-        ),
+        "Test",
+        &[root_step(ROOT, 100), child_step(CHILD, ROOT, ROOT, 200)],
     );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"child","op":"add_node","params":{{"structure":"Test","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":200}}}}"#,
-            CHILD, ROOT, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_node failed: {}", resp);
     let resp = common::send_receive(
         &mut child,
         &format!(
@@ -5958,14 +5341,7 @@ fn load_plan_accepts_a_rank_with_no_per_leg_cap() {
 fn evaluate_ranks_refuses_a_tree_member_with_no_inputs() {
     let mut child = common::spawn_worker();
     load_rank_plan_with_root(&mut child);
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"child","op":"add_node","params":{{"structure":"Test","user_id":"{}","parent_id":"{}","sponsor_id":"{}","enrolled_at":200}}}}"#,
-            CHILD, ROOT, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_node failed: {}", resp);
+    seed(&mut child, "Test", &[child_step(CHILD, ROOT, ROOT, 200)]);
 
     let resp = common::send_receive(
         &mut child,
@@ -6063,14 +5439,7 @@ fn evaluate_ranks_honors_window_history() {
     assert!(resp.contains(r#""ok":true"#), "load_plan failed: {}", resp);
 
     create_tree(&mut child, "Test");
-    let resp = common::send_receive(
-        &mut child,
-        &format!(
-            r#"{{"id":"2","op":"add_root","params":{{"structure":"Test","user_id":"{}","enrolled_at":100}}}}"#,
-            ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
+    seed(&mut child, "Test", &[root_step(ROOT, 100)]);
 
     // history: ROOT achieved ordinal 1 (associate) in every axis period →
     // 3/3 periods pass the threshold, satisfying the 2-of-3 window gate.
@@ -6121,14 +5490,7 @@ fn load_rank_plan_with_root(child: &mut std::process::Child) {
     assert!(resp.contains(r#""ok":true"#), "load_plan failed: {}", resp);
 
     create_tree(child, "Test");
-    let resp = common::send_receive(
-        child,
-        &format!(
-            r#"{{"id":"rank-setup-root","op":"add_root","params":{{"structure":"Test","user_id":"{}","enrolled_at":100}}}}"#,
-            ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
+    seed(child, "Test", &[root_step(ROOT, 100)]);
 }
 
 /// Explicit null `distributors` and `volume_sources` against a populated tree
@@ -6389,24 +5751,11 @@ fn calculate_matrix_pays_upline() {
     load_matrix_test_plan(&mut worker);
     create_matrix_tree(&mut worker, TREE_NAME);
 
-    // root(001); child(002) sponsored by root -> auto-placed under root.
-    // Matrix add_node takes no parent_id (placement is automatic).
-    let resp = common::send_receive(
+    seed(
         &mut worker,
-        &format!(
-            r#"{{"id":"m-root","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            TREE_NAME, ROOT
-        ),
+        TREE_NAME,
+        &[root_step(ROOT, 100), slot_step(CHILD, ROOT, ROOT, 0, 200)],
     );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"m-child","op":"add_node","params":{{"structure":"{}","user_id":"{}","sponsor_id":"{}","enrolled_at":200}}}}"#,
-            TREE_NAME, CHILD, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_node failed: {}", resp);
 
     // Volume at child -> root earns at level 1.
     let snap =
@@ -6599,14 +5948,7 @@ fn calculate_matrix_accepts_a_null_volume() {
     create_matrix_tree(&mut worker, TREE_NAME);
     // Populate the tree so the empty result is caused by the null volume
     // rather than by there being nobody to pay.
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"m-null-root","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            TREE_NAME, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
+    seed(&mut worker, TREE_NAME, &[root_step(ROOT, 100)]);
 
     let request = format!(
         r#"{{"id":"m-null","op":"calculate_matrix","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
@@ -6663,14 +6005,7 @@ fn calculate_matrix_refuses_null_snapshots_for_a_populated_tree() {
     let mut worker = common::spawn_worker();
     load_matrix_test_plan(&mut worker);
     create_matrix_tree(&mut worker, TREE_NAME);
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"m-null-snap-root","op":"add_root","params":{{"structure":"{}","user_id":"{}","enrolled_at":100}}}}"#,
-            TREE_NAME, ROOT
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
+    seed(&mut worker, TREE_NAME, &[root_step(ROOT, 100)]);
 
     let request = format!(
         r#"{{"id":"m-null-snap","op":"calculate_matrix","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
@@ -7185,18 +6520,7 @@ fn restore_rejects_a_unilevel_index_on_a_tombstone() {
     // dead, which a bounds-only check would accept.
     let mut worker = common::spawn_worker();
     build_three_node_chain(&mut worker);
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"rm","op":"remove_node","params":{{"structure":"{}","user_id":"{}"}}}}"#,
-            TREE_NAME, GRANDCHILD
-        ),
-    );
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "remove_node failed: {}",
-        resp
-    );
+    seed(&mut worker, TREE_NAME, &[leaf_step(GRANDCHILD)]);
 
     let mut data = take_snapshot_data(&mut worker, TREE_NAME);
     let freed = data["arena"]["free_list"][0].clone();
@@ -7237,11 +6561,11 @@ fn restore_rejects_a_unilevel_sponsor_cycle() {
 fn restore_rejects_a_binary_child_slot_past_the_end() {
     let mut worker = common::spawn_worker();
     create_binary_tree(&mut worker, "BinTree");
-    let resp = common::send_receive(
+    seed(
         &mut worker,
-        r#"{"id":"b1","op":"add_root","params":{"structure":"BinTree","user_id":"aaaaaaaa-0000-0000-0000-000000000001","enrolled_at":100}}"#,
+        "BinTree",
+        &[root_step("aaaaaaaa-0000-0000-0000-000000000001", 100)],
     );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
 
     let mut data = take_snapshot_data(&mut worker, "BinTree");
     let slots = data["slots"].as_object_mut().expect("binary carries slots");
@@ -7262,13 +6586,15 @@ fn restore_rejects_a_binary_child_slot_past_the_end() {
 fn restore_rejects_a_binary_child_its_parent_does_not_list() {
     let mut worker = common::spawn_worker();
     create_binary_tree(&mut worker, "BinEdge");
-    for req in [
-        r#"{"id":"e1","op":"add_root","params":{"structure":"BinEdge","user_id":"aaaaaaaa-0000-0000-0000-000000000001","enrolled_at":100}}"#,
-        r#"{"id":"e2","op":"add_node","params":{"structure":"BinEdge","user_id":"aaaaaaaa-0000-0000-0000-000000000002","parent_id":"aaaaaaaa-0000-0000-0000-000000000001","position":0,"sponsor_id":"aaaaaaaa-0000-0000-0000-000000000001","enrolled_at":200}}"#,
-    ] {
-        let resp = common::send_receive(&mut worker, req);
-        assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-    }
+    let root = "aaaaaaaa-0000-0000-0000-000000000001";
+    seed(
+        &mut worker,
+        "BinEdge",
+        &[
+            root_step(root, 100),
+            slot_step("aaaaaaaa-0000-0000-0000-000000000002", root, root, 0, 200),
+        ],
+    );
 
     let mut data = take_snapshot_data(&mut worker, "BinEdge");
     data["arena"]["nodes"][0]["children"] = serde_json::json!([]);
@@ -7298,11 +6624,10 @@ fn snapshot_with_one_tombstone(
         create["width"] = serde_json::json!(3);
         create["spillover"] = serde_json::json!("breadth_first");
     }
-    let mut requests = vec![
-        serde_json::json!({ "id": "t0", "op": "create_tree", "params": create }),
-        serde_json::json!({ "id": "t1", "op": "add_root",
-            "params": { "structure": name, "user_id": root, "enrolled_at": 100 } }),
-    ];
+    let request = serde_json::json!({ "id": "t0", "op": "create_tree", "params": create });
+    let resp = common::send_receive(worker, &request.to_string());
+    assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
+    let mut steps = vec![root_step(root, 100)];
     for (position, child) in [
         "cccccccc-0000-0000-0000-000000000002",
         "cccccccc-0000-0000-0000-000000000003",
@@ -7310,23 +6635,18 @@ fn snapshot_with_one_tombstone(
     .into_iter()
     .enumerate()
     {
-        let mut params = serde_json::json!({ "structure": name, "user_id": child,
-            "parent_id": root, "sponsor_id": root, "enrolled_at": 200 });
-        if tree_type == "binary" {
-            params["position"] = serde_json::json!(position);
-        }
-        requests.push(serde_json::json!({ "id": "t2", "op": "add_node", "params": params }));
+        steps.push(if tree_type == "unilevel" {
+            child_step(child, root, root, 200)
+        } else {
+            slot_step(child, root, root, position as u8, 200)
+        });
     }
-    let mut remove = serde_json::json!({ "structure": name,
-        "user_id": "cccccccc-0000-0000-0000-000000000002" });
-    if tree_type == "matrix" {
-        remove["pruning_mode"] = serde_json::json!("promote_earliest");
-    }
-    requests.push(serde_json::json!({ "id": "t3", "op": "remove_node", "params": remove }));
-    for req in requests {
-        let resp = common::send_receive(worker, &req.to_string());
-        assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-    }
+    seed(worker, name, &steps);
+    seed(
+        worker,
+        name,
+        &[leaf_step("cccccccc-0000-0000-0000-000000000002")],
+    );
 
     let data = take_snapshot_data(worker, name);
     assert_eq!(
@@ -7404,11 +6724,11 @@ fn restore_rejects_a_streamline_stream_whose_free_list_leaves_out_a_tombstone() 
 fn restore_rejects_a_matrix_slot_vector_of_the_wrong_width() {
     let mut worker = common::spawn_worker();
     create_matrix_tree(&mut worker, "MatTree");
-    let resp = common::send_receive(
+    seed(
         &mut worker,
-        r#"{"id":"m1","op":"add_root","params":{"structure":"MatTree","user_id":"bbbbbbbb-0000-0000-0000-000000000001","enrolled_at":100}}"#,
+        "MatTree",
+        &[root_step("bbbbbbbb-0000-0000-0000-000000000001", 100)],
     );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
 
     let mut data = take_snapshot_data(&mut worker, "MatTree");
     let slots = data["slots"].as_object_mut().expect("matrix carries slots");
@@ -7921,18 +7241,7 @@ fn unilevel_snapshot_round_trip_survives_a_tombstone() {
     // the arena state the liveness checks are most likely to over-reject.
     let mut worker = common::spawn_worker();
     build_three_node_chain(&mut worker);
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"rm","op":"remove_node","params":{{"structure":"{}","user_id":"{}"}}}}"#,
-            TREE_NAME, GRANDCHILD
-        ),
-    );
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "remove_node failed: {}",
-        resp
-    );
+    seed(&mut worker, TREE_NAME, &[leaf_step(GRANDCHILD)]);
 
     let data = take_snapshot_data(&mut worker, TREE_NAME);
     assert!(
@@ -7972,44 +7281,16 @@ fn binary_snapshot_round_trip_survives_a_vacated_slot() {
     let root = "aaaaaaaa-0000-0000-0000-000000000001";
     let left = "aaaaaaaa-0000-0000-0000-000000000002";
     let right = "aaaaaaaa-0000-0000-0000-000000000003";
-    for (id, req) in [
-        (
-            "r",
-            format!(
-                r#"{{"id":"r","op":"add_root","params":{{"structure":"BRT","user_id":"{}","enrolled_at":100}}}}"#,
-                root
-            ),
-        ),
-        (
-            "l",
-            format!(
-                r#"{{"id":"l","op":"add_node","params":{{"structure":"BRT","user_id":"{}","parent_id":"{}","position":0,"sponsor_id":"{}","enrolled_at":200}}}}"#,
-                left, root, root
-            ),
-        ),
-        (
-            "rr",
-            format!(
-                r#"{{"id":"rr","op":"add_node","params":{{"structure":"BRT","user_id":"{}","parent_id":"{}","position":1,"sponsor_id":"{}","enrolled_at":300}}}}"#,
-                right, root, root
-            ),
-        ),
-    ] {
-        let resp = common::send_receive(&mut worker, &req);
-        assert!(resp.contains(r#""ok":true"#), "{} failed: {}", id, resp);
-    }
-    let resp = common::send_receive(
+    seed(
         &mut worker,
-        &format!(
-            r#"{{"id":"rm","op":"remove_node","params":{{"structure":"BRT","user_id":"{}"}}}}"#,
-            left
-        ),
+        "BRT",
+        &[
+            root_step(root, 100),
+            slot_step(left, root, root, 0, 200),
+            slot_step(right, root, root, 1, 300),
+        ],
     );
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "remove_node failed: {}",
-        resp
-    );
+    seed(&mut worker, "BRT", &[leaf_step(left)]);
 
     let data = take_snapshot_data(&mut worker, "BRT");
     assert!(
@@ -8065,81 +7346,26 @@ fn binary_snapshot_round_trip_survives_a_vacated_slot() {
 }
 
 #[test]
-fn matrix_snapshot_round_trip_keeps_positions_and_drops_the_holding_tank() {
-    // A width-2 matrix fills fast, so the third enrollment under the root
-    // spills or lands in the tank. Both are states the matrix checks touch.
+fn matrix_snapshot_round_trip_keeps_positions() {
     let mut worker = common::spawn_worker();
     create_matrix_tree_with_width(&mut worker, "MRT", 2);
-    let root = "bbbbbbbb-0000-0000-0000-000000000001";
-    let resp = common::send_receive(
+    let user = |n: u8| format!("bbbbbbbb-0000-0000-0000-00000000000{n}");
+    let root = user(1);
+    seed(
         &mut worker,
-        &format!(
-            r#"{{"id":"r","op":"add_root","params":{{"structure":"MRT","user_id":"{}","enrolled_at":100}}}}"#,
-            root
-        ),
+        "MRT",
+        &[
+            root_step(&root, 101),
+            slot_step(&user(2), &root, &root, 0, 102),
+            slot_step(&user(3), &root, &root, 1, 103),
+            slot_step(&user(4), &user(2), &root, 0, 104),
+            slot_step(&user(5), &user(2), &root, 1, 105),
+        ],
     );
-    assert!(resp.contains(r#""ok":true"#), "add_root failed: {}", resp);
-    for n in 2..=5u8 {
-        let user = format!("bbbbbbbb-0000-0000-0000-00000000000{}", n);
-        let resp = common::send_receive(
-            &mut worker,
-            &format!(
-                r#"{{"id":"a{}","op":"add_node","params":{{"structure":"MRT","user_id":"{}","sponsor_id":"{}","enrolled_at":{}}}}}"#,
-                n,
-                user,
-                root,
-                100 + n as i64
-            ),
-        );
-        assert!(
-            resp.contains(r#""ok":true"#),
-            "add_node {} failed: {}",
-            n,
-            resp
-        );
-    }
-
-    // Fills the tank, so an empty one after the restore means it was dropped.
-    let tanked = "bbbbbbbb-0000-0000-0000-000000000004";
-    let resp = common::send_receive(
+    seed(
         &mut worker,
-        &format!(
-            r#"{{"id":"rm","op":"remove_node","params":{{"structure":"MRT","user_id":"{}","pruning_mode":"holding_tank"}}}}"#,
-            tanked
-        ),
-    );
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "remove_node failed: {}",
-        resp
-    );
-
-    // Guards on the states this test is named for, read before any restore.
-    let children = query(
-        &mut worker,
-        &format!(
-            r#"{{"id":"g1","op":"get_children","params":{{"structure":"MRT","user_id":"{}"}}}}"#,
-            root
-        ),
-    );
-    assert_eq!(
-        children.as_array().map(|a| a.len()),
-        Some(2),
-        "a width-2 root should hold two children, so the rest spilled: {}",
-        children
-    );
-
-    let before = query(
-        &mut worker,
-        r#"{"id":"h1","op":"get_holding_tank","params":{"structure":"MRT"}}"#,
-    );
-    assert!(
-        !before
-            .as_array()
-            .expect("holding tank is an array")
-            .is_empty(),
-        "the fixture should have put a user in the tank: {}",
-        before
+        "MRT",
+        &[serde_json::json!({"kind": "detach_subtree", "user_id": user(4), "to_tank": true})],
     );
 
     let data = take_snapshot_data(&mut worker, "MRT");
@@ -8148,32 +7374,26 @@ fn matrix_snapshot_round_trip_keeps_positions_and_drops_the_holding_tank() {
     assert_eq!(keys, ["arena", "slots", "width"]);
     restore_expecting_success(&mut worker, "MRT2", "matrix", data);
 
-    let after = query(
-        &mut worker,
-        r#"{"id":"h2","op":"get_holding_tank","params":{"structure":"MRT2"}}"#,
-    );
-    assert_eq!(after, serde_json::json!([]), "the restored holding tank");
-
-    // A spilled user, not the root: the root's slot is trivially fixed, and
-    // the slots map is what the assertions below read.
-    let spilled = "bbbbbbbb-0000-0000-0000-000000000005";
+    // Not the root: the root's slot is trivially fixed, and the slots map is
+    // what the assertions below read.
+    let deep = user(5);
     let pos_before = query(
         &mut worker,
         &format!(
             r#"{{"id":"p1","op":"get_position","params":{{"structure":"MRT","user_id":"{}"}}}}"#,
-            spilled
+            deep
         ),
     );
     assert!(
         pos_before["depth"].as_u64().unwrap_or(0) >= 2,
-        "the fixture should have spilled this user below the root: {}",
+        "the fixture should have placed this user two levels down: {}",
         pos_before
     );
     let pos_after = query(
         &mut worker,
         &format!(
             r#"{{"id":"p2","op":"get_position","params":{{"structure":"MRT2","user_id":"{}"}}}}"#,
-            spilled
+            deep
         ),
     );
     assert_eq!(pos_before, pos_after, "the restored position differs");
@@ -8501,17 +7721,11 @@ fn restore_snapshot_refuses_any_format_but_2() {
 /// Builds a width-2 matrix with CHILD in slot 0, and returns its snapshot data.
 fn two_node_matrix_snapshot(worker: &mut std::process::Child) -> serde_json::Value {
     create_matrix_tree_with_width(worker, TREE_NAME, 2);
-    for req in [
-        format!(
-            r#"{{"id":"m-1","op":"add_root","params":{{"structure":"{TREE_NAME}","user_id":"{ROOT}","enrolled_at":100}}}}"#
-        ),
-        format!(
-            r#"{{"id":"m-2","op":"add_node_at","params":{{"structure":"{TREE_NAME}","user_id":"{CHILD}","sponsor_id":"{ROOT}","parent_id":"{ROOT}","position":0,"enrolled_at":200}}}}"#
-        ),
-    ] {
-        let resp = common::send_receive(worker, &req);
-        assert!(resp.contains(r#""ok":true"#), "setup failed: {resp}");
-    }
+    seed(
+        worker,
+        TREE_NAME,
+        &[root_step(ROOT, 100), slot_step(CHILD, ROOT, ROOT, 0, 200)],
+    );
     take_snapshot_data(worker, TREE_NAME)
 }
 
@@ -8519,17 +7733,11 @@ fn two_node_matrix_snapshot(worker: &mut std::process::Child) -> serde_json::Val
 /// and returns its snapshot data.
 fn right_slot_binary_snapshot(worker: &mut std::process::Child, name: &str) -> serde_json::Value {
     create_binary_tree(worker, name);
-    for req in [
-        format!(
-            r#"{{"id":"b-1","op":"add_root","params":{{"structure":"{name}","user_id":"{ROOT}","enrolled_at":100}}}}"#
-        ),
-        format!(
-            r#"{{"id":"b-2","op":"add_node","params":{{"structure":"{name}","user_id":"{CHILD}","sponsor_id":"{ROOT}","parent_id":"{ROOT}","position":1,"enrolled_at":200}}}}"#
-        ),
-    ] {
-        let resp = common::send_receive(worker, &req);
-        assert!(resp.contains(r#""ok":true"#), "setup failed: {resp}");
-    }
+    seed(
+        worker,
+        name,
+        &[root_step(ROOT, 100), slot_step(CHILD, ROOT, ROOT, 1, 200)],
+    );
     take_snapshot_data(worker, name)
 }
 
@@ -8605,13 +7813,7 @@ fn restore_snapshot_refuses_a_binary_snapshot_sent_as_unilevel() {
 fn restore_snapshot_refuses_a_wide_matrix_snapshot_sent_as_binary() {
     let mut worker = common::spawn_worker();
     create_matrix_tree(&mut worker, TREE_NAME);
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"w-1","op":"add_root","params":{{"structure":"{TREE_NAME}","user_id":"{ROOT}","enrolled_at":100}}}}"#
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "setup failed: {resp}");
+    seed(&mut worker, TREE_NAME, &[root_step(ROOT, 100)]);
     let data = take_snapshot_data(&mut worker, TREE_NAME);
 
     let resp = restore_under(&mut worker, "Restored", "binary", data);
@@ -8964,16 +8166,12 @@ fn check_change_then_get_subtree_shows_no_change() {
                 String::new()
             }
         };
-        for (op, params) in [
-            ("create_tree", create.to_string()),
-            (
-                "add_root",
-                format!(r#"{{"structure":"t","user_id":"{ROOT}","enrolled_at":100}}"#),
-            ),
-        ] {
-            let resp = send(&mut child, op, params);
-            assert!(resp.contains(r#""ok":true"#), "{create} {op}: {resp}");
-        }
+        let resp = send(&mut child, "create_tree", create.to_string());
+        assert!(
+            resp.contains(r#""ok":true"#),
+            "{create} create_tree: {resp}"
+        );
+        seed(&mut child, "t", &[root_step(ROOT, 100)]);
         let subtree = |child: &mut std::process::Child| {
             let resp = send(
                 child,

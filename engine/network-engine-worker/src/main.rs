@@ -221,8 +221,10 @@ mod tests {
         assert_ok(&dispatch(
             state,
             &req(
-                "add_root",
-                serde_json::json!({"structure": name, "user_id": ROOT, "enrolled_at": 1}),
+                "apply_change",
+                serde_json::json!({"structure": name, "event_id": "e-0", "steps": [
+                    {"kind": "place_root", "user_id": ROOT, "enrolled_at": 1},
+                ]}),
             ),
         ));
         state.unusable.insert(name.into(), unusable());
@@ -563,8 +565,8 @@ mod tests {
         let write = dispatch(
             state,
             &req(
-                "add_node",
-                serde_json::json!({"structure": "t", "user_id": MISSING, "parent_id": ROOT, "sponsor_id": ROOT, "enrolled_at": 9}),
+                "apply_change",
+                serde_json::json!({"structure": "t", "event_id": "e-9", "steps": [place(MISSING, ROOT, 9)]}),
             ),
         );
         assert_eq!(code(&write), "TREE_UNUSABLE", "{}", message(&write));

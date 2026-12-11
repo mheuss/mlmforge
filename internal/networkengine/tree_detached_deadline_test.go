@@ -30,66 +30,6 @@ func (d *deadlines) requireOneFlatDeadline(t *testing.T, site string) {
 	assert.Greater(t, d.left[0], storeWriteTimeout-time.Second, site)
 }
 
-type undoDeadlineStore struct {
-	*MemoryTreeStore
-	deadlines
-}
-
-func (s *undoDeadlineStore) UndoRootProjection(ctx context.Context, treeID, userID string, eventVersion int64) error {
-	s.record(ctx)
-	return s.MemoryTreeStore.UndoRootProjection(ctx, treeID, userID, eventVersion)
-}
-
-func TestDetachedDeadline_UndoRootProjection(t *testing.T) {
-	tr := &reconcileTransport{
-		models:      []modeledReply{modelRootHeldOnAddRoot},
-		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
-		position: &EnginePosition{
-			UserID: posUser, Depth: 0,
-			EnrolledAt: posEnrolled.Add(72 * time.Hour).Unix(),
-		},
-	}
-	store := &undoDeadlineStore{MemoryTreeStore: NewMemoryTreeStore()}
-	c := NewTreeEventConsumer(store, newEngineClientWithTransport(tr))
-	c.retryDelay = 0
-
-	err := deliver(context.Background(), c, makeEvent(EventTypeRootAdded, rootPayload()))
-
-	require.Error(t, err)
-	store.requireOneFlatDeadline(t, "UndoRootProjection")
-}
-
-type readBackDeadlineStore struct {
-	*deleteRecordingStore
-	deadlines
-}
-
-func (s *readBackDeadlineStore) GetNodeIncludingRemoved(ctx context.Context, treeID, userID string) (*TreeNodeRow, error) {
-	s.record(ctx)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return s.deleteRecordingStore.GetNodeIncludingRemoved(ctx, treeID, userID)
-}
-
-func TestDetachedDeadline_RootReadBack(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	tr := &reconcileTransport{
-		models:      []modeledReply{modelRootHeldOnAddRoot},
-		mutationErr: &EngineError{Code: engineCodeRootAlreadyExists},
-		onMutation:  cancel,
-	}
-	store := &readBackDeadlineStore{deleteRecordingStore: &deleteRecordingStore{MemoryTreeStore: NewMemoryTreeStore()}}
-	c := NewTreeEventConsumer(store, newEngineClientWithTransport(tr))
-	c.retryDelay = time.Minute
-
-	err := deliver(ctx, c, makeEvent(EventTypeRootAdded, rootPayload()))
-
-	require.ErrorIs(t, err, context.Canceled)
-	store.requireOneFlatDeadline(t, "GetNodeIncludingRemoved")
-}
-
 type projectedVersionDeadlineStore struct {
 	TreeStore
 	deadlines

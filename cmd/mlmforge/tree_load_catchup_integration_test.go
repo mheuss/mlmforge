@@ -29,20 +29,20 @@ func appendUnprojected(t *testing.T, events platform.EventStore, tree string, ex
 	return stored[0]
 }
 
-// failingRemovalStore fails its first ProjectRemoval and passes every other
+// failingRemovalStore fails its first ProjectChange and passes every other
 // call through.
 type failingRemovalStore struct {
 	networkengine.TreeStore
 	removals int
 }
 
-func (s *failingRemovalStore) ProjectRemoval(ctx context.Context, treeID string, r networkengine.RemovalProjection,
+func (s *failingRemovalStore) ProjectChange(ctx context.Context, treeID string, r networkengine.RemovalProjection,
 	removalEventID string, eventVersion int64) error {
 	s.removals++
 	if s.removals == 1 {
-		return errors.New("failingRemovalStore: first ProjectRemoval refused")
+		return errors.New("failingRemovalStore: first ProjectChange refused")
 	}
-	return s.TreeStore.ProjectRemoval(ctx, treeID, r, removalEventID, eventVersion)
+	return s.TreeStore.ProjectChange(ctx, treeID, r, removalEventID, eventVersion)
 }
 
 // streamLastVersion reads the version of a tree stream's last event, or 0 for
@@ -57,13 +57,13 @@ func streamLastVersion(t *testing.T, events platform.EventStore, tree string) in
 	return last.Version
 }
 
-// failingAddEngine refuses every placement and passes every other call through.
-type failingAddEngine struct {
-	networkengine.TreeRebuilder
+// committedInsertStore reports an error for every insert it makes.
+type committedInsertStore struct {
+	networkengine.TreeStore
 }
 
-func (failingAddEngine) AddNode(context.Context, string, string, string, string, int64, ...networkengine.AddNodeOption) error {
-	return errors.New("failingAddEngine: add_node refused")
+func (s committedInsertStore) ProjectInsert(ctx context.Context, node networkengine.TreeNodeRow, version int64) error {
+	return errors.Join(s.TreeStore.ProjectInsert(ctx, node, version), errors.New("committedInsertStore: connection reset"))
 }
 
 // activeSponsorsOf maps each active user in tree to the sponsor its row names.
@@ -297,7 +297,7 @@ func TestTreeLoad_PrintsTheSameLineForAnEmptyStream(t *testing.T) {
 
 // When the engine fails after the insert commits, reportWrite has to map the
 // write to exit 0 and say the store is current.
-func TestTreePlace_ExitsZeroWhenTheEngineFailsAfterTheInsertCommits(t *testing.T) {
+func TestTreePlace_ExitsZeroWhenTheInsertCommitsAndReportsAnError(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
@@ -310,9 +310,9 @@ func TestTreePlace_ExitsZeroWhenTheEngineFailsAfterTheInsertCommits(t *testing.T
 	engine, err := networkengine.NewEngineClient(t.Context(), worker)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = engine.Stop() })
-	w := networkengine.NewTreeWriter(platform.NewPostgresEventStore(pool), networkengine.NewPostgresTreeStore(pool),
-		networkengine.NewMemorySnapshotStore(), failingAddEngine{TreeRebuilder: engine},
-		networkengine.NewPostgresTreeLocker(pgContainer.DSN))
+	w := networkengine.NewTreeWriter(platform.NewPostgresEventStore(pool),
+		committedInsertStore{TreeStore: networkengine.NewPostgresTreeStore(pool)},
+		networkengine.NewMemorySnapshotStore(), engine, networkengine.NewPostgresTreeLocker(pgContainer.DSN))
 	res, err := w.Place(t.Context(), networkengine.PlaceRequest{TreeID: tree, UserID: child, ParentID: root,
 		SponsorID: root, EnrolledAt: time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)})
 	var stdout, stderr bytes.Buffer
@@ -320,6 +320,6 @@ func TestTreePlace_ExitsZeroWhenTheEngineFailsAfterTheInsertCommits(t *testing.T
 	cliErr := reportWrite(t.Context(), &stdout, &stderr, res, err)
 
 	require.Equal(t, 0, exitCode(cliErr))
-	require.Contains(t, stderr.String(), "failingAddEngine: add_node refused")
+	require.Contains(t, stderr.String(), "committedInsertStore: connection reset")
 	require.Contains(t, stderr.String(), "The tree's projected version is 2.")
 }

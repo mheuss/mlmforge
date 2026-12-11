@@ -36,15 +36,27 @@ func stuckPlacement(t *testing.T, env *writerEnv) platform.Event {
 	return stuck
 }
 
+// stuckRow appends a placement of writerChild naming a sponsor the tree does
+// not hold, and stores its row.
+func stuckRow(t *testing.T, env *writerEnv) platform.Event {
+	t.Helper()
+	mustAddRoot(t, env, treeTypeUnilevel)
+	p := absentSponsorPlacement()
+	stuck := appendDirect(t, env.events, EventTypeNodePlaced, p)
+	require.NoError(t, env.store.ProjectInsert(context.Background(), TreeNodeRow{
+		ID: stuck.ID, TreeID: p.TreeID, UserID: p.UserID, ParentID: &p.ParentID, SponsorID: &p.SponsorID,
+		Depth: 1, EnrolledAt: p.EnrolledAt,
+	}, stuck.Version))
+	return stuck
+}
+
 // unprojectedRemoval places writerChild, then appends its removal without
 // projecting it.
 func unprojectedRemoval(t *testing.T, env *writerEnv) platform.Event {
 	t.Helper()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	mustPlace(t, env, writerChild, nil)
-	return appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
-	})
+	return appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild))
 }
 
 // appendRejection appends a rejection naming stuck, and projects nothing.
@@ -105,7 +117,7 @@ func TestTreeWriter_LoadRefusesAPendingRejection(t *testing.T) {
 
 func TestTreeWriter_APendingRejectionCarriesTheLoadError(t *testing.T) {
 	env := newWriterEnv()
-	stuck := stuckPlacement(t, env)
+	stuck := stuckRow(t, env)
 	rejection := appendRejection(t, env, stuck)
 	w, _ := env.writer()
 
@@ -122,7 +134,7 @@ func TestTreeWriter_APendingRejectionCarriesTheLoadError(t *testing.T) {
 
 func TestTreeWriter_ALoadErrorStandsWhenNoRejectionIsPending(t *testing.T) {
 	env := newWriterEnv()
-	stuckPlacement(t, env)
+	stuckRow(t, env)
 	w, _ := env.writer()
 
 	_, err := w.Place(context.Background(), placeRequest(testUserUUID(4), nil))
@@ -134,7 +146,7 @@ func TestTreeWriter_ALoadErrorStandsWhenNoRejectionIsPending(t *testing.T) {
 
 func TestTreeWriter_AFailedReadAfterAFailedLoadLeavesTheLoadError(t *testing.T) {
 	env := newWriterEnv()
-	stuckPlacement(t, env)
+	stuckRow(t, env)
 	events := &lastEventFailingEvents{MemoryEventStore: env.events.(*platform.MemoryEventStore),
 		err: errors.New("connection reset")}
 	w := NewTreeWriter(events, env.store, env.snapshots, newFakeWriterEngine(), env.locker)
@@ -203,22 +215,22 @@ func TestTreeWriterCatchUp_RefusesAPendingRejectionWithoutHandlingIt(t *testing.
 	assert.Equal(t, int64(2), version)
 }
 
-func TestTreeWriterCatchUp_RedeliversAnAppliedRejection(t *testing.T) {
+func TestTreeWriterCatchUp_SkipsAnAppliedRejection(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	mustPlace(t, env, writerChild, nil)
 	placed := streamEvents(t, env.events, TreeStreamName(writerTree))[1]
 	rejection := appendRejection(t, env, placed)
-	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, placed.ID, 3))
+	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, placed.ID, rejection.ID, 3))
 	w, engine := env.writer()
 
 	res, err := w.Place(context.Background(), placeRequest(writerOther, nil))
 
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
-	assert.Equal(t, &CaughtUpEvent{EventID: rejection.ID, Version: 3, Type: EventTypeEventRejected}, res.CaughtUp)
+	assert.Nil(t, res.CaughtUp)
 	assert.Equal(t, int64(4), res.Version)
-	assert.Len(t, engine.checks, 1)
+	assert.Len(t, engine.checkedSteps, 1)
 }
 
 func TestTreeWriter_RefusesAnAppliedRejectionThatNamesTheWrongEvent(t *testing.T) {
@@ -227,7 +239,7 @@ func TestTreeWriter_RefusesAnAppliedRejectionThatNamesTheWrongEvent(t *testing.T
 		mutate func(p *EventRejectedPayload)
 	}{
 		{"another event's ID", func(p *EventRejectedPayload) { p.RejectedEventID = uuid.NewString() }},
-		{"another type", func(p *EventRejectedPayload) { p.RejectedType = EventTypeNodeRemoved }},
+		{"another type", func(p *EventRejectedPayload) { p.RejectedType = EventTypeNodesChanged }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -239,7 +251,7 @@ func TestTreeWriter_RefusesAnAppliedRejectionThatNamesTheWrongEvent(t *testing.T
 				RejectedType: EventTypeNodePlaced, Reason: "appended by the test"}
 			c.mutate(&p)
 			bad := appendDirect(t, env.events, EventTypeEventRejected, p)
-			require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), 3))
+			require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), testNodeUUID(90), 3))
 			want := fmt.Sprintf("rejection %s at version 3 of stream %s names event %s (%s), and version 2 holds event %s (%s); nothing was appended",
 				bad.ID, TreeStreamName(writerTree), p.RejectedEventID, p.RejectedType, placed.ID, EventTypeNodePlaced) +
 				fmt.Sprintf("; the build had also failed: load tree %s; nothing was appended: build tree %s at stage replay: "+
@@ -294,7 +306,7 @@ func TestTreeWriterCatchUp_RefusesAnAppliedRejectionThatNamesTheWrongEvent(t *te
 		TreeID: writerTree, RejectedEventID: other, RejectedVersion: 2,
 		RejectedType: EventTypeNodePlaced, Reason: "appended by the test",
 	})
-	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), 3))
+	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), testNodeUUID(90), 3))
 	w, _ := env.writer()
 
 	_, err := w.catchUp(context.Background(), writerTree, stream, unilevelShape, bad, 3, true)
@@ -354,7 +366,7 @@ func TestTreeWriter_APendingRejectionWhosePayloadDoesNotDecodeIsRefused(t *testi
 			mustAddRoot(t, env, treeTypeUnilevel)
 			mustPlace(t, env, writerChild, nil)
 		}, false},
-		{"after a failed load", func(t *testing.T, env *writerEnv) { stuckPlacement(t, env) }, true},
+		{"after a failed load", func(t *testing.T, env *writerEnv) { stuckRow(t, env) }, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -396,7 +408,7 @@ func TestTreeWriter_RefusesAnAppliedRejectionWithATamperedVersion(t *testing.T) 
 		TreeID: writerTree, RejectedEventID: placed.ID, RejectedVersion: 1,
 		RejectedType: EventTypeNodePlaced, Reason: "appended by the test",
 	})
-	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), 3))
+	require.NoError(t, env.store.ProjectRejection(context.Background(), writerTree, testNodeUUID(77), testNodeUUID(90), 3))
 	want := fmt.Sprintf("rejection %s at version 3 of stream %s names rejected version 1, not 2; nothing was appended", bad.ID, stream) +
 		fmt.Sprintf("; the build had also failed: load tree %s; nothing was appended: build tree %s at stage replay: "+
 			"reached version 1 of projected version 3; event %s at version 3 of type %s failed; "+
@@ -453,7 +465,7 @@ func rejectionIn(t *testing.T, env *writerEnv) (platform.Event, EventRejectedPay
 
 func TestTreeWriterReject_RejectsAPlacementWhoseRowStopsTheLoad(t *testing.T) {
 	env := newWriterEnv()
-	stuck := stuckPlacement(t, env)
+	stuck := stuckRow(t, env)
 	w, engine := env.writer()
 
 	res, err := w.Reject(context.Background(), rejectRequest(stuck.ID))
@@ -483,7 +495,7 @@ func TestTreeWriterReject_RejectsAPlacementWhoseRowStopsTheLoad(t *testing.T) {
 	next, _ := env.writer()
 	placed, err := next.Place(context.Background(), placeRequest(testUserUUID(4), nil))
 	require.NoError(t, err)
-	assert.Equal(t, &CaughtUpEvent{EventID: rejection.ID, Version: 3, Type: EventTypeEventRejected}, placed.CaughtUp)
+	assert.Nil(t, placed.CaughtUp)
 	assert.Equal(t, int64(4), placed.Version)
 }
 
@@ -497,32 +509,31 @@ func TestTreeWriterReject_RejectsAPlacementTheEngineRefusesOnItsFirstDelivery(t 
 
 	require.NoError(t, err)
 	assert.Equal(t, RejectOutcomeRejected, res.Outcome)
-	var engineErr *EngineError
-	require.ErrorAs(t, res.RetryErr, &engineErr)
-	assert.Equal(t, "SPONSOR_NOT_FOUND", engineErr.Code)
+	requireStepRefusal(t, res.RetryErr, "SPONSOR_NOT_FOUND")
 	row, err := env.store.GetNodeIncludingRemoved(context.Background(), writerTree, writerChild)
 	require.NoError(t, err)
-	require.NotNil(t, row)
-	assert.NotNil(t, row.RemovedAt)
+	assert.Nil(t, row)
 }
 
-func TestTreeWriterReject_RejectsACompensatedRoot(t *testing.T) {
+func TestTreeWriterReject_RejectsARootTheEngineRefuses(t *testing.T) {
 	env := newWriterEnv()
 	root := appendDirect(t, env.events, EventTypeRootAdded, rootAddedPayload())
+	refusal := fakeEngineError(engineCodeChangeStepRefused, "step 0 (place_root) refused: scripted")
 	trigger, engine := env.writer()
-	engine.failAdd[writerRoot] = fakeEngineError(engineCodeRootAlreadyExists, "scripted: compensated root")
+	engine.failAdd[writerRoot] = refusal
 	second := testUserUUID(5)
 	addSecond := AddRootRequest{TreeID: writerTree, UserID: second, SponsorID: second, TreeType: treeTypeUnilevel, EnrolledAt: writeTime}
 	_, err := trigger.AddRoot(context.Background(), addSecond)
 	var failed *CatchUpFailedError
 	require.ErrorAs(t, err, &failed, "the trigger write did not return a CatchUpFailedError")
-	w, _ := env.writer()
+	w, engine := env.writer()
+	engine.failAdd[writerRoot] = refusal
 
 	res, err := w.Reject(context.Background(), rejectRequest(root.ID))
 
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
-	require.ErrorIs(t, res.RetryErr, ErrReplayedPlacement)
+	require.ErrorIs(t, res.RetryErr, refusal)
 	version, _, err := env.store.ProjectedVersion(context.Background(), writerTree)
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), version)
@@ -551,9 +562,7 @@ func TestReject_RemovalLeavesUserActive(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, grandchild.ProjectionErr)
-	removal := appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
-	})
+	removal := appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild))
 	w, _ := env.writer()
 
 	res, err := w.Reject(context.Background(), rejectRequest(removal.ID))
@@ -663,9 +672,7 @@ func TestTreeWriterReject_RefusesALoadFailureTheTieRuleDoesNotAccept(t *testing.
 			mustAddRoot(t, env, treeTypeUnilevel)
 			mustPlace(t, env, writerChild, nil)
 			require.NoError(t, env.store.insertNode(context.Background(), orphanRow()))
-			removal := appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-				TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
-			})
+			removal := appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild))
 			w, _ := env.writer()
 			return w, removal
 		}},
@@ -694,7 +701,7 @@ func TestTreeWriterReject_RefusesALoadFailureTheTieRuleDoesNotAccept(t *testing.
 	}
 }
 
-func TestTreeWriterReject_AFirstRunWhoseRetryIsNotEvidenceCommitsTheRowThenTheLoadRuleRejects(t *testing.T) {
+func TestTreeWriterReject_AFirstRunWhoseRetryIsNotEvidenceStoresNothingAndTheNextRunRejects(t *testing.T) {
 	env := newWriterEnv()
 	ctx := context.Background()
 	mustAddRoot(t, env, treeTypeUnilevel)
@@ -706,18 +713,16 @@ func TestTreeWriterReject_AFirstRunWhoseRetryIsNotEvidenceCommitsTheRowThenTheLo
 
 	require.ErrorContains(t, err, "returned an error that is not one reject-event accepts as evidence; nothing was appended")
 	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 2)
-	row, err := env.store.GetNode(ctx, writerTree, writerChild)
+	row, err := env.store.GetNodeIncludingRemoved(ctx, writerTree, writerChild)
 	require.NoError(t, err)
-	require.NotNil(t, row, "the refused first run's retry did not commit the row")
-	assert.Equal(t, stuck.ID, row.ID)
+	require.Nil(t, row)
 
 	second, _ := env.writer()
 	res, err := second.Reject(ctx, rejectRequest(stuck.ID))
 
 	require.NoError(t, err)
 	assert.Equal(t, RejectOutcomeRejected, res.Outcome)
-	var rejected *TreeLoadRejectedError
-	require.ErrorAs(t, res.RetryErr, &rejected)
+	requireStepRefusal(t, res.RetryErr, "SPONSOR_NOT_FOUND")
 }
 
 func TestTreeWriterReject_StoresATrimmedReasonAndCanonicalIDs(t *testing.T) {
@@ -822,10 +827,7 @@ func TestTreeWriterReject_AFailedAppendLeavesTheOutcomeEmpty(t *testing.T) {
 	assert.Empty(t, res.Outcome)
 	assert.Empty(t, res.EventID)
 	assert.Zero(t, res.Version)
-	var retryRejected *TreeLoadRejectedError
-	if assert.ErrorAs(t, res.RetryErr, &retryRejected) {
-		assert.Equal(t, TreeLoadDataInvalid, retryRejected.Kind)
-	}
+	requireStepRefusal(t, res.RetryErr, "SPONSOR_NOT_FOUND")
 	assert.Equal(t, stuck.ID, res.RejectedEventID)
 	assert.Len(t, streamEvents(t, env.events, stream), 2)
 }
@@ -919,12 +921,12 @@ type rejectionFailingStore struct {
 	failures int
 }
 
-func (s *rejectionFailingStore) ProjectRejection(ctx context.Context, treeID, rejectedEventID string, eventVersion int64) error {
+func (s *rejectionFailingStore) ProjectRejection(ctx context.Context, treeID, rejectedEventID, rejectionEventID string, eventVersion int64) error {
 	if s.failures > 0 {
 		s.failures--
 		return errors.New("connection reset by peer")
 	}
-	return s.TreeStore.ProjectRejection(ctx, treeID, rejectedEventID, eventVersion)
+	return s.TreeStore.ProjectRejection(ctx, treeID, rejectedEventID, rejectionEventID, eventVersion)
 }
 
 func TestTreeWriterReject_ARerunProjectsAPendingRejectionAndAppendsNothing(t *testing.T) {
@@ -942,13 +944,13 @@ func TestTreeWriterReject_ARerunProjectsAPendingRejectionAndAppendsNothing(t *te
 	assert.Equal(t, int64(3), first.Version)
 	assert.Equal(t, stuck.ID, first.RejectedEventID)
 	require.ErrorContains(t, first.ProjectionErr, "connection reset by peer")
-	assert.Equal(t, &ProjectionObservation{Version: 2, Found: true}, first.Observed)
+	assert.Equal(t, &ProjectionObservation{Version: 1, Found: true}, first.Observed)
 
 	second, err := w.Reject(ctx, rejectRequest(stuck.ID))
 	require.NoError(t, err)
 	assert.Equal(t, RejectOutcomeResumed, second.Outcome)
 	require.ErrorContains(t, second.ProjectionErr, "connection reset by peer")
-	assert.Equal(t, &ProjectionObservation{Version: 2, Found: true}, second.Observed)
+	assert.Equal(t, &ProjectionObservation{Version: 1, Found: true}, second.Observed)
 
 	third, err := w.Reject(ctx, rejectRequest(stuck.ID))
 	require.NoError(t, err)
@@ -1016,7 +1018,7 @@ func TestTreeWriterReject_RefusesAResumedRejectionThatNamesTheWrongEvent(t *test
 		mutate func(p *EventRejectedPayload)
 	}{
 		{"another event's ID", func(p *EventRejectedPayload) { p.RejectedEventID = uuid.NewString() }},
-		{"another type", func(p *EventRejectedPayload) { p.RejectedType = EventTypeNodeRemoved }},
+		{"another type", func(p *EventRejectedPayload) { p.RejectedType = EventTypeNodesChanged }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1203,7 +1205,7 @@ func TestTreeWriterReject_CarriesTheLoadsWarnings(t *testing.T) {
 	env := newWriterEnv()
 	removal := unprojectedRemoval(t, env)
 	requireStored(t, context.Background(), env.snapshots,
-		Snapshot{TreeID: writerTree, Version: 9, TreeType: treeTypeUnilevel, Data: []byte(`{}`)})
+		Snapshot{TreeID: writerTree, Version: 9, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: []byte(`{}`)})
 	w, _ := env.writer()
 
 	res, _ := w.Reject(context.Background(), rejectRequest(removal.ID))
@@ -1221,7 +1223,7 @@ func TestTreeWriterReject_AFailedDropIsNotEvidence(t *testing.T) {
 	require.NoError(t, seeding.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix()))
 	taken, err := seeding.TakeSnapshot(ctx, writerTree)
 	require.NoError(t, err)
-	requireStored(t, ctx, env.snapshots, Snapshot{TreeID: writerTree, Version: 2, TreeType: taken.TreeType, Data: taken.Data})
+	requireStored(t, ctx, env.snapshots, Snapshot{TreeID: writerTree, Version: 2, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})
 	before := streamEvents(t, env.events, TreeStreamName(writerTree))
 	w, engine := env.writer()
 	engine.restoreErr = fakeHandlerPanic()

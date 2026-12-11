@@ -24,6 +24,8 @@ type TreeMutator interface {
 	// RemoveMatrixNode removes a node from a matrix tree in the given pruning
 	// mode and returns what the removal changed.
 	RemoveMatrixNode(ctx context.Context, structure, userID string, mode PruningMode) (*MatrixRemovalResult, error)
+	// ApplyChange applies a change set whole, or returns the engine's refusal.
+	ApplyChange(ctx context.Context, structure string, steps []ChangeStep, eventID string) (ApplyChangeResult, error)
 }
 
 // Compile-time check: EngineClient must satisfy TreeMutator.
@@ -52,6 +54,8 @@ var _ TreeEngine = (*EngineClient)(nil)
 type TreeEngineChecker interface {
 	TreeEngine
 	CheckMutation(ctx context.Context, structure string, m Mutation) error
+	// CheckChange asks whether ApplyChange would accept steps, changing nothing.
+	CheckChange(ctx context.Context, structure string, steps []ChangeStep) error
 }
 
 var _ TreeEngineChecker = (*EngineClient)(nil)
@@ -60,9 +64,10 @@ var _ TreeEngineChecker = (*EngineClient)(nil)
 type TreeRebuilder interface {
 	TreeEngineChecker
 	StructureDropper
+	treeReader
 	GetDownline(ctx context.Context, structure, userID string, depth uint32) ([]EngineNode, error)
 	TakeSnapshot(ctx context.Context, structure string) (*SnapshotResultDTO, error)
-	RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error
+	RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error
 }
 
 var _ TreeRebuilder = (*EngineClient)(nil)

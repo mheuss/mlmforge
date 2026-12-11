@@ -361,15 +361,15 @@ func TestPostgresTreeStore_RemovalStampLookupReadsOnlyTheStampedRow(t *testing.T
 	// Enough rows that a sequential scan costs more than the index. At 50
 	// rows Postgres was seen to prefer the scan with the index present.
 	_, err := store.pool.Exec(ctx, `
-		INSERT INTO tree_nodes (tree_id, user_id, depth, enrolled_at, removed_at, removed_by_event_id)
-		SELECT $1, gen_random_uuid(), 1, now(),
+		INSERT INTO tree_nodes (tree_id, user_id, depth, enrolled_at, placed_version, removed_at, removed_by_event_id)
+		SELECT $1, gen_random_uuid(), 1, now(), 1,
 		       CASE WHEN g % 2 = 0 THEN now() END,
 		       CASE WHEN g % 2 = 0 THEN gen_random_uuid() END
 		FROM generate_series(1, 5000) g`, tree1)
 	require.NoError(t, err)
 	_, err = store.pool.Exec(ctx, `
-		INSERT INTO tree_nodes (tree_id, user_id, depth, enrolled_at, removed_at, removed_by_event_id)
-		VALUES ($1, gen_random_uuid(), 1, now(), now(), $2)`, tree1, stamp)
+		INSERT INTO tree_nodes (tree_id, user_id, depth, enrolled_at, placed_version, removed_at, removed_by_event_id)
+		VALUES ($1, gen_random_uuid(), 1, now(), 1, now(), $2)`, tree1, stamp)
 	require.NoError(t, err)
 	_, err = store.pool.Exec(ctx, `ANALYZE tree_nodes`)
 	require.NoError(t, err)
@@ -487,19 +487,23 @@ func TestPostgresTreeStore_ProjectsALargeRemovalInsideTheWriteTimeout(t *testing
 	rows, r, p, under := largeRemovalRows(tree)
 	root := testUserUUID(1)
 	promote := RemovalProjection{Users: []string{r},
-		Relocated: []Relocation{{UserID: p, ParentID: root, Position: 0, Depth: 1}}}
-	tank := RemovalProjection{Users: []string{r, p}}
+		Relocated: []RelocatedNode{{UserID: p, ParentID: root, Position: intPtr(0), Depth: 1}}}
+	tank := RemovalProjection{EnteredAt: time.Now()}
 	for _, n := range under {
 		promote.Relocated = append(promote.Relocated,
-			Relocation{UserID: n.UserID, ParentID: *n.ParentID, Position: *n.Position, Depth: n.Depth - 1})
+			RelocatedNode{UserID: n.UserID, ParentID: *n.ParentID, Position: n.Position, Depth: n.Depth - 1})
+	}
+	for _, n := range rows[1:] {
 		tank.Users = append(tank.Users, n.UserID)
+		tank.Tanked = append(tank.Tanked, TankedUser{UserID: n.UserID, SponsorID: n.SponsorID, EnrolledAt: n.EnrolledAt})
 	}
 	for _, tc := range []struct {
-		name string
-		r    RemovalProjection
+		name   string
+		r      RemovalProjection
+		tanked int
 	}{
-		{"a promotion relocating 10,001 rows", promote},
-		{"a holding-tank removal tombstoning 10,002 rows", tank},
+		{"a promotion relocating 10,001 rows", promote, 0},
+		{"a holding-tank removal tombstoning and tanking 10,002 rows", tank, 10_002},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := newTestPostgresTreeStore(t)
@@ -515,12 +519,13 @@ func TestPostgresTreeStore_ProjectsALargeRemovalInsideTheWriteTimeout(t *testing
 			defer cancel()
 
 			start := time.Now()
-			err = store.ProjectRemoval(ctx, tree, tc.r, testNodeUUID(999_999), 2)
+			err = store.ProjectChange(ctx, tree, tc.r, testNodeUUID(999_999), 2)
 			elapsed := time.Since(start)
 
 			t.Logf("N2: %s projected in %s, against a %s timeout", tc.name, elapsed, storeWriteTimeout)
 			require.NoError(t, err)
 			assert.Less(t, elapsed, storeWriteTimeout)
+			assert.Len(t, heldUsers(t, store, tree), tc.tanked)
 		})
 	}
 }
@@ -550,7 +555,7 @@ func TestPostgresTreeStore_ARemovalThatWaitedOnTheLockStampsAfterIt(t *testing.T
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() {
-		done <- store.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{u}}, testNodeUUID(9), 3)
+		done <- store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{u}}, testNodeUUID(9), 3)
 	}()
 	waitForLockWaiters(t, store.pool, 1)
 	_, err = holder.Exec(ctx,
@@ -581,7 +586,7 @@ func TestPostgresTreeStore_ARemovalOfSeveralUsersStampsThemAllAlike(t *testing.T
 	require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(2), tree, a, 1, ptr(root), ptr(root), nil), 2))
 	require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(3), tree, b, 1, ptr(root), ptr(root), nil), 3))
 
-	require.NoError(t, store.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{a, b}}, testNodeUUID(9), 4))
+	require.NoError(t, store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{a, b}}, testNodeUUID(9), 4))
 
 	aRemoved, aUpdated := tombstoneTimes(t, store, testNodeUUID(2))
 	bRemoved, bUpdated := tombstoneTimes(t, store, testNodeUUID(3))
@@ -607,7 +612,7 @@ func TestPostgresTreeStore_ARejectionThatWaitedOnTheLockStampsAfterIt(t *testing
 	require.NoError(t, err)
 	done := make(chan error, 1)
 	go func() {
-		done <- store.ProjectRejection(ctx, tree, r2, 3)
+		done <- store.ProjectRejection(ctx, tree, r2, testNodeUUID(90), 3)
 	}()
 	waitForLockWaiters(t, store.pool, 1)
 	_, err = holder.Exec(ctx,
@@ -624,33 +629,6 @@ func TestPostgresTreeStore_ARejectionThatWaitedOnTheLockStampsAfterIt(t *testing
 	assert.False(t, r2Removed.Before(*r1Removed),
 		"R2 removed at %s, before R1's %s; R1 committed after a lock waiter was seen", r2Removed, r1Removed)
 	assert.True(t, r2Removed.Equal(r2Updated), "R2 removed_at %s, updated_at %s", r2Removed, r2Updated)
-}
-
-func TestPostgresTreeStore_ARootUndoThatWaitedOnTheLockStampsAfterIt(t *testing.T) {
-	store := newTestPostgresTreeStore(t)
-	ctx := context.Background()
-	tree, root := testTreeUUID(1), testUserUUID(1)
-	require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
-
-	holder, err := store.pool.Begin(ctx)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = holder.Rollback(context.Background()) })
-	_, err = holder.Exec(ctx, `SELECT 1 FROM tree_projections WHERE tree_id = $1 FOR UPDATE`, tree)
-	require.NoError(t, err)
-	done := make(chan error, 1)
-	go func() {
-		done <- store.UndoRootProjection(ctx, tree, root, 1)
-	}()
-	waitForLockWaiters(t, store.pool, 1)
-	var held time.Time
-	require.NoError(t, holder.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&held))
-	require.NoError(t, holder.Commit(ctx))
-	require.NoError(t, receive(t, done, 10*time.Second))
-
-	removed, updated := tombstoneTimes(t, store, testNodeUUID(1))
-	require.NotNil(t, removed, "the root's removed_at is NULL after the undo")
-	assert.False(t, removed.Before(held), "the root removed at %s, before %s, read after a lock waiter was seen", removed, held)
-	assert.True(t, removed.Equal(updated), "the root removed_at %s, updated_at %s", removed, updated)
 }
 
 // chunkFailureCases names where a bad entry sits and the range a chunk error must report for it.
@@ -683,7 +661,7 @@ func TestPostgresTreeStore_ATombstoneChunkErrorNamesItsRows(t *testing.T) {
 			users = append(users, active[tc.bad:]...)
 			before := readProjectionState(t, store, tree, active...)
 
-			err := store.ProjectRemoval(ctx, tree, RemovalProjection{Users: users}, testNodeUUID(9), 6)
+			err := store.ProjectChange(ctx, tree, RemovalProjection{Users: users}, testNodeUUID(9), 6)
 
 			require.ErrorContains(t, err, "tombstone removed users in tree "+tree+", "+tc.where+": ")
 			var pgErr *pgconn.PgError
@@ -718,7 +696,7 @@ func TestPostgresTreeStore_AReSponsorChunkErrorNamesItsRows(t *testing.T) {
 			}
 			before := readProjectionState(t, store, tree, watched...)
 
-			err := store.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child}, Responsored: moved}, testNodeUUID(9), 8)
+			err := store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child}, Responsored: moved}, testNodeUUID(9), 8)
 
 			require.ErrorContains(t, err, "re-sponsor recruits in tree "+tree+", "+tc.where+": ")
 			var pgErr *pgconn.PgError
@@ -739,7 +717,7 @@ func TestPostgresTreeStore_ARelocationChunkConflictNamesItsRows(t *testing.T) {
 			require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
 			watched := []string{root, holder, leaf}
 			var survivors []string
-			var moves []Relocation
+			var moves []RelocatedNode
 			for i := range 5 {
 				u := testUserUUID(4 + i)
 				survivors = append(survivors, u)
@@ -750,14 +728,14 @@ func TestPostgresTreeStore_ARelocationChunkConflictNamesItsRows(t *testing.T) {
 				if i == tc.bad {
 					slot = 5
 				}
-				moves = append(moves, Relocation{UserID: u, ParentID: root, Position: slot, Depth: 1})
+				moves = append(moves, RelocatedNode{UserID: u, ParentID: root, Position: intPtr(slot), Depth: 1})
 			}
 			require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(2), tree, holder, 1, ptr(root), ptr(root), intPtr(5)), 7))
 			require.NoError(t, store.ProjectInsert(ctx,
 				makeUUIDNode(testNodeUUID(3), tree, leaf, 2, ptr(survivors[0]), ptr(survivors[0]), intPtr(0)), 8))
 			before := readProjectionState(t, store, tree, watched...)
 
-			err := store.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{leaf}, Relocated: moves}, testNodeUUID(9), 9)
+			err := store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{leaf}, Relocated: moves}, testNodeUUID(9), 9)
 
 			require.ErrorContains(t, err, "relocate survivors in tree "+tree+", "+tc.where+": ")
 			assert.ErrorIs(t, err, ErrSlotConflict)
@@ -779,7 +757,7 @@ func TestPostgresTreeStore_ARelocationChunkErrorNamesItsRows(t *testing.T) {
 			require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
 			watched := []string{root, leaf}
 			var survivors []string
-			var moves []Relocation
+			var moves []RelocatedNode
 			for i := range 5 {
 				u := testUserUUID(4 + i)
 				survivors = append(survivors, u)
@@ -790,13 +768,13 @@ func TestPostgresTreeStore_ARelocationChunkErrorNamesItsRows(t *testing.T) {
 				if i == tc.bad {
 					parent = notAUUID
 				}
-				moves = append(moves, Relocation{UserID: u, ParentID: parent, Position: i, Depth: 1})
+				moves = append(moves, RelocatedNode{UserID: u, ParentID: parent, Position: intPtr(i), Depth: 1})
 			}
 			require.NoError(t, store.ProjectInsert(ctx,
 				makeUUIDNode(testNodeUUID(3), tree, leaf, 2, ptr(survivors[0]), ptr(survivors[0]), intPtr(0)), 7))
 			before := readProjectionState(t, store, tree, watched...)
 
-			err := store.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{leaf}, Relocated: moves}, testNodeUUID(9), 8)
+			err := store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{leaf}, Relocated: moves}, testNodeUUID(9), 8)
 
 			require.ErrorContains(t, err, "relocate survivors in tree "+tree+", "+tc.where+": ")
 			assert.NotErrorIs(t, err, ErrSlotConflict)

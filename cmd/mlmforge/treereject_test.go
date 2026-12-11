@@ -160,12 +160,12 @@ type cmdRejectionFailingStore struct {
 	failures int
 }
 
-func (s *cmdRejectionFailingStore) ProjectRejection(ctx context.Context, treeID, rejectedEventID string, eventVersion int64) error {
+func (s *cmdRejectionFailingStore) ProjectRejection(ctx context.Context, treeID, rejectedEventID, rejectionEventID string, eventVersion int64) error {
 	if s.failures > 0 {
 		s.failures--
 		return errors.New("connection reset by peer")
 	}
-	return s.TreeStore.ProjectRejection(ctx, treeID, rejectedEventID, eventVersion)
+	return s.TreeStore.ProjectRejection(ctx, treeID, rejectedEventID, rejectionEventID, eventVersion)
 }
 
 func TestTreeRejectEventCmd_ExitsThreeUntilARerunProjects(t *testing.T) {

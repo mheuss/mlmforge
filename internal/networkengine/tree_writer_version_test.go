@@ -3,6 +3,7 @@ package networkengine
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -137,20 +138,19 @@ func TestTreeWriter_ConvergesWhenTheLastEventProjectsAfterTheLoadRead(t *testing
 
 	assert.Equal(t, []string{"ProjectedRows"}, store.calls)
 	assert.Equal(t, &CaughtUpEvent{EventID: pending.ID, Version: 2, Type: EventTypeNodePlaced}, res.CaughtUp)
-	assert.Equal(t, []string{writerChild, writerOther}, placementUsers(engine), "only the redelivery placed the child")
+	assert.Equal(t, []string{writerChild, writerOther}, placedUsers(engine), "users the engine placed")
 	assert.Equal(t, int64(3), res.Version)
 	version, _, err := env.store.ProjectedVersion(context.Background(), writerTree)
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), version)
 }
 
-func TestTreeWriter_ConvergesWhenTheLastEventProjectsBeforeTheLoadRead(t *testing.T) {
-	env, store, engine, pending, res := runLateProjection(t, true)
+func TestTreeWriter_SkipsTheLastEventWhenItProjectsBeforeTheLoadRead(t *testing.T) {
+	env, store, engine, _, res := runLateProjection(t, true)
 
 	assert.Equal(t, []string{"ProjectedRows"}, store.calls)
-	assert.Equal(t, &CaughtUpEvent{EventID: pending.ID, Version: 2, Type: EventTypeNodePlaced}, res.CaughtUp)
-	assert.Equal(t, []string{writerChild, writerChild, writerOther}, placementUsers(engine),
-		"the replay placed the child, then the redelivery asked to place it again")
+	assert.Nil(t, res.CaughtUp)
+	assert.Equal(t, []string{writerChild, writerOther}, placedUsers(engine), "users the engine placed")
 	down, err := engine.GetDownline(context.Background(), writerTree, writerRoot, 0)
 	require.NoError(t, err)
 	var held []string
@@ -164,15 +164,18 @@ func TestTreeWriter_ConvergesWhenTheLastEventProjectsBeforeTheLoadRead(t *testin
 	assert.Equal(t, int64(3), version)
 }
 
-// countingRemoveEngine counts RemoveNode calls and passes each one on.
+// countingRemoveEngine counts the change sets that detach a user and passes
+// each one on.
 type countingRemoveEngine struct {
 	TreeRebuilder
 	removes int
 }
 
-func (e *countingRemoveEngine) RemoveNode(ctx context.Context, structure, userID string) ([]Responsored, error) {
-	e.removes++
-	return e.TreeRebuilder.RemoveNode(ctx, structure, userID)
+func (e *countingRemoveEngine) ApplyChange(ctx context.Context, structure string, steps []ChangeStep, eventID string) (ApplyChangeResult, error) {
+	if strings.Contains(stepKinds(steps), "detach_") {
+		e.removes++
+	}
+	return e.TreeRebuilder.ApplyChange(ctx, structure, steps, eventID)
 }
 
 func TestTreeWriter_RefusesATreeWithNoProjectionRowBeforeRedeliveringItsLastRemoval(t *testing.T) {
@@ -180,7 +183,7 @@ func TestTreeWriter_RefusesATreeWithNoProjectionRowBeforeRedeliveringItsLastRemo
 	ctx := context.Background()
 	root := appendDirect(t, env.events, EventTypeRootAdded, rootAddedPayload())
 	placed := appendDirect(t, env.events, EventTypeNodePlaced, childPlacedPayload(writerChild))
-	appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+	appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild))
 	require.NoError(t, env.store.insertNode(ctx, TreeNodeRow{
 		ID: root.ID, TreeID: writerTree, UserID: writerRoot, SponsorID: &writerRoot, EnrolledAt: writeTime}))
 	require.NoError(t, env.store.insertNode(ctx, TreeNodeRow{
@@ -198,7 +201,7 @@ func TestTreeWriter_RefusesATreeWithNoProjectionRowBeforeRedeliveringItsLastRemo
 	require.ErrorAs(t, err, &missing)
 	assert.Equal(t, ProjectionMissingError{TreeID: writerTree, LastVersion: 3}, *missing)
 	assert.Nil(t, res.CaughtUp, "the refused write reported a caught-up event")
-	assert.Zero(t, engine.removes, "RemoveNode calls before the refusal")
+	assert.Zero(t, engine.removes, "removals applied before the refusal")
 	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 3)
 	_, found, verr := env.store.ProjectedVersion(ctx, writerTree)
 	require.NoError(t, verr)
@@ -210,7 +213,7 @@ func TestTreeWriter_RefusesATreeWithNoProjectionRowOrActiveRowsBeforeRedeliverin
 	ctx := context.Background()
 	appendDirect(t, env.events, EventTypeRootAdded, rootAddedPayload())
 	placed := appendDirect(t, env.events, EventTypeNodePlaced, childPlacedPayload(writerChild))
-	appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+	appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild))
 	require.NoError(t, env.store.insertNode(ctx, TreeNodeRow{
 		ID: placed.ID, TreeID: writerTree, UserID: writerChild, ParentID: &writerRoot, SponsorID: &writerRoot,
 		Depth: 1, EnrolledAt: writeTime}))
@@ -220,7 +223,7 @@ func TestTreeWriter_RefusesATreeWithNoProjectionRowOrActiveRowsBeforeRedeliverin
 
 	res, err := w.Place(ctx, placeRequest(writerOther, nil))
 
-	assert.Zero(t, engine.removes, "RemoveNode calls before the refusal")
+	assert.Zero(t, engine.removes, "removals applied before the refusal")
 	var afterBuild *RefusedAfterFailedBuildError
 	assert.False(t, errors.As(err, &afterBuild), "the refusal carried a failed build: %v", err)
 	var missing *ProjectionMissingError

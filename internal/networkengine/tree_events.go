@@ -43,17 +43,12 @@ func checkNodePlacedIDs(p NodePlacedPayload) error {
 	return nil
 }
 
-// checkNodeRemovedIDs refuses a node_removed whose user_id is not a canonical
-// UUID, or is the nil UUID.
-func checkNodeRemovedIDs(p NodeRemovedPayload) error {
-	return checkCanonicalID("node_removed", p.TreeID, "user_id", p.UserID, false)
-}
-
 // Tree event type constants for the EventStore type field.
 const (
 	EventTypeRootAdded     = "tree.root_added"
 	EventTypeNodePlaced    = "tree.node_placed"
 	EventTypeNodeRemoved   = "tree.node_removed"
+	EventTypeNodesChanged  = "tree.nodes_changed"
 	EventTypeEventRejected = "tree.event_rejected"
 )
 
@@ -88,9 +83,8 @@ const (
 // NodePlacedPayload is the event payload when a node is placed under a parent.
 //
 // TreeType is required and names the structure the tree was created with
-// (unilevel, binary, matrix). The consumer dispatches on it: matrix
-// placements project through add_node_at, everything else through add_node.
-// An event with a missing or unknown type is rejected before projection.
+// (unilevel, binary, matrix). An event with a missing or unknown type is
+// rejected before projection.
 //
 // For matrix and binary trees, Position is required. Unilevel events must
 // omit Position: unilevel trees have no slots. Placement is the producer's
@@ -159,58 +153,109 @@ func checkNodePlacedOnStream(p NodePlacedPayload, streamType string) error {
 	return checkNodePlacedShape(p)
 }
 
-// NodeRemovedPayload is the event payload when a node is removed.
-// PruningMode is set exactly when TreeType is matrix.
-type NodeRemovedPayload struct {
-	TreeID      string      `json:"tree_id"`
-	UserID      string      `json:"user_id"`
-	RemovedAt   time.Time   `json:"removed_at"`
-	TreeType    string      `json:"tree_type"`
-	PruningMode PruningMode `json:"pruning_mode,omitempty"`
+// Values a nodes_changed payload carries.
+const (
+	nodesChangedSchema = 1
+	changeReasonRemove = "remove"
+	policyNameV1       = "v1"
+)
+
+// ChangeReason says what request a change set answers.
+type ChangeReason struct {
+	Kind   string      `json:"kind"`
+	UserID string      `json:"user_id"`
+	Mode   RemovalMode `json:"mode"`
 }
 
-// checkNodeRemovedShape refuses a node_removed payload whose tree type or
-// pruning mode the engine cannot apply as written. A payload without a tree
-// type reads as a removal from a tree that is not matrix.
-func checkNodeRemovedShape(p NodeRemovedPayload) error {
-	if p.TreeType != "" && !supportedTreeTypes[p.TreeType] {
-		return fmt.Errorf("node_removed for %s in tree %s has unsupported tree_type %q",
-			p.UserID, p.TreeID, p.TreeType)
+// NodesChangedPayload is the event payload when a change set removes nodes.
+type NodesChangedPayload struct {
+	Schema    int          `json:"schema"`
+	TreeID    string       `json:"tree_id"`
+	TreeType  string       `json:"tree_type"`
+	ChangedAt time.Time    `json:"changed_at"`
+	Steps     []ChangeStep `json:"steps"`
+	Reason    ChangeReason `json:"reason"`
+	Policy    string       `json:"policy"`
+}
+
+// changeStepIDs names the ID fields each step kind of a nodes_changed carries.
+var changeStepIDs = map[string][]string{
+	StepMove:          {"user_id", "parent_id"},
+	StepDetachLeaf:    {"user_id"},
+	StepDetachNode:    {"user_id"},
+	StepDetachSubtree: {"user_id"},
+	StepSetSponsor:    {"user_id", "sponsor_id"},
+}
+
+// checkNodesChangedShape refuses a nodes_changed payload that is not valid for
+// a stream recording streamType.
+func checkNodesChangedShape(p NodesChangedPayload, streamType string) error {
+	if p.Schema != nodesChangedSchema {
+		return fmt.Errorf("nodes_changed in tree %s has schema %d, not %d", p.TreeID, p.Schema, nodesChangedSchema)
 	}
-	if p.TreeType != treeTypeMatrix {
-		if p.PruningMode != "" {
-			return fmt.Errorf("node_removed for %s in tree %s carries pruning_mode %q with tree_type %q; only a matrix removal names a mode",
-				p.UserID, p.TreeID, p.PruningMode, p.TreeType)
+	if p.TreeType != streamType {
+		return fmt.Errorf("nodes_changed in tree %s has tree_type %q, and the stream records tree type %s",
+			p.TreeID, p.TreeType, streamType)
+	}
+	if p.ChangedAt.IsZero() {
+		return fmt.Errorf("nodes_changed in tree %s has no changed_at", p.TreeID)
+	}
+	detaches := 0
+	for i, step := range p.Steps {
+		if err := checkChangeStep(p, i, step); err != nil {
+			return err
 		}
-		return nil
+		switch step.Kind {
+		case StepDetachLeaf, StepDetachNode, StepDetachSubtree:
+			detaches++
+		}
 	}
-	switch p.PruningMode {
-	case PruningPromoteEarliest, PruningHoldingTank:
-		return nil
-	case "":
-		return fmt.Errorf("matrix node_removed for %s in tree %s has no pruning_mode", p.UserID, p.TreeID)
-	default:
-		return fmt.Errorf("matrix node_removed for %s in tree %s has unsupported pruning_mode %q",
-			p.UserID, p.TreeID, p.PruningMode)
+	if detaches == 0 {
+		return fmt.Errorf("nodes_changed in tree %s has %d steps, and none detaches a user", p.TreeID, len(p.Steps))
 	}
+	return nil
 }
 
-// checkNodeRemovedOnStream refuses a node_removed payload that disagrees with
-// the tree type its stream records at version 1, or that checkNodeRemovedShape
-// refuses.
-func checkNodeRemovedOnStream(p NodeRemovedPayload, streamType string) error {
-	if p.TreeType != "" && !supportedTreeTypes[p.TreeType] {
-		return checkNodeRemovedShape(p)
+// checkChangeStep refuses step i of p when its kind, IDs, position or to_tank
+// is not valid.
+func checkChangeStep(p NodesChangedPayload, i int, step ChangeStep) error {
+	name := fmt.Sprintf("nodes_changed step %d (%s)", i, step.Kind)
+	fields, ok := changeStepIDs[step.Kind]
+	if !ok {
+		return fmt.Errorf("%s in tree %s has a kind nodes_changed does not carry", name, p.TreeID)
 	}
-	if p.TreeType == "" && streamType == treeTypeMatrix {
-		return fmt.Errorf("node_removed for %s in tree %s has no tree_type, and the stream records tree type matrix",
-			p.UserID, p.TreeID)
+	ids := map[string]string{"user_id": step.UserID, "parent_id": derefID(step.ParentID), "sponsor_id": derefID(step.SponsorID)}
+	for _, field := range fields {
+		if err := checkCanonicalID(name, p.TreeID, field, ids[field], false); err != nil {
+			return err
+		}
 	}
-	if p.TreeType != "" && p.TreeType != streamType {
-		return fmt.Errorf("node_removed for %s in tree %s has tree_type %q, and the stream records tree type %s",
-			p.UserID, p.TreeID, p.TreeType, streamType)
+	if (step.Kind == StepDetachSubtree) != (step.ToTank != nil) {
+		return fmt.Errorf("%s in tree %s: to_tank set=%t; only a detach_subtree step carries it", name, p.TreeID, step.ToTank != nil)
 	}
-	return checkNodeRemovedShape(p)
+	if step.Kind != StepMove {
+		return nil
+	}
+	return checkMovePosition(name, p, step)
+}
+
+// checkMovePosition refuses a move step whose position its tree type does not allow.
+func checkMovePosition(name string, p NodesChangedPayload, step ChangeStep) error {
+	top := map[string]int{treeTypeBinary: 1, treeTypeMatrix: math.MaxUint8}
+	ceiling, slotted := top[p.TreeType]
+	switch {
+	case !slotted && step.Position != nil:
+		return fmt.Errorf("%s of %s in tree %s carries position %d; %s trees have no slots",
+			name, step.UserID, p.TreeID, *step.Position, p.TreeType)
+	case !slotted:
+		return nil
+	case step.Position == nil:
+		return fmt.Errorf("%s of %s in tree %s has no position", name, step.UserID, p.TreeID)
+	case *step.Position < 0 || *step.Position > ceiling:
+		return fmt.Errorf("%s of %s in tree %s has position %d, outside 0 to %d",
+			name, step.UserID, p.TreeID, *step.Position, ceiling)
+	}
+	return nil
 }
 
 // EventRejectedPayload is the event payload when an operator rejects a
@@ -226,7 +271,7 @@ type EventRejectedPayload struct {
 
 // rejectableEventTypes are the event types a rejection may name.
 var rejectableEventTypes = map[string]bool{
-	EventTypeRootAdded:   true,
-	EventTypeNodePlaced:  true,
-	EventTypeNodeRemoved: true,
+	EventTypeRootAdded:    true,
+	EventTypeNodePlaced:   true,
+	EventTypeNodesChanged: true,
 }

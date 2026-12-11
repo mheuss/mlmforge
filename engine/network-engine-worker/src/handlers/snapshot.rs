@@ -8,13 +8,18 @@ use super::common::{parse_params, parse_params_as, refuse_unusable, tree_exists_
 use crate::protocol::{Request, Response};
 use crate::state::{TreeInstance, WorkerState};
 
-/// A snapshot payload: the tree's own JSON under a tag naming its type.
+/// The snapshot format this worker writes and restores.
+const SNAPSHOT_FORMAT: u32 = 2;
+
+/// A snapshot payload: the tree's own JSON under its format and a tag naming
+/// its type.
 ///
 /// `data` is already serialized, so the tree does not become a
 /// `serde_json::Value` on the way out. That also rules out `json!`, which can
 /// only nest a `Value`.
 #[derive(serde::Serialize)]
 struct Snapshot<'a> {
+    format: u32,
     tree_type: &'a str,
     data: Box<serde_json::value::RawValue>,
 }
@@ -71,7 +76,14 @@ pub(crate) fn handle_take_snapshot(state: &WorkerState, request: &Request) -> Re
                 TreeInstance::BoardPlan(_) => "board_plan",
                 TreeInstance::Streamline(_) => "streamline",
             };
-            Response::success(request.id.clone(), Snapshot { tree_type, data })
+            Response::success(
+                request.id.clone(),
+                Snapshot {
+                    format: SNAPSHOT_FORMAT,
+                    tree_type,
+                    data,
+                },
+            )
         }
         Err(e) => Response::error(
             request.id.clone(),
@@ -92,7 +104,7 @@ const UNILEVEL_FIELDS: &[&str] = &["arena"];
 const BINARY_FIELDS: &[&str] = &["arena", "slots"];
 
 /// Top-level fields of a matrix snapshot's data.
-const MATRIX_FIELDS: &[&str] = &["arena", "holding_tank", "slots", "spillover", "width"];
+const MATRIX_FIELDS: &[&str] = &["arena", "slots", "width"];
 
 /// Returns the top-level fields a `tree_type` snapshot carries, or None outside unilevel, binary and matrix.
 fn tree_fields(tree_type: &str) -> Option<&'static [&'static str]> {
@@ -138,11 +150,12 @@ fn snapshot_label(tree_type: &str) -> Option<&'static str> {
 
 /// Restores a structure from a snapshot under a name not already in use.
 ///
-/// Params: structure, tree_type, data.
+/// Params: structure, format, tree_type, data.
 pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request) -> Response {
     #[derive(serde::Deserialize)]
     struct Params {
         structure: String,
+        format: u32,
         tree_type: String,
         data: Box<serde_json::value::RawValue>,
     }
@@ -170,6 +183,17 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
                     "structure '{}' already exists; drop it with drop_structure before restoring",
                     params.structure
                 ),
+            ),
+        );
+    }
+
+    if params.format != SNAPSHOT_FORMAT {
+        return Response::error(
+            request.id.clone(),
+            "INVALID_PARAMS",
+            format!(
+                "snapshot format is {}; this worker restores format {SNAPSHOT_FORMAT}",
+                params.format
             ),
         );
     }
@@ -354,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn every_tree_type_take_snapshot_emits_has_an_array_refusal_label() {
+    fn take_snapshot_writes_the_format_and_a_labeled_tree_type_for_every_structure() {
         for structure in one_of_each_structure() {
             let mut state = WorkerState::default();
             state.trees.insert("s".to_string(), structure);
@@ -364,6 +388,7 @@ mod tests {
             .expect("a take_snapshot request parses");
             let response = serde_json::to_value(handle_take_snapshot(&state, &request))
                 .expect("a response serializes");
+            assert_eq!(response["result"]["format"], SNAPSHOT_FORMAT, "{response}");
             let tree_type = response["result"]["tree_type"]
                 .as_str()
                 .unwrap_or_else(|| panic!("take_snapshot answered {response} with no tree_type"));
@@ -466,7 +491,11 @@ mod tests {
                 network_engine::tree::matrix::PruningMode::HoldingTank,
             )
             .expect("matrix removal to the holding tank");
-        assert_eq!(entries(&matrix, "/holding_tank"), 1, "matrix holding tank");
+        assert_eq!(
+            matrix.get_holding_tank(None).len(),
+            1,
+            "matrix holding tank"
+        );
         assert_eq!(
             top_level_keys(&matrix),
             sorted(MATRIX_FIELDS),

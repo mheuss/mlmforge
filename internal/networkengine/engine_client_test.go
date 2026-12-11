@@ -1461,7 +1461,7 @@ func TestEngineClient_CalculateMatrix_MockParams(t *testing.T) {
 		},
 	}
 
-	result, err := client.CalculateMatrix(context.Background(), req)
+	result, err := client.CalculateMatrix(context.Background(), req, breadthFirstShape, breadthFirstPlan)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	require.Len(t, earnings, 1)
@@ -1482,7 +1482,7 @@ func TestEngineClient_CalculateMatrix_EmptyEarnings(t *testing.T) {
 		Volume:        []VolumeSourceDTO{},
 	}
 
-	result, err := client.CalculateMatrix(context.Background(), req)
+	result, err := client.CalculateMatrix(context.Background(), req, breadthFirstShape, breadthFirstPlan)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	assert.Empty(t, earnings)
@@ -2905,7 +2905,7 @@ func TestEngineClient_StreamlineSnapshotRoundTrip(t *testing.T) {
 	assert.Equal(t, "streamline", snapshot.TreeType)
 
 	// Restore under different name.
-	err = client.RestoreSnapshot(ctx, "Restored", snapshot.TreeType, snapshot.Data)
+	err = client.RestoreSnapshot(ctx, "Restored", snapshot.Format, snapshot.TreeType, snapshot.Data)
 	require.NoError(t, err)
 
 	// Verify restored.
@@ -3042,7 +3042,7 @@ func TestEngineClient_CalculateMatrix_NilCollections(t *testing.T) {
 		StructureName: "Test",
 		Snapshots:     nil,
 		Volume:        nil,
-	})
+	}, breadthFirstShape, breadthFirstPlan)
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{

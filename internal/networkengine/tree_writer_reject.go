@@ -78,8 +78,8 @@ func (w *TreeWriter) checkRejectionTarget(ctx context.Context, stream string, re
 	return nil
 }
 
-// rejectionRefusalCodes are the engine codes that count as evidence that an
-// event cannot apply.
+// rejectionRefusalCodes are the engine and policy codes that count as evidence
+// that an event cannot apply.
 var rejectionRefusalCodes = map[string]bool{
 	"POSITION_OCCUPIED":         true,
 	"INVALID_POSITION":          true,
@@ -91,7 +91,13 @@ var rejectionRefusalCodes = map[string]bool{
 	"SPONSORLESS_WITH_RECRUITS": true,
 	"SPONSOR_CYCLE":             true,
 	"NIL_USER_ID":               true,
-	"USER_IN_HOLDING_TANK":      true,
+
+	engineCodeChangeStepRefused:       true,
+	engineCodeChangeFinalStateRefused: true,
+	engineCodeSponsorlessNonRoot:      true,
+
+	policyCodePositionRequired:  true,
+	policyCodeUserInHoldingTank: true,
 }
 
 // rejectionSentinels are the errors that count as evidence that an event
@@ -130,14 +136,24 @@ func (w *TreeWriter) rejectionEvidence(ctx context.Context, tree string, shape t
 				return true, nil
 			}
 		}
-		var engineErr *EngineError
-		return errors.As(failed.Err, &engineErr) && rejectionRefusalCodes[engineErr.Code], nil
+		return refusalIsEvidence(failed.Err), nil
 	}
 	var rejected *TreeLoadRejectedError
 	if !errors.As(retryErr, &rejected) || rejected.Kind != TreeLoadDataInvalid {
 		return false, nil
 	}
 	return w.stuckRowStopsTheLoad(ctx, tree, shape, last.ID)
+}
+
+// refusalIsEvidence reports whether err carries an engine or policy refusal
+// whose code is in rejectionRefusalCodes.
+func refusalIsEvidence(err error) bool {
+	var engineErr *EngineError
+	if errors.As(err, &engineErr) {
+		return rejectionRefusalCodes[engineErr.Code]
+	}
+	var policyErr *PolicyRefusal
+	return errors.As(err, &policyErr) && rejectionRefusalCodes[policyErr.Code]
 }
 
 // stuckRowStopsTheLoad reports whether the tree holds an active row carrying
@@ -242,6 +258,10 @@ func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result Reject
 	}
 	defer func() {
 		result.ReleaseErr = unlock()
+	}()
+	defer func() {
+		err = w.dropUnusable(ctx, tree, err)
+		result.ProjectionErr = w.dropUnusable(ctx, tree, result.ProjectionErr)
 	}()
 
 	projected, projectedFound, err := w.store.ProjectedVersion(ctx, tree)

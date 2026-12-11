@@ -106,6 +106,7 @@ type TreeWriter struct {
 	engine    TreeRebuilder
 	locker    TreeLocker
 	consumer  *TreeEventConsumer
+	policy    func(treeShape, SponsorHistory) Policy
 	lockWait  time.Duration
 }
 
@@ -138,6 +139,7 @@ func NewTreeWriter(events platform.EventStore, store TreeStore, snapshots Snapsh
 		engine:    engine,
 		locker:    locker,
 		consumer:  NewTreeEventConsumer(store, engine),
+		policy:    resolvePolicy,
 		lockWait:  defaultTreeLockWait,
 	}
 	for _, opt := range opts {
@@ -186,7 +188,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 	spec := writeSpec{
 		treeID: treeID,
 		shape:  shape,
-		build: func(shape treeShape) (platform.NewEvent, Mutation, error) {
+		build: func(shape treeShape) (platform.NewEvent, writeCheck, error) {
 			payload := base
 			payload.TreeType = shape.treeType
 			if shape.treeType == treeTypeMatrix {
@@ -194,7 +196,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 				payload.MatrixWidth, payload.MatrixSpillover = &width, &spillover
 			}
 			event, err := newTreeEvent(EventTypeRootAdded, payload)
-			return event, CheckAddRoot(payload.UserID, payload.EnrolledAt.Unix()), err
+			return event, w.checkChange(tree, rootSteps(payload)), err
 		},
 	}
 	if !found {
@@ -263,26 +265,47 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	return w.write(ctx, writeSpec{
 		treeID: treeID,
 		shape:  shape,
-		build: func(treeShape) (platform.NewEvent, Mutation, error) {
+		build: func(treeShape) (platform.NewEvent, writeCheck, error) {
 			event, err := newTreeEvent(EventTypeNodePlaced, payload)
-			return event, placementCheck(payload), err
+			fits := w.checkChange(tree, placedSteps(payload))
+			return event, func(ctx context.Context) error {
+				if err := w.refuseTanked(ctx, tree, payload.UserID); err != nil {
+					return err
+				}
+				return fits(ctx)
+			}, err
 		},
 	})
 }
 
-// placementCheck builds the check for placing p.
-func placementCheck(p NodePlacedPayload) Mutation {
-	switch p.TreeType {
-	case treeTypeMatrix:
-		return CheckAddNodeAt(p.UserID, p.ParentID, p.SponsorID, *p.Position, p.EnrolledAt.Unix())
-	case treeTypeBinary:
-		return CheckAddNode(p.UserID, p.ParentID, p.SponsorID, p.EnrolledAt.Unix(), WithPosition(*p.Position))
-	default:
-		return CheckAddNode(p.UserID, p.ParentID, p.SponsorID, p.EnrolledAt.Unix())
+// writeCheck returns why a write would not apply, or nil.
+type writeCheck func(ctx context.Context) error
+
+// checkChange returns a check that steps would apply to tree.
+func (w *TreeWriter) checkChange(tree string, steps []ChangeStep) writeCheck {
+	return func(ctx context.Context) error {
+		if err := w.engine.CheckChange(ctx, tree, steps); err != nil {
+			return fmt.Errorf("check_change in tree %s returned: %w; nothing was appended", tree, err)
+		}
+		return nil
 	}
 }
 
-// Remove appends a tree.node_removed event and projects it.
+// refuseTanked refuses a user who has an active holding-tank entry in tree.
+func (w *TreeWriter) refuseTanked(ctx context.Context, tree, user string) error {
+	held, err := w.store.InHoldingTank(ctx, tree, user)
+	if err != nil {
+		return fmt.Errorf("read the holding tank of tree %s for %s: %w; nothing was appended", tree, user, err)
+	}
+	if held {
+		return fmt.Errorf("place %s in tree %s: %w; nothing was appended", user, tree, &PolicyRefusal{
+			Code: policyCodeUserInHoldingTank, Message: fmt.Sprintf("user %s has an active holding-tank entry", user)})
+	}
+	return nil
+}
+
+// Remove plans a removal, appends it as a tree.nodes_changed event and
+// projects it.
 func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, error) {
 	treeID, err := parseRequestID("tree_id", r.TreeID)
 	if err != nil {
@@ -305,20 +328,83 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 	if err := checkRemovalMode(userID.String(), tree, stream, shape.treeType, r.PruningMode); err != nil {
 		return WriteResult{}, err
 	}
-	payload := NodeRemovedPayload{TreeID: tree, UserID: userID.String(), RemovedAt: r.RemovedAt,
-		TreeType: shape.treeType, PruningMode: r.PruningMode}
-	if err := checkNodeRemovedIDs(payload); err != nil {
+	if err := checkCanonicalID("a removal", tree, "user_id", userID.String(), false); err != nil {
 		return WriteResult{}, err
+	}
+	mode := RemovalMode(r.PruningMode)
+	if shape.treeType != treeTypeMatrix {
+		mode = RemovalLeaf
 	}
 
 	return w.write(ctx, writeSpec{
 		treeID: treeID,
 		shape:  shape,
-		build: func(treeShape) (platform.NewEvent, Mutation, error) {
-			event, err := newTreeEvent(EventTypeNodeRemoved, payload)
-			return event, removalCheck(payload), err
+		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
+			return w.planRemoval(ctx, tree, shape, userID.String(), mode, r.RemovedAt)
 		},
 	})
+}
+
+// planRemoval returns the event that removes user from the loaded tree, and
+// the check that it would apply.
+func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeShape, user string, mode RemovalMode,
+	at time.Time) (platform.NewEvent, writeCheck, error) {
+	refused := func(err error) error {
+		return fmt.Errorf("plan the removal of %s from tree %s: %w; nothing was appended", user, tree, err)
+	}
+	view, err := loadTreeView(ctx, w.engine, tree, user, shape.width)
+	if err != nil {
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	policy := w.policyFor(ctx, tree, shape)
+	steps, err := planRemoval(view, policy, user, mode)
+	if err != nil {
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	payload := NodesChangedPayload{
+		Schema: nodesChangedSchema, TreeID: tree, TreeType: shape.treeType, ChangedAt: at, Steps: steps,
+		Reason: ChangeReason{Kind: changeReasonRemove, UserID: user, Mode: mode}, Policy: policy.Name,
+	}
+	if err := checkNodesChangedShape(payload, shape.treeType); err != nil {
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	event, err := newTreeEvent(EventTypeNodesChanged, payload)
+	return event, w.checkChange(tree, steps), err
+}
+
+// policyFor returns the placement policy for tree. It reads past sponsors
+// under ctx.
+func (w *TreeWriter) policyFor(ctx context.Context, tree string, shape treeShape) Policy {
+	return w.policy(shape, sponsorHistoryFunc(func(user string) (string, bool, error) {
+		return w.store.SponsorOf(ctx, tree, user)
+	}))
+}
+
+// HoldingTank returns the tree's holding tank in its policy's order. A non-nil
+// sponsorID keeps only that sponsor's entries.
+func (w *TreeWriter) HoldingTank(ctx context.Context, treeID string, sponsorID *string) ([]TankEntry, error) {
+	id, err := parseRequestID("tree_id", treeID)
+	if err != nil {
+		return nil, err
+	}
+	if sponsorID != nil {
+		sponsor, err := parseRequestID("sponsor_id", *sponsorID)
+		if err != nil {
+			return nil, err
+		}
+		canonical := sponsor.String()
+		sponsorID = &canonical
+	}
+	tree := id.String()
+	stream := TreeStreamName(tree)
+	shape, found, err := w.readShape(ctx, stream)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("read the holding tank of tree %s: stream %s has no events", tree, stream)
+	}
+	return w.store.HoldingTank(ctx, tree, sponsorID, w.policyFor(ctx, tree, shape).Tank)
 }
 
 // checkRemovalMode refuses a pruning mode that does not fit the tree type the
@@ -340,14 +426,6 @@ func checkRemovalMode(user, tree, stream, treeType string, mode PruningMode) err
 		return fmt.Errorf("%s, and the request names pruning mode %q, which is not %s or %s",
 			prefix, mode, PruningPromoteEarliest, PruningHoldingTank)
 	}
-}
-
-// removalCheck builds the check for removing p.
-func removalCheck(p NodeRemovedPayload) Mutation {
-	if p.TreeType == treeTypeMatrix {
-		return CheckRemoveMatrixNode(p.UserID, p.PruningMode)
-	}
-	return CheckRemoveNode(p.UserID)
 }
 
 // shapeConflict refuses a requested type or matrix parameter that differs from
@@ -396,9 +474,12 @@ func (w *TreeWriter) readShape(ctx context.Context, stream string) (shape treeSh
 type writeSpec struct {
 	treeID uuid.UUID
 	shape  treeShape
-	// build returns the event to append and the mutation to check first, for
-	// the shape the write goes ahead with.
-	build func(shape treeShape) (platform.NewEvent, Mutation, error)
+	// build returns the event to append and the check to make first, for the
+	// shape the write goes ahead with. It runs before the tree is loaded.
+	build func(shape treeShape) (platform.NewEvent, writeCheck, error)
+	// plan stands in for build in a write decided from the loaded tree. It runs
+	// after catch-up.
+	plan func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error)
 	// underLock, when set, returns the shape the write goes ahead with in place
 	// of shape.
 	underLock func(ctx context.Context) (treeShape, error)
@@ -417,6 +498,10 @@ func (w *TreeWriter) write(ctx context.Context, spec writeSpec) (result WriteRes
 	defer func() {
 		result.ReleaseErr = unlock()
 	}()
+	defer func() {
+		err = w.dropUnusable(ctx, tree, err)
+		result.ProjectionErr = w.dropUnusable(ctx, tree, result.ProjectionErr)
+	}()
 
 	shape := spec.shape
 	if spec.underLock != nil {
@@ -424,9 +509,12 @@ func (w *TreeWriter) write(ctx context.Context, spec writeSpec) (result WriteRes
 			return result, err
 		}
 	}
-	event, check, err := spec.build(shape)
-	if err != nil {
-		return result, err
+	var event platform.NewEvent
+	var check writeCheck
+	if spec.build != nil {
+		if event, check, err = spec.build(shape); err != nil {
+			return result, err
+		}
 	}
 	prep, err := w.prepare(ctx, tree, shape)
 	result.Warnings = prep.warnings
@@ -441,9 +529,13 @@ func (w *TreeWriter) write(ctx context.Context, spec writeSpec) (result WriteRes
 			return result, err
 		}
 	}
-	if err := w.engine.CheckMutation(ctx, tree, check); err != nil {
-		return result, fmt.Errorf("check_mutation for %s in tree %s returned: %w; nothing was appended",
-			check.op, tree, err)
+	if spec.plan != nil {
+		if event, check, err = spec.plan(ctx, shape); err != nil {
+			return result, err
+		}
+	}
+	if err := check(ctx); err != nil {
+		return result, err
 	}
 	version, err := w.append(ctx, stream, expected, event)
 	if err != nil {
@@ -481,6 +573,7 @@ func (w *TreeWriter) Load(ctx context.Context, r LoadRequest) (result LoadResult
 	defer func() {
 		result.ReleaseErr = unlock()
 	}()
+	defer func() { err = w.dropUnusable(ctx, tree, err) }()
 	// Version 1's absence is not final until the lock is held.
 	if !found {
 		if shape, _, err = w.loadShape(ctx, tree, stream, r); err != nil {
@@ -725,7 +818,7 @@ func (w *TreeWriter) unusableReason(ctx context.Context, tree string, shape tree
 // restore landed.
 func (w *TreeWriter) buildFromSnapshot(ctx context.Context, tree string, shape treeShape, projected int64,
 	rows []TreeNodeRow, snap Snapshot) (restored bool, err error) {
-	if err := w.engine.RestoreSnapshot(ctx, tree, snap.TreeType, json.RawMessage(snap.Data)); err != nil {
+	if err := w.engine.RestoreSnapshot(ctx, tree, snap.Format, snap.TreeType, json.RawMessage(snap.Data)); err != nil {
 		return false, &TreeReplayError{TreeID: tree, Stage: TreeReplayStageRestore, ProjectedVersion: projected,
 			Err: fmt.Errorf("restore the snapshot at version %d: %w", snap.Version, err)}
 	}
@@ -937,7 +1030,8 @@ func (w *TreeWriter) takeSnapshot(ctx context.Context, tree string, shape treeSh
 		return fmt.Sprintf("take_snapshot for tree %s at version %d returned tree type %s, and version 1 records %s; no snapshot was stored",
 			tree, version, taken.TreeType, shape.treeType), true, false
 	}
-	stored, err = w.snapshots.Put(ctx, Snapshot{TreeID: tree, Version: version, TreeType: taken.TreeType, Data: taken.Data})
+	stored, err = w.snapshots.Put(ctx, Snapshot{TreeID: tree, Version: version, Format: taken.Format,
+		TreeType: taken.TreeType, Data: taken.Data})
 	if err != nil {
 		return fmt.Sprintf("storing the snapshot of tree %s at version %d returned: %s", tree, version, err), true, false
 	}
@@ -993,11 +1087,26 @@ func checkLoadedVersion(tree string, loaded int64, found bool, last int64) error
 var treeEventTypes = map[string]bool{
 	EventTypeRootAdded:     true,
 	EventTypeNodePlaced:    true,
-	EventTypeNodeRemoved:   true,
+	EventTypeNodesChanged:  true,
 	EventTypeEventRejected: true,
 }
 
-// catchUp redelivers the stream's last event through the consumer.
+// dropUnusable drops tree's structure when err reports it unusable, and returns
+// err with any error the drop returned.
+func (w *TreeWriter) dropUnusable(ctx context.Context, tree string, err error) error {
+	if !isEngineCode(err, engineCodeTreeUnusable) {
+		return err
+	}
+	dropCtx, cancel := detachedWrite(ctx)
+	defer cancel()
+	if _, dropErr := w.engine.DropStructure(dropCtx, tree); dropErr != nil {
+		return fmt.Errorf("%w; dropping the structure of tree %s returned: %w", err, tree, dropErr)
+	}
+	return err
+}
+
+// catchUp redelivers the stream's last event through the consumer when the
+// load did not replay it.
 func (w *TreeWriter) catchUp(ctx context.Context, tree, stream string, shape treeShape, last platform.Event, loaded int64, found bool) (*CaughtUpEvent, error) {
 	// An unlisted type is refused rather than reported as caught up.
 	if !treeEventTypes[last.Type] {
@@ -1011,6 +1120,9 @@ func (w *TreeWriter) catchUp(ctx context.Context, tree, stream string, shape tre
 		if err := w.checkRejectionTarget(ctx, stream, last); err != nil {
 			return nil, fmt.Errorf("%w; nothing was appended", err)
 		}
+	}
+	if found && last.Version == loaded {
+		return nil, nil
 	}
 	if err := w.consumer.HandleEvent(ctx, shape, last); err != nil {
 		return nil, &CatchUpFailedError{TreeID: tree, EventID: last.ID, Version: last.Version, Type: last.Type, Err: err}

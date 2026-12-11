@@ -34,6 +34,7 @@ func TestTreeWriterSnapshot_TakesTheFirstSnapshotAtVersion1000(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, int64(snapshotInterval), snap.Version)
+	assert.Equal(t, testSnapshotFormat, snap.Format)
 	assert.Equal(t, treeTypeUnilevel, snap.TreeType)
 	var held fakeSnapshot
 	require.NoError(t, json.Unmarshal(snap.Data, &held))
@@ -53,7 +54,7 @@ func TestTreeWriterSnapshot_StoresNothingWhenTheProjectionFails(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Error(t, res.ProjectionErr)
-	assert.ErrorContains(t, res.ProjectionErr, "failed after")
+	assert.ErrorContains(t, res.ProjectionErr, "engine apply_change for "+user)
 	assert.True(t, isEngineCode(res.ProjectionErr, "INTERNAL_ERROR"), "got %v", res.ProjectionErr)
 	assert.NotContains(t, engine.calls, "take_snapshot")
 	_, found, err := env.snapshots.Get(context.Background(), writerTree)

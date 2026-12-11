@@ -39,15 +39,14 @@ func TestTreeConsumer_DeterministicRefusalsCarryErrUnprojectableEvent(t *testing
 	}{
 		{"root_added that does not unmarshal", EventTypeRootAdded, "tree-" + consumerTree, badJSON},
 		{"node_placed that does not unmarshal", EventTypeNodePlaced, "tree-" + consumerTree, badJSON},
-		{"node_removed that does not unmarshal", EventTypeNodeRemoved, "tree-" + consumerTree, badJSON},
+		{"nodes_changed that does not unmarshal", EventTypeNodesChanged, "tree-" + consumerTree, badJSON},
 		{"root_added on another tree's stream", EventTypeRootAdded, "tree-other",
 			mustJSON(t, RootAddedPayload{TreeID: consumerTree, UserID: userRoot, SponsorID: userRoot})},
 		{"node_placed on another tree's stream", EventTypeNodePlaced, "tree-other", placed(func(*NodePlacedPayload) {})},
-		{"node_removed on another tree's stream", EventTypeNodeRemoved, "tree-other",
-			mustJSON(t, NodeRemovedPayload{TreeID: consumerTree, UserID: userChild})},
+		{"nodes_changed on another tree's stream", EventTypeNodesChanged, "tree-other",
+			mustJSON(t, removalIn(consumerTree, treeTypeUnilevel, userChild))},
 		{"node_placed with a shape the engine cannot apply", EventTypeNodePlaced, "tree-" + consumerTree,
 			placed(func(p *NodePlacedPayload) { p.TreeType = "ring" })},
-		{"node_placed whose parent has no row", EventTypeNodePlaced, "tree-" + consumerTree, placed(func(*NodePlacedPayload) {})},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -73,20 +72,6 @@ func (getNodeFailingStore) GetNode(context.Context, string, string) (*TreeNodeRo
 	return nil, errors.New("connection reset by peer")
 }
 
-func TestTreeConsumer_AFailedParentReadIsNotUnprojectable(t *testing.T) {
-	transport := newRecordingTransport()
-	consumer := NewTreeEventConsumer(getNodeFailingStore{NewMemoryTreeStore()}, newEngineClientWithTransport(transport))
-	event := makeEvent(EventTypeNodePlaced, NodePlacedPayload{
-		TreeID: consumerTree, UserID: userChild, ParentID: userRoot, SponsorID: userRoot,
-		TreeType: treeTypeUnilevel, EnrolledAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
-	})
-
-	err := deliver(context.Background(), consumer, event)
-
-	require.EqualError(t, err, "get parent node: connection reset by peer")
-	assert.NotErrorIs(t, err, ErrUnprojectableEvent)
-}
-
 func TestTreeConsumer_RefusesATreeTypeTheStreamDoesNotRecord(t *testing.T) {
 	unilevel := treeShape{treeType: treeTypeUnilevel}
 	matrix := treeShape{treeType: treeTypeMatrix, width: 2, spillover: "breadth_first"}
@@ -98,15 +83,12 @@ func TestTreeConsumer_RefusesATreeTypeTheStreamDoesNotRecord(t *testing.T) {
 		payload   any
 		want      string
 	}{
-		{"a removal labelled binary on a unilevel stream", EventTypeNodeRemoved, unilevel,
-			NodeRemovedPayload{TreeID: consumerTree, UserID: userChild, TreeType: treeTypeBinary},
-			`node_removed for ` + userChild + ` in tree ` + consumerTree + ` has tree_type "binary", and the stream records tree type unilevel`},
-		{"a removal labelled matrix on a unilevel stream", EventTypeNodeRemoved, unilevel,
-			NodeRemovedPayload{TreeID: consumerTree, UserID: userChild, TreeType: treeTypeMatrix, PruningMode: PruningPromoteEarliest},
-			`node_removed for ` + userChild + ` in tree ` + consumerTree + ` has tree_type "matrix", and the stream records tree type unilevel`},
-		{"a removal with no tree type on a matrix stream", EventTypeNodeRemoved, matrix,
-			NodeRemovedPayload{TreeID: consumerTree, UserID: userChild},
-			`node_removed for ` + userChild + ` in tree ` + consumerTree + ` has no tree_type, and the stream records tree type matrix`},
+		{"a removal labelled binary on a unilevel stream", EventTypeNodesChanged, unilevel,
+			removalIn(consumerTree, treeTypeBinary, userChild),
+			`nodes_changed in tree ` + consumerTree + ` has tree_type "binary", and the stream records tree type unilevel`},
+		{"a removal with no tree type on a matrix stream", EventTypeNodesChanged, matrix,
+			removalIn(consumerTree, "", userChild),
+			`nodes_changed in tree ` + consumerTree + ` has tree_type "", and the stream records tree type matrix`},
 		{"a placement labelled binary on a unilevel stream", EventTypeNodePlaced, unilevel,
 			NodePlacedPayload{TreeID: consumerTree, UserID: userNew, ParentID: userRoot, SponsorID: userRoot,
 				Position: intPtr(0), TreeType: treeTypeBinary},
@@ -140,31 +122,6 @@ func TestTreeConsumer_RefusesATreeTypeTheStreamDoesNotRecord(t *testing.T) {
 	}
 }
 
-func TestTreeConsumer_ProjectsARemovalWithNoTreeTypeOnAStreamThatIsNotMatrix(t *testing.T) {
-	for _, streamType := range []string{treeTypeUnilevel, treeTypeBinary} {
-		t.Run(streamType, func(t *testing.T) {
-			ctx := context.Background()
-			store := NewMemoryTreeStore()
-			require.NoError(t, store.insertNode(ctx, makeNode(consumerTree, userRoot, 0, nil, ptr(userRoot), nil)))
-			require.NoError(t, store.insertNode(ctx, makeNode(consumerTree, userChild, 1, ptr(userRoot), ptr(userRoot), nil)))
-			transport := newRecordingTransport()
-			transport.response = json.RawMessage(`{"removed":true,"responsored":[]}`)
-			consumer := NewTreeEventConsumer(store, newEngineClientWithTransport(transport))
-
-			err := consumer.HandleEvent(ctx, treeShape{treeType: streamType},
-				makeEvent(EventTypeNodeRemoved, NodeRemovedPayload{TreeID: consumerTree, UserID: userChild}))
-
-			require.NoError(t, err)
-			require.Len(t, transport.calls, 1)
-			assert.Equal(t, "remove_node", transport.calls[0].op)
-			row, err := store.GetNodeIncludingRemoved(ctx, consumerTree, userChild)
-			require.NoError(t, err)
-			require.NotNil(t, row)
-			assert.NotNil(t, row.RemovedAt)
-		})
-	}
-}
-
 func TestTreeConsumer_RefusesAnIDThatIsNotCanonical(t *testing.T) {
 	nilID := uuid.Nil.String()
 	root := func(user, sponsor string) RootAddedPayload {
@@ -173,9 +130,7 @@ func TestTreeConsumer_RefusesAnIDThatIsNotCanonical(t *testing.T) {
 	placed := func(user, parent, sponsor string) NodePlacedPayload {
 		return NodePlacedPayload{TreeID: consumerTree, UserID: user, ParentID: parent, SponsorID: sponsor, TreeType: treeTypeUnilevel}
 	}
-	removed := func(user string) NodeRemovedPayload {
-		return NodeRemovedPayload{TreeID: consumerTree, UserID: user, TreeType: treeTypeUnilevel}
-	}
+	removed := func(user string) NodesChangedPayload { return removalIn(consumerTree, treeTypeUnilevel, user) }
 	cases := []struct {
 		name      string
 		eventType string
@@ -200,14 +155,14 @@ func TestTreeConsumer_RefusesAnIDThatIsNotCanonical(t *testing.T) {
 			`node_placed in tree ` + consumerTree + ` has sponsor_id "{` + userRoot + `}", which is not a canonical UUID`},
 		{"a placement whose sponsor is the nil UUID", EventTypeNodePlaced, placed(userNew, userRoot, nilID),
 			"node_placed in tree " + consumerTree + " has the nil UUID as sponsor_id"},
-		{"a removal whose user is empty", EventTypeNodeRemoved, removed(""),
-			`node_removed in tree ` + consumerTree + ` has user_id "", which is not a canonical UUID`},
-		{"a removal whose user is not a UUID", EventTypeNodeRemoved, removed("nope"),
-			`node_removed in tree ` + consumerTree + ` has user_id "nope", which is not a canonical UUID`},
-		{"a removal whose user is the nil UUID", EventTypeNodeRemoved, removed(nilID),
-			"node_removed in tree " + consumerTree + " has the nil UUID as user_id"},
-		{"a removal whose user is uppercase", EventTypeNodeRemoved, removed("BBBBBBBB-BBBB-BBBB-BBBB-000000000001"),
-			`node_removed in tree ` + consumerTree + ` has user_id "BBBBBBBB-BBBB-BBBB-BBBB-000000000001", which is not a canonical UUID`},
+		{"a removal whose user is empty", EventTypeNodesChanged, removed(""),
+			`nodes_changed step 0 (detach_leaf) in tree ` + consumerTree + ` has user_id "", which is not a canonical UUID`},
+		{"a removal whose user is not a UUID", EventTypeNodesChanged, removed("nope"),
+			`nodes_changed step 0 (detach_leaf) in tree ` + consumerTree + ` has user_id "nope", which is not a canonical UUID`},
+		{"a removal whose user is the nil UUID", EventTypeNodesChanged, removed(nilID),
+			"nodes_changed step 0 (detach_leaf) in tree " + consumerTree + " has the nil UUID as user_id"},
+		{"a removal whose user is uppercase", EventTypeNodesChanged, removed("BBBBBBBB-BBBB-BBBB-BBBB-000000000001"),
+			`nodes_changed step 0 (detach_leaf) in tree ` + consumerTree + ` has user_id "BBBBBBBB-BBBB-BBBB-BBBB-000000000001", which is not a canonical UUID`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -245,5 +200,5 @@ func TestTreeConsumer_ProjectsARootWhoseSponsorIsTheNilUUID(t *testing.T) {
 	require.NotNil(t, row)
 	assert.Equal(t, nilID, *row.SponsorID)
 	require.Len(t, transport.calls, 1)
-	assert.Equal(t, "add_root", transport.calls[0].op)
+	assert.Equal(t, "apply_change", transport.calls[0].op)
 }

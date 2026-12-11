@@ -452,8 +452,9 @@ type CalculateStreamlineRequest struct {
 }
 
 // SnapshotResultDTO is the wire format for a take_snapshot response.
-// Contains the tree type and the serialized engine state.
+// Contains the snapshot format, the tree type and the serialized engine state.
 type SnapshotResultDTO struct {
+	Format   int             `json:"format"`
 	TreeType string          `json:"tree_type"`
 	Data     json.RawMessage `json:"data"`
 }

@@ -103,11 +103,8 @@ func (r *replayer) flush(ctx context.Context) error {
 	if _, err := call.apply(ctx, r.engine); err != nil {
 		return r.failEvent(ev, fmt.Errorf("engine %s for %s: %w", call.op, call.userID, err))
 	}
-	switch {
-	case ev.Type == EventTypeRootAdded:
+	if ev.Type == EventTypeRootAdded {
 		r.res.root = root
-	case ev.Type == EventTypeNodeRemoved && sameUUID(call.userID, r.res.root):
-		r.res.root = ""
 	}
 	r.res.reached = ev.Version
 	return nil
@@ -150,7 +147,7 @@ func (r *replayer) call(ev platform.Event) (engineCall, string, error) {
 		if err := checkRootAddedIDs(p); err != nil {
 			return engineCall{}, "", r.failEvent(ev, err)
 		}
-		return rootAddedCall(p), p.UserID, nil
+		return rootAddedCall(p, ev.ID), p.UserID, nil
 	case EventTypeNodePlaced:
 		var p NodePlacedPayload
 		if err := json.Unmarshal(ev.Payload, &p); err != nil {
@@ -168,26 +165,19 @@ func (r *replayer) call(ev platform.Event) (engineCall, string, error) {
 		if err := checkNodePlacedShape(p); err != nil {
 			return engineCall{}, "", r.failEvent(ev, err)
 		}
-		return nodePlacedCall(p), "", nil
-	case EventTypeNodeRemoved:
-		var p NodeRemovedPayload
+		return nodePlacedCall(p, ev.ID), "", nil
+	case EventTypeNodesChanged:
+		var p NodesChangedPayload
 		if err := json.Unmarshal(ev.Payload, &p); err != nil {
-			return engineCall{}, "", r.failEvent(ev, fmt.Errorf("unmarshal node_removed payload: %w", err))
+			return engineCall{}, "", r.failEvent(ev, fmt.Errorf("unmarshal nodes_changed payload: %w", err))
 		}
 		if err := r.checkTree(ev, p.TreeID); err != nil {
 			return engineCall{}, "", err
 		}
-		if err := checkNodeRemovedIDs(p); err != nil {
+		if err := checkNodesChangedShape(p, r.shape.treeType); err != nil {
 			return engineCall{}, "", r.failEvent(ev, err)
 		}
-		if err := checkNodeRemovedOnStream(p, r.shape.treeType); err != nil {
-			return engineCall{}, "", r.failEvent(ev, err)
-		}
-		call, err := nodeRemovedCall(p, r.shape.treeType)
-		if err != nil {
-			return engineCall{}, "", r.failEvent(ev, err)
-		}
-		return call, "", nil
+		return nodesChangedCall(p, ev.ID), "", nil
 	default:
 		return engineCall{}, "", r.invariantAt(ev, "a tree event type", fmt.Sprintf("type %q", ev.Type))
 	}

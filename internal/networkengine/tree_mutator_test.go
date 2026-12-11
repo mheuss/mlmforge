@@ -39,6 +39,21 @@ func (s *stubMutator) GetPosition(_ context.Context, _, userID string) (*EngineP
 	return nil, fmt.Errorf("stubMutator has no position for %s", userID)
 }
 
+// ApplyChange records the steps' users and reports each placed user at depth 1.
+func (s *stubMutator) ApplyChange(_ context.Context, _ string, steps []ChangeStep, _ string) (ApplyChangeResult, error) {
+	var r ApplyChangeResult
+	for _, step := range steps {
+		if step.Kind == StepPlaceRoot {
+			s.roots = append(s.roots, step.UserID)
+		}
+		if step.Kind == StepPlace {
+			s.nodes = append(s.nodes, step.UserID)
+			r.Moved = append(r.Moved, MovedNode{UserID: step.UserID, ParentID: *step.ParentID, Position: step.Position, Depth: 1})
+		}
+	}
+	return r, s.failWith
+}
+
 // matrixCreate records the params of a CreateMatrixTree call so tests can
 // assert that width and spillover were threaded through, not dropped.
 type matrixCreate struct {

@@ -6,6 +6,7 @@ import "context"
 type Snapshot struct {
 	TreeID   string
 	Version  int64
+	Format   int
 	TreeType string
 	Data     []byte
 }

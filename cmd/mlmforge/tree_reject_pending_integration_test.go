@@ -21,10 +21,9 @@ func appendCorrectRejection(t *testing.T, events platform.EventStore, tree strin
 }
 
 // requirePendingRefusal requires a write and tree load on a tree with a pending
-// rejection to refuse and name reject-event. loadErr is the load error text the
-// refusal carries, or empty when it carries none.
+// rejection to refuse and name reject-event.
 func requirePendingRefusal(t *testing.T, events platform.EventStore, store networkengine.TreeStore, tree, stuckID string,
-	projected int64, loadErr string, conn, write []string) {
+	projected int64, conn, write []string) {
 	t.Helper()
 	requireProjectedVersion(t, store, tree, projected)
 	want := "Run mlmforge tree reject-event --tree-id " + tree + " --event-id " + stuckID + " --reason <text> again to project it"
@@ -37,28 +36,17 @@ func requirePendingRefusal(t *testing.T, events platform.EventStore, store netwo
 	require.Equal(t, 1, exitCode(err), "the write's exit code")
 	require.Contains(t, out.stderr.String(), want, "the write did not print the reject-event instruction")
 	require.Empty(t, out.stdout.String())
-	requirePendingLoadErr(t, pending, loadErr, "the write")
+	require.NoError(t, pending.LoadErr, "the write's pending error carries a load error")
 
 	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "unilevel"}, conn...)...)
 	require.ErrorAs(t, err, &pending, "tree load: %s", out.stderr.String())
 	require.True(t, strings.HasPrefix(err.Error(), "load stopped: "), err.Error())
-	requirePendingLoadErr(t, pending, loadErr, "tree load")
+	require.NoError(t, pending.LoadErr, "tree load's pending error carries a load error")
 	require.ErrorContains(t, err, want)
 	require.Equal(t, 1, exitCode(err), "tree load's exit code")
 	require.Contains(t, out.stderr.String(), want, "tree load did not print the reject-event instruction")
 	require.Empty(t, out.stdout.String())
 	require.Equal(t, before, readTreeStream(t, events, tree), "a refused command changed the stream")
-}
-
-// requirePendingLoadErr requires pending to carry a load error containing want,
-// or none when want is empty.
-func requirePendingLoadErr(t *testing.T, pending *networkengine.RejectionPendingError, want, cmd string) {
-	t.Helper()
-	if want == "" {
-		require.NoError(t, pending.LoadErr, "%s's pending error carries a load error", cmd)
-		return
-	}
-	require.ErrorContains(t, pending.LoadErr, want, "%s's pending error", cmd)
 }
 
 // requireResumed runs reject-event over a pending rejection and checks it
@@ -94,7 +82,7 @@ func TestTreeRejectEvent_APendingPlacementRejectionNamesTheCommand(t *testing.T)
 	rejection := appendCorrectRejection(t, events, tree, stuck)
 
 	store := networkengine.NewPostgresTreeStore(pool)
-	requirePendingRefusal(t, events, store, tree, stuck.ID, 2, "references sponsor "+absent+" that is not in the tree", conn, place)
+	requirePendingRefusal(t, events, store, tree, stuck.ID, 1, conn, place)
 	requireResumed(t, events, store, tree, stuck, rejection, conn)
 
 	out, err = runTreeCmd(t, place...)
@@ -107,21 +95,15 @@ func TestTreeRejectEvent_APendingRootRejectionNamesTheCommand(t *testing.T) {
 	}
 	worker := requireWorker(t)
 	pool := pgContainer.NewPool(t)
-	tree, root, second := testTreeID(854), testUserID(1), testUserID(2)
+	tree, second := testTreeID(854), testUserID(2)
 	conn := []string{"--db-url", pgContainer.DSN, "--worker", worker, "--tree-id", tree}
 	events := platform.NewPostgresEventStore(pool)
 	store := networkengine.NewPostgresTreeStore(pool)
-	rootAdded := appendUnprojected(t, events, tree, 0, networkengine.EventTypeRootAdded, networkengine.RootAddedPayload{
-		TreeID: tree, UserID: root, SponsorID: root, TreeType: "unilevel", EnrolledAt: rejectTime,
-	})
-	require.NoError(t, store.ProjectInsert(t.Context(), networkengine.TreeNodeRow{
-		ID: rootAdded.ID, TreeID: tree, UserID: root, SponsorID: &root, Depth: 0, EnrolledAt: rejectTime,
-	}, 1))
-	require.NoError(t, store.UndoRootProjection(t.Context(), tree, root, 1))
+	rootAdded := appendRefusedRoot(t, events, tree, second)
 	rejection := appendCorrectRejection(t, events, tree, rootAdded)
 	addRoot := append([]string{"add-root", "--user-id", second, "--sponsor-id", second, "--tree-type", "unilevel"}, conn...)
 
-	requirePendingRefusal(t, events, store, tree, rootAdded.ID, 0, "", conn, addRoot)
+	requirePendingRefusal(t, events, store, tree, rootAdded.ID, 0, conn, addRoot)
 	requireResumed(t, events, store, tree, rootAdded, rejection, conn)
 
 	out, err := runTreeCmd(t, addRoot...)
@@ -145,16 +127,14 @@ func TestTreeRejectEvent_APendingRemovalRejectionNamesTheCommand(t *testing.T) {
 		require.NoError(t, err, out.stderr.String())
 	}
 	events := platform.NewPostgresEventStore(pool)
-	removal := appendUnprojected(t, events, tree, 3, networkengine.EventTypeNodeRemoved, networkengine.NodeRemovedPayload{
-		TreeID: tree, UserID: child, RemovedAt: rejectTime,
-	})
+	removal := appendUnprojected(t, events, tree, 3, networkengine.EventTypeNodesChanged, detachLeafEvent(tree, child))
 	place := append([]string{"place", "--user-id", next, "--parent-id", root, "--sponsor-id", root}, conn...)
 	_, err := runTreeCmd(t, place...)
 	require.ErrorContains(t, err, "HAS_CHILDREN")
 	rejection := appendCorrectRejection(t, events, tree, removal)
 
 	store := networkengine.NewPostgresTreeStore(pool)
-	requirePendingRefusal(t, events, store, tree, removal.ID, 3, "", conn, place)
+	requirePendingRefusal(t, events, store, tree, removal.ID, 3, conn, place)
 	requireResumed(t, events, store, tree, removal, rejection, conn)
 
 	out, err := runTreeCmd(t, place...)

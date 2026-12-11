@@ -86,9 +86,7 @@ func TestTreeWriter_ASecondWriterOverOneEngineStopsAtTreeExists(t *testing.T) {
 				require.NoError(t, err)
 				var pendingID string
 				if op.pending {
-					pendingID = appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-						TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime, TreeType: treeTypeUnilevel,
-					}).ID
+					pendingID = appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild)).ID
 				}
 				before, err := engine.TakeSnapshot(ctx, writerTree)
 				require.NoError(t, err)

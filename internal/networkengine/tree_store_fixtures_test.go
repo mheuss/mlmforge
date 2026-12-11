@@ -42,7 +42,7 @@ func tombstoneUser(ctx context.Context, s TreeStore, treeID, userID string) erro
 // stampRemoval tombstones one user's active row and stamps it with
 // removalEventID, at version.
 func stampRemoval(ctx context.Context, s TreeStore, treeID, userID, removalEventID string, version int64) error {
-	return s.ProjectRemoval(ctx, treeID, RemovalProjection{Users: []string{userID}}, removalEventID, version)
+	return s.ProjectChange(ctx, treeID, RemovalProjection{Users: []string{userID}}, removalEventID, version)
 }
 
 func runFixtureHelperChecks(t *testing.T, newStore func(t *testing.T) TreeStore) {

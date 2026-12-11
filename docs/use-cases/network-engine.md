@@ -961,6 +961,7 @@ Absence and emptiness are different claims. An empty list says the engine looked
 
 ### UC-NET-025: Four-outcome reconcile on a refused mutation
 
+**Status:** Deprecated. MLM-1251 removed the code this entry describes. Nothing replaces it.
 **Added:** Unreleased (HEU-576), removal stamp read in HEU-811
 **Files:** `internal/networkengine/tree_consumer.go` (`withRetry`, `reconcileOutcome`, `reconcileNotApplicable`, `reconcileConverged`, `reconcileDiverged`, `reconcileInconclusive`), `internal/networkengine/tree_store.go` (`GetNodeByRemovalEvent`)
 
@@ -1104,7 +1105,7 @@ if errors.As(err, &unknown) {
 
 **Problem:** A writer that loses its lock can project its event after later events have projected. The store then goes backwards. Nothing reports it. A writer that loses its lock after loading can also append from an engine that missed events.
 
-**Solution:** `tree_projections` holds each tree's projected version. `ProjectInsert` and `ProjectRemoval` check it in the same transaction as their row writes. They refuse an event below it with `ProjectionRefusedError`. `UndoRootProjection` runs only when the version equals the event's. The writer reads the version before it loads. It appends only when the stream's last event is at that version or one past it.
+**Solution:** `tree_projections` holds each tree's projected version. `ProjectInsert` and `ProjectChange` check it in the same transaction as their row writes. They refuse an event below it with `ProjectionRefusedError`. The writer reads the version before it loads. It appends only when the stream's last event is at that version or one past it.
 
 **Usage:**
 ```go
@@ -1178,7 +1179,7 @@ if res.ProjectionErr != nil {
 }
 ```
 
-**Notes:** A rejected event did not happen. Rejecting a removal leaves the user in the tree. Version 1 still sets the tree's shape after its root is rejected. Build a new writer over a new worker for each call, as UC-NET-027 says for writes. A write or load that meets a pending rejection refuses with `RejectionPendingError`. The consumer refuses a removal as unprojectable when the engine answers user-not-found, no row carries this removal's stamp, and the store holds no row for the user or only tombstones. `Reject` clears it (HEU-868). The consumer also refuses a placement or removal whose `tree_type` disagrees with the type that version 1 records. `Reject` clears it on its first run (HEU-942). A removal with no `tree_type` still passes on a unilevel or binary tree. An event the store applied before HEU-942 is different. `Reject` refuses a mismatched removal. It also refuses a mismatched placement whose row passes the load's preflight. Those trees stay stuck. A placement whose row the store committed before the engine refused it is cleared when replay refuses it with a refusal code, such as `USER_IN_HOLDING_TANK` for a user in the holding tank (HEU-930). The consumer also refuses an event whose user, parent or sponsor ID is not a canonical UUID. It also refuses the nil UUID where one is not allowed. `Reject` clears it (HEU-933). An event the store applied before HEU-933 with a non-canonical ID fails replay. Replay's refusal is not evidence. `Reject` cannot clear such an event when replay is the only check that refuses it. Related: UC-NET-027, UC-NET-030.
+**Notes:** A rejected event did not happen. Rejecting a removal leaves the user in the tree. Version 1 still sets the tree's shape after its root is rejected. Build a new writer over a new worker for each call, as UC-NET-027 says for writes. A write or load that meets a pending rejection refuses with `RejectionPendingError`. The consumer refuses a placement or removal whose `tree_type` disagrees with the type that version 1 records. `Reject` clears it on its first run (HEU-942). A removal with no `tree_type` still passes on a unilevel or binary tree. An event the store applied before HEU-942 is different. `Reject` refuses a mismatched removal. It also refuses a mismatched placement whose row passes the load's preflight. Those trees stay stuck. A placement whose row the store committed before the engine refused it is cleared when replay refuses it with a refusal code, such as `USER_IN_HOLDING_TANK` for a user in the holding tank (HEU-930). The consumer also refuses an event whose user, parent or sponsor ID is not a canonical UUID. It also refuses the nil UUID where one is not allowed. `Reject` clears it (HEU-933). An event the store applied before HEU-933 with a non-canonical ID fails replay. Replay's refusal is not evidence. `Reject` cannot clear such an event when replay is the only check that refuses it. Related: UC-NET-027, UC-NET-030.
 
 ---
 
@@ -1233,7 +1234,7 @@ return w.buildFromStream(ctx, tree, shape, projected, rows)
 
 **Problem:** A removal can tombstone more than one user and move survivors. The store has to follow all of it or none of it.
 
-**Solution:** The engine reports what moved, and `ProjectRemoval` takes it as one `RemovalProjection`. Postgres tombstones the removed set, then repoints sponsors, then moves the relocated rows, in one transaction. The memory twin stages the whole result and validates it before it changes a row.
+**Solution:** The engine reports what moved, and `ProjectChange` takes it as one `RemovalProjection`. In one transaction, Postgres enters the tanked users, tombstones the removed set, repoints sponsors, then moves the relocated rows. The memory twin stages the whole result and validates it before it changes a row.
 
 **Usage:**
 ```go
@@ -1246,7 +1247,7 @@ projection := networkengine.RemovalProjection{
 	Responsored: r.Responsored,
 	Relocated:   r.Relocated,
 }
-return store.ProjectRemoval(ctx, treeID, projection, eventID, eventVersion)
+return store.ProjectChange(ctx, treeID, projection, eventID, eventVersion)
 ```
 
 **Notes:**

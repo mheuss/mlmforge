@@ -23,7 +23,7 @@ func takeTreeSnapshot(t *testing.T, env *writerEnv, version int64) Snapshot {
 	require.NoError(t, err)
 	taken, err := engine.TakeSnapshot(context.Background(), writerTree)
 	require.NoError(t, err)
-	return Snapshot{TreeID: writerTree, Version: version, TreeType: taken.TreeType, Data: taken.Data}
+	return Snapshot{TreeID: writerTree, Version: version, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data}
 }
 
 // seedSnapshot takes a snapshot of writerTree at version and stores it.
@@ -48,7 +48,7 @@ func TestTreeWriterSnapshotLoad_ReplaysOnlyTheEventsAfterTheSnapshot(t *testing.
 	assert.Empty(t, res.Warnings)
 	assert.Equal(t, 3, res.Nodes)
 	assert.Contains(t, engine.calls, "restore_snapshot")
-	assert.Equal(t, []string{writerOther}, placementUsers(engine))
+	assert.Equal(t, []string{writerOther}, placedUsers(engine))
 }
 
 func TestTreeWriterSnapshotLoad_DeletesASnapshotAboveTheProjectedVersion(t *testing.T) {
@@ -169,7 +169,7 @@ func TestTreeWriterSnapshotLoad_RedeliversTheLastEventOnceAfterARestore(t *testi
 	require.NoError(t, err)
 	require.NotNil(t, res.CaughtUp)
 	assert.Equal(t, int64(3), res.CaughtUp.Version)
-	assert.Equal(t, []string{writerOther}, placementUsers(engine))
+	assert.Equal(t, []string{writerOther}, placedUsers(engine))
 }
 
 func TestTreeWriterSnapshotLoad_DeletesASnapshotWhoseNextEventRejectsIt(t *testing.T) {
@@ -180,7 +180,7 @@ func TestTreeWriterSnapshotLoad_DeletesASnapshotWhoseNextEventRejectsIt(t *testi
 	child := streamEvents(t, env.events, TreeStreamName(writerTree))[1]
 	seedSnapshot(t, env, 2)
 	rejection := appendDirect(t, env.events, EventTypeEventRejected, rejectionOf(child))
-	require.NoError(t, env.store.ProjectRejection(ctx, writerTree, child.ID, 3))
+	require.NoError(t, env.store.ProjectRejection(ctx, writerTree, child.ID, testNodeUUID(90), 3))
 	w, _ := env.writer()
 
 	res, err := w.Load(ctx, loadRequest())
@@ -196,7 +196,7 @@ func TestTreeWriterSnapshotLoad_DeletesASnapshotOfAnotherType(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	requireStored(t, context.Background(), env.snapshots,
-		Snapshot{TreeID: writerTree, Version: 1, TreeType: treeTypeBinary, Data: []byte(`{}`)})
+		Snapshot{TreeID: writerTree, Version: 1, Format: testSnapshotFormat, TreeType: treeTypeBinary, Data: []byte(`{}`)})
 	w, engine := env.writer()
 
 	res, err := w.Load(context.Background(), loadRequest())
@@ -224,6 +224,48 @@ func TestTreeWriterSnapshotLoad_RecoversFromAnEngineRefusalMidReplay(t *testing.
 	assert.Equal(t, 3, res.Nodes)
 	assert.False(t, snapshotStored(t, env))
 	assert.ElementsMatch(t, []string{writerRoot, writerChild, writerOther}, engineUsers(engine), "engine users after the load")
+}
+
+func TestTreeWriterSnapshotLoad_ReplaysFromVersion1WhenTheTreeTurnsUnusable(t *testing.T) {
+	unusable := fakeEngineError(engineCodeTreeUnusable, "the tree is unusable")
+	requireFellBack := func(t *testing.T, env *writerEnv, engine *fakeWriterEngine, warnings []string) {
+		t.Helper()
+		var kinds []string
+		for _, steps := range engine.appliedSteps {
+			kinds = append(kinds, stepKinds(steps))
+		}
+		assert.Equal(t, []string{" place", " place_root", " place", " place"}, kinds, "apply_change calls")
+		assert.False(t, snapshotStored(t, env))
+		require.Len(t, warnings, 1)
+		assert.Contains(t, warnings[0], engineCodeTreeUnusable)
+	}
+
+	t.Run("and the replay succeeds", func(t *testing.T) {
+		env, w, engine := midReplayLoad(t)
+		engine.failAddOnce[writerOther] = unusable
+
+		res, err := w.Load(context.Background(), loadRequest())
+
+		require.NoError(t, err)
+		requireFellBack(t, env, engine, res.Warnings)
+		assert.Equal(t, 1, countCalls(engine, "drop_structure"))
+		assert.Equal(t, 3, res.Nodes)
+		assert.ElementsMatch(t, []string{writerRoot, writerChild, writerOther}, engineUsers(engine), "engine users after the load")
+	})
+
+	t.Run("and the replay turns it unusable again", func(t *testing.T) {
+		env, w, engine := midReplayLoad(t)
+		delete(engine.failAddOnce, writerOther)
+		engine.failAdd[writerOther] = unusable
+
+		res, err := w.Load(context.Background(), loadRequest())
+
+		require.ErrorIs(t, err, unusable)
+		requireFellBack(t, env, engine, res.Warnings)
+		assert.Equal(t, 2, countCalls(engine, "drop_structure"))
+		assert.NotContains(t, engine.trees, writerTree)
+		assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 3)
+	})
 }
 
 func TestTreeWriterSnapshotLoad_RecoversFromARefusedRestore(t *testing.T) {
@@ -442,7 +484,7 @@ func TestTreeWriterSnapshotLoad_RefusesAPendingRejectionOfTheSnapshotVersion(t *
 	assert.Empty(t, res.Warnings)
 	assert.True(t, snapshotStored(t, env))
 
-	require.NoError(t, env.store.ProjectRejection(ctx, writerTree, child.ID, 3))
+	require.NoError(t, env.store.ProjectRejection(ctx, writerTree, child.ID, testNodeUUID(90), 3))
 	w, engine := env.writer()
 	res, err = w.Load(ctx, loadRequest())
 
@@ -605,7 +647,7 @@ func TestTreeWriterSnapshotLoad_DeletesASnapshotThatIsNotJSON(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	requireStored(t, context.Background(), env.snapshots,
-		Snapshot{TreeID: writerTree, Version: 1, TreeType: treeTypeUnilevel, Data: []byte("not json")})
+		Snapshot{TreeID: writerTree, Version: 1, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: []byte("not json")})
 	w, engine := env.writer()
 
 	res, err := w.Load(context.Background(), loadRequest())

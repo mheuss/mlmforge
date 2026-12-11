@@ -6,7 +6,7 @@
     "request": {
         "id": "rs-array-name-taken",
         "op": "restore_snapshot",
-        "params": {"structure": "Restored", "tree_type": "unilevel", "data": [1]}
+        "params": {"structure": "Restored", "format": 2, "tree_type": "unilevel", "data": [1]}
     },
     "expected_response": {
         "id": "rs-array-name-taken",

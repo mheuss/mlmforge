@@ -368,7 +368,7 @@ func TestReplayStream_ReportsAnEngineRefusalBeforeTheLastEvent(t *testing.T) {
 	require.ErrorAs(t, err, &replay)
 	assert.Equal(t, int64(2), replay.FailedVersion)
 	assert.Equal(t, int64(1), replay.ReachedVersion)
-	assert.True(t, isEngineCode(err, "SPONSOR_NOT_FOUND"), "got %v", err)
+	requireStepRefusal(t, err, "SPONSOR_NOT_FOUND")
 	assert.NotContains(t, env.users(), writerOther)
 }
 
@@ -397,7 +397,7 @@ func TestReplayStream_ReportsReachedFromAPartWayStart(t *testing.T) {
 	require.ErrorAs(t, err, &replay)
 	assert.Equal(t, int64(2), replay.ReachedVersion)
 	assert.Equal(t, int64(3), replay.FailedVersion)
-	assert.True(t, isEngineCode(err, "SPONSOR_NOT_FOUND"), "got %v", err)
+	requireStepRefusal(t, err, "SPONSOR_NOT_FOUND")
 }
 
 func TestReplayStream_LeavesNoRootWhenTheRootIsRejected(t *testing.T) {
@@ -430,7 +430,7 @@ func TestReplayStream_ReportsTheStartWhenTheFirstEventFails(t *testing.T) {
 	require.ErrorAs(t, err, &replay)
 	assert.Equal(t, int64(1), replay.ReachedVersion)
 	assert.Equal(t, int64(2), replay.FailedVersion)
-	assert.True(t, isEngineCode(err, "SPONSOR_NOT_FOUND"), "got %v", err)
+	requireStepRefusal(t, err, "SPONSOR_NOT_FOUND")
 }
 
 func TestReplayStream_RefusesAPayloadForAnotherTree(t *testing.T) {
@@ -459,13 +459,17 @@ func TestReplayStream_RefusesAPlacementOfAnotherShape(t *testing.T) {
 	assert.True(t, sameUUID(placed.ID, replay.FailedEventID), "replay named event %q, not %s", replay.FailedEventID, placed.ID)
 }
 
-func TestReplayStream_RefusesAnUnknownEventType(t *testing.T) {
-	env := newReplayEnv(t)
-	appendDirect(t, env.events, "tree.something", map[string]string{"tree_id": writerTree})
+func TestReplayStream_RefusesAnEventTypeItDoesNotReplay(t *testing.T) {
+	for _, eventType := range []string{"tree.something", EventTypeNodeRemoved} {
+		t.Run(eventType, func(t *testing.T) {
+			env := newReplayEnv(t)
+			appendDirect(t, env.events, eventType, map[string]string{"tree_id": writerTree, "user_id": writerRoot})
 
-	_, err := env.replay(1, 2)
+			_, err := env.replay(1, 2)
 
-	requireReplayInvariant(t, err, "a tree event type", `type "tree.something"`)
+			requireReplayInvariant(t, err, "a tree event type", `type "`+eventType+`"`)
+		})
+	}
 }
 
 func TestReplayStream_ReportsTheEventAnEngineRefused(t *testing.T) {
@@ -480,16 +484,12 @@ func TestReplayStream_ReportsTheEventAnEngineRefused(t *testing.T) {
 	assert.Equal(t, int64(1), replay.ReachedVersion)
 	placed := streamEvents(t, env.events, TreeStreamName(writerTree))[1]
 	assert.True(t, sameUUID(placed.ID, replay.FailedEventID), "replay named event %q, not %s", replay.FailedEventID, placed.ID)
-	var engineErr *EngineError
-	require.True(t, errors.As(err, &engineErr), "the engine's refusal is not reachable through errors.As")
-	assert.Equal(t, "SPONSOR_NOT_FOUND", engineErr.Code)
+	requireStepRefusal(t, err, "SPONSOR_NOT_FOUND")
 }
 
 func TestReplayStream_ReportsARootRemovalTheEngineRefused(t *testing.T) {
 	env := newReplayEnv(t)
-	appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: writerTree, UserID: writerRoot, RemovedAt: writeTime,
-	})
+	appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerRoot, NewChangeSet().DetachLeaf(writerRoot).Steps()...))
 
 	_, err := env.replay(1, 2)
 
@@ -497,13 +497,14 @@ func TestReplayStream_ReportsARootRemovalTheEngineRefused(t *testing.T) {
 	require.ErrorAs(t, err, &replay)
 	assert.Equal(t, int64(2), replay.FailedVersion)
 	assert.Equal(t, int64(1), replay.ReachedVersion)
-	assert.True(t, isEngineCode(err, "CANNOT_REMOVE_ROOT"), "got %v", err)
+	requireStepRefusal(t, err, "ROOT_CANNOT_DETACH")
 }
 
 func TestReplayStream_ReplaysAMatrixRemoval(t *testing.T) {
 	events, engine, shape := removalStream(t, treeTypeMatrix)
-	appendDirect(t, events, EventTypeNodeRemoved, NodeRemovedPayload{TreeID: writerTree, UserID: writerChild,
-		RemovedAt: writeTime, TreeType: treeTypeMatrix, PruningMode: PruningHoldingTank})
+	removal := removalIn(writerTree, treeTypeMatrix, writerChild)
+	removal.Steps = NewChangeSet().DetachSubtree(writerChild, true).Steps()
+	appendDirect(t, events, EventTypeNodesChanged, removal)
 
 	res, err := replayStream(context.Background(), events, engine, writerTree, shape, 1, 3)
 
@@ -516,9 +517,7 @@ func TestEngineCalls_ConsumerAndReplayLeaveTheSameEngineState(t *testing.T) {
 	env := newReplayEnv(t)
 	env.place(t, writerChild)
 	env.place(t, writerOther)
-	appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: writerTree, UserID: writerOther, RemovedAt: writeTime,
-	})
+	appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerOther))
 	stream := streamEvents(t, env.events, TreeStreamName(writerTree))
 
 	consumed := newFakeWriterEngine()
@@ -564,38 +563,26 @@ func removalStream(t *testing.T, streamType string) (platform.EventStore, *fakeW
 	return events, engine, shape
 }
 
-func TestReplayStream_RefusesANodeRemovedItsStreamDisagreesWith(t *testing.T) {
+func TestReplayStream_RefusesANodesChangedItCannotApply(t *testing.T) {
 	cases := []struct {
-		name     string
-		stream   string
-		treeType string
-		mode     PruningMode
-		want     string
+		name   string
+		stream string
+		mutate func(*NodesChangedPayload)
+		want   string
 	}{
-		{"a mode on a unilevel stream", treeTypeUnilevel, "", PruningPromoteEarliest, `carries pruning_mode "promote_earliest"`},
-		{"a mode with tree_type unilevel", treeTypeUnilevel, treeTypeUnilevel, PruningHoldingTank, `carries pruning_mode "holding_tank"`},
-		{"tree_type binary on a unilevel stream", treeTypeUnilevel, treeTypeBinary, "",
+		{"tree_type binary on a unilevel stream", treeTypeUnilevel, func(p *NodesChangedPayload) { p.TreeType = treeTypeBinary },
 			`has tree_type "binary", and the stream records tree type unilevel`},
-		{"tree_type binary and a mode on a unilevel stream", treeTypeUnilevel, treeTypeBinary, PruningPromoteEarliest,
-			`has tree_type "binary", and the stream records tree type unilevel`},
-		{"a matrix removal with no mode", treeTypeMatrix, treeTypeMatrix, "", "has no pruning_mode"},
-		{"a matrix removal with an unknown mode", treeTypeMatrix, treeTypeMatrix, "prune_all", `has unsupported pruning_mode "prune_all"`},
-		{"no tree_type on a matrix stream", treeTypeMatrix, "", "", "has no tree_type, and the stream records tree type matrix"},
-		{"no tree_type and a mode on a matrix stream", treeTypeMatrix, "", PruningPromoteEarliest,
-			"has no tree_type, and the stream records tree type matrix"},
-		{"tree_type unilevel on a matrix stream", treeTypeMatrix, treeTypeUnilevel, "",
-			`has tree_type "unilevel", and the stream records tree type matrix`},
-		{"an unknown tree_type", treeTypeUnilevel, "ternary", "", `has unsupported tree_type "ternary"`},
-		{"tree_type unilevel on a binary stream", treeTypeBinary, treeTypeUnilevel, "",
-			`has tree_type "unilevel", and the stream records tree type binary`},
-		{"a matrix removal on a binary stream", treeTypeBinary, treeTypeMatrix, PruningHoldingTank,
-			`has tree_type "matrix", and the stream records tree type binary`},
+		{"no tree_type on a matrix stream", treeTypeMatrix, func(p *NodesChangedPayload) { p.TreeType = "" },
+			`has tree_type "", and the stream records tree type matrix`},
+		{"another schema", treeTypeBinary, func(p *NodesChangedPayload) { p.Schema = 2 }, "has schema 2, not 1"},
+		{"no steps", treeTypeUnilevel, func(p *NodesChangedPayload) { p.Steps = nil }, "has 0 steps"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			events, engine, shape := removalStream(t, tc.stream)
-			removed := appendDirect(t, events, EventTypeNodeRemoved, NodeRemovedPayload{TreeID: writerTree, UserID: writerChild,
-				RemovedAt: writeTime, TreeType: tc.treeType, PruningMode: tc.mode})
+			payload := removalIn(writerTree, tc.stream, writerChild)
+			tc.mutate(&payload)
+			removed := appendDirect(t, events, EventTypeNodesChanged, payload)
 
 			_, err := replayStream(context.Background(), events, engine, writerTree, shape, 1, 3)
 
@@ -603,7 +590,7 @@ func TestReplayStream_RefusesANodeRemovedItsStreamDisagreesWith(t *testing.T) {
 			require.ErrorAs(t, err, &replayErr)
 			assert.Equal(t, TreeReplayStageReplay, replayErr.Stage)
 			assert.Equal(t, int64(3), replayErr.FailedVersion)
-			assert.ErrorContains(t, err, "event "+removed.ID+" at version 3 of type "+EventTypeNodeRemoved+" failed")
+			assert.ErrorContains(t, err, "event "+removed.ID+" at version 3 of type "+EventTypeNodesChanged+" failed")
 			assert.ErrorContains(t, err, tc.want)
 		})
 	}
@@ -626,9 +613,8 @@ func TestReplayStream_RefusesAnIDThatIsNotCanonical(t *testing.T) {
 			`node_placed in tree ` + writerTree + ` has the nil UUID as user_id`},
 		{"a placement whose user is uppercase", EventTypeNodePlaced, upperUser,
 			`node_placed in tree ` + writerTree + ` has user_id "BBBBBBBB-BBBB-BBBB-BBBB-000000000001", which is not a canonical UUID`},
-		{"a removal whose user is empty", EventTypeNodeRemoved,
-			NodeRemovedPayload{TreeID: writerTree, UserID: "", RemovedAt: writeTime, TreeType: treeTypeUnilevel},
-			`node_removed in tree ` + writerTree + ` has user_id "", which is not a canonical UUID`},
+		{"a removal whose user is empty", EventTypeNodesChanged, removalOf(""),
+			`nodes_changed step 0 (detach_leaf) in tree ` + writerTree + ` has user_id "", which is not a canonical UUID`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -648,7 +634,7 @@ func TestReplayStream_RefusesAnIDThatIsNotCanonical(t *testing.T) {
 			assert.True(t, sameUUID(bad.ID, replay.FailedEventID), "replay named event %q, not %s", replay.FailedEventID, bad.ID)
 			assert.EqualError(t, replay.Err, c.want)
 			assert.Equal(t, []string{writerRoot}, engine.roots)
-			assert.Equal(t, 1, engine.totalCalls(), "engine calls beyond the root's add_root")
+			assert.Equal(t, 1, engine.totalCalls(), "engine calls beyond the root's placement")
 		})
 	}
 }

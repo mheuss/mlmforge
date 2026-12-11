@@ -24,13 +24,52 @@ type TreeNodeRow struct {
 	UpdatedAt        time.Time
 	RemovedAt        *time.Time
 	RemovedByEventID *string
+	// The stream versions of the events that placed and tombstoned the row.
+	PlacedVersion  int64
+	RemovedVersion *int64
+	// The rejection that tombstoned the row, when one did.
+	RejectedByEventID *string
+}
+
+// tankRow represents a row in the holding_tank table.
+type tankRow struct {
+	treeID             string
+	userID             string
+	entryReason        string
+	sponsorID          *string
+	enrolledAt         time.Time
+	placedVersion      *int64
+	firstPlacedVersion *int64
+	enteredVersion     int64
+	enteredAt          time.Time
+	enteredByEventID   string
+	leftAt             *time.Time
+	leftByEventID      *string
 }
 
 // RemovalProjection is what one removal changes in the store.
 type RemovalProjection struct {
 	Users       []string
 	Responsored []Responsored
-	Relocated   []Relocation
+	Relocated   []RelocatedNode
+	Tanked      []TankedUser
+	EnteredAt   time.Time // when the tanked users entered the tank
+}
+
+// TankedUser is one user a removal sends to the holding tank.
+type TankedUser struct {
+	UserID     string
+	SponsorID  *string
+	EnrolledAt time.Time
+}
+
+// RelocatedNode is where a removal leaves one surviving user. Position is nil
+// in a unilevel tree.
+type RelocatedNode struct {
+	UserID   string
+	ParentID string
+	Position *int
+	Depth    int
 }
 
 // TreeStore is the repository interface for tree node persistence.
@@ -80,23 +119,36 @@ type TreeStore interface {
 	ProjectedRows(ctx context.Context, treeID string) (version int64, found bool, rows []TreeNodeRow, err error)
 
 	// ProjectInsert inserts the row that the event at eventVersion projects,
-	// and records eventVersion as the tree's projected version.
+	// closes the user's active holding-tank entry, and records eventVersion as
+	// the tree's projected version. All of it lands or none of it does.
 	ProjectInsert(ctx context.Context, node TreeNodeRow, eventVersion int64) error
 
-	// ProjectRemoval tombstones each removed user's row and stamps the removal
-	// event on it, repoints the re-sponsored recruits, and moves the relocated
-	// rows, for the removal event at eventVersion. It records eventVersion as
-	// the tree's projected version. All of it lands or none of it does.
-	ProjectRemoval(ctx context.Context, treeID string, r RemovalProjection, removalEventID string, eventVersion int64) error
+	// ProjectChange tombstones each removed user's row and stamps the removal
+	// event on it, repoints the re-sponsored recruits, moves the relocated rows
+	// and enters the tanked users in the holding tank, for the removal event at
+	// eventVersion. It records eventVersion as the tree's projected version. All
+	// of it lands or none of it does.
+	ProjectChange(ctx context.Context, treeID string, r RemovalProjection, removalEventID string, eventVersion int64) error
 
-	// UndoRootProjection soft-deletes the root row that the event at
-	// eventVersion inserted, and returns the tree's projected version to
-	// eventVersion - 1.
-	UndoRootProjection(ctx context.Context, treeID, userID string, eventVersion int64) error
+	// ProjectRejection soft-deletes the tree's active row whose ID is
+	// rejectedEventID, stamps it with rejectionEventID, reopens the
+	// holding-tank entry that event closed, and records eventVersion as the
+	// tree's projected version.
+	ProjectRejection(ctx context.Context, treeID, rejectedEventID, rejectionEventID string, eventVersion int64) error
 
-	// ProjectRejection soft-deletes the tree's active rows whose ID is
-	// rejectedEventID, and records eventVersion as the tree's projected version.
-	ProjectRejection(ctx context.Context, treeID, rejectedEventID string, eventVersion int64) error
+	// HoldingTank returns the tree's active holding-tank entries in order's
+	// listing order. A non-nil sponsorID keeps only that sponsor's entries.
+	HoldingTank(ctx context.Context, treeID string, sponsorID *string, order TankOrder) ([]TankEntry, error)
+
+	// InHoldingTank reports whether the user has an active holding-tank entry in
+	// the tree.
+	InHoldingTank(ctx context.Context, treeID, userID string) (bool, error)
+
+	// SponsorOf returns the sponsor the user's latest placement in the tree
+	// records, counting removed placements and skipping rejected ones. When that
+	// names no sponsor, it returns the active holding-tank entry's. found is
+	// false when neither names a sponsor.
+	SponsorOf(ctx context.Context, treeID, userID string) (sponsorID string, found bool, err error)
 }
 
 // ProjectionRefusedError reports a projection whose event version was below
@@ -120,6 +172,14 @@ func checkEventVersion(treeID string, eventVersion int64) error {
 	return nil
 }
 
+// refuseNilOrder refuses a holding-tank read given no listing order.
+func refuseNilOrder(treeID string, order TankOrder) error {
+	if order == nil {
+		return fmt.Errorf("read the holding tank of tree %s: the read was given no tank order", treeID)
+	}
+	return nil
+}
+
 // refuseRemovalFields refuses a row given to an insert already carrying a
 // removal.
 func refuseRemovalFields(node TreeNodeRow) error {
@@ -133,20 +193,37 @@ func refuseRemovalFields(node TreeNodeRow) error {
 // stampsCoverExactly reports whether the users on stamped and users are the
 // same multiset, compared by uuid value.
 func stampsCoverExactly(stamped []TreeNodeRow, users []string) bool {
-	if len(stamped) != len(users) {
-		return false
-	}
 	got := make([]string, len(stamped))
 	for i, row := range stamped {
-		got[i] = uuidKey(row.UserID)
+		got[i] = row.UserID
 	}
-	want := make([]string, len(users))
-	for i, u := range users {
-		want[i] = uuidKey(u)
+	return sameUsers(got, users)
+}
+
+// sameUsers reports whether a and b are the same multiset, compared by uuid
+// value.
+func sameUsers(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
 	}
-	slices.Sort(got)
-	slices.Sort(want)
-	return slices.Equal(got, want)
+	keys := func(users []string) []string {
+		out := make([]string, len(users))
+		for i, u := range users {
+			out[i] = uuidKey(u)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(keys(a), keys(b))
+}
+
+// tankedIDs lists the users of tanked.
+func tankedIDs(tanked []TankedUser) []string {
+	out := make([]string, len(tanked))
+	for i, t := range tanked {
+		out[i] = t.UserID
+	}
+	return out
 }
 
 // The conditions an insert can be refused for, and one the consumer raises
@@ -168,6 +245,10 @@ var (
 
 	// ErrRootConflict reports an active depth-0 row already rooting this tree.
 	ErrRootConflict = errors.New("an active row already roots this tree")
+
+	// ErrTankConflict reports an active holding-tank entry already holding this
+	// user in this tree.
+	ErrTankConflict = errors.New("an active holding-tank entry already holds this user in this tree")
 
 	// ErrInsertCarriesRemoval reports a row given to an insert with removed_at
 	// or removed_by_event_id already set.
@@ -205,16 +286,14 @@ func (e *RemovalMismatchError) Error() string {
 		e.Users, e.TreeID, e.Matched, len(e.Users))
 }
 
-// RemovalNotProjectedError reports a removal the engine applied whose store
-// write did not land.
-type RemovalNotProjectedError struct {
+// TankMismatchError reports a removal that entered a different number of
+// holding-tank rows than the users it sends there.
+type TankMismatchError struct {
 	TreeID  string
-	UserID  string
-	EventID string
+	Users   int
+	Entered int
 }
 
-func (e *RemovalNotProjectedError) Error() string {
-	return fmt.Sprintf(
-		"engine reports %s absent from tree %s, and an active row remains; event %s",
-		e.UserID, e.TreeID, e.EventID)
+func (e *TankMismatchError) Error() string {
+	return fmt.Sprintf("entering %d users in the holding tank of tree %s wrote %d rows", e.Users, e.TreeID, e.Entered)
 }

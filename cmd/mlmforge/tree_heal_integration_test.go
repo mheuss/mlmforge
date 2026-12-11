@@ -67,8 +67,8 @@ func TestTreeAddRoot_ExitsThreeThenTreeLoadHeals(t *testing.T) {
 func holdChildInsert(t *testing.T, treeID, userID, parentID string) pgx.Tx {
 	t.Helper()
 	tx := holdTx(t)
-	_, err := tx.Exec(context.Background(), `INSERT INTO tree_nodes (id, tree_id, user_id, parent_id, sponsor_id, depth, enrolled_at)
-VALUES (gen_random_uuid(), $1, $2, $3, $3, 1, now())`, treeID, userID, parentID)
+	_, err := tx.Exec(context.Background(), `INSERT INTO tree_nodes (id, tree_id, user_id, parent_id, sponsor_id, depth, enrolled_at, placed_version)
+VALUES (gen_random_uuid(), $1, $2, $3, $3, 1, now(), 1)`, treeID, userID, parentID)
 	require.NoError(t, err)
 	return tx
 }
@@ -93,7 +93,7 @@ func TestTreePlace_ExitsThreeThenTheNextWriteHeals(t *testing.T) {
 
 	require.Equal(t, 3, exitCode(err), "stdout: %s stderr: %s", out.stdout.String(), out.stderr.String())
 	placed := appendedEventID(t, out.stdout.String())
-	require.Regexp(t, `^redelivered event `+eventIDPattern+` at version 1\nappended event `+placed+
+	require.Regexp(t, `^appended event `+placed+
 		` at version 2 to stream tree-`+tree+`; projection returned an error\n$`, out.stdout.String())
 	require.Contains(t, out.stderr.String(),
 		"(the server canceled the statement: lock_timeout is 500ms (set by: "+lockTimeoutEnv+"))")

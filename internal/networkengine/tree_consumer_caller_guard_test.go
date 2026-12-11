@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,11 +26,14 @@ const handleEventWriterReferences = 2
 // refer to consumerHandlers.
 const consumerFile = writerPackageDir + "/tree_consumer.go"
 
+// consumerType is the type whose methods consumerHandlers names.
+const consumerType = "TreeEventConsumer"
+
 // consumerHandlers names the methods only consumerFile may refer to.
 var consumerHandlers = map[string]bool{
 	"handleRootAdded":     true,
 	"handleNodePlaced":    true,
-	"handleNodeRemoved":   true,
+	"handleNodesChanged":  true,
 	"handleEventRejected": true,
 }
 
@@ -40,15 +44,27 @@ type handleEventScan struct {
 	others []string
 	// inWriter counts the references to HandleEvent in handleEventWriterFile.
 	inWriter int
+	// undeclared names each of consumerHandlers that is not a method of
+	// consumerType in consumerFile.
+	undeclared []string
 }
 
 // findHandleEventReferences reports each selector naming HandleEvent outside
 // handleEventWriterFile, or naming a consumer handler outside consumerFile, in
 // a non-test Go file of the module at root. A call and a method value count
-// alike.
+// alike. It also reports each consumer handler that is not a method of
+// consumerType in consumerFile.
 func findHandleEventReferences(root string) (handleEventScan, error) {
 	var scan handleEventScan
+	declared := map[string]bool{}
 	err := walkModuleGoFiles(root, func(rel string, fset *token.FileSet, file *ast.File) error {
+		if rel == consumerFile {
+			for _, d := range file.Decls {
+				if fn, ok := d.(*ast.FuncDecl); ok && receiverType(fn) == consumerType {
+					declared[fn.Name.Name] = true
+				}
+			}
+		}
 		ast.Inspect(file, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {
@@ -67,7 +83,28 @@ func findHandleEventReferences(root string) (handleEventScan, error) {
 		})
 		return nil
 	})
+	for name := range consumerHandlers {
+		if !declared[name] {
+			scan.undeclared = append(scan.undeclared, name)
+		}
+	}
+	slices.Sort(scan.undeclared)
 	return scan, err
+}
+
+// receiverType returns the name of fn's receiver type, or "" when it has none.
+func receiverType(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return ""
+	}
+	typ := fn.Recv.List[0].Type
+	if star, ok := typ.(*ast.StarExpr); ok {
+		typ = star.X
+	}
+	if id, ok := typ.(*ast.Ident); ok {
+		return id.Name
+	}
+	return ""
 }
 
 // handleEventGuardFailures returns one message for each rule scan breaks.
@@ -81,6 +118,10 @@ func handleEventGuardFailures(scan handleEventScan) []string {
 	if scan.inWriter != handleEventWriterReferences {
 		failures = append(failures, fmt.Sprintf("expected %d HandleEvent references in %s; found %d",
 			handleEventWriterReferences, handleEventWriterFile, scan.inWriter))
+	}
+	if len(scan.undeclared) > 0 {
+		failures = append(failures, fmt.Sprintf("expected a %s method in %s for each consumer handler; found none named: %s",
+			consumerType, consumerFile, strings.Join(scan.undeclared, ", ")))
 	}
 	return failures
 }
@@ -110,16 +151,24 @@ func replay(c *TreeEventConsumer) {
 }
 
 func (c *TreeEventConsumer) dispatch() { _ = c.handleNodePlaced() }
+
+func (c *TreeEventConsumer) handleNodePlaced() error { return nil }
+
+func handleRootAdded() error { return nil }
+
+func (o *otherConsumer) handleEventRejected() error { return nil }
 `)
 	write("internal/networkengine/tree_replay.go", `package networkengine
 
 func replayAll(c *TreeEventConsumer) {
 	_ = c.handleRootAdded()
 	_ = c.handleNodePlaced()
-	_ = c.handleNodeRemoved()
+	_ = c.handleNodesChanged()
 	_ = c.handleEventRejected()
 	_ = c.handleOther()
 }
+
+func (c *TreeEventConsumer) handleNodesChanged() error { return nil }
 `)
 	write("cmd/tool/main.go", `package main
 
@@ -144,11 +193,12 @@ func main() { _ = consumer.HandleEvent(ctx, shape, ev) }
 		"internal/networkengine/tree_consumer.go:8: HandleEvent",
 		"internal/networkengine/tree_replay.go:4: handleRootAdded",
 		"internal/networkengine/tree_replay.go:5: handleNodePlaced",
-		"internal/networkengine/tree_replay.go:6: handleNodeRemoved",
+		"internal/networkengine/tree_replay.go:6: handleNodesChanged",
 		"internal/networkengine/tree_replay.go:7: handleEventRejected",
 		"internal/networkengine/tree_writer.go:5: handleNodePlaced",
 	}, scan.others)
 	assert.Equal(t, 1, scan.inWriter)
+	assert.Equal(t, []string{"handleEventRejected", "handleNodesChanged", "handleRootAdded"}, scan.undeclared)
 }
 
 func TestHandleEventGuardFailures_EachRuleFailsOnItsOwn(t *testing.T) {
@@ -173,7 +223,18 @@ func TestHandleEventGuardFailures_EachRuleFailsOnItsOwn(t *testing.T) {
 			}, handleEventGuardFailures(scan))
 		})
 	}
-	t.Run("both rules hold", func(t *testing.T) {
+	t.Run("handlers with no method", func(t *testing.T) {
+		scan := handleEventScan{
+			inWriter:   handleEventWriterReferences,
+			undeclared: []string{"handleNodePlaced", "handleRootAdded"},
+		}
+
+		assert.Equal(t, []string{
+			"expected a TreeEventConsumer method in " + consumerFile +
+				" for each consumer handler; found none named: handleNodePlaced, handleRootAdded",
+		}, handleEventGuardFailures(scan))
+	})
+	t.Run("every rule holds", func(t *testing.T) {
 		assert.Empty(t, handleEventGuardFailures(handleEventScan{inWriter: handleEventWriterReferences}))
 	})
 }

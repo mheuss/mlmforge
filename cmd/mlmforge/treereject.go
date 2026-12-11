@@ -14,6 +14,7 @@ import (
 const rejectEventLong = "Opens a database pool, starts the engine worker, and appends one tree.event_rejected event naming the stream's last event, then tries to project it. " +
 	"A rejection undoes the event's change to the tree. A row the event left is soft-deleted. " +
 	"Rejecting a removal leaves the user in the tree. " +
+	"Rejecting a placement that took its user out of the holding tank puts them back in it. " +
 	"The tree type and matrix shape that version 1 records still apply after its root is rejected. " +
 	"The command first tries the event once more, and refuses unless that attempt fails in a way that shows the event cannot apply. " +
 	"Exits 0 when the rejection was projected without error or was already projected, or when its projection returned an error and the store was then observed at or past it. " +

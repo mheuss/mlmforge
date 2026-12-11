@@ -44,6 +44,12 @@ type fakeWriterEngine struct {
 	calls []string
 	// placements holds each placement call, in the form of its check.
 	placements []Mutation
+	// checkedSteps and appliedSteps hold the steps of each change set checked
+	// and applied, in order.
+	checkedSteps [][]ChangeStep
+	appliedSteps [][]ChangeStep
+	// applyErr is what every ApplyChange returns.
+	applyErr error
 	// failAdd fails every add of the keyed user.
 	failAdd map[string]error
 	// downlineErr is what every GetDownline returns.
@@ -67,6 +73,12 @@ type fakeWriterEngine struct {
 	// call had dropped it first.
 	dropReportsAbsent bool
 }
+
+const (
+	engineCodeUserNotFound      = "USER_NOT_FOUND"
+	engineCodeUserAlreadyExists = "USER_ALREADY_EXISTS"
+	engineCodeRootAlreadyExists = "ROOT_ALREADY_EXISTS"
+)
 
 type fakeEngineTree struct {
 	treeType string
@@ -1248,7 +1260,7 @@ func TestFakeWriterEngine_PlacesIntoARestoredRootOnlyTree(t *testing.T) {
 	ctx := context.Background()
 	data := `{"root":"` + writerRoot + `","nodes":{"` + writerRoot + `":{"user_id":"` + writerRoot +
 		`","depth":0,"enrolled_at":1}}}`
-	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, treeTypeUnilevel, json.RawMessage(data)))
+	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, testSnapshotFormat, treeTypeUnilevel, json.RawMessage(data)))
 
 	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
 
@@ -1257,29 +1269,15 @@ func TestFakeWriterEngine_PlacesIntoARestoredRootOnlyTree(t *testing.T) {
 
 // fakeSnapshot is the fake engine's snapshot payload.
 type fakeSnapshot struct {
-	Width       int                       `json:"width,omitempty"`
-	Root        string                    `json:"root"`
-	Nodes       map[string]EnginePosition `json:"nodes"`
-	Sponsored   map[string][]string       `json:"sponsored,omitempty"`
-	HoldingTank []HoldingTankEntryDTO     `json:"holding_tank,omitempty"`
-	Slots       json.RawMessage           `json:"slots,omitempty"`
-	Spillover   string                    `json:"spillover,omitempty"`
+	Width     int                       `json:"width,omitempty"`
+	Root      string                    `json:"root"`
+	Nodes     map[string]EnginePosition `json:"nodes"`
+	Sponsored map[string][]string       `json:"sponsored,omitempty"`
+	Slots     json.RawMessage           `json:"slots,omitempty"`
 }
 
-// marshalFakeSnapshot encodes snap, writing holding_tank even when it is empty if withTank is set.
-func marshalFakeSnapshot(snap fakeSnapshot, withTank bool) ([]byte, error) {
-	if !withTank {
-		return json.Marshal(snap)
-	}
-	tank := snap.HoldingTank
-	if tank == nil {
-		tank = []HoldingTankEntryDTO{}
-	}
-	return json.Marshal(struct {
-		fakeSnapshot
-		HoldingTank []HoldingTankEntryDTO `json:"holding_tank"`
-	}{snap, tank})
-}
+// testSnapshotFormat is the format a test's snapshot carries.
+const testSnapshotFormat = 2
 
 func (f *fakeWriterEngine) TakeSnapshot(ctx context.Context, structure string) (*SnapshotResultDTO, error) {
 	f.calls = append(f.calls, "take_snapshot")
@@ -1301,25 +1299,22 @@ func (f *fakeWriterEngine) TakeSnapshot(ctx context.Context, structure string) (
 	if err != nil {
 		return nil, err
 	}
-	snap := fakeSnapshot{Width: t.width, Root: t.root, Nodes: t.nodes, Sponsored: t.sponsored, HoldingTank: t.tank}
+	snap := fakeSnapshot{Width: t.width, Root: t.root, Nodes: t.nodes, Sponsored: t.sponsored}
 	if t.treeType == treeTypeBinary || t.treeType == treeTypeMatrix {
 		snap.Slots = json.RawMessage(`{}`)
 	}
-	if t.treeType == treeTypeMatrix {
-		snap.Spillover = "breadth_first"
-	}
-	data, err := marshalFakeSnapshot(snap, t.treeType == treeTypeMatrix)
+	data, err := json.Marshal(snap)
 	if err != nil {
 		return nil, err
 	}
-	return &SnapshotResultDTO{TreeType: t.treeType, Data: data}, nil
+	return &SnapshotResultDTO{Format: testSnapshotFormat, TreeType: t.treeType, Data: data}, nil
 }
 
 // workerTreeFields holds the top-level fields of each worker tree snapshot's data.
 var workerTreeFields = map[string][]string{
 	treeTypeUnilevel: {"arena"},
 	treeTypeBinary:   {"arena", "slots"},
-	treeTypeMatrix:   {"arena", "holding_tank", "slots", "spillover", "width"},
+	treeTypeMatrix:   {"arena", "slots", "width"},
 }
 
 // foreignTreeFields names the fields in data that another worker tree type owns and treeType does not, sorted.
@@ -1353,7 +1348,7 @@ var workerSnapshotLabels = map[string]string{
 	"streamline":     "streamline",
 }
 
-func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeType string, data json.RawMessage) error {
+func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure string, format int, treeType string, data json.RawMessage) error {
 	f.calls = append(f.calls, "restore_snapshot")
 	if f.restoreErr != nil {
 		return f.restoreErr
@@ -1361,6 +1356,10 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if _, ok := f.trees[structure]; ok {
 		return fakeEngineError(engineCodeTreeExists,
 			"structure '%s' already exists; drop it with drop_structure before restoring", structure)
+	}
+	if format != testSnapshotFormat {
+		return fakeEngineError("INVALID_PARAMS", "snapshot format is %d; this worker restores format %d",
+			format, testSnapshotFormat)
 	}
 	label, known := workerSnapshotLabels[treeType]
 	if known && bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("[")) {
@@ -1391,17 +1390,11 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 	if err := checkSnapshotFields(treeType, data); err != nil {
 		return err
 	}
-	if snap.HoldingTank, err = canonicalTank(treeType, snap.HoldingTank); err != nil {
-		return err
-	}
 	if err := checkSnapshotFieldsPresent(treeType, data); err != nil {
 		return err
 	}
 	if treeType == treeTypeMatrix && snap.Width < 2 {
 		return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares a width of %d; a matrix width is at least 2", snap.Width)
-	}
-	if treeType == treeTypeMatrix && snap.Spillover == "depth_first" {
-		return fakeEngineError("INCONSISTENT_SNAPSHOT", "the tree declares depth-first spillover; this engine places breadth-first")
 	}
 	if err := checkOneSpellingPerUser(decoded); err != nil {
 		return err
@@ -1421,7 +1414,7 @@ func (f *fakeWriterEngine) RestoreSnapshot(_ context.Context, structure, treeTyp
 		}
 	}
 	f.trees[structure] = &fakeEngineTree{treeType: treeType, width: snap.Width, root: snap.Root, nodes: snap.Nodes,
-		kids: countKids(snap.Nodes), sponsored: snap.Sponsored, tank: snap.HoldingTank}
+		kids: countKids(snap.Nodes), sponsored: snap.Sponsored}
 	return nil
 }
 
@@ -1558,28 +1551,11 @@ func checkSnapshotFields(treeType string, data json.RawMessage) error {
 			return fakeDecodeError(treeType, "invalid value: integer `%d`, expected u8", n)
 		}
 	}
-	if raw, ok := top["spillover"]; ok {
-		if string(raw) == "null" {
-			return fakeDecodeError(treeType, "expected value")
-		}
-		var spillover string
-		if err := json.Unmarshal(raw, &spillover); err == nil && spillover != "breadth_first" && spillover != "depth_first" {
-			return fakeDecodeError(treeType, "unknown variant `%s`, expected `breadth_first` or `depth_first`", spillover)
-		}
-	}
 	if raw, ok := top["slots"]; ok {
 		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
 			return fakeDecodeError(treeType, "invalid type: %s, expected a map", serdeUnexpected(raw))
 		}
 		if err := checkSlotEntries(treeType, raw); err != nil {
-			return err
-		}
-	}
-	if raw, ok := top["holding_tank"]; ok {
-		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
-			return fakeDecodeError(treeType, "invalid type: %s, expected a sequence", serdeUnexpected(raw))
-		}
-		if err := checkTankEntries(treeType, raw); err != nil {
 			return err
 		}
 	}
@@ -1677,49 +1653,11 @@ func checkSlotEntries(treeType string, raw json.RawMessage) error {
 	return nil
 }
 
-// checkTankEntries refuses the first holding tank entry field that does not decode, in a fixed field order.
-func checkTankEntries(treeType string, raw json.RawMessage) error {
-	var entries []json.RawMessage
-	if json.Unmarshal(raw, &entries) != nil {
-		return nil
-	}
-	for _, entry := range entries {
-		if !bytes.HasPrefix(bytes.TrimSpace(entry), []byte("{")) {
-			return fakeDecodeError(treeType, "invalid type: %s, expected struct HoldingTankEntry", serdeUnexpected(entry))
-		}
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(entry, &fields) != nil {
-			return nil
-		}
-		if string(fields["user_id"]) == "null" {
-			return fakeDecodeError(treeType, "invalid type: null, expected a formatted UUID string")
-		}
-		for _, field := range []string{"user_id", "sponsor_user_id"} {
-			var id string
-			if value, held := fields[field]; !held || string(value) == "null" || json.Unmarshal(value, &id) != nil {
-				continue
-			}
-			if _, err := snapshotID(treeType, id); err != nil {
-				return err
-			}
-		}
-		if string(fields["enrolled_at"]) == "null" {
-			return fakeDecodeError(treeType, "invalid type: null, expected i64")
-		}
-		for _, field := range []string{"user_id", "enrolled_at"} {
-			if _, held := fields[field]; !held {
-				return fakeDecodeError(treeType, "missing field `%s`", field)
-			}
-		}
-	}
-	return nil
-}
-
 // requiredSnapshotFields lists the top-level fields each tree snapshot must hold.
 var requiredSnapshotFields = map[string][]string{
 	treeTypeUnilevel: {"arena"},
 	treeTypeBinary:   {"arena", "slots"},
-	treeTypeMatrix:   {"arena", "width", "spillover", "slots", "holding_tank"},
+	treeTypeMatrix:   {"arena", "width", "slots"},
 }
 
 // fakeSnapshotKey names the fake snapshot key a worker field's presence is checked under.
@@ -1800,30 +1738,6 @@ func canonicalSnapshot(treeType string, snap fakeSnapshot) (fakeSnapshot, error)
 	return out, err
 }
 
-// canonicalTank returns tank with every user ID in its canonical spelling, or refuses its first non-UUID ID.
-func canonicalTank(treeType string, tank []HoldingTankEntryDTO) ([]HoldingTankEntryDTO, error) {
-	if tank == nil {
-		return nil, nil
-	}
-	out := make([]HoldingTankEntryDTO, len(tank))
-	for i, entry := range tank {
-		user, err := snapshotID(treeType, entry.UserID)
-		if err != nil {
-			return nil, err
-		}
-		entry.UserID = user
-		if entry.SponsorUserID != nil {
-			sponsor, err := snapshotID(treeType, *entry.SponsorUserID)
-			if err != nil {
-				return nil, err
-			}
-			entry.SponsorUserID = &sponsor
-		}
-		out[i] = entry
-	}
-	return out, nil
-}
-
 // checkOneSpellingPerUser refuses a snapshot that holds one user's node or recruit list under two spellings.
 func checkOneSpellingPerUser(snap fakeSnapshot) error {
 	nodes := map[string]bool{}
@@ -1871,6 +1785,15 @@ func checkUnilevelSiblingPositions(snap fakeSnapshot) error {
 		}
 	}
 	return nil
+}
+
+// GetHoldingTank returns the tank the fake's structure holds.
+func (f *fakeWriterEngine) GetHoldingTank(_ context.Context, structure, _ string) ([]HoldingTankEntryDTO, error) {
+	t, err := f.tree(structure)
+	if err != nil {
+		return nil, err
+	}
+	return append([]HoldingTankEntryDTO{}, t.tank...), nil
 }
 
 func (f *fakeWriterEngine) DropStructure(_ context.Context, structure string) (bool, error) {
@@ -1968,10 +1891,7 @@ func checkRestored(snap fakeSnapshot) error {
 				id, *sponsor, *sponsor)
 		}
 	}
-	if err := checkSponsorChainsEnd(snap, ids); err != nil {
-		return err
-	}
-	return checkRestoredTank(snap)
+	return checkSponsorChainsEnd(snap, ids)
 }
 
 // checkRestoredDepths refuses a parentless node not at depth 0, or a node not one below its parent.
@@ -1989,43 +1909,6 @@ func checkRestoredDepths(snap fakeSnapshot, ids []string) error {
 		if parentDepth == math.MaxUint32 || node.Depth != parentDepth+1 {
 			return fakeEngineError("INCONSISTENT_SNAPSHOT", "node %s is at depth %d; its parent %s is at depth %d",
 				id, node.Depth, *node.ParentUserID, parentDepth)
-		}
-	}
-	return nil
-}
-
-// checkRestoredTank refuses an inconsistent holding tank.
-func checkRestoredTank(snap fakeSnapshot) error {
-	for _, entry := range snap.HoldingTank {
-		if _, ok := snap.Nodes[entry.UserID]; ok {
-			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the holding tank names %s; the snapshot also places that user",
-				entry.UserID)
-		}
-	}
-	position := map[string]int{}
-	for i, entry := range snap.HoldingTank {
-		if _, ok := position[entry.UserID]; ok {
-			return fakeEngineError("INCONSISTENT_SNAPSHOT", "the holding tank lists %s more than once", entry.UserID)
-		}
-		position[entry.UserID] = i
-	}
-	done := make([]bool, len(snap.HoldingTank))
-	for start, entry := range snap.HoldingTank {
-		walk := map[int]bool{}
-		for at, ok := start, true; ok && !done[at]; {
-			if walk[at] {
-				return fakeEngineError("INCONSISTENT_SNAPSHOT", "the holding tank's sponsor chain from %s reaches %s twice",
-					entry.UserID, snap.HoldingTank[at].UserID)
-			}
-			walk[at] = true
-			sponsor := snap.HoldingTank[at].SponsorUserID
-			if sponsor == nil {
-				break
-			}
-			at, ok = position[*sponsor]
-		}
-		for at := range walk {
-			done[at] = true
 		}
 	}
 	return nil
@@ -2066,7 +1949,7 @@ func TestFakeWriterEngine_RestoresWhatItSnapshotted(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, dropped)
 
-	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, taken.TreeType, taken.Data))
+	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, taken.Format, taken.TreeType, taken.Data))
 
 	pos, err := engine.GetPosition(ctx, writerTree, writerRoot)
 	require.NoError(t, err)
@@ -2076,7 +1959,7 @@ func TestFakeWriterEngine_RestoresWhatItSnapshotted(t *testing.T) {
 		CheckAddNodeAt(writerOther, writerRoot, writerRoot, 0, 2)), "INVALID_PARAMS"),
 		"add_node_at on the restored tree was not refused with INVALID_PARAMS; the restored tree type is %q",
 		engine.trees[writerTree].treeType)
-	err = engine.RestoreSnapshot(ctx, writerTree, taken.TreeType, taken.Data)
+	err = engine.RestoreSnapshot(ctx, writerTree, taken.Format, taken.TreeType, taken.Data)
 	assert.True(t, isEngineCode(err, engineCodeTreeExists))
 }
 
@@ -2123,7 +2006,7 @@ func TestFakeWriterEngine_RestoresATreeAfterASponsorIsRemoved(t *testing.T) {
 	_, err = engine.DropStructure(ctx, writerTree)
 	require.NoError(t, err)
 
-	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, taken.TreeType, taken.Data))
+	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, taken.Format, taken.TreeType, taken.Data))
 
 	pos, err := engine.GetPosition(ctx, writerTree, writerOther)
 	require.NoError(t, err)
@@ -2138,7 +2021,7 @@ func TestFakeWriterEngine_RefusesASnapshotWithAnAbsentParent(t *testing.T) {
 		`","depth":0,"enrolled_at":1},"` + writerOther + `":{"user_id":"` + writerOther + `","parent_user_id":"` +
 		writerChild + `","depth":1,"enrolled_at":2}}}`
 
-	err := engine.RestoreSnapshot(context.Background(), writerTree, treeTypeUnilevel, json.RawMessage(data))
+	err := engine.RestoreSnapshot(context.Background(), writerTree, testSnapshotFormat, treeTypeUnilevel, json.RawMessage(data))
 
 	requireEngineRefusal(t, err, "INCONSISTENT_SNAPSHOT",
 		"parent on node "+writerOther+" names "+writerChild+"; the snapshot holds no such node")
@@ -2203,7 +2086,7 @@ func TestFakeWriterEngine_RefusesUnilevelSiblingsOutOfSequence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			engine, data := unilevelSiblingSnapshot(t, tc.positions, tc.depth)
 
-			err := engine.RestoreSnapshot(context.Background(), restoredTree, treeTypeUnilevel, data)
+			err := engine.RestoreSnapshot(context.Background(), restoredTree, testSnapshotFormat, treeTypeUnilevel, data)
 
 			requireEngineRefusal(t, err, "INCONSISTENT_SNAPSHOT", tc.want)
 			assert.NotContains(t, engine.trees, restoredTree)
@@ -2215,7 +2098,7 @@ func TestFakeWriterEngine_RestoresUnilevelSiblingsListedOutOfOrder(t *testing.T)
 	ctx := context.Background()
 	engine, data := unilevelSiblingSnapshot(t, []int{1, 0}, 1)
 
-	require.NoError(t, engine.RestoreSnapshot(ctx, restoredTree, treeTypeUnilevel, data))
+	require.NoError(t, engine.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeTypeUnilevel, data))
 
 	for user, want := range map[string]int{writerChild: 1, writerOther: 0} {
 		pos, err := engine.GetPosition(ctx, restoredTree, user)
@@ -2259,7 +2142,7 @@ func TestFakeWriterEngine_RestoresAMatrixWithItsWidth(t *testing.T) {
 	_, err = engine.DropStructure(ctx, writerTree)
 	require.NoError(t, err)
 
-	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, taken.TreeType, taken.Data))
+	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, taken.Format, taken.TreeType, taken.Data))
 
 	require.NoError(t, engine.CheckMutation(ctx, writerTree, CheckAddNodeAt(writerChild, writerRoot, writerRoot, 4, 2)))
 	err = engine.CheckMutation(ctx, writerTree, CheckAddNodeAt(writerChild, writerRoot, writerRoot, 5, 2))
@@ -2274,15 +2157,15 @@ func TestFakeWriterEngine_RefusesAMatrixSnapshotWithoutAUsableWidth(t *testing.T
 	}{
 		"no width": {`{"root":"","nodes":{}}`, "INVALID_PARAMS",
 			"failed to deserialize matrix snapshot: missing field `width`"},
-		"width 0": {`{"width":0,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`,
+		"width 0": {`{"width":0,"root":"","nodes":{},"slots":{}}`,
 			"INCONSISTENT_SNAPSHOT", "the tree declares a width of 0; a matrix width is at least 2"},
-		"width 1": {`{"width":1,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`,
+		"width 1": {`{"width":1,"root":"","nodes":{},"slots":{}}`,
 			"INCONSISTENT_SNAPSHOT", "the tree declares a width of 1; a matrix width is at least 2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			engine := newFakeWriterEngine()
 
-			err := engine.RestoreSnapshot(ctx, writerTree, treeTypeMatrix, json.RawMessage(tc.data))
+			err := engine.RestoreSnapshot(ctx, writerTree, testSnapshotFormat, treeTypeMatrix, json.RawMessage(tc.data))
 
 			requireEngineRefusal(t, err, tc.code, tc.message)
 			assert.NotContains(t, engine.trees, writerTree)
@@ -2291,20 +2174,20 @@ func TestFakeWriterEngine_RefusesAMatrixSnapshotWithoutAUsableWidth(t *testing.T
 	t.Run("width 2", func(t *testing.T) {
 		engine := newFakeWriterEngine()
 
-		require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, treeTypeMatrix,
-			json.RawMessage(`{"width":2,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`)))
+		require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, testSnapshotFormat, treeTypeMatrix,
+			json.RawMessage(`{"width":2,"root":"","nodes":{},"slots":{}}`)))
 	})
 	t.Run("width 255", func(t *testing.T) {
 		engine := newFakeWriterEngine()
 
-		require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, treeTypeMatrix,
-			json.RawMessage(`{"width":255,"root":"","nodes":{},"spillover":"breadth_first","slots":{},"holding_tank":[]}`)))
+		require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, testSnapshotFormat, treeTypeMatrix,
+			json.RawMessage(`{"width":255,"root":"","nodes":{},"slots":{}}`)))
 	})
 	t.Run("no width, onto a held structure", func(t *testing.T) {
 		engine := newFakeWriterEngine()
 		require.NoError(t, engine.CreateMatrixTree(ctx, writerTree, 3, "breadth_first"))
 
-		err := engine.RestoreSnapshot(ctx, writerTree, treeTypeMatrix, json.RawMessage(`{"root":"","nodes":{}}`))
+		err := engine.RestoreSnapshot(ctx, writerTree, testSnapshotFormat, treeTypeMatrix, json.RawMessage(`{"root":"","nodes":{}}`))
 
 		requireEngineRefusal(t, err, engineCodeTreeExists,
 			"structure '"+writerTree+"' already exists; drop it with drop_structure before restoring")

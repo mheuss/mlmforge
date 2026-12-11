@@ -17,13 +17,14 @@ var (
 	removalC = testUserUUID(33)
 )
 
-// removalAgreementEngine adds position, snapshot and drop calls to agreementEngine.
+// removalAgreementEngine adds position, snapshot, drop and holding tank calls to agreementEngine.
 type removalAgreementEngine interface {
 	agreementEngine
 	GetPosition(ctx context.Context, structure, userID string) (*EnginePosition, error)
 	TakeSnapshot(ctx context.Context, structure string) (*SnapshotResultDTO, error)
-	RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error
+	RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error
 	DropStructure(ctx context.Context, structure string) (bool, error)
+	GetHoldingTank(ctx context.Context, structure, sponsorID string) ([]HoldingTankEntryDTO, error)
 }
 
 // removalTreeTypes pairs each tree type with the pruning mode used to remove from it.
@@ -94,7 +95,7 @@ func roundTrip(t *testing.T, e removalAgreementEngine) {
 	require.NoError(t, err)
 	_, err = e.DropStructure(ctx, writerTree)
 	require.NoError(t, err)
-	require.NoError(t, e.RestoreSnapshot(ctx, writerTree, taken.TreeType, taken.Data))
+	require.NoError(t, e.RestoreSnapshot(ctx, writerTree, taken.Format, taken.TreeType, taken.Data))
 }
 
 // requireHeldSponsors requires every sponsor in the fake's writerTree to name a node it holds.

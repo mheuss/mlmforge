@@ -19,9 +19,9 @@ use super::{finalize, walk, walk_order};
 ///
 /// # Errors
 ///
-/// Returns [`CalculationError::TreeConfigMismatch`] when the tree's `width` or
-/// `spillover` disagrees with `structure.matrix_params` — checked before any
-/// other work, so it precedes volume/snapshot validation. Otherwise returns
+/// Returns [`CalculationError::TreeConfigMismatch`] when the tree's `width`
+/// disagrees with `structure.matrix_params` — checked before any other work, so
+/// it precedes volume/snapshot validation. Otherwise returns
 /// `CalculationError` if a snapshot names a rank the plan does not define, if
 /// a snapshot's `personal_volume` is negative, if a placed node has no
 /// snapshot, if a volume source is not found in the tree, if a volume source
@@ -35,18 +35,14 @@ pub fn calculate_matrix(
     plan_identity: &PlanIdentity,
 ) -> Result<CommissionCalculationResult, CalculationError> {
     let minor_units = finalize::plan_minor_units(plan)?;
-    // Guard: the tree must have the topology the plan structure declares.
-    // Tree width/spillover are set at create_tree time from op params, not from
-    // the config, so nothing else reconciles them. Paying against a mismatched
-    // tree would compute commissions on the wrong shape. See HEU-525.
+    // Paying against a tree of another width would compute commissions on the
+    // wrong shape. See HEU-525.
     let params = &structure.matrix_params;
-    if tree.width() != params.width || tree.spillover() != params.spillover {
+    if tree.width() != params.width {
         return Err(CalculationError::TreeConfigMismatch {
             structure: structure.name.clone(),
             expected_width: params.width,
             actual_width: tree.width(),
-            expected_spillover: params.spillover,
-            actual_spillover: tree.spillover(),
         });
     }
 
@@ -1339,41 +1335,7 @@ mod tests {
     }
 
     #[test]
-    fn spillover_mismatch_returns_error() {
-        // Config declares DepthFirst; tree is BreadthFirst (widths match).
-        // A config may carry DepthFirst even though MatrixTree::new rejects it.
-        let mut structure = test_matrix_structure(3, 9, 5);
-        structure.matrix_params.spillover = SpilloverDirection::DepthFirst;
-        let plan = test_plan(structure.clone());
-        let tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
-
-        let snapshots = HashMap::new();
-        let result = calculate_matrix(
-            &tree,
-            &plan,
-            &structure,
-            &snapshots,
-            &[],
-            &crate::test_support::test_plan_identity(),
-        );
-
-        // Pin the expected/actual spillover direction (expected = config's
-        // DepthFirst, actual = tree's BreadthFirst) so a future field swap in
-        // the guard is caught — the operator-facing message would otherwise
-        // reverse silently on this money seam.
-        assert!(matches!(
-            result,
-            Err(CalculationError::TreeConfigMismatch {
-                expected_spillover: SpilloverDirection::DepthFirst,
-                actual_spillover: SpilloverDirection::BreadthFirst,
-                ..
-            })
-        ));
-    }
-
-    #[test]
     fn matching_topology_calculates() {
-        // Width and spillover both match — the guard does not fire.
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 

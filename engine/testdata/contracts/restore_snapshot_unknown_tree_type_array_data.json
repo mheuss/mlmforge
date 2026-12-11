@@ -3,7 +3,7 @@
     "request": {
         "id": "rs-unknown-type-array",
         "op": "restore_snapshot",
-        "params": {"structure": "Restored", "tree_type": "pyramid", "data": [1]}
+        "params": {"structure": "Restored", "format": 2, "tree_type": "pyramid", "data": [1]}
     },
     "expected_response": {
         "id": "rs-unknown-type-array",

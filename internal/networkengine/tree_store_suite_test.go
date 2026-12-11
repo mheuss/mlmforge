@@ -729,6 +729,18 @@ func runTreeStoreSuite(
 				_, err := s.GetByTreeDepthOrdered(ctx, tree)
 				return err
 			}},
+			{"HoldingTank", func() error {
+				_, err := s.HoldingTank(ctx, tree, nil, v1TankOrder)
+				return err
+			}},
+			{"InHoldingTank", func() error {
+				_, err := s.InHoldingTank(ctx, tree, user)
+				return err
+			}},
+			{"SponsorOf", func() error {
+				_, _, err := s.SponsorOf(ctx, tree, user)
+				return err
+			}},
 		}
 		for _, c := range calls {
 			assert.ErrorIs(t, c.call(), context.Canceled, c.name)
@@ -751,7 +763,7 @@ func runTreeStoreSuite(
 		require.True(t, backdated.UpdatedAt.Equal(stale),
 			"UpdatedAt read back as %v after setUpdatedAt, want %v", backdated.UpdatedAt, stale)
 
-		require.NoError(t, s.ProjectRejection(ctx, tree, testNodeUUID(1), 2))
+		require.NoError(t, s.ProjectRejection(ctx, tree, testNodeUUID(1), testNodeUUID(90), 2))
 
 		got, err := s.GetNodeIncludingRemoved(ctx, tree, user)
 		require.NoError(t, err)
@@ -974,10 +986,10 @@ func runTreeStoreSuite(
 				"%s's UpdatedAt read back as %v after setUpdatedAt, want %v", u, backdated.UpdatedAt, stale)
 		}
 
-		require.NoError(t, s.ProjectRemoval(ctx, tree, RemovalProjection{
+		require.NoError(t, s.ProjectChange(ctx, tree, RemovalProjection{
 			Users:       []string{removedUser},
 			Responsored: []Responsored{{UserID: recruit, NewSponsorID: rootUser}},
-			Relocated:   []Relocation{{UserID: survivor, ParentID: rootUser, Position: 1, Depth: 1}},
+			Relocated:   []RelocatedNode{{UserID: survivor, ParentID: rootUser, Position: intPtr(1), Depth: 1}},
 		}, testNodeUUID(9), 1))
 
 		removed, err := s.GetNodeIncludingRemoved(ctx, tree, removedUser)
@@ -1070,7 +1082,7 @@ func runTreeStoreSuite(
 		require.NoError(t, insertRow(ctx, s,
 			makeUUIDNode(testNodeUUID(4), treeB, recruit, 2, ptr(removedUser), ptr(removedUser), intPtr(0))))
 
-		require.NoError(t, s.ProjectRemoval(ctx, treeB, RemovalProjection{
+		require.NoError(t, s.ProjectChange(ctx, treeB, RemovalProjection{
 			Users:       []string{removedUser},
 			Responsored: []Responsored{{UserID: recruit, NewSponsorID: rootUser}},
 		}, testNodeUUID(9), 1))
@@ -1149,6 +1161,30 @@ func runTreeStoreSuite(
 		assert.Equal(t, []string{child}, nodeUserIDs(children))
 	})
 
+	t.Run("an uppercase id reads the same tank entry and sponsor", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		tree := testTreeUUID(1)
+		up := strings.ToUpper
+		user, sponsor := hexUser(1), hexUser(2)
+		row := makeTankRow(tree, user, 4, nil)
+		row.sponsorID = ptr(sponsor)
+		require.NoError(t, insertTank(ctx, s, row))
+
+		entries, err := s.HoldingTank(ctx, up(tree), ptr(up(sponsor)), v1TankOrder)
+		require.NoError(t, err)
+		assert.Equal(t, []string{user}, tankUsers(entries))
+
+		held, err := s.InHoldingTank(ctx, up(tree), up(user))
+		require.NoError(t, err)
+		assert.True(t, held)
+
+		got, found, err := s.SponsorOf(ctx, up(tree), up(user))
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, sponsor, got)
+	})
+
 	t.Run("an uppercase id removes the same row and reads its tombstone", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -1186,7 +1222,7 @@ func runTreeStoreSuite(
 		require.NoError(t, insertRow(ctx, s,
 			makeUUIDNode(testNodeUUID(3), tree, moved, 2, ptr(removed), ptr(removed), intPtr(0))))
 
-		require.NoError(t, s.ProjectRemoval(ctx, up(tree), RemovalProjection{
+		require.NoError(t, s.ProjectChange(ctx, up(tree), RemovalProjection{
 			Users:       []string{up(removed)},
 			Responsored: []Responsored{{UserID: up(moved), NewSponsorID: up(root)}},
 		}, event, 1))
@@ -1299,7 +1335,7 @@ func runTreeStoreSuite(
 			assert.True(t, found, "no projection row under tree %s", sp.spell(tree))
 			assert.Equal(t, int64(2), version)
 
-			require.NoError(t, s.ProjectRemoval(ctx, sp.spell(tree),
+			require.NoError(t, s.ProjectChange(ctx, sp.spell(tree),
 				RemovalProjection{Users: []string{child}}, testNodeUUID(9), 3))
 			gone, err := s.GetNode(ctx, tree, child)
 			require.NoError(t, err)

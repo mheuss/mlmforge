@@ -65,6 +65,7 @@ type TankOrder func(a, b TankEntry) bool
 
 // Policy holds the placement decisions for one tree.
 type Policy struct {
+	Name     string
 	Slots    SlotChooser
 	Removal  RemovalPlanner
 	Sponsors SponsorChooser
@@ -77,6 +78,7 @@ const (
 	policyCodeHasChildren             = "HAS_CHILDREN"
 	policyCodeSponsorlessWithRecruits = "SPONSORLESS_WITH_RECRUITS"
 	policyCodePositionRequired        = "POSITION_REQUIRED"
+	policyCodeUserInHoldingTank       = "USER_IN_HOLDING_TANK"
 )
 
 // PolicyRefusal is a placement policy's refusal of a write.

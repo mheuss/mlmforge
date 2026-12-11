@@ -148,17 +148,8 @@ func sweepPositionOf(e removalAgreementEngine, structure, user string) (sweepPos
 	return p, nil
 }
 
-// sweepTank returns the holding tank in a snapshot and whether its key is present.
-func sweepTank(t testing.TB, data json.RawMessage) ([]string, bool) {
-	t.Helper()
-	var tree map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(data, &tree))
-	raw, ok := tree["holding_tank"]
-	if !ok {
-		return nil, false
-	}
-	var tank []HoldingTankEntryDTO
-	require.NoError(t, json.Unmarshal(raw, &tank))
+// sweepTank renders a holding tank, shortened, in order.
+func sweepTank(tank []HoldingTankEntryDTO) []string {
 	var out []string
 	for _, e := range tank {
 		sponsor := ""
@@ -167,7 +158,7 @@ func sweepTank(t testing.TB, data json.RawMessage) ([]string, bool) {
 		}
 		out = append(out, fmt.Sprintf("%s<-%s@%d", sweepShort(e.UserID), sponsor, e.EnrolledAt))
 	}
-	return out, true
+	return out
 }
 
 func sweepResult(r *MatrixRemovalResult) string {
@@ -201,12 +192,12 @@ func (c *sweepCase) compare(t testing.TB) ([]string, map[string]sweepPosition) {
 	require.NoError(t, err, "the worker's snapshot")
 	fakeSnap, err := c.fake.TakeSnapshot(ctx, c.structure)
 	require.NoError(t, err, "the fake's snapshot")
-	workerTank, workerKey := sweepTank(t, workerSnap.Data)
-	fakeTank, fakeKey := sweepTank(t, fakeSnap.Data)
-	if workerKey != fakeKey {
-		diffs = append(diffs, fmt.Sprintf("holding_tank key present: worker %v, fake %v", workerKey, fakeKey))
-	}
-	if fmt.Sprint(workerTank) != fmt.Sprint(fakeTank) {
+	workerHeld, err := c.client.GetHoldingTank(ctx, c.structure, "")
+	c.checkWorker(t, "GetHoldingTank", err)
+	require.NoError(t, err, "the worker's holding tank")
+	fakeHeld, err := c.fake.GetHoldingTank(ctx, c.structure, "")
+	require.NoError(t, err, "the fake's holding tank")
+	if workerTank, fakeTank := sweepTank(workerHeld), sweepTank(fakeHeld); fmt.Sprint(workerTank) != fmt.Sprint(fakeTank) {
 		diffs = append(diffs, fmt.Sprintf("holding tank: worker %v, fake %v", workerTank, fakeTank))
 	}
 	workerRecruits := workerListsOf(sweepRealT(t), workerSnap.Data)
@@ -483,10 +474,10 @@ func (c *sweepCase) cutASponsor(t testing.TB, root string) bool {
 		}
 	})
 	restored := testTreeUUID(20000 + c.seed)
-	err = c.client.RestoreSnapshot(ctx, restored, workerSnap.TreeType, workerData)
+	err = c.client.RestoreSnapshot(ctx, restored, workerSnap.Format, workerSnap.TreeType, workerData)
 	c.checkWorker(t, "RestoreSnapshot", err)
 	require.NoError(t, err, "the worker's restore")
-	require.NoError(t, c.fake.RestoreSnapshot(ctx, restored, fakeSnap.TreeType, fakeData), "the fake's restore")
+	require.NoError(t, c.fake.RestoreSnapshot(ctx, restored, fakeSnap.Format, fakeSnap.TreeType, fakeData), "the fake's restore")
 	dropped, err := c.client.DropStructure(ctx, c.structure)
 	c.checkWorker(t, "DropStructure", err)
 	require.NoError(t, err, "the worker's DropStructure")

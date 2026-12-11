@@ -308,7 +308,8 @@ mod tests {
         state.unusable.insert("t".into(), unusable());
 
         let create = serde_json::json!({"structure": "t", "tree_type": "unilevel"});
-        let restore = serde_json::json!({"structure": "t", "tree_type": "unilevel", "data": {}});
+        let restore =
+            serde_json::json!({"structure": "t", "tree_type": "unilevel", "format": 2, "data": {}});
         for (op, params) in [("create_tree", create), ("restore_snapshot", restore)] {
             let resp = dispatch(&mut state, &req(op, params));
             assert_eq!(code(&resp), "TREE_EXISTS", "op {op}: {}", message(&resp));
@@ -478,7 +479,8 @@ mod tests {
         let create = serde_json::json!({"structure": "t", "tree_type": "unilevel"});
         unusable_tree(&mut state, "t", create.clone());
 
-        let restore = serde_json::json!({"structure": "t", "tree_type": "unilevel", "data": {}});
+        let restore =
+            serde_json::json!({"structure": "t", "tree_type": "unilevel", "format": 2, "data": {}});
         for (op, params) in [
             ("create_tree", create.clone()),
             ("restore_snapshot", restore),

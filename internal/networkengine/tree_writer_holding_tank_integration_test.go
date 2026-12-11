@@ -34,66 +34,27 @@ func tankedPlacement(t *testing.T, it *writerIntegration, tree, root, a string) 
 	return foreign, LoadRequest{TreeID: tree, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover}
 }
 
-// placeAfterRejecting expects a placement of b and a load to succeed, and a to
-// hold no active row.
-func placeAfterRejecting(t *testing.T, it *writerIntegration, tree, root, a, b string, load LoadRequest) {
-	t.Helper()
-	ctx := context.Background()
-	placed, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: b, ParentID: root, SponsorID: root,
-		Position: intPtr(1), EnrolledAt: writeTime.Add(3 * time.Hour)})
-	require.NoError(t, err)
-	require.NoError(t, placed.ProjectionErr)
-	_, err = it.writer(t).Load(ctx, load)
-	require.NoError(t, err)
-	row, err := it.store.GetNode(ctx, tree, a)
-	require.NoError(t, err)
-	assert.Nil(t, row, "expected no active row for a, found one")
-}
-
-func TestTreeWriterReject_ClearsATankedUsersPlacementItDeliversFirst(t *testing.T) {
+func TestTreeWriter_AForeignPlacementOfATankedUserIsCaughtUpAndLeavesTheTank(t *testing.T) {
 	it := newWriterIntegration(t)
 	ctx := context.Background()
 	tree, root, a, b := testTreeUUID(9300), testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	foreign, load := tankedPlacement(t, it, tree, root, a)
+	require.Equal(t, []string{a}, heldUsers(t, it.store, tree))
 
-	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: foreign.ID, Reason: "the user is in the holding tank"})
-
-	require.NoError(t, err)
-	assert.Equal(t, RejectOutcomeRejected, rejected.Outcome)
-	var caught *CatchUpFailedError
-	require.ErrorAs(t, rejected.RetryErr, &caught)
-	var engineErr *EngineError
-	require.ErrorAs(t, rejected.RetryErr, &engineErr)
-	assert.Equal(t, "USER_IN_HOLDING_TANK", engineErr.Code)
-	assert.NoError(t, rejected.ProjectionErr)
-	placeAfterRejecting(t, it, tree, root, a, b, load)
-}
-
-func TestTreeWriterReject_ClearsATankedUsersPlacementAWriteDeliveredFirst(t *testing.T) {
-	it := newWriterIntegration(t)
-	ctx := context.Background()
-	tree, root, a, b := testTreeUUID(9301), testUserUUID(1), testUserUUID(2), testUserUUID(3)
-	foreign, load := tankedPlacement(t, it, tree, root, a)
-	_, writeErr := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: b, ParentID: root, SponsorID: root,
+	placed, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: b, ParentID: root, SponsorID: root,
 		Position: intPtr(1), EnrolledAt: writeTime.Add(3 * time.Hour)})
-	var engineErr *EngineError
-	require.ErrorAs(t, writeErr, &engineErr)
-	require.Equal(t, "USER_IN_HOLDING_TANK", engineErr.Code)
-	projected, _, err := it.store.ProjectedVersion(ctx, tree)
-	require.NoError(t, err)
-	require.Equal(t, foreign.Version, projected, "projected version after the refused write was %d, expected %d", projected, foreign.Version)
-
-	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: foreign.ID, Reason: "the user is in the holding tank"})
 
 	require.NoError(t, err)
-	assert.Equal(t, RejectOutcomeRejected, rejected.Outcome)
-	var replay *TreeReplayError
-	require.ErrorAs(t, rejected.RetryErr, &replay)
-	assert.Equal(t, TreeReplayStageReplay, replay.Stage)
-	assert.Equal(t, foreign.Version, replay.FailedVersion)
-	assert.True(t, sameUUID(foreign.ID, replay.FailedEventID), "replay failed on event %s, not %s", replay.FailedEventID, foreign.ID)
-	require.ErrorAs(t, rejected.RetryErr, &engineErr)
-	assert.Equal(t, "USER_IN_HOLDING_TANK", engineErr.Code)
-	assert.NoError(t, rejected.ProjectionErr)
-	placeAfterRejecting(t, it, tree, root, a, b, load)
+	require.NoError(t, placed.ProjectionErr)
+	require.NotNil(t, placed.CaughtUp)
+	assert.Equal(t, foreign.ID, placed.CaughtUp.EventID)
+	assert.Empty(t, heldUsers(t, it.store, tree))
+	tank := readTank(t, it.store, tree)
+	require.Len(t, tank, 1)
+	assert.Equal(t, writeTime, tank[0].enteredAt)
+	require.NotNil(t, tank[0].leftByEventID)
+	assert.Equal(t, foreign.ID, *tank[0].leftByEventID)
+	loaded, err := it.writer(t).Load(ctx, load)
+	require.NoError(t, err)
+	assert.Equal(t, 3, loaded.Nodes)
 }

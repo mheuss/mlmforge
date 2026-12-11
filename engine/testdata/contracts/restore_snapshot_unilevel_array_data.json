@@ -5,6 +5,7 @@
         "op": "restore_snapshot",
         "params": {
             "structure": "Restored",
+            "format": 2,
             "tree_type": "unilevel",
             "data": [
                 {

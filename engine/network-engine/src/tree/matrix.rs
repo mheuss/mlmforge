@@ -58,9 +58,16 @@ pub enum PruningMode {
 pub struct MatrixTree {
     arena: Arena,
     width: u8,
+    #[serde(skip, default = "breadth_first")]
     spillover: SpilloverDirection,
     slots: HashMap<NodeIndex, Vec<Option<NodeIndex>>>,
+    #[serde(skip)]
     holding_tank: Vec<HoldingTankEntry>,
+}
+
+/// The spillover direction a restored tree takes.
+fn breadth_first() -> SpilloverDirection {
+    SpilloverDirection::BreadthFirst
 }
 
 impl MatrixTree {
@@ -2850,15 +2857,13 @@ mod tests {
     }
 
     #[test]
-    fn add_root_refuses_a_user_in_a_restored_holding_tank() {
-        let mut crafted = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
-        crafted.holding_tank.push(HoldingTankEntry {
+    fn add_root_refuses_a_user_in_the_holding_tank() {
+        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        tree.holding_tank.push(HoldingTankEntry {
             user_id: test_uuid(2),
             sponsor_user_id: None,
             enrolled_at: 0,
         });
-        let json = serde_json::to_string(&crafted).unwrap();
-        let mut tree: MatrixTree = serde_json::from_str(&json).unwrap();
         assert_eq!(tree.validate_restored(), Ok(()));
 
         let result = tree.add_root(test_uuid(2), 1000);
@@ -2868,16 +2873,14 @@ mod tests {
     }
 
     #[test]
-    fn place_from_tank_refuses_a_nil_user_id_in_a_tank_that_skipped_restore() {
-        let mut crafted = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
-        crafted.add_root(test_uuid(1), 1000).unwrap();
-        crafted.holding_tank.push(HoldingTankEntry {
+    fn place_from_tank_refuses_a_nil_user_id() {
+        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        tree.add_root(test_uuid(1), 1000).unwrap();
+        tree.holding_tank.push(HoldingTankEntry {
             user_id: Uuid::nil(),
             sponsor_user_id: None,
             enrolled_at: 0,
         });
-        let json = serde_json::to_string(&crafted).unwrap();
-        let mut tree: MatrixTree = serde_json::from_str(&json).unwrap();
         assert_eq!(
             tree.validate_restored(),
             Err(SnapshotConsistencyError::HoldingTankUserNil { position: 0 })
@@ -3273,27 +3276,25 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_round_trip_with_holding_tank() {
+    fn a_snapshot_leaves_out_the_holding_tank_and_the_spillover() {
         let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node(test_uuid(2), test_uuid(1), 2000).unwrap();
         tree.add_node(test_uuid(3), test_uuid(1), 3000).unwrap();
-        tree.add_node(test_uuid(4), test_uuid(2), 4000).unwrap();
-
-        // Remove node 2 to holding tank, which moves it and its subtree.
         tree.remove_node(test_uuid(2), PruningMode::HoldingTank)
             .unwrap();
+        assert_eq!(tree.get_holding_tank(None).len(), 1);
 
-        let json = serde_json::to_string(&tree).unwrap();
-        let restored: MatrixTree = serde_json::from_str(&json).unwrap();
+        let json = serde_json::to_value(&tree).unwrap();
+        let restored: MatrixTree = serde_json::from_value(json.clone()).unwrap();
 
-        // Verify holding tank entries are preserved.
-        let tank = restored.get_holding_tank(None);
-        assert_eq!(tank.len(), 2);
-
-        let tank_ids: Vec<Uuid> = tank.iter().map(|e| e.user_id).collect();
-        assert!(tank_ids.contains(&test_uuid(2)));
-        assert!(tank_ids.contains(&test_uuid(4)));
+        let mut keys: Vec<&String> = json.as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["arena", "slots", "width"]);
+        assert_eq!(restored.validate_restored(), Ok(()));
+        assert!(restored.get_holding_tank(None).is_empty());
+        assert_eq!(restored.spillover(), SpilloverDirection::BreadthFirst);
+        assert!(restored.contains(test_uuid(3)));
     }
 
     #[test]

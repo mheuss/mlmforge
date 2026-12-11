@@ -6,6 +6,7 @@
             "op": "restore_snapshot",
             "params": {
                 "structure": "FullBoards",
+                "format": 2,
                 "tree_type": "board_plan",
                 "data": {
                     "width": 2,

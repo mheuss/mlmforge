@@ -101,7 +101,7 @@ func generateMeasuredTree(t *testing.T, es *platform.PostgresEventStore, engine 
 	for i := 1; i < n; i++ {
 		depth[i] = depth[measureParent(i)] + 1
 	}
-	cols := []string{"id", "tree_id", "user_id", "parent_id", "sponsor_id", "position", "depth", "enrolled_at"}
+	cols := []string{"id", "tree_id", "user_id", "parent_id", "sponsor_id", "position", "depth", "enrolled_at", "placed_version"}
 	_, err := pool.CopyFrom(ctx, pgx.Identifier{"tree_nodes"}, cols, pgx.CopyFromSlice(n, func(i int) ([]any, error) {
 		var parent any
 		sponsor := measureUser(0)
@@ -109,7 +109,7 @@ func generateMeasuredTree(t *testing.T, es *platform.PostgresEventStore, engine 
 			parent = measureUser(measureParent(i))
 			sponsor = measureUser(measureParent(i))
 		}
-		return []any{tree.eventIDs[i], tree.id, measureUser(i), parent, sponsor, nil, depth[i], enrolled}, nil
+		return []any{tree.eventIDs[i], tree.id, measureUser(i), parent, sponsor, nil, depth[i], enrolled, int64(i + 1)}, nil
 	}))
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, "INSERT INTO tree_projections (tree_id, projected_version) VALUES ($1, $2)", tree.id, tree.version)
@@ -244,17 +244,17 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 			&explainable{
 				sql: putSnapshotSQL,
 				args: func() []any {
-					return []any{tree.id, version + 1000, treeTypeUnilevel, snapData}
+					return []any{tree.id, version + 1000, testSnapshotFormat, treeTypeUnilevel, snapData}
 				},
 				// Explain the conflict branch, not the plain insert.
 				prep: putSnapshotSQL,
 				prepArgs: func() []any {
-					return []any{tree.id, version + 999, treeTypeUnilevel, snapData}
+					return []any{tree.id, version + 999, testSnapshotFormat, treeTypeUnilevel, snapData}
 				},
 			}, nil,
 			func(int) error {
 				putVersion = next()
-				stored, err := snaps.Put(ctx, Snapshot{TreeID: tree.id, Version: putVersion, TreeType: treeTypeUnilevel, Data: snapData})
+				stored, err := snaps.Put(ctx, Snapshot{TreeID: tree.id, Version: putVersion, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: snapData})
 				if err == nil && !stored {
 					return fmt.Errorf("Put at version %d stored nothing", putVersion)
 				}
@@ -291,14 +291,14 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 				EnrolledAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, next())
 		}),
 		// Run r removes node r+1 and re-sponsors its ten children to the root.
-		measure(t, "TreeStore.ProjectRemoval (ten children)", nil, nil, func(run int) error {
+		measure(t, "TreeStore.ProjectChange (ten children)", nil, nil, func(run int) error {
 			removed := run + 1
 			var res []Responsored
 			for c := removed*10 + 1; c <= removed*10+10; c++ {
 				res = append(res, Responsored{UserID: measureUser(c), NewSponsorID: measureUser(0)})
 			}
 			removalIDs[run] = nextEventUUID()
-			return store.ProjectRemoval(ctx, tree.id, RemovalProjection{Users: []string{measureUser(removed)}, Responsored: res},
+			return store.ProjectChange(ctx, tree.id, RemovalProjection{Users: []string{measureUser(removed)}, Responsored: res},
 				removalIDs[run], next())
 		}),
 		measure(t, "TreeStore.GetNodeByRemovalEvent (stamped)", nil, nil, func(run int) error {
@@ -309,7 +309,7 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 			return err
 		}),
 		measure(t, "TreeStore.ProjectRejection (one leaf)", nil, nil, func(run int) error {
-			return store.ProjectRejection(ctx, tree.id, tree.eventIDs[n-1-run], next())
+			return store.ProjectRejection(ctx, tree.id, tree.eventIDs[n-1-run], testNodeUUID(90), next())
 		}),
 		measure(t, "SnapshotStore.Delete (stored row)", nil,
 			func(run int) {
@@ -319,7 +319,7 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 					require.False(t, found, "a snapshot was still stored after the previous Delete")
 				}
 				putVersion = next()
-				stored, err := snaps.Put(ctx, Snapshot{TreeID: tree.id, Version: putVersion, TreeType: treeTypeUnilevel, Data: snapData})
+				stored, err := snaps.Put(ctx, Snapshot{TreeID: tree.id, Version: putVersion, Format: testSnapshotFormat, TreeType: treeTypeUnilevel, Data: snapData})
 				require.NoError(t, err)
 				require.True(t, stored, "the untimed Put before Delete stored nothing")
 			},
@@ -330,13 +330,6 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 	_, found, err := snaps.Get(ctx, tree.id)
 	require.NoError(t, err)
 	require.False(t, found, "a snapshot was still stored after the last Delete")
-
-	rootTree, root := testTreeUUID(802), testUserUUID(1)
-	require.NoError(t, store.ProjectInsert(ctx, TreeNodeRow{ID: nextEventUUID(), TreeID: rootTree, UserID: root,
-		SponsorID: &root, Depth: 0, EnrolledAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, 1))
-	undoStart := time.Now()
-	require.NoError(t, store.UndoRootProjection(ctx, rootTree, root, 1))
-	results = append(results, timing{name: "TreeStore.UndoRootProjection", cold: time.Since(undoStart)})
 
 	for _, m := range results {
 		warm := make([]string, len(m.warm))
@@ -480,7 +473,7 @@ func generateMatrixTree(t *testing.T, es *platform.PostgresEventStore, engine *E
 	for i := 1; i < n; i++ {
 		depth[i] = depth[m.parent(i)] + 1
 	}
-	cols := []string{"id", "tree_id", "user_id", "parent_id", "sponsor_id", "position", "depth", "enrolled_at"}
+	cols := []string{"id", "tree_id", "user_id", "parent_id", "sponsor_id", "position", "depth", "enrolled_at", "placed_version"}
 	_, err := pool.CopyFrom(ctx, pgx.Identifier{"tree_nodes"}, cols, pgx.CopyFromSlice(n, func(i int) ([]any, error) {
 		var parent, position any
 		sponsor := measureUser(0)
@@ -489,7 +482,7 @@ func generateMatrixTree(t *testing.T, es *platform.PostgresEventStore, engine *E
 			sponsor = measureUser(m.parent(i))
 			position = m.position(i)
 		}
-		return []any{tree.eventIDs[i], tree.id, measureUser(i), parent, sponsor, position, depth[i], enrolled}, nil
+		return []any{tree.eventIDs[i], tree.id, measureUser(i), parent, sponsor, position, depth[i], enrolled, int64(i + 1)}, nil
 	}))
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, "INSERT INTO tree_projections (tree_id, projected_version) VALUES ($1, $2)", tree.id, tree.version)
@@ -519,34 +512,32 @@ func measureMatrixRemovals(t *testing.T, chunk int) {
 
 	removals := []struct {
 		user int
-		mode PruningMode
+		mode RemovalMode
 	}{
-		{1, PruningPromoteEarliest},
-		{2, PruningHoldingTank},
+		{1, RemovalPromoteEarliest},
+		{2, RemovalHoldingTank},
 	}
 	var replay *explainable
 	for _, r := range removals {
-		call, err := nodeRemovedCall(NodeRemovedPayload{TreeID: tree.id, UserID: measureUser(r.user), PruningMode: r.mode}, treeTypeMatrix)
-		require.NoError(t, err)
-		outcome, err := call.apply(ctx, engine)
-		require.NoError(t, err)
-		projection := RemovalProjection{Users: outcome.removed, Responsored: outcome.responsored, Relocated: outcome.relocated}
+		outcome := applyMatrixRemoval(t, engine, tree.id, m.width, measureUser(r.user), r.mode)
+		projection := RemovalProjection{Users: outcome.removed, Responsored: outcome.responsored, Relocated: outcome.relocated,
+			Tanked: outcome.tanked, EnteredAt: writeTime}
 		eventID := nextEventUUID()
-		if r.mode == PruningPromoteEarliest {
+		if r.mode == RemovalPromoteEarliest {
 			one := relocationReplay(tree.id, projection.Relocated[:min(defaultRemovalChunk, len(projection.Relocated))])
 			at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 			one.prep = tombstoneRemovedSQL
-			one.prepArgs = func() []any { return []any{tree.id, projection.Users, eventID, at} }
+			one.prepArgs = func() []any { return []any{tree.id, projection.Users, eventID, at, tree.version} }
 			plan := explainRolledBack(t, ctx, pool, one)
 			t.Logf("plan for one relocation chunk, before the timed run and rolled back:\n%s", strings.Join(plan, "\n"))
 		}
 		tree.version++
 		begin := time.Now()
-		require.NoError(t, store.ProjectRemoval(ctx, tree.id, projection, eventID, tree.version))
+		require.NoError(t, store.ProjectChange(ctx, tree.id, projection, eventID, tree.version))
 		elapsed := time.Since(begin)
-		t.Logf("query TreeStore.ProjectRemoval (%s of node %d, generated subtree %d) first run, cache not controlled %8s ms: %d tombstoned, %d re-sponsored, %d relocated",
-			r.mode, r.user, m.subtreeSize(r.user, n), ms(elapsed), len(projection.Users), len(projection.Responsored), len(projection.Relocated))
-		if r.mode == PruningPromoteEarliest {
+		t.Logf("query TreeStore.ProjectChange (%s of node %d, generated subtree %d) first run, cache not controlled %8s ms: %d tombstoned, %d re-sponsored, %d relocated, %d tanked",
+			r.mode, r.user, m.subtreeSize(r.user, n), ms(elapsed), len(projection.Users), len(projection.Responsored), len(projection.Relocated), len(projection.Tanked))
+		if r.mode == RemovalPromoteEarliest {
 			replay = relocationReplay(tree.id, projection.Relocated)
 		}
 	}
@@ -556,7 +547,7 @@ func measureMatrixRemovals(t *testing.T, chunk int) {
 }
 
 // relocationReplay is the relocation UPDATE with the given relocations as its arguments.
-func relocationReplay(treeID string, relocated []Relocation) *explainable {
+func relocationReplay(treeID string, relocated []RelocatedNode) *explainable {
 	args := relocateArgs(treeID, relocated, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	return &explainable{sql: relocateSurvivorsSQL, args: func() []any { return args }}
 }
@@ -568,10 +559,7 @@ func TestMeasureMatrixRemovalChunkBreakdown(t *testing.T) {
 	es, _, engine, pool := newIntegrationDeps(t)
 	ctx := context.Background()
 	tree := generateMatrixTree(t, es, engine, pool, m, n)
-	call, err := nodeRemovedCall(NodeRemovedPayload{TreeID: tree.id, UserID: measureUser(1), PruningMode: PruningPromoteEarliest}, treeTypeMatrix)
-	require.NoError(t, err)
-	outcome, err := call.apply(ctx, engine)
-	require.NoError(t, err)
+	outcome := applyMatrixRemoval(t, engine, tree.id, m.width, measureUser(1), RemovalPromoteEarliest)
 	// Each size runs twice, in mirrored order, so no size always meets the coldest cache.
 	for _, chunk := range []int{len(outcome.relocated), 25_000, 50_000, 50_000, 25_000, len(outcome.relocated)} {
 		_, err := pool.Exec(ctx, "VACUUM tree_nodes")
@@ -588,7 +576,7 @@ func breakdownPass(t *testing.T, ctx context.Context, pool *pgxpool.Pool, treeID
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
 	begin := time.Now()
-	tag, err := tx.Exec(ctx, tombstoneRemovedSQL, treeID, outcome.removed, nextEventUUID(), at)
+	tag, err := tx.Exec(ctx, tombstoneRemovedSQL, treeID, outcome.removed, nextEventUUID(), at, int64(1))
 	require.NoError(t, err)
 	tombstone := time.Since(begin)
 	require.EqualValues(t, len(outcome.removed), tag.RowsAffected(), "rows tombstoned")

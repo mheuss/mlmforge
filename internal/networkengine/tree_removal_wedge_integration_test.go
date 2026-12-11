@@ -20,14 +20,14 @@ const (
 	wedgeCalibration = 5
 )
 
-// removalOnlyStore sends ProjectRemoval to removals and every other call to the embedded store.
+// removalOnlyStore sends ProjectChange to removals and every other call to the embedded store.
 type removalOnlyStore struct {
 	TreeStore
 	removals TreeStore
 }
 
-func (s removalOnlyStore) ProjectRemoval(ctx context.Context, treeID string, r RemovalProjection, eventID string, v int64) error {
-	return s.removals.ProjectRemoval(ctx, treeID, r, eventID, v)
+func (s removalOnlyStore) ProjectChange(ctx context.Context, treeID string, r RemovalProjection, eventID string, v int64) error {
+	return s.removals.ProjectChange(ctx, treeID, r, eventID, v)
 }
 
 // timeoutStore returns a PostgresTreeStore on a pool whose sessions run with statement_timeout set to timeout.
@@ -47,25 +47,20 @@ func timeoutStore(t *testing.T, timeout time.Duration, chunk int) *PostgresTreeS
 // wedgeFixture builds the matrix and computes its near-root promotion on a scratch engine.
 func wedgeFixture(t *testing.T, it *writerIntegration) (measuredTree, engineOutcome) {
 	t.Helper()
-	ctx := context.Background()
 	scratch := it.engine(t)
 	tree := generateMatrixTree(t, it.events, scratch, it.pool, matrixShape{width: 2}, wedgeNodes)
-	call, err := nodeRemovedCall(NodeRemovedPayload{TreeID: tree.id, UserID: measureUser(1), PruningMode: PruningPromoteEarliest}, treeTypeMatrix)
-	require.NoError(t, err)
-	outcome, err := call.apply(ctx, scratch)
-	require.NoError(t, err)
-	return tree, outcome
+	return tree, applyMatrixRemoval(t, scratch, tree.id, 2, measureUser(1), RemovalPromoteEarliest)
 }
 
 // timeRelocation runs the tombstone step and then the relocation of moves in one rolled-back transaction, and returns how long the relocation took.
-func timeRelocation(t *testing.T, it *writerIntegration, treeID string, removed []string, moves []Relocation) time.Duration {
+func timeRelocation(t *testing.T, it *writerIntegration, treeID string, removed []string, moves []RelocatedNode) time.Duration {
 	t.Helper()
 	ctx := context.Background()
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	tx, err := it.pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback(ctx) }()
-	_, err = tx.Exec(ctx, tombstoneRemovedSQL, treeID, removed, testNodeUUID(999_998), at)
+	_, err = tx.Exec(ctx, tombstoneRemovedSQL, treeID, removed, testNodeUUID(999_998), at, int64(1))
 	require.NoError(t, err)
 	args := relocateArgs(treeID, moves, at)
 	start := time.Now()
@@ -76,10 +71,10 @@ func timeRelocation(t *testing.T, it *writerIntegration, treeID string, removed 
 }
 
 // relocateArgs returns the relocation UPDATE's arguments for moves, stamped at at.
-func relocateArgs(treeID string, moves []Relocation, at time.Time) []any {
+func relocateArgs(treeID string, moves []RelocatedNode, at time.Time) []any {
 	users := make([]string, len(moves))
 	parents := make([]string, len(moves))
-	positions := make([]int, len(moves))
+	positions := make([]*int, len(moves))
 	depths := make([]int, len(moves))
 	for i, m := range moves {
 		users[i], parents[i], positions[i], depths[i] = m.UserID, m.ParentID, m.Position, m.Depth

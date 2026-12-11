@@ -145,34 +145,6 @@ func dropArena() twinEdit {
 	return twinEdit{worker: dropTopField("arena").worker, fake: dropTopField("nodes").fake}
 }
 
-// setTankEntryField sets a field of the first holding tank entry, or removes it when value is nil, keeping the key order.
-func setTankEntryField(t *testing.T, data json.RawMessage, field string, value json.RawMessage) json.RawMessage {
-	t.Helper()
-	var tank []json.RawMessage
-	require.NoError(t, json.Unmarshal(topLevelValue(t, data, "holding_tank"), &tank))
-	require.NotEmpty(t, tank, "the holding tank")
-	tank[0] = editTopLevel(t, tank[0], field, value)
-	encoded, err := json.Marshal(tank)
-	require.NoError(t, err)
-	return editTopLevel(t, data, "holding_tank", encoded)
-}
-
-// editTankEntry sets a field of the first holding tank entry to the JSON value on both engines.
-func editTankEntry(field, value string) twinEdit {
-	edit := func(t *testing.T, data json.RawMessage) json.RawMessage {
-		return setTankEntryField(t, data, field, json.RawMessage(value))
-	}
-	return twinEdit{edit, edit}
-}
-
-// dropTankField removes a field of the first holding tank entry on both engines.
-func dropTankField(field string) twinEdit {
-	edit := func(t *testing.T, data json.RawMessage) json.RawMessage {
-		return setTankEntryField(t, data, field, nil)
-	}
-	return twinEdit{edit, edit}
-}
-
 // editNode sets a field of user's node to the JSON value on both engines.
 func editNode(user, field, value string) twinEdit {
 	return twinEdit{
@@ -337,8 +309,8 @@ func TestDecodeRowEdits_LeaveAnUnchangedSnapshotRestorable(t *testing.T) {
 			workerEdited := keepArena(t, unchanged.worker(t, workerData))
 			fakeEdited := unchanged.fake(t, fakeData)
 
-			require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, treeType, workerEdited), "the worker's restore")
-			require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, treeType, fakeEdited), "the fake's restore")
+			require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeType, workerEdited), "the worker's restore")
+			require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeType, fakeEdited), "the fake's restore")
 		})
 	}
 }
@@ -357,8 +329,8 @@ func TestFakeWriterEngine_RefusesAnUnknownTreeTypeAsTheWorkerDoes(t *testing.T) 
 			client := startWorker(t)
 			fake := newFakeWriterEngine()
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, tc.treeType, json.RawMessage(tc.data))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, tc.treeType, json.RawMessage(tc.data))
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, tc.treeType, json.RawMessage(tc.data))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, tc.treeType, json.RawMessage(tc.data))
 
 			require.Equal(t, tc.want, engineErrorOf(workerErr), "the worker's answer")
 			assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr), "the fake's answer")
@@ -370,8 +342,8 @@ func TestFakeWriterEngine_RefusesAnUnknownTreeTypeAsTheWorkerDoes(t *testing.T) 
 		fake := newFakeWriterEngine()
 		workerData, fakeData := twoSpellingsSnapshots(t, client, fake, treeTypeUnilevel)
 
-		workerErr := client.RestoreSnapshot(ctx, restoredTree, "bogus", workerData)
-		fakeErr := fake.RestoreSnapshot(ctx, restoredTree, "bogus", fakeData)
+		workerErr := client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, "bogus", workerData)
+		fakeErr := fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, "bogus", fakeData)
 
 		require.Equal(t, "INVALID_PARAMS: unknown tree_type: bogus", engineErrorOf(workerErr), "the worker's answer")
 		assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr), "the fake's answer")
@@ -405,24 +377,14 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize matrix snapshot: invalid type: null, expected u8"},
 	{"matrix width 256", treeTypeMatrix, editTop("width", "256"),
 		"failed to deserialize matrix snapshot: invalid value: integer `256`, expected u8"},
-	{"matrix spillover sideways", treeTypeMatrix, editTop("spillover", `"sideways"`),
-		"failed to deserialize matrix snapshot: unknown variant `sideways`, expected `breadth_first` or `depth_first`"},
-	{"matrix spillover null", treeTypeMatrix, editTop("spillover", "null"),
-		"failed to deserialize matrix snapshot: expected value"},
-	{"matrix spillover missing", treeTypeMatrix, dropTopField("spillover"),
-		"failed to deserialize matrix snapshot: missing field `spillover`"},
 	{"matrix slots missing", treeTypeMatrix, dropTopField("slots"),
 		"failed to deserialize matrix snapshot: missing field `slots`"},
-	{"matrix holding_tank missing", treeTypeMatrix, dropTopField("holding_tank"),
-		"failed to deserialize matrix snapshot: missing field `holding_tank`"},
 	{"binary slots null", treeTypeBinary, editTop("slots", "null"),
 		"failed to deserialize binary snapshot: invalid type: null, expected a map"},
 	{"binary slots 5", treeTypeBinary, editTop("slots", "5"),
 		"failed to deserialize binary snapshot: invalid type: integer `5`, expected a map"},
 	{"matrix slots null", treeTypeMatrix, editTop("slots", "null"),
 		"failed to deserialize matrix snapshot: invalid type: null, expected a map"},
-	{"matrix holding_tank null", treeTypeMatrix, editTop("holding_tank", "null"),
-		"failed to deserialize matrix snapshot: invalid type: null, expected a sequence"},
 	{"binary slots true", treeTypeBinary, editTop("slots", "true"),
 		"failed to deserialize binary snapshot: invalid type: boolean `true`, expected a map"},
 	{"binary slots string", treeTypeBinary, editTop("slots", `"x"`),
@@ -481,16 +443,6 @@ var snapshotDecodeFaults = []snapshotDecodeFault{
 		"failed to deserialize matrix snapshot: invalid type: null, expected a sequence"},
 	{"matrix slot entry 5", treeTypeMatrix, editTop("slots", `{"0":5}`),
 		"failed to deserialize matrix snapshot: invalid type: integer `5`, expected a sequence"},
-	{"matrix tank enrolled_at null", treeTypeMatrix, editTankEntry("enrolled_at", "null"),
-		"failed to deserialize matrix snapshot: invalid type: null, expected i64"},
-	{"matrix tank enrolled_at missing", treeTypeMatrix, dropTankField("enrolled_at"),
-		"failed to deserialize matrix snapshot: missing field `enrolled_at`"},
-	{"matrix tank user_id null", treeTypeMatrix, editTankEntry("user_id", "null"),
-		"failed to deserialize matrix snapshot: invalid type: null, expected a formatted UUID string"},
-	{"matrix tank user_id missing", treeTypeMatrix, dropTankField("user_id"),
-		"failed to deserialize matrix snapshot: missing field `user_id`"},
-	{"matrix tank entry null", treeTypeMatrix, editTop("holding_tank", "[null]"),
-		"failed to deserialize matrix snapshot: invalid type: null, expected struct HoldingTankEntry"},
 }
 
 func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *testing.T) {
@@ -502,11 +454,8 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 		nullRecruits  = prefix + "invalid type: null, expected a sequence"
 		nullUserID    = prefix + "invalid type: null, expected a formatted UUID string"
 		nullWidth     = prefix + "invalid type: null, expected u8"
-		sideways      = prefix + "unknown variant `sideways`, expected `breadth_first` or `depth_first`"
 		nullSlots     = prefix + "invalid type: null, expected a map"
 		noWidth       = prefix + "missing field `width`"
-		noSpillover   = prefix + "missing field `spillover`"
-		noSlots       = prefix + "missing field `slots`"
 		badSnapshotID = ""
 		lateRoot      = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 		lateChild     = "eeeeeeee-ffff-4fff-8fff-ffffffffffff"
@@ -560,74 +509,27 @@ func TestFakeWriterEngine_RefusesTheFirstOfTwoDecodeFaultsAsTheWorkerDoes(t *tes
 		{"a node ID and another node's missing user_id",
 			allEdits(breakID(idRestoreChild), dropNode(idRestoreOther, "user_id")), badSnapshotID},
 		{"node depth and width", allEdits(editNode(idRestoreChild, "depth", "null"), editTop("width", "null")), nullDepth},
-		{"width and spillover", allEdits(editTop("width", "null"), editTop("spillover", `"sideways"`)), nullWidth},
-		{"spillover and slots", allEdits(editTop("spillover", `"sideways"`), editTop("slots", "null")), sideways},
-		{"slots and holding_tank", allEdits(editTop("slots", "null"), editTop("holding_tank", "null")), nullSlots},
-		{"width and a tank ID", allEdits(breakID(idRestoreTank), editTop("width", "null")), nullWidth},
-		{"a tank ID and a missing spillover", allEdits(breakID(idRestoreTank), dropTopField("spillover")), badSnapshotID},
-		{"a tank ID and its null enrolled_at",
-			allEdits(breakID(idRestoreTank), editTankEntry("enrolled_at", "null")), badSnapshotID},
-		{"a tank ID and its missing enrolled_at",
-			allEdits(breakID(idRestoreTank), dropTankField("enrolled_at")), badSnapshotID},
-		{"a tank sponsor ID and its null enrolled_at",
-			allEdits(editTankEntry("sponsor_user_id", `"not-a-uuid"`), editTankEntry("enrolled_at", "null")), badSnapshotID},
-		{"a missing tank user_id and its sponsor ID",
-			allEdits(dropTankField("user_id"), editTankEntry("sponsor_user_id", `"not-a-uuid"`)), badSnapshotID},
-		{"width and a missing holding_tank", allEdits(editTop("width", "null"), dropTopField("holding_tank")), nullWidth},
+		{"width and slots", allEdits(editTop("width", "null"), editTop("slots", "null")), nullWidth},
+		{"a missing width and slots", allEdits(dropTopField("width"), editTop("slots", "null")), nullSlots},
+		{"width and missing slots", allEdits(editTop("width", "null"), dropTopField("slots")), nullWidth},
+		{"missing width and slots", allEdits(dropTopField("width"), dropTopField("slots")), noWidth},
 		{"a missing arena and width", allEdits(dropArena(), editTop("width", "null")), nullWidth},
-		{"missing width and spillover", allEdits(dropTopField("width"), dropTopField("spillover")), noWidth},
-		{"missing spillover and slots", allEdits(dropTopField("spillover"), dropTopField("slots")), noSpillover},
-		{"missing slots and holding_tank", allEdits(dropTopField("slots"), dropTopField("holding_tank")), noSlots},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := startWorker(t)
 			fake := newFakeWriterEngine()
 			workerData, fakeData := takeBoth(t, client, fake, treeTypeMatrix)
-			require.Equal(t, []string{"arena", "width", "spillover", "slots", "holding_tank"}, topLevelKeys(t, workerData),
+			require.Equal(t, []string{"arena", "width", "slots"}, topLevelKeys(t, workerData),
 				"the worker's snapshot key order")
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, tc.edit.worker(t, workerData))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, tc.edit.fake(t, fakeData))
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeTypeMatrix, tc.edit.worker(t, workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, treeTypeMatrix, tc.edit.fake(t, fakeData))
 
 			if tc.want == badSnapshotID {
 				requireSnapshotIDRefusalsAgree(t, treeTypeMatrix, workerErr, fakeErr)
 			} else {
 				requireDecodeRefusalsAgree(t, tc.want, workerErr, fakeErr)
 			}
-			assert.NotContains(t, fake.trees, restoredTree)
-		})
-	}
-}
-
-func TestFakeWriterEngine_RefusesDepthFirstSpilloverAsTheWorkerDoes(t *testing.T) {
-	ctx := context.Background()
-	const depthFirst = "INCONSISTENT_SNAPSHOT: the tree declares depth-first spillover; this engine places breadth-first"
-	for _, tc := range []struct {
-		name         string
-		twoSpellings bool
-		edit         twinEdit
-		want         string
-	}{
-		{"depth_first", false, editTop("spillover", `"depth_first"`), depthFirst},
-		{"depth_first and a user under two spellings", true, editTop("spillover", `"depth_first"`), depthFirst},
-		{"width 1 and depth_first", false, allEdits(editTop("width", "1"), editTop("spillover", `"depth_first"`)),
-			"INCONSISTENT_SNAPSHOT: the tree declares a width of 1; a matrix width is at least 2"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			client := startWorker(t)
-			fake := newFakeWriterEngine()
-			var workerData, fakeData json.RawMessage
-			if tc.twoSpellings {
-				workerData, fakeData = twoSpellingsSnapshots(t, client, fake, treeTypeMatrix)
-			} else {
-				workerData, fakeData = takeBoth(t, client, fake, treeTypeMatrix)
-			}
-
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, tc.edit.worker(t, workerData))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, treeTypeMatrix, tc.edit.fake(t, fakeData))
-
-			require.Equal(t, tc.want, engineErrorOf(workerErr), "the worker's answer")
-			assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr), "the fake's answer")
 			assert.NotContains(t, fake.trees, restoredTree)
 		})
 	}
@@ -641,8 +543,8 @@ func TestFakeWriterEngine_RefusesASnapshotDecodeFaultAsTheWorkerDoes(t *testing.
 			fake := newFakeWriterEngine()
 			workerData, fakeData := takeBoth(t, client, fake, tc.treeType)
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, tc.treeType, tc.edit.worker(t, workerData))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, tc.treeType, tc.edit.fake(t, fakeData))
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, tc.treeType, tc.edit.worker(t, workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, tc.treeType, tc.edit.fake(t, fakeData))
 
 			requireDecodeRefusalsAgree(t, tc.want, workerErr, fakeErr)
 			assert.NotContains(t, fake.trees, restoredTree)
@@ -658,8 +560,8 @@ func TestFakeWriterEngine_RefusesASnapshotDecodeFaultBeforeTwoSpellings(t *testi
 			fake := newFakeWriterEngine()
 			workerData, fakeData := twoSpellingsSnapshots(t, client, fake, tc.treeType)
 
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, tc.treeType, tc.edit.worker(t, workerData))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, tc.treeType, tc.edit.fake(t, fakeData))
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, tc.treeType, tc.edit.worker(t, workerData))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, testSnapshotFormat, tc.treeType, tc.edit.fake(t, fakeData))
 
 			requireDecodeRefusalsAgree(t, tc.want, workerErr, fakeErr)
 			assert.NotContains(t, fake.trees, restoredTree)

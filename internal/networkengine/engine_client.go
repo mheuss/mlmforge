@@ -746,7 +746,11 @@ func (c *EngineClient) CalculateGeneration(ctx context.Context, req CalculateGen
 
 // CalculateMatrix runs commission calculation for a matrix structure.
 // Sends snapshots and volume to the engine and returns the earnings.
-func (c *EngineClient) CalculateMatrix(ctx context.Context, req CalculateMatrixRequest) (CommissionCalculationResultDTO, error) {
+func (c *EngineClient) CalculateMatrix(ctx context.Context, req CalculateMatrixRequest, recorded RecordedMatrixShape,
+	plan MatrixPlanParams) (CommissionCalculationResultDTO, error) {
+	if err := checkMatrixSpillover(req.StructureName, recorded, plan); err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
 	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_matrix", req)
 }
 
@@ -1119,10 +1123,11 @@ func (c *EngineClient) TakeSnapshot(ctx context.Context, structure string) (*Sna
 	return &r, nil
 }
 
-// RestoreSnapshot restores a structure from a previously taken snapshot.
-func (c *EngineClient) RestoreSnapshot(ctx context.Context, structure, treeType string, data json.RawMessage) error {
+// RestoreSnapshot restores a structure from a snapshot taken in format.
+func (c *EngineClient) RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error {
 	_, err := c.call(ctx, "restore_snapshot", map[string]any{
 		"structure": structure,
+		"format":    format,
 		"tree_type": treeType,
 		"data":      json.RawMessage(data),
 	})

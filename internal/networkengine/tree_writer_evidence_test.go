@@ -32,6 +32,7 @@ func TestRejectionEvidence_CountsWhatShowsTheEventCannotApply(t *testing.T) {
 	for _, code := range []string{
 		"POSITION_OCCUPIED", "INVALID_POSITION", "HAS_CHILDREN", "CANNOT_REMOVE_ROOT", "TREE_EMPTY",
 		"SPONSOR_NOT_FOUND", "SUBTREE_FULL", "SPONSORLESS_WITH_RECRUITS", "SPONSOR_CYCLE", "NIL_USER_ID", "USER_IN_HOLDING_TANK",
+		"CHANGE_STEP_REFUSED", "CHANGE_FINAL_STATE_REFUSED", "SPONSORLESS_NON_ROOT",
 	} {
 		counted["engine "+code] = fmt.Errorf("engine add_node failed after 2 retries: %w", fakeEngineError(code, "refused"))
 	}
@@ -72,7 +73,7 @@ func TestRejectionEvidence_RefusesWhatSaysNothingAboutTheEvent(t *testing.T) {
 	for _, code := range []string{
 		"USER_ALREADY_EXISTS", "ROOT_ALREADY_EXISTS", "USER_NOT_FOUND", "INTERNAL_ERROR",
 		"INVALID_REQUEST", "INVALID_PARAMS", "MISSING_PARAM", "INVALID_UUID", "UNKNOWN_OP", "UNSUPPORTED_OP",
-		"STRUCTURE_NOT_FOUND", "TREE_EXISTS", "INVALID_WIDTH", "UNSUPPORTED_SPILLOVER", "CALCULATION_ERROR",
+		"STRUCTURE_NOT_FOUND", "TREE_EXISTS", "INVALID_WIDTH", "UNSUPPORTED_SPILLOVER", "CALCULATION_ERROR", "TREE_UNUSABLE",
 	} {
 		refused["engine "+code] = caughtUpFailure(last,
 			fmt.Errorf("engine add_node failed after 2 retries: %w", fakeEngineError(code, "refused")))
@@ -89,7 +90,7 @@ func TestRejectionEvidence_RefusesWhatSaysNothingAboutTheEvent(t *testing.T) {
 
 func TestRejectionEvidence_CountsALoadStoppedOnlyByTheStuckRow(t *testing.T) {
 	env := newWriterEnv()
-	stuck := stuckPlacement(t, env)
+	stuck := stuckRow(t, env)
 	w, _ := env.writer()
 	_, retryErr := w.Place(context.Background(), placeRequest(testUserUUID(4), nil))
 	var rejected *TreeLoadRejectedError
@@ -104,7 +105,7 @@ func TestRejectionEvidence_CountsALoadStoppedOnlyByTheStuckRow(t *testing.T) {
 
 func TestRejectionEvidence_RefusesAStoredRootRefusalBesideAStuckRow(t *testing.T) {
 	env := newWriterEnv()
-	stuck := stuckPlacement(t, env)
+	stuck := stuckRow(t, env)
 	w, _ := env.writer()
 	retryErr := &TreeLoadRejectedError{TreeID: writerTree, Kind: TreeLoadStoredRootInvalid}
 
@@ -116,7 +117,7 @@ func TestRejectionEvidence_RefusesAStoredRootRefusalBesideAStuckRow(t *testing.T
 
 func TestRejectionEvidence_RefusesADropStageFailureAroundEvidence(t *testing.T) {
 	env := newWriterEnv()
-	stuck := stuckPlacement(t, env)
+	stuck := stuckRow(t, env)
 	w, _ := env.writer()
 	_, loadErr := w.Place(context.Background(), placeRequest(testUserUUID(4), nil))
 	var rejected *TreeLoadRejectedError
@@ -159,9 +160,7 @@ func TestRejectionEvidence_RefusesARemovalWhileAnotherRowBreaksTheLoad(t *testin
 	mustAddRoot(t, env, treeTypeUnilevel)
 	mustPlace(t, env, writerChild, nil)
 	require.NoError(t, env.store.insertNode(context.Background(), orphanRow()))
-	removal := appendDirect(t, env.events, EventTypeNodeRemoved, NodeRemovedPayload{
-		TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
-	})
+	removal := appendDirect(t, env.events, EventTypeNodesChanged, removalOf(writerChild))
 	w, _ := env.writer()
 	_, retryErr := w.Place(context.Background(), placeRequest(writerOther, nil))
 	require.ErrorContains(t, retryErr, "references sponsor "+testUserUUID(6))
@@ -213,10 +212,9 @@ func TestTreeConsumer_ARedeliveryMeetsItsOwnTombstoneBeforeAnotherEventsRow(t *t
 	ctx := context.Background()
 	require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
 	require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(2), tree, child, 1, ptr(root), ptr(root), intPtr(0)), 2))
-	require.NoError(t, store.ProjectRemoval(ctx, tree, RemovalProjection{Users: []string{child}}, testNodeUUID(9), 3))
+	require.NoError(t, store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{child}}, testNodeUUID(9), 3))
 	require.NoError(t, store.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(5), tree, child, 1, ptr(root), ptr(root), intPtr(0)), 4))
-	transport := newRecordingTransport()
-	consumer := NewTreeEventConsumer(store, newEngineClientWithTransport(transport))
+	consumer := NewTreeEventConsumer(store, newEngineClientWithTransport(newRecordingTransport()))
 	zero := 0
 	event := platform.Event{
 		ID: testNodeUUID(2), Stream: TreeStreamName(tree), Type: EventTypeNodePlaced, Version: 4,
@@ -232,7 +230,6 @@ func TestTreeConsumer_ARedeliveryMeetsItsOwnTombstoneBeforeAnotherEventsRow(t *t
 	for _, conflict := range []error{ErrActiveUserConflict, ErrSlotConflict, ErrRootConflict} {
 		assert.NotErrorIs(t, err, conflict)
 	}
-	assert.Empty(t, transport.calls)
 }
 
 func TestRejectionEvidence_RefusesWhenNoActiveRowCarriesTheEventsID(t *testing.T) {
@@ -275,7 +272,7 @@ func TestRejectionEvidence_CountsReplayRefusingTheLastPlacement(t *testing.T) {
 func TestRejectionEvidence_RefusesAReplayFailureThatIsNotTheLastPlacementsRefusal(t *testing.T) {
 	w, _ := newWriterEnv().writer()
 	placement := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodePlaced, Version: 2}
-	removal := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodeRemoved, Version: 2}
+	removal := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodesChanged, Version: 2}
 	root := platform.Event{ID: testNodeUUID(5), Type: EventTypeRootAdded, Version: 2}
 	earlier := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodePlaced, Version: 1}
 	sameVersion := platform.Event{ID: testNodeUUID(6), Type: EventTypeNodePlaced, Version: 2}
@@ -284,7 +281,7 @@ func TestRejectionEvidence_RefusesAReplayFailureThatIsNotTheLastPlacementsRefusa
 		last platform.Event
 		err  error
 	}{
-		{"a removal replay refused", removal, replayRefusal(removal, "HAS_CHILDREN")},
+		{"a removal replay refused", removal, replayRefusal(removal, engineCodeChangeStepRefused)},
 		{"a root replay refused", root, replayRefusal(root, "NIL_USER_ID")},
 		{"an earlier placement replay refused", placement, replayRefusal(earlier, "POSITION_OCCUPIED")},
 		{"another event at the same version", placement, replayRefusal(sameVersion, "POSITION_OCCUPIED")},

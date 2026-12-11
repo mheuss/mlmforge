@@ -21,16 +21,16 @@ func NewPostgresSnapshotStore(pool *pgxpool.Pool) *PostgresSnapshotStore {
 }
 
 // The WHERE clause is what keeps a put from lowering the version.
-const putSnapshotSQL = `INSERT INTO tree_snapshots (tree_id, version, tree_type, data) VALUES ($1, $2, $3, $4)
+const putSnapshotSQL = `INSERT INTO tree_snapshots (tree_id, version, format, tree_type, data) VALUES ($1, $2, $3, $4, $5)
 		 ON CONFLICT (tree_id) DO UPDATE
-		    SET version = excluded.version, tree_type = excluded.tree_type,
+		    SET version = excluded.version, format = excluded.format, tree_type = excluded.tree_type,
 		        data = excluded.data, taken_at = now()
 		  WHERE excluded.version > tree_snapshots.version`
 
 func (s *PostgresSnapshotStore) Get(ctx context.Context, treeID string) (Snapshot, bool, error) {
 	snap := Snapshot{TreeID: treeID}
-	err := s.pool.QueryRow(ctx, `SELECT version, tree_type, data FROM tree_snapshots WHERE tree_id = $1`, treeID).
-		Scan(&snap.Version, &snap.TreeType, &snap.Data)
+	err := s.pool.QueryRow(ctx, `SELECT version, format, tree_type, data FROM tree_snapshots WHERE tree_id = $1`, treeID).
+		Scan(&snap.Version, &snap.Format, &snap.TreeType, &snap.Data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Snapshot{}, false, nil
 	}
@@ -41,7 +41,7 @@ func (s *PostgresSnapshotStore) Get(ctx context.Context, treeID string) (Snapsho
 }
 
 func (s *PostgresSnapshotStore) Put(ctx context.Context, snap Snapshot) (bool, error) {
-	tag, err := s.pool.Exec(ctx, putSnapshotSQL, snap.TreeID, snap.Version, snap.TreeType, snap.Data)
+	tag, err := s.pool.Exec(ctx, putSnapshotSQL, snap.TreeID, snap.Version, snap.Format, snap.TreeType, snap.Data)
 	if err != nil {
 		return false, err
 	}

@@ -251,7 +251,7 @@ func TestTreePersistence_MatrixMultiNodeRoundTrip(t *testing.T) {
 		Load(ctx, LoadRequest{TreeID: treeID, TreeType: treeTypeMatrix, MatrixWidth: &w, MatrixSpillover: &spillover})
 	require.NoError(t, err)
 
-	// The root carries no sponsor in the engine by construction: AddRoot takes
+	// The root carries no sponsor in the engine by construction: place_root takes
 	// no sponsor and the Rust root is sponsor: None. Assert it separately.
 	rootPos, err := engine.GetPosition(ctx, treeID, u1)
 	require.NoError(t, err)

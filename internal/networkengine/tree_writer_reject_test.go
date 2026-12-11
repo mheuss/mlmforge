@@ -630,7 +630,7 @@ func TestTreeWriterReject_RefusesARetryErrorThatIsNotEvidence(t *testing.T) {
 		}},
 		{"a cancelled engine call", func(env *writerEnv) *TreeWriter {
 			w, engine := env.writer()
-			engine.failAdd[writerChild] = fmt.Errorf("add_node: %w", context.Canceled)
+			engine.failAdd[writerChild] = fmt.Errorf("apply_change: %w", context.Canceled)
 			return w
 		}},
 		{"an engine call past its deadline", func(env *writerEnv) *TreeWriter {

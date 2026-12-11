@@ -252,7 +252,7 @@ func replayRefusal(ev platform.Event, code string) error {
 	return fmt.Errorf("load tree %s; nothing was appended: %w", writerTree, &TreeReplayError{
 		TreeID: writerTree, Stage: TreeReplayStageReplay, ReachedVersion: ev.Version - 1, ProjectedVersion: ev.Version,
 		FailedVersion: ev.Version, FailedEventID: ev.ID, FailedType: ev.Type,
-		Err: fmt.Errorf("engine add_node_at for %s: %w", writerChild, fakeEngineError(code, "refused")),
+		Err: fmt.Errorf("engine apply_change for %s: %w", writerChild, fakeEngineError(code, "refused")),
 	})
 }
 

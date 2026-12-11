@@ -113,9 +113,9 @@ func validateNodes(treeID, treeType string, cfg loadTreeConfig, nodes []TreeNode
 			fmt.Sprintf("tree %s has no depth-0 root node (data corruption?)", treeID))
 	}
 
-	// Root invariants. AddRoot takes neither a parent nor a position, so a row
+	// Root invariants. place_root takes neither a parent nor a position, so a row
 	// carrying either describes a topology the engine cannot reproduce. Root
-	// sponsorship is deliberately exempt: AddRoot takes no sponsor and the
+	// sponsorship is deliberately exempt: place_root takes no sponsor and the
 	// engine root carries sponsor: None, so whatever a root row stores is
 	// projection metadata that reload drops. See docs/development/network-engine.md.
 	if root.ParentID != nil {

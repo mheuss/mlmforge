@@ -284,7 +284,7 @@ func TestPreflight_ValidationFailures_Structural(t *testing.T) {
 }
 
 // TestValidateNodes_RootSponsorIsExempt pins the deliberate exemption in
-// validateNodes: the root's sponsor is not validated at all. AddRoot takes no
+// validateNodes: the root's sponsor is not validated at all. place_root takes no
 // sponsor and the engine root is sponsor: None, so whatever a root row stores
 // is projection metadata, never a replay input.
 //
@@ -724,7 +724,7 @@ func TestOrderBySponsor_RefusesAMemberWhoSponsorsThemselves(t *testing.T) {
 }
 
 func TestOrderBySponsor_RootSponsorIsNotADependency(t *testing.T) {
-	// AddRoot takes no sponsor and the engine root is sponsor: None, so
+	// place_root takes no sponsor and the engine root is sponsor: None, so
 	// whatever a root row stores is projection metadata. Treating it as a
 	// sponsor link makes the root wait on a member it sponsors and rejects the
 	// whole tree as a cycle. The "another node" case is the one

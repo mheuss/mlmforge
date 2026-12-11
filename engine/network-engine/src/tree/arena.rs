@@ -2266,13 +2266,16 @@ mod tests {
     fn check_sponsored_removable_names_the_first_failing_node_it_was_given() {
         let (arena, _, recruiters) = eight_recruiters(false);
 
-        assert_eq!(
-            arena.check_sponsored_removable(&recruiters),
-            Err(TreeError::SponsorlessWithRecruits {
-                user_id: test_uuid(17),
-                surviving_sponsored: 1,
-            })
-        );
+        // Each call hashes afresh, so one call could agree by luck.
+        for _ in 0..256 {
+            assert_eq!(
+                arena.check_sponsored_removable(&recruiters),
+                Err(TreeError::SponsorlessWithRecruits {
+                    user_id: test_uuid(17),
+                    surviving_sponsored: 1,
+                })
+            );
+        }
     }
 
     /// R sponsors A, A sponsors B, B sponsors C. A and B are both removed and

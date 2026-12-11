@@ -50,7 +50,7 @@ func TestRejectionEvidence_RefusesWhatSaysNothingAboutTheEvent(t *testing.T) {
 	w, _ := newWriterEnv().writer()
 	last := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodePlaced, Version: 2}
 	refused := map[string]error{
-		"a cancelled retry":         caughtUpFailure(last, fmt.Errorf("engine add_node cancelled during retry: %w", context.Canceled)),
+		"a cancelled retry":         caughtUpFailure(last, fmt.Errorf("engine apply_change cancelled during retry: %w", context.Canceled)),
 		"a retry past its deadline": caughtUpFailure(last, context.DeadlineExceeded),
 		"a cancelled retry that also carries a refusal code": caughtUpFailure(last,
 			errors.Join(context.Canceled, fakeEngineError("SPONSOR_NOT_FOUND", "refused"))),

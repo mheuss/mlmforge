@@ -13,30 +13,26 @@ import (
 // stubMutator is a minimal TreeEngine that records what was called.
 // It is not *EngineClient, verifying the interface indirection works.
 type stubMutator struct {
-	position      *EnginePosition
 	created       []string
 	matrixCreated []matrixCreate
 	roots         []string
 	nodes         []string
-	failWith      error
+	// applied counts the ApplyChange calls.
+	applied int
 }
 
 // Compile-time check: stubMutator must satisfy TreeEngine, which embeds
 // TreeMutator.
 var _ TreeEngine = (*stubMutator)(nil)
 
-// GetPosition answers from the configured position, or reports that the test
-// did not set one. Returning a zero value instead would let a reconcile test
-// pass while comparing against a position the engine never held.
+// GetPosition reports that the stub holds no position.
 func (s *stubMutator) GetPosition(_ context.Context, _, userID string) (*EnginePosition, error) {
-	if s.position != nil && s.position.UserID == userID {
-		return s.position, nil
-	}
 	return nil, fmt.Errorf("stubMutator has no position for %s", userID)
 }
 
 // ApplyChange records the steps' users and reports each placed user at depth 1.
 func (s *stubMutator) ApplyChange(_ context.Context, _ string, steps []ChangeStep, _ string) (ApplyChangeResult, error) {
+	s.applied++
 	var r ApplyChangeResult
 	for _, step := range steps {
 		if step.Kind == StepPlaceRoot {
@@ -47,7 +43,7 @@ func (s *stubMutator) ApplyChange(_ context.Context, _ string, steps []ChangeSte
 			r.Moved = append(r.Moved, MovedNode{UserID: step.UserID, ParentID: *step.ParentID, Position: step.Position, Depth: 1})
 		}
 	}
-	return r, s.failWith
+	return r, nil
 }
 
 // matrixCreate records the params of a CreateMatrixTree call so tests can
@@ -60,24 +56,17 @@ type matrixCreate struct {
 
 func (s *stubMutator) CreateTree(_ context.Context, structure, _ string) error {
 	s.created = append(s.created, structure)
-	return s.failWith
+	return nil
 }
 
 func (s *stubMutator) CreateMatrixTree(_ context.Context, structure string, width int, spillover string) error {
 	s.matrixCreated = append(s.matrixCreated, matrixCreate{structure: structure, width: width, spillover: spillover})
-	return s.failWith
+	return nil
 }
 
-// totalCalls counts every engine call the stub recorded. Preflight tests assert
-// this is zero: the guarantee is that a rejected tree never reaches the engine,
-// and counting one method at a time would miss a leak through another.
-//
-// Every method records before consulting failWith, so a call that the stub
-// then fails still counts. Recording after the guard would let a test that
-// sets failWith assert zero calls and pass vacuously — on the one assertion
-// the whole atomicity guarantee rests on.
+// totalCalls counts the create and apply calls the stub received.
 func (s *stubMutator) totalCalls() int {
-	return len(s.created) + len(s.matrixCreated) + len(s.roots) + len(s.nodes)
+	return len(s.created) + len(s.matrixCreated) + s.applied
 }
 
 // TestTreeMutator_ConsumerAcceptsInterface verifies that TreeEventConsumer

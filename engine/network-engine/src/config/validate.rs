@@ -417,8 +417,7 @@ impl LevelCommissionConfig {
 
 impl MatrixStructureParams {
     fn validate(&self) -> Result<(), String> {
-        // A width below 2 is a streamline, not a matrix, and depth-first
-        // spillover has no implementation.
+        // A width below 2 is a streamline, not a matrix.
         if self.width < 2 {
             return Err(format!("matrix width must be >= 2, got {}", self.width));
         }

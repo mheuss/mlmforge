@@ -311,7 +311,6 @@ proptest! {
         config_width in 2..=8u8,
     ) {
         // Config carries config_width; the tree is built at tree_width.
-        // Height, max_depth, and spillover all match — only width can differ.
         let (plan, structure) = build_matrix_plan(config_width, 9, 5);
 
         let mut tree = MatrixTree::new(tree_width).unwrap();

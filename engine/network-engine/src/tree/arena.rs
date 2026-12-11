@@ -2266,7 +2266,7 @@ mod tests {
     fn check_sponsored_removable_names_the_first_failing_node_it_was_given() {
         let (arena, _, recruiters) = eight_recruiters(false);
 
-        // Each call hashes afresh, so one call could agree by luck.
+        // One call could agree by luck.
         for _ in 0..256 {
             assert_eq!(
                 arena.check_sponsored_removable(&recruiters),

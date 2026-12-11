@@ -67,12 +67,9 @@ func validateTreeConfig(treeID, treeType string, cfg loadTreeConfig) error {
 // engine mutation. A tree that fails here leaves the engine untouched, so the
 // load can be retried once the data is corrected.
 //
-// Structural consistency is only half of "reconstructable". This function
-// proves every non-root node's parent and sponsor exists in the set; it does
-// not prove they can be replayed in an order that satisfies the engine. A node
-// may legally sit shallower than its own sponsor, and the engine resolves a
-// sponsor at insert time, so depth order alone can still fail mid-replay.
-// orderForReplay closes that half.
+// It proves every non-root node's parent and sponsor exists in the set. The
+// depth rule also refuses a loop of parent links. It does not look for a loop
+// of sponsor links.
 //
 // cfg supplies matrix width and spillover for the slot rule below.
 // validateTreeConfig has already proved both are in range. Binary positions are
@@ -177,10 +174,8 @@ func validateNodes(treeID, treeType string, cfg loadTreeConfig, nodes []TreeNode
 					n.UserID, treeID),
 				n.UserID)
 		}
-		// Only the root may reference itself. A non-root self-sponsor resolves
-		// against byID and would pass an existence check, then fail in the
-		// engine: the same call that creates the node resolves its sponsor, so
-		// the sponsor does not exist yet.
+		// Only the root may reference itself. A self-reference resolves
+		// against byID, so the existence checks below would let it through.
 		if *n.ParentID == n.UserID {
 			return newTreeLoadRejected(TreeLoadDataInvalid, treeID, nil,
 				fmt.Sprintf("node %s in tree %s is its own parent", n.UserID, treeID),
@@ -204,6 +199,7 @@ func validateNodes(treeID, treeType string, cfg loadTreeConfig, nodes []TreeNode
 					n.UserID, treeID, *n.SponsorID),
 				n.UserID, *n.SponsorID)
 		}
+		// Relaxing this rule lets a loop of parent links through.
 		if n.Depth != parent.Depth+1 {
 			return newTreeLoadRejected(TreeLoadDataInvalid, treeID, nil,
 				fmt.Sprintf("node %s in tree %s has depth %d but parent %s has depth %d",
@@ -246,23 +242,21 @@ func validateNodes(treeID, treeType string, cfg loadTreeConfig, nodes []TreeNode
 	return nil
 }
 
-// replayQueue is a min-heap of nodes eligible to replay next, ordered
+// sponsorQueue is a min-heap of nodes whose sponsor is already ordered,
 // shallowest first, then earliest enrolled, then user ID. The tuple makes the
 // output deterministic regardless of how the store broke ties.
 //
-// Each user is pushed at most once: a node enters only when its final
-// dependency clears, and each dependency clears once. Less has no tiebreak
-// beyond UserID, so two rows sharing a user ID would order arbitrarily —
-// validateNodes rejects that case before this runs.
+// Less has no tiebreak beyond UserID, so two rows sharing a user ID would
+// order arbitrarily.
 //
-// Holds pointers for the same reason validateNodes does: TreeNodeRow is wide
-// and a distributor network can hold hundreds of thousands of rows.
-type replayQueue []*TreeNodeRow
+// Holds pointers because a row is wide and a distributor network can hold
+// hundreds of thousands of them.
+type sponsorQueue []*TreeNodeRow
 
-func (q replayQueue) Len() int      { return len(q) }
-func (q replayQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
+func (q sponsorQueue) Len() int      { return len(q) }
+func (q sponsorQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
 
-func (q replayQueue) Less(i, j int) bool {
+func (q sponsorQueue) Less(i, j int) bool {
 	if q[i].Depth != q[j].Depth {
 		return q[i].Depth < q[j].Depth
 	}
@@ -272,9 +266,9 @@ func (q replayQueue) Less(i, j int) bool {
 	return q[i].UserID < q[j].UserID
 }
 
-func (q *replayQueue) Push(x any) { *q = append(*q, x.(*TreeNodeRow)) }
+func (q *sponsorQueue) Push(x any) { *q = append(*q, x.(*TreeNodeRow)) }
 
-func (q *replayQueue) Pop() any {
+func (q *sponsorQueue) Pop() any {
 	old := *q
 	last := len(old) - 1
 	item := old[last]
@@ -283,69 +277,33 @@ func (q *replayQueue) Pop() any {
 	return item
 }
 
-// orderForReplay proves that every non-root node's parent and sponsor can
-// come before it, and returns one such order.
+// orderBySponsor proves that the sponsor links hold no loop, and returns the
+// nodes with every sponsor before the members they sponsor.
 //
-// Kahn's algorithm over a priority queue, so the result is deterministic.
-// Every node contributes at most two edges, so e <= 2n and the pass is
-// O(n log n).
+// Parent links are left out on purpose. A tree may loop through a mix of
+// parent and sponsor links: a member can sit above their own sponsor.
 //
-// validateNodes must run first. This assumes every parent and sponsor
-// reference resolves within nodes, and that only the root self-references.
-func orderForReplay(treeID string, nodes []TreeNodeRow) ([]*TreeNodeRow, error) {
-	// remaining[u] = how many nodes must be replayed before u.
+// validateNodes must run first. This assumes every sponsor reference resolves
+// within nodes.
+func orderBySponsor(treeID string, nodes []TreeNodeRow) ([]*TreeNodeRow, error) {
+	// waiting[u] = how many rows of u still wait on a sponsor.
 	// dependents[u] = users waiting on u.
-	//
-	// A counter rather than a set of names: a node has at most two distinct
-	// dependencies (parent and sponsor), so the only duplicate possible is
-	// parent == sponsor, which the loop below checks directly. A map per node
-	// cost ~7 allocations each for the same answer.
-	remaining := make(map[string]int, len(nodes))
+	waiting := make(map[string]int, len(nodes))
 	dependents := make(map[string][]string, len(nodes))
 	byID := make(map[string]*TreeNodeRow, len(nodes))
 
 	for i := range nodes {
-		byID[nodes[i].UserID] = &nodes[i]
-	}
-	for _, n := range nodes {
-		// The root's stored sponsor is projection metadata, never a replay
-		// dependency: AddRoot takes no sponsor and the engine root carries
-		// sponsor: None. Treating it as one would make the root wait on a node
-		// that is itself downstream of the root, and reject the whole tree as a
-		// cycle. The root is identified by a nil parent, which validateNodes
-		// has already proven unique.
-		refs := []*string{n.ParentID}
-		if n.ParentID != nil {
-			refs = append(refs, n.SponsorID)
-		}
-		var seen *string
-		for _, ref := range refs {
-			// Skipping a self-reference drops the edge, so a non-root that
-			// named itself would order cleanly here and then fail in the
-			// engine mid-replay, with the tree already partly built. Nothing
-			// downstream catches that: validateNodes rejecting non-root
-			// self-references is the only thing standing between this loop and
-			// a partially mutated engine.
-			if ref == nil || *ref == n.UserID {
-				continue
-			}
-			// Skip parent == sponsor, the shape automatic spillover produces
-			// for most nodes. A memory optimization, not a correctness guard:
-			// counting the edge twice also appends to dependents twice, so both
-			// decrements land and the node still unblocks. It halves the
-			// dependents entries on a spillover-shaped tree.
-			if seen != nil && *seen == *ref {
-				continue
-			}
-			seen = ref
-			remaining[n.UserID]++
-			dependents[*ref] = append(dependents[*ref], n.UserID)
+		n := &nodes[i]
+		byID[n.UserID] = n
+		if sponsor := orderingSponsor(n); sponsor != "" {
+			waiting[n.UserID]++
+			dependents[sponsor] = append(dependents[sponsor], n.UserID)
 		}
 	}
 
-	ready := &replayQueue{}
+	ready := &sponsorQueue{}
 	for i := range nodes {
-		if remaining[nodes[i].UserID] == 0 {
+		if waiting[nodes[i].UserID] == 0 {
 			*ready = append(*ready, &nodes[i])
 		}
 	}
@@ -357,8 +315,8 @@ func orderForReplay(treeID string, nodes []TreeNodeRow) ([]*TreeNodeRow, error) 
 		ordered = append(ordered, n)
 
 		for _, d := range dependents[n.UserID] {
-			remaining[d]--
-			if remaining[d] == 0 {
+			waiting[d]--
+			if waiting[d] == 0 {
 				heap.Push(ready, byID[d])
 			}
 		}
@@ -370,9 +328,17 @@ func orderForReplay(treeID string, nodes []TreeNodeRow) ([]*TreeNodeRow, error) 
 	return ordered, nil
 }
 
-// preflight proves the rows are structurally consistent and that every
-// non-root node's parent and sponsor can come before it. It calls no engine.
-// An empty set passes.
+// orderingSponsor returns the sponsor that must come before n, or "" when none
+// must. The root's stored sponsor is projection metadata, so it never counts.
+func orderingSponsor(n *TreeNodeRow) string {
+	if n.ParentID == nil || n.SponsorID == nil {
+		return ""
+	}
+	return *n.SponsorID
+}
+
+// preflight proves the rows are structurally consistent and that their sponsor
+// links hold no loop. It calls no engine. An empty set passes.
 func preflight(treeID, treeType string, cfg loadTreeConfig, nodes []TreeNodeRow) error {
 	if len(nodes) == 0 {
 		return nil
@@ -380,11 +346,11 @@ func preflight(treeID, treeType string, cfg loadTreeConfig, nodes []TreeNodeRow)
 	if err := validateNodes(treeID, treeType, cfg, nodes); err != nil {
 		return err
 	}
-	_, err := orderForReplay(treeID, nodes)
+	_, err := orderBySponsor(treeID, nodes)
 	return err
 }
 
-// cycleError explains why a replay order could not be produced. It runs only
+// cycleError explains why a sponsor order could not be produced. It runs only
 // on the failure path, so it recomputes what it needs rather than making the
 // successful pass carry it.
 //
@@ -394,9 +360,9 @@ func preflight(treeID, treeType string, cfg loadTreeConfig, nodes []TreeNodeRow)
 // any prefix of it can name only bystanders. Instead this walks to a concrete
 // cycle and names that, keeping the stuck count as the blast radius.
 //
-// The walk terminates. Every stuck node has at least one dependency that was
-// never emitted, that dependency is itself stuck, and the stuck set is finite,
-// so following unmet dependencies must revisit a node within len(stuck) steps.
+// The walk terminates. Every stuck node's sponsor was never emitted, that
+// sponsor is itself stuck, and the stuck set is finite, so following sponsors
+// must revisit a node within len(stuck) steps.
 // The revisit closes a real cycle.
 func cycleError(treeID string, nodes []TreeNodeRow, ordered []*TreeNodeRow, byID map[string]*TreeNodeRow) error {
 	emitted := make(map[string]struct{}, len(ordered))
@@ -421,27 +387,21 @@ func cycleError(treeID string, nodes []TreeNodeRow, ordered []*TreeNodeRow, byID
 	// returning an error.
 	if len(stuck) == 0 {
 		return newTreeLoadRejected(TreeLoadDataInvalid, treeID, nil,
-			fmt.Sprintf("tree %s: replay produced %d of %d nodes with no unreplayable node (duplicate user IDs?)",
+			fmt.Sprintf("tree %s: the sponsor order holds %d of %d nodes, and no node is left out (duplicate user IDs?)",
 				treeID, len(ordered), len(nodes)))
 	}
 
-	// unmet returns a dependency of id that was never emitted, or "" if there
-	// is none. A stuck node always has one; the root is never stuck, so a
-	// stuck node's parent is non-nil and both refs are real dependencies.
+	// unmet returns id's sponsor when it was never emitted, or "".
 	unmet := func(id string) string {
 		n, ok := byID[id]
 		if !ok {
 			return ""
 		}
-		for _, ref := range []*string{n.ParentID, n.SponsorID} {
-			if ref == nil || *ref == id {
-				continue
-			}
-			if _, done := emitted[*ref]; !done {
-				return *ref
-			}
+		sponsor := orderingSponsor(n)
+		if _, done := emitted[sponsor]; done {
+			return ""
 		}
-		return ""
+		return sponsor
 	}
 
 	seenAt := make(map[string]int, len(stuck))
@@ -453,7 +413,7 @@ func cycleError(treeID string, nodes []TreeNodeRow, ordered []*TreeNodeRow, byID
 			cycle := append(append([]string{}, path[idx:]...), cur)
 			return newTreeLoadRejected(TreeLoadDataInvalid, treeID, nil,
 				fmt.Sprintf(
-					"tree %s: %d of %d nodes cannot be replayed because their parent/sponsor references form a cycle: %s",
+					"tree %s: %d of %d nodes cannot be ordered because their sponsor references form a cycle: %s",
 					treeID, len(stuck), len(nodes), strings.Join(cycle, " -> ")),
 				cycle...)
 		}
@@ -473,7 +433,7 @@ func cycleError(treeID string, nodes []TreeNodeRow, ordered []*TreeNodeRow, byID
 	// duplicate rows, and an exit no fixture reaches does not survive rewrites.
 	//
 	// The wording is exact for the absent case and loose for the stalled one,
-	// where byID's surviving copy resolves both refs and the unmet edge belongs
+	// where byID's surviving copy resolves its sponsor and the unmet edge belongs
 	// to the shadowed row the message cannot name. Only duplicate rows reach
 	// that, and validateNodes rejects them.
 	// An empty walk names nobody, so it carries nobody. A bare
@@ -492,7 +452,7 @@ func cycleError(treeID string, nodes []TreeNodeRow, ordered []*TreeNodeRow, byID
 	}
 	return newTreeLoadRejected(TreeLoadDataInvalid, treeID, nil,
 		fmt.Sprintf(
-			"tree %s: %d of %d nodes cannot be replayed (the replay order stops at %s%s, whose parent or sponsor cannot be resolved)",
+			"tree %s: %d of %d nodes cannot be ordered (the sponsor order stops at %s%s, whose sponsor cannot be resolved)",
 			treeID, len(stuck), len(nodes), stopped, via),
 		named...)
 }

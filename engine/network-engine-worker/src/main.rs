@@ -22,15 +22,6 @@ fn dispatch(state: &mut WorkerState, request: &Request) -> Response {
         // Tree lifecycle
         "create_tree" => handlers::tree::handle_create_tree(state, request),
         "drop_structure" => handlers::tree::handle_drop_structure(state, request),
-        // Tree mutations
-        "add_root" => handlers::tree::handle_add_root(state, request),
-        "add_node" => handlers::tree::handle_add_node(state, request),
-        "add_node_at" => handlers::tree::handle_add_node_at(state, request),
-        "remove_node" => handlers::tree::handle_remove_node(state, request),
-        "place_from_tank" => handlers::tree::handle_place_from_tank(state, request),
-        "get_holding_tank" => handlers::tree::handle_get_holding_tank(state, request),
-        // Tree mutation checks
-        "check_mutation" => handlers::tree::handle_check_mutation(state, request),
         // Tree queries
         "get_parent" => handlers::tree::handle_get_parent(state, request),
         "get_children" => handlers::tree::handle_get_children(state, request),
@@ -234,7 +225,7 @@ mod tests {
         serde_json::json!({
             "structure": name, "user_id": ROOT, "parent_id": ROOT, "sponsor_id": ROOT,
             "ancestor_id": ROOT, "descendant_id": ROOT, "position": 0, "enrolled_at": 2,
-            "steps": [], "event_id": "e-2", "mutation": "add_root",
+            "steps": [], "event_id": "e-2",
         })
     }
 
@@ -249,11 +240,6 @@ mod tests {
 
         let p = tree_params("t");
         for op in [
-            "add_root",
-            "add_node",
-            "add_node_at",
-            "remove_node",
-            "check_mutation",
             "get_parent",
             "get_children",
             "get_upline",
@@ -291,6 +277,31 @@ mod tests {
     }
 
     #[test]
+    fn the_op_table_has_no_old_mutation_op() {
+        let mut state = WorkerState::default();
+        unusable_tree(
+            &mut state,
+            "t",
+            serde_json::json!({"structure": "t", "tree_type": "unilevel"}),
+        );
+        for op in [
+            "add_root",
+            "add_node",
+            "add_node_at",
+            "remove_node",
+            "place_from_tank",
+            "get_holding_tank",
+            "check_mutation",
+        ] {
+            for params in [serde_json::json!({}), tree_params("t")] {
+                let resp = dispatch(&mut state, &req(op, params.clone()));
+                assert_eq!(code(&resp), "UNKNOWN_OP", "op {op}, params {params}");
+                assert_eq!(message(&resp), format!("unknown operation: {op}"));
+            }
+        }
+    }
+
+    #[test]
     fn dropping_a_name_only_the_unusable_map_holds_answers_dropped() {
         let mut state = WorkerState::default();
         state.unusable.insert("t".into(), unusable());
@@ -322,27 +333,6 @@ mod tests {
             );
         }
         assert!(!state.trees.contains_key("t"));
-    }
-
-    #[test]
-    fn matrix_only_ops_on_an_unusable_matrix_answer_tree_unusable() {
-        let mut state = WorkerState::default();
-        unusable_tree(
-            &mut state,
-            "m",
-            serde_json::json!({"structure": "m", "tree_type": "matrix", "width": 2, "spillover": "breadth_first"}),
-        );
-
-        let p = tree_params("m");
-        for op in ["get_holding_tank", "place_from_tank"] {
-            let resp = dispatch(&mut state, &req(op, p.clone()));
-            assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
-            assert_eq!(
-                message(&resp),
-                "structure 'm' is unusable: apply_change panicked at step 2 (move), event e-1",
-                "op {op}"
-            );
-        }
     }
 
     #[test]

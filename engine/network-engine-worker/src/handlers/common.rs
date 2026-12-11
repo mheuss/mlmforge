@@ -3,7 +3,7 @@ use network_engine::config::CompensationPlan;
 use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::change::{ChangeError, StepRefusal};
 use network_engine::tree::error::TreeError;
-use network_engine::tree::matrix::{MatrixTree, PruningMode};
+use network_engine::tree::matrix::MatrixTree;
 use network_engine::tree::node::Node;
 use network_engine::tree::unilevel::UnilevelTree;
 use sha2::{Digest, Sha256};
@@ -110,22 +110,6 @@ pub(crate) fn get_tree<'a>(
         })?;
     refuse_unusable(state, structure, request_id)?;
     state.trees.get(structure).ok_or_else(|| {
-        Response::error(
-            request_id.to_string(),
-            "STRUCTURE_NOT_FOUND",
-            format!("structure '{}' not found", structure),
-        )
-    })
-}
-
-/// Reads the "structure" param and looks up the named tree (mutable).
-pub(crate) fn get_tree_mut<'a>(
-    state: &'a mut WorkerState,
-    structure: &str,
-    request_id: &str,
-) -> Result<&'a mut TreeInstance, Response> {
-    refuse_unusable(state, structure, request_id)?;
-    state.trees.get_mut(structure).ok_or_else(|| {
         Response::error(
             request_id.to_string(),
             "STRUCTURE_NOT_FOUND",
@@ -464,33 +448,6 @@ pub(crate) fn parse_uuid(
             format!("invalid {}: {}", field, e),
         )
     })
-}
-
-/// Parses the `pruning_mode` parameter for matrix remove_node.
-/// Returns an error response if the field is missing or has an unknown value.
-pub(crate) fn parse_pruning_mode(
-    params: &serde_json::Value,
-    request_id: &str,
-) -> Result<PruningMode, Response> {
-    let mode_str = params
-        .get("pruning_mode")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| {
-            Response::error(
-                request_id.to_string(),
-                "MISSING_PARAM",
-                "missing pruning_mode (must be \"promote_earliest\" or \"holding_tank\")",
-            )
-        })?;
-    match mode_str {
-        "promote_earliest" => Ok(PruningMode::PromoteEarliest),
-        "holding_tank" => Ok(PruningMode::HoldingTank),
-        other => Err(Response::error(
-            request_id.to_string(),
-            "INVALID_PARAMS",
-            format!("unknown pruning_mode: {}", other),
-        )),
-    }
 }
 
 /// Parses an optional u32 parameter from the request params.

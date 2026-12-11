@@ -133,7 +133,7 @@ impl UnilevelTree {
     }
 
     /// Refuses a removal this tree cannot make. Changes nothing.
-    pub fn check_remove_node(&self, user_id: Uuid) -> Result<(), TreeError> {
+    pub(crate) fn check_remove_node(&self, user_id: Uuid) -> Result<(), TreeError> {
         let idx = self.arena.resolve(user_id)?;
         if self.arena.root == Some(idx) {
             return Err(TreeError::CannotRemoveRoot);
@@ -153,7 +153,7 @@ impl UnilevelTree {
     }
 
     /// Removes a leaf node, other than the root, from the tree.
-    pub fn remove_node(&mut self, user_id: Uuid) -> Result<Vec<Responsored>, TreeError> {
+    pub(crate) fn remove_node(&mut self, user_id: Uuid) -> Result<Vec<Responsored>, TreeError> {
         self.check_remove_node(user_id)?;
         self.remove_node_allowing_root(user_id)
     }

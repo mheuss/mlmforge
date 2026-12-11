@@ -77,7 +77,6 @@ fn check_new_user<T: ChangeTree>(tree: &T, p: &Progress, user_id: Uuid) -> Resul
     if p.tombstoned.contains(&user_id) {
         return Err(StepRefusal::DetachedUserCannotBePlaced(user_id));
     }
-    tree.check_new_user(user_id)?;
     Ok(())
 }
 
@@ -445,7 +444,7 @@ mod tests {
     use crate::test_support::change_set::ChangeSetBuilder;
     use crate::tree::binary::BinaryTree;
     use crate::tree::change::MovedNode;
-    use crate::tree::matrix::{MatrixTree, PruningMode};
+    use crate::tree::matrix::MatrixTree;
     use crate::tree::test_helpers::test_uuid;
     use crate::tree::unilevel::UnilevelTree;
 
@@ -874,6 +873,7 @@ mod tests {
     #[test]
     fn detach_subtree_tombstones_descendants_breadth_first_then_the_user() {
         let mut tree = matrix_with_subtree();
+        let freed_in_order = [4, 5, 8, 2].map(|n| idx(&tree, n)).to_vec();
         let mut p = Progress::default();
         run_with(
             &mut tree,
@@ -888,28 +888,8 @@ mod tests {
             p.tombstoned,
             vec![test_uuid(4), test_uuid(5), test_uuid(8), test_uuid(2)]
         );
-    }
-
-    #[test]
-    fn detach_subtree_frees_slots_in_the_order_holding_tank_removal_does() {
-        let mut removed = matrix_with_subtree();
-        let result = removed
-            .remove_node(test_uuid(2), PruningMode::HoldingTank)
-            .unwrap();
-        assert!(!result.responsored.is_empty());
-        let mut changed = matrix_with_subtree();
-        let mut steps = vec![Step::DetachSubtree {
-            user_id: test_uuid(2),
-            to_tank: true,
-        }];
-        for r in &result.responsored {
-            steps.push(Step::SetSponsor {
-                user_id: r.user_id,
-                sponsor_id: r.new_sponsor_id,
-            });
-        }
-        run(&mut changed, &steps).unwrap();
-        assert_eq!(changed.arena().free_list, removed.arena().free_list);
+        let freed: Vec<_> = tree.arena().free_list.clone();
+        assert_eq!(freed, freed_in_order);
     }
 
     #[test]

@@ -150,7 +150,6 @@ mod tests {
     use super::*;
     use crate::snapshot::SnapshotConsistencyError;
     use crate::tree::change::{ChangeTree, StepRefusal};
-    use crate::tree::error::TreeError;
     use crate::tree::node::Node;
     use crate::tree::test_helpers::test_uuid;
 
@@ -196,9 +195,6 @@ mod tests {
         fn remove_slot_entry(&mut self, j: &mut Journal, idx: NodeIndex) {
             j.record_slot(idx, self.slot_entry(idx));
             self.slots.remove(&idx);
-        }
-        fn check_new_user(&self, _: Uuid) -> Result<(), TreeError> {
-            Ok(())
         }
         fn validate(&self) -> Result<(), SnapshotConsistencyError> {
             self.arena.validate_restored()

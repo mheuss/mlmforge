@@ -132,17 +132,13 @@ pub(crate) fn tree_error_code(e: &TreeError) -> &'static str {
         }
         TreeError::UserNotFound(_) => "USER_NOT_FOUND",
         TreeError::UserAlreadyExists(_) => "USER_ALREADY_EXISTS",
-        TreeError::UserInHoldingTank(_) => "USER_IN_HOLDING_TANK",
-        TreeError::SponsorInHoldingTank { .. } => "SPONSOR_IN_HOLDING_TANK",
         TreeError::RootAlreadyExists => "ROOT_ALREADY_EXISTS",
         TreeError::HasChildren(_, _) => "HAS_CHILDREN",
         TreeError::InvalidWidth(_) => "INVALID_WIDTH",
         TreeError::TreeEmpty => "TREE_EMPTY",
         TreeError::CannotRemoveRoot => "CANNOT_REMOVE_ROOT",
         TreeError::SponsorNotFound(_) => "SPONSOR_NOT_FOUND",
-        TreeError::UserNotInHoldingTank(_) => "USER_NOT_IN_HOLDING_TANK",
         TreeError::UnsupportedSpillover => "UNSUPPORTED_SPILLOVER",
-        TreeError::SubtreeFull(_) => "SUBTREE_FULL",
         TreeError::SponsorlessWithRecruits { .. } => "SPONSORLESS_WITH_RECRUITS",
         TreeError::SponsorCycle { .. } => "SPONSOR_CYCLE",
         TreeError::NilUserId => "NIL_USER_ID",
@@ -562,42 +558,6 @@ mod tests {
         assert!(
             message.contains("outlive it"),
             "the count is of recruits outliving this batch, not of all recruits: {message}"
-        );
-    }
-
-    #[test]
-    fn a_tanked_user_maps_to_its_own_code_and_says_where_it_is() {
-        let e = TreeError::UserInHoldingTank(Uuid::nil());
-
-        let response = tree_error_to_response("req-1", e);
-        let error = response.error.as_ref().unwrap();
-
-        assert_eq!(error.code, "USER_IN_HOLDING_TANK");
-        assert!(error.message.contains("holding tank"), "{}", error.message);
-    }
-
-    #[test]
-    fn a_recruit_with_a_tanked_sponsor_maps_to_its_own_code_naming_both() {
-        let user = Uuid::from_u128(4);
-        let sponsor = Uuid::from_u128(2);
-        let e = TreeError::SponsorInHoldingTank {
-            user_id: user,
-            sponsor_id: sponsor,
-        };
-
-        let response = tree_error_to_response("req-1", e);
-        let error = response.error.as_ref().unwrap();
-
-        assert_eq!(error.code, "SPONSOR_IN_HOLDING_TANK");
-        assert!(
-            error.message.contains(&format!("user {user}")),
-            "{}",
-            error.message
-        );
-        assert!(
-            error.message.contains(&format!("sponsor {sponsor}")),
-            "{}",
-            error.message
         );
     }
 

@@ -141,8 +141,6 @@ func TestEngineClient_CreateMatrixTree_MockParams(t *testing.T) {
 	assert.JSONEq(t, `{"structure":"Test","tree_type":"matrix","width":3,"spillover":"breadth_first"}`, string(mock.lastParams))
 }
 
-// --- Tree mutation tests (mock) ---
-
 // --- Tree query tests (mock) ---
 
 func TestEngineClient_GetParent_ReturnsNode(t *testing.T) {

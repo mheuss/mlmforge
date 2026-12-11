@@ -125,6 +125,43 @@ func TestWorkerSnapshotEditor_RoundTripsTheWorkersArena(t *testing.T) {
 	}
 }
 
+func TestFakeWriterEngine_RestoresAUserWithNoSponsorAsTheWorkerDoes(t *testing.T) {
+	ctx := context.Background()
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			client := startWorker(t)
+			fake := newFakeWriterEngine()
+			restoreSetup(t, client, treeType)
+			restoreSetup(t, fake, treeType)
+			workerTaken, err := client.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
+			require.NoError(t, err)
+
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType,
+				editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
+					x, r := a.slot(t, writerChild), a.slot(t, writerRoot)
+					a.Nodes[x].Sponsor = nil
+					a.Nodes[r].Sponsored = slices.DeleteFunc(a.Nodes[r].Sponsored, func(s int) bool { return s == x })
+				}))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType,
+				editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
+					n := s.Nodes[writerChild]
+					n.SponsorUserID = nil
+					s.Nodes[writerChild] = n
+					delete(s.Sponsored, writerRoot)
+				}))
+
+			require.NoError(t, workerErr, "the worker's answer")
+			require.NoError(t, fakeErr, "the fake's answer")
+			for _, e := range []removalAgreementEngine{client, fake} {
+				assert.Equal(t, "", sponsorOf(t, e, restoredTree, writerChild), "writerChild's sponsor on %T", e)
+				assert.Equal(t, writerChild, sponsorOf(t, e, restoredTree, writerOther), "writerOther's sponsor on %T", e)
+			}
+		})
+	}
+}
+
 // tombstone returns the one slot on the worker's free list.
 func (a *workerArena) tombstone(t *testing.T) int {
 	t.Helper()

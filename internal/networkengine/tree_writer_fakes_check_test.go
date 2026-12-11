@@ -29,9 +29,9 @@ func requireEngineRefusal(t *testing.T, err error, code, message string) {
 	assert.Equal(t, message, engineErr.Message)
 }
 
-// requirePlaceRefused requires the fake to refuse to check and to apply placing
-// user under parent, and to break rule with message. It places at slot 0 where
-// the tree has slots.
+// requirePlaceRefused requires the fake to refuse a placement, checked and
+// applied, with rule and message. The placement takes slot 0 where the tree has
+// slots.
 func requirePlaceRefused(t *testing.T, engine *fakeWriterEngine, user, parent, sponsor, rule, message string) {
 	t.Helper()
 	ctx := context.Background()

@@ -18,15 +18,19 @@ func TestTreeConsumer_SeededLeafRemovalsKeepEveryRowOnTheEngine(t *testing.T) {
 	t.Cleanup(func() { _ = engine.Stop() })
 	for variant, treeType := range []string{treeTypeUnilevel, treeTypeBinary} {
 		t.Run(treeType, func(t *testing.T) {
-			recruiters := 0
-			for seed := uint64(1); seed <= 100; seed++ {
+			const seeds = 100
+			ran, recruiters := 0, 0
+			for seed := uint64(1); seed <= seeds; seed++ {
 				t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
+					ran++
 					if runSeededLeafRemoval(t, store, engine, treeType, variant, seed) {
 						recruiters++
 					}
 				})
 			}
-			assert.Positive(t, recruiters, "seeds whose removed user had recruits")
+			if ran == seeds {
+				assert.Positive(t, recruiters, "seeds whose removed user had recruits")
+			}
 		})
 	}
 }

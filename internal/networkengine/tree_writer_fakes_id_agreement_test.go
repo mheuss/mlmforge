@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -207,7 +208,7 @@ func TestFakeWriterEngine_AnswersRequestIDsAsTheWorkerDoes(t *testing.T) {
 				}
 			}
 			for _, pair := range [][2]string{{"user", "sponsor"}, {"sponsor", "parent"}} {
-				if !strings.Contains(strings.Join(op.fields, " "), pair[1]) {
+				if !slices.Contains(op.fields, pair[0]) || !slices.Contains(op.fields, pair[1]) {
 					continue
 				}
 				ids := map[string]string{}

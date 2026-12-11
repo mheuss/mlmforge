@@ -175,6 +175,26 @@ func fakeLists(t *testing.T, fake *fakeWriterEngine, structure string) map[strin
 	return snap.Sponsored
 }
 
+// workerLists returns the recruit map from the worker's snapshot of structure,
+// leaving out users with no recruits.
+func workerLists(t *testing.T, client *EngineClient, structure string) map[string][]string {
+	t.Helper()
+	taken, err := client.TakeSnapshot(context.Background(), structure)
+	require.NoError(t, err)
+	lists := map[string][]string{}
+	editWorkerSnapshot(t, taken.Data, func(a *workerArena) {
+		for slot, node := range a.Nodes {
+			if slices.Contains(a.FreeList, slot) {
+				continue
+			}
+			for _, recruit := range node.Sponsored {
+				lists[node.UserID] = append(lists[node.UserID], a.Nodes[recruit].UserID)
+			}
+		}
+	})
+	return lists
+}
+
 func TestFakeWriterEngine_KeepsTheWorkersRecruitOrderAcrossTwoRemovals(t *testing.T) {
 	ctx := context.Background()
 	for _, restore := range []bool{false, true} {

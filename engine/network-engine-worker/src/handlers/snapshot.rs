@@ -334,7 +334,6 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
 mod tests {
     use super::*;
     use network_engine::config::board_plan::BoardPlanConfig;
-    use network_engine::config::matrix::SpilloverDirection;
     use network_engine::config::streamline::StreamAssignmentMode;
     use network_engine::streamline::engine::StreamlineConfig;
 
@@ -355,10 +354,7 @@ mod tests {
         let structures = vec![
             TreeInstance::Unilevel(UnilevelTree::new()),
             TreeInstance::Binary(BinaryTree::new()),
-            TreeInstance::Matrix(
-                MatrixTree::new(2, SpilloverDirection::BreadthFirst)
-                    .expect("a width-2 breadth-first matrix builds"),
-            ),
+            TreeInstance::Matrix(MatrixTree::new(2).expect("a width-2 matrix builds")),
             TreeInstance::BoardPlan(
                 BoardPlanEngine::new(2, 2, board_config, 0).expect("a 2x2 board plan builds"),
             ),
@@ -441,9 +437,21 @@ mod tests {
             sorted(BINARY_FIELDS),
             "binary"
         );
-        let matrix = MatrixTree::new(2, SpilloverDirection::BreadthFirst)
-            .expect("a width-2 breadth-first matrix builds");
+        let matrix = MatrixTree::new(2).expect("a width-2 matrix builds");
         assert_eq!(top_level_keys(&matrix), sorted(MATRIX_FIELDS), "matrix");
+    }
+
+    #[test]
+    fn the_matrix_snapshot_field_list_has_no_tank_and_no_spillover() {
+        let matrix = MatrixTree::new(2).expect("a width-2 matrix builds");
+        let written = top_level_keys(&matrix);
+        for field in ["holding_tank", "spillover"] {
+            assert!(!MATRIX_FIELDS.contains(&field), "the list names {field}");
+            assert!(
+                !written.iter().any(|key| key == field),
+                "the snapshot writes {field}"
+            );
+        }
     }
 
     #[test]
@@ -474,8 +482,7 @@ mod tests {
             "populated binary"
         );
 
-        let mut matrix = MatrixTree::new(2, SpilloverDirection::BreadthFirst)
-            .expect("a width-2 breadth-first matrix builds");
+        let mut matrix = MatrixTree::new(2).expect("a width-2 matrix builds");
         matrix.add_root(root, 100).expect("matrix root");
         matrix
             .add_node_at(child, root, root, 0, 200)

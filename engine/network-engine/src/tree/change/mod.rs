@@ -581,7 +581,6 @@ mod tests {
         assert_eq!(v["tombstoned"][0], test_uuid(2).to_string());
     }
 
-    use crate::config::matrix::SpilloverDirection;
     use crate::test_support::change_set::ChangeSetBuilder;
     use crate::tree::binary::BinaryTree;
     use crate::tree::matrix::MatrixTree;
@@ -644,7 +643,7 @@ mod tests {
     }
 
     fn mat() -> MatrixTree {
-        rooted(MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap())
+        rooted(MatrixTree::new(2).unwrap())
     }
 
     fn snapshot<T: serde::Serialize>(tree: &T) -> serde_json::Value {
@@ -1438,7 +1437,7 @@ mod tests {
     change_set_properties!(
         matrix_change_sets,
         MatrixTree,
-        MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap(),
+        MatrixTree::new(3).unwrap(),
         3,
         true
     );

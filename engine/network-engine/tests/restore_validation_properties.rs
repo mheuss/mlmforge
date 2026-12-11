@@ -3,7 +3,6 @@ mod common;
 use std::collections::HashSet;
 
 use common::uuid_from_index;
-use network_engine::config::matrix::SpilloverDirection;
 use network_engine::config::streamline::StreamAssignmentMode;
 use network_engine::streamline::engine::{StreamlineConfig, StreamlineEngine};
 use network_engine::tree::binary::BinaryTree;
@@ -297,7 +296,7 @@ proptest! {
 
     #[test]
     fn matrix_mutators_leave_a_restorable_tree(width in 2u8..5, ops in ops()) {
-        let mut tree = MatrixTree::new(width, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(width).unwrap();
         let (mut live, mut next) = (Vec::new(), 0);
         for op in ops {
             matrix_step(&mut tree, &mut live, &mut next, op);
@@ -335,7 +334,7 @@ proptest! {
         ops in ops(),
         split in 0usize..80,
     ) {
-        let tree = MatrixTree::new(width, SpilloverDirection::BreadthFirst).unwrap();
+        let tree = MatrixTree::new(width).unwrap();
         assert_restored_twin_tracks_original(tree, &ops, split, matrix_step)?;
     }
 

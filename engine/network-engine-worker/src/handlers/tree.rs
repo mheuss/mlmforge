@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use network_engine::config::matrix::SpilloverDirection;
 use network_engine::tree::binary::BinaryTree;
+use network_engine::tree::error::TreeError;
 use network_engine::tree::matrix::MatrixTree;
 use network_engine::tree::unilevel::UnilevelTree;
 
@@ -94,10 +95,14 @@ pub(crate) fn handle_create_tree(state: &mut WorkerState, request: &Request) -> 
                     );
                 }
             };
-            match MatrixTree::new(width, spillover) {
-                Ok(t) => TreeInstance::Matrix(t),
+            let tree = match MatrixTree::new(width) {
+                Ok(t) => t,
                 Err(e) => return tree_error_to_response(&request.id, e),
+            };
+            if matches!(spillover, SpilloverDirection::DepthFirst) {
+                return tree_error_to_response(&request.id, TreeError::UnsupportedSpillover);
             }
+            TreeInstance::Matrix(tree)
         }
         _ => {
             return Response::error(

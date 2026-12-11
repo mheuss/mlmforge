@@ -440,7 +440,6 @@ pub(crate) fn moved_nodes<T: ChangeTree>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::matrix::SpilloverDirection;
     use crate::test_support::change_set::ChangeSetBuilder;
     use crate::tree::binary::BinaryTree;
     use crate::tree::change::MovedNode;
@@ -718,7 +717,7 @@ mod tests {
     }
 
     fn matrix_with_subtree() -> MatrixTree {
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         run(
             &mut tree,
             &[
@@ -938,7 +937,7 @@ mod tests {
     }
 
     fn promote_tree() -> MatrixTree {
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         run(
             &mut tree,
             &[

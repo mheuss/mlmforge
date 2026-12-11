@@ -9,7 +9,6 @@ use network_engine::commission::{
 };
 use network_engine::config::commission::{CompressionConfig, CompressionMode};
 use network_engine::config::eligibility::CommissionEligibility;
-use network_engine::config::matrix::SpilloverDirection;
 use network_engine::d;
 use network_engine::decimal::Dec;
 use network_engine::tree::matrix::MatrixTree;
@@ -18,7 +17,7 @@ use std::collections::HashMap;
 
 /// Builds a width-3 tree filled level by level, every node sponsored by the root.
 fn full_width_three_tree(tree_size: usize) -> MatrixTree {
-    let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+    let mut tree = MatrixTree::new(3).unwrap();
     tree.add_root(uuid_from_index(0), 0).unwrap();
     for i in 1..tree_size {
         tree.add_node_at(
@@ -81,7 +80,7 @@ proptest! {
         let multiplier = plan.volume.volume_to_dollar_multiplier;
         let rate: Dec = d!(0.05);
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(uuid_from_index(0), 0).unwrap();
         tree.add_node_at(uuid_from_index(1), uuid_from_index(0), uuid_from_index(0), 0, 1).unwrap();
 
@@ -315,7 +314,7 @@ proptest! {
         // Height, max_depth, and spillover all match — only width can differ.
         let (plan, structure) = build_matrix_plan(config_width, 9, 5);
 
-        let mut tree = MatrixTree::new(tree_width, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(tree_width).unwrap();
         tree.add_root(uuid_from_index(0), 0).unwrap();
         tree.add_node_at(uuid_from_index(1), uuid_from_index(0), uuid_from_index(0), 0, 1).unwrap();
 
@@ -351,7 +350,7 @@ proptest! {
 fn single_node_no_earnings() {
     let (plan, structure) = build_matrix_plan(3, 9, 5);
 
-    let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+    let mut tree = MatrixTree::new(3).unwrap();
     tree.add_root(uuid_from_index(0), 0).unwrap();
 
     let mut snapshots = HashMap::new();
@@ -403,7 +402,7 @@ fn skip_below_rank_skips_low_rank_nodes() {
         rank_threshold: Some("silver".to_string()),
     });
 
-    let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+    let mut tree = MatrixTree::new(3).unwrap();
     tree.add_root(uuid_from_index(0), 0).unwrap(); // root
     tree.add_node_at(
         uuid_from_index(1),
@@ -537,7 +536,7 @@ fn active_leg_tiers_use_sponsor_not_placement() {
     // Width-2 matrix. Root sponsors A and C.
     // A is placed directly under root. C is also sponsored by root but placed
     // under A.
-    let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+    let mut tree = MatrixTree::new(2).unwrap();
     tree.add_root(uuid_from_index(0), 0).unwrap(); // root
     // Root sponsors A, placed under root
     tree.add_node_at(

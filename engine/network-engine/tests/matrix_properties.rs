@@ -3,7 +3,6 @@ mod common;
 use std::collections::HashSet;
 
 use common::uuid_from_index;
-use network_engine::config::matrix::SpilloverDirection;
 use network_engine::tree::matrix::MatrixTree;
 use proptest::prelude::*;
 use uuid::Uuid;
@@ -240,7 +239,7 @@ fn open_slots(tree: &MatrixTree, count: usize) -> Vec<(Uuid, u8)> {
 /// Builds a matrix tree by explicit placement. Each node takes the open slot
 /// its pick names, anywhere in the tree.
 fn build_placed_matrix_tree(width: u8, picks: &[PlacementPick]) -> MatrixTree {
-    let mut tree = MatrixTree::new(width, SpilloverDirection::BreadthFirst).unwrap();
+    let mut tree = MatrixTree::new(width).unwrap();
     tree.add_root(uuid_from_index(0), 0).unwrap();
     for (i, pick) in picks.iter().enumerate() {
         let user = i + 1;

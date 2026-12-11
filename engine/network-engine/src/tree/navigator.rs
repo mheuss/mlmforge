@@ -148,10 +148,9 @@ mod tests {
 
     #[test]
     fn matrix_tree_is_object_safe() {
-        use crate::config::matrix::SpilloverDirection;
         use crate::tree::matrix::MatrixTree;
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 0).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 1)
             .unwrap();

@@ -189,9 +189,6 @@ pub enum SnapshotConsistencyError {
     #[error("the tree declares a width of {width}; a matrix width is at least 2")]
     MatrixWidthTooSmall { width: u8 },
 
-    #[error("the tree declares depth-first spillover; this engine places breadth-first")]
-    MatrixSpilloverUnsupported,
-
     #[error(
         "the engine declares a width of {width} and a height of {height}; a board plan width is 2 to 5 and a height is 1 to 4"
     )]

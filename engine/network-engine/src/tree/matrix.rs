@@ -8,7 +8,6 @@ use super::change::StepRefusal;
 use super::change::journal::{Journal, SlotEntry};
 use super::error::TreeError;
 use super::node::{Node, NodeIndex};
-use crate::config::matrix::SpilloverDirection;
 use crate::snapshot::SnapshotConsistencyError;
 use crate::types::TreePosition;
 
@@ -20,28 +19,17 @@ use crate::types::TreePosition;
 pub struct MatrixTree {
     arena: Arena,
     width: u8,
-    #[serde(skip, default = "breadth_first")]
-    spillover: SpilloverDirection,
     slots: HashMap<NodeIndex, Vec<Option<NodeIndex>>>,
 }
 
-/// The spillover direction a restored tree takes.
-fn breadth_first() -> SpilloverDirection {
-    SpilloverDirection::BreadthFirst
-}
-
 impl MatrixTree {
-    pub fn new(width: u8, spillover: SpilloverDirection) -> Result<Self, TreeError> {
+    pub fn new(width: u8) -> Result<Self, TreeError> {
         if width < 2 {
             return Err(TreeError::InvalidWidth(width));
-        }
-        if matches!(spillover, SpilloverDirection::DepthFirst) {
-            return Err(TreeError::UnsupportedSpillover);
         }
         Ok(Self {
             arena: Arena::new(),
             width,
-            spillover,
             slots: HashMap::new(),
         })
     }
@@ -54,9 +42,6 @@ impl MatrixTree {
         // to be re-established here.
         if self.width < 2 {
             return Err(SnapshotConsistencyError::MatrixWidthTooSmall { width: self.width });
-        }
-        if matches!(self.spillover, SpilloverDirection::DepthFirst) {
-            return Err(SnapshotConsistencyError::MatrixSpilloverUnsupported);
         }
         self.arena.validate_restored()?;
         // Keep the lowest-slot fault rather than returning on the first one
@@ -99,11 +84,6 @@ impl MatrixTree {
     /// The fixed number of child slots per node. Immutable after construction.
     pub fn width(&self) -> u8 {
         self.width
-    }
-
-    /// The spillover direction this tree was constructed with.
-    pub fn spillover(&self) -> SpilloverDirection {
-        self.spillover
     }
 
     /// Refuses a root this tree cannot take. Changes nothing.
@@ -478,14 +458,13 @@ impl crate::tree::change::ChangeTree for MatrixTree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::matrix::SpilloverDirection;
     use crate::test_support::change_set::ChangeSetBuilder;
     use crate::tree::change::journal::Journal;
     use crate::tree::change::{ChangeSets, ChangeTree, StepRefusal};
     use crate::tree::test_helpers::test_uuid;
 
     fn matrix_pair() -> (MatrixTree, NodeIndex) {
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         tree.add_root(test_uuid(1), 0).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 0)
             .unwrap();
@@ -610,7 +589,7 @@ mod tests {
 
     #[test]
     fn validate_restored_accepts_output_placed_by_add_node_at() {
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         tree.add_root(test_uuid(1), 0).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 10)
             .unwrap();
@@ -654,7 +633,7 @@ mod tests {
 
     #[test]
     fn engine_output_slots_every_live_node_exactly_once() {
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         tree.add_root(test_uuid(1), 0).unwrap();
         for n in 2..=12u8 {
             tree.add_node_at(
@@ -803,17 +782,6 @@ mod tests {
     }
 
     #[test]
-    fn validate_restored_rejects_depth_first_spillover() {
-        let (mut tree, _) = matrix_pair();
-        tree.spillover = SpilloverDirection::DepthFirst;
-
-        assert_eq!(
-            tree.validate_restored(),
-            Err(SnapshotConsistencyError::MatrixSpilloverUnsupported)
-        );
-    }
-
-    #[test]
     fn validate_restored_names_the_same_slots_offender_every_run() {
         for _ in 0..64 {
             let (mut tree, _) = matrix_pair();
@@ -929,56 +897,44 @@ mod tests {
 
     #[test]
     fn new_with_valid_width() {
-        let tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst);
+        let tree = MatrixTree::new(3);
         assert!(tree.is_ok());
     }
 
     #[test]
     fn new_with_width_one_fails() {
-        let tree = MatrixTree::new(1, SpilloverDirection::BreadthFirst);
+        let tree = MatrixTree::new(1);
         assert!(matches!(tree, Err(TreeError::InvalidWidth(1))));
     }
 
     #[test]
     fn new_with_width_zero_fails() {
-        let tree = MatrixTree::new(0, SpilloverDirection::BreadthFirst);
+        let tree = MatrixTree::new(0);
         assert!(matches!(tree, Err(TreeError::InvalidWidth(0))));
     }
 
     #[test]
     fn new_with_width_two_succeeds() {
-        let tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst);
+        let tree = MatrixTree::new(2);
         assert!(tree.is_ok());
     }
 
     #[test]
-    fn new_with_depth_first_spillover_fails() {
-        let tree = MatrixTree::new(3, SpilloverDirection::DepthFirst);
-        assert!(matches!(tree, Err(TreeError::UnsupportedSpillover)));
-    }
-
-    #[test]
     fn width_returns_configured_width() {
-        let tree = MatrixTree::new(4, SpilloverDirection::BreadthFirst).unwrap();
+        let tree = MatrixTree::new(4).unwrap();
         assert_eq!(tree.width(), 4);
     }
 
     #[test]
-    fn spillover_returns_configured_direction() {
-        let tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
-        assert_eq!(tree.spillover(), SpilloverDirection::BreadthFirst);
-    }
-
-    #[test]
     fn add_root_succeeds() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         let result = tree.add_root(test_uuid(1), 1000);
         assert!(result.is_ok());
     }
 
     #[test]
     fn add_root_twice_fails() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         let result = tree.add_root(test_uuid(2), 2000);
         assert!(matches!(result, Err(TreeError::RootAlreadyExists)));
@@ -986,7 +942,7 @@ mod tests {
 
     #[test]
     fn add_root_initializes_slots() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         let idx = tree.arena.resolve(test_uuid(1)).unwrap();
         let slots = tree.slots.get(&idx).unwrap();
@@ -996,7 +952,7 @@ mod tests {
 
     #[test]
     fn add_root_depth_is_zero() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         let node = tree.get_node(test_uuid(1)).unwrap();
         assert_eq!(node.depth, 0);
@@ -1006,7 +962,7 @@ mod tests {
 
     #[test]
     fn add_node_at_explicit_position() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         let result = tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000);
         assert!(result.is_ok());
@@ -1014,7 +970,7 @@ mod tests {
 
     #[test]
     fn add_node_at_sets_depth() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1028,7 +984,7 @@ mod tests {
 
     #[test]
     fn add_node_at_sets_sponsor() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         // Add node2 under root, sponsored by root.
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
@@ -1044,7 +1000,7 @@ mod tests {
 
     #[test]
     fn add_node_at_position_occupied_fails() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1054,7 +1010,7 @@ mod tests {
 
     #[test]
     fn add_node_at_invalid_position_fails() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         let result = tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 3, 2000);
         assert!(matches!(
@@ -1065,7 +1021,7 @@ mod tests {
 
     #[test]
     fn add_node_at_duplicate_user_fails() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1075,7 +1031,7 @@ mod tests {
 
     #[test]
     fn add_node_at_parent_not_found_fails() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         let result = tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(99), 0, 2000);
         assert!(matches!(result, Err(TreeError::UserNotFound(_))));
@@ -1083,7 +1039,7 @@ mod tests {
 
     #[test]
     fn add_node_at_sponsor_not_found_fails() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         let result = tree.add_node_at(test_uuid(2), test_uuid(99), test_uuid(1), 0, 2000);
         assert!(matches!(result, Err(TreeError::SponsorNotFound(_))));
@@ -1091,14 +1047,14 @@ mod tests {
 
     #[test]
     fn add_node_at_on_empty_tree_fails() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         let result = tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000);
         assert!(matches!(result, Err(TreeError::TreeEmpty)));
     }
 
     #[test]
     fn add_node_at_fills_correct_slot() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 2, 2000)
             .unwrap();
@@ -1112,7 +1068,7 @@ mod tests {
 
     #[test]
     fn add_node_at_all_positions() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1131,7 +1087,7 @@ mod tests {
 
     #[test]
     fn get_position_root() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         let pos = tree.get_position(test_uuid(1)).unwrap();
         assert_eq!(pos.position, 0);
@@ -1143,7 +1099,7 @@ mod tests {
     #[test]
     fn get_position_reports_correct_slot() {
         // Place node at slot 2 of a 3-wide tree.
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 2, 2000)
             .unwrap();
@@ -1154,7 +1110,7 @@ mod tests {
     #[test]
     fn get_position_downline_counts_by_slot() {
         // 3-wide tree: root has 3 children, grandchild under slot 0.
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1176,7 +1132,7 @@ mod tests {
 
     #[test]
     fn get_position_open_slots_on_leaf() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1192,7 +1148,7 @@ mod tests {
     #[test]
     fn get_branch_returns_subtree() {
         // 3-wide tree: root -> [node2, node3, node4], node2 -> [node5]
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1213,7 +1169,7 @@ mod tests {
 
     #[test]
     fn get_branch_empty_slot_returns_empty() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1224,7 +1180,7 @@ mod tests {
 
     #[test]
     fn get_branch_invalid_position_fails() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         let result = tree.get_branch(test_uuid(1), 3);
         assert!(matches!(
@@ -1235,7 +1191,7 @@ mod tests {
 
     #[test]
     fn count_branch_invalid_position_fails() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         assert!(matches!(
             tree.count_branch(test_uuid(1), 3),
@@ -1249,7 +1205,7 @@ mod tests {
 
     #[test]
     fn count_branch_matches_get_branch_len() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1264,7 +1220,7 @@ mod tests {
 
     #[test]
     fn contains_works() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         assert!(tree.contains(test_uuid(1)));
         assert!(!tree.contains(test_uuid(99)));
@@ -1273,7 +1229,7 @@ mod tests {
     #[test]
     fn get_upline_and_downline() {
         // Chain: root -> node2 -> node3
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1293,7 +1249,7 @@ mod tests {
 
     #[test]
     fn is_descendant_of_works() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1308,7 +1264,7 @@ mod tests {
     #[test]
     fn sponsor_traversals() {
         // root sponsors node2, node2 sponsors node3.
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1335,7 +1291,7 @@ mod tests {
 
     #[test]
     fn debug_shows_node_count_and_width() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1348,7 +1304,7 @@ mod tests {
 
     #[test]
     fn snapshot_round_trip() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
             .unwrap();
@@ -1389,28 +1345,8 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_leaves_out_the_spillover() {
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
-            .unwrap();
-        tree.add_node_at(test_uuid(3), test_uuid(1), test_uuid(1), 1, 3000)
-            .unwrap();
-
-        let json = serde_json::to_value(&tree).unwrap();
-        let restored: MatrixTree = serde_json::from_value(json.clone()).unwrap();
-
-        let mut keys: Vec<&String> = json.as_object().unwrap().keys().collect();
-        keys.sort();
-        assert_eq!(keys, ["arena", "slots", "width"]);
-        assert_eq!(restored.validate_restored(), Ok(()));
-        assert_eq!(restored.spillover(), SpilloverDirection::BreadthFirst);
-        assert!(restored.contains(test_uuid(3)));
-    }
-
-    #[test]
     fn check_add_root_and_add_root_refuse_a_nil_user_id() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
 
         assert_eq!(tree.check_add_root(Uuid::nil()), Err(TreeError::NilUserId));
         assert_eq!(tree.add_root(Uuid::nil(), 1000), Err(TreeError::NilUserId));
@@ -1419,7 +1355,7 @@ mod tests {
 
     #[test]
     fn check_add_node_at_and_add_node_at_refuse_a_nil_user_id() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
 
         assert_eq!(
@@ -1435,7 +1371,7 @@ mod tests {
 
     #[test]
     fn check_add_root_refuses_what_add_root_refuses_and_changes_nothing() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         assert_eq!(tree.check_add_root(test_uuid(1)), Ok(()));
         assert!(
             !tree.contains(test_uuid(1)),
@@ -1451,7 +1387,7 @@ mod tests {
 
     #[test]
     fn check_add_node_at_refuses_what_add_node_at_refuses_and_changes_nothing() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         assert_eq!(
             tree.check_add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0),
             Err(TreeError::TreeEmpty)
@@ -1559,7 +1495,7 @@ mod tests {
 
     #[test]
     fn change_tree_attach_keeps_children_in_slot_order() {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         let root = tree.add_root(test_uuid(1), 0).unwrap();
         let mut j = Journal::start(ChangeTree::arena(&tree));
         let a = j.alloc(ChangeTree::arena_mut(&mut tree), change_node(2));
@@ -1610,7 +1546,7 @@ mod tests {
     }
 
     fn change_matrix_pair() -> (MatrixTree, NodeIndex) {
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 0).unwrap();
         tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 0)
             .unwrap();
@@ -1623,7 +1559,7 @@ mod tests {
         use crate::tree::change::checks::final_checks;
         use crate::tree::change::steps::{Progress, run_step};
         use crate::tree::change::{ChangeError, FinalCheck, Step};
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         tree.add_root(test_uuid(1), 0).unwrap();
         let mut j = Journal::start(tree.arena());
         let mut p = Progress::default();

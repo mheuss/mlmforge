@@ -16,6 +16,23 @@ use network_engine::tree::matrix::MatrixTree;
 use proptest::prelude::*;
 use std::collections::HashMap;
 
+/// Builds a width-3 tree filled level by level, every node sponsored by the root.
+fn full_width_three_tree(tree_size: usize) -> MatrixTree {
+    let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+    tree.add_root(uuid_from_index(0), 0).unwrap();
+    for i in 1..tree_size {
+        tree.add_node_at(
+            uuid_from_index(i),
+            uuid_from_index(0),
+            uuid_from_index((i - 1) / 3),
+            ((i - 1) % 3) as u8,
+            i as i64,
+        )
+        .unwrap();
+    }
+    tree
+}
+
 proptest! {
     /// No earning should have a level exceeding min(height, max_depth).
     #[test]
@@ -27,11 +44,7 @@ proptest! {
         let effective = max_depth.min(height);
         let (plan, structure) = build_matrix_plan(3, height, max_depth);
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
-        tree.add_root(uuid_from_index(0), 0).unwrap();
-        for i in 1..tree_size {
-            tree.add_node_at(uuid_from_index(i), uuid_from_index(0), uuid_from_index((i - 1) / 3), ((i - 1) % 3) as u8, i as i64).unwrap();
-        }
+        let tree = full_width_three_tree(tree_size);
 
         let mut snapshots = HashMap::new();
         for i in 0..tree_size {
@@ -128,11 +141,7 @@ proptest! {
             rank_threshold: None,
         });
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
-        tree.add_root(uuid_from_index(0), 0).unwrap();
-        for i in 1..tree_size {
-            tree.add_node_at(uuid_from_index(i), uuid_from_index(0), uuid_from_index((i - 1) / 3), ((i - 1) % 3) as u8, i as i64).unwrap();
-        }
+        let tree = full_width_three_tree(tree_size);
 
         let mut snapshots = HashMap::new();
         for i in 0..tree_size {
@@ -171,11 +180,7 @@ proptest! {
     ) {
         let (plan, structure) = build_matrix_plan(3, 9, 5);
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
-        tree.add_root(uuid_from_index(0), 0).unwrap();
-        for i in 1..tree_size {
-            tree.add_node_at(uuid_from_index(i), uuid_from_index(0), uuid_from_index((i - 1) / 3), ((i - 1) % 3) as u8, i as i64).unwrap();
-        }
+        let tree = full_width_three_tree(tree_size);
 
         let mut snapshots = HashMap::new();
         for i in 0..tree_size {
@@ -209,11 +214,7 @@ proptest! {
     ) {
         let (plan, structure) = build_matrix_plan(3, 9, 5);
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
-        tree.add_root(uuid_from_index(0), 0).unwrap();
-        for i in 1..tree_size {
-            tree.add_node_at(uuid_from_index(i), uuid_from_index(0), uuid_from_index((i - 1) / 3), ((i - 1) % 3) as u8, i as i64).unwrap();
-        }
+        let tree = full_width_three_tree(tree_size);
 
         let mut snapshots = HashMap::new();
         for i in 0..tree_size {
@@ -262,11 +263,7 @@ proptest! {
         let effective_depth = structure.level_commission.max_depth
             .min(structure.matrix_params.height);
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
-        tree.add_root(uuid_from_index(0), 0).unwrap();
-        for i in 1..tree_size {
-            tree.add_node_at(uuid_from_index(i), uuid_from_index(0), uuid_from_index((i - 1) / 3), ((i - 1) % 3) as u8, i as i64).unwrap();
-        }
+        let tree = full_width_three_tree(tree_size);
 
         let mut snapshots = HashMap::new();
         for i in 0..tree_size {

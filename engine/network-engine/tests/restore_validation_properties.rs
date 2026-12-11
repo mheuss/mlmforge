@@ -7,7 +7,8 @@ use network_engine::config::matrix::SpilloverDirection;
 use network_engine::config::streamline::StreamAssignmentMode;
 use network_engine::streamline::engine::{StreamlineConfig, StreamlineEngine};
 use network_engine::tree::binary::BinaryTree;
-use network_engine::tree::change::{ChangeSets, Step};
+use network_engine::tree::change::{ChangeError, ChangeSets, Step, StepRefusal};
+use network_engine::tree::error::TreeError;
 use network_engine::tree::matrix::MatrixTree;
 use network_engine::tree::unilevel::UnilevelTree;
 use proptest::prelude::*;
@@ -56,11 +57,16 @@ fn removal<T: ChangeSets>(tree: &T, root: Uuid, user: Uuid, whole: bool) -> Vec<
     steps
 }
 
-/// Removes `target` when the tree allows it.
+/// Removes `target`, unless it is the root or a lone node with children.
 fn remove_step<T: ChangeSets>(tree: &mut T, live: &mut Vec<Uuid>, target: Uuid, whole: bool) {
     let steps = removal(tree, live[0], target, whole);
-    if let Ok(result) = tree.apply_change(&steps) {
-        live.retain(|u| !result.tombstoned.contains(u));
+    match tree.apply_change(&steps) {
+        Ok(result) => live.retain(|u| !result.tombstoned.contains(u)),
+        Err(ChangeError::StepRefused {
+            reason: StepRefusal::RootCannotDetach(_) | StepRefusal::Tree(TreeError::HasChildren(..)),
+            ..
+        }) => {}
+        Err(e) => panic!("removing {target} was refused: {e}"),
     }
 }
 

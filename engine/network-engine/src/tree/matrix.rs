@@ -1438,7 +1438,7 @@ mod tests {
             .unwrap();
         assert!(
             tree.get_node(test_uuid(12)).unwrap().children.is_empty(),
-            "12 must be childless, or the removal reaches its own sponsee"
+            "user 12 has children"
         );
 
         tree.apply_change(
@@ -1458,7 +1458,7 @@ mod tests {
         assert_eq!(
             tree.validate_restored(),
             Ok(()),
-            "a sponsor edge outliving its target must not survive the removal"
+            "validate_restored refused the tree after the removal"
         );
         crate::tree::test_helpers::assert_live_nodes_are_slotted_once(&tree.arena, &tree.slots);
     }

@@ -792,7 +792,7 @@ mod tests {
         assert_eq!(
             tree.validate_restored(),
             Ok(()),
-            "a sponsor edge outliving its target must not survive the removal"
+            "validate_restored refused the tree after the removal"
         );
         crate::tree::test_helpers::assert_live_nodes_are_slotted_once(&tree.arena, &tree.slots);
     }

@@ -209,9 +209,7 @@ func TestTreeWriter_RootPlacementAndRemoval(t *testing.T) {
 	active, err := it.store.GetNode(ctx, tree, child)
 	require.NoError(t, err)
 	assert.Nil(t, active)
-	stamped, err := it.store.GetNodeByRemovalEvent(ctx, tree, removed.EventID)
-	require.NoError(t, err)
-	assert.NotNil(t, stamped)
+	assert.Equal(t, removed.EventID, removalStamp(t, it.store, tree, child), "removal stamp")
 
 	stored, err := it.events.ReadStream(ctx, TreeStreamName(tree), 1, 0)
 	require.NoError(t, err)

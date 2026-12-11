@@ -574,9 +574,7 @@ func TestReject_RemovalLeavesUserActive(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, row, "rejecting the removal took the user out of the tree")
 	assert.Equal(t, placed.EventID, row.ID)
-	stamped, err := env.store.GetNodeByRemovalEvent(context.Background(), writerTree, removal.ID)
-	require.NoError(t, err)
-	assert.Nil(t, stamped)
+	assert.Nil(t, row.RemovedByEventID)
 
 	next, _ := env.writer()
 	_, err = next.Place(context.Background(), PlaceRequest{

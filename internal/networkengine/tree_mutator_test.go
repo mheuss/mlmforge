@@ -14,7 +14,7 @@ import (
 // It is not *EngineClient, verifying the interface indirection works.
 type stubMutator struct {
 	created       []string
-	matrixCreated []matrixCreate
+	matrixCreated []string
 	roots         []string
 	nodes         []string
 	// applied counts the ApplyChange calls.
@@ -46,21 +46,13 @@ func (s *stubMutator) ApplyChange(_ context.Context, _ string, steps []ChangeSte
 	return r, nil
 }
 
-// matrixCreate records the params of a CreateMatrixTree call so tests can
-// assert that width and spillover were threaded through, not dropped.
-type matrixCreate struct {
-	structure string
-	width     int
-	spillover string
-}
-
 func (s *stubMutator) CreateTree(_ context.Context, structure, _ string) error {
 	s.created = append(s.created, structure)
 	return nil
 }
 
-func (s *stubMutator) CreateMatrixTree(_ context.Context, structure string, width int, spillover string) error {
-	s.matrixCreated = append(s.matrixCreated, matrixCreate{structure: structure, width: width, spillover: spillover})
+func (s *stubMutator) CreateMatrixTree(_ context.Context, structure string, _ int, _ string) error {
+	s.matrixCreated = append(s.matrixCreated, structure)
 	return nil
 }
 

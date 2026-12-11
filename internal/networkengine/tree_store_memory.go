@@ -146,25 +146,6 @@ func (s *MemoryTreeStore) GetNodeIncludingRemoved(ctx context.Context, treeID, u
 	return best, nil
 }
 
-func (s *MemoryTreeStore) GetNodeByRemovalEvent(ctx context.Context, treeID, removalEventID string) (*TreeNodeRow, error) {
-	treeID, removalEventID = uuidKey(treeID), uuidKey(removalEventID)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	var best *TreeNodeRow
-	for i := range s.nodes {
-		stamp := s.nodes[i].RemovedByEventID
-		if s.nodes[i].TreeID != treeID || stamp == nil || *stamp != removalEventID {
-			continue
-		}
-		n := s.nodes[i]
-		if best == nil || ranksAhead(n, *best) {
-			best = &n
-		}
-	}
-	return best, nil
-}
-
 // ranksAhead reports whether row a comes before row b: a row with no removal
 // time first, then the later removal, then the higher id.
 func ranksAhead(a, b TreeNodeRow) bool {

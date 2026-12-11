@@ -189,7 +189,6 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 	version := tree.version
 	next := func() int64 { version++; return version }
 	var putVersion int64
-	removalIDs := make([]string, 4)
 	treeArg := func() []any { return []any{tree.id} }
 	var results []timing
 
@@ -297,16 +296,8 @@ func TestMeasureSessionTimeouts(t *testing.T) {
 			for c := removed*10 + 1; c <= removed*10+10; c++ {
 				res = append(res, Responsored{UserID: measureUser(c), NewSponsorID: measureUser(0)})
 			}
-			removalIDs[run] = nextEventUUID()
 			return store.ProjectChange(ctx, tree.id, RemovalProjection{Users: []string{measureUser(removed)}, Responsored: res},
-				removalIDs[run], next())
-		}),
-		measure(t, "TreeStore.GetNodeByRemovalEvent (stamped)", nil, nil, func(run int) error {
-			row, err := store.GetNodeByRemovalEvent(ctx, tree.id, removalIDs[run])
-			if err == nil && row == nil {
-				return fmt.Errorf("GetNodeByRemovalEvent found no row for removal %s", removalIDs[run])
-			}
-			return err
+				nextEventUUID(), next())
 		}),
 		measure(t, "TreeStore.ProjectRejection (one leaf)", nil, nil, func(run int) error {
 			return store.ProjectRejection(ctx, tree.id, tree.eventIDs[n-1-run], testNodeUUID(90), next())

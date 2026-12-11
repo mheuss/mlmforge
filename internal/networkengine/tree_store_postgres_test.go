@@ -376,7 +376,7 @@ func TestPostgresTreeStore_RemovalStampLookupReadsOnlyTheStampedRow(t *testing.T
 
 	var raw []byte
 	require.NoError(t, store.pool.QueryRow(ctx,
-		`EXPLAIN (ANALYZE, FORMAT JSON) `+getNodeByRemovalEventSQL, tree1, stamp,
+		`EXPLAIN (ANALYZE, FORMAT JSON) `+rowsByRemovalEventSQL, tree1, stamp,
 	).Scan(&raw))
 	var plans []struct {
 		Plan planNode `json:"Plan"`
@@ -426,11 +426,6 @@ func TestPostgresTreeStore_Suite(t *testing.T) {
 	}, func(t *testing.T, s TreeStore, nodeID string, at time.Time) {
 		tag, err := s.(*PostgresTreeStore).pool.Exec(context.Background(),
 			`UPDATE tree_nodes SET removed_at = $2 WHERE id = $1`, nodeID, at)
-		require.NoError(t, err)
-		require.EqualValues(t, 1, tag.RowsAffected(), "rows updated for id %s", nodeID)
-	}, func(t *testing.T, s TreeStore, nodeID, eventID string) {
-		tag, err := s.(*PostgresTreeStore).pool.Exec(context.Background(),
-			`UPDATE tree_nodes SET removed_by_event_id = $2 WHERE id = $1`, nodeID, eventID)
 		require.NoError(t, err)
 		require.EqualValues(t, 1, tag.RowsAffected(), "rows updated for id %s", nodeID)
 	})

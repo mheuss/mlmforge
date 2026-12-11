@@ -648,6 +648,27 @@ mod tests {
         )
     }
 
+    #[test]
+    fn parse_uuid_refuses_a_missing_id_and_a_malformed_one() {
+        for (params, want_code, want_message) in [
+            (
+                serde_json::json!({"structure": "t"}),
+                "MISSING_PARAM",
+                "missing user_id",
+            ),
+            (
+                serde_json::json!({"structure": "t", "user_id": "not-a-uuid"}),
+                "INVALID_UUID",
+                "invalid user_id: ",
+            ),
+        ] {
+            let (code, message) = wire(&parse_uuid(&params, "user_id", "r").unwrap_err());
+
+            assert_eq!(code, want_code, "{params}");
+            assert!(message.starts_with(want_message), "{message}");
+        }
+    }
+
     fn id(n: u128) -> Uuid {
         Uuid::from_u128(0x5a5a_0000_0000_0000_0000_0000_0000_0000 + n)
     }

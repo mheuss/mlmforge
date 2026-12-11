@@ -249,7 +249,7 @@ func validateNodes(treeID, treeType string, cfg loadTreeConfig, nodes []TreeNode
 // output deterministic regardless of how the store broke ties.
 //
 // Less has no tiebreak beyond UserID, so two rows sharing a user ID would
-// order arbitrarily. validateNodes rejects that case before this runs.
+// order arbitrarily.
 //
 // Holds pointers for the same reason validateNodes does: TreeNodeRow is wide
 // and a distributor network can hold hundreds of thousands of rows.
@@ -286,7 +286,7 @@ func (q *sponsorQueue) Pop() any {
 // parent and sponsor links: a member can sit above their own sponsor.
 //
 // validateNodes must run first. This assumes every sponsor reference resolves
-// within nodes, and that only the root self-references.
+// within nodes.
 func orderBySponsor(treeID string, nodes []TreeNodeRow) ([]*TreeNodeRow, error) {
 	// waiting[u] = how many rows of u still wait on a sponsor.
 	// dependents[u] = users waiting on u.
@@ -333,7 +333,7 @@ func orderBySponsor(treeID string, nodes []TreeNodeRow) ([]*TreeNodeRow, error) 
 // orderingSponsor returns the sponsor that must come before n, or "" when none
 // must. The root's stored sponsor is projection metadata, so it never counts.
 func orderingSponsor(n *TreeNodeRow) string {
-	if n.ParentID == nil || n.SponsorID == nil || *n.SponsorID == n.UserID {
+	if n.ParentID == nil || n.SponsorID == nil {
 		return ""
 	}
 	return *n.SponsorID

@@ -73,8 +73,7 @@ func TestPreflight_AcceptsAMatrixSponsorDeeperThanItsNode(t *testing.T) {
 	u1 := makeNode("t", "u1", 1, ptr("u0"), ptr("u0"), intPtr(0))
 	u1.EnrolledAt = enrolled.Add(time.Hour)
 
-	// Sponsored by u2, which sits a level deeper. Depth order would replay this
-	// first and the engine would reject an unknown sponsor.
+	// Sponsored by u2, which sits a level deeper.
 	u3 := makeNode("t", "u3", 1, ptr("u0"), ptr("u2"), intPtr(2))
 	u3.EnrolledAt = enrolled.Add(2 * time.Hour)
 
@@ -488,7 +487,7 @@ func TestValidateNodes_TwoEmptyUserIDsReportTheEmptyID(t *testing.T) {
 	assert.Empty(t, rejected.NodeIDs)
 }
 
-// userIDs extracts the replay order for readable assertions.
+// userIDs lists the nodes' user IDs for readable assertions.
 func userIDs(nodes []*TreeNodeRow) []string {
 	out := make([]string, 0, len(nodes))
 	for _, n := range nodes {
@@ -710,6 +709,18 @@ func TestOrderBySponsor_DuplicateUserIDsDoNotPanic(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no node is left out")
 	})
+}
+
+func TestOrderBySponsor_RefusesAMemberWhoSponsorsThemselves(t *testing.T) {
+	nodes := []TreeNodeRow{
+		makeNode("t", "u0", 0, nil, ptr("u0"), nil),
+		makeNode("t", "u1", 1, ptr("u0"), ptr("u1"), nil),
+	}
+
+	_, err := orderBySponsor("t", nodes)
+
+	require.EqualError(t, err,
+		"tree t: 1 of 2 nodes cannot be ordered because their sponsor references form a cycle: u1 -> u1")
 }
 
 func TestOrderBySponsor_RootSponsorIsNotADependency(t *testing.T) {

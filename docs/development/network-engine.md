@@ -957,10 +957,10 @@ Root **parent** and **position** are the opposite: `AddRoot` accepts neither, so
 
 A load replays in stream order. The rows' own order does not matter to it. Every tree type resolves the sponsor when it adds a node (`unilevel.rs`, `binary.rs`, `matrix.rs`), so the stream already has each sponsor ahead of the members they recruited.
 
-Preflight refuses a loop of one kind of link.
+Preflight refuses two kinds of loop.
 
-- A loop of sponsor links. `orderBySponsor` finds it. The engine refuses to make one, and refuses a snapshot that holds one.
-- A loop of parent links. `validateNodes` refuses it. Every non-root row's depth must be one more than its parent's.
+- A loop made only of sponsor links. `orderBySponsor` finds it. The engine refuses to make one, and refuses a snapshot that holds one.
+- A loop made only of parent links. `validateNodes` refuses it. Every non-root row's depth must be one more than its parent's.
 
 A loop through both kinds is legal (MLM-1277). A `promote_earliest` removal can move a member above their own sponsor. With 6 above 4, 4 above 5, and 6 sponsored by 5, the links run 6, 5, 4, 6. Preflight once looked for an order that put each member after both their parent and their sponsor. No such order exists for that tree, so it could never be loaded or changed again.
 

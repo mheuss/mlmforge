@@ -15,7 +15,7 @@ const rejectedFallbackLabel = "tree load rejected"
 type TreeLoadRejectionKind string
 
 const (
-	// TreeLoadDataInvalid means the stored node set cannot be replayed. Other
+	// TreeLoadDataInvalid means the stored node set cannot be loaded. Other
 	// trees are unaffected.
 	TreeLoadDataInvalid TreeLoadRejectionKind = "data_invalid"
 	// TreeLoadConfigInvalid means the load's arguments describe a structure

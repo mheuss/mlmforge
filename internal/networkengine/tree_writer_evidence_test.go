@@ -34,7 +34,7 @@ func TestRejectionEvidence_CountsWhatShowsTheEventCannotApply(t *testing.T) {
 		"SPONSOR_NOT_FOUND", "SUBTREE_FULL", "SPONSORLESS_WITH_RECRUITS", "SPONSOR_CYCLE", "NIL_USER_ID", "USER_IN_HOLDING_TANK",
 		"CHANGE_STEP_REFUSED", "CHANGE_FINAL_STATE_REFUSED", "SPONSORLESS_NON_ROOT",
 	} {
-		counted["engine "+code] = fmt.Errorf("engine add_node failed after 2 retries: %w", fakeEngineError(code, "refused"))
+		counted["engine "+code] = fmt.Errorf("engine apply_change failed after 2 retries: %w", fakeEngineError(code, "refused"))
 	}
 	for name, err := range counted {
 		t.Run(name, func(t *testing.T) {
@@ -55,7 +55,7 @@ func TestRejectionEvidence_RefusesWhatSaysNothingAboutTheEvent(t *testing.T) {
 		"a cancelled retry that also carries a refusal code": caughtUpFailure(last,
 			errors.Join(context.Canceled, fakeEngineError("SPONSOR_NOT_FOUND", "refused"))),
 		"a store error":                     caughtUpFailure(last, errors.New("store placed node: connection reset by peer")),
-		"a transport error":                 caughtUpFailure(last, errors.New("engine add_node failed after 2 retries: write |1: broken pipe")),
+		"a transport error":                 caughtUpFailure(last, errors.New("engine apply_change failed after 2 retries: write |1: broken pipe")),
 		"an untyped error outside catch-up": errors.New("read the last event of stream x; nothing was appended: connection reset"),
 		"a load whose store read failed": &TreeLoadRejectedError{
 			TreeID: writerTree, Kind: TreeLoadStoreReadFailed, Err: errors.New("connection reset"),
@@ -76,7 +76,7 @@ func TestRejectionEvidence_RefusesWhatSaysNothingAboutTheEvent(t *testing.T) {
 		"STRUCTURE_NOT_FOUND", "TREE_EXISTS", "INVALID_WIDTH", "UNSUPPORTED_SPILLOVER", "CALCULATION_ERROR", "TREE_UNUSABLE",
 	} {
 		refused["engine "+code] = caughtUpFailure(last,
-			fmt.Errorf("engine add_node failed after 2 retries: %w", fakeEngineError(code, "refused")))
+			fmt.Errorf("engine apply_change failed after 2 retries: %w", fakeEngineError(code, "refused")))
 	}
 	for name, err := range refused {
 		t.Run(name, func(t *testing.T) {

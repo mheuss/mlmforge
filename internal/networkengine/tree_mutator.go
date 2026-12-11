@@ -12,18 +12,6 @@ type TreeMutator interface {
 	// CreateMatrixTree creates a matrix tree, which needs width and spillover
 	// that CreateTree does not carry.
 	CreateMatrixTree(ctx context.Context, structure string, width int, spillover string) error
-	AddRoot(ctx context.Context, structure, userID string, enrolledAt int64) error
-	AddNode(ctx context.Context, structure, userID, parentID, sponsorID string, enrolledAt int64, opts ...AddNodeOption) error
-	// AddNodeAt places a node at an explicit parent and position. Matrix trees
-	// need it on reload. Their AddNode re-derives placement by spillover and
-	// ignores the stored parent and position.
-	AddNodeAt(ctx context.Context, structure, userID, parentID, sponsorID string, position int, enrolledAt int64) error
-	// RemoveNode removes a node and returns the recruits whose sponsor the
-	// removal moved.
-	RemoveNode(ctx context.Context, structure, userID string) ([]Responsored, error)
-	// RemoveMatrixNode removes a node from a matrix tree in the given pruning
-	// mode and returns what the removal changed.
-	RemoveMatrixNode(ctx context.Context, structure, userID string, mode PruningMode) (*MatrixRemovalResult, error)
 	// ApplyChange applies a change set whole, or returns the engine's refusal.
 	ApplyChange(ctx context.Context, structure string, steps []ChangeStep, eventID string) (ApplyChangeResult, error)
 }
@@ -49,11 +37,10 @@ type TreeEngine interface {
 
 var _ TreeEngine = (*EngineClient)(nil)
 
-// TreeEngineChecker is a TreeEngine that can also check a mutation without
+// TreeEngineChecker is a TreeEngine that can also check a change set without
 // applying it.
 type TreeEngineChecker interface {
 	TreeEngine
-	CheckMutation(ctx context.Context, structure string, m Mutation) error
 	// CheckChange asks whether ApplyChange would accept steps, changing nothing.
 	CheckChange(ctx context.Context, structure string, steps []ChangeStep) error
 }

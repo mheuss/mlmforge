@@ -196,13 +196,13 @@ func TestTreePlaceCmd_ReportsARedeliveryAheadOfARefusal(t *testing.T) {
 func projectionFailure(observed *networkengine.ProjectionObservation) networkengine.WriteResult {
 	return networkengine.WriteResult{
 		Stream: "tree-t", EventID: "e2", Version: 2,
-		ProjectionErr: errors.New("engine add_node failed after 2 retries"),
+		ProjectionErr: errors.New("engine apply_change failed after 2 retries"),
 		Observed:      observed,
 	}
 }
 
 const projectionWarning = "warning: event e2 at version 2 was appended and its projection returned an error: " +
-	"engine add_node failed after 2 retries."
+	"engine apply_change failed after 2 retries."
 
 func TestTreePlaceCmd_ReportsAProjectionFailureByWhatItObserved(t *testing.T) {
 	notCurrent := "Error: event e2 at version 2 was appended and the store was not observed current\n"

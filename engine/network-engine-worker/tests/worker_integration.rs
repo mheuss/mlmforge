@@ -57,6 +57,7 @@ fn leaf_step(user: &str) -> serde_json::Value {
 }
 
 /// Applies a change set the test needs to pass.
+#[track_caller]
 fn seed(child: &mut std::process::Child, structure: &str, steps: &[serde_json::Value]) {
     let request = serde_json::json!({
         "id": "seed", "op": "apply_change",
@@ -1651,7 +1652,6 @@ fn build_sponsor_test_tree(worker: &mut std::process::Child) {
         &[
             root_step(S_ROOT, 100),
             child_step(S_CHILD, S_ROOT, S_ROOT, 200),
-            // Grandchild is placed under child but sponsored by root.
             child_step(S_GRANDCHILD, S_CHILD, S_ROOT, 300),
         ],
     );
@@ -2573,17 +2573,12 @@ fn build_multi_position_tree(worker: &mut std::process::Child) {
         tree,
         &[
             root_step(MP_ROOT, 100),
-            // pos1 under root left
             slot_step(MP_POS1, MP_ROOT, MP_ROOT, 0, 200),
-            // pos2 under root right
             slot_step(MP_POS2, MP_ROOT, MP_ROOT, 1, 200),
-            // Children under pos1
             slot_step(MP_LEFT1, MP_POS1, MP_POS1, 0, 300),
             slot_step(MP_RIGHT1, MP_POS1, MP_POS1, 1, 300),
-            // Children under pos2
             slot_step(MP_LEFT2, MP_POS2, MP_POS2, 0, 300),
             slot_step(MP_POS3, MP_POS2, MP_POS2, 1, 300),
-            // Children under pos3
             slot_step(MP_LEFT3, MP_POS3, MP_POS3, 0, 400),
             slot_step(MP_RIGHT3, MP_POS3, MP_POS3, 1, 400),
         ],
@@ -7355,7 +7350,7 @@ fn matrix_snapshot_round_trip_keeps_positions() {
         &mut worker,
         "MRT",
         &[
-            root_step(&root, 101),
+            root_step(&root, 100),
             slot_step(&user(2), &root, &root, 0, 102),
             slot_step(&user(3), &root, &root, 1, 103),
             slot_step(&user(4), &user(2), &root, 0, 104),
@@ -7369,6 +7364,14 @@ fn matrix_snapshot_round_trip_keeps_positions() {
     );
 
     let data = take_snapshot_data(&mut worker, "MRT");
+    assert!(
+        !data["arena"]["free_list"]
+            .as_array()
+            .expect("matrix snapshot should carry arena.free_list")
+            .is_empty(),
+        "the snapshot carries no free slot: {}",
+        data
+    );
     let mut keys: Vec<&String> = data.as_object().expect("an object").keys().collect();
     keys.sort();
     assert_eq!(keys, ["arena", "slots", "width"]);

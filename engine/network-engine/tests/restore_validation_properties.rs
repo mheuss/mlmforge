@@ -57,7 +57,7 @@ fn removal<T: ChangeSets>(tree: &T, root: Uuid, user: Uuid, whole: bool) -> Vec<
     steps
 }
 
-/// Removes `target`, unless it is the root or a lone node with children.
+/// Removes `target`, unless it is the root, or has children and `whole` is false.
 fn remove_step<T: ChangeSets>(tree: &mut T, live: &mut Vec<Uuid>, target: Uuid, whole: bool) {
     let steps = removal(tree, live[0], target, whole);
     match tree.apply_change(&steps) {
@@ -66,7 +66,7 @@ fn remove_step<T: ChangeSets>(tree: &mut T, live: &mut Vec<Uuid>, target: Uuid, 
             reason: StepRefusal::RootCannotDetach(_) | StepRefusal::Tree(TreeError::HasChildren(..)),
             ..
         }) => {}
-        Err(e) => panic!("removing {target} was refused: {e}"),
+        Err(e) => panic!("removing {target} returned an error: {e}"),
     }
 }
 

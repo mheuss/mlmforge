@@ -16,7 +16,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-010: Periodic rank-evaluation driver](#uc-net-010-periodic-rank-evaluation-driver)
 - [UC-NET-011: Cross-language integer width contract](#uc-net-011-cross-language-integer-width-contract)
 - [UC-NET-012: Preflight validation before an irreversible mutation](#uc-net-012-preflight-validation-before-an-irreversible-mutation)
-- [UC-NET-013: Dependency-aware replay ordering over multiple edge types](#uc-net-013-dependency-aware-replay-ordering-over-multiple-edge-types)
+- [UC-NET-013: Naming a sponsor cycle in stored rows](#uc-net-013-naming-a-sponsor-cycle-in-stored-rows)
 - [UC-NET-014: Pre-projection event gate with database backstop](#uc-net-014-pre-projection-event-gate-with-database-backstop)
 - [UC-NET-015: Immutable run registry with a visibility-flip results store](#uc-net-015-immutable-run-registry-with-a-visibility-flip-results-store)
 - [UC-NET-016: Removing a wire field without a red interval](#uc-net-016-removing-a-wire-field-without-a-red-interval)
@@ -443,7 +443,7 @@ go test ./internal/config/ && (cd engine && cargo test --test config_width_contr
 
 **Problem:** A tree load builds the engine from a snapshot or the event stream. A build that fails partway leaves a structure in the worker. A retry in the same worker has to drop it first.
 
-**Solution:** Prove the input is sound before the first engine call, in two phases split by what they read. `validateTreeConfig` checks the tree type, and for a matrix the width and spillover. It reads no rows. The writer runs it while it builds the tree's shape, before it reads any row. For a tree with no version 1, the writer first checks the request's own fields. A matrix request missing a width or spillover fails there with a plain error. So does a request for another type that carries either. The engine is not called. `preflight` then checks the active rows. `validateNodes` checks empty user IDs, the nil UUID, duplicates, exactly one depth-0 root, the root's parent and position, self-references, reference existence, depth consistency, slot occupancy, and no position on a unilevel node. `orderForReplay` proves every non-root node's parent and sponsor can come before it. `TreeWriter.build` runs `preflight` before it restores a snapshot or creates the structure. A preflight refusal is a `TreeLoadRejectedError`. The engine was never called.
+**Solution:** Prove the input is sound before the first engine call, in two phases split by what they read. `validateTreeConfig` checks the tree type, and for a matrix the width and spillover. It reads no rows. The writer runs it while it builds the tree's shape, before it reads any row. For a tree with no version 1, the writer first checks the request's own fields. A matrix request missing a width or spillover fails there with a plain error. So does a request for another type that carries either. The engine is not called. `preflight` then checks the active rows. `validateNodes` checks empty user IDs, the nil UUID, duplicates, exactly one depth-0 root, the root's parent and position, self-references, reference existence, depth consistency, slot occupancy, and no position on a unilevel node. `orderBySponsor` proves the sponsor links hold no cycle. `TreeWriter.build` runs `preflight` before it restores a snapshot or creates the structure. A preflight refusal is a `TreeLoadRejectedError`. The engine was never called.
 
 **Usage:**
 ```go
@@ -457,29 +457,29 @@ func (w *TreeWriter) build(ctx context.Context, tree string, shape treeShape, pr
 }
 ```
 
-**Notes:** The pattern generalises to any external system with no undo: an engine that cannot undo a lost reply, an API without a rollback, a third party that charges on first call. Two things make it worth the duplication of engine rules in Go. First, the validation must mirror what the remote actually enforces, so it is only as good as that audit — `TestTreePersistence_PreflightRefusalLeavesTheEngineLoadable` proves the guarantee against the real worker rather than a stub, and asserts a *corrected retry succeeds*, which is the part no fake can demonstrate. Second, the mirroring drifts silently if the remote adds a rule; the Rust side keeps its own runtime checks, so preflight is a second line of defence rather than a replacement. Deliberately not covered: divergence between what the store recorded and what the remote actually did — both can be internally consistent, so no read-side validation can detect it. HEU-553 closed the write-side contract for placement, and HEU-582 closed it for matrix removal. HEU-942 made the consumer refuse a type label that disagrees with the stream's version 1. The matrix width bound (HEU-554) remains open. Related: UC-NET-013, which supplies the ordering half.
+**Notes:** The pattern generalises to any external system with no undo: an engine that cannot undo a lost reply, an API without a rollback, a third party that charges on first call. Two things make it worth the duplication of engine rules in Go. First, the validation must mirror what the remote actually enforces, so it is only as good as that audit — `TestTreePersistence_PreflightRefusalLeavesTheEngineLoadable` proves the guarantee against the real worker rather than a stub, and asserts a *corrected retry succeeds*, which is the part no fake can demonstrate. Second, the mirroring drifts silently if the remote adds a rule; the Rust side keeps its own runtime checks, so preflight is a second line of defence rather than a replacement. Deliberately not covered: divergence between what the store recorded and what the remote actually did — both can be internally consistent, so no read-side validation can detect it. HEU-553 closed the write-side contract for placement, and HEU-582 closed it for matrix removal. HEU-942 made the consumer refuse a type label that disagrees with the stream's version 1. The matrix width bound (HEU-554) remains open. Related: UC-NET-013, which supplies the sponsor cycle check.
 
 One ordering trap the split exists to avoid is an empty-input short circuit above the configuration checks. It hides configuration errors while the input stays empty. HEU-566 found two loads that returned nil on a zero-row tree. One was a matrix load with no width and spillover. The other named an unsupported type. Configuration describes the structure, not its contents. Its validity never depends on row count. The writer validates the shape before it reads any row. Preflight passes an empty set.
 
 ---
 
-### UC-NET-013: Dependency-aware replay ordering over multiple edge types
+### UC-NET-013: Naming a sponsor cycle in stored rows
 
-**Added:** Unreleased (HEU-534, HEU-561)
+**Added:** Unreleased (HEU-534, HEU-561, MLM-1277)
 **Files:** `internal/networkengine/tree_loader.go`
 
-**Problem:** Replaying stored nodes in depth order satisfies parents, because a parent is always shallower — but every tree type also resolves the *sponsor* at insert time and rejects one that is not present yet. Automatic spillover always places a recruit below their sponsor, so depth order happened to work; explicit placement removes that coincidence, and a node placed shallower than its own sponsor then fails mid-replay.
+**Problem:** A tree whose sponsor links form a cycle is bad data, and a load has to refuse it before the first engine call. The refusal has to name the members on the cycle.
 
-**Solution:** Kahn's algorithm over a min-heap, with an edge for each dependency kind. `orderForReplay` counts each node's unmet dependencies (parent *and* sponsor), seeds the heap with the zero-dependency nodes, and pops in `(depth, enrolled_at, user_id)` order so the result is deterministic regardless of how the store broke ties. If nodes remain unemitted, `cycleError` walks the residual graph to a concrete cycle and names it.
+**Solution:** Kahn's algorithm over a min-heap. `orderBySponsor` makes each non-root node wait on its sponsor, seeds the heap with the nodes that wait on nobody, and pops in `(depth, enrolled_at, user_id)` order so the result is the same however the store broke ties. If nodes remain, `cycleError` walks from one of them to a concrete cycle and names it.
 
 **Usage:**
 ```go
-if _, err := orderForReplay(treeID, nodes); err != nil {
+if _, err := orderBySponsor(treeID, nodes); err != nil {
     return err // names a real cycle, e.g. "z1 -> z2 -> z1"
 }
 ```
 
-**Notes:** Two non-obvious parts. The root's stored sponsor must **not** be treated as a dependency — `AddRoot` takes no sponsor, so doing so makes the root wait on a node downstream of itself and rejects the whole tree as a cycle. And when reporting a cycle, do not print the stuck set: it is the cycle members *plus everything blocked behind them*, and the blocked nodes usually dominate, so any prefix names only bystanders. Walk to an actual cycle instead — every stuck node has an unmet dependency that is itself stuck, so following them from any stuck node closes a loop within `len(stuck)` steps, in O(n) and without a DFS. The counter formulation also makes duplicate edges harmless: double-counting appends to `dependents` twice, so both decrements land. Related: UC-NET-012, which supplies the validation half and guarantees the preconditions this relies on.
+**Notes:** Three non-obvious parts. Parent links must **not** count. A legal tree can loop through a mix of parent and sponsor links, and counting both refuses it. The root's stored sponsor must **not** count either. `AddRoot` takes no sponsor, so counting it makes the root wait on a member it sponsors and rejects the whole tree as a cycle. And when reporting a cycle, do not print the stuck set: it is the cycle members *plus everything blocked behind them*, and the blocked nodes usually dominate, so any prefix names only bystanders. Walk to an actual cycle instead — every stuck node's sponsor is itself stuck, so following sponsors from any stuck node closes a loop within `len(stuck)` steps, in O(n) and without a DFS. Related: UC-NET-012, which supplies the validation half and guarantees the preconditions this relies on.
 
 ---
 ### UC-NET-014: Pre-projection event gate with database backstop

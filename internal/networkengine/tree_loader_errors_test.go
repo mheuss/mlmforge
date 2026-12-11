@@ -277,6 +277,21 @@ func TestPreflight_GoldenMessages(t *testing.T) {
 			wantNodeIDs: []string{"u1", "u2", "u0"},
 		},
 
+		// Both sponsors are the root, so only the parents form the loop.
+		{
+			name:     "parent loop",
+			treeType: treeTypeUnilevel,
+			nodes: []TreeNodeRow{
+				makeNode("t", "u0", 0, nil, nil, nil),
+				makeNode("t", "u1", 1, ptr("u2"), ptr("u0"), nil),
+				makeNode("t", "u2", 2, ptr("u1"), ptr("u0"), nil),
+			},
+			direct:      true,
+			want:        "node u1 in tree t has depth 1 but parent u2 has depth 2",
+			wantKind:    TreeLoadDataInvalid,
+			wantNodeIDs: []string{"u1", "u2"},
+		},
+
 		// cycleError, the reachable branch
 		{
 			name:     "sponsor cycle",
@@ -286,7 +301,7 @@ func TestPreflight_GoldenMessages(t *testing.T) {
 				makeNode("t", "u1", 1, ptr("u0"), ptr("u2"), nil),
 				makeNode("t", "u2", 1, ptr("u0"), ptr("u1"), nil),
 			},
-			want:        "tree t: 2 of 3 nodes cannot be replayed because their parent/sponsor references form a cycle: u1 -> u2 -> u1",
+			want:        "tree t: 2 of 3 nodes cannot be ordered because their sponsor references form a cycle: u1 -> u2 -> u1",
 			wantKind:    TreeLoadDataInvalid,
 			wantNodeIDs: []string{"u1", "u2", "u1"},
 		},
@@ -342,11 +357,11 @@ func TestPreflight_GoldenMessages_DirectCalls(t *testing.T) {
 			makeNode("t", "a", 2, ptr("z"), ptr("z"), nil),
 		}
 
-		_, err := orderForReplay("t", nodes)
+		_, err := orderBySponsor("t", nodes)
 
 		require.Error(t, err)
 		assert.Equal(t,
-			"tree t: 3 of 4 nodes cannot be replayed (the replay order stops at z, reached from a, whose parent or sponsor cannot be resolved)",
+			"tree t: 3 of 4 nodes cannot be ordered (the sponsor order stops at z, reached from a, whose sponsor cannot be resolved)",
 			err.Error())
 
 		var rejected *TreeLoadRejectedError
@@ -364,11 +379,11 @@ func TestPreflight_GoldenMessages_DirectCalls(t *testing.T) {
 			makeNode("t", "u1", 1, ptr("u0"), ptr("u0"), nil),
 		}
 
-		_, err := orderForReplay("t", nodes)
+		_, err := orderBySponsor("t", nodes)
 
 		require.Error(t, err)
 		assert.Equal(t,
-			"tree t: replay produced 2 of 3 nodes with no unreplayable node (duplicate user IDs?)",
+			"tree t: the sponsor order holds 2 of 3 nodes, and no node is left out (duplicate user IDs?)",
 			err.Error())
 
 		var rejected *TreeLoadRejectedError
@@ -438,14 +453,14 @@ func TestCycleError_EmptyUserIDNamesNoNode(t *testing.T) {
 		makeNode("t", "", 1, ptr("ghost"), ptr("ghost"), nil),
 	}
 
-	_, err := orderForReplay("t", nodes)
+	_, err := orderBySponsor("t", nodes)
 
 	var rejected *TreeLoadRejectedError
 	require.ErrorAs(t, err, &rejected)
 	assert.Equal(t,
-		"tree t: 1 of 2 nodes cannot be replayed (the replay order stops at , whose parent or sponsor cannot be resolved)",
+		"tree t: 1 of 2 nodes cannot be ordered (the sponsor order stops at , whose sponsor cannot be resolved)",
 		err.Error(),
-		"pins which exit this covers; the no-unreplayable-node exit also returns empty NodeIDs")
+		"pins which exit this covers; the no-node-left-out exit also returns empty NodeIDs")
 	assert.Empty(t, rejected.NodeIDs,
 		"a message naming no user must carry no user")
 }

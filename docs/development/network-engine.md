@@ -949,19 +949,24 @@ Every load runs `preflight` over the store's active rows before it restores a sn
 
 `AddRoot` takes no sponsor and the engine root carries `sponsor: None`. So whatever `sponsor_id` a depth-0 row holds is projection metadata, not a replay input, and reload discards it. Round-tripping a tree therefore does not preserve the root's stored sponsor.
 
-Preflight deliberately exempts that field from every check a non-root gets: no nil check, no self-reference check, no existence check. Validating it would reject rows the engine can restore perfectly well, and treating it as a replay dependency makes the root wait on a node downstream of itself, which rejects the whole tree as a cycle.
+Preflight deliberately exempts that field from every check a non-root gets: no nil check, no self-reference check, no existence check. Validating it would reject rows the engine can restore perfectly well, and counting it as a sponsor link makes the root wait on a member it sponsors, which rejects the whole tree as a cycle.
 
 Root **parent** and **position** are the opposite: `AddRoot` accepts neither, so a depth-0 row carrying either describes a topology the engine cannot reproduce, and preflight rejects it.
 
-### Preflight proves a parent-and-sponsor order exists
+### Preflight refuses a sponsor cycle
 
-Every tree type resolves the sponsor at insert time and rejects one that is not present yet (`unilevel.rs`, `binary.rs`, `matrix.rs`). Depth order satisfies parents — a parent is always shallower — but says nothing about sponsors.
+A load replays in stream order. The rows' own order does not matter to it. Every tree type resolves the sponsor when it adds a node (`unilevel.rs`, `binary.rs`, `matrix.rs`), so the stream already has each sponsor ahead of the members they recruited.
 
-An explicitly placed node can sit shallower than its own sponsor. Depth order therefore does not prove the rows are consistent. `orderForReplay` orders on both edges. A cycle in them fails preflight.
+Preflight refuses a loop of one kind of link.
+
+- A loop of sponsor links. `orderBySponsor` finds it. The engine refuses to make one, and refuses a snapshot that holds one.
+- A loop of parent links. `validateNodes` refuses it. Every non-root row's depth must be one more than its parent's.
+
+A loop through both kinds is legal (MLM-1277). A `promote_earliest` removal can move a member above their own sponsor. With 6 above 4, 4 above 5, and 6 sponsored by 5, the links run 6, 5, 4, 6. Preflight once looked for an order that put each member after both their parent and their sponsor. No such order exists for that tree, so it could never be loaded or changed again.
 
 Every tree type reports a missing sponsor as `SponsorNotFound` → `SPONSOR_NOT_FOUND`, and a missing parent as `USER_NOT_FOUND`. The parent is checked first, so a placement missing both reports the parent. Before HEU-940, unilevel and binary reported a missing sponsor as `USER_NOT_FOUND`, so older logs show that code for this fault.
 
-`preflight` keeps only `orderForReplay`'s error. The writer replays in stream order.
+`preflight` keeps only `orderBySponsor`'s error.
 
 ### Matrix and binary require a position on every non-root row
 

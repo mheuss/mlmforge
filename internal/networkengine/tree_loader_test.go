@@ -497,25 +497,24 @@ func userIDs(nodes []*TreeNodeRow) []string {
 	return out
 }
 
-func TestOrderForReplay_LeavesSpilloverShapedTreesAlone(t *testing.T) {
+func TestOrderBySponsor_LeavesSpilloverShapedTreesAlone(t *testing.T) {
 	// Sponsor always equals parent, which is what automatic spillover produces.
-	// Depth order already satisfies both constraints, so nothing should move.
+	// Depth order already puts sponsors first, so nothing should move.
 	nodes := []TreeNodeRow{
 		makeNode("t", "u0", 0, nil, ptr("u0"), nil),
 		makeNode("t", "u1", 1, ptr("u0"), ptr("u0"), nil),
 		makeNode("t", "u2", 2, ptr("u1"), ptr("u1"), nil),
 	}
 
-	ordered, err := orderForReplay("t", nodes)
+	ordered, err := orderBySponsor("t", nodes)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"u0", "u1", "u2"}, userIDs(ordered))
 }
 
-func TestOrderForReplay_PlacesSponsorBeforeSponsored(t *testing.T) {
+func TestOrderBySponsor_PlacesSponsorBeforeSponsored(t *testing.T) {
 	enrolled := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
-	// u3 sits at depth 2 but sponsors u2, which sits at depth 1. Depth order
-	// would replay u2 first and the engine would reject an unknown sponsor.
+	// u3 sits at depth 2 but sponsors u2, which sits at depth 1.
 	root := makeNode("t", "u0", 0, nil, ptr("u0"), nil)
 	root.EnrolledAt = enrolled
 
@@ -528,7 +527,7 @@ func TestOrderForReplay_PlacesSponsorBeforeSponsored(t *testing.T) {
 	u3 := makeNode("t", "u3", 2, ptr("u1"), ptr("u1"), nil)
 	u3.EnrolledAt = enrolled.Add(3 * time.Hour)
 
-	ordered, err := orderForReplay("t", []TreeNodeRow{root, u1, u2, u3})
+	ordered, err := orderBySponsor("t", []TreeNodeRow{root, u1, u2, u3})
 	require.NoError(t, err)
 
 	got := userIDs(ordered)
@@ -537,11 +536,11 @@ func TestOrderForReplay_PlacesSponsorBeforeSponsored(t *testing.T) {
 		pos[id] = i
 	}
 	assert.Less(t, pos["u3"], pos["u2"], "sponsor u3 must precede sponsored u2")
-	assert.Less(t, pos["u1"], pos["u3"], "parent u1 must precede child u3")
-	assert.Equal(t, "u0", got[0], "root replays first")
+	assert.Less(t, pos["u1"], pos["u3"], "sponsor u1 must precede sponsored u3")
+	assert.Equal(t, "u0", got[0], "the root comes first")
 }
 
-func TestOrderForReplay_IsIndependentOfInputOrder(t *testing.T) {
+func TestOrderBySponsor_IsIndependentOfInputOrder(t *testing.T) {
 	enrolled := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	root := makeNode("t", "u0", 0, nil, ptr("u0"), nil)
@@ -565,15 +564,26 @@ func TestOrderForReplay_IsIndependentOfInputOrder(t *testing.T) {
 
 	want := []string{"u0", "ua", "ub", "uc"}
 	for i, perm := range permutations {
-		ordered, err := orderForReplay("t", perm)
+		ordered, err := orderBySponsor("t", perm)
 		require.NoError(t, err, "permutation %d", i)
 		assert.Equal(t, want, userIDs(ordered), "permutation %d", i)
 	}
 }
 
+func TestPreflight_AcceptsALoopThroughParentAndSponsorLinks(t *testing.T) {
+	// u1 is sponsored by u2, who sits below u1.
+	nodes := []TreeNodeRow{
+		makeNode("t", "u0", 0, nil, ptr("u0"), nil),
+		makeNode("t", "u1", 1, ptr("u0"), ptr("u2"), intPtr(0)),
+		makeNode("t", "u2", 2, ptr("u1"), ptr("u0"), intPtr(0)),
+	}
+
+	require.NoError(t, preflightRows(t, "matrix", matrixConfig(2, "breadth_first"), nodes))
+}
+
 func TestPreflight_CyclicReferences(t *testing.T) {
 	// u1 and u2 sponsor each other. Parents are valid, so only the sponsor
-	// edges form the cycle and nothing can be replayed first.
+	// edges form the cycle and nothing can come first.
 	nodes := []TreeNodeRow{
 		makeNode("t", "u0", 0, nil, ptr("u0"), nil),
 		makeNode("t", "u1", 1, ptr("u0"), ptr("u2"), nil),
@@ -587,31 +597,31 @@ func TestPreflight_CyclicReferences(t *testing.T) {
 	// Asserting the rendered cycle rather than a substring of a node list,
 	// because "u1, u2" would also match a message that wrongly included u0.
 	assert.Contains(t, err.Error(), "u1 -> u2 -> u1")
-	assert.Contains(t, err.Error(), "2 of 3 nodes", "the root is replayable and must not be counted")
+	assert.Contains(t, err.Error(), "2 of 3 nodes", "the root is ordered and must not be counted")
 }
 
-// TestOrderForReplay_CycleErrorNamesCycleNotBystanders is the case that
-// exposed the original defect. A cycle blocks its whole subtree, so the stuck
+// TestOrderBySponsor_CycleErrorNamesCycleNotBystanders is the case that
+// exposed the original defect. A cycle blocks everyone it sponsors, so the stuck
 // set is mostly innocent nodes. Reporting a sorted prefix of that set named
 // twenty bystanders and neither culprit, which is precisely what BR-4 forbids.
 //
 // The bystanders here sort ahead of the cycle members on purpose: "a00".."a29"
 // precede "z1"/"z2", so any implementation that sorts the stuck set and prints
 // a prefix fails this test.
-func TestOrderForReplay_CycleErrorNamesCycleNotBystanders(t *testing.T) {
+func TestOrderBySponsor_CycleErrorNamesCycleNotBystanders(t *testing.T) {
 	nodes := []TreeNodeRow{
 		makeNode("t", "u0", 0, nil, ptr("u0"), nil),
-		// z1 and z2 sponsor each other. Neither can ever replay.
+		// z1 and z2 sponsor each other. Neither can come first.
 		makeNode("t", "z1", 1, ptr("u0"), ptr("z2"), nil),
 		makeNode("t", "z2", 1, ptr("u0"), ptr("z1"), nil),
 	}
-	// Thirty innocent nodes parented under z1, blocked only because z1 is.
+	// Thirty innocent nodes sponsored by z1, blocked only because z1 is.
 	for i := 0; i < 30; i++ {
 		id := fmt.Sprintf("a%02d", i)
 		nodes = append(nodes, makeNode("t", id, 2, ptr("z1"), ptr("z1"), nil))
 	}
 
-	_, err := orderForReplay("t", nodes)
+	_, err := orderBySponsor("t", nodes)
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "z1", "the error must name a real cycle member")
@@ -625,7 +635,7 @@ func TestOrderForReplay_CycleErrorNamesCycleNotBystanders(t *testing.T) {
 	assert.NotContains(t, err.Error(), "a29")
 }
 
-// TestOrderForReplay_UnresolvableReferenceNamesTheReferrer covers the branch
+// TestOrderBySponsor_UnresolvableReferenceNamesTheReferrer covers the branch
 // taken when the walk runs out of unmet dependencies instead of closing a
 // loop. That is a dangling reference, not a cycle, and it needs its own test:
 // the cycle branch above already had one, this branch did not, and a rewrite
@@ -640,7 +650,7 @@ func TestOrderForReplay_CycleErrorNamesCycleNotBystanders(t *testing.T) {
 //
 // The bystanders sort ahead of z0, so asserting NotContains on the *first*
 // stuck node catches any prefix, even a one-element one.
-func TestOrderForReplay_UnresolvableReferenceNamesTheReferrer(t *testing.T) {
+func TestOrderBySponsor_UnresolvableReferenceNamesTheReferrer(t *testing.T) {
 	nodes := []TreeNodeRow{
 		makeNode("t", "u0", 0, nil, ptr("u0"), nil),
 		makeNode("t", "z0", 1, ptr("ghost"), ptr("ghost"), nil),
@@ -650,7 +660,7 @@ func TestOrderForReplay_UnresolvableReferenceNamesTheReferrer(t *testing.T) {
 		nodes = append(nodes, makeNode("t", id, 2, ptr("z0"), ptr("z0"), nil))
 	}
 
-	_, err := orderForReplay("t", nodes)
+	_, err := orderBySponsor("t", nodes)
 	require.Error(t, err)
 
 	assert.Contains(t, err.Error(), "ghost", "the unresolvable target must be named")
@@ -663,12 +673,12 @@ func TestOrderForReplay_UnresolvableReferenceNamesTheReferrer(t *testing.T) {
 	assert.NotContains(t, err.Error(), "form a cycle", "a dangling reference is not a cycle")
 }
 
-// TestOrderForReplay_StalledWalkNamesWhereItStopped covers the same exit taken
+// TestOrderBySponsor_StalledWalkNamesWhereItStopped covers the same exit taken
 // for the other reason: duplicate rows whose copies carry different references,
 // so byID resolves the target while one copy's edge stays unmet. The single
 // fallback message has to be true here too — an earlier split version claimed
 // this node was "not in the tree" when it plainly was.
-func TestOrderForReplay_StalledWalkNamesWhereItStopped(t *testing.T) {
+func TestOrderBySponsor_StalledWalkNamesWhereItStopped(t *testing.T) {
 	nodes := []TreeNodeRow{
 		makeNode("t", "u0", 0, nil, ptr("u0"), nil),
 		makeNode("t", "z", 1, ptr("ghost"), ptr("ghost"), nil),
@@ -678,7 +688,7 @@ func TestOrderForReplay_StalledWalkNamesWhereItStopped(t *testing.T) {
 	}
 
 	require.NotPanics(t, func() {
-		_, err := orderForReplay("t", nodes)
+		_, err := orderBySponsor("t", nodes)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "z", "must name where the walk stopped")
 		assert.NotContains(t, err.Error(), "is not in the tree",
@@ -686,9 +696,9 @@ func TestOrderForReplay_StalledWalkNamesWhereItStopped(t *testing.T) {
 	})
 }
 
-// TestOrderForReplay_DuplicateUserIDsDoNotPanic pins that duplicate rows make
-// orderForReplay return an error instead of panicking.
-func TestOrderForReplay_DuplicateUserIDsDoNotPanic(t *testing.T) {
+// TestOrderBySponsor_DuplicateUserIDsDoNotPanic pins that duplicate rows make
+// orderBySponsor return an error instead of panicking.
+func TestOrderBySponsor_DuplicateUserIDsDoNotPanic(t *testing.T) {
 	nodes := []TreeNodeRow{
 		makeNode("t", "u0", 0, nil, ptr("u0"), nil),
 		makeNode("t", "u1", 1, ptr("u0"), ptr("u0"), nil),
@@ -696,17 +706,17 @@ func TestOrderForReplay_DuplicateUserIDsDoNotPanic(t *testing.T) {
 	}
 
 	require.NotPanics(t, func() {
-		_, err := orderForReplay("t", nodes)
+		_, err := orderBySponsor("t", nodes)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "no unreplayable node")
+		assert.Contains(t, err.Error(), "no node is left out")
 	})
 }
 
-func TestOrderForReplay_RootSponsorIsNotADependency(t *testing.T) {
+func TestOrderBySponsor_RootSponsorIsNotADependency(t *testing.T) {
 	// AddRoot takes no sponsor and the engine root is sponsor: None, so
 	// whatever a root row stores is projection metadata. Treating it as a
-	// replay dependency makes the root wait on a node downstream of itself and
-	// rejects the whole tree as a cycle. The "another node" case is the one
+	// sponsor link makes the root wait on a member it sponsors and rejects the
+	// whole tree as a cycle. The "another node" case is the one
 	// that regressed.
 	tests := []struct {
 		name        string
@@ -724,7 +734,7 @@ func TestOrderForReplay_RootSponsorIsNotADependency(t *testing.T) {
 				makeNode("t", "u1", 1, ptr("u0"), ptr("u0"), nil),
 			}
 
-			ordered, err := orderForReplay("t", nodes)
+			ordered, err := orderBySponsor("t", nodes)
 			require.NoError(t, err)
 			assert.Equal(t, []string{"u0", "u1"}, userIDs(ordered))
 		})
@@ -732,7 +742,7 @@ func TestOrderForReplay_RootSponsorIsNotADependency(t *testing.T) {
 }
 
 // TestPreflight_AcceptsARootSponsoredByItsDescendant covers the root-sponsor
-// exemption through both validateNodes and orderForReplay together.
+// exemption through both validateNodes and orderBySponsor together.
 func TestPreflight_AcceptsARootSponsoredByItsDescendant(t *testing.T) {
 	nodes := []TreeNodeRow{
 		// Root sponsored by a node that is itself downstream of the root.

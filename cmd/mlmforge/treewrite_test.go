@@ -176,7 +176,7 @@ func TestTreePlaceCmd_ReportsTheAppendOnStdout(t *testing.T) {
 }
 
 func TestTreePlaceCmd_ReportsARedeliveryAheadOfARefusal(t *testing.T) {
-	refusal := errors.New("check_mutation for add_node in tree t returned: engine error [USER_NOT_FOUND]; nothing was appended")
+	refusal := errors.New("check_change in tree t returned: engine error [USER_NOT_FOUND]; nothing was appended")
 	w := &recordingWriter{
 		result: networkengine.WriteResult{
 			Stream:   "tree-t",

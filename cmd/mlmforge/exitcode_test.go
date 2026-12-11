@@ -72,7 +72,7 @@ func TestRunArgs_MapsAWritesOutcomeToItsExitCode(t *testing.T) {
 		{name: "projected", args: place, result: networkengine.WriteResult{Stream: "tree-t", EventID: "e2", Version: 2}, exit: 0},
 		{
 			name: "nothing appended", args: place, result: networkengine.WriteResult{Stream: "tree-t"},
-			err: errors.New("check_mutation refused"), exit: 1, warn: "Error: check_mutation refused",
+			err: errors.New("check_change refused"), exit: 1, warn: "Error: check_change refused",
 		},
 	}
 	for _, tc := range cases {

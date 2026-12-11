@@ -211,7 +211,7 @@ func evaluateWithHistory(t *testing.T, store QualificationHistoryStore, userID u
 	userStr := userID.String()
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(planJSON)))
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, userStr, 100))
+	require.NoError(t, seedRoot(ctx, client, structureName, userStr, 100))
 
 	_, hist, err := BuildHistoryWindow(ctx, store, []uuid.UUID{userID}, axis)
 	require.NoError(t, err)
@@ -290,8 +290,8 @@ func TestWindowedEvaluation_BackwardCompat_EmptyHistoryEqualsOmitted(t *testing.
 	// rankIntegrationPlanJSON has a single "member" rank and no window gate.
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
-	require.NoError(t, client.AddNode(ctx, structureName, childID, rootID, rootID, 200))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, structureName, childID, rootID, rootID, 200))
 
 	distributors := map[string]DistributorPrimitivesDTO{
 		rootID:  {PersonalVolume: dec.MustParse("100.0"), Status: "active", HasOrderInPeriod: true, ActiveProducts: []string{}},

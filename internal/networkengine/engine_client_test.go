@@ -164,11 +164,7 @@ func TestEngineClient_AddNode_MockParams(t *testing.T) {
 
 	// Parent and sponsor are distinct so a transposition fails here. Both are
 	// strings, so the swap would otherwise compile and pass silently.
-	err := client.AddNode(context.Background(), "Test",
-		"00000000-0000-0000-0000-000000000002",
-		"00000000-0000-0000-0000-000000000001",
-		"00000000-0000-0000-0000-000000000003",
-		200)
+	err := client.AddNode(context.Background(), "Test", "00000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000003", 200)
 	require.NoError(t, err)
 
 	assert.Equal(t, "add_node", mock.lastOp)
@@ -187,11 +183,7 @@ func TestEngineClient_AddNode_WithPosition(t *testing.T) {
 	}
 	client := newEngineClientWithTransport(mock)
 
-	err := client.AddNode(context.Background(), "Binary",
-		"00000000-0000-0000-0000-000000000002",
-		"00000000-0000-0000-0000-000000000001",
-		"00000000-0000-0000-0000-000000000001",
-		200, WithPosition(0))
+	err := client.AddNode(context.Background(), "Binary", "00000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000001", 200, WithPosition(0))
 	require.NoError(t, err)
 
 	assert.Equal(t, "add_node", mock.lastOp)
@@ -1040,7 +1032,7 @@ func TestEngineClient_TransportErrorPropagation(t *testing.T) {
 	_, err := client.Ping(context.Background())
 	assert.ErrorIs(t, err, transportErr)
 
-	err = client.AddRoot(context.Background(), "Test", "user-1", 1000)
+	_, err = client.ApplyChange(context.Background(), "Test", NewChangeSet().Root("user-1", 1000).Steps(), seedEvent)
 	assert.ErrorIs(t, err, transportErr)
 
 	_, err = client.GetChildren(context.Background(), "Test", "user-1")
@@ -1085,11 +1077,11 @@ func TestEngineClient_TreeOperations(t *testing.T) {
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
 
 	// Add root.
-	err = client.AddRoot(ctx, structureName, rootID, 100)
+	err = seedRoot(ctx, client, structureName, rootID, 100)
 	require.NoError(t, err)
 
 	// Add child. Sponsor is root.
-	err = client.AddNode(ctx, structureName, childID, rootID, rootID, 200)
+	err = seedNode(ctx, client, structureName, childID, rootID, rootID, 200)
 	require.NoError(t, err)
 
 	// Get children of root.
@@ -1113,9 +1105,9 @@ func TestEngineClient_TreeQueries(t *testing.T) {
 
 	// Create the tree instance and build a 3-node chain: root -> child -> grandchild.
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
-	require.NoError(t, client.AddNode(ctx, structureName, childID, rootID, rootID, 200))
-	require.NoError(t, client.AddNode(ctx, structureName, grandchildID, childID, childID, 300))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, structureName, childID, rootID, rootID, 200))
+	require.NoError(t, seedNode(ctx, client, structureName, grandchildID, childID, childID, 300))
 
 	t.Run("GetParent_returnsParent", func(t *testing.T) {
 		parent, err := client.GetParent(ctx, structureName, childID)
@@ -1225,8 +1217,7 @@ func TestEngineClient_TreeQueries(t *testing.T) {
 	})
 
 	t.Run("RemoveNode_andVerify", func(t *testing.T) {
-		_, err := client.RemoveNode(ctx, structureName, grandchildID)
-		require.NoError(t, err)
+		require.NoError(t, seedDetach(ctx, client, structureName, grandchildID, ""))
 
 		children, err := client.GetChildren(ctx, structureName, childID)
 		require.NoError(t, err)
@@ -1250,14 +1241,14 @@ func TestEngineClient_BinaryTreeOperations(t *testing.T) {
 	require.NoError(t, client.CreateTree(ctx, "binary_test", "binary"))
 
 	// Add root.
-	require.NoError(t, client.AddRoot(ctx, "binary_test", rootID, 1000))
+	require.NoError(t, seedRoot(ctx, client, "binary_test", rootID, 1000))
 
 	// Add left child at position 0.
-	err = client.AddNode(ctx, "binary_test", leftID, rootID, rootID, 2000, WithPosition(0))
+	err = seedNodeAt(ctx, client, "binary_test", leftID, rootID, rootID, 0, 2000)
 	require.NoError(t, err)
 
 	// Add right child at position 1.
-	err = client.AddNode(ctx, "binary_test", rightID, rootID, rootID, 3000, WithPosition(1))
+	err = seedNodeAt(ctx, client, "binary_test", rightID, rootID, rootID, 1, 3000)
 	require.NoError(t, err)
 
 	t.Run("GetChildren_returnsBothInOrder", func(t *testing.T) {
@@ -1282,9 +1273,9 @@ func TestEngineClient_BinaryTreeOperations(t *testing.T) {
 
 	t.Run("AddNode_occupiedPositionReturnsError", func(t *testing.T) {
 		dupID := "00000000-0000-0000-0000-000000000013"
-		err := client.AddNode(ctx, "binary_test", dupID, rootID, rootID, 4000, WithPosition(0))
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "POSITION_OCCUPIED")
+		err := seedNodeAt(ctx, client, "binary_test", dupID, rootID, rootID, 0, 4000)
+		assert.Equal(t, engineCodeChangeStepRefused, engineCodeOf(err))
+		assert.ErrorContains(t, err, "POSITION_OCCUPIED")
 	})
 }
 
@@ -1299,8 +1290,8 @@ func TestEngineClient_BinaryGetPosition(t *testing.T) {
 
 	// Create a binary tree and add root + one child.
 	require.NoError(t, client.CreateTree(ctx, "binary_pos_test", "binary"))
-	require.NoError(t, client.AddRoot(ctx, "binary_pos_test", rootID, 1000))
-	require.NoError(t, client.AddNode(ctx, "binary_pos_test", childID, rootID, rootID, 2000, WithPosition(1)))
+	require.NoError(t, seedRoot(ctx, client, "binary_pos_test", rootID, 1000))
+	require.NoError(t, seedNodeAt(ctx, client, "binary_pos_test", childID, rootID, rootID, 1, 2000))
 
 	// Verify that SponsorUserID comes back correctly in the position response.
 	pos, err := client.GetPosition(ctx, "binary_pos_test", childID)
@@ -1709,9 +1700,9 @@ func TestEngineClient_CalculateUnilevel(t *testing.T) {
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
 
 	// 2. Build tree: root -> mid -> leaf.
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
-	require.NoError(t, client.AddNode(ctx, structureName, midID, rootID, rootID, 200))
-	require.NoError(t, client.AddNode(ctx, structureName, leafID, midID, midID, 300))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, structureName, midID, rootID, rootID, 200))
+	require.NoError(t, seedNode(ctx, client, structureName, leafID, midID, midID, 300))
 
 	// 3. Calculate commissions.
 	//    Volume source: leaf generates 100 CV.
@@ -1779,7 +1770,7 @@ func TestEngineClient_CalculateUnilevel_EmptyVolume(t *testing.T) {
 	// Load plan, create tree, and build a minimal tree.
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(testPlanJSON)))
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
 
 	req := CalculateUnilevelRequest{
 		StructureName: "Test",
@@ -2188,8 +2179,8 @@ func TestEngineClient_EvaluateRanks(t *testing.T) {
 
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
-	require.NoError(t, client.AddNode(ctx, structureName, childID, rootID, rootID, 200))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, structureName, childID, rootID, rootID, 200))
 
 	req := EvaluateRanksRequest{
 		Distributors: map[string]DistributorPrimitivesDTO{
@@ -2923,8 +2914,7 @@ func TestEngineClient_AddNodeAt_WireParams(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"added":true}`)}
 	client := newEngineClientWithTransport(mock)
 
-	err := client.AddNodeAt(context.Background(), "m-tree",
-		"user-child", "user-parent", "user-sponsor", 2, 1700000000)
+	err := client.AddNodeAt(context.Background(), "m-tree", "user-child", "user-parent", "user-sponsor", 2, 1700000000)
 	require.NoError(t, err)
 
 	assert.Equal(t, "add_node_at", mock.lastOp)

@@ -376,7 +376,7 @@ func TestReplayStream_StartsPartWayThroughAStream(t *testing.T) {
 	env := newReplayEnv(t)
 	env.place(t, writerChild)
 	env.place(t, writerOther)
-	require.NoError(t, env.engine.AddRoot(context.Background(), writerTree, writerRoot, writeTime.Unix()))
+	require.NoError(t, seedRoot(context.Background(), env.engine, writerTree, writerRoot, writeTime.Unix()))
 
 	res, err := env.replay(2, 3)
 
@@ -389,7 +389,7 @@ func TestReplayStream_ReportsReachedFromAPartWayStart(t *testing.T) {
 	env := newReplayEnv(t)
 	env.place(t, writerChild)
 	env.placeSponsoredBy(t, writerOther, writerAbsentSponsor)
-	require.NoError(t, env.engine.AddRoot(context.Background(), writerTree, writerRoot, writeTime.Unix()))
+	require.NoError(t, seedRoot(context.Background(), env.engine, writerTree, writerRoot, writeTime.Unix()))
 
 	_, err := env.replay(2, 3)
 
@@ -422,7 +422,7 @@ func TestReplayStream_ReportsTheStartWhenTheFirstEventFails(t *testing.T) {
 	env := newReplayEnv(t)
 	env.placeSponsoredBy(t, writerChild, writerAbsentSponsor)
 	env.place(t, writerOther)
-	require.NoError(t, env.engine.AddRoot(context.Background(), writerTree, writerRoot, writeTime.Unix()))
+	require.NoError(t, seedRoot(context.Background(), env.engine, writerTree, writerRoot, writeTime.Unix()))
 
 	_, err := env.replay(2, 3)
 

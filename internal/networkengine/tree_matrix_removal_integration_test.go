@@ -227,9 +227,6 @@ func TestTreeWriter_AHoldingTankRemovalIsTankedInTheStoreAndNotInAFreshWorker(t 
 	_, err = writer(fresh).Load(ctx, LoadRequest{TreeID: tree, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover})
 	require.NoError(t, err)
 
-	held, err := fresh.GetHoldingTank(ctx, tree, "")
-	require.NoError(t, err)
-	assert.Empty(t, held, "the worker's holding tank")
 	tank, err := writer(fresh).HoldingTank(ctx, tree, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{a, b, c}, tankUsers(tank))

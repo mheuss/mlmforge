@@ -2,45 +2,27 @@ package networkengine
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// mutationRecordingEngine records each placement and removal call before
-// delegating it.
+// mutationRecordingEngine records each change set before delegating it.
 type mutationRecordingEngine struct {
 	*fakeWriterEngine
 	mutations []string
 }
 
-func (e *mutationRecordingEngine) AddRoot(ctx context.Context, structure, userID string, enrolledAt int64) error {
-	e.mutations = append(e.mutations, "add_root "+structure+" "+userID)
-	return e.fakeWriterEngine.AddRoot(ctx, structure, userID, enrolledAt)
-}
-
-func (e *mutationRecordingEngine) AddNode(ctx context.Context, structure, userID, parentID, sponsorID string,
-	enrolledAt int64, opts ...AddNodeOption) error {
-	e.mutations = append(e.mutations, "add_node "+structure+" "+userID)
-	return e.fakeWriterEngine.AddNode(ctx, structure, userID, parentID, sponsorID, enrolledAt, opts...)
-}
-
-func (e *mutationRecordingEngine) AddNodeAt(ctx context.Context, structure, userID, parentID, sponsorID string,
-	position int, enrolledAt int64) error {
-	e.mutations = append(e.mutations, "add_node_at "+structure+" "+userID)
-	return e.fakeWriterEngine.AddNodeAt(ctx, structure, userID, parentID, sponsorID, position, enrolledAt)
-}
-
-func (e *mutationRecordingEngine) RemoveNode(ctx context.Context, structure, userID string) ([]Responsored, error) {
-	e.mutations = append(e.mutations, "remove_node "+structure+" "+userID)
-	return e.fakeWriterEngine.RemoveNode(ctx, structure, userID)
-}
-
-func (e *mutationRecordingEngine) RemoveMatrixNode(ctx context.Context, structure, userID string,
-	mode PruningMode) (*MatrixRemovalResult, error) {
-	e.mutations = append(e.mutations, "remove_matrix_node "+structure+" "+userID)
-	return e.fakeWriterEngine.RemoveMatrixNode(ctx, structure, userID, mode)
+func (e *mutationRecordingEngine) ApplyChange(ctx context.Context, structure string, steps []ChangeStep,
+	eventID string) (ApplyChangeResult, error) {
+	kinds := make([]string, 0, len(steps))
+	for _, s := range steps {
+		kinds = append(kinds, s.Kind)
+	}
+	e.mutations = append(e.mutations, "apply_change "+structure+" "+strings.Join(kinds, ","))
+	return e.fakeWriterEngine.ApplyChange(ctx, structure, steps, eventID)
 }
 
 func TestTreeWriter_ASecondWriterOverOneEngineStopsAtTreeExists(t *testing.T) {

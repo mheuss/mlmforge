@@ -116,9 +116,9 @@ func assertIdentityMatchesAcrossTheWire(t *testing.T, pipeline *config.Pipeline,
 		leafID = "00000000-0000-0000-0000-000000000003"
 	)
 	require.NoError(t, client.CreateTree(ctx, structure, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structure, rootID, 100))
-	require.NoError(t, client.AddNode(ctx, structure, midID, rootID, rootID, 200))
-	require.NoError(t, client.AddNode(ctx, structure, leafID, midID, midID, 300))
+	require.NoError(t, seedRoot(ctx, client, structure, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, structure, midID, rootID, rootID, 200))
+	require.NoError(t, seedNode(ctx, client, structure, leafID, midID, midID, 300))
 
 	snapshot := DistributorSnapshotDTO{
 		Rank:             "Associate",

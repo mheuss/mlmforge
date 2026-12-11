@@ -3,7 +3,6 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -219,25 +218,4 @@ func TestEngineClient_CheckMutation_AgreesWithTheRealOp(t *testing.T) {
 			assert.Equal(t, engineErrorOf(applyErr), engineErrorOf(checkErr))
 		})
 	}
-}
-
-// engineCodeOf renders an error as the engine code it carries.
-func engineCodeOf(err error) string {
-	if err == nil {
-		return ""
-	}
-	var e *EngineError
-	if errors.As(err, &e) {
-		return e.Code
-	}
-	return "not an engine error: " + err.Error()
-}
-
-// engineErrorOf renders an error as the engine code and message it carries.
-func engineErrorOf(err error) string {
-	var e *EngineError
-	if errors.As(err, &e) {
-		return e.Code + ": " + e.Message
-	}
-	return engineCodeOf(err)
 }

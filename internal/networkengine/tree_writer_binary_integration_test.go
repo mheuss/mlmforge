@@ -237,9 +237,10 @@ func TestTreeWriter_BinarySnapshotRestoreReloadsEveryField(t *testing.T) {
 // binaryAssertSlotRules checks that engine holds tree as binary.
 func binaryAssertSlotRules(t *testing.T, engine *EngineClient, tree string) {
 	t.Helper()
-	err := engine.CheckMutation(context.Background(), tree,
-		CheckAddNode(testUserUUID(99), binaryRoot, binaryRoot, writeTime.Unix(), WithPosition(1)))
-	assert.True(t, isEngineCode(err, "POSITION_OCCUPIED"), "check_mutation into a filled slot returned %v", err)
+	err := engine.CheckChange(context.Background(), tree,
+		NewChangeSet().Place(testUserUUID(99), binaryRoot, intPtr(1), binaryRoot, writeTime.Unix()).Steps())
+	assert.True(t, isEngineCode(err, engineCodeChangeStepRefused), "check_change into a filled slot returned %v", err)
+	assert.ErrorContains(t, err, "POSITION_OCCUPIED")
 }
 
 // binaryAssertRemoval checks want, that binaryLR is gone, and that binaryL's
@@ -256,7 +257,7 @@ func binaryAssertRemoval(t *testing.T, engine *EngineClient, tree string, want m
 		ids = append(ids, c.UserID)
 	}
 	assert.Equal(t, []string{binaryLL}, ids, "children of the removed leaf's parent")
-	err = engine.CheckMutation(ctx, tree,
-		CheckAddNode(testUserUUID(99), binaryL, binaryRoot, writeTime.Unix(), WithPosition(1)))
-	assert.NoError(t, err, "check_mutation into the vacated slot")
+	err = engine.CheckChange(ctx, tree,
+		NewChangeSet().Place(testUserUUID(99), binaryL, intPtr(1), binaryRoot, writeTime.Unix()).Steps())
+	assert.NoError(t, err, "check_change into the vacated slot")
 }

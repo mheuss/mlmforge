@@ -51,8 +51,7 @@ impl MatrixTree {
     /// parent's slots match its children.
     pub fn validate_restored(&self) -> Result<(), SnapshotConsistencyError> {
         // A restore does not run the constructor, so the range it enforces has
-        // to be re-established here. A width below 2 is not inert: placement
-        // still succeeds against it.
+        // to be re-established here.
         if self.width < 2 {
             return Err(SnapshotConsistencyError::MatrixWidthTooSmall { width: self.width });
         }
@@ -798,8 +797,6 @@ mod tests {
 
     #[test]
     fn validate_restored_rejects_a_width_below_two() {
-        // The constructor rejects this; a restore does not run it. A width of
-        // 1 is a chain, and add_node succeeds on it.
         let (mut tree, _) = matrix_pair();
         tree.width = 1;
 

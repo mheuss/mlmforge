@@ -146,15 +146,10 @@ func (s *MemoryTreeStore) GetNodeIncludingRemoved(ctx context.Context, treeID, u
 	return best, nil
 }
 
-// ranksAhead reports whether row a comes before row b: a row with no removal
-// time first, then the later removal, then the higher id.
+// ranksAhead reports whether tombstone a comes before tombstone b: the later
+// removal first, then the higher id.
 func ranksAhead(a, b TreeNodeRow) bool {
-	switch {
-	case a.RemovedAt == nil && b.RemovedAt != nil:
-		return true
-	case a.RemovedAt != nil && b.RemovedAt == nil:
-		return false
-	case a.RemovedAt != nil && !a.RemovedAt.Equal(*b.RemovedAt):
+	if !a.RemovedAt.Equal(*b.RemovedAt) {
 		return a.RemovedAt.After(*b.RemovedAt)
 	}
 	// Lowercased so the order does not depend on the id's letter case.

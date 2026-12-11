@@ -174,10 +174,8 @@ func validateNodes(treeID, treeType string, cfg loadTreeConfig, nodes []TreeNode
 					n.UserID, treeID),
 				n.UserID)
 		}
-		// Only the root may reference itself. A non-root self-sponsor resolves
-		// against byID and would pass an existence check, then fail in the
-		// engine: the same call that creates the node resolves its sponsor, so
-		// the sponsor does not exist yet.
+		// Only the root may reference itself. A self-reference resolves
+		// against byID, so the existence checks below would let it through.
 		if *n.ParentID == n.UserID {
 			return newTreeLoadRejected(TreeLoadDataInvalid, treeID, nil,
 				fmt.Sprintf("node %s in tree %s is its own parent", n.UserID, treeID),
@@ -251,8 +249,8 @@ func validateNodes(treeID, treeType string, cfg loadTreeConfig, nodes []TreeNode
 // Less has no tiebreak beyond UserID, so two rows sharing a user ID would
 // order arbitrarily.
 //
-// Holds pointers for the same reason validateNodes does: TreeNodeRow is wide
-// and a distributor network can hold hundreds of thousands of rows.
+// Holds pointers because a row is wide and a distributor network can hold
+// hundreds of thousands of them.
 type sponsorQueue []*TreeNodeRow
 
 func (q sponsorQueue) Len() int      { return len(q) }

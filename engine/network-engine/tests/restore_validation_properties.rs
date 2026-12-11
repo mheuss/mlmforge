@@ -1,11 +1,14 @@
 mod common;
 
+use std::collections::HashSet;
+
 use common::uuid_from_index;
 use network_engine::config::matrix::SpilloverDirection;
 use network_engine::config::streamline::StreamAssignmentMode;
 use network_engine::streamline::engine::{StreamlineConfig, StreamlineEngine};
 use network_engine::tree::binary::BinaryTree;
-use network_engine::tree::matrix::{MatrixTree, PruningMode};
+use network_engine::tree::change::{ChangeSets, Step};
+use network_engine::tree::matrix::MatrixTree;
 use network_engine::tree::unilevel::UnilevelTree;
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -22,6 +25,43 @@ fn ops() -> impl Strategy<Value = Vec<Op>> {
 fn fresh_id(next: &mut usize) -> Uuid {
     *next += 1;
     uuid_from_index(*next)
+}
+
+/// The steps that remove `user`: its subtree when `whole`, else `user` alone.
+fn removal<T: ChangeSets>(tree: &T, root: Uuid, user: Uuid, whole: bool) -> Vec<Step> {
+    let below = tree.get_subtree(user).unwrap();
+    let leaving: HashSet<Uuid> = if whole {
+        below.iter().map(|n| n.user_id).collect()
+    } else {
+        HashSet::from([user])
+    };
+    let mut steps: Vec<Step> = below
+        .iter()
+        .filter(|n| leaving.contains(&n.user_id))
+        .flat_map(|n| n.sponsored.iter())
+        .filter(|recruit| !leaving.contains(recruit))
+        .map(|recruit| Step::SetSponsor {
+            user_id: *recruit,
+            sponsor_id: root,
+        })
+        .collect();
+    steps.push(if whole {
+        Step::DetachSubtree {
+            user_id: user,
+            to_tank: true,
+        }
+    } else {
+        Step::DetachLeaf { user_id: user }
+    });
+    steps
+}
+
+/// Removes `target` when the tree allows it.
+fn remove_step<T: ChangeSets>(tree: &mut T, live: &mut Vec<Uuid>, target: Uuid, whole: bool) {
+    let steps = removal(tree, live[0], target, whole);
+    if let Ok(result) = tree.apply_change(&steps) {
+        live.retain(|u| !result.tombstoned.contains(u));
+    }
 }
 
 fn unilevel_step(tree: &mut UnilevelTree, live: &mut Vec<Uuid>, next: &mut usize, op: Op) {
@@ -41,9 +81,7 @@ fn unilevel_step(tree: &mut UnilevelTree, live: &mut Vec<Uuid>, next: &mut usize
         }
     } else {
         let target = live[a % live.len()];
-        if tree.remove_node(target).is_ok() {
-            live.retain(|&u| u != target);
-        }
+        remove_step(tree, live, target, false);
     }
 }
 
@@ -67,9 +105,7 @@ fn binary_step(tree: &mut BinaryTree, live: &mut Vec<Uuid>, next: &mut usize, op
         }
     } else {
         let target = live[a % live.len()];
-        if tree.remove_node(target).is_ok() {
-            live.retain(|&u| u != target);
-        }
+        remove_step(tree, live, target, false);
     }
 }
 
@@ -82,67 +118,20 @@ fn matrix_step(tree: &mut MatrixTree, live: &mut Vec<Uuid>, next: &mut usize, op
         return;
     }
     let width = tree.width();
-    match kind {
-        0..=2 => {
-            let id = fresh_id(next);
-            let sponsor = live[b % live.len()];
-            if tree.add_node(id, sponsor, *next as i64).is_ok() {
-                live.push(id);
-            }
+    if kind < 5 {
+        let id = fresh_id(next);
+        let sponsor = live[b % live.len()];
+        let parent = live[a % live.len()];
+        let position = (c % usize::from(width)) as u8;
+        if tree
+            .add_node_at(id, sponsor, parent, position, *next as i64)
+            .is_ok()
+        {
+            live.push(id);
         }
-        3 | 4 => {
-            let id = fresh_id(next);
-            let sponsor = live[b % live.len()];
-            let parent = live[a % live.len()];
-            let position = (c % usize::from(width)) as u8;
-            if tree
-                .add_node_at(id, sponsor, parent, position, *next as i64)
-                .is_ok()
-            {
-                live.push(id);
-            }
-        }
-        5 => {
-            let target = live[a % live.len()];
-            let mode = if c % 2 == 0 {
-                PruningMode::PromoteEarliest
-            } else {
-                PruningMode::HoldingTank
-            };
-            if let Ok(result) = tree.remove_node(target, mode) {
-                live.retain(|u| *u != result.removed && !result.moved_to_tank.contains(u));
-            }
-        }
-        _ => {
-            let tank: Vec<Uuid> = tree
-                .get_holding_tank(None)
-                .iter()
-                .map(|entry| entry.user_id)
-                .collect();
-            if tank.is_empty() {
-                return;
-            }
-            let user = tank[b % tank.len()];
-            let parent = live[a % live.len()];
-            let position = (c % usize::from(width)) as u8;
-            if tree.place_from_tank(user, parent, position).is_ok() {
-                live.push(user);
-            }
-        }
-    }
-}
-
-/// `matrix_step` without `place_from_tank`.
-fn matrix_step_without_tank_placement(
-    tree: &mut MatrixTree,
-    live: &mut Vec<Uuid>,
-    next: &mut usize,
-    op: Op,
-) {
-    let (kind, a, b, c) = op;
-    match kind {
-        6.. => matrix_step(tree, live, next, (0, a, b, c)),
-        _ => matrix_step(tree, live, next, op),
+    } else {
+        let target = live[a % live.len()];
+        remove_step(tree, live, target, c % 2 == 1);
     }
 }
 
@@ -341,7 +330,7 @@ proptest! {
         split in 0usize..80,
     ) {
         let tree = MatrixTree::new(width, SpilloverDirection::BreadthFirst).unwrap();
-        assert_restored_twin_tracks_original(tree, &ops, split, matrix_step_without_tank_placement)?;
+        assert_restored_twin_tracks_original(tree, &ops, split, matrix_step)?;
     }
 
     #[test]

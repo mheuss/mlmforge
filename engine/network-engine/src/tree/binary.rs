@@ -500,8 +500,9 @@ impl crate::tree::change::ChangeTree for BinaryTree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::change_set::ChangeSetBuilder;
     use crate::tree::change::journal::Journal;
-    use crate::tree::change::{ChangeTree, StepRefusal};
+    use crate::tree::change::{ChangeSets, ChangeTree, StepRefusal};
     use crate::tree::test_helpers::test_uuid;
 
     fn binary_pair() -> (BinaryTree, NodeIndex) {
@@ -771,11 +772,16 @@ mod tests {
             tree.add_node(test_uuid(n), parent, position, parent, n as i64)
                 .unwrap();
         }
-        // Sponsored by the node this test removes, placed where the removal
-        // does not reach, so a sponsor edge outlives its target.
+        // Sponsored by the node this test removes.
         tree.add_node(test_uuid(13), test_uuid(7), 0, test_uuid(12), 13)
             .unwrap();
-        tree.remove_node(test_uuid(12)).unwrap();
+        tree.apply_change(
+            &ChangeSetBuilder::new()
+                .set_sponsor(test_uuid(13), test_uuid(1))
+                .detach_leaf(test_uuid(12))
+                .build(),
+        )
+        .unwrap();
         assert!(
             tree.arena.nodes.iter().any(|n| n.user_id == Uuid::nil()),
             "the removal should have left a tombstone to skip"
@@ -912,7 +918,8 @@ mod tests {
         // sweep must skip it, or every restore of a tree that has ever lost a
         // node is rejected. That is a false rejection of a valid snapshot.
         let (mut tree, _) = binary_pair();
-        tree.remove_node(test_uuid(2)).unwrap();
+        tree.apply_change(&ChangeSetBuilder::new().detach_leaf(test_uuid(2)).build())
+            .unwrap();
 
         assert_eq!(tree.validate_restored(), Ok(()));
     }
@@ -1182,7 +1189,8 @@ mod tests {
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
             .unwrap();
-        tree.remove_node(test_uuid(2)).unwrap();
+        tree.apply_change(&ChangeSetBuilder::new().detach_leaf(test_uuid(2)).build())
+            .unwrap();
         let result = tree.add_node(test_uuid(3), test_uuid(1), 0, test_uuid(1), 3000);
         assert!(result.is_ok());
     }
@@ -1193,7 +1201,8 @@ mod tests {
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
             .unwrap();
-        tree.remove_node(test_uuid(2)).unwrap();
+        tree.apply_change(&ChangeSetBuilder::new().detach_leaf(test_uuid(2)).build())
+            .unwrap();
         tree.add_node(test_uuid(3), test_uuid(1), 0, test_uuid(1), 3000)
             .unwrap();
         // Arena slot reused

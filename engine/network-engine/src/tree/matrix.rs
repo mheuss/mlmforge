@@ -1238,14 +1238,16 @@ impl crate::tree::change::ChangeTree for MatrixTree {
 mod tests {
     use super::*;
     use crate::config::matrix::SpilloverDirection;
+    use crate::test_support::change_set::ChangeSetBuilder;
     use crate::tree::change::journal::Journal;
-    use crate::tree::change::{ChangeTree, StepRefusal};
+    use crate::tree::change::{ChangeSets, ChangeTree, StepRefusal};
     use crate::tree::test_helpers::test_uuid;
 
     fn matrix_pair() -> (MatrixTree, NodeIndex) {
         let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 0).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 0).unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 0)
+            .unwrap();
         let child = tree.arena.resolve(test_uuid(2)).unwrap();
         (tree, child)
     }
@@ -1319,7 +1321,8 @@ mod tests {
     #[test]
     fn validate_restored_rejects_a_child_in_two_parent_slots() {
         let (mut tree, child) = matrix_pair();
-        tree.add_node(test_uuid(3), test_uuid(1), 0).unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(1), test_uuid(1), 1, 0)
+            .unwrap();
         let other_parent = tree.arena.resolve(test_uuid(3)).unwrap();
         tree.slots.get_mut(&other_parent).unwrap()[0] = Some(child);
 
@@ -1393,7 +1396,8 @@ mod tests {
         // order, so looping over a single instance proves nothing.
         for _ in 0..64 {
             let (mut tree, low) = matrix_pair();
-            tree.add_node(test_uuid(3), test_uuid(1), 0).unwrap();
+            tree.add_node_at(test_uuid(3), test_uuid(1), test_uuid(1), 1, 0)
+                .unwrap();
             let high = tree.arena.resolve(test_uuid(3)).unwrap();
             assert!(low.0 < high.0, "the fixture must put the lower slot first");
             for children in tree.slots.values_mut() {
@@ -1420,10 +1424,16 @@ mod tests {
         let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 0).unwrap();
         for n in 2..=12u8 {
-            tree.add_node(test_uuid(n), test_uuid(1), n as i64).unwrap();
+            tree.add_node_at(
+                test_uuid(n),
+                test_uuid(1),
+                test_uuid(n / 2),
+                n % 2,
+                n as i64,
+            )
+            .unwrap();
         }
-        // Sponsored by the node this test removes, so a sponsor edge outlives
-        // its target.
+        // Sponsored by the node this test removes.
         tree.add_node_at(test_uuid(13), test_uuid(12), test_uuid(6), 1, 13)
             .unwrap();
         assert!(
@@ -1431,8 +1441,13 @@ mod tests {
             "12 must be childless, or the removal reaches its own sponsee"
         );
 
-        tree.remove_node(test_uuid(12), PruningMode::PromoteEarliest)
-            .unwrap();
+        tree.apply_change(
+            &ChangeSetBuilder::new()
+                .set_sponsor(test_uuid(13), test_uuid(1))
+                .detach_leaf(test_uuid(12))
+                .build(),
+        )
+        .unwrap();
         assert!(
             tree.arena.nodes.iter().any(|n| n.user_id == Uuid::nil()),
             "the removal should have left a tombstone to skip"
@@ -2561,8 +2576,10 @@ mod tests {
         // Chain: root -> node2 -> node3
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2000).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(2), 3000).unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
+            .unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(2), test_uuid(2), 0, 3000)
+            .unwrap();
 
         let upline = tree.get_upline(test_uuid(3), 0).unwrap();
         assert_eq!(upline.len(), 2);
@@ -2579,8 +2596,10 @@ mod tests {
     fn is_descendant_of_works() {
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2000).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(2), 3000).unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
+            .unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(2), test_uuid(2), 0, 3000)
+            .unwrap();
 
         assert!(tree.is_descendant_of(test_uuid(3), test_uuid(1)).unwrap());
         assert!(!tree.is_descendant_of(test_uuid(1), test_uuid(3)).unwrap());
@@ -2589,11 +2608,13 @@ mod tests {
 
     #[test]
     fn sponsor_traversals() {
-        // root sponsors node2, node2 sponsors node3 (placed under root via spillover).
+        // root sponsors node2, node2 sponsors node3.
         let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2000).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(2), 3000).unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
+            .unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(2), test_uuid(2), 0, 3000)
+            .unwrap();
 
         // get_sponsor
         let sponsor = tree.get_sponsor(test_uuid(3)).unwrap().unwrap();
@@ -3229,7 +3250,8 @@ mod tests {
     fn debug_shows_node_count_and_width() {
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2000).unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
+            .unwrap();
 
         let debug = format!("{:?}", tree);
         assert!(debug.contains("nodes: 2"));
@@ -3241,11 +3263,15 @@ mod tests {
     fn snapshot_round_trip() {
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2000).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(1), 3000).unwrap();
-        tree.add_node(test_uuid(4), test_uuid(1), 4000).unwrap();
-        // Spillover: next node goes under test_uuid(2).
-        tree.add_node(test_uuid(5), test_uuid(1), 5000).unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
+            .unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(1), test_uuid(1), 1, 3000)
+            .unwrap();
+        tree.add_node_at(test_uuid(4), test_uuid(1), test_uuid(1), 2, 4000)
+            .unwrap();
+        // Root sponsors this one, and its parent is test_uuid(2).
+        tree.add_node_at(test_uuid(5), test_uuid(1), test_uuid(2), 0, 5000)
+            .unwrap();
 
         let json = serde_json::to_string(&tree).unwrap();
         let restored: MatrixTree = serde_json::from_str(&json).unwrap();
@@ -3261,7 +3287,7 @@ mod tests {
         let children = restored.get_children(test_uuid(1)).unwrap();
         assert_eq!(children.len(), 3);
 
-        // Verify spillover placement is preserved.
+        // Verify the placement under test_uuid(2) is preserved.
         let children_of_2 = restored.get_children(test_uuid(2)).unwrap();
         assert_eq!(children_of_2.len(), 1);
         assert_eq!(children_of_2[0].user_id, test_uuid(5));
@@ -3279,8 +3305,10 @@ mod tests {
     fn a_snapshot_leaves_out_the_holding_tank_and_the_spillover() {
         let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2000).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(1), 3000).unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2000)
+            .unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(1), test_uuid(1), 1, 3000)
+            .unwrap();
         tree.remove_node(test_uuid(2), PruningMode::HoldingTank)
             .unwrap();
         assert_eq!(tree.get_holding_tank(None).len(), 1);
@@ -4168,7 +4196,8 @@ mod tests {
     fn change_matrix_pair() -> (MatrixTree, NodeIndex) {
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(test_uuid(1), 0).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 0).unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 0)
+            .unwrap();
         let child = tree.arena.resolve(test_uuid(2)).unwrap();
         (tree, child)
     }

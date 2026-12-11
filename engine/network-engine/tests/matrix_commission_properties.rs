@@ -30,7 +30,7 @@ proptest! {
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(uuid_from_index(0), 0).unwrap();
         for i in 1..tree_size {
-            tree.add_node(uuid_from_index(i), uuid_from_index(0), i as i64).unwrap();
+            tree.add_node_at(uuid_from_index(i), uuid_from_index(0), uuid_from_index((i - 1) / 3), ((i - 1) % 3) as u8, i as i64).unwrap();
         }
 
         let mut snapshots = HashMap::new();
@@ -70,7 +70,7 @@ proptest! {
 
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(uuid_from_index(0), 0).unwrap();
-        tree.add_node(uuid_from_index(1), uuid_from_index(0), 1).unwrap();
+        tree.add_node_at(uuid_from_index(1), uuid_from_index(0), uuid_from_index(0), 0, 1).unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(
@@ -131,7 +131,7 @@ proptest! {
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(uuid_from_index(0), 0).unwrap();
         for i in 1..tree_size {
-            tree.add_node(uuid_from_index(i), uuid_from_index(0), i as i64).unwrap();
+            tree.add_node_at(uuid_from_index(i), uuid_from_index(0), uuid_from_index((i - 1) / 3), ((i - 1) % 3) as u8, i as i64).unwrap();
         }
 
         let mut snapshots = HashMap::new();
@@ -174,7 +174,7 @@ proptest! {
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(uuid_from_index(0), 0).unwrap();
         for i in 1..tree_size {
-            tree.add_node(uuid_from_index(i), uuid_from_index(0), i as i64).unwrap();
+            tree.add_node_at(uuid_from_index(i), uuid_from_index(0), uuid_from_index((i - 1) / 3), ((i - 1) % 3) as u8, i as i64).unwrap();
         }
 
         let mut snapshots = HashMap::new();
@@ -212,7 +212,7 @@ proptest! {
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(uuid_from_index(0), 0).unwrap();
         for i in 1..tree_size {
-            tree.add_node(uuid_from_index(i), uuid_from_index(0), i as i64).unwrap();
+            tree.add_node_at(uuid_from_index(i), uuid_from_index(0), uuid_from_index((i - 1) / 3), ((i - 1) % 3) as u8, i as i64).unwrap();
         }
 
         let mut snapshots = HashMap::new();
@@ -265,7 +265,7 @@ proptest! {
         let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(uuid_from_index(0), 0).unwrap();
         for i in 1..tree_size {
-            tree.add_node(uuid_from_index(i), uuid_from_index(0), i as i64).unwrap();
+            tree.add_node_at(uuid_from_index(i), uuid_from_index(0), uuid_from_index((i - 1) / 3), ((i - 1) % 3) as u8, i as i64).unwrap();
         }
 
         let mut snapshots = HashMap::new();
@@ -320,7 +320,7 @@ proptest! {
 
         let mut tree = MatrixTree::new(tree_width, SpilloverDirection::BreadthFirst).unwrap();
         tree.add_root(uuid_from_index(0), 0).unwrap();
-        tree.add_node(uuid_from_index(1), uuid_from_index(0), 1).unwrap();
+        tree.add_node_at(uuid_from_index(1), uuid_from_index(0), uuid_from_index(0), 0, 1).unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(uuid_from_index(0), member_snapshot());
@@ -408,12 +408,30 @@ fn skip_below_rank_skips_low_rank_nodes() {
 
     let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
     tree.add_root(uuid_from_index(0), 0).unwrap(); // root
-    tree.add_node(uuid_from_index(1), uuid_from_index(0), 1)
-        .unwrap(); // A
-    tree.add_node(uuid_from_index(2), uuid_from_index(1), 2)
-        .unwrap(); // B
-    tree.add_node(uuid_from_index(3), uuid_from_index(2), 3)
-        .unwrap(); // C
+    tree.add_node_at(
+        uuid_from_index(1),
+        uuid_from_index(0),
+        uuid_from_index(0),
+        0,
+        1,
+    )
+    .unwrap(); // A
+    tree.add_node_at(
+        uuid_from_index(2),
+        uuid_from_index(1),
+        uuid_from_index(1),
+        0,
+        2,
+    )
+    .unwrap(); // B
+    tree.add_node_at(
+        uuid_from_index(3),
+        uuid_from_index(2),
+        uuid_from_index(2),
+        0,
+        3,
+    )
+    .unwrap(); // C
 
     let mut snapshots = HashMap::new();
     snapshots.insert(
@@ -488,13 +506,13 @@ fn skip_below_rank_skips_low_rank_nodes() {
 
 /// Active leg tiers use sponsor edges, not placement children.
 ///
-/// In a matrix with spillover, a sponsor's recruit may be placed under
-/// a different parent. Active leg counting must use the sponsor relationship
-/// to determine frontline legs.
+/// In a matrix, a sponsor's recruit may be placed under a different parent.
+/// Active leg counting must use the sponsor relationship to determine
+/// frontline legs.
 ///
 /// Tree (placement):
-///   root -> A -> B (spillover: C placed under A, not root)
-///   root -> C (sponsored by root, placed under A by spillover)
+///   root -> A -> B (sponsored by A)
+///   root -> A -> C (sponsored by root)
 ///
 /// Root sponsors both A and C, so root has 2 active legs via sponsor edges.
 /// A is the placement parent of C, but A only sponsors B.
@@ -520,25 +538,55 @@ fn active_leg_tiers_use_sponsor_not_placement() {
     let (plan, structure) = build_matrix_plan_with_eligibility(2, 9, 5, eligibility);
 
     // Width-2 matrix. Root sponsors A and C.
-    // A is placed directly under root. C is also sponsored by root but
-    // spillover places C under A (root's slots are full after A and D).
+    // A is placed directly under root. C is also sponsored by root but placed
+    // under A.
     let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
     tree.add_root(uuid_from_index(0), 0).unwrap(); // root
     // Root sponsors A, placed under root
-    tree.add_node(uuid_from_index(1), uuid_from_index(0), 1)
-        .unwrap(); // A
+    tree.add_node_at(
+        uuid_from_index(1),
+        uuid_from_index(0),
+        uuid_from_index(0),
+        0,
+        1,
+    )
+    .unwrap(); // A
     // Root sponsors D, placed under root (fills root's 2 slots)
-    tree.add_node(uuid_from_index(3), uuid_from_index(0), 3)
-        .unwrap(); // D
-    // Root sponsors C, but root is full — spillover places C under A
-    tree.add_node(uuid_from_index(2), uuid_from_index(0), 2)
-        .unwrap(); // C (sponsor=root, parent=A)
-    // A sponsors B, placed under A's remaining slot or spills further
-    tree.add_node(uuid_from_index(4), uuid_from_index(1), 4)
-        .unwrap(); // B (sponsor=A)
+    tree.add_node_at(
+        uuid_from_index(3),
+        uuid_from_index(0),
+        uuid_from_index(0),
+        1,
+        3,
+    )
+    .unwrap(); // D
+    // Root sponsors C, placed under A
+    tree.add_node_at(
+        uuid_from_index(2),
+        uuid_from_index(0),
+        uuid_from_index(1),
+        0,
+        2,
+    )
+    .unwrap(); // C (sponsor=root, parent=A)
+    // A sponsors B, placed under A's remaining slot
+    tree.add_node_at(
+        uuid_from_index(4),
+        uuid_from_index(1),
+        uuid_from_index(1),
+        1,
+        4,
+    )
+    .unwrap(); // B (sponsor=A)
     // Add a deep node as volume source
-    tree.add_node(uuid_from_index(5), uuid_from_index(2), 5)
-        .unwrap(); // E (sponsor=C)
+    tree.add_node_at(
+        uuid_from_index(5),
+        uuid_from_index(2),
+        uuid_from_index(2),
+        0,
+        5,
+    )
+    .unwrap(); // E (sponsor=C)
 
     let mut snapshots = HashMap::new();
     for i in 0..6 {

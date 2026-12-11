@@ -448,11 +448,7 @@ mod tests {
 
     #[test]
     fn tree_field_lists_match_each_populated_tree_types_snapshot() {
-        let (root, child, tanked) = (
-            uuid::Uuid::from_u128(1),
-            uuid::Uuid::from_u128(2),
-            uuid::Uuid::from_u128(3),
-        );
+        let (root, child) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
 
         let mut unilevel = UnilevelTree::new();
         unilevel.add_root(root, 100).expect("unilevel root");
@@ -481,21 +477,10 @@ mod tests {
         let mut matrix = MatrixTree::new(2, SpilloverDirection::BreadthFirst)
             .expect("a width-2 breadth-first matrix builds");
         matrix.add_root(root, 100).expect("matrix root");
-        matrix.add_node(child, root, 200).expect("matrix child");
         matrix
-            .add_node(tanked, root, 300)
-            .expect("matrix second child");
-        matrix
-            .remove_node(
-                tanked,
-                network_engine::tree::matrix::PruningMode::HoldingTank,
-            )
-            .expect("matrix removal to the holding tank");
-        assert_eq!(
-            matrix.get_holding_tank(None).len(),
-            1,
-            "matrix holding tank"
-        );
+            .add_node_at(child, root, root, 0, 200)
+            .expect("matrix child");
+        assert_eq!(entries(&matrix, "/slots"), 2, "matrix slots");
         assert_eq!(
             top_level_keys(&matrix),
             sorted(MATRIX_FIELDS),

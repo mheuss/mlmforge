@@ -49,9 +49,6 @@ var countsLayouts = map[string][3][]countsPlacement{
 // countsRemoved holds the user each tree type removes, where it is not countsB.
 var countsRemoved = map[string]string{treeTypeUnilevel: countsA}
 
-// countsRemovalModes holds the pruning mode each tree type removes its user with.
-var countsRemovalModes = map[string]PruningMode{treeTypeMatrix: PruningPromoteEarliest}
-
 // countsRootAtEnd holds the worker's root counts for each tree type.
 var countsRootAtEnd = map[string]struct {
 	childCount int
@@ -106,8 +103,7 @@ func TestFakeWriterEngine_ReportsPositionsAsTheWorkerDoes(t *testing.T) {
 			place(layout[0], 200)
 			assertPositionsAgree(t, client, fake, users)
 			for _, e := range engines {
-				_, err := removeUser(e, writerTree, removed, countsRemovalModes[treeType])
-				require.NoError(t, err)
+				require.NoError(t, seedDetach(ctx, e, writerTree, removed, ""))
 			}
 			users = slices.DeleteFunc(users, func(u string) bool { return u == removed })
 			place(layout[1], 300)

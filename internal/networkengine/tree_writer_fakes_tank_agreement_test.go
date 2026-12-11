@@ -12,56 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// tankOf returns the holding tank of structure.
-func tankOf(t *testing.T, e removalAgreementEngine, structure string) []HoldingTankEntryDTO {
-	t.Helper()
-	tank, err := e.GetHoldingTank(context.Background(), structure, "")
-	require.NoError(t, err)
-	return tank
-}
-
-func TestFakeWriterEngine_TanksTheUsersTheWorkerTanks(t *testing.T) {
-	ctx := context.Background()
-	client := startWorker(t)
-	fake := newFakeWriterEngine()
-	for _, e := range []removalAgreementEngine{client, fake} {
-		agreementRooted(treeTypeMatrix)(t, e)
-		placeInSlot(t, e, treeTypeMatrix, writerChild, writerRoot, writerRoot, 0, 200)
-		placeInSlot(t, e, treeTypeMatrix, writerOther, writerRoot, writerChild, 1, 300)
-		for _, user := range []string{writerOther, writerChild} {
-			_, err := e.RemoveMatrixNode(ctx, writerTree, user, PruningHoldingTank)
-			require.NoError(t, err)
-		}
-	}
-
-	workerTank := tankOf(t, client, writerTree)
-
-	child, root := writerChild, writerRoot
-	require.Equal(t, []HoldingTankEntryDTO{
-		{UserID: writerOther, SponsorUserID: &child, EnrolledAt: 300},
-		{UserID: writerChild, SponsorUserID: &root, EnrolledAt: 200},
-	}, workerTank, "the worker's tank")
-	assert.Equal(t, workerTank, tankOf(t, fake, writerTree))
-}
-
-func TestFakeWriterEngine_RestoresNoHoldingTankAsTheWorkerDoes(t *testing.T) {
-	ctx := context.Background()
-	client := startWorker(t)
-	fake := newFakeWriterEngine()
-	for label, e := range map[string]removalAgreementEngine{"worker": client, "fake": fake} {
-		agreementTanked(t, e)
-		require.Len(t, tankOf(t, e, writerTree), 1, "the %s's tank before the restore", label)
-
-		roundTrip(t, e)
-
-		assert.Empty(t, tankOf(t, e, writerTree), "the %s's tank after the restore", label)
-		assert.NoError(t, e.CheckMutation(ctx, writerTree, CheckAddNodeAt(writerChild, writerRoot, writerRoot, 0, 300)),
-			"the %s's check of placing the user it tanked", label)
-		assert.NoError(t, e.AddNodeAt(ctx, writerTree, writerChild, writerRoot, writerRoot, 0, 300),
-			"the %s's placement of the user it tanked", label)
-	}
-}
-
 func TestFakeWriterEngine_RefusesAnotherSnapshotFormatAsTheWorkerDoes(t *testing.T) {
 	ctx := context.Background()
 	for _, format := range []int{0, 1, 3} {
@@ -146,11 +96,6 @@ func TestFakeWriterEngine_TreeFieldListsMatchTheWorkersPopulatedSnapshots(t *tes
 		t.Run(treeType, func(t *testing.T) {
 			client := startWorker(t)
 			agreementWithChild(treeType)(t, client)
-			if treeType == treeTypeMatrix {
-				require.NoError(t, client.AddNodeAt(ctx, writerTree, writerOther, writerRoot, writerRoot, 1, 300))
-				_, err := client.RemoveMatrixNode(ctx, writerTree, writerOther, PruningHoldingTank)
-				require.NoError(t, err)
-			}
 			taken, err := client.TakeSnapshot(ctx, writerTree)
 			require.NoError(t, err)
 			var tree map[string]json.RawMessage

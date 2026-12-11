@@ -133,6 +133,14 @@ var downlineLayouts = map[string]downlineLayout{
 	},
 }
 
+// sweepShort returns the part of a user ID that tells the test users apart.
+func sweepShort(user string) string {
+	if len(user) < 24 {
+		return user
+	}
+	return user[24:]
+}
+
 // downlineIDs returns the user IDs in nodes, in order.
 func downlineIDs(nodes []EngineNode) []string {
 	ids := make([]string, 0, len(nodes))
@@ -222,8 +230,7 @@ func TestFakeWriterEngine_ListsDownlinesAsTheWorkerDoes(t *testing.T) {
 			place(layout.phases[0], 200)
 			check("placed", layout.want[0])
 			for _, e := range engines {
-				_, err := removeUser(e, writerTree, layout.removed, countsRemovalModes[treeType])
-				require.NoError(t, err)
+				require.NoError(t, seedDetach(context.Background(), e, writerTree, layout.removed, ""))
 			}
 			place(layout.phases[1], 300)
 			check("removed", layout.want[1])

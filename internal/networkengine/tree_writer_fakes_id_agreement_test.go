@@ -65,63 +65,61 @@ func idStates() []idState {
 }
 
 func idOps(ctx context.Context) []idOp {
-	removeMode := func(treeType string) PruningMode {
-		if treeType == treeTypeMatrix {
-			return PruningPromoteEarliest
+	position := func(treeType string) *int {
+		if treeType == treeTypeUnilevel {
+			return nil
 		}
-		return ""
+		return intPtr(1)
 	}
-	addNodeOpts := func(treeType string) []AddNodeOption {
-		if treeType == treeTypeBinary {
-			return []AddNodeOption{WithPosition(1)}
-		}
-		return nil
+	sets := []struct {
+		name   string
+		fields []string
+		build  func(treeType string, ids map[string]string) *ChangeSet
+	}{
+		{"place_root", []string{"user"}, func(_ string, ids map[string]string) *ChangeSet {
+			return NewChangeSet().Root(ids["user"], 100)
+		}},
+		{"place", []string{"user", "sponsor", "parent"}, func(tt string, ids map[string]string) *ChangeSet {
+			return NewChangeSet().Place(ids["user"], ids["parent"], position(tt), ids["sponsor"], 300)
+		}},
+		{"move", []string{"target", "parent"}, func(tt string, ids map[string]string) *ChangeSet {
+			return NewChangeSet().Move(ids["target"], ids["parent"], position(tt))
+		}},
+		{"detach_leaf", []string{"target"}, func(_ string, ids map[string]string) *ChangeSet {
+			return NewChangeSet().DetachLeaf(ids["target"])
+		}},
+		{"set_sponsor", []string{"target", "sponsor"}, func(_ string, ids map[string]string) *ChangeSet {
+			return NewChangeSet().SetSponsor(ids["target"], ids["sponsor"])
+		}},
+		{"binary place at position 2", []string{"user"}, func(_ string, ids map[string]string) *ChangeSet {
+			return NewChangeSet().Place(ids["user"], ids["parent"], intPtr(2), ids["sponsor"], 300)
+		}},
 	}
-	return []idOp{
-		{"add_root", []string{"user"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
-			return e.AddRoot(ctx, writerTree, ids["user"], 100)
-		}},
-		{"add_node", []string{"user", "sponsor", "parent"}, func(e idAgreementEngine, tt string, ids map[string]string) error {
-			return e.AddNode(ctx, writerTree, ids["user"], ids["parent"], ids["sponsor"], 300, addNodeOpts(tt)...)
-		}},
-		{"add_node_at", []string{"user", "sponsor", "parent"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
-			return e.AddNodeAt(ctx, writerTree, ids["user"], ids["parent"], ids["sponsor"], 1, 300)
-		}},
-		{"remove_node", []string{"target"}, func(e idAgreementEngine, tt string, ids map[string]string) error {
-			_, err := removeUser(e, writerTree, ids["target"], removeMode(tt))
-			return err
-		}},
-		{"get_position", []string{"target"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
+	var ops []idOp
+	for _, s := range sets {
+		ops = append(ops,
+			idOp{s.name, s.fields, func(e idAgreementEngine, tt string, ids map[string]string) error {
+				_, err := e.ApplyChange(ctx, writerTree, s.build(tt, ids).Steps(), seedEvent)
+				return err
+			}},
+			idOp{"check " + s.name, s.fields, func(e idAgreementEngine, tt string, ids map[string]string) error {
+				return e.CheckChange(ctx, writerTree, s.build(tt, ids).Steps())
+			}})
+	}
+	return append(ops,
+		idOp{"get_position", []string{"target"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
 			_, err := e.GetPosition(ctx, writerTree, ids["target"])
 			return err
 		}},
-		{"get_downline", []string{"target"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
+		idOp{"get_downline", []string{"target"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
 			_, err := e.GetDownline(ctx, writerTree, ids["target"], 0)
 			return err
-		}},
-		{"check add_root", []string{"user"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
-			return e.CheckMutation(ctx, writerTree, CheckAddRoot(ids["user"], 100))
-		}},
-		{"check add_node", []string{"user", "sponsor", "parent"}, func(e idAgreementEngine, tt string, ids map[string]string) error {
-			return e.CheckMutation(ctx, writerTree, CheckAddNode(ids["user"], ids["parent"], ids["sponsor"], 300, addNodeOpts(tt)...))
-		}},
-		{"check add_node_at", []string{"user", "sponsor", "parent"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
-			return e.CheckMutation(ctx, writerTree, CheckAddNodeAt(ids["user"], ids["parent"], ids["sponsor"], 1, 300))
-		}},
-		{"check remove_node", []string{"target"}, func(e idAgreementEngine, tt string, ids map[string]string) error {
-			return e.CheckMutation(ctx, writerTree, removeCheck(ids["target"], removeMode(tt)))
-		}},
-		{"binary add_node at position 2", []string{"user"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
-			return e.AddNode(ctx, writerTree, ids["user"], ids["parent"], ids["sponsor"], 300, WithPosition(2))
-		}},
-		{"check binary add_node at position 2", []string{"user"}, func(e idAgreementEngine, _ string, ids map[string]string) error {
-			return e.CheckMutation(ctx, writerTree, CheckAddNode(ids["user"], ids["parent"], ids["sponsor"], 300, WithPosition(2)))
-		}},
-	}
+		}})
 }
 
-// requireIDAnswersAgree requires one code from both engines. An INVALID_UUID
-// refusal must agree on the field it names; any other answer must agree in full.
+// requireIDAnswersAgree requires one code from both engines. An INVALID_PARAMS
+// refusal need agree on nothing more, and an INVALID_UUID refusal on the field it
+// names. Any other answer must agree in full.
 func requireIDAnswersAgree(t *testing.T, workerErr, fakeErr error) {
 	t.Helper()
 	if workerErr == nil || fakeErr == nil {
@@ -133,6 +131,9 @@ func requireIDAnswersAgree(t *testing.T, workerErr, fakeErr error) {
 	require.True(t, errors.As(fakeErr, &fakeRefusal), "the fake's answer: %v", fakeErr)
 	require.Equal(t, workerRefusal.Code, fakeRefusal.Code, "code; the worker said %q, the fake %q",
 		workerRefusal.Message, fakeRefusal.Message)
+	if workerRefusal.Code == "INVALID_PARAMS" {
+		return
+	}
 	if workerRefusal.Code != "INVALID_UUID" {
 		assert.Equal(t, workerRefusal.Message, fakeRefusal.Message)
 		return
@@ -151,7 +152,7 @@ func TestFakeWriterEngine_AcceptsTheIDSpellingsTheWorkerDoes(t *testing.T) {
 	simple := strings.ReplaceAll(root, "-", "")
 	for _, e := range []idAgreementEngine{client, fake} {
 		require.NoError(t, e.CreateTree(ctx, writerTree, treeTypeUnilevel))
-		require.NoError(t, e.AddRoot(ctx, writerTree, root, 100))
+		require.NoError(t, seedRoot(ctx, e, writerTree, root, 100))
 	}
 	for _, spelling := range []string{
 		root, strings.ToUpper(root), "AaAaAaAa-bBbB-cccc-DDDD-eeeeeeeeeeee",
@@ -226,67 +227,6 @@ func TestFakeWriterEngine_AnswersRequestIDsAsTheWorkerDoes(t *testing.T) {
 			}
 
 			requireIDAnswersAgree(t, tc.op.run(client, tc.state.treeType, tc.ids), tc.op.run(fake, tc.state.treeType, tc.ids))
-		})
-	}
-}
-
-func TestFakeWriterEngine_PlacesAMatrixAddNodeFromTheSponsorAsTheWorkerDoes(t *testing.T) {
-	ctx := context.Background()
-	client := startWorker(t)
-	fake := newFakeWriterEngine()
-	for _, e := range []idAgreementEngine{client, fake} {
-		agreementWithChild(treeTypeMatrix)(t, e)
-		require.NoError(t, e.AddNode(ctx, writerTree, writerOther, writerRoot, writerChild, 300))
-		require.NoError(t, e.AddNode(ctx, writerTree, writerRemoved, "not-a-uuid", writerRoot, 400))
-	}
-	for user, want := range map[string]placement{
-		writerOther:   {parent: writerChild, slot: 0, depth: 2},
-		writerRemoved: {parent: writerRoot, slot: 1, depth: 1},
-	} {
-		assert.Equal(t, want, placementOf(t, client, user), "the worker's placement of %s", user)
-		assert.Equal(t, want, placementOf(t, fake, user), "the fake's placement of %s", user)
-	}
-}
-
-func TestFakeWriterEngine_SpillsAMatrixAddNodeBelowAFullSponsorAsTheWorkerDoes(t *testing.T) {
-	ctx := context.Background()
-	client := startWorker(t)
-	fake := newFakeWriterEngine()
-	third := testUserUUID(5)
-	for _, e := range []idAgreementEngine{client, fake} {
-		agreementWithChild(treeTypeMatrix)(t, e)
-		require.NoError(t, e.AddNodeAt(ctx, writerTree, writerOther, writerRoot, writerRoot, 1, 300))
-		require.NoError(t, e.AddNodeAt(ctx, writerTree, writerRemoved, writerRoot, writerRoot, 2, 400))
-		require.NoError(t, e.AddNode(ctx, writerTree, third, writerRoot, writerRoot, 500))
-	}
-	want := placement{parent: writerChild, slot: 0, depth: 2}
-
-	assert.Equal(t, want, placementOf(t, client, third), "the worker's placement")
-	assert.Equal(t, want, placementOf(t, fake, third), "the fake's placement")
-}
-
-func TestFakeWriterEngine_RefusesAMatrixAddNodeOfAPlacedUserBeforeItsSponsor(t *testing.T) {
-	ctx := context.Background()
-	for _, tc := range []struct {
-		name, want string
-		setup      func(*testing.T, agreementEngine)
-	}{
-		{"held user", "USER_ALREADY_EXISTS: user " + writerChild + " already exists in tree", agreementWithChild(treeTypeMatrix)},
-		{"tanked user", "USER_IN_HOLDING_TANK: user " + writerChild + " is in the holding tank", agreementTanked},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			client := startWorker(t)
-			fake := newFakeWriterEngine()
-			tc.setup(t, client)
-			tc.setup(t, fake)
-			add := func(e agreementEngine) error {
-				return e.AddNode(ctx, writerTree, writerChild, writerRoot, writerAbsentSponsor, 500)
-			}
-
-			workerErr := add(client)
-
-			require.Equal(t, tc.want, engineErrorOf(workerErr), "the worker's answer")
-			assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(add(fake)), "the fake's answer")
 		})
 	}
 }

@@ -65,7 +65,7 @@ func requireSnapshotIDRefusalsAgree(t *testing.T, treeType string, workerErr, fa
 func idRestoreSetup(t *testing.T, e removalAgreementEngine, treeType string) {
 	t.Helper()
 	agreementTree(treeType)(t, e)
-	require.NoError(t, e.AddRoot(context.Background(), writerTree, idRestoreRoot, 100))
+	require.NoError(t, seedRoot(context.Background(), e, writerTree, idRestoreRoot, 100))
 	placeInSlot(t, e, treeType, idRestoreChild, idRestoreRoot, idRestoreRoot, 0, 200)
 	placeInSlot(t, e, treeType, idRestoreOther, idRestoreRoot, idRestoreChild, 1, 300)
 }

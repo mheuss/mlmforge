@@ -17,27 +17,17 @@ var (
 	removalC = testUserUUID(33)
 )
 
-// removalAgreementEngine adds position, snapshot, drop and holding tank calls to agreementEngine.
+// removalAgreementEngine adds position, snapshot and drop calls to agreementEngine.
 type removalAgreementEngine interface {
 	agreementEngine
 	GetPosition(ctx context.Context, structure, userID string) (*EnginePosition, error)
 	TakeSnapshot(ctx context.Context, structure string) (*SnapshotResultDTO, error)
 	RestoreSnapshot(ctx context.Context, structure string, format int, treeType string, data json.RawMessage) error
 	DropStructure(ctx context.Context, structure string) (bool, error)
-	GetHoldingTank(ctx context.Context, structure, sponsorID string) ([]HoldingTankEntryDTO, error)
 }
 
-// removalTreeTypes pairs each tree type with the pruning mode used to remove from it.
-var removalTreeTypes = []struct {
-	name     string
-	treeType string
-	mode     PruningMode
-}{
-	{"unilevel", treeTypeUnilevel, ""},
-	{"binary", treeTypeBinary, ""},
-	{"matrix promote_earliest", treeTypeMatrix, PruningPromoteEarliest},
-	{"matrix holding_tank", treeTypeMatrix, PruningHoldingTank},
-}
+// removalTreeTypes lists the tree types a removal runs on.
+var removalTreeTypes = []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix}
 
 // startWorker starts a worker process for one test.
 func startWorker(t *testing.T) *EngineClient {
@@ -53,27 +43,11 @@ func startWorker(t *testing.T) *EngineClient {
 func placeInSlot(t *testing.T, e agreementEngine, treeType, user, parent, sponsor string, slot int, enrolledAt int64) {
 	t.Helper()
 	ctx := context.Background()
-	switch treeType {
-	case treeTypeMatrix:
-		require.NoError(t, e.AddNodeAt(ctx, writerTree, user, parent, sponsor, slot, enrolledAt))
-	case treeTypeBinary:
-		require.NoError(t, e.AddNode(ctx, writerTree, user, parent, sponsor, enrolledAt, WithPosition(slot)))
-	default:
-		require.NoError(t, e.AddNode(ctx, writerTree, user, parent, sponsor, enrolledAt))
+	if treeType == treeTypeUnilevel {
+		require.NoError(t, seedNode(ctx, e, writerTree, user, parent, sponsor, enrolledAt))
+		return
 	}
-}
-
-// removeUser removes user from structure under mode.
-func removeUser(e agreementEngine, structure, user string, mode PruningMode) ([]Responsored, error) {
-	ctx := context.Background()
-	if mode == "" {
-		return e.RemoveNode(ctx, structure, user)
-	}
-	res, err := e.RemoveMatrixNode(ctx, structure, user, mode)
-	if err != nil {
-		return nil, err
-	}
-	return res.Responsored, nil
+	require.NoError(t, seedNodeAt(ctx, e, writerTree, user, parent, sponsor, slot, enrolledAt))
 }
 
 // sponsorOf returns user's sponsor in structure, or "" when it has none.
@@ -124,23 +98,24 @@ func singleRemovalSetup(t *testing.T, e agreementEngine, treeType string) {
 }
 
 func TestFakeWriterEngine_ResponsorsAsTheWorkerDoes(t *testing.T) {
-	for _, tt := range removalTreeTypes {
-		t.Run(tt.name, func(t *testing.T) {
+	ctx := context.Background()
+	steps := NewChangeSet().SetSponsor(removalB, writerRoot).SetSponsor(removalC, writerRoot).DetachLeaf(removalA).Steps()
+	for _, treeType := range removalTreeTypes {
+		t.Run(treeType, func(t *testing.T) {
 			client := startWorker(t)
 			fake := newFakeWriterEngine()
-			singleRemovalSetup(t, client, tt.treeType)
-			singleRemovalSetup(t, fake, tt.treeType)
+			singleRemovalSetup(t, client, treeType)
+			singleRemovalSetup(t, fake, treeType)
 
-			workerMoved, workerErr := removeUser(client, writerTree, removalA, tt.mode)
-			fakeMoved, fakeErr := removeUser(fake, writerTree, removalA, tt.mode)
+			workerResult, workerErr := client.ApplyChange(ctx, writerTree, steps, seedEvent)
+			fakeResult, fakeErr := fake.ApplyChange(ctx, writerTree, steps, seedEvent)
 
 			require.NoError(t, workerErr, "the worker's answer")
-			require.Equal(t, []Responsored{
-				{UserID: removalB, NewSponsorID: writerRoot},
-				{UserID: removalC, NewSponsorID: writerRoot},
-			}, workerMoved, "the worker's responsored list")
 			require.NoError(t, fakeErr)
-			assert.Equal(t, workerMoved, fakeMoved, "responsored")
+			assert.Equal(t, workerResult, fakeResult, "result")
+			for _, user := range []string{removalB, removalC} {
+				require.Equal(t, writerRoot, sponsorOf(t, client, writerTree, user), "the worker's sponsor of %s", user)
+			}
 			for _, user := range []string{writerRoot, removalB, removalC} {
 				assert.Equal(t, sponsorOf(t, client, writerTree, user), sponsorOf(t, fake, writerTree, user),
 					"the sponsor of %s", user)
@@ -182,7 +157,7 @@ func orderScenario(t *testing.T, e agreementEngine, treeType string) {
 	}
 }
 
-// orderScenarioLists is the recruit map the test expects from the fake after A and then M are removed.
+// orderScenarioLists is the recruit map expected after A and then M are removed.
 func orderScenarioLists(treeType string) map[string][]string {
 	if treeType == treeTypeBinary {
 		return map[string][]string{writerRoot: {removalF, removalP, removalB}}
@@ -201,50 +176,35 @@ func fakeLists(t *testing.T, fake *fakeWriterEngine, structure string) map[strin
 }
 
 func TestFakeWriterEngine_KeepsTheWorkersRecruitOrderAcrossTwoRemovals(t *testing.T) {
+	ctx := context.Background()
 	for _, restore := range []bool{false, true} {
-		for _, tt := range removalTreeTypes {
-			name := tt.name
+		for _, treeType := range removalTreeTypes {
+			name := treeType
 			if restore {
 				name += " with a restore between"
 			}
 			t.Run(name, func(t *testing.T) {
 				client := startWorker(t)
 				fake := newFakeWriterEngine()
-				const worker, fakeIdx = 0, 1
-				engines := []removalAgreementEngine{worker: client, fakeIdx: fake}
-				names := []string{worker: "worker", fakeIdx: "fake"}
-				var first, second [2][]Responsored
-				for i, e := range engines {
-					orderScenario(t, e, tt.treeType)
-					var err error
-					first[i], err = removeUser(e, writerTree, removalA, tt.mode)
-					require.NoError(t, err, "removing A on the %s", names[i])
+				for _, e := range []removalAgreementEngine{client, fake} {
+					orderScenario(t, e, treeType)
+					require.NoError(t, seedDetach(ctx, e, writerTree, removalA, removalM, removalB), "removing A on %T", e)
 					if restore {
 						roundTrip(t, e)
 					}
-					second[i], err = removeUser(e, writerTree, removalM, tt.mode)
-					require.NoError(t, err, "removing M on the %s", names[i])
+					require.NoError(t, seedDetach(ctx, e, writerTree, removalM, writerRoot, removalP, removalB), "removing M on %T", e)
 				}
 
-				require.Equal(t, []Responsored{{UserID: removalB, NewSponsorID: removalM}}, first[worker],
-					"the worker's responsored list on removing A")
-				require.Equal(t, []Responsored{
-					{UserID: removalP, NewSponsorID: writerRoot},
-					{UserID: removalB, NewSponsorID: writerRoot},
-				}, second[worker], "the worker's responsored list on removing M")
-				assert.Equal(t, first[worker], first[fakeIdx], "responsored on removing A")
-				assert.Equal(t, second[worker], second[fakeIdx], "responsored on removing M")
+				require.Equal(t, orderScenarioLists(treeType), workerLists(t, client, writerTree), "the worker's recruit lists")
+				assert.Equal(t, orderScenarioLists(treeType), fakeLists(t, fake, writerTree), "the fake's recruit lists")
 				for _, user := range []string{removalA, removalM} {
-					_, workerErr := client.GetPosition(context.Background(), writerTree, user)
-					_, fakeErr := fake.GetPosition(context.Background(), writerTree, user)
+					_, workerErr := client.GetPosition(ctx, writerTree, user)
+					_, fakeErr := fake.GetPosition(ctx, writerTree, user)
 					require.Error(t, workerErr, "the worker's position of removed user %s", user)
 					assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr), "the position of removed user %s", user)
 				}
-				if !restore {
-					assert.Equal(t, orderScenarioLists(tt.treeType), fakeLists(t, fake, writerTree))
-				}
 				survivors := []string{writerRoot, removalB, removalP}
-				if tt.treeType == treeTypeBinary {
+				if treeType == treeTypeBinary {
 					survivors = append(survivors, removalF)
 				}
 				for _, user := range survivors {

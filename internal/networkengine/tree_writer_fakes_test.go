@@ -1215,9 +1215,9 @@ func TestFakeWriterEngine_GetDownlineReturnsEveryDescendant(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
 	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerOther, writerChild, writerChild, 3))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerChild, writerRoot, writerRoot, 2))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerOther, writerChild, writerChild, 3))
 
 	got, err := engine.GetDownline(ctx, writerTree, writerRoot, 0)
 
@@ -1232,9 +1232,9 @@ func TestFakeWriterEngine_GetDownlineStopsAtTheDepthAsked(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
 	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerOther, writerChild, writerChild, 3))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerChild, writerRoot, writerRoot, 2))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerOther, writerChild, writerChild, 3))
 
 	got, err := engine.GetDownline(ctx, writerTree, writerRoot, 1)
 
@@ -1245,9 +1245,9 @@ func TestFakeWriterEngine_GetDownlineStopsAtTheDepthAsked(t *testing.T) {
 func TestFakeWriterEngine_ListsRecruitsInTheOrderTheyArePlaced(t *testing.T) {
 	engine := newRootedFakeEngine(t, treeTypeUnilevel)
 	ctx := context.Background()
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerOther, writerRoot, writerChild, 3))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerRemoved, writerRoot, writerRoot, 4))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerChild, writerRoot, writerRoot, 2))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerOther, writerRoot, writerChild, 3))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerRemoved, writerRoot, writerRoot, 4))
 
 	assert.Equal(t, map[string][]string{
 		writerRoot:  {writerChild, writerRemoved},
@@ -1262,7 +1262,7 @@ func TestFakeWriterEngine_PlacesIntoARestoredRootOnlyTree(t *testing.T) {
 		`","depth":0,"enrolled_at":1}}}`
 	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, testSnapshotFormat, treeTypeUnilevel, json.RawMessage(data)))
 
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerChild, writerRoot, writerRoot, 2))
 
 	assert.Equal(t, []string{writerChild}, engine.trees[writerTree].sponsored[writerRoot])
 }
@@ -1941,7 +1941,7 @@ func TestFakeWriterEngine_RestoresWhatItSnapshotted(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
 	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
 	taken, err := engine.TakeSnapshot(ctx, writerTree)
 	require.NoError(t, err)
 	assert.Equal(t, treeTypeUnilevel, taken.TreeType)
@@ -1954,39 +1954,24 @@ func TestFakeWriterEngine_RestoresWhatItSnapshotted(t *testing.T) {
 	pos, err := engine.GetPosition(ctx, writerTree, writerRoot)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), pos.EnrolledAt)
-	assert.True(t, isEngineCode(engine.AddRoot(ctx, writerTree, writerOther, 2), engineCodeRootAlreadyExists))
-	assert.True(t, isEngineCode(engine.CheckMutation(ctx, writerTree,
-		CheckAddNodeAt(writerOther, writerRoot, writerRoot, 0, 2)), "INVALID_PARAMS"),
-		"add_node_at on the restored tree was not refused with INVALID_PARAMS; the restored tree type is %q",
-		engine.trees[writerTree].treeType)
+	requireStepRefusal(t, seedRoot(ctx, engine, writerTree, writerOther, 2), engineCodeRootAlreadyExists)
+	requireStepRefusal(t, engine.CheckChange(ctx, writerTree,
+		NewChangeSet().Place(writerOther, writerRoot, intPtr(0), writerRoot, 2).Steps()), "POSITION_NOT_ALLOWED")
 	err = engine.RestoreSnapshot(ctx, writerTree, taken.Format, taken.TreeType, taken.Data)
 	assert.True(t, isEngineCode(err, engineCodeTreeExists))
 }
 
 func TestFakeWriterEngine_AcceptsAFreeSlotBesideAHeldOne(t *testing.T) {
 	ctx := context.Background()
-	for name, tc := range map[string]struct {
-		treeType string
-		place    func(*fakeWriterEngine) error
-		check    Mutation
-	}{
-		"matrix": {treeTypeMatrix,
-			func(e *fakeWriterEngine) error {
-				return e.AddNodeAt(ctx, writerTree, writerOther, writerRoot, writerRoot, 1, 3)
-			},
-			CheckAddNodeAt(writerOther, writerRoot, writerRoot, 1, 3)},
-		"binary": {treeTypeBinary,
-			func(e *fakeWriterEngine) error {
-				return e.AddNode(ctx, writerTree, writerOther, writerRoot, writerRoot, 3, WithPosition(1))
-			},
-			CheckAddNode(writerOther, writerRoot, writerRoot, 3, WithPosition(1))},
-	} {
-		t.Run(name, func(t *testing.T) {
+	steps := NewChangeSet().Place(writerOther, writerRoot, intPtr(1), writerRoot, 3).Steps()
+	for _, treeType := range []string{treeTypeMatrix, treeTypeBinary} {
+		t.Run(treeType, func(t *testing.T) {
 			engine := newFakeWriterEngine()
-			agreementWithChild(tc.treeType)(t, engine)
+			agreementWithChild(treeType)(t, engine)
 
-			require.NoError(t, engine.CheckMutation(ctx, writerTree, tc.check))
-			require.NoError(t, tc.place(engine))
+			require.NoError(t, engine.CheckChange(ctx, writerTree, steps))
+			_, err := engine.ApplyChange(ctx, writerTree, steps, seedEvent)
+			require.NoError(t, err)
 			assert.Equal(t, 1, engine.trees[writerTree].nodes[writerOther].Position)
 		})
 	}
@@ -1996,11 +1981,10 @@ func TestFakeWriterEngine_RestoresATreeAfterASponsorIsRemoved(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
 	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerOther, writerRoot, writerChild, 3))
-	_, err := engine.RemoveNode(ctx, writerTree, writerChild)
-	require.NoError(t, err)
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerChild, writerRoot, writerRoot, 2))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerOther, writerRoot, writerChild, 3))
+	require.NoError(t, seedDetach(ctx, engine, writerTree, writerChild, writerRoot, writerOther))
 	taken, err := engine.TakeSnapshot(ctx, writerTree)
 	require.NoError(t, err)
 	_, err = engine.DropStructure(ctx, writerTree)
@@ -2030,43 +2014,27 @@ func TestFakeWriterEngine_RefusesASnapshotWithAnAbsentParent(t *testing.T) {
 func TestFakeWriterEngine_NumbersUnilevelChildrenInAttachOrder(t *testing.T) {
 	late := testUserUUID(81)
 	grandchildren := []string{testUserUUID(82), testUserUUID(83), testUserUUID(84)}
-	for _, tc := range []struct {
-		name   string
-		remove func(*fakeWriterEngine) error
-	}{
-		{"remove_node", func(e *fakeWriterEngine) error {
-			_, err := e.RemoveNode(context.Background(), writerTree, writerChild)
-			return err
-		}},
-		{"remove_matrix_node", func(e *fakeWriterEngine) error {
-			_, err := e.RemoveMatrixNode(context.Background(), writerTree, writerChild, PruningPromoteEarliest)
-			return err
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			engine := newFakeWriterEngine()
-			require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-			require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
-			for _, user := range []string{writerOther, writerChild, writerRemoved} {
-				require.NoError(t, engine.AddNode(ctx, writerTree, user, writerRoot, writerRoot, 2))
-			}
-			for _, user := range grandchildren {
-				require.NoError(t, engine.AddNode(ctx, writerTree, user, writerOther, writerOther, 2))
-			}
-			require.NoError(t, tc.remove(engine))
-			require.NoError(t, engine.AddNode(ctx, writerTree, late, writerRoot, writerRoot, 3))
-
-			positions := map[string]int{}
-			for _, user := range append([]string{writerOther, writerRemoved, late}, grandchildren...) {
-				pos, err := engine.GetPosition(ctx, writerTree, user)
-				require.NoError(t, err)
-				positions[user] = pos.Position
-			}
-			assert.Equal(t, map[string]int{writerOther: 0, writerRemoved: 1, late: 2,
-				grandchildren[0]: 0, grandchildren[1]: 1, grandchildren[2]: 2}, positions)
-		})
+	ctx := context.Background()
+	engine := newFakeWriterEngine()
+	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
+	for _, user := range []string{writerOther, writerChild, writerRemoved} {
+		require.NoError(t, seedNode(ctx, engine, writerTree, user, writerRoot, writerRoot, 2))
 	}
+	for _, user := range grandchildren {
+		require.NoError(t, seedNode(ctx, engine, writerTree, user, writerOther, writerOther, 2))
+	}
+	require.NoError(t, seedDetach(ctx, engine, writerTree, writerChild, ""))
+	require.NoError(t, seedNode(ctx, engine, writerTree, late, writerRoot, writerRoot, 3))
+
+	positions := map[string]int{}
+	for _, user := range append([]string{writerOther, writerRemoved, late}, grandchildren...) {
+		pos, err := engine.GetPosition(ctx, writerTree, user)
+		require.NoError(t, err)
+		positions[user] = pos.Position
+	}
+	assert.Equal(t, map[string]int{writerOther: 0, writerRemoved: 1, late: 2,
+		grandchildren[0]: 0, grandchildren[1]: 1, grandchildren[2]: 2}, positions)
 }
 
 func TestFakeWriterEngine_RefusesUnilevelSiblingsOutOfSequence(t *testing.T) {
@@ -2114,9 +2082,9 @@ func unilevelSiblingSnapshot(t *testing.T, positions []int, otherDepth uint32) (
 	ctx := context.Background()
 	engine := newFakeWriterEngine()
 	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
 	for _, user := range []string{writerChild, writerOther} {
-		require.NoError(t, engine.AddNode(ctx, writerTree, user, writerRoot, writerRoot, 2))
+		require.NoError(t, seedNode(ctx, engine, writerTree, user, writerRoot, writerRoot, 2))
 	}
 	taken, err := engine.TakeSnapshot(ctx, writerTree)
 	require.NoError(t, err)
@@ -2136,7 +2104,7 @@ func TestFakeWriterEngine_RestoresAMatrixWithItsWidth(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
 	require.NoError(t, engine.CreateMatrixTree(ctx, writerTree, 5, "breadth_first"))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
 	taken, err := engine.TakeSnapshot(ctx, writerTree)
 	require.NoError(t, err)
 	_, err = engine.DropStructure(ctx, writerTree)
@@ -2144,9 +2112,13 @@ func TestFakeWriterEngine_RestoresAMatrixWithItsWidth(t *testing.T) {
 
 	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, taken.Format, taken.TreeType, taken.Data))
 
-	require.NoError(t, engine.CheckMutation(ctx, writerTree, CheckAddNodeAt(writerChild, writerRoot, writerRoot, 4, 2)))
-	err = engine.CheckMutation(ctx, writerTree, CheckAddNodeAt(writerChild, writerRoot, writerRoot, 5, 2))
-	requireEngineRefusal(t, err, "INVALID_POSITION", "position 5 out of range for user "+writerRoot+" (width 5)")
+	placeAt := func(position int) []ChangeStep {
+		return NewChangeSet().Place(writerChild, writerRoot, &position, writerRoot, 2).Steps()
+	}
+	require.NoError(t, engine.CheckChange(ctx, writerTree, placeAt(4)))
+	err = engine.CheckChange(ctx, writerTree, placeAt(5))
+	requireEngineRefusal(t, err, engineCodeChangeStepRefused,
+		"step 0 (place) refused: INVALID_POSITION: position 5 out of range for user "+writerRoot+" (width 5)")
 }
 
 func TestFakeWriterEngine_RefusesAMatrixSnapshotWithoutAUsableWidth(t *testing.T) {
@@ -2245,20 +2217,9 @@ func TestFakeWriterEngine_RefusesARootOnAnAbsentStructure(t *testing.T) {
 	defer func() { _ = client.Stop() }()
 	fake := newFakeWriterEngine()
 
-	workerErr := client.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix())
-	fakeErr := fake.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix())
+	workerErr := seedRoot(ctx, client, writerTree, writerRoot, writeTime.Unix())
+	fakeErr := seedRoot(ctx, fake, writerTree, writerRoot, writeTime.Unix())
 
 	require.Equal(t, "STRUCTURE_NOT_FOUND", engineCodeOf(workerErr), "the worker's answer")
 	assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr))
-}
-
-func TestFakeWriterEngine_RefusesAMatrixRemovalCheckWithNoMode(t *testing.T) {
-	ctx := context.Background()
-	f := newFakeWriterEngine()
-	require.NoError(t, f.CreateMatrixTree(ctx, writerTree, 3, "breadth_first"))
-	require.NoError(t, f.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix()))
-	require.NoError(t, f.AddNodeAt(ctx, writerTree, writerChild, writerRoot, writerRoot, 0, writeTime.Unix()))
-
-	assert.True(t, isEngineCode(f.CheckMutation(ctx, writerTree, CheckRemoveNode(writerChild)), "MISSING_PARAM"))
-	assert.NoError(t, f.CheckMutation(ctx, writerTree, CheckRemoveMatrixNode(writerChild, PruningHoldingTank)))
 }

@@ -16,7 +16,7 @@ func newRootedFakeEngine(t *testing.T, treeType string) *fakeWriterEngine {
 	} else {
 		require.NoError(t, engine.CreateTree(context.Background(), writerTree, treeType))
 	}
-	require.NoError(t, engine.AddRoot(context.Background(), writerTree, writerRoot, writeTime.Unix()))
+	require.NoError(t, seedRoot(context.Background(), engine, writerTree, writerRoot, writeTime.Unix()))
 	return engine
 }
 
@@ -29,38 +29,35 @@ func requireEngineRefusal(t *testing.T, err error, code, message string) {
 	assert.Equal(t, message, engineErr.Message)
 }
 
+// requirePlaceRefused requires the fake to refuse to check and to apply placing
+// user under parent, and to break rule with message. It places at slot 0 where
+// the tree has slots.
+func requirePlaceRefused(t *testing.T, engine *fakeWriterEngine, user, parent, sponsor, rule, message string) {
+	t.Helper()
+	ctx := context.Background()
+	var position *int
+	if engine.trees[writerTree].treeType != treeTypeUnilevel {
+		position = intPtr(0)
+	}
+	steps := NewChangeSet().Place(user, parent, position, sponsor, writeTime.Unix()).Steps()
+
+	checkErr := engine.CheckChange(ctx, writerTree, steps)
+	_, applyErr := engine.ApplyChange(ctx, writerTree, steps, seedEvent)
+
+	want := "step 0 (place) refused: " + rule + ": " + message
+	requireEngineRefusal(t, checkErr, engineCodeChangeStepRefused, want)
+	requireEngineRefusal(t, applyErr, engineCodeChangeStepRefused, want)
+}
+
 func TestFakeWriterEngine_RefusesAPlacementWithAnAbsentSponsor(t *testing.T) {
-	engine := newRootedFakeEngine(t, treeTypeUnilevel)
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			engine := newRootedFakeEngine(t, treeType)
 
-	err := engine.AddNode(context.Background(), writerTree, writerChild, writerRoot, writerAbsentSponsor, writeTime.Unix())
+			requirePlaceRefused(t, engine, writerChild, writerRoot, writerAbsentSponsor,
+				"SPONSOR_NOT_FOUND", "sponsor "+writerAbsentSponsor+" not found in tree")
 
-	requireEngineRefusal(t, err, "SPONSOR_NOT_FOUND", "sponsor "+writerAbsentSponsor+" not found in tree")
-	assert.NotContains(t, engine.trees[writerTree].nodes, writerChild)
-}
-
-func TestFakeWriterEngine_RefusesAPlacementAtAPositionWithAnAbsentSponsor(t *testing.T) {
-	engine := newRootedFakeEngine(t, treeTypeMatrix)
-
-	err := engine.AddNodeAt(context.Background(), writerTree, writerChild, writerRoot, writerAbsentSponsor, 0, writeTime.Unix())
-
-	requireEngineRefusal(t, err, "SPONSOR_NOT_FOUND", "sponsor "+writerAbsentSponsor+" not found in tree")
-	assert.NotContains(t, engine.trees[writerTree].nodes, writerChild)
-}
-
-func TestFakeWriterEngine_RefusesAPlacementCheckWithAnAbsentSponsor(t *testing.T) {
-	for name, tc := range map[string]struct {
-		treeType string
-		check    Mutation
-	}{
-		"add_node":    {treeTypeUnilevel, CheckAddNode(writerChild, writerRoot, writerAbsentSponsor, writeTime.Unix())},
-		"add_node_at": {treeTypeMatrix, CheckAddNodeAt(writerChild, writerRoot, writerAbsentSponsor, 0, writeTime.Unix())},
-	} {
-		t.Run(name, func(t *testing.T) {
-			engine := newRootedFakeEngine(t, tc.treeType)
-
-			err := engine.CheckMutation(context.Background(), writerTree, tc.check)
-
-			requireEngineRefusal(t, err, "SPONSOR_NOT_FOUND", "sponsor "+writerAbsentSponsor+" not found in tree")
+			assert.NotContains(t, engine.trees[writerTree].nodes, writerChild)
 		})
 	}
 }
@@ -68,66 +65,28 @@ func TestFakeWriterEngine_RefusesAPlacementCheckWithAnAbsentSponsor(t *testing.T
 func TestFakeWriterEngine_RefusesAnAbsentParentBeforeAnAbsentSponsor(t *testing.T) {
 	engine := newRootedFakeEngine(t, treeTypeUnilevel)
 
-	applyErr := engine.AddNode(context.Background(), writerTree, writerChild, writerOther, writerAbsentSponsor, writeTime.Unix())
-	checkErr := engine.CheckMutation(context.Background(), writerTree,
-		CheckAddNode(writerChild, writerOther, writerAbsentSponsor, writeTime.Unix()))
-
-	requireEngineRefusal(t, applyErr, engineCodeUserNotFound, "user "+writerOther+" not found in tree")
-	requireEngineRefusal(t, checkErr, engineCodeUserNotFound, "user "+writerOther+" not found in tree")
+	requirePlaceRefused(t, engine, writerChild, writerOther, writerAbsentSponsor,
+		engineCodeUserNotFound, "user "+writerOther+" not found in tree")
 }
 
 func TestFakeWriterEngine_RefusesAHeldUserBeforeAnAbsentParentOrSponsor(t *testing.T) {
-	ctx := context.Background()
-	for name, tc := range map[string]struct {
-		treeType string
-		check    Mutation
-		apply    func(*fakeWriterEngine) error
-	}{
-		"add_node": {treeTypeUnilevel, CheckAddNode(writerRoot, writerOther, writerAbsentSponsor, writeTime.Unix()),
-			func(e *fakeWriterEngine) error {
-				return e.AddNode(ctx, writerTree, writerRoot, writerOther, writerAbsentSponsor, writeTime.Unix())
-			}},
-		"add_node_at": {treeTypeMatrix, CheckAddNodeAt(writerRoot, writerOther, writerAbsentSponsor, 0, writeTime.Unix()),
-			func(e *fakeWriterEngine) error {
-				return e.AddNodeAt(ctx, writerTree, writerRoot, writerOther, writerAbsentSponsor, 0, writeTime.Unix())
-			}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			engine := newRootedFakeEngine(t, tc.treeType)
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			engine := newRootedFakeEngine(t, treeType)
 
-			applyErr := tc.apply(engine)
-			checkErr := engine.CheckMutation(ctx, writerTree, tc.check)
-
-			requireEngineRefusal(t, applyErr, engineCodeUserAlreadyExists, "user "+writerRoot+" already exists in tree")
-			requireEngineRefusal(t, checkErr, engineCodeUserAlreadyExists, "user "+writerRoot+" already exists in tree")
+			requirePlaceRefused(t, engine, writerRoot, writerOther, writerAbsentSponsor,
+				engineCodeUserAlreadyExists, "user "+writerRoot+" already exists in tree")
 		})
 	}
 }
 
 func TestFakeWriterEngine_AcceptsAPlacementWhoseSponsorIsHeld(t *testing.T) {
+	ctx := context.Background()
 	engine := newRootedFakeEngine(t, treeTypeUnilevel)
+	steps := NewChangeSet().Place(writerChild, writerRoot, nil, writerRoot, writeTime.Unix()).Steps()
 
-	require.NoError(t, engine.CheckMutation(context.Background(), writerTree,
-		CheckAddNode(writerChild, writerRoot, writerRoot, writeTime.Unix())))
-	require.NoError(t, engine.AddNode(context.Background(), writerTree, writerChild, writerRoot, writerRoot, writeTime.Unix()))
+	require.NoError(t, engine.CheckChange(ctx, writerTree, steps))
+	_, err := engine.ApplyChange(ctx, writerTree, steps, seedEvent)
+	require.NoError(t, err)
 	assert.Contains(t, engine.trees[writerTree].nodes, writerChild)
-}
-
-func TestFakeWriterEngine_KeepsNoTankOffAMatrix(t *testing.T) {
-	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary} {
-		t.Run(treeType, func(t *testing.T) {
-			ctx := context.Background()
-			engine := newRootedFakeEngine(t, treeType)
-			opts := []AddNodeOption{}
-			if treeType == treeTypeBinary {
-				opts = append(opts, WithPosition(0))
-			}
-			require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, writeTime.Unix(), opts...))
-			_, _ = engine.RemoveMatrixNode(ctx, writerTree, writerChild, PruningHoldingTank)
-			require.NotContains(t, engine.trees[writerTree].nodes, writerChild, "the fake's nodes after the off-matrix removal")
-
-			require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, writeTime.Unix(), opts...))
-			assert.Empty(t, engine.trees[writerTree].tank)
-		})
-	}
 }

@@ -2,28 +2,11 @@ package networkengine
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// mutationRecordingEngine records each change set before delegating it.
-type mutationRecordingEngine struct {
-	*fakeWriterEngine
-	mutations []string
-}
-
-func (e *mutationRecordingEngine) ApplyChange(ctx context.Context, structure string, steps []ChangeStep,
-	eventID string) (ApplyChangeResult, error) {
-	kinds := make([]string, 0, len(steps))
-	for _, s := range steps {
-		kinds = append(kinds, s.Kind)
-	}
-	e.mutations = append(e.mutations, "apply_change "+structure+" "+strings.Join(kinds, ","))
-	return e.fakeWriterEngine.ApplyChange(ctx, structure, steps, eventID)
-}
 
 func TestTreeWriter_ASecondWriterOverOneEngineStopsAtTreeExists(t *testing.T) {
 	ops := []struct {
@@ -74,13 +57,13 @@ func TestTreeWriter_ASecondWriterOverOneEngineStopsAtTreeExists(t *testing.T) {
 				require.NoError(t, err)
 				stream := streamEvents(t, env.events, TreeStreamName(writerTree))
 				calls := len(engine.calls)
-				recording := &mutationRecordingEngine{fakeWriterEngine: engine}
-				second := NewTreeWriter(env.events, env.store, env.snapshots, recording, env.locker)
+				applied := len(engine.appliedSteps)
+				second := NewTreeWriter(env.events, env.store, env.snapshots, engine, env.locker)
 
 				err = op.run(second, pendingID)
 
-				assert.Empty(t, recording.mutations,
-					"the placements and removals the second writer's %s sent, after the first writer built tree %s",
+				assert.Empty(t, engine.appliedSteps[applied:],
+					"the change sets the second writer's %s sent, after the first writer built tree %s",
 					op.name, writerTree)
 				assert.Equal(t, []string{build.call}, engine.calls[calls:],
 					"the requests the fake logged for the second writer's %s", op.name)

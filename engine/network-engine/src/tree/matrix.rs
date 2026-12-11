@@ -199,10 +199,6 @@ impl MatrixTree {
     }
 
     /// Adds a node at an explicit parent and position.
-    ///
-    /// This is the admin-controlled placement path. The caller
-    /// specifies exactly which parent slot receives the new node.
-    /// Position must be in 0..width-1, and the slot must be empty.
     pub fn add_node_at(
         &mut self,
         user_id: Uuid,

@@ -1184,6 +1184,27 @@ mod tests {
     }
 
     #[test]
+    fn removing_a_sponsorless_node_with_recruits_is_refused_and_changes_nothing() {
+        let mut tree = UnilevelTree::new();
+        let root = tree.add_root(test_uuid(1), 0).unwrap();
+        let two = tree
+            .add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1)
+            .unwrap();
+        tree.add_node(test_uuid(3), test_uuid(1), test_uuid(2), 2)
+            .unwrap();
+        tree.arena.node_mut(two).sponsor = None;
+        tree.arena.node_mut(root).sponsored.clear();
+        let before = serde_json::to_value(&tree).unwrap();
+        let refused = TreeError::SponsorlessWithRecruits {
+            user_id: test_uuid(2),
+            surviving_sponsored: 1,
+        };
+
+        assert_eq!(tree.remove_node(test_uuid(2)), Err(refused));
+        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
+    }
+
+    #[test]
     fn check_add_root_and_add_root_refuse_a_nil_user_id() {
         let mut tree = UnilevelTree::new();
 

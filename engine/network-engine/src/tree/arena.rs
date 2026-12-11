@@ -2224,6 +2224,57 @@ mod tests {
         assert!(!arena.nodes[root.0].sponsored.contains(&leaf));
     }
 
+    /// Eight recruiters, each sponsoring one recruit, and the recruiters in
+    /// reverse slot order.
+    fn eight_recruiters(sponsored_by_root: bool) -> (Arena, NodeIndex, Vec<NodeIndex>) {
+        let mut arena = Arena::new();
+        let root = arena.alloc_slot(make_node(test_uuid(1), None, 0));
+        let mut recruiters = Vec::new();
+        for n in 0..8 {
+            let recruiter = arena.alloc_slot(make_node(test_uuid(10 + n), Some(root), 1));
+            let recruit = arena.alloc_slot(make_node(test_uuid(20 + n), Some(root), 1));
+            arena.nodes[recruiter.0].sponsor = sponsored_by_root.then_some(root);
+            arena.nodes[recruiter.0].sponsored = vec![recruit];
+            arena.nodes[recruit.0].sponsor = Some(recruiter);
+            recruiters.insert(0, recruiter);
+        }
+        (arena, root, recruiters)
+    }
+
+    #[test]
+    fn reparent_sponsored_moves_recruits_in_the_order_it_was_given() {
+        let (mut arena, root, recruiters) = eight_recruiters(true);
+        let recruits: Vec<NodeIndex> = recruiters
+            .iter()
+            .map(|r| arena.nodes[r.0].sponsored[0])
+            .collect();
+
+        let moved = arena.reparent_sponsored(&recruiters);
+
+        let expected: Vec<Responsored> = (20..28)
+            .rev()
+            .map(|n| Responsored {
+                user_id: test_uuid(n),
+                new_sponsor_id: test_uuid(1),
+            })
+            .collect();
+        assert_eq!(moved, expected);
+        assert_eq!(arena.nodes[root.0].sponsored, recruits);
+    }
+
+    #[test]
+    fn check_sponsored_removable_names_the_first_failing_node_it_was_given() {
+        let (arena, _, recruiters) = eight_recruiters(false);
+
+        assert_eq!(
+            arena.check_sponsored_removable(&recruiters),
+            Err(TreeError::SponsorlessWithRecruits {
+                user_id: test_uuid(17),
+                surviving_sponsored: 1,
+            })
+        );
+    }
+
     /// R sponsors A, A sponsors B, B sponsors C. A and B are both removed and
     /// C survives.
     fn sponsor_chain() -> (Arena, NodeIndex, NodeIndex, NodeIndex, NodeIndex) {

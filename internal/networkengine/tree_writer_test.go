@@ -559,9 +559,8 @@ func TestTreeWriterRemove_RecordsTheModeItWasAskedFor(t *testing.T) {
 			active, err := env.store.GetNode(context.Background(), writerTree, writerChild)
 			require.NoError(t, err)
 			assert.Nil(t, active)
-			stamped, err := env.store.GetNodeByRemovalEvent(context.Background(), writerTree, res.EventID)
-			require.NoError(t, err)
-			assert.NotNil(t, stamped)
+			require.NotEmpty(t, res.EventID)
+			assert.Equal(t, res.EventID, removalStamp(t, env.store, writerTree, writerChild), "removal stamp")
 		})
 	}
 }

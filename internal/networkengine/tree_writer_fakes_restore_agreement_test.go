@@ -99,20 +99,7 @@ func restoreSetup(t *testing.T, e agreementEngine, treeType string) {
 	placeInSlot(t, e, treeType, writerChild, writerRoot, writerRoot, 0, 200)
 	placeInSlot(t, e, treeType, writerOther, writerRoot, writerChild, 1, 300)
 	placeInSlot(t, e, treeType, writerRemoved, writerChild, writerRoot, 0, 400)
-	mode := PruningMode("")
-	if treeType == treeTypeMatrix {
-		mode = PruningPromoteEarliest
-	}
-	_, err := removeUser(e, writerTree, writerRemoved, mode)
-	require.NoError(t, err)
-}
-
-// removeCheck builds the check for removing user under mode.
-func removeCheck(user string, mode PruningMode) Mutation {
-	if mode == "" {
-		return CheckRemoveNode(user)
-	}
-	return CheckRemoveMatrixNode(user, mode)
+	require.NoError(t, seedDetach(context.Background(), e, writerTree, writerRemoved, ""))
 }
 
 func TestWorkerSnapshotEditor_RoundTripsTheWorkersArena(t *testing.T) {
@@ -138,166 +125,41 @@ func TestWorkerSnapshotEditor_RoundTripsTheWorkersArena(t *testing.T) {
 	}
 }
 
-func TestFakeWriterEngine_RefusesToRemoveASponsorlessUserWithRecruits(t *testing.T) {
+func TestFakeWriterEngine_RestoresAUserWithNoSponsorAsTheWorkerDoes(t *testing.T) {
 	ctx := context.Background()
-	for _, tt := range removalTreeTypes {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
 			client := startWorker(t)
 			fake := newFakeWriterEngine()
-			restoreSetup(t, client, tt.treeType)
-			restoreSetup(t, fake, tt.treeType)
+			restoreSetup(t, client, treeType)
+			restoreSetup(t, fake, treeType)
 			workerTaken, err := client.TakeSnapshot(ctx, writerTree)
 			require.NoError(t, err)
 			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
 			require.NoError(t, err)
-			workerData := editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
-				x, r := a.slot(t, writerChild), a.slot(t, writerRoot)
-				a.Nodes[x].Sponsor = nil
-				a.Nodes[r].Sponsored = slices.DeleteFunc(a.Nodes[r].Sponsored, func(s int) bool { return s == x })
-			})
-			fakeData := editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
-				n := s.Nodes[writerChild]
-				n.SponsorUserID = nil
-				s.Nodes[writerChild] = n
-				delete(s.Sponsored, writerRoot)
-			})
-			require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType, workerData),
-				"the worker's restore")
-			require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType, fakeData))
 
-			check := removeCheck(writerChild, tt.mode)
-			workerCheck := client.CheckMutation(ctx, restoredTree, check)
-			fakeCheck := fake.CheckMutation(ctx, restoredTree, check)
-			_, workerApply := removeUser(client, restoredTree, writerChild, tt.mode)
-			_, fakeApply := removeUser(fake, restoredTree, writerChild, tt.mode)
+			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType,
+				editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
+					x, r := a.slot(t, writerChild), a.slot(t, writerRoot)
+					a.Nodes[x].Sponsor = nil
+					a.Nodes[r].Sponsored = slices.DeleteFunc(a.Nodes[r].Sponsored, func(s int) bool { return s == x })
+				}))
+			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType,
+				editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
+					n := s.Nodes[writerChild]
+					n.SponsorUserID = nil
+					s.Nodes[writerChild] = n
+					delete(s.Sponsored, writerRoot)
+				}))
 
-			require.Equal(t, "SPONSORLESS_WITH_RECRUITS", engineCodeOf(workerCheck), "the worker's check answer")
-			assert.Equal(t, engineErrorOf(workerCheck), engineErrorOf(workerApply), "the worker's apply against its check")
-			assert.Equal(t, engineErrorOf(workerCheck), engineErrorOf(fakeCheck), "check")
-			assert.Equal(t, engineErrorOf(workerApply), engineErrorOf(fakeApply), "apply")
+			require.NoError(t, workerErr, "the worker's answer")
+			require.NoError(t, fakeErr, "the fake's answer")
 			for _, e := range []removalAgreementEngine{client, fake} {
-				assert.Equal(t, "", sponsorOf(t, e, restoredTree, writerChild), "writerChild's sponsor after the refusals")
-				assert.Equal(t, writerChild, sponsorOf(t, e, restoredTree, writerOther),
-					"writerOther's sponsor after the refusals")
+				assert.Equal(t, "", sponsorOf(t, e, restoredTree, writerChild), "writerChild's sponsor on %T", e)
+				assert.Equal(t, writerChild, sponsorOf(t, e, restoredTree, writerOther), "writerOther's sponsor on %T", e)
 			}
 		})
 	}
-}
-
-// sponsorlessLayout names where a sponsorless parent's recruits are placed.
-type sponsorlessLayout int
-
-const (
-	recruitOutside sponsorlessLayout = iota
-	recruitUnder
-	recruitsMixed
-)
-
-// restoreSponsorlessMatrixParent restores a matrix with a sponsorless parent on
-// both engines.
-func restoreSponsorlessMatrixParent(t *testing.T, client, fake removalAgreementEngine, layout sponsorlessLayout) {
-	t.Helper()
-	ctx := context.Background()
-	removedSponsor, otherParent := writerRoot, writerRoot
-	switch layout {
-	case recruitUnder:
-		otherParent = writerChild
-	case recruitsMixed:
-		removedSponsor = writerChild
-	}
-	for _, e := range []removalAgreementEngine{client, fake} {
-		agreementRooted(treeTypeMatrix)(t, e)
-		placeInSlot(t, e, treeTypeMatrix, writerChild, writerRoot, writerRoot, 0, 200)
-		placeInSlot(t, e, treeTypeMatrix, writerRemoved, writerChild, removedSponsor, 0, 300)
-		placeInSlot(t, e, treeTypeMatrix, writerOther, otherParent, writerChild, 1, 400)
-	}
-	workerTaken, err := client.TakeSnapshot(ctx, writerTree)
-	require.NoError(t, err)
-	fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
-	require.NoError(t, err)
-	workerData := editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
-		x, r := a.slot(t, writerChild), a.slot(t, writerRoot)
-		a.Nodes[x].Sponsor = nil
-		a.Nodes[r].Sponsored = slices.DeleteFunc(a.Nodes[r].Sponsored, func(s int) bool { return s == x })
-	})
-	fakeData := editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
-		n := s.Nodes[writerChild]
-		n.SponsorUserID = nil
-		s.Nodes[writerChild] = n
-		s.Sponsored[writerRoot] = slices.DeleteFunc(s.Sponsored[writerRoot], func(id string) bool { return id == writerChild })
-	})
-	require.NoError(t, client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType, workerData), "the worker's restore")
-	require.NoError(t, fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType, fakeData))
-}
-
-func TestFakeWriterEngine_RefusesASponsorlessMatrixParentBeforeItsChildren(t *testing.T) {
-	for _, mode := range []PruningMode{PruningPromoteEarliest, PruningHoldingTank} {
-		t.Run(string(mode), func(t *testing.T) {
-			ctx := context.Background()
-			client := startWorker(t)
-			fake := newFakeWriterEngine()
-			restoreSponsorlessMatrixParent(t, client, fake, recruitOutside)
-
-			check := removeCheck(writerChild, mode)
-			workerCheck := client.CheckMutation(ctx, restoredTree, check)
-			fakeCheck := fake.CheckMutation(ctx, restoredTree, check)
-			_, workerApply := removeUser(client, restoredTree, writerChild, mode)
-			_, fakeApply := removeUser(fake, restoredTree, writerChild, mode)
-
-			require.Equal(t, "SPONSORLESS_WITH_RECRUITS", engineCodeOf(workerCheck), "the worker's check answer")
-			assert.Equal(t, engineErrorOf(workerCheck), engineErrorOf(workerApply), "the worker's apply against its check")
-			assert.Equal(t, engineErrorOf(workerCheck), engineErrorOf(fakeCheck), "check")
-			assert.Equal(t, engineErrorOf(workerApply), engineErrorOf(fakeApply), "apply")
-		})
-	}
-}
-
-func TestFakeWriterEngine_TanksASponsorlessParentWhoseRecruitsAreAllBelowIt(t *testing.T) {
-	ctx := context.Background()
-	client := startWorker(t)
-	fake := newFakeWriterEngine()
-	restoreSponsorlessMatrixParent(t, client, fake, recruitUnder)
-
-	check := removeCheck(writerChild, PruningHoldingTank)
-	require.NoError(t, client.CheckMutation(ctx, restoredTree, check), "the worker's check answer")
-	require.NoError(t, fake.CheckMutation(ctx, restoredTree, check), "the fake's check answer")
-	workerRes, err := client.RemoveMatrixNode(ctx, restoredTree, writerChild, PruningHoldingTank)
-	require.NoError(t, err, "the worker's answer")
-	fakeRes, err := fake.RemoveMatrixNode(ctx, restoredTree, writerChild, PruningHoldingTank)
-	require.NoError(t, err)
-
-	require.Equal(t, []string{writerRemoved, writerOther, writerChild}, workerRes.MovedToTank, "the worker's moved_to_tank")
-	assert.Equal(t, *workerRes, *fakeRes)
-
-	root, child := writerRoot, writerChild
-	workerTank := tankOf(t, client, restoredTree)
-	require.Equal(t, []HoldingTankEntryDTO{
-		{UserID: writerRemoved, SponsorUserID: &root, EnrolledAt: 300},
-		{UserID: writerOther, SponsorUserID: &child, EnrolledAt: 400},
-		{UserID: writerChild, EnrolledAt: 200},
-	}, workerTank, "the worker's tank")
-	assert.Equal(t, workerTank, tankOf(t, fake, restoredTree), "tank")
-	assert.Empty(t, workerLists(t, client, restoredTree), "the worker's recruit lists")
-	assert.Empty(t, fakeLists(t, fake, restoredTree), "the fake's recruit lists")
-}
-
-func TestFakeWriterEngine_CountsOnlyTheRecruitsATankRemovalLeavesBehind(t *testing.T) {
-	ctx := context.Background()
-	client := startWorker(t)
-	fake := newFakeWriterEngine()
-	restoreSponsorlessMatrixParent(t, client, fake, recruitsMixed)
-
-	check := removeCheck(writerChild, PruningHoldingTank)
-	workerCheck := client.CheckMutation(ctx, restoredTree, check)
-	fakeCheck := fake.CheckMutation(ctx, restoredTree, check)
-	_, workerApply := removeUser(client, restoredTree, writerChild, PruningHoldingTank)
-	_, fakeApply := removeUser(fake, restoredTree, writerChild, PruningHoldingTank)
-
-	require.Equal(t, "SPONSORLESS_WITH_RECRUITS", engineCodeOf(workerCheck), "the worker's check answer")
-	require.Contains(t, engineErrorOf(workerCheck), "Recruits that outlive it: 1", "the worker's check answer")
-	assert.Equal(t, engineErrorOf(workerCheck), engineErrorOf(workerApply), "the worker's apply against its check")
-	assert.Equal(t, engineErrorOf(workerCheck), engineErrorOf(fakeCheck), "check")
-	assert.Equal(t, engineErrorOf(workerApply), engineErrorOf(fakeApply), "apply")
 }
 
 // tombstone returns the one slot on the worker's free list.
@@ -880,16 +742,11 @@ func TestFakeWriterEngine_RefusesAnEarlierAbsentOwnersRecruitListFirst(t *testin
 		t.Run(treeType, func(t *testing.T) {
 			client := startWorker(t)
 			fake := newFakeWriterEngine()
-			mode := PruningMode("")
-			if treeType == treeTypeMatrix {
-				mode = PruningPromoteEarliest
-			}
 			for _, e := range []agreementEngine{client, fake} {
 				agreementRooted(treeType)(t, e)
 				placeInSlot(t, e, treeType, writerChild, writerRoot, writerRoot, 0, 200)
 				placeInSlot(t, e, treeType, writerOther, writerRoot, writerRoot, 1, 300)
-				_, err := removeUser(e, writerTree, writerChild, mode)
-				require.NoError(t, err)
+				require.NoError(t, seedDetach(ctx, e, writerTree, writerChild, ""))
 			}
 			workerTaken, err := client.TakeSnapshot(ctx, writerTree)
 			require.NoError(t, err)

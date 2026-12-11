@@ -219,9 +219,10 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -259,11 +260,14 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(2), 3).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2)
+            .unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(2), test_uuid(2), 0, 3)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         for i in 0..4 {
@@ -316,11 +320,14 @@ mod tests {
         let structure = test_matrix_structure(3, 2, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(2), 3).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2)
+            .unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(2), test_uuid(2), 0, 3)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         for i in 0..4 {
@@ -361,11 +368,14 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 2);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(2), 3).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2)
+            .unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(2), test_uuid(2), 0, 3)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         for i in 0..4 {
@@ -405,9 +415,10 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(
@@ -453,10 +464,12 @@ mod tests {
         });
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -499,10 +512,12 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -543,7 +558,7 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
 
         let mut snapshots = HashMap::new();
@@ -572,7 +587,7 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
 
         let mut snapshots = HashMap::new();
@@ -595,7 +610,7 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
 
         let mut snapshots = HashMap::new();
@@ -621,9 +636,10 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -648,51 +664,18 @@ mod tests {
         );
     }
 
-    /// A holding-tank entry is not placed, so it needs no snapshot.
-    #[test]
-    fn a_holding_tank_entry_needs_no_snapshot() {
-        let structure = test_matrix_structure(3, 9, 5);
-        let plan = test_plan(structure.clone());
-
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
-        tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.remove_node(test_uuid(1), crate::tree::matrix::PruningMode::HoldingTank)
-            .unwrap();
-        assert!(
-            !tree.contains(test_uuid(1)),
-            "node 1 must have left the tree"
-        );
-        assert_eq!(
-            tree.get_holding_tank(None).len(),
-            1,
-            "node 1 must be in the tank"
-        );
-
-        let mut snapshots = HashMap::new();
-        snapshots.insert(test_uuid(0), eligible_snapshot());
-
-        let result = calculate_matrix(
-            &tree,
-            &plan,
-            &structure,
-            &snapshots,
-            &[],
-            &crate::test_support::test_plan_identity(),
-        );
-        assert!(result.is_ok(), "got {result:?}");
-    }
-
     /// Pins that matrix refuses a placed node with no snapshot.
     #[test]
     fn missing_upline_snapshot_errors() {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -724,9 +707,10 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -765,9 +749,10 @@ mod tests {
             vec![],
         ));
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(
@@ -804,7 +789,7 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let mut plan = test_plan(structure.clone());
         plan.volume.base_currency = "ZZZ".to_string();
-        let tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let tree = MatrixTree::new(3).unwrap();
         let err = calculate_matrix(
             &tree,
             &plan,
@@ -822,9 +807,10 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(
@@ -862,9 +848,10 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(
@@ -909,7 +896,7 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
 
         let mut snapshots = HashMap::new();
@@ -950,7 +937,7 @@ mod tests {
         let plan = test_plan(structure.clone());
 
         // Width 2 against a structure declaring 3.
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
 
         let mut snapshots = HashMap::new();
@@ -986,9 +973,10 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -1021,9 +1009,10 @@ mod tests {
         structure.level_commission.volume_to_dollar_multiplier = Some(d!(2.0));
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -1057,10 +1046,12 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(0), 2).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(0), test_uuid(0), 1, 2)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         for i in 0..3 {
@@ -1104,14 +1095,17 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(0), 2).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(0), 3).unwrap();
-        // Node 4 sponsored by root, but root's slots are full.
-        // BFS spillover places under node 1.
-        tree.add_node(test_uuid(4), test_uuid(0), 4).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(0), test_uuid(0), 1, 2)
+            .unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(0), test_uuid(0), 2, 3)
+            .unwrap();
+        // Sponsored by root, placed under node 1.
+        tree.add_node_at(test_uuid(4), test_uuid(0), test_uuid(1), 0, 4)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         for i in 0..5 {
@@ -1149,9 +1143,10 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -1193,10 +1188,12 @@ mod tests {
         let eligibility = crate::commission::test_helpers::default_eligibility();
         let plan = multi_rank_plan(structure.clone(), eligibility);
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 2).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 2)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(
@@ -1268,13 +1265,17 @@ mod tests {
         };
         let plan = multi_rank_plan(structure.clone(), eligibility);
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(0), 2).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(0), 3).unwrap();
-        // Node 4: sponsored by root, but placed under node 1 (spillover).
-        tree.add_node(test_uuid(4), test_uuid(0), 4).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(0), test_uuid(0), 1, 2)
+            .unwrap();
+        tree.add_node_at(test_uuid(3), test_uuid(0), test_uuid(0), 2, 3)
+            .unwrap();
+        // Sponsored by root, placed under node 1.
+        tree.add_node_at(test_uuid(4), test_uuid(0), test_uuid(1), 0, 4)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         for i in 0..5 {
@@ -1312,7 +1313,7 @@ mod tests {
         // Config declares width 3; tree is built 2-wide.
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
-        let tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let tree = MatrixTree::new(2).unwrap();
 
         let snapshots = HashMap::new();
         let result = calculate_matrix(
@@ -1339,9 +1340,10 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -1377,9 +1379,10 @@ mod tests {
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
 
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         tree.add_root(test_uuid(0), 0).unwrap();
-        tree.add_node(test_uuid(1), test_uuid(0), 1).unwrap();
+        tree.add_node_at(test_uuid(1), test_uuid(0), test_uuid(0), 0, 1)
+            .unwrap();
 
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(0), eligible_snapshot());
@@ -1411,7 +1414,7 @@ mod tests {
         // only compiles because they are borrowed immutably.
         let structure = test_matrix_structure(3, 9, 5);
         let plan = test_plan(structure.clone());
-        let tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let tree = MatrixTree::new(2).unwrap();
         let snapshots = HashMap::new();
 
         let first = calculate_matrix(

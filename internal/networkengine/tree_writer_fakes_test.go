@@ -39,11 +39,8 @@ var (
 type fakeWriterEngine struct {
 	trees    map[string]*fakeEngineTree
 	checkErr error
-	checks   []Mutation
 	// calls logs the requests made, in order.
 	calls []string
-	// placements holds each placement call, in the form of its check.
-	placements []Mutation
 	// checkedSteps and appliedSteps hold the steps of each change set checked
 	// and applied, in order.
 	checkedSteps [][]ChangeStep
@@ -89,89 +86,6 @@ type fakeEngineTree struct {
 	kids map[string]int
 	// sponsored lists each sponsor's recruits in the order they were attached.
 	sponsored map[string][]string
-	tank      []HoldingTankEntryDTO
-}
-
-// tanked reports whether userID waits in the holding tank.
-func (t *fakeEngineTree) tanked(userID string) bool {
-	return slices.ContainsFunc(t.tank, func(e HoldingTankEntryDTO) bool { return e.UserID == userID })
-}
-
-// checkRoot refuses a root this tree cannot take.
-func (t *fakeEngineTree) checkRoot(userID string) error {
-	if userID == nilUserID {
-		return fakeEngineError("NIL_USER_ID", "user id is the nil UUID")
-	}
-	if t.root != "" {
-		return fakeEngineError(engineCodeRootAlreadyExists, "tree already has a root node")
-	}
-	if _, ok := t.nodes[userID]; ok {
-		return fakeEngineError(engineCodeUserAlreadyExists, "user %s already exists in tree", userID)
-	}
-	if t.tanked(userID) {
-		return fakeEngineError("USER_IN_HOLDING_TANK", "user %s is in the holding tank", userID)
-	}
-	return nil
-}
-
-// checkMatrixAddNode refuses a matrix add_node this tree cannot take.
-func (t *fakeEngineTree) checkMatrixAddNode(userID, sponsorID string) error {
-	if userID == nilUserID {
-		return fakeEngineError("NIL_USER_ID", "user id is the nil UUID")
-	}
-	if t.root == "" {
-		return fakeEngineError("TREE_EMPTY", "tree has no root node")
-	}
-	if _, ok := t.nodes[userID]; ok {
-		return fakeEngineError(engineCodeUserAlreadyExists, "user %s already exists in tree", userID)
-	}
-	if t.tanked(userID) {
-		return fakeEngineError("USER_IN_HOLDING_TANK", "user %s is in the holding tank", userID)
-	}
-	if _, ok := t.nodes[sponsorID]; !ok {
-		return fakeEngineError("SPONSOR_NOT_FOUND", "sponsor %s not found in tree", sponsorID)
-	}
-	return nil
-}
-
-// checkPlacement refuses a placement this tree cannot take.
-func (t *fakeEngineTree) checkPlacement(op, userID, parentID, sponsorID string, position int, hasPosition bool) error {
-	binary := op == "add_node" && t.treeType == treeTypeBinary
-	at := op == "add_node_at"
-	switch {
-	case at && t.treeType != treeTypeMatrix:
-		return fakeEngineError("INVALID_PARAMS", "add_node_at is only supported for matrix trees")
-	case op == "add_node" && t.treeType == treeTypeUnilevel && hasPosition:
-		return fakeEngineError("INVALID_PARAMS", "unilevel add_node carries position %d; unilevel trees have no slots", position)
-	case binary && (!hasPosition || position < 0):
-		return fakeEngineError("MISSING_PARAM", "missing position (required for binary)")
-	case userID == nilUserID:
-		return fakeEngineError("NIL_USER_ID", "user id is the nil UUID")
-	case at && t.root == "":
-		return fakeEngineError("TREE_EMPTY", "tree has no root node")
-	case at && position >= t.width:
-		return fakeEngineError("INVALID_POSITION", "position %d out of range for user %s (width %d)",
-			position, parentID, t.width)
-	case binary && position > 1:
-		return fakeEngineError("INVALID_POSITION", "position %d out of range for user %s (width 2)",
-			position, parentID)
-	}
-	if _, ok := t.nodes[userID]; ok {
-		return fakeEngineError(engineCodeUserAlreadyExists, "user %s already exists in tree", userID)
-	}
-	if t.tanked(userID) {
-		return fakeEngineError("USER_IN_HOLDING_TANK", "user %s is in the holding tank", userID)
-	}
-	if _, ok := t.nodes[parentID]; !ok {
-		return fakeEngineError(engineCodeUserNotFound, "user %s not found in tree", parentID)
-	}
-	if _, ok := t.nodes[sponsorID]; !ok {
-		return fakeEngineError("SPONSOR_NOT_FOUND", "sponsor %s not found in tree", sponsorID)
-	}
-	if (binary || at) && t.slotTaken(parentID, position) {
-		return fakeEngineError("POSITION_OCCUPIED", "position %d already occupied for user %s", position, parentID)
-	}
-	return nil
 }
 
 // nilUserID is the canonical spelling of the nil UUID.
@@ -202,17 +116,6 @@ func parseRequestUUID(field, value string) (string, error) {
 	return s[:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:], nil
 }
 
-// checkAddNodeAtPosition refuses an add_node_at position below 0 or above a u8.
-func checkAddNodeAtPosition(position int) error {
-	switch {
-	case position < 0:
-		return fakeEngineError("MISSING_PARAM", "missing position (required for add_node_at)")
-	case position > math.MaxUint8:
-		return fakeEngineError("INVALID_PARAMS", "position %d exceeds u8 limit", position)
-	}
-	return nil
-}
-
 func (t *fakeEngineTree) slotTaken(parentID string, position int) bool {
 	for _, node := range t.nodes {
 		if node.ParentUserID != nil && *node.ParentUserID == parentID && node.Position == position {
@@ -220,48 +123,6 @@ func (t *fakeEngineTree) slotTaken(parentID string, position int) bool {
 		}
 	}
 	return false
-}
-
-// checkRemoval refuses a unilevel or binary removal this tree cannot make.
-func (t *fakeEngineTree) checkRemoval(userID string) error {
-	if _, ok := t.nodes[userID]; !ok {
-		return fakeEngineError(engineCodeUserNotFound, "user %s not found in tree", userID)
-	}
-	if t.root == userID {
-		return fakeEngineError("CANNOT_REMOVE_ROOT", "cannot remove root node")
-	}
-	if n := t.childCount(userID); n > 0 {
-		return fakeEngineError("HAS_CHILDREN", "cannot remove user %s: has %d children (must remove children first)", userID, n)
-	}
-	return t.checkSponsorless(userID)
-}
-
-// checkMatrixRemoval refuses a matrix removal this tree cannot make in mode.
-func (t *fakeEngineTree) checkMatrixRemoval(userID string, mode PruningMode) error {
-	if _, ok := t.nodes[userID]; !ok {
-		return fakeEngineError(engineCodeUserNotFound, "user %s not found in tree", userID)
-	}
-	if t.root == userID {
-		return fakeEngineError("CANNOT_REMOVE_ROOT", "cannot remove root node")
-	}
-	if err := t.checkSponsorsSurvive(t.removalSet(userID, mode)); err != nil {
-		return err
-	}
-	if t.childCount(userID) > 0 &&
-		(t.treeType != treeTypeMatrix || (mode != PruningHoldingTank && mode != PruningPromoteEarliest)) {
-		return fmt.Errorf("fakeWriterEngine does not model a %s removal of %s, which has children, from a %s tree",
-			mode, userID, t.treeType)
-	}
-	return nil
-}
-
-// removalSet returns userID, followed in holding_tank mode on a matrix by
-// every node below it, breadth first.
-func (t *fakeEngineTree) removalSet(userID string, mode PruningMode) []string {
-	if t.treeType == treeTypeMatrix && mode == PruningHoldingTank {
-		return append([]string{userID}, t.descendants(userID)...)
-	}
-	return []string{userID}
 }
 
 // childrenBySlot returns userID's children in slot order.
@@ -294,195 +155,12 @@ func (t *fakeEngineTree) descendants(userID string) []string {
 	return found
 }
 
-// survivingSponsor returns the nearest sponsor up userID's chain that is not
-// in removed, or "" when the chain ends first.
-func (t *fakeEngineTree) survivingSponsor(userID string, removed map[string]bool) string {
-	sponsor := t.nodes[userID].SponsorUserID
-	for sponsor != nil && removed[*sponsor] {
-		sponsor = t.nodes[*sponsor].SponsorUserID
-	}
-	if sponsor == nil {
-		return ""
-	}
-	return *sponsor
-}
-
-// checkSponsorsSurvive refuses the removal of set when a member has a recruit
-// outside set and no surviving sponsor. It names the first such member.
-func (t *fakeEngineTree) checkSponsorsSurvive(set []string) error {
-	removed := make(map[string]bool, len(set))
-	for _, id := range set {
-		removed[id] = true
-	}
-	for _, id := range set {
-		outlive := 0
-		for _, recruit := range t.sponsored[id] {
-			if !removed[recruit] {
-				outlive++
-			}
-		}
-		if outlive > 0 && t.survivingSponsor(id, removed) == "" {
-			return sponsorlessError(id, outlive)
-		}
-	}
-	return nil
-}
-
-// tankSubtree moves userID and every node below it into the holding tank, and
-// returns what the removal changed.
-func (t *fakeEngineTree) tankSubtree(userID string) *MatrixRemovalResult {
-	set := t.removalSet(userID, PruningHoldingTank)
-	removed := make(map[string]bool, len(set))
-	for _, id := range set {
-		removed[id] = true
-	}
-	responsored := []Responsored{}
-	for _, id := range set {
-		target := t.survivingSponsor(id, removed)
-		for _, recruit := range t.sponsored[id] {
-			if removed[recruit] {
-				continue
-			}
-			pos := t.nodes[recruit]
-			newSponsor := target
-			pos.SponsorUserID = &newSponsor
-			t.setNode(recruit, pos)
-			t.sponsored[target] = append(t.sponsored[target], recruit)
-			responsored = append(responsored, Responsored{UserID: recruit, NewSponsorID: target})
-		}
-	}
-	moved := append(slices.Clone(set[1:]), userID)
-	for _, id := range moved {
-		node := t.nodes[id]
-		entry := HoldingTankEntryDTO{UserID: id, EnrolledAt: node.EnrolledAt}
-		if node.SponsorUserID != nil {
-			sponsor := *node.SponsorUserID
-			entry.SponsorUserID = &sponsor
-		}
-		t.tank = append(t.tank, entry)
-	}
-	for _, id := range set {
-		if sponsor := t.nodes[id].SponsorUserID; sponsor != nil && !removed[*sponsor] {
-			t.dropRecruit(*sponsor, id)
-		}
-		delete(t.sponsored, id)
-		t.deleteNode(id)
-	}
-	return &MatrixRemovalResult{Removed: userID, Repositioned: []string{}, MovedToTank: moved,
-		Relocated: []Relocation{}, Responsored: responsored}
-}
-
 // setSlot places userID at slot under parentID.
 func (t *fakeEngineTree) setSlot(userID, parentID string, slot int) {
 	node := t.nodes[userID]
 	parent := parentID
 	node.ParentUserID, node.Position = &parent, slot
 	t.setNode(userID, node)
-}
-
-// freeSlot returns the first empty slot in start's subtree, breadth first and
-// left to right.
-func (t *fakeEngineTree) freeSlot(start string) (string, int) {
-	queue := []string{start}
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		kids := t.childrenBySlot(id)
-		taken := make(map[int]bool, len(kids))
-		for _, kid := range kids {
-			taken[t.nodes[kid].Position] = true
-		}
-		for slot := range t.width {
-			if !taken[slot] {
-				return id, slot
-			}
-		}
-		queue = append(queue, kids...)
-	}
-	panic(fmt.Sprintf("fakeWriterEngine found no empty slot below %s at width %d", start, t.width))
-}
-
-// recomputeDepths sets the depth of start and every node below it.
-func (t *fakeEngineTree) recomputeDepths(start string) {
-	node := t.nodes[start]
-	node.Depth = t.nodes[*node.ParentUserID].Depth + 1
-	t.setNode(start, node)
-	for _, id := range t.descendants(start) {
-		child := t.nodes[id]
-		child.Depth = t.nodes[*child.ParentUserID].Depth + 1
-		t.setNode(id, child)
-	}
-}
-
-// relocations lists start and each node below it whose parent, slot or depth
-// differs from before, breadth first in slot order.
-func (t *fakeEngineTree) relocations(start string, before map[string]EnginePosition) []Relocation {
-	moved := []Relocation{}
-	for _, id := range append([]string{start}, t.descendants(start)...) {
-		now, was := t.nodes[id], before[id]
-		if *now.ParentUserID == *was.ParentUserID && now.Position == was.Position && now.Depth == was.Depth {
-			continue
-		}
-		moved = append(moved, Relocation{UserID: id, ParentID: *now.ParentUserID, Position: now.Position,
-			Depth: int(now.Depth)})
-	}
-	return moved
-}
-
-// promoteEarliest removes userID, which has children, and returns what the removal changed.
-func (t *fakeEngineTree) promoteEarliest(userID string) *MatrixRemovalResult {
-	removedNode := t.nodes[userID]
-	kids := t.childrenBySlot(userID)
-	promoted := kids[0]
-	for _, kid := range kids[1:] {
-		if t.nodes[kid].EnrolledAt < t.nodes[promoted].EnrolledAt {
-			promoted = kid
-		}
-	}
-	before := map[string]EnginePosition{}
-	for _, id := range t.descendants(userID) {
-		before[id] = t.nodes[id]
-	}
-	t.setSlot(promoted, *removedNode.ParentUserID, removedNode.Position)
-	repositioned := []string{}
-	for _, kid := range kids {
-		if kid == promoted {
-			continue
-		}
-		parent, slot := t.freeSlot(promoted)
-		t.setSlot(kid, parent, slot)
-		repositioned = append(repositioned, kid)
-	}
-	responsored := t.moveRecruits(userID)
-	t.deleteNode(userID)
-	t.recomputeDepths(promoted)
-	return &MatrixRemovalResult{Removed: userID, Promoted: &promoted, Repositioned: repositioned,
-		MovedToTank: []string{}, Relocated: t.relocations(promoted, before), Responsored: responsored}
-}
-
-// checkSponsorless refuses the removal of a user who has recruits and no sponsor.
-func (t *fakeEngineTree) checkSponsorless(userID string) error {
-	return t.sponsorlessWith(userID, len(t.sponsored[userID]))
-}
-
-// sponsorlessWith refuses the removal of a user with no sponsor whose removal
-// leaves outlive of its recruits behind.
-func (t *fakeEngineTree) sponsorlessWith(userID string, outlive int) error {
-	if outlive > 0 && t.nodes[userID].SponsorUserID == nil {
-		return sponsorlessError(userID, outlive)
-	}
-	return nil
-}
-
-// sponsorlessError refuses a removal that strands outlive recruits of userID.
-func sponsorlessError(userID string, outlive int) error {
-	return fakeEngineError("SPONSORLESS_WITH_RECRUITS",
-		"cannot remove user %s: no node in its sponsor chain survives this removal. Recruits that outlive it: %d",
-		userID, outlive)
-}
-
-func fakeMissingPruningMode() error {
-	return fakeEngineError("MISSING_PARAM", `missing pruning_mode (must be "promote_earliest" or "holding_tank")`)
 }
 
 func (t *fakeEngineTree) childCount(userID string) int {
@@ -568,29 +246,6 @@ func (t *fakeEngineTree) downlineCounts(userID string) map[string]int {
 	return counts
 }
 
-// moveRecruits takes userID off its sponsor's recruit list and moves its own
-// recruits onto that sponsor, in list order.
-func (t *fakeEngineTree) moveRecruits(userID string) []Responsored {
-	moved := []Responsored{}
-	sponsor := t.nodes[userID].SponsorUserID
-	if sponsor == nil {
-		delete(t.sponsored, userID)
-		return moved
-	}
-	target := *sponsor
-	t.dropRecruit(target, userID)
-	for _, recruit := range t.sponsored[userID] {
-		newSponsor := target
-		pos := t.nodes[recruit]
-		pos.SponsorUserID = &newSponsor
-		t.setNode(recruit, pos)
-		t.sponsored[target] = append(t.sponsored[target], recruit)
-		moved = append(moved, Responsored{UserID: recruit, NewSponsorID: target})
-	}
-	delete(t.sponsored, userID)
-	return moved
-}
-
 // dropRecruit takes userID off sponsorID's recruit list.
 func (t *fakeEngineTree) dropRecruit(sponsorID, userID string) {
 	list := slices.DeleteFunc(t.sponsored[sponsorID], func(id string) bool { return id == userID })
@@ -660,159 +315,6 @@ func (f *fakeWriterEngine) CreateMatrixTree(_ context.Context, structure string,
 	}
 	f.trees[structure].width = width
 	return nil
-}
-
-func (f *fakeWriterEngine) AddRoot(_ context.Context, structure, userID string, enrolledAt int64) error {
-	if err, ok := f.failAddOnce[userID]; ok {
-		delete(f.failAddOnce, userID)
-		return err
-	}
-	if err, ok := f.failAdd[userID]; ok {
-		return err
-	}
-	userID, err := parseRequestUUID("user_id", userID)
-	if err != nil {
-		return err
-	}
-	t, err := f.tree(structure)
-	if err != nil {
-		return err
-	}
-	if err := t.checkRoot(userID); err != nil {
-		return err
-	}
-	t.root = userID
-	t.setNode(userID, EnginePosition{UserID: userID, EnrolledAt: enrolledAt})
-	return nil
-}
-
-func (f *fakeWriterEngine) place(op, structure, userID, parentID, sponsorID string, position int, hasPosition bool, enrolledAt int64) error {
-	if err, ok := f.failAddOnce[userID]; ok {
-		delete(f.failAddOnce, userID)
-		return err
-	}
-	if err, ok := f.failAdd[userID]; ok {
-		return err
-	}
-	t, userID, parentID, sponsorID, err := f.placementTree(op, structure, userID, parentID, sponsorID, position)
-	if err != nil {
-		return err
-	}
-	if op == "add_node" && t.treeType == treeTypeMatrix {
-		if err := t.checkMatrixAddNode(userID, sponsorID); err != nil {
-			return err
-		}
-		parentID, position = t.freeSlot(sponsorID)
-	} else if err := t.checkPlacement(op, userID, parentID, sponsorID, position, hasPosition); err != nil {
-		return err
-	}
-	if t.treeType == treeTypeUnilevel {
-		position = t.childCount(parentID)
-	}
-	p, s := parentID, sponsorID
-	t.setNode(userID, EnginePosition{
-		UserID: userID, ParentUserID: &p, SponsorUserID: &s,
-		Position: position, Depth: t.nodes[parentID].Depth + 1, EnrolledAt: enrolledAt,
-	})
-	t.sponsored[sponsorID] = append(t.sponsored[sponsorID], userID)
-	return nil
-}
-
-// placementTree parses a placement's IDs and looks up its tree, and returns the
-// tree with the IDs in their canonical spelling.
-func (f *fakeWriterEngine) placementTree(op, structure, userID, parentID, sponsorID string, position int) (*fakeEngineTree, string, string, string, error) {
-	var err error
-	if userID, err = parseRequestUUID("user_id", userID); err != nil {
-		return nil, "", "", "", err
-	}
-	if sponsorID, err = parseRequestUUID("sponsor_id", sponsorID); err != nil {
-		return nil, "", "", "", err
-	}
-	if op == "add_node_at" {
-		if parentID, err = parseRequestUUID("parent_id", parentID); err != nil {
-			return nil, "", "", "", err
-		}
-		if err := checkAddNodeAtPosition(position); err != nil {
-			return nil, "", "", "", err
-		}
-	}
-	t, err := f.tree(structure)
-	if err != nil {
-		return nil, "", "", "", err
-	}
-	// A matrix add_node leaves its parent unparsed, so a malformed one is not refused here.
-	if op == "add_node" && t.treeType != treeTypeMatrix {
-		if parentID, err = parseRequestUUID("parent_id", parentID); err != nil {
-			return nil, "", "", "", err
-		}
-	}
-	return t, userID, parentID, sponsorID, nil
-}
-
-func (f *fakeWriterEngine) AddNode(_ context.Context, structure, userID, parentID, sponsorID string, enrolledAt int64, opts ...AddNodeOption) error {
-	params := map[string]any{}
-	for _, opt := range opts {
-		opt(params)
-	}
-	position, hasPosition := params["position"].(int)
-	f.placements = append(f.placements, CheckAddNode(userID, parentID, sponsorID, enrolledAt, opts...))
-	return f.place("add_node", structure, userID, parentID, sponsorID, position, hasPosition, enrolledAt)
-}
-
-func (f *fakeWriterEngine) AddNodeAt(_ context.Context, structure, userID, parentID, sponsorID string, position int, enrolledAt int64) error {
-	f.placements = append(f.placements, CheckAddNodeAt(userID, parentID, sponsorID, position, enrolledAt))
-	return f.place("add_node_at", structure, userID, parentID, sponsorID, position, true, enrolledAt)
-}
-
-func (f *fakeWriterEngine) RemoveNode(_ context.Context, structure, userID string) ([]Responsored, error) {
-	userID, err := parseRequestUUID("user_id", userID)
-	if err != nil {
-		return nil, err
-	}
-	t, err := f.tree(structure)
-	if err != nil {
-		return nil, err
-	}
-	if t.treeType == treeTypeMatrix {
-		return nil, fakeMissingPruningMode()
-	}
-	if err := t.checkRemoval(userID); err != nil {
-		return nil, err
-	}
-	moved := t.moveRecruits(userID)
-	t.closeSiblingGap(userID)
-	t.deleteNode(userID)
-	return moved, nil
-}
-
-// RemoveMatrixNode removes a matrix node in mode.
-func (f *fakeWriterEngine) RemoveMatrixNode(_ context.Context, structure, userID string, mode PruningMode) (*MatrixRemovalResult, error) {
-	userID, err := parseRequestUUID("user_id", userID)
-	if err != nil {
-		return nil, err
-	}
-	t, err := f.tree(structure)
-	if err != nil {
-		return nil, err
-	}
-	if err := t.checkMatrixRemoval(userID, mode); err != nil {
-		return nil, err
-	}
-	if mode == PruningHoldingTank && t.treeType == treeTypeMatrix {
-		return t.tankSubtree(userID), nil
-	}
-	if mode == PruningPromoteEarliest && t.treeType == treeTypeMatrix && t.childCount(userID) > 0 {
-		return t.promoteEarliest(userID), nil
-	}
-	moved := t.moveRecruits(userID)
-	t.closeSiblingGap(userID)
-	t.deleteNode(userID)
-	result := &MatrixRemovalResult{Removed: userID, Repositioned: []string{}, MovedToTank: []string{},
-		Relocated: []Relocation{}, Responsored: moved}
-	if mode == PruningHoldingTank {
-		result.MovedToTank = []string{userID}
-	}
-	return result, nil
 }
 
 func (f *fakeWriterEngine) GetPosition(_ context.Context, structure, userID string) (*EnginePosition, error) {
@@ -887,55 +389,6 @@ func (f *fakeWriterEngine) GetDownline(_ context.Context, structure, userID stri
 		}
 	}
 	return out, nil
-}
-
-func (f *fakeWriterEngine) CheckMutation(_ context.Context, structure string, m Mutation) error {
-	f.calls = append(f.calls, "check "+m.op)
-	f.checks = append(f.checks, m)
-	user, _ := m.params["user_id"].(string)
-	if m.op == "add_node" || m.op == "add_node_at" {
-		parent, _ := m.params["parent_id"].(string)
-		sponsor, _ := m.params["sponsor_id"].(string)
-		position, hasPosition := m.params["position"].(int)
-		t, user, parent, sponsor, err := f.placementTree(m.op, structure, user, parent, sponsor, position)
-		if err != nil {
-			return err
-		}
-		if m.op == "add_node" && t.treeType == treeTypeMatrix {
-			return fakeEngineError("UNSUPPORTED_OP", "check_mutation does not cover add_node on matrix trees")
-		}
-		if err := t.checkPlacement(m.op, user, parent, sponsor, position, hasPosition); err != nil {
-			return err
-		}
-		return f.checkErr
-	}
-	user, err := parseRequestUUID("user_id", user)
-	if err != nil {
-		return err
-	}
-	t, err := f.tree(structure)
-	if err != nil {
-		return err
-	}
-	switch m.op {
-	case "add_root":
-		if err := t.checkRoot(user); err != nil {
-			return err
-		}
-	case "remove_node":
-		if t.treeType == treeTypeMatrix {
-			mode, ok := m.params["pruning_mode"].(string)
-			if !ok {
-				return fakeMissingPruningMode()
-			}
-			if err := t.checkMatrixRemoval(user, PruningMode(mode)); err != nil {
-				return err
-			}
-		} else if err := t.checkRemoval(user); err != nil {
-			return err
-		}
-	}
-	return f.checkErr
 }
 
 // writerEnv holds the stores one test's writes share.
@@ -1215,9 +668,9 @@ func TestFakeWriterEngine_GetDownlineReturnsEveryDescendant(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
 	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerOther, writerChild, writerChild, 3))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerChild, writerRoot, writerRoot, 2))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerOther, writerChild, writerChild, 3))
 
 	got, err := engine.GetDownline(ctx, writerTree, writerRoot, 0)
 
@@ -1232,9 +685,9 @@ func TestFakeWriterEngine_GetDownlineStopsAtTheDepthAsked(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
 	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerOther, writerChild, writerChild, 3))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerChild, writerRoot, writerRoot, 2))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerOther, writerChild, writerChild, 3))
 
 	got, err := engine.GetDownline(ctx, writerTree, writerRoot, 1)
 
@@ -1245,9 +698,9 @@ func TestFakeWriterEngine_GetDownlineStopsAtTheDepthAsked(t *testing.T) {
 func TestFakeWriterEngine_ListsRecruitsInTheOrderTheyArePlaced(t *testing.T) {
 	engine := newRootedFakeEngine(t, treeTypeUnilevel)
 	ctx := context.Background()
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerOther, writerRoot, writerChild, 3))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerRemoved, writerRoot, writerRoot, 4))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerChild, writerRoot, writerRoot, 2))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerOther, writerRoot, writerChild, 3))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerRemoved, writerRoot, writerRoot, 4))
 
 	assert.Equal(t, map[string][]string{
 		writerRoot:  {writerChild, writerRemoved},
@@ -1262,7 +715,7 @@ func TestFakeWriterEngine_PlacesIntoARestoredRootOnlyTree(t *testing.T) {
 		`","depth":0,"enrolled_at":1}}}`
 	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, testSnapshotFormat, treeTypeUnilevel, json.RawMessage(data)))
 
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerChild, writerRoot, writerRoot, 2))
 
 	assert.Equal(t, []string{writerChild}, engine.trees[writerTree].sponsored[writerRoot])
 }
@@ -1787,15 +1240,6 @@ func checkUnilevelSiblingPositions(snap fakeSnapshot) error {
 	return nil
 }
 
-// GetHoldingTank returns the tank the fake's structure holds.
-func (f *fakeWriterEngine) GetHoldingTank(_ context.Context, structure, _ string) ([]HoldingTankEntryDTO, error) {
-	t, err := f.tree(structure)
-	if err != nil {
-		return nil, err
-	}
-	return append([]HoldingTankEntryDTO{}, t.tank...), nil
-}
-
 func (f *fakeWriterEngine) DropStructure(_ context.Context, structure string) (bool, error) {
 	f.calls = append(f.calls, "drop_structure")
 	if f.dropErr != nil {
@@ -1941,7 +1385,7 @@ func TestFakeWriterEngine_RestoresWhatItSnapshotted(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
 	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
 	taken, err := engine.TakeSnapshot(ctx, writerTree)
 	require.NoError(t, err)
 	assert.Equal(t, treeTypeUnilevel, taken.TreeType)
@@ -1954,39 +1398,24 @@ func TestFakeWriterEngine_RestoresWhatItSnapshotted(t *testing.T) {
 	pos, err := engine.GetPosition(ctx, writerTree, writerRoot)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), pos.EnrolledAt)
-	assert.True(t, isEngineCode(engine.AddRoot(ctx, writerTree, writerOther, 2), engineCodeRootAlreadyExists))
-	assert.True(t, isEngineCode(engine.CheckMutation(ctx, writerTree,
-		CheckAddNodeAt(writerOther, writerRoot, writerRoot, 0, 2)), "INVALID_PARAMS"),
-		"add_node_at on the restored tree was not refused with INVALID_PARAMS; the restored tree type is %q",
-		engine.trees[writerTree].treeType)
+	requireStepRefusal(t, seedRoot(ctx, engine, writerTree, writerOther, 2), engineCodeRootAlreadyExists)
+	requireStepRefusal(t, engine.CheckChange(ctx, writerTree,
+		NewChangeSet().Place(writerOther, writerRoot, intPtr(0), writerRoot, 2).Steps()), "POSITION_NOT_ALLOWED")
 	err = engine.RestoreSnapshot(ctx, writerTree, taken.Format, taken.TreeType, taken.Data)
 	assert.True(t, isEngineCode(err, engineCodeTreeExists))
 }
 
 func TestFakeWriterEngine_AcceptsAFreeSlotBesideAHeldOne(t *testing.T) {
 	ctx := context.Background()
-	for name, tc := range map[string]struct {
-		treeType string
-		place    func(*fakeWriterEngine) error
-		check    Mutation
-	}{
-		"matrix": {treeTypeMatrix,
-			func(e *fakeWriterEngine) error {
-				return e.AddNodeAt(ctx, writerTree, writerOther, writerRoot, writerRoot, 1, 3)
-			},
-			CheckAddNodeAt(writerOther, writerRoot, writerRoot, 1, 3)},
-		"binary": {treeTypeBinary,
-			func(e *fakeWriterEngine) error {
-				return e.AddNode(ctx, writerTree, writerOther, writerRoot, writerRoot, 3, WithPosition(1))
-			},
-			CheckAddNode(writerOther, writerRoot, writerRoot, 3, WithPosition(1))},
-	} {
-		t.Run(name, func(t *testing.T) {
+	steps := NewChangeSet().Place(writerOther, writerRoot, intPtr(1), writerRoot, 3).Steps()
+	for _, treeType := range []string{treeTypeMatrix, treeTypeBinary} {
+		t.Run(treeType, func(t *testing.T) {
 			engine := newFakeWriterEngine()
-			agreementWithChild(tc.treeType)(t, engine)
+			agreementWithChild(treeType)(t, engine)
 
-			require.NoError(t, engine.CheckMutation(ctx, writerTree, tc.check))
-			require.NoError(t, tc.place(engine))
+			require.NoError(t, engine.CheckChange(ctx, writerTree, steps))
+			_, err := engine.ApplyChange(ctx, writerTree, steps, seedEvent)
+			require.NoError(t, err)
 			assert.Equal(t, 1, engine.trees[writerTree].nodes[writerOther].Position)
 		})
 	}
@@ -1996,11 +1425,10 @@ func TestFakeWriterEngine_RestoresATreeAfterASponsorIsRemoved(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
 	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerChild, writerRoot, writerRoot, 2))
-	require.NoError(t, engine.AddNode(ctx, writerTree, writerOther, writerRoot, writerChild, 3))
-	_, err := engine.RemoveNode(ctx, writerTree, writerChild)
-	require.NoError(t, err)
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerChild, writerRoot, writerRoot, 2))
+	require.NoError(t, seedNode(ctx, engine, writerTree, writerOther, writerRoot, writerChild, 3))
+	require.NoError(t, seedDetach(ctx, engine, writerTree, writerChild, writerRoot, writerOther))
 	taken, err := engine.TakeSnapshot(ctx, writerTree)
 	require.NoError(t, err)
 	_, err = engine.DropStructure(ctx, writerTree)
@@ -2030,43 +1458,27 @@ func TestFakeWriterEngine_RefusesASnapshotWithAnAbsentParent(t *testing.T) {
 func TestFakeWriterEngine_NumbersUnilevelChildrenInAttachOrder(t *testing.T) {
 	late := testUserUUID(81)
 	grandchildren := []string{testUserUUID(82), testUserUUID(83), testUserUUID(84)}
-	for _, tc := range []struct {
-		name   string
-		remove func(*fakeWriterEngine) error
-	}{
-		{"remove_node", func(e *fakeWriterEngine) error {
-			_, err := e.RemoveNode(context.Background(), writerTree, writerChild)
-			return err
-		}},
-		{"remove_matrix_node", func(e *fakeWriterEngine) error {
-			_, err := e.RemoveMatrixNode(context.Background(), writerTree, writerChild, PruningPromoteEarliest)
-			return err
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			engine := newFakeWriterEngine()
-			require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-			require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
-			for _, user := range []string{writerOther, writerChild, writerRemoved} {
-				require.NoError(t, engine.AddNode(ctx, writerTree, user, writerRoot, writerRoot, 2))
-			}
-			for _, user := range grandchildren {
-				require.NoError(t, engine.AddNode(ctx, writerTree, user, writerOther, writerOther, 2))
-			}
-			require.NoError(t, tc.remove(engine))
-			require.NoError(t, engine.AddNode(ctx, writerTree, late, writerRoot, writerRoot, 3))
-
-			positions := map[string]int{}
-			for _, user := range append([]string{writerOther, writerRemoved, late}, grandchildren...) {
-				pos, err := engine.GetPosition(ctx, writerTree, user)
-				require.NoError(t, err)
-				positions[user] = pos.Position
-			}
-			assert.Equal(t, map[string]int{writerOther: 0, writerRemoved: 1, late: 2,
-				grandchildren[0]: 0, grandchildren[1]: 1, grandchildren[2]: 2}, positions)
-		})
+	ctx := context.Background()
+	engine := newFakeWriterEngine()
+	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
+	for _, user := range []string{writerOther, writerChild, writerRemoved} {
+		require.NoError(t, seedNode(ctx, engine, writerTree, user, writerRoot, writerRoot, 2))
 	}
+	for _, user := range grandchildren {
+		require.NoError(t, seedNode(ctx, engine, writerTree, user, writerOther, writerOther, 2))
+	}
+	require.NoError(t, seedDetach(ctx, engine, writerTree, writerChild, ""))
+	require.NoError(t, seedNode(ctx, engine, writerTree, late, writerRoot, writerRoot, 3))
+
+	positions := map[string]int{}
+	for _, user := range append([]string{writerOther, writerRemoved, late}, grandchildren...) {
+		pos, err := engine.GetPosition(ctx, writerTree, user)
+		require.NoError(t, err)
+		positions[user] = pos.Position
+	}
+	assert.Equal(t, map[string]int{writerOther: 0, writerRemoved: 1, late: 2,
+		grandchildren[0]: 0, grandchildren[1]: 1, grandchildren[2]: 2}, positions)
 }
 
 func TestFakeWriterEngine_RefusesUnilevelSiblingsOutOfSequence(t *testing.T) {
@@ -2114,9 +1526,9 @@ func unilevelSiblingSnapshot(t *testing.T, positions []int, otherDepth uint32) (
 	ctx := context.Background()
 	engine := newFakeWriterEngine()
 	require.NoError(t, engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
 	for _, user := range []string{writerChild, writerOther} {
-		require.NoError(t, engine.AddNode(ctx, writerTree, user, writerRoot, writerRoot, 2))
+		require.NoError(t, seedNode(ctx, engine, writerTree, user, writerRoot, writerRoot, 2))
 	}
 	taken, err := engine.TakeSnapshot(ctx, writerTree)
 	require.NoError(t, err)
@@ -2136,7 +1548,7 @@ func TestFakeWriterEngine_RestoresAMatrixWithItsWidth(t *testing.T) {
 	engine := newFakeWriterEngine()
 	ctx := context.Background()
 	require.NoError(t, engine.CreateMatrixTree(ctx, writerTree, 5, "breadth_first"))
-	require.NoError(t, engine.AddRoot(ctx, writerTree, writerRoot, 1))
+	require.NoError(t, seedRoot(ctx, engine, writerTree, writerRoot, 1))
 	taken, err := engine.TakeSnapshot(ctx, writerTree)
 	require.NoError(t, err)
 	_, err = engine.DropStructure(ctx, writerTree)
@@ -2144,9 +1556,13 @@ func TestFakeWriterEngine_RestoresAMatrixWithItsWidth(t *testing.T) {
 
 	require.NoError(t, engine.RestoreSnapshot(ctx, writerTree, taken.Format, taken.TreeType, taken.Data))
 
-	require.NoError(t, engine.CheckMutation(ctx, writerTree, CheckAddNodeAt(writerChild, writerRoot, writerRoot, 4, 2)))
-	err = engine.CheckMutation(ctx, writerTree, CheckAddNodeAt(writerChild, writerRoot, writerRoot, 5, 2))
-	requireEngineRefusal(t, err, "INVALID_POSITION", "position 5 out of range for user "+writerRoot+" (width 5)")
+	placeAt := func(position int) []ChangeStep {
+		return NewChangeSet().Place(writerChild, writerRoot, &position, writerRoot, 2).Steps()
+	}
+	require.NoError(t, engine.CheckChange(ctx, writerTree, placeAt(4)))
+	err = engine.CheckChange(ctx, writerTree, placeAt(5))
+	requireEngineRefusal(t, err, engineCodeChangeStepRefused,
+		"step 0 (place) refused: INVALID_POSITION: position 5 out of range for user "+writerRoot+" (width 5)")
 }
 
 func TestFakeWriterEngine_RefusesAMatrixSnapshotWithoutAUsableWidth(t *testing.T) {
@@ -2245,20 +1661,9 @@ func TestFakeWriterEngine_RefusesARootOnAnAbsentStructure(t *testing.T) {
 	defer func() { _ = client.Stop() }()
 	fake := newFakeWriterEngine()
 
-	workerErr := client.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix())
-	fakeErr := fake.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix())
+	workerErr := seedRoot(ctx, client, writerTree, writerRoot, writeTime.Unix())
+	fakeErr := seedRoot(ctx, fake, writerTree, writerRoot, writeTime.Unix())
 
 	require.Equal(t, "STRUCTURE_NOT_FOUND", engineCodeOf(workerErr), "the worker's answer")
 	assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr))
-}
-
-func TestFakeWriterEngine_RefusesAMatrixRemovalCheckWithNoMode(t *testing.T) {
-	ctx := context.Background()
-	f := newFakeWriterEngine()
-	require.NoError(t, f.CreateMatrixTree(ctx, writerTree, 3, "breadth_first"))
-	require.NoError(t, f.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix()))
-	require.NoError(t, f.AddNodeAt(ctx, writerTree, writerChild, writerRoot, writerRoot, 0, writeTime.Unix()))
-
-	assert.True(t, isEngineCode(f.CheckMutation(ctx, writerTree, CheckRemoveNode(writerChild)), "MISSING_PARAM"))
-	assert.NoError(t, f.CheckMutation(ctx, writerTree, CheckRemoveMatrixNode(writerChild, PruningHoldingTank)))
 }

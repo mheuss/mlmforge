@@ -40,7 +40,7 @@ impl UnilevelTree {
     }
 
     /// Refuses a root this tree cannot take. Changes nothing.
-    pub fn check_add_root(&self, user_id: Uuid) -> Result<(), TreeError> {
+    pub(crate) fn check_add_root(&self, user_id: Uuid) -> Result<(), TreeError> {
         Arena::check_user_id(user_id)?;
         if self.arena.root.is_some() {
             return Err(TreeError::RootAlreadyExists);
@@ -78,7 +78,7 @@ impl UnilevelTree {
     }
 
     /// Refuses a placement this tree cannot take. Changes nothing.
-    pub fn check_add_node(
+    pub(crate) fn check_add_node(
         &self,
         user_id: Uuid,
         parent_id: Uuid,
@@ -133,7 +133,7 @@ impl UnilevelTree {
     }
 
     /// Refuses a removal this tree cannot make. Changes nothing.
-    pub fn check_remove_node(&self, user_id: Uuid) -> Result<(), TreeError> {
+    pub(crate) fn check_remove_node(&self, user_id: Uuid) -> Result<(), TreeError> {
         let idx = self.arena.resolve(user_id)?;
         if self.arena.root == Some(idx) {
             return Err(TreeError::CannotRemoveRoot);
@@ -153,7 +153,7 @@ impl UnilevelTree {
     }
 
     /// Removes a leaf node, other than the root, from the tree.
-    pub fn remove_node(&mut self, user_id: Uuid) -> Result<Vec<Responsored>, TreeError> {
+    pub(crate) fn remove_node(&mut self, user_id: Uuid) -> Result<Vec<Responsored>, TreeError> {
         self.check_remove_node(user_id)?;
         self.remove_node_allowing_root(user_id)
     }
@@ -1181,6 +1181,27 @@ mod tests {
         tree.arena.node_mut(root).sponsored.clear();
 
         assert!(tree.remove_node(test_uuid(2)).is_ok());
+    }
+
+    #[test]
+    fn removing_a_sponsorless_node_with_recruits_is_refused_and_changes_nothing() {
+        let mut tree = UnilevelTree::new();
+        let root = tree.add_root(test_uuid(1), 0).unwrap();
+        let two = tree
+            .add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1)
+            .unwrap();
+        tree.add_node(test_uuid(3), test_uuid(1), test_uuid(2), 2)
+            .unwrap();
+        tree.arena.node_mut(two).sponsor = None;
+        tree.arena.node_mut(root).sponsored.clear();
+        let before = serde_json::to_value(&tree).unwrap();
+        let refused = TreeError::SponsorlessWithRecruits {
+            user_id: test_uuid(2),
+            surviving_sponsored: 1,
+        };
+
+        assert_eq!(tree.remove_node(test_uuid(2)), Err(refused));
+        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
     }
 
     #[test]

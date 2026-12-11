@@ -95,7 +95,7 @@ func TestTreeWriter_AWriteRefusesAPendingRejectionBeforeCheckingTheMutation(t *t
 	require.EqualError(t, err, pendingMessage(rejection, stuck, 2))
 	var pending *RejectionPendingError
 	require.ErrorAs(t, err, &pending)
-	assert.Empty(t, engine.checks, "check_mutation ran against an engine loaded with the rejected event's state")
+	assert.Empty(t, engine.checkedSteps, "check_change ran against an engine loaded with the rejected event's state")
 	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 4)
 	row, err := env.store.GetNode(context.Background(), writerTree, writerChild)
 	require.NoError(t, err)
@@ -179,7 +179,7 @@ func TestTreeWriter_AStoreAheadOfAStreamEndingRejectionMeetsTheFence(t *testing.
 	assert.Equal(t, want, *moved)
 	require.ErrorAs(t, loadErr, &moved)
 	assert.Equal(t, want, *moved)
-	assert.Empty(t, engine.checks)
+	assert.Empty(t, engine.checkedSteps)
 }
 
 func TestTreeWriter_APendingRejectionOnATreeWithNoProjectionRowIsRefused(t *testing.T) {
@@ -333,7 +333,7 @@ func TestTreeWriter_AStoreThreeBehindAStreamEndingRejectionMeetsTheFence(t *test
 	assert.Equal(t, want, *moved)
 	require.ErrorAs(t, loadErr, &moved)
 	assert.Equal(t, want, *moved)
-	assert.Empty(t, engine.checks)
+	assert.Empty(t, engine.checkedSteps)
 }
 
 func TestTreeWriter_ARejectionAtVersion3WithNoProjectionRowMeetsTheFence(t *testing.T) {
@@ -353,7 +353,7 @@ func TestTreeWriter_ARejectionAtVersion3WithNoProjectionRowMeetsTheFence(t *test
 	assert.Equal(t, want, *missing)
 	require.ErrorAs(t, loadErr, &missing)
 	assert.Equal(t, want, *missing)
-	assert.Empty(t, engine.checks)
+	assert.Empty(t, engine.checkedSteps)
 }
 
 func TestTreeWriter_APendingRejectionWhosePayloadDoesNotDecodeIsRefused(t *testing.T) {
@@ -478,7 +478,7 @@ func TestTreeWriterReject_RejectsAPlacementWhoseRowStopsTheLoad(t *testing.T) {
 	assert.Equal(t, int64(3), res.Version)
 	var rejected *TreeLoadRejectedError
 	require.ErrorAs(t, res.RetryErr, &rejected)
-	assert.Empty(t, engine.checks)
+	assert.Empty(t, engine.checkedSteps)
 	rejection, p := rejectionIn(t, env)
 	assert.Equal(t, res.EventID, rejection.ID)
 	assert.Equal(t, EventRejectedPayload{
@@ -574,9 +574,7 @@ func TestReject_RemovalLeavesUserActive(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, row, "rejecting the removal took the user out of the tree")
 	assert.Equal(t, placed.EventID, row.ID)
-	stamped, err := env.store.GetNodeByRemovalEvent(context.Background(), writerTree, removal.ID)
-	require.NoError(t, err)
-	assert.Nil(t, stamped)
+	assert.Nil(t, row.RemovedByEventID)
 
 	next, _ := env.writer()
 	_, err = next.Place(context.Background(), PlaceRequest{
@@ -630,7 +628,7 @@ func TestTreeWriterReject_RefusesARetryErrorThatIsNotEvidence(t *testing.T) {
 		}},
 		{"a cancelled engine call", func(env *writerEnv) *TreeWriter {
 			w, engine := env.writer()
-			engine.failAdd[writerChild] = fmt.Errorf("add_node: %w", context.Canceled)
+			engine.failAdd[writerChild] = fmt.Errorf("apply_change: %w", context.Canceled)
 			return w
 		}},
 		{"an engine call past its deadline", func(env *writerEnv) *TreeWriter {
@@ -1220,7 +1218,7 @@ func TestTreeWriterReject_AFailedDropIsNotEvidence(t *testing.T) {
 	stuck := unprojectedRemoval(t, env)
 	seeding := newFakeWriterEngine()
 	require.NoError(t, seeding.CreateTree(ctx, writerTree, treeTypeUnilevel))
-	require.NoError(t, seeding.AddRoot(ctx, writerTree, writerRoot, writeTime.Unix()))
+	require.NoError(t, seedRoot(ctx, seeding, writerTree, writerRoot, writeTime.Unix()))
 	taken, err := seeding.TakeSnapshot(ctx, writerTree)
 	require.NoError(t, err)
 	requireStored(t, ctx, env.snapshots, Snapshot{TreeID: writerTree, Version: 2, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})

@@ -47,10 +47,6 @@ pub(crate) trait ChangeTree {
     fn add_slot_entry(&mut self, j: &mut Journal, idx: NodeIndex);
     /// Removes a tombstoned node's slot entry.
     fn remove_slot_entry(&mut self, j: &mut Journal, idx: NodeIndex);
-    /// Refuses a user this tree cannot place.
-    fn check_new_user(&self, _user_id: Uuid) -> Result<(), TreeError> {
-        Ok(())
-    }
     /// True when `parent`'s slot entry disagrees with its `children`, or holds one child twice.
     fn slot_conflict(&self, _parent: NodeIndex) -> bool {
         false
@@ -585,7 +581,6 @@ mod tests {
         assert_eq!(v["tombstoned"][0], test_uuid(2).to_string());
     }
 
-    use crate::config::matrix::SpilloverDirection;
     use crate::test_support::change_set::ChangeSetBuilder;
     use crate::tree::binary::BinaryTree;
     use crate::tree::matrix::MatrixTree;
@@ -648,7 +643,7 @@ mod tests {
     }
 
     fn mat() -> MatrixTree {
-        rooted(MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap())
+        rooted(MatrixTree::new(2).unwrap())
     }
 
     fn snapshot<T: serde::Serialize>(tree: &T) -> serde_json::Value {
@@ -1442,7 +1437,7 @@ mod tests {
     change_set_properties!(
         matrix_change_sets,
         MatrixTree,
-        MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap(),
+        MatrixTree::new(3).unwrap(),
         3,
         true
     );

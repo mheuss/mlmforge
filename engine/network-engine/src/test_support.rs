@@ -302,7 +302,6 @@ pub mod change_set {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::config::matrix::SpilloverDirection;
         use crate::tree::binary::BinaryTree;
         use crate::tree::change::ChangeSets;
         use crate::tree::matrix::MatrixTree;
@@ -335,7 +334,7 @@ pub mod change_set {
             assert_eq!(entries[1].sponsor_id, Some(u(1)));
             assert_eq!(entries[1].position, Some(0));
 
-            let mut matrix = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+            let mut matrix = MatrixTree::new(2).unwrap();
             matrix.apply_change(&two_nodes(Some(1))).unwrap();
             let entries = matrix.get_subtree(u(1)).unwrap();
             assert_eq!(entries.len(), 2);

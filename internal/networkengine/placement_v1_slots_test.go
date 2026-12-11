@@ -29,6 +29,19 @@ func TestV1ChooseSlot_SearchesBreadthFirstInSlotOrder(t *testing.T) {
 	}
 }
 
+func TestV1ChooseSlot_StaysUnderASponsorBelowTheViewsRoot(t *testing.T) {
+	v := testView(t, 2, nil,
+		vrow("r", "", nil, 0, "", 1, "a", "s"),
+		vrow("a", "r", intPtr(0), 1, "r", 2),
+		vrow("s", "r", intPtr(1), 1, "r", 3, "c", "d"),
+		vrow("c", "s", intPtr(0), 2, "s", 4),
+		vrow("d", "s", intPtr(1), 2, "s", 5))
+	parent, pos, err := v1Slots{}.ChooseSlot(v, "s")
+	if err != nil || parent != "c" || pos != 0 {
+		t.Fatalf("got %s/%d, %v; want c/0", parent, pos, err)
+	}
+}
+
 func TestV1ChooseSlot_RefusesATreeWithNoWidth(t *testing.T) {
 	v := testView(t, 0, nil, vrow("r", "", nil, 0, "", 1))
 	_, _, err := v1Slots{}.ChooseSlot(v, "r")

@@ -34,21 +34,32 @@ func hyphenEveryFour(id string) string {
 	return strings.Join(groups, "-")
 }
 
+// removalStamp returns the removal stamp on user's row in tree, or "" when the
+// row has none.
+func removalStamp(t *testing.T, s TreeStore, tree, user string) string {
+	t.Helper()
+	node, err := s.GetNodeIncludingRemoved(context.Background(), tree, user)
+	require.NoError(t, err)
+	require.NotNil(t, node, "no row for user %s in tree %s", user, tree)
+	if node.RemovedByEventID == nil {
+		return ""
+	}
+	return *node.RemovedByEventID
+}
+
 // runTreeStoreSuite is the shared behavioral contract. Both the memory and
 // Postgres implementations must pass it identically. newStore returns a
 // fresh, empty store on each call.
 //
 // stampOf reads one row's removal stamp by the row's ID, whether or not the
 // row is active. setUpdatedAt and setRemovedAt overwrite one row's update time
-// and removal time by the row's ID. setRemovalStamp overwrites one row's
-// removal stamp by the row's ID.
+// and removal time by the row's ID.
 func runTreeStoreSuite(
 	t *testing.T,
 	newStore func(t *testing.T) TreeStore,
 	stampOf func(t *testing.T, s TreeStore, nodeID string) *string,
 	setUpdatedAt func(t *testing.T, s TreeStore, nodeID string, at time.Time),
 	setRemovedAt func(t *testing.T, s TreeStore, nodeID string, at time.Time),
-	setRemovalStamp func(t *testing.T, s TreeStore, nodeID, eventID string),
 ) {
 	t.Helper()
 
@@ -227,94 +238,6 @@ func runTreeStoreSuite(
 		ordered, err := s.GetByTreeDepthOrdered(ctx, tree)
 		require.NoError(t, err)
 		assert.ElementsMatch(t, []string{rootUser}, nodeUserIDs(ordered), "GetByTreeDepthOrdered")
-	})
-
-	t.Run("GetNodeByRemovalEvent returns the row that event removed", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-
-		tree := testTreeUUID(1)
-		rootUser := testUserUUID(1)
-		removedUser := testUserUUID(2)
-		otherRemoved := testUserUUID(3)
-		removalEvent := testNodeUUID(9)
-
-		require.NoError(t, insertRow(ctx, s, makeUUIDNode(testNodeUUID(1), tree, rootUser, 0, nil, nil, nil)))
-		require.NoError(t, insertRow(ctx, s,
-			makeUUIDNode(testNodeUUID(2), tree, otherRemoved, 1, ptr(rootUser), ptr(rootUser), intPtr(0))))
-		require.NoError(t, insertRow(ctx, s,
-			makeUUIDNode(testNodeUUID(3), tree, removedUser, 1, ptr(rootUser), ptr(rootUser), intPtr(1))))
-		require.NoError(t, stampRemoval(ctx, s, tree, otherRemoved, testNodeUUID(8), 1))
-		require.NoError(t, stampRemoval(ctx, s, tree, removedUser, removalEvent, 2))
-
-		got, err := s.GetNodeByRemovalEvent(ctx, tree, removalEvent)
-		require.NoError(t, err)
-		require.NotNil(t, got)
-		assert.Equal(t, testNodeUUID(3), got.ID, "the placement this event removed, not another tombstone")
-		require.NotNil(t, got.RemovedByEventID)
-		assert.Equal(t, removalEvent, *got.RemovedByEventID)
-	})
-
-	t.Run("GetNodeByRemovalEvent returns the newest of two rows one event stamped", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-
-		tree := testTreeUUID(1)
-		rootUser := testUserUUID(1)
-		user := testUserUUID(2)
-		removalEvent := testNodeUUID(9)
-
-		require.NoError(t, insertRow(ctx, s, makeUUIDNode(testNodeUUID(1), tree, rootUser, 0, nil, nil, nil)))
-		require.NoError(t, insertRow(ctx, s,
-			makeUUIDNode(testNodeUUID(2), tree, user, 1, ptr(rootUser), ptr(rootUser), intPtr(0))))
-		require.NoError(t, stampRemoval(ctx, s, tree, user, removalEvent, 1))
-		require.NoError(t, insertRow(ctx, s,
-			makeUUIDNode(testNodeUUID(3), tree, user, 1, ptr(rootUser), ptr(rootUser), intPtr(1))))
-		require.NoError(t, stampRemoval(ctx, s, tree, user, removalEvent, 2))
-
-		got, err := s.GetNodeByRemovalEvent(ctx, tree, removalEvent)
-		require.NoError(t, err)
-		require.NotNil(t, got)
-		assert.Equal(t, testNodeUUID(3), got.ID, "the later of the two tombstones this event stamped")
-	})
-
-	t.Run("GetNodeByRemovalEvent returns nil for an event that removed nothing", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-
-		tree := testTreeUUID(1)
-		rootUser := testUserUUID(1)
-		removedUser := testUserUUID(2)
-
-		require.NoError(t, insertRow(ctx, s, makeUUIDNode(testNodeUUID(1), tree, rootUser, 0, nil, nil, nil)))
-		require.NoError(t, insertRow(ctx, s,
-			makeUUIDNode(testNodeUUID(2), tree, removedUser, 1, ptr(rootUser), ptr(rootUser), intPtr(0))))
-		require.NoError(t, stampRemoval(ctx, s, tree, removedUser, testNodeUUID(8), 1))
-
-		got, err := s.GetNodeByRemovalEvent(ctx, tree, testNodeUUID(9))
-		require.NoError(t, err, "an event that removed nothing is not an error")
-		assert.Nil(t, got)
-	})
-
-	t.Run("GetNodeByRemovalEvent does not cross tree boundaries", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-
-		tree := testTreeUUID(1)
-		otherTree := testTreeUUID(2)
-		rootUser := testUserUUID(1)
-		removedUser := testUserUUID(2)
-		removalEvent := testNodeUUID(9)
-
-		require.NoError(t, insertRow(ctx, s, makeUUIDNode(testNodeUUID(1), tree, rootUser, 0, nil, nil, nil)))
-		require.NoError(t, insertRow(ctx, s, makeUUIDNode(testNodeUUID(2), otherTree, rootUser, 0, nil, nil, nil)))
-		require.NoError(t, insertRow(ctx, s,
-			makeUUIDNode(testNodeUUID(3), otherTree, removedUser, 1, ptr(rootUser), ptr(rootUser), intPtr(0))))
-		require.NoError(t, stampRemoval(ctx, s, otherTree, removedUser, removalEvent, 1))
-
-		got, err := s.GetNodeByRemovalEvent(ctx, tree, removalEvent)
-		require.NoError(t, err)
-		assert.Nil(t, got, "the stamp exists, but not in this tree")
 	})
 
 	t.Run("GetNodeIncludingRemoved returns nil for an absent user", func(t *testing.T) {
@@ -713,10 +636,6 @@ func runTreeStoreSuite(
 				_, err := s.GetNodeIncludingRemoved(ctx, tree, user)
 				return err
 			}},
-			{"GetNodeByRemovalEvent", func() error {
-				_, err := s.GetNodeByRemovalEvent(ctx, tree, testNodeUUID(9))
-				return err
-			}},
 			{"GetChildren", func() error {
 				_, err := s.GetChildren(ctx, tree, user)
 				return err
@@ -810,44 +729,6 @@ func runTreeStoreSuite(
 		assert.Equal(t, testNodeUUID(4), gotB.ID, "tombstone id read back for userB, whose two tombstones share removed_at")
 	})
 
-	t.Run("GetNodeByRemovalEvent breaks a removal-time tie by the highest id", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-
-		tree := testTreeUUID(1)
-		user := testUserUUID(1)
-		eventA := testNodeUUID(8)
-		eventB := testNodeUUID(9)
-		tie := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
-
-		// eventA stamps its higher id second and eventB stamps its higher id
-		// first, so neither a first-found nor a last-found rule returns both.
-		for i, p := range []struct{ id, event string }{
-			{testNodeUUID(1), eventA}, {testNodeUUID(2), eventA},
-			{testNodeUUID(4), eventB}, {testNodeUUID(3), eventB},
-		} {
-			require.NoError(t, insertRow(ctx, s, makeUUIDNode(p.id, tree, user, 1, nil, nil, nil)))
-			require.NoError(t, stampRemoval(ctx, s, tree, user, p.event, int64(i+1)))
-			setRemovedAt(t, s, p.id, tie)
-			back, err := s.GetNodeByRemovalEvent(ctx, tree, p.event)
-			require.NoError(t, err)
-			require.NotNil(t, back)
-			require.NotNil(t, back.RemovedAt)
-			require.True(t, back.RemovedAt.Equal(tie),
-				"removed_at read back as %v after setRemovedAt on %s, want %v", *back.RemovedAt, p.id, tie)
-		}
-
-		gotA, err := s.GetNodeByRemovalEvent(ctx, tree, eventA)
-		require.NoError(t, err)
-		require.NotNil(t, gotA)
-		assert.Equal(t, testNodeUUID(2), gotA.ID, "tombstone id read back for eventA, whose two tombstones share removed_at")
-
-		gotB, err := s.GetNodeByRemovalEvent(ctx, tree, eventB)
-		require.NoError(t, err)
-		require.NotNil(t, gotB)
-		assert.Equal(t, testNodeUUID(4), gotB.ID, "tombstone id read back for eventB, whose two tombstones share removed_at")
-	})
-
 	t.Run("the removal-time tie-break reads a mixed-case id as lowercase", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -877,15 +758,9 @@ func runTreeStoreSuite(
 		require.NotNil(t, byUser)
 		assert.True(t, strings.EqualFold(upper, byUser.ID),
 			"GetNodeIncludingRemoved returned id %s, want %s, which is the higher id once lowercased", byUser.ID, upper)
-
-		byEvent, err := s.GetNodeByRemovalEvent(ctx, tree, event)
-		require.NoError(t, err)
-		require.NotNil(t, byEvent)
-		assert.True(t, strings.EqualFold(upper, byEvent.ID),
-			"GetNodeByRemovalEvent returned id %s, want %s, which is the higher id once lowercased", byEvent.ID, upper)
 	})
 
-	t.Run("a later removal wins over a higher id in both reads", func(t *testing.T) {
+	t.Run("a later removal wins over a higher id", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 
@@ -921,12 +796,6 @@ func runTreeStoreSuite(
 		require.NotNil(t, byUser)
 		assert.Equal(t, testNodeUUID(1), byUser.ID,
 			"GetNodeIncludingRemoved returned id %s, want %s, the later removal", byUser.ID, testNodeUUID(1))
-
-		byEvent, err := s.GetNodeByRemovalEvent(ctx, tree, event)
-		require.NoError(t, err)
-		require.NotNil(t, byEvent)
-		assert.Equal(t, testNodeUUID(1), byEvent.ID,
-			"GetNodeByRemovalEvent returned id %s, want %s, the later removal", byEvent.ID, testNodeUUID(1))
 	})
 
 	t.Run("a removal stamps the active row, not an older tombstone", func(t *testing.T) {
@@ -1227,10 +1096,7 @@ func runTreeStoreSuite(
 			Responsored: []Responsored{{UserID: up(moved), NewSponsorID: up(root)}},
 		}, event, 1))
 
-		byEvent, err := s.GetNodeByRemovalEvent(ctx, up(tree), event)
-		require.NoError(t, err)
-		require.NotNil(t, byEvent, "GetNodeByRemovalEvent found no row under tree %s", up(tree))
-		assert.Equal(t, removed, byEvent.UserID)
+		assert.Equal(t, event, removalStamp(t, s, up(tree), removed), "removal stamp")
 
 		recruit, err := s.GetNode(ctx, tree, moved)
 		require.NoError(t, err)
@@ -1264,16 +1130,7 @@ func runTreeStoreSuite(
 
 		require.NoError(t, stampRemoval(ctx, s, tree, removed, strings.ToUpper(event), 1))
 
-		byEvent, err := s.GetNodeByRemovalEvent(ctx, tree, event)
-		require.NoError(t, err)
-		require.NotNil(t, byEvent, "GetNodeByRemovalEvent found no row stamped with %s", event)
-		require.NotNil(t, byEvent.RemovedByEventID)
-		assert.Equal(t, event, *byEvent.RemovedByEventID)
-
-		upper, err := s.GetNodeByRemovalEvent(ctx, tree, strings.ToUpper(event))
-		require.NoError(t, err)
-		require.NotNil(t, upper, "GetNodeByRemovalEvent found no row for %s", strings.ToUpper(event))
-		assert.Equal(t, removed, upper.UserID)
+		assert.Equal(t, event, removalStamp(t, s, tree, removed), "removal stamp")
 	})
 
 	t.Run("ids written in uppercase read back in canonical form", func(t *testing.T) {
@@ -1397,70 +1254,4 @@ func runTreeStoreSuite(
 			assert.False(t, found, "a refused insert recorded a projected version")
 		})
 	}
-
-	t.Run("GetNodeByRemovalEvent puts a stamped row with no removed_at ahead of a tombstone stored after it", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		tree, root, active, removed := testTreeUUID(1), testUserUUID(1), testUserUUID(2), testUserUUID(3)
-		event := testNodeUUID(9)
-		require.NoError(t, insertRow(ctx, s, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, nil, nil)))
-		require.NoError(t, insertRow(ctx, s,
-			makeUUIDNode(testNodeUUID(2), tree, active, 1, ptr(root), ptr(root), intPtr(0))))
-		setRemovalStamp(t, s, testNodeUUID(2), event)
-		require.NoError(t, insertRow(ctx, s,
-			makeUUIDNode(testNodeUUID(3), tree, removed, 1, ptr(root), ptr(root), intPtr(1))))
-		require.NoError(t, stampRemoval(ctx, s, tree, removed, event, 1))
-
-		got, err := s.GetNodeByRemovalEvent(ctx, tree, event)
-		require.NoError(t, err)
-		require.NotNil(t, got)
-		assert.Equal(t, testNodeUUID(2), got.ID, "row read back for event")
-	})
-
-	t.Run("GetNodeByRemovalEvent puts a stamped row with no removed_at ahead of a tombstone stored before it", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		tree, root, active, removed := testTreeUUID(1), testUserUUID(1), testUserUUID(2), testUserUUID(3)
-		event := testNodeUUID(9)
-		require.NoError(t, insertRow(ctx, s, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, nil, nil)))
-		require.NoError(t, insertRow(ctx, s,
-			makeUUIDNode(testNodeUUID(3), tree, removed, 1, ptr(root), ptr(root), intPtr(1))))
-		require.NoError(t, stampRemoval(ctx, s, tree, removed, event, 1))
-		require.NoError(t, insertRow(ctx, s,
-			makeUUIDNode(testNodeUUID(2), tree, active, 1, ptr(root), ptr(root), intPtr(0))))
-		setRemovalStamp(t, s, testNodeUUID(2), event)
-
-		got, err := s.GetNodeByRemovalEvent(ctx, tree, event)
-		require.NoError(t, err)
-		require.NotNil(t, got)
-		assert.Equal(t, testNodeUUID(2), got.ID, "row read back for event")
-	})
-
-	t.Run("GetNodeByRemovalEvent breaks a tie between stamped rows with no removed_at by the highest id", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		tree, root := testTreeUUID(1), testUserUUID(1)
-		eventA, eventB := testNodeUUID(8), testNodeUUID(9)
-		require.NoError(t, insertRow(ctx, s, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, nil, nil)))
-		// eventA stamps its higher id second and eventB stamps its higher id
-		// first, so neither a first-found nor a last-found rule returns both.
-		for i, p := range []struct{ id, event string }{
-			{testNodeUUID(2), eventA}, {testNodeUUID(3), eventA},
-			{testNodeUUID(5), eventB}, {testNodeUUID(4), eventB},
-		} {
-			require.NoError(t, insertRow(ctx, s,
-				makeUUIDNode(p.id, tree, testUserUUID(10+i), 1, ptr(root), ptr(root), intPtr(i))))
-			setRemovalStamp(t, s, p.id, p.event)
-		}
-
-		gotA, err := s.GetNodeByRemovalEvent(ctx, tree, eventA)
-		require.NoError(t, err)
-		require.NotNil(t, gotA)
-		assert.Equal(t, testNodeUUID(3), gotA.ID, "row read back for eventA")
-
-		gotB, err := s.GetNodeByRemovalEvent(ctx, tree, eventB)
-		require.NoError(t, err)
-		require.NotNil(t, gotB)
-		assert.Equal(t, testNodeUUID(5), gotB.ID, "row read back for eventB")
-	})
 }

@@ -16,10 +16,6 @@ func TestDiffTreeStates_ReportsEachDifference(t *testing.T) {
 				"r": {Depth: 0, EnrolledAt: 100},
 				"a": {Parent: ptr("r"), Sponsor: ptr("r"), Depth: 1, Slot: intPtr(0), EnrolledAt: 200},
 			},
-			Tank: []HoldingTankEntryDTO{
-				{UserID: "t", SponsorUserID: ptr("a"), EnrolledAt: 300},
-				{UserID: "u", EnrolledAt: 301},
-			},
 		}
 	}
 	editNode := func(s *treeState, user string, edit func(*restoredNode)) {
@@ -50,12 +46,6 @@ func TestDiffTreeStates_ReportsEachDifference(t *testing.T) {
 			[]string{"user a: slot want 0, got none"}},
 		{"changed enrolled_at", func(s *treeState) { editNode(s, "a", func(n *restoredNode) { n.EnrolledAt = 201 }) },
 			[]string{"user a: enrolled_at want 200, got 201"}},
-		{"tank reordered", func(s *treeState) { s.Tank[0], s.Tank[1] = s.Tank[1], s.Tank[0] },
-			[]string{"holding tank: want [t sponsor a enrolled_at 300; u sponsor none enrolled_at 301], " +
-				"got [u sponsor none enrolled_at 301; t sponsor a enrolled_at 300]"}},
-		{"tank entry changed", func(s *treeState) { s.Tank[1].SponsorUserID = ptr("r") },
-			[]string{"holding tank: want [t sponsor a enrolled_at 300; u sponsor none enrolled_at 301], " +
-				"got [t sponsor a enrolled_at 300; u sponsor r enrolled_at 301]"}},
 		{"two differences in a set order", func(s *treeState) {
 			s.Nodes["x"] = restoredNode{Parent: ptr("r"), Sponsor: ptr("r"), Depth: 1, EnrolledAt: 400}
 			editNode(s, "a", func(n *restoredNode) { n.EnrolledAt = 201 })
@@ -68,12 +58,6 @@ func TestDiffTreeStates_ReportsEachDifference(t *testing.T) {
 			assert.Equal(t, tc.want, diffTreeStates(want, got))
 		})
 	}
-
-	t.Run("a nil tank and an empty tank agree", func(t *testing.T) {
-		want, got := base(), base()
-		want.Tank, got.Tank = nil, []HoldingTankEntryDTO{}
-		assert.Empty(t, diffTreeStates(want, got))
-	})
 }
 
 func TestReadTreeState_ReadsEachFieldTheWorkerHolds(t *testing.T) {
@@ -92,9 +76,9 @@ func TestReadTreeState_ReadsEachFieldTheWorkerHolds(t *testing.T) {
 		engine := start(t)
 		tree := testTreeUUID(12394)
 		require.NoError(t, engine.CreateTree(ctx, tree, treeTypeUnilevel))
-		require.NoError(t, engine.AddRoot(ctx, tree, root, 100))
-		require.NoError(t, engine.AddNode(ctx, tree, a, root, root, 200))
-		require.NoError(t, engine.AddNode(ctx, tree, b, a, root, 300))
+		require.NoError(t, seedRoot(ctx, engine, tree, root, 100))
+		require.NoError(t, seedNode(ctx, engine, tree, a, root, root, 200))
+		require.NoError(t, seedNode(ctx, engine, tree, b, a, root, 300))
 
 		got, err := readTreeState(ctx, engine, tree, root, treeTypeUnilevel)
 
@@ -110,8 +94,8 @@ func TestReadTreeState_ReadsEachFieldTheWorkerHolds(t *testing.T) {
 		engine := start(t)
 		tree := testTreeUUID(12397)
 		require.NoError(t, engine.CreateTree(ctx, tree, treeTypeBinary))
-		require.NoError(t, engine.AddRoot(ctx, tree, root, 100))
-		require.NoError(t, engine.AddNode(ctx, tree, a, root, root, 200, WithPosition(1)))
+		require.NoError(t, seedRoot(ctx, engine, tree, root, 100))
+		require.NoError(t, seedNodeAt(ctx, engine, tree, a, root, root, 1, 200))
 
 		got, err := readTreeState(ctx, engine, tree, root, treeTypeBinary)
 
@@ -126,11 +110,8 @@ func TestReadTreeState_ReadsEachFieldTheWorkerHolds(t *testing.T) {
 		engine := start(t)
 		tree := testTreeUUID(12395)
 		require.NoError(t, engine.CreateMatrixTree(ctx, tree, 2, "breadth_first"))
-		require.NoError(t, engine.AddRoot(ctx, tree, root, 100))
-		require.NoError(t, engine.AddNodeAt(ctx, tree, a, root, root, 1, 200))
-		require.NoError(t, engine.AddNodeAt(ctx, tree, b, a, a, 0, 300))
-		_, err := engine.RemoveMatrixNode(ctx, tree, b, PruningHoldingTank)
-		require.NoError(t, err)
+		require.NoError(t, seedRoot(ctx, engine, tree, root, 100))
+		require.NoError(t, seedNodeAt(ctx, engine, tree, a, root, root, 1, 200))
 
 		got, err := readTreeState(ctx, engine, tree, root, treeTypeMatrix)
 
@@ -140,7 +121,6 @@ func TestReadTreeState_ReadsEachFieldTheWorkerHolds(t *testing.T) {
 				root: {Depth: 0, Slot: intPtr(0), EnrolledAt: 100},
 				a:    {Parent: ptr(root), Sponsor: ptr(root), Depth: 1, Slot: intPtr(1), EnrolledAt: 200},
 			},
-			Tank: []HoldingTankEntryDTO{{UserID: b, SponsorUserID: ptr(a), EnrolledAt: 300}},
 		}, got)
 	})
 }
@@ -156,9 +136,9 @@ func TestRequireSameTree_PassesOnTwoEnginesHoldingOneTree(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = engine.Stop() })
 		require.NoError(t, engine.CreateTree(ctx, tree, treeTypeUnilevel))
-		require.NoError(t, engine.AddRoot(ctx, tree, root, 100))
-		require.NoError(t, engine.AddNode(ctx, tree, a, root, root, 200))
-		require.NoError(t, engine.AddNode(ctx, tree, b, a, root, 300))
+		require.NoError(t, seedRoot(ctx, engine, tree, root, 100))
+		require.NoError(t, seedNode(ctx, engine, tree, a, root, root, 200))
+		require.NoError(t, seedNode(ctx, engine, tree, b, a, root, 300))
 		return engine
 	}
 	first, second := build(t), build(t)
@@ -194,12 +174,12 @@ func TestRequireSameTree_FailsWhenTheTwoEnginesDiffer(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = engine.Stop() })
 		require.NoError(t, engine.CreateTree(ctx, tree, treeTypeUnilevel))
-		require.NoError(t, engine.AddRoot(ctx, tree, root, 100))
-		require.NoError(t, engine.AddNode(ctx, tree, a, root, root, aEnrolledAt))
+		require.NoError(t, seedRoot(ctx, engine, tree, root, 100))
+		require.NoError(t, seedNode(ctx, engine, tree, a, root, root, aEnrolledAt))
 		return engine
 	}
 	want, got := build(t, 200), build(t, 201)
-	require.NoError(t, got.AddNode(ctx, tree, extra, a, root, 300))
+	require.NoError(t, seedNode(ctx, got, tree, extra, a, root, 300))
 	recorder := &failureRecorder{}
 
 	requireSameTree(recorder, want, got, tree, root, treeTypeUnilevel)
@@ -221,8 +201,8 @@ func TestRequireSameTree_RefusesAMisusedCall(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = engine.Stop() })
 		require.NoError(t, engine.CreateTree(ctx, tree, treeTypeUnilevel))
-		require.NoError(t, engine.AddRoot(ctx, tree, root, 100))
-		require.NoError(t, engine.AddNode(ctx, tree, a, root, root, 200))
+		require.NoError(t, seedRoot(ctx, engine, tree, root, 100))
+		require.NoError(t, seedNode(ctx, engine, tree, a, root, root, 200))
 		return engine
 	}
 	first, second := build(t), build(t)

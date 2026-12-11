@@ -12,7 +12,8 @@ import (
 func TestNodePlacedCall_SendsAMatrixPlacementAsAPlaceStep(t *testing.T) {
 	engine := newFakeWriterEngine()
 	require.NoError(t, engine.CreateMatrixTree(context.Background(), writerTree, 3, "breadth_first"))
-	require.NoError(t, engine.AddRoot(context.Background(), writerTree, writerRoot, writeTime.Unix()))
+	require.NoError(t, seedRoot(context.Background(), engine, writerTree, writerRoot, writeTime.Unix()))
+	engine.appliedSteps = nil
 	two := 2
 	p := NodePlacedPayload{TreeID: writerTree, UserID: writerChild, ParentID: writerRoot, SponsorID: writerRoot,
 		Position: &two, TreeType: treeTypeMatrix, EnrolledAt: writeTime}
@@ -29,7 +30,8 @@ func TestNodePlacedCall_SendsAMatrixPlacementAsAPlaceStep(t *testing.T) {
 func TestNodePlacedCall_SendsABinaryPlacementAsAPlaceStep(t *testing.T) {
 	engine := newFakeWriterEngine()
 	require.NoError(t, engine.CreateTree(context.Background(), writerTree, treeTypeBinary))
-	require.NoError(t, engine.AddRoot(context.Background(), writerTree, writerRoot, writeTime.Unix()))
+	require.NoError(t, seedRoot(context.Background(), engine, writerTree, writerRoot, writeTime.Unix()))
+	engine.appliedSteps = nil
 	one := 1
 	p := NodePlacedPayload{TreeID: writerTree, UserID: writerChild, ParentID: writerRoot, SponsorID: writerRoot,
 		Position: &one, TreeType: treeTypeBinary, EnrolledAt: writeTime}

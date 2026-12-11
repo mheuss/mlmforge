@@ -44,6 +44,13 @@ type treeLister interface {
 // every non-root row on position and sponsor.
 func requireRowsMatchEngine(t *testing.T, store TreeStore, engine treeLister, tree string) {
 	t.Helper()
+	requireRowsAgree(t, store, engine, tree, true)
+}
+
+// requireRowsAgree compares tree's active rows with the engine. In a tree that
+// is not slotted, every non-root row's position must be nil.
+func requireRowsAgree(t *testing.T, store TreeStore, engine treeLister, tree string, slotted bool) {
+	t.Helper()
 	ctx := context.Background()
 	rows, err := store.GetByTree(ctx, tree)
 	require.NoError(t, err)
@@ -77,7 +84,9 @@ func requireRowsMatchEngine(t *testing.T, store TreeStore, engine treeLister, tr
 		if row.ParentID == nil {
 			continue
 		}
-		if assert.NotNil(t, row.Position, "position of %s", row.UserID) {
+		if !slotted {
+			assert.Nil(t, row.Position, "position of %s", row.UserID)
+		} else if assert.NotNil(t, row.Position, "position of %s", row.UserID) {
 			assert.Equal(t, *row.Position, pos.Position, "position of %s", row.UserID)
 		}
 		assert.True(t, assert.ObjectsAreEqual(row.SponsorID, pos.SponsorUserID),
@@ -200,7 +209,7 @@ func TestTreeConsumer_ProjectsAMatrixRemovalTheEngineAgreesWith(t *testing.T) {
 	}
 }
 
-func TestTreeWriter_AHoldingTankRemovalIsTankedInTheStoreAndNotInAFreshWorker(t *testing.T) {
+func TestTreeWriter_AHoldingTankRemovalIsTankedInTheStore(t *testing.T) {
 	it := newWriterIntegration(t)
 	ctx := context.Background()
 	tree, root, a, b, c := testTreeUUID(5824), testUserUUID(1), testUserUUID(2), testUserUUID(3), testUserUUID(4)
@@ -227,9 +236,6 @@ func TestTreeWriter_AHoldingTankRemovalIsTankedInTheStoreAndNotInAFreshWorker(t 
 	_, err = writer(fresh).Load(ctx, LoadRequest{TreeID: tree, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover})
 	require.NoError(t, err)
 
-	held, err := fresh.GetHoldingTank(ctx, tree, "")
-	require.NoError(t, err)
-	assert.Empty(t, held, "the worker's holding tank")
 	tank, err := writer(fresh).HoldingTank(ctx, tree, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{a, b, c}, tankUsers(tank))

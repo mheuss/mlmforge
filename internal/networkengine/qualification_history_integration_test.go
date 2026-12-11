@@ -27,8 +27,8 @@ func TestQualificationHistoryPersistence_EndToEnd(t *testing.T) {
 
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
-	require.NoError(t, client.AddNode(ctx, structureName, childID, rootID, rootID, 200))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, structureName, childID, rootID, rootID, 200))
 
 	req := EvaluateRanksRequest{
 		Distributors: map[string]DistributorPrimitivesDTO{
@@ -112,7 +112,7 @@ func TestQualificationHistoryPersistence_PersistsTheBaseRankForADistributorInNoT
 
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
 
 	primitives := DistributorPrimitivesDTO{PersonalVolume: dec.MustParse("0.0"), Status: "active", ActiveProducts: []string{}}
 	req := EvaluateRanksRequest{
@@ -149,7 +149,7 @@ func TestQualificationHistoryPersistence_NoOptionLeavesStoreEmpty(t *testing.T) 
 
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
 
 	req := EvaluateRanksRequest{
 		Distributors: map[string]DistributorPrimitivesDTO{

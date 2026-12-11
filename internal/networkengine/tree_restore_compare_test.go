@@ -20,18 +20,15 @@ type restoredNode struct {
 	EnrolledAt int64
 }
 
-// treeState is every user an engine holds from a tree's root down, and the
-// holding tank of a matrix tree.
+// treeState is every user an engine holds from a tree's root down.
 type treeState struct {
 	Nodes map[string]restoredNode
-	Tank  []HoldingTankEntryDTO
 }
 
 // treeStateReader is the engine surface readTreeState reads.
 type treeStateReader interface {
 	TreeInspector
 	GetDownline(ctx context.Context, structure, userID string, depth uint32) ([]EngineNode, error)
-	GetHoldingTank(ctx context.Context, structure, sponsorID string) ([]HoldingTankEntryDTO, error)
 }
 
 // readRestoredNode reads one user's place in tree from engine.
@@ -74,13 +71,6 @@ func readTreeState(ctx context.Context, engine treeStateReader, tree, root, tree
 		}
 		state.Nodes[user] = node
 	}
-	if treeType == treeTypeMatrix {
-		tank, err := engine.GetHoldingTank(ctx, tree, "")
-		if err != nil {
-			return treeState{}, fmt.Errorf("holding tank of tree %s: %w", tree, err)
-		}
-		state.Tank = tank
-	}
 	return state, nil
 }
 
@@ -106,11 +96,6 @@ func diffTreeStates(want, got treeState) []string {
 			diffs = append(diffs, fmt.Sprintf("user %s: missing from want, in got", user))
 		}
 	}
-	wantTank, gotTank := tankLines(want.Tank), tankLines(got.Tank)
-	if !slices.Equal(wantTank, gotTank) {
-		diffs = append(diffs, fmt.Sprintf("holding tank: want [%s], got [%s]",
-			strings.Join(wantTank, "; "), strings.Join(gotTank, "; ")))
-	}
 	return diffs
 }
 
@@ -128,15 +113,6 @@ func optionalText[T any](p *T) string {
 		return "none"
 	}
 	return fmt.Sprint(*p)
-}
-
-// tankLines renders each holding tank entry as one line, in tank order.
-func tankLines(tank []HoldingTankEntryDTO) []string {
-	lines := make([]string, 0, len(tank))
-	for _, e := range tank {
-		lines = append(lines, fmt.Sprintf("%s sponsor %s enrolled_at %d", e.UserID, optionalText(e.SponsorUserID), e.EnrolledAt))
-	}
-	return lines
 }
 
 // sameTreeReporter is the testing.T surface requireSameTree needs.

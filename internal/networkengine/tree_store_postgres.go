@@ -94,9 +94,6 @@ const getNodeIncludingRemovedSQL = `SELECT ` + treeNodeSelectColumns +
 const rowsByRemovalEventSQL = `SELECT ` + treeNodeSelectColumns +
 	` FROM tree_nodes WHERE tree_id = $1 AND removed_by_event_id = $2`
 
-const getNodeByRemovalEventSQL = rowsByRemovalEventSQL + `
-	  ORDER BY removed_at DESC, id DESC LIMIT 1`
-
 func NewPostgresTreeStore(pool *pgxpool.Pool) *PostgresTreeStore {
 	return &PostgresTreeStore{pool: pool}
 }
@@ -132,11 +129,6 @@ func (s *PostgresTreeStore) GetNode(ctx context.Context, treeID, userID string) 
 
 func (s *PostgresTreeStore) GetNodeIncludingRemoved(ctx context.Context, treeID, userID string) (*TreeNodeRow, error) {
 	row := s.pool.QueryRow(ctx, getNodeIncludingRemovedSQL, treeID, userID)
-	return scanTreeNode(row)
-}
-
-func (s *PostgresTreeStore) GetNodeByRemovalEvent(ctx context.Context, treeID, removalEventID string) (*TreeNodeRow, error) {
-	row := s.pool.QueryRow(ctx, getNodeByRemovalEventSQL, treeID, removalEventID)
 	return scanTreeNode(row)
 }
 

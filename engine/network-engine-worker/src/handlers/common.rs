@@ -3,7 +3,7 @@ use network_engine::config::CompensationPlan;
 use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::change::{ChangeError, StepRefusal};
 use network_engine::tree::error::TreeError;
-use network_engine::tree::matrix::{MatrixTree, PruningMode};
+use network_engine::tree::matrix::MatrixTree;
 use network_engine::tree::node::Node;
 use network_engine::tree::unilevel::UnilevelTree;
 use sha2::{Digest, Sha256};
@@ -92,7 +92,7 @@ pub(crate) fn tree_exists_message(
     }
 }
 
-/// Reads the "structure" param and looks up the named tree (immutable).
+/// Reads the "structure" param and looks up the named tree.
 pub(crate) fn get_tree<'a>(
     state: &'a WorkerState,
     params: &serde_json::Value,
@@ -118,22 +118,6 @@ pub(crate) fn get_tree<'a>(
     })
 }
 
-/// Reads the "structure" param and looks up the named tree (mutable).
-pub(crate) fn get_tree_mut<'a>(
-    state: &'a mut WorkerState,
-    structure: &str,
-    request_id: &str,
-) -> Result<&'a mut TreeInstance, Response> {
-    refuse_unusable(state, structure, request_id)?;
-    state.trees.get_mut(structure).ok_or_else(|| {
-        Response::error(
-            request_id.to_string(),
-            "STRUCTURE_NOT_FOUND",
-            format!("structure '{}' not found", structure),
-        )
-    })
-}
-
 /// Maps a `TreeError` to a `Response` with an appropriate error code.
 pub(crate) fn tree_error_to_response(request_id: &str, e: TreeError) -> Response {
     Response::error(request_id.to_string(), tree_error_code(&e), e.to_string())
@@ -148,17 +132,13 @@ pub(crate) fn tree_error_code(e: &TreeError) -> &'static str {
         }
         TreeError::UserNotFound(_) => "USER_NOT_FOUND",
         TreeError::UserAlreadyExists(_) => "USER_ALREADY_EXISTS",
-        TreeError::UserInHoldingTank(_) => "USER_IN_HOLDING_TANK",
-        TreeError::SponsorInHoldingTank { .. } => "SPONSOR_IN_HOLDING_TANK",
         TreeError::RootAlreadyExists => "ROOT_ALREADY_EXISTS",
         TreeError::HasChildren(_, _) => "HAS_CHILDREN",
         TreeError::InvalidWidth(_) => "INVALID_WIDTH",
         TreeError::TreeEmpty => "TREE_EMPTY",
         TreeError::CannotRemoveRoot => "CANNOT_REMOVE_ROOT",
         TreeError::SponsorNotFound(_) => "SPONSOR_NOT_FOUND",
-        TreeError::UserNotInHoldingTank(_) => "USER_NOT_IN_HOLDING_TANK",
         TreeError::UnsupportedSpillover => "UNSUPPORTED_SPILLOVER",
-        TreeError::SubtreeFull(_) => "SUBTREE_FULL",
         TreeError::SponsorlessWithRecruits { .. } => "SPONSORLESS_WITH_RECRUITS",
         TreeError::SponsorCycle { .. } => "SPONSOR_CYCLE",
         TreeError::NilUserId => "NIL_USER_ID",
@@ -405,8 +385,6 @@ pub(crate) fn require_matrix_tree<'a>(
 // --- Param parsing helpers ---
 
 /// Extracts the "structure" field as a `String` from parsed params.
-/// Used by mutation handlers that need an owned structure name for mutable
-/// tree lookup.
 pub(crate) fn extract_structure_name(
     params: &serde_json::Value,
     request_id: &str,
@@ -464,33 +442,6 @@ pub(crate) fn parse_uuid(
             format!("invalid {}: {}", field, e),
         )
     })
-}
-
-/// Parses the `pruning_mode` parameter for matrix remove_node.
-/// Returns an error response if the field is missing or has an unknown value.
-pub(crate) fn parse_pruning_mode(
-    params: &serde_json::Value,
-    request_id: &str,
-) -> Result<PruningMode, Response> {
-    let mode_str = params
-        .get("pruning_mode")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| {
-            Response::error(
-                request_id.to_string(),
-                "MISSING_PARAM",
-                "missing pruning_mode (must be \"promote_earliest\" or \"holding_tank\")",
-            )
-        })?;
-    match mode_str {
-        "promote_earliest" => Ok(PruningMode::PromoteEarliest),
-        "holding_tank" => Ok(PruningMode::HoldingTank),
-        other => Err(Response::error(
-            request_id.to_string(),
-            "INVALID_PARAMS",
-            format!("unknown pruning_mode: {}", other),
-        )),
-    }
 }
 
 /// Parses an optional u32 parameter from the request params.
@@ -611,42 +562,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tanked_user_maps_to_its_own_code_and_says_where_it_is() {
-        let e = TreeError::UserInHoldingTank(Uuid::nil());
-
-        let response = tree_error_to_response("req-1", e);
-        let error = response.error.as_ref().unwrap();
-
-        assert_eq!(error.code, "USER_IN_HOLDING_TANK");
-        assert!(error.message.contains("holding tank"), "{}", error.message);
-    }
-
-    #[test]
-    fn a_recruit_with_a_tanked_sponsor_maps_to_its_own_code_naming_both() {
-        let user = Uuid::from_u128(4);
-        let sponsor = Uuid::from_u128(2);
-        let e = TreeError::SponsorInHoldingTank {
-            user_id: user,
-            sponsor_id: sponsor,
-        };
-
-        let response = tree_error_to_response("req-1", e);
-        let error = response.error.as_ref().unwrap();
-
-        assert_eq!(error.code, "SPONSOR_IN_HOLDING_TANK");
-        assert!(
-            error.message.contains(&format!("user {user}")),
-            "{}",
-            error.message
-        );
-        assert!(
-            error.message.contains(&format!("sponsor {sponsor}")),
-            "{}",
-            error.message
-        );
-    }
-
-    #[test]
     fn a_sponsor_cycle_maps_to_its_own_wire_code() {
         let e = TreeError::SponsorCycle {
             user_id: Uuid::nil(),
@@ -691,6 +606,29 @@ mod tests {
             v["error"]["code"].as_str().unwrap_or("").to_string(),
             v["error"]["message"].as_str().unwrap_or("").to_string(),
         )
+    }
+
+    #[test]
+    fn parse_uuid_refuses_a_missing_id_and_a_malformed_one() {
+        for (field, params, want_code, want_message) in [
+            (
+                "sponsor_id",
+                serde_json::json!({"structure": "t"}),
+                "MISSING_PARAM",
+                "missing sponsor_id",
+            ),
+            (
+                "user_id",
+                serde_json::json!({"structure": "t", "user_id": "not-a-uuid"}),
+                "INVALID_UUID",
+                "invalid user_id: ",
+            ),
+        ] {
+            let (code, message) = wire(&parse_uuid(&params, field, "r").unwrap_err());
+
+            assert_eq!(code, want_code, "{params}");
+            assert!(message.starts_with(want_message), "{message}");
+        }
     }
 
     fn id(n: u128) -> Uuid {

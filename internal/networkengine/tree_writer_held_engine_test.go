@@ -8,41 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// mutationRecordingEngine records each placement and removal call before
-// delegating it.
-type mutationRecordingEngine struct {
-	*fakeWriterEngine
-	mutations []string
-}
-
-func (e *mutationRecordingEngine) AddRoot(ctx context.Context, structure, userID string, enrolledAt int64) error {
-	e.mutations = append(e.mutations, "add_root "+structure+" "+userID)
-	return e.fakeWriterEngine.AddRoot(ctx, structure, userID, enrolledAt)
-}
-
-func (e *mutationRecordingEngine) AddNode(ctx context.Context, structure, userID, parentID, sponsorID string,
-	enrolledAt int64, opts ...AddNodeOption) error {
-	e.mutations = append(e.mutations, "add_node "+structure+" "+userID)
-	return e.fakeWriterEngine.AddNode(ctx, structure, userID, parentID, sponsorID, enrolledAt, opts...)
-}
-
-func (e *mutationRecordingEngine) AddNodeAt(ctx context.Context, structure, userID, parentID, sponsorID string,
-	position int, enrolledAt int64) error {
-	e.mutations = append(e.mutations, "add_node_at "+structure+" "+userID)
-	return e.fakeWriterEngine.AddNodeAt(ctx, structure, userID, parentID, sponsorID, position, enrolledAt)
-}
-
-func (e *mutationRecordingEngine) RemoveNode(ctx context.Context, structure, userID string) ([]Responsored, error) {
-	e.mutations = append(e.mutations, "remove_node "+structure+" "+userID)
-	return e.fakeWriterEngine.RemoveNode(ctx, structure, userID)
-}
-
-func (e *mutationRecordingEngine) RemoveMatrixNode(ctx context.Context, structure, userID string,
-	mode PruningMode) (*MatrixRemovalResult, error) {
-	e.mutations = append(e.mutations, "remove_matrix_node "+structure+" "+userID)
-	return e.fakeWriterEngine.RemoveMatrixNode(ctx, structure, userID, mode)
-}
-
 func TestTreeWriter_ASecondWriterOverOneEngineStopsAtTreeExists(t *testing.T) {
 	ops := []struct {
 		name    string
@@ -92,13 +57,13 @@ func TestTreeWriter_ASecondWriterOverOneEngineStopsAtTreeExists(t *testing.T) {
 				require.NoError(t, err)
 				stream := streamEvents(t, env.events, TreeStreamName(writerTree))
 				calls := len(engine.calls)
-				recording := &mutationRecordingEngine{fakeWriterEngine: engine}
-				second := NewTreeWriter(env.events, env.store, env.snapshots, recording, env.locker)
+				applied := len(engine.appliedSteps)
+				second := NewTreeWriter(env.events, env.store, env.snapshots, engine, env.locker)
 
 				err = op.run(second, pendingID)
 
-				assert.Empty(t, recording.mutations,
-					"the placements and removals the second writer's %s sent, after the first writer built tree %s",
+				assert.Empty(t, engine.appliedSteps[applied:],
+					"the change sets the second writer's %s sent, after the first writer built tree %s",
 					op.name, writerTree)
 				assert.Equal(t, []string{build.call}, engine.calls[calls:],
 					"the requests the fake logged for the second writer's %s", op.name)

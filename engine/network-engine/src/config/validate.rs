@@ -417,10 +417,7 @@ impl LevelCommissionConfig {
 
 impl MatrixStructureParams {
     fn validate(&self) -> Result<(), String> {
-        // Mirror `MatrixTree::new`: width < 2 is a streamline, not a matrix, and
-        // depth-first spillover has no engine implementation yet. Rejecting here
-        // turns a would-be tree-construction failure into a load-time rejection
-        // (the engine half of HEU-535).
+        // A width below 2 is a streamline, not a matrix.
         if self.width < 2 {
             return Err(format!("matrix width must be >= 2, got {}", self.width));
         }

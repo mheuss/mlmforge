@@ -38,7 +38,6 @@ pub(crate) fn subtree<T: ChangeTree>(
 mod tests {
     use uuid::Uuid;
 
-    use crate::config::matrix::SpilloverDirection;
     use crate::tree::change::{ChangeSets, Step, SubtreeNode};
     use crate::tree::error::TreeError;
     use crate::tree::matrix::MatrixTree;
@@ -90,7 +89,7 @@ mod tests {
 
     #[test]
     fn subtree_entries_carry_parent_position_depth_sponsor_and_sponsored() {
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         tree.apply_change(&[
             root(),
             put(2, 1, Some(0), 1),
@@ -120,7 +119,7 @@ mod tests {
 
     #[test]
     fn subtree_visits_children_in_slot_order() {
-        let mut tree = MatrixTree::new(2, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(2).unwrap();
         tree.apply_change(&[root(), put(3, 1, Some(1), 1), put(2, 1, Some(0), 1)])
             .unwrap();
 

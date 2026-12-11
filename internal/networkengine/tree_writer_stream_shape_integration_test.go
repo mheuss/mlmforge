@@ -62,9 +62,7 @@ func TestTreeWriter_AForeignRemovalLabelledBinaryOnAUnilevelStreamIsRefusedAndRe
 		PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(3 * time.Hour)},
 		LoadRequest{TreeID: tree, TreeType: treeTypeUnilevel})
 
-	stamped, err := it.store.GetNodeByRemovalEvent(context.Background(), tree, foreign.ID)
-	require.NoError(t, err)
-	assert.Nil(t, stamped, "the refused removal stamped a row")
+	assert.Empty(t, removalStamp(t, it.store, tree, a), "the refused removal stamped a row")
 	assert.Equal(t, map[string]string{root: root, a: root, x: root}, activeSponsors(t, it.store, tree))
 }
 
@@ -78,9 +76,7 @@ func TestTreeWriter_AForeignRemovalLabelledMatrixOnAUnilevelStreamIsRefusedAndRe
 		PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(3 * time.Hour)},
 		LoadRequest{TreeID: tree, TreeType: treeTypeUnilevel})
 
-	stamped, err := it.store.GetNodeByRemovalEvent(context.Background(), tree, foreign.ID)
-	require.NoError(t, err)
-	assert.Nil(t, stamped, "the refused removal stamped a row")
+	assert.Empty(t, removalStamp(t, it.store, tree, a), "the refused removal stamped a row")
 	assert.Equal(t, map[string]string{root: root, a: root, x: root}, activeSponsors(t, it.store, tree))
 }
 
@@ -104,9 +100,7 @@ func TestTreeWriter_AForeignRemovalWithNoTreeTypeOnAMatrixStreamIsRefusedAndReje
 			EnrolledAt: writeTime.Add(3 * time.Hour)},
 		LoadRequest{TreeID: tree, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover})
 
-	stamped, err := it.store.GetNodeByRemovalEvent(ctx, tree, foreign.ID)
-	require.NoError(t, err)
-	assert.Nil(t, stamped, "the refused removal stamped a row")
+	assert.Empty(t, removalStamp(t, it.store, tree, a), "the refused removal stamped a row")
 	assert.Equal(t, map[string]string{root: root, a: root, x: root}, activeSponsors(t, it.store, tree))
 }
 
@@ -153,8 +147,5 @@ func TestTreeWriterReject_RefusesAMismatchedRemovalTheStoreAlreadyStamped(t *tes
 	projected, _, err := it.store.ProjectedVersion(ctx, tree)
 	require.NoError(t, err)
 	assert.Equal(t, foreign.Version, projected)
-	stamped, err := it.store.GetNodeByRemovalEvent(ctx, tree, foreign.ID)
-	require.NoError(t, err)
-	require.NotNil(t, stamped, "the refusal removed the stamp")
-	assert.Equal(t, a, stamped.UserID)
+	assert.Equal(t, foreign.ID, removalStamp(t, it.store, tree, a), "removal stamp")
 }

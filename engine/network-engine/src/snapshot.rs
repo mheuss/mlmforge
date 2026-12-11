@@ -189,9 +189,6 @@ pub enum SnapshotConsistencyError {
     #[error("the tree declares a width of {width}; a matrix width is at least 2")]
     MatrixWidthTooSmall { width: u8 },
 
-    #[error("the tree declares depth-first spillover; this engine places breadth-first")]
-    MatrixSpilloverUnsupported,
-
     #[error(
         "the engine declares a width of {width} and a height of {height}; a board plan width is 2 to 5 and a height is 1 to 4"
     )]
@@ -206,21 +203,6 @@ pub enum SnapshotConsistencyError {
         height: u8,
         expected: usize,
     },
-
-    #[error("the holding tank lists {user_id} more than once")]
-    HoldingTankUserRepeated { user_id: Uuid },
-
-    #[error("the holding tank names {user_id}; that user is also placed at node slot {slot}")]
-    HoldingTankUserPlaced { user_id: Uuid, slot: usize },
-
-    #[error("holding tank entry {position} names the nil UUID")]
-    HoldingTankUserNil { position: usize },
-
-    #[error("holding tank entry {position} names the nil UUID as its sponsor")]
-    HoldingTankSponsorNil { position: usize },
-
-    #[error("the holding tank's sponsor chain from {start} reaches {revisited} twice")]
-    HoldingTankSponsorChainRevisits { start: Uuid, revisited: Uuid },
 
     #[error("board {board_id} holds {found} positions; the engine's board size is {expected}")]
     BoardPositionCountMismatch {

@@ -80,9 +80,9 @@ func TestObservabilityEndToEnd(t *testing.T) {
 
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(unilevelPlanBadCompression)))
 	require.NoError(t, client.CreateTree(ctx, structure, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structure, root, 100))
-	require.NoError(t, client.AddNode(ctx, structure, mid, root, root, 200))
-	require.NoError(t, client.AddNode(ctx, structure, leaf, mid, mid, 300))
+	require.NoError(t, seedRoot(ctx, client, structure, root, 100))
+	require.NoError(t, seedNode(ctx, client, structure, mid, root, root, 200))
+	require.NoError(t, seedNode(ctx, client, structure, leaf, mid, mid, 300))
 
 	// Drive the calculation inside a span so the request carries trace context
 	// and the warn signal comes back correlated to it.

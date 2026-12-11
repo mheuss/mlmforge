@@ -251,7 +251,7 @@ func TestTreePersistence_MatrixMultiNodeRoundTrip(t *testing.T) {
 		Load(ctx, LoadRequest{TreeID: treeID, TreeType: treeTypeMatrix, MatrixWidth: &w, MatrixSpillover: &spillover})
 	require.NoError(t, err)
 
-	// The root carries no sponsor in the engine by construction: AddRoot takes
+	// The root carries no sponsor in the engine by construction: place_root takes
 	// no sponsor and the Rust root is sponsor: None. Assert it separately.
 	rootPos, err := engine.GetPosition(ctx, treeID, u1)
 	require.NoError(t, err)
@@ -669,7 +669,7 @@ func TestTreePersistence_SupersededRedeliveryIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = late.Stop() })
 	require.NoError(t, late.CreateMatrixTree(ctx, treeID, 3, "breadth_first"))
-	require.NoError(t, late.AddRoot(ctx, treeID, u1, base.Unix()))
+	require.NoError(t, seedRoot(ctx, late, treeID, u1, base.Unix()))
 
 	rerr := deliver(ctx, NewTreeEventConsumer(treeStore, late), okEvent)
 	require.Error(t, rerr, "a superseded redelivery is refused")

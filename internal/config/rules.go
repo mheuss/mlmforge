@@ -1223,12 +1223,6 @@ func validateCrossFieldRules(plan *CompensationPlan, ranks map[string]bool) []Va
 		if s.Structure == nil {
 			continue
 		}
-		// spillover_direction must be breadth_first. The schema restricts it to
-		// that single value, and the engine's MatrixTree::new rejects
-		// depth_first, so a non-breadth_first value reaching the engine on a
-		// schema-bypass path dies opaquely. Reject it here at load. Empty/unset
-		// is left to the engine's enum decode (this guard owns the bypass, not
-		// the required-field check).
 		if sd := s.Structure.SpilloverDirection; sd != "" && sd != "breadth_first" {
 			errs = append(errs, ValidationError{
 				Path:     fmt.Sprintf("/structures/%d/structure/spillover_direction", i),

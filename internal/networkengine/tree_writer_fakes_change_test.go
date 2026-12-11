@@ -76,7 +76,7 @@ func stepKinds(steps []ChangeStep) string {
 // clone returns a copy of the tree that shares no map or list with it.
 func (t *fakeEngineTree) clone() *fakeEngineTree {
 	c := *t
-	c.nodes, c.kids, c.tank = maps.Clone(t.nodes), maps.Clone(t.kids), slices.Clone(t.tank)
+	c.nodes, c.kids = maps.Clone(t.nodes), maps.Clone(t.kids)
 	c.sponsored = make(map[string][]string, len(t.sponsored))
 	for id, list := range t.sponsored {
 		c.sponsored[id] = slices.Clone(list)
@@ -175,9 +175,6 @@ func (r *changeRun) checkNewUser(user string) error {
 	}
 	if slices.Contains(r.result.Tombstoned, user) {
 		return stepRefusal("DETACHED_USER_CANNOT_BE_PLACED", "cannot place user %s, which an earlier step of this change set detached", user)
-	}
-	if r.t.tanked(user) {
-		return stepRefusal("USER_IN_HOLDING_TANK", "user %s is in the holding tank", user)
 	}
 	return nil
 }

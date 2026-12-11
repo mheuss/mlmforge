@@ -10,9 +10,9 @@ use crate::types::TreePosition;
 /// Each tree type implements this trait. The worker uses `dyn TreeNavigator`
 /// to dispatch query operations without matching on tree type.
 ///
-/// Mutation methods (`add_root`, `add_node`, `remove_node`) are NOT part
-/// of this trait because their signatures differ per tree type (binary
-/// requires position, unilevel does not).
+/// Mutation methods (`add_root`, `add_node`) are NOT part of this trait
+/// because their signatures differ per tree type (binary requires position,
+/// unilevel does not).
 pub trait TreeNavigator {
     /// Returns true if the tree contains a node with this user_id.
     fn contains(&self, user_id: Uuid) -> bool;
@@ -148,12 +148,12 @@ mod tests {
 
     #[test]
     fn matrix_tree_is_object_safe() {
-        use crate::config::matrix::SpilloverDirection;
         use crate::tree::matrix::MatrixTree;
 
-        let mut tree = MatrixTree::new(3, SpilloverDirection::BreadthFirst).unwrap();
+        let mut tree = MatrixTree::new(3).unwrap();
         tree.add_root(test_uuid(1), 0).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 1).unwrap();
+        tree.add_node_at(test_uuid(2), test_uuid(1), test_uuid(1), 0, 1)
+            .unwrap();
 
         let nav: Box<dyn TreeNavigator> = Box::new(tree);
         assert!(nav.contains(test_uuid(1)));

@@ -8,13 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// changeAgreementEngine is the surface the change-set agreement cases drive.
-type changeAgreementEngine interface {
-	agreementEngine
-	CheckChange(ctx context.Context, structure string, steps []ChangeStep) error
-	ApplyChange(ctx context.Context, structure string, steps []ChangeStep, eventID string) (ApplyChangeResult, error)
-}
-
 // changeAgreementCase is one change set, checked and then applied. rule is
 // what a refusal contains, and is empty for one that applies.
 type changeAgreementCase struct {
@@ -30,19 +23,9 @@ type changeAgreementCase struct {
 // writerOther.
 func agreementChain(treeType string) func(*testing.T, agreementEngine) {
 	return func(t *testing.T, e agreementEngine) {
-		ctx := context.Background()
 		agreementWithChild(treeType)(t, e)
-		for slot, n := range []struct{ user, sponsor string }{{writerOther, writerChild}, {writerRemoved, writerOther}} {
-			at := int64(300 + slot)
-			switch treeType {
-			case treeTypeMatrix:
-				require.NoError(t, e.AddNodeAt(ctx, writerTree, n.user, writerChild, n.sponsor, slot, at))
-			case treeTypeBinary:
-				require.NoError(t, e.AddNode(ctx, writerTree, n.user, writerChild, n.sponsor, at, WithPosition(slot)))
-			default:
-				require.NoError(t, e.AddNode(ctx, writerTree, n.user, writerChild, n.sponsor, at))
-			}
-		}
+		placeInSlot(t, e, treeType, writerOther, writerChild, writerChild, 0, 300)
+		placeInSlot(t, e, treeType, writerRemoved, writerChild, writerOther, 1, 301)
 	}
 }
 
@@ -66,8 +49,6 @@ func changeAgreementCases() []changeAgreementCase {
 			NewChangeSet().Place(writerOther, writerRoot, slot(0), writerRoot, 5).Steps(), refused, "POSITION_OCCUPIED"},
 		{"a matrix place on an empty tree", agreementTree(mat),
 			NewChangeSet().Place(writerOther, writerRoot, slot(0), writerRoot, 5).Steps(), refused, "USER_NOT_FOUND"},
-		{"a matrix place of a tanked user", agreementTanked,
-			NewChangeSet().Place(writerChild, writerRoot, slot(0), writerRoot, 5).Steps(), refused, "USER_IN_HOLDING_TANK"},
 		{"a place of a held user", agreementWithChild(uni),
 			NewChangeSet().Place(writerChild, writerRoot, nil, writerRoot, 5).Steps(), refused, "USER_ALREADY_EXISTS"},
 		{"a place of a user the set detached", agreementWithChild(uni),
@@ -75,6 +56,16 @@ func changeAgreementCases() []changeAgreementCase {
 			"DETACHED_USER_CANNOT_BE_PLACED"},
 		{"a place with an absent sponsor", agreementRooted(uni),
 			NewChangeSet().Place(writerOther, writerRoot, nil, writerAbsentSponsor, 5).Steps(), refused, "SPONSOR_NOT_FOUND"},
+		{"a place of a held user under an absent parent", agreementWithChild(uni),
+			NewChangeSet().Place(writerChild, writerOther, nil, writerAbsentSponsor, 5).Steps(), refused, "USER_ALREADY_EXISTS"},
+		{"a place under an absent parent with an absent sponsor", agreementRooted(uni),
+			NewChangeSet().Place(writerOther, writerChild, nil, writerAbsentSponsor, 5).Steps(), refused, "USER_NOT_FOUND"},
+		{"a matrix place at a held slot with an absent sponsor", agreementWithChild(mat),
+			NewChangeSet().Place(writerOther, writerRoot, slot(0), writerAbsentSponsor, 5).Steps(), refused, "SPONSOR_NOT_FOUND"},
+		{"a binary place at a held slot", agreementWithChild(bin),
+			NewChangeSet().Place(writerOther, writerRoot, slot(0), writerRoot, 5).Steps(), refused, "POSITION_OCCUPIED"},
+		{"a place at a negative position", agreementRooted(mat),
+			NewChangeSet().Place(writerOther, writerRoot, slot(-1), writerRoot, 5).Steps(), "INVALID_PARAMS", ""},
 		{"a place at a position past a u8", agreementRooted(mat),
 			NewChangeSet().Place(writerOther, writerRoot, slot(256), writerRoot, 5).Steps(), "INVALID_PARAMS", ""},
 		{"a leaf detached", agreementChain(uni),
@@ -89,6 +80,9 @@ func changeAgreementCases() []changeAgreementCase {
 		{"a matrix promotion", agreementChain(mat), NewChangeSet().DetachNode(writerChild).
 			Move(writerOther, writerRoot, slot(0)).Move(writerRemoved, writerOther, slot(0)).SetSponsor(writerOther, writerRoot).Steps(), "", ""},
 		{"a matrix subtree detached", agreementChain(mat), NewChangeSet().DetachSubtree(writerChild, true).Steps(), "", ""},
+		{"a parent moved down a level", agreementChain(mat),
+			NewChangeSet().Place(writerAbsentSponsor, writerRoot, slot(1), writerRoot, 5).
+				Move(writerChild, writerAbsentSponsor, slot(0)).Steps(), "", ""},
 		{"a user moved under itself", agreementChain(mat),
 			NewChangeSet().Move(writerChild, writerOther, slot(0)).Steps(), refused, "TARGET_INSIDE_OWN_SUBTREE"},
 		{"the root moved", agreementChain(mat),
@@ -112,7 +106,7 @@ func TestFakeWriterEngine_AnswersChangeSetsAsTheWorkerDoes(t *testing.T) {
 			type answer struct{ check, apply error }
 			answers := map[string]answer{}
 			results := map[string]ApplyChangeResult{}
-			for name, e := range map[string]changeAgreementEngine{"worker": client, "fake": fake} {
+			for name, e := range map[string]agreementEngine{"worker": client, "fake": fake} {
 				tc.setup(t, e)
 				checked := e.CheckChange(ctx, writerTree, tc.steps)
 				result, applied := e.ApplyChange(ctx, writerTree, tc.steps, testNodeUUID(1))

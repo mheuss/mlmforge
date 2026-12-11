@@ -7,7 +7,7 @@ use super::arena::Arena;
 use super::change::StepRefusal;
 use super::change::journal::{Journal, SlotEntry};
 use super::error::TreeError;
-use super::node::{Node, NodeIndex, Responsored};
+use super::node::{Node, NodeIndex};
 use crate::snapshot::SnapshotConsistencyError;
 use crate::types::TreePosition;
 
@@ -76,7 +76,7 @@ impl BinaryTree {
     }
 
     /// Refuses a root this tree cannot take. Changes nothing.
-    pub fn check_add_root(&self, user_id: Uuid) -> Result<(), TreeError> {
+    pub(crate) fn check_add_root(&self, user_id: Uuid) -> Result<(), TreeError> {
         Arena::check_user_id(user_id)?;
         if self.arena.root.is_some() {
             return Err(TreeError::RootAlreadyExists);
@@ -115,7 +115,7 @@ impl BinaryTree {
     }
 
     /// Refuses a placement this tree cannot take. Changes nothing.
-    pub fn check_add_node(
+    pub(crate) fn check_add_node(
         &self,
         user_id: Uuid,
         parent_id: Uuid,
@@ -191,51 +191,6 @@ impl BinaryTree {
 
         self.arena.node_mut(sponsor_idx).sponsored.push(idx);
         Ok(idx)
-    }
-
-    /// Refuses a removal this tree cannot make. Changes nothing.
-    pub fn check_remove_node(&self, user_id: Uuid) -> Result<(), TreeError> {
-        let idx = self.arena.resolve(user_id)?;
-        if self.arena.root == Some(idx) {
-            return Err(TreeError::CannotRemoveRoot);
-        }
-        let child_count = self.arena.node(idx).children.len();
-        if child_count > 0 {
-            return Err(TreeError::HasChildren(user_id, child_count));
-        }
-        self.arena.check_sponsored_removable(&[idx])
-    }
-
-    /// Removes a leaf node, other than the root, from the tree.
-    pub fn remove_node(&mut self, user_id: Uuid) -> Result<Vec<Responsored>, TreeError> {
-        self.check_remove_node(user_id)?;
-        let idx = self.arena.resolve(user_id)?;
-
-        if let Some(parent_idx) = self.arena.node(idx).parent {
-            let slots = self
-                .slots
-                .get_mut(&parent_idx)
-                .expect("slots entry missing for node -- arena and slots map out of sync");
-            for slot in slots.iter_mut() {
-                if *slot == Some(idx) {
-                    *slot = None;
-                }
-            }
-            self.rebuild_children(parent_idx);
-        }
-
-        if let Some(sponsor_idx) = self.arena.node(idx).sponsor {
-            self.arena
-                .node_mut(sponsor_idx)
-                .sponsored
-                .retain(|&s| s != idx);
-        }
-
-        let moved = self.arena.reparent_sponsored(&[idx]);
-        self.slots.remove(&idx);
-        self.arena.index.remove(&user_id);
-        self.arena.tombstone(idx);
-        Ok(moved)
     }
 
     /// Rebuilds a node's children Vec from its binary slots.
@@ -500,8 +455,9 @@ impl crate::tree::change::ChangeTree for BinaryTree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::change_set::ChangeSetBuilder;
     use crate::tree::change::journal::Journal;
-    use crate::tree::change::{ChangeTree, StepRefusal};
+    use crate::tree::change::{ChangeSets, ChangeTree, StepRefusal};
     use crate::tree::test_helpers::test_uuid;
 
     fn binary_pair() -> (BinaryTree, NodeIndex) {
@@ -771,11 +727,16 @@ mod tests {
             tree.add_node(test_uuid(n), parent, position, parent, n as i64)
                 .unwrap();
         }
-        // Sponsored by the node this test removes, placed where the removal
-        // does not reach, so a sponsor edge outlives its target.
+        // Sponsored by the node this test removes.
         tree.add_node(test_uuid(13), test_uuid(7), 0, test_uuid(12), 13)
             .unwrap();
-        tree.remove_node(test_uuid(12)).unwrap();
+        tree.apply_change(
+            &ChangeSetBuilder::new()
+                .set_sponsor(test_uuid(13), test_uuid(1))
+                .detach_leaf(test_uuid(12))
+                .build(),
+        )
+        .unwrap();
         assert!(
             tree.arena.nodes.iter().any(|n| n.user_id == Uuid::nil()),
             "the removal should have left a tombstone to skip"
@@ -786,7 +747,7 @@ mod tests {
         assert_eq!(
             tree.validate_restored(),
             Ok(()),
-            "a sponsor edge outliving its target must not survive the removal"
+            "validate_restored refused the tree after the removal"
         );
         crate::tree::test_helpers::assert_live_nodes_are_slotted_once(&tree.arena, &tree.slots);
     }
@@ -912,7 +873,8 @@ mod tests {
         // sweep must skip it, or every restore of a tree that has ever lost a
         // node is rejected. That is a false rejection of a valid snapshot.
         let (mut tree, _) = binary_pair();
-        tree.remove_node(test_uuid(2)).unwrap();
+        tree.apply_change(&ChangeSetBuilder::new().detach_leaf(test_uuid(2)).build())
+            .unwrap();
 
         assert_eq!(tree.validate_restored(), Ok(()));
     }
@@ -1122,67 +1084,13 @@ mod tests {
     }
 
     #[test]
-    fn remove_leaf_node() {
-        let mut tree = BinaryTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
-            .unwrap();
-        let result = tree.remove_node(test_uuid(2));
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn remove_node_with_children_fails() {
-        let mut tree = BinaryTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
-            .unwrap();
-        tree.add_node(test_uuid(3), test_uuid(2), 0, test_uuid(1), 3000)
-            .unwrap();
-        let result = tree.remove_node(test_uuid(2));
-        assert!(matches!(result, Err(TreeError::HasChildren(_, 1))));
-    }
-
-    #[test]
-    fn remove_root_fails() {
-        let mut tree = BinaryTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        let before = serde_json::to_value(&tree).unwrap();
-
-        assert_eq!(
-            tree.remove_node(test_uuid(1)),
-            Err(TreeError::CannotRemoveRoot)
-        );
-        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
-    }
-
-    #[test]
-    fn check_remove_node_refuses_the_root_and_changes_nothing() {
-        let mut tree = BinaryTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        for with_child in [false, true] {
-            if with_child {
-                tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
-                    .unwrap();
-            }
-            let before = serde_json::to_value(&tree).unwrap();
-
-            assert_eq!(
-                tree.check_remove_node(test_uuid(1)),
-                Err(TreeError::CannotRemoveRoot),
-                "with a child: {with_child}"
-            );
-            assert_eq!(serde_json::to_value(&tree).unwrap(), before);
-        }
-    }
-
-    #[test]
     fn remove_and_readd_same_position() {
         let mut tree = BinaryTree::new();
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
             .unwrap();
-        tree.remove_node(test_uuid(2)).unwrap();
+        tree.apply_change(&ChangeSetBuilder::new().detach_leaf(test_uuid(2)).build())
+            .unwrap();
         let result = tree.add_node(test_uuid(3), test_uuid(1), 0, test_uuid(1), 3000);
         assert!(result.is_ok());
     }
@@ -1193,7 +1101,8 @@ mod tests {
         tree.add_root(test_uuid(1), 1000).unwrap();
         tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
             .unwrap();
-        tree.remove_node(test_uuid(2)).unwrap();
+        tree.apply_change(&ChangeSetBuilder::new().detach_leaf(test_uuid(2)).build())
+            .unwrap();
         tree.add_node(test_uuid(3), test_uuid(1), 0, test_uuid(1), 3000)
             .unwrap();
         // Arena slot reused
@@ -1424,47 +1333,6 @@ mod tests {
     }
 
     #[test]
-    fn removal_reports_the_recruit_it_moved() {
-        let mut tree = BinaryTree::new();
-        tree.add_root(test_uuid(1), 0).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 1)
-            .unwrap();
-        tree.add_node(test_uuid(3), test_uuid(1), 1, test_uuid(2), 2)
-            .unwrap();
-
-        let moved = tree.remove_node(test_uuid(2)).unwrap();
-
-        assert_eq!(
-            moved,
-            vec![Responsored {
-                user_id: test_uuid(3),
-                new_sponsor_id: test_uuid(1),
-            }]
-        );
-    }
-
-    #[test]
-    fn removing_a_recruiter_promotes_their_recruits_to_the_grandsponsor() {
-        let mut tree = BinaryTree::new();
-        tree.add_root(test_uuid(1), 0).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 1)
-            .unwrap();
-        // Placed under 1 so 2 stays a leaf, sponsored by 2 so the edge under
-        // test outlives its target.
-        tree.add_node(test_uuid(3), test_uuid(1), 1, test_uuid(2), 2)
-            .unwrap();
-
-        let before = tree.get_sponsor(test_uuid(3)).unwrap().unwrap();
-        assert_eq!(before.user_id, test_uuid(2));
-
-        tree.remove_node(test_uuid(2)).unwrap();
-
-        assert_eq!(tree.validate_restored(), Ok(()));
-        let sponsor = tree.get_sponsor(test_uuid(3)).unwrap().unwrap();
-        assert_eq!(sponsor.user_id, test_uuid(1));
-    }
-
-    #[test]
     fn check_add_root_and_add_root_refuse_a_nil_user_id() {
         let mut tree = BinaryTree::new();
 
@@ -1555,30 +1423,6 @@ mod tests {
                 width: 2
             }),
             "the position check runs before the existing-user check"
-        );
-    }
-
-    #[test]
-    fn check_remove_node_refuses_what_remove_node_refuses_and_changes_nothing() {
-        let mut tree = BinaryTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), 0, test_uuid(1), 2000)
-            .unwrap();
-        tree.add_node(test_uuid(3), test_uuid(2), 0, test_uuid(1), 3000)
-            .unwrap();
-
-        assert_eq!(tree.check_remove_node(test_uuid(3)), Ok(()));
-        assert!(
-            tree.contains(test_uuid(3)),
-            "a passing check must not remove the node"
-        );
-        assert_eq!(
-            tree.check_remove_node(test_uuid(2)),
-            Err(TreeError::HasChildren(test_uuid(2), 1))
-        );
-        assert_eq!(
-            tree.check_remove_node(test_uuid(9)),
-            Err(TreeError::UserNotFound(test_uuid(9)))
         );
     }
 

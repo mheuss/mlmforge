@@ -141,157 +141,6 @@ func TestEngineClient_CreateMatrixTree_MockParams(t *testing.T) {
 	assert.JSONEq(t, `{"structure":"Test","tree_type":"matrix","width":3,"spillover":"breadth_first"}`, string(mock.lastParams))
 }
 
-// --- Tree mutation tests (mock) ---
-
-func TestEngineClient_AddRoot_MockParams(t *testing.T) {
-	mock := &mockTransport{
-		response: json.RawMessage(`{"added":true}`),
-	}
-	client := newEngineClientWithTransport(mock)
-
-	err := client.AddRoot(context.Background(), "Test", "00000000-0000-0000-0000-000000000001", 100)
-	require.NoError(t, err)
-
-	assert.Equal(t, "add_root", mock.lastOp)
-	assert.JSONEq(t, `{"structure":"Test","user_id":"00000000-0000-0000-0000-000000000001","enrolled_at":100}`, string(mock.lastParams))
-}
-
-func TestEngineClient_AddNode_MockParams(t *testing.T) {
-	mock := &mockTransport{
-		response: json.RawMessage(`{"added":true}`),
-	}
-	client := newEngineClientWithTransport(mock)
-
-	// Parent and sponsor are distinct so a transposition fails here. Both are
-	// strings, so the swap would otherwise compile and pass silently.
-	err := client.AddNode(context.Background(), "Test",
-		"00000000-0000-0000-0000-000000000002",
-		"00000000-0000-0000-0000-000000000001",
-		"00000000-0000-0000-0000-000000000003",
-		200)
-	require.NoError(t, err)
-
-	assert.Equal(t, "add_node", mock.lastOp)
-	assert.JSONEq(t, `{
-		"structure":"Test",
-		"user_id":"00000000-0000-0000-0000-000000000002",
-		"parent_id":"00000000-0000-0000-0000-000000000001",
-		"sponsor_id":"00000000-0000-0000-0000-000000000003",
-		"enrolled_at":200
-	}`, string(mock.lastParams))
-}
-
-func TestEngineClient_AddNode_WithPosition(t *testing.T) {
-	mock := &mockTransport{
-		response: json.RawMessage(`{"added":true}`),
-	}
-	client := newEngineClientWithTransport(mock)
-
-	err := client.AddNode(context.Background(), "Binary",
-		"00000000-0000-0000-0000-000000000002",
-		"00000000-0000-0000-0000-000000000001",
-		"00000000-0000-0000-0000-000000000001",
-		200, WithPosition(0))
-	require.NoError(t, err)
-
-	assert.Equal(t, "add_node", mock.lastOp)
-	assert.JSONEq(t, `{
-		"structure":"Binary",
-		"user_id":"00000000-0000-0000-0000-000000000002",
-		"parent_id":"00000000-0000-0000-0000-000000000001",
-		"sponsor_id":"00000000-0000-0000-0000-000000000001",
-		"enrolled_at":200,
-		"position":0
-	}`, string(mock.lastParams))
-}
-
-func TestEngineClient_RemoveNode_MockParams(t *testing.T) {
-	mock := &mockTransport{
-		response: json.RawMessage(`{"removed":true,"responsored":[]}`),
-	}
-	client := newEngineClientWithTransport(mock)
-
-	moved, err := client.RemoveNode(context.Background(), "Test", "00000000-0000-0000-0000-000000000001")
-	require.NoError(t, err)
-	assert.Empty(t, moved, "an empty responsored list is a removal that moved nobody")
-
-	assert.Equal(t, "remove_node", mock.lastOp)
-	assert.JSONEq(t, `{"structure":"Test","user_id":"00000000-0000-0000-0000-000000000001"}`, string(mock.lastParams))
-}
-
-func TestEngineClient_RemoveNode_RejectsMissingResponsored(t *testing.T) {
-	mock := &mockTransport{
-		response: json.RawMessage(`{"removed":true}`),
-	}
-	client := newEngineClientWithTransport(mock)
-
-	_, err := client.RemoveNode(context.Background(), "Test", "00000000-0000-0000-0000-000000000001")
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "responsored")
-}
-
-func TestEngineClient_RemoveNode_RefusesAnIncompleteResponsored(t *testing.T) {
-	const moved = "00000000-0000-0000-0000-000000000003"
-	cases := []struct{ name, entry, want string }{
-		{"no user_id", `{"new_sponsor_id":"00000000-0000-0000-0000-000000000001"}`,
-			`remove_node: responsored entry 0 has no "user_id"`},
-		{"null user_id", `{"user_id":null,"new_sponsor_id":"00000000-0000-0000-0000-000000000001"}`,
-			`remove_node: responsored entry 0 has no "user_id"`},
-		{"no new_sponsor_id", `{"user_id":"` + moved + `"}`,
-			`remove_node: responsored entry for ` + moved + ` has no "new_sponsor_id"`},
-		{"null new_sponsor_id", `{"user_id":"` + moved + `","new_sponsor_id":null}`,
-			`remove_node: responsored entry for ` + moved + ` has no "new_sponsor_id"`},
-		{"null entry", `null`,
-			`remove_node: responsored entry 0 has no "user_id"`},
-		{"bad second entry", `{"user_id":"` + moved + `","new_sponsor_id":"00000000-0000-0000-0000-000000000001"},{"new_sponsor_id":"00000000-0000-0000-0000-000000000001"}`,
-			`remove_node: responsored entry 1 has no "user_id"`},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			mock := &mockTransport{response: json.RawMessage(`{"removed":true,"responsored":[` + tc.entry + `]}`)}
-
-			got, err := newEngineClientWithTransport(mock).RemoveNode(context.Background(), "Test",
-				"00000000-0000-0000-0000-000000000009")
-
-			require.EqualError(t, err, tc.want)
-			assert.Nil(t, got)
-		})
-	}
-}
-
-func TestEngineClient_RemoveMatrixNode_RejectsMissingResponsored(t *testing.T) {
-	mock := &mockTransport{
-		response: json.RawMessage(`{"removed":"00000000-0000-0000-0000-000000000001","promoted":null,"repositioned":[],"moved_to_tank":[],"relocated":[]}`),
-	}
-	client := newEngineClientWithTransport(mock)
-
-	_, err := client.RemoveMatrixNode(context.Background(), "Test",
-		"00000000-0000-0000-0000-000000000001", PruningPromoteEarliest)
-
-	require.EqualError(t, err, `remove_node: response has no "responsored" key`)
-}
-
-// Pins the Go struct tags to the key names that decode the wire response.
-func TestEngineClient_RemoveNode_DecodesResponsored(t *testing.T) {
-	mock := &mockTransport{
-		response: json.RawMessage(`{"removed":true,"responsored":[
-			{"user_id":"00000000-0000-0000-0000-000000000003","new_sponsor_id":"00000000-0000-0000-0000-000000000001"},
-			{"user_id":"00000000-0000-0000-0000-000000000004","new_sponsor_id":"00000000-0000-0000-0000-000000000002"}
-		]}`),
-	}
-	client := newEngineClientWithTransport(mock)
-
-	moved, err := client.RemoveNode(context.Background(), "Test", "00000000-0000-0000-0000-000000000009")
-	require.NoError(t, err)
-
-	require.Len(t, moved, 2)
-	assert.Equal(t, "00000000-0000-0000-0000-000000000003", moved[0].UserID)
-	assert.Equal(t, "00000000-0000-0000-0000-000000000001", moved[0].NewSponsorID)
-	assert.Equal(t, "00000000-0000-0000-0000-000000000004", moved[1].UserID)
-	assert.Equal(t, "00000000-0000-0000-0000-000000000002", moved[1].NewSponsorID)
-}
-
 // --- Tree query tests (mock) ---
 
 func TestEngineClient_GetParent_ReturnsNode(t *testing.T) {
@@ -1040,7 +889,7 @@ func TestEngineClient_TransportErrorPropagation(t *testing.T) {
 	_, err := client.Ping(context.Background())
 	assert.ErrorIs(t, err, transportErr)
 
-	err = client.AddRoot(context.Background(), "Test", "user-1", 1000)
+	_, err = client.ApplyChange(context.Background(), "Test", NewChangeSet().Root("user-1", 1000).Steps(), seedEvent)
 	assert.ErrorIs(t, err, transportErr)
 
 	_, err = client.GetChildren(context.Background(), "Test", "user-1")
@@ -1085,11 +934,11 @@ func TestEngineClient_TreeOperations(t *testing.T) {
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
 
 	// Add root.
-	err = client.AddRoot(ctx, structureName, rootID, 100)
+	err = seedRoot(ctx, client, structureName, rootID, 100)
 	require.NoError(t, err)
 
 	// Add child. Sponsor is root.
-	err = client.AddNode(ctx, structureName, childID, rootID, rootID, 200)
+	err = seedNode(ctx, client, structureName, childID, rootID, rootID, 200)
 	require.NoError(t, err)
 
 	// Get children of root.
@@ -1113,9 +962,9 @@ func TestEngineClient_TreeQueries(t *testing.T) {
 
 	// Create the tree instance and build a 3-node chain: root -> child -> grandchild.
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
-	require.NoError(t, client.AddNode(ctx, structureName, childID, rootID, rootID, 200))
-	require.NoError(t, client.AddNode(ctx, structureName, grandchildID, childID, childID, 300))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, structureName, childID, rootID, rootID, 200))
+	require.NoError(t, seedNode(ctx, client, structureName, grandchildID, childID, childID, 300))
 
 	t.Run("GetParent_returnsParent", func(t *testing.T) {
 		parent, err := client.GetParent(ctx, structureName, childID)
@@ -1224,9 +1073,8 @@ func TestEngineClient_TreeQueries(t *testing.T) {
 		assert.Equal(t, childID, sponsored[0].UserID)
 	})
 
-	t.Run("RemoveNode_andVerify", func(t *testing.T) {
-		_, err := client.RemoveNode(ctx, structureName, grandchildID)
-		require.NoError(t, err)
+	t.Run("DetachLeaf_andVerify", func(t *testing.T) {
+		require.NoError(t, seedDetach(ctx, client, structureName, grandchildID, ""))
 
 		children, err := client.GetChildren(ctx, structureName, childID)
 		require.NoError(t, err)
@@ -1250,14 +1098,14 @@ func TestEngineClient_BinaryTreeOperations(t *testing.T) {
 	require.NoError(t, client.CreateTree(ctx, "binary_test", "binary"))
 
 	// Add root.
-	require.NoError(t, client.AddRoot(ctx, "binary_test", rootID, 1000))
+	require.NoError(t, seedRoot(ctx, client, "binary_test", rootID, 1000))
 
 	// Add left child at position 0.
-	err = client.AddNode(ctx, "binary_test", leftID, rootID, rootID, 2000, WithPosition(0))
+	err = seedNodeAt(ctx, client, "binary_test", leftID, rootID, rootID, 0, 2000)
 	require.NoError(t, err)
 
 	// Add right child at position 1.
-	err = client.AddNode(ctx, "binary_test", rightID, rootID, rootID, 3000, WithPosition(1))
+	err = seedNodeAt(ctx, client, "binary_test", rightID, rootID, rootID, 1, 3000)
 	require.NoError(t, err)
 
 	t.Run("GetChildren_returnsBothInOrder", func(t *testing.T) {
@@ -1280,11 +1128,11 @@ func TestEngineClient_BinaryTreeOperations(t *testing.T) {
 		assert.Equal(t, 1, pos.Position)
 	})
 
-	t.Run("AddNode_occupiedPositionReturnsError", func(t *testing.T) {
+	t.Run("Place_occupiedPositionReturnsError", func(t *testing.T) {
 		dupID := "00000000-0000-0000-0000-000000000013"
-		err := client.AddNode(ctx, "binary_test", dupID, rootID, rootID, 4000, WithPosition(0))
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "POSITION_OCCUPIED")
+		err := seedNodeAt(ctx, client, "binary_test", dupID, rootID, rootID, 0, 4000)
+		assert.Equal(t, engineCodeChangeStepRefused, engineCodeOf(err))
+		assert.ErrorContains(t, err, "POSITION_OCCUPIED")
 	})
 }
 
@@ -1299,8 +1147,8 @@ func TestEngineClient_BinaryGetPosition(t *testing.T) {
 
 	// Create a binary tree and add root + one child.
 	require.NoError(t, client.CreateTree(ctx, "binary_pos_test", "binary"))
-	require.NoError(t, client.AddRoot(ctx, "binary_pos_test", rootID, 1000))
-	require.NoError(t, client.AddNode(ctx, "binary_pos_test", childID, rootID, rootID, 2000, WithPosition(1)))
+	require.NoError(t, seedRoot(ctx, client, "binary_pos_test", rootID, 1000))
+	require.NoError(t, seedNodeAt(ctx, client, "binary_pos_test", childID, rootID, rootID, 1, 2000))
 
 	// Verify that SponsorUserID comes back correctly in the position response.
 	pos, err := client.GetPosition(ctx, "binary_pos_test", childID)
@@ -1709,9 +1557,9 @@ func TestEngineClient_CalculateUnilevel(t *testing.T) {
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
 
 	// 2. Build tree: root -> mid -> leaf.
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
-	require.NoError(t, client.AddNode(ctx, structureName, midID, rootID, rootID, 200))
-	require.NoError(t, client.AddNode(ctx, structureName, leafID, midID, midID, 300))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, structureName, midID, rootID, rootID, 200))
+	require.NoError(t, seedNode(ctx, client, structureName, leafID, midID, midID, 300))
 
 	// 3. Calculate commissions.
 	//    Volume source: leaf generates 100 CV.
@@ -1779,7 +1627,7 @@ func TestEngineClient_CalculateUnilevel_EmptyVolume(t *testing.T) {
 	// Load plan, create tree, and build a minimal tree.
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(testPlanJSON)))
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
 
 	req := CalculateUnilevelRequest{
 		StructureName: "Test",
@@ -2188,8 +2036,8 @@ func TestEngineClient_EvaluateRanks(t *testing.T) {
 
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
 	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, client.AddRoot(ctx, structureName, rootID, 100))
-	require.NoError(t, client.AddNode(ctx, structureName, childID, rootID, rootID, 200))
+	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, structureName, childID, rootID, rootID, 200))
 
 	req := EvaluateRanksRequest{
 		Distributors: map[string]DistributorPrimitivesDTO{
@@ -2912,64 +2760,6 @@ func TestEngineClient_StreamlineSnapshotRoundTrip(t *testing.T) {
 	info, err := client.StreamlineGetMember(ctx, "Restored", user1)
 	require.NoError(t, err)
 	assert.Len(t, info.Streams, 1)
-}
-
-// TestEngineClient_AddNodeAt_WireParams pins the mapping from Go parameters to
-// wire keys. AddNodeAt and AddNode both take (userID, parentID, sponsorID) and
-// all three are strings, so a transposition compiles clean and would silently
-// place every matrix node under the wrong parent. Distinct sentinel values make
-// a swap fail here instead of in production.
-func TestEngineClient_AddNodeAt_WireParams(t *testing.T) {
-	mock := &mockTransport{response: json.RawMessage(`{"added":true}`)}
-	client := newEngineClientWithTransport(mock)
-
-	err := client.AddNodeAt(context.Background(), "m-tree",
-		"user-child", "user-parent", "user-sponsor", 2, 1700000000)
-	require.NoError(t, err)
-
-	assert.Equal(t, "add_node_at", mock.lastOp)
-	assert.JSONEq(t, `{
-		"structure":   "m-tree",
-		"user_id":     "user-child",
-		"parent_id":   "user-parent",
-		"sponsor_id":  "user-sponsor",
-		"position":    2,
-		"enrolled_at": 1700000000
-	}`, string(mock.lastParams))
-}
-
-// TestEngineClient_PlaceFromTank_WireParams pins the wire op and keys PlaceFromTank sends.
-func TestEngineClient_PlaceFromTank_WireParams(t *testing.T) {
-	mock := &mockTransport{response: json.RawMessage(`{"placed":true}`)}
-	client := newEngineClientWithTransport(mock)
-
-	err := client.PlaceFromTank(context.Background(), "m-tree", "user-tanked", "user-parent", 1)
-	require.NoError(t, err)
-
-	assert.Equal(t, "place_from_tank", mock.lastOp)
-	assert.JSONEq(t, `{
-		"structure": "m-tree",
-		"user_id":   "user-tanked",
-		"parent_id": "user-parent",
-		"position":  1
-	}`, string(mock.lastParams))
-}
-
-// TestEngineClient_AddMatrixNode_WireParams pins the wire op and keys AddMatrixNode sends.
-func TestEngineClient_AddMatrixNode_WireParams(t *testing.T) {
-	mock := &mockTransport{response: json.RawMessage(`{"added":true}`)}
-	client := newEngineClientWithTransport(mock)
-
-	err := client.AddMatrixNode(context.Background(), "m-tree", "user-child", "user-sponsor", 1700000000)
-	require.NoError(t, err)
-
-	assert.Equal(t, "add_node", mock.lastOp)
-	assert.JSONEq(t, `{
-		"structure":   "m-tree",
-		"user_id":     "user-child",
-		"sponsor_id":  "user-sponsor",
-		"enrolled_at": 1700000000
-	}`, string(mock.lastParams))
 }
 
 // --- Nil collection wire shapes (HEU-626) ---

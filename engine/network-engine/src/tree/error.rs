@@ -53,20 +53,8 @@ pub enum TreeError {
     #[error("sponsor {0} not found in tree")]
     SponsorNotFound(Uuid),
 
-    #[error("user {0} not in holding tank")]
-    UserNotInHoldingTank(Uuid),
-
-    #[error("user {0} is in the holding tank")]
-    UserInHoldingTank(Uuid),
-
-    #[error("cannot place user {user_id}: its sponsor {sponsor_id} is in the holding tank")]
-    SponsorInHoldingTank { user_id: Uuid, sponsor_id: Uuid },
-
     #[error("spillover direction not supported")]
     UnsupportedSpillover,
-
-    #[error("no open position in subtree under sponsor {0}")]
-    SubtreeFull(Uuid),
 
     #[error(
         "cannot remove user {user_id}: no node in its sponsor chain survives this removal. Recruits that outlive it: {surviving_sponsored}"

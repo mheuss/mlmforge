@@ -890,9 +890,7 @@ func TestStreamlineStreamsRequireAdditionalPerRank(t *testing.T) {
 
 // TestMatrixSpilloverDepthFirstRejected verifies that a matrix structure whose
 // spillover_direction is not breadth_first is rejected at business-rule
-// validation. The schema restricts the value and the engine's MatrixTree::new
-// rejects depth_first, but nothing guarded the Go bypass path before this
-// (HEU-513 final-review finding).
+// validation.
 func TestMatrixSpilloverDepthFirstRejected(t *testing.T) {
 	plan := minimalPlan()
 	plan.Structures[0].Name = "Grid"

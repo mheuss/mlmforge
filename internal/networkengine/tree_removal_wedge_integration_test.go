@@ -147,6 +147,45 @@ func calibrateWedge(t *testing.T, it *writerIntegration, treeID string, outcome 
 	return 0
 }
 
+func TestTreeWriter_AWedgeHoldingTankRemovalMatchesTheEngine(t *testing.T) {
+	it := newWriterIntegration(t)
+	ctx := context.Background()
+	m := matrixShape{width: 2}
+	tree := generateMatrixTree(t, it.events, it.engine(t), it.pool, m, wedgeNodes)
+	var tanked []string
+	var tankedIndex []int
+	for i := 1; i < wedgeNodes; i++ {
+		j := i
+		for j > 1 {
+			j = m.parent(j)
+		}
+		if j == 1 {
+			tanked = append(tanked, measureUser(i))
+			tankedIndex = append(tankedIndex, i)
+		}
+	}
+	engine := it.engine(t)
+
+	res, err := NewTreeWriter(it.events, it.store, it.snapshots, engine, NewPostgresTreeLocker(it.dsn)).
+		Remove(ctx, RemoveRequest{TreeID: tree.id, UserID: measureUser(1), RemovedAt: writeTime, PruningMode: PruningHoldingTank})
+
+	require.NoError(t, err)
+	require.NoError(t, res.ProjectionErr)
+	requireRowsMatchEngine(t, it.store, engine, tree.id)
+	rows, err := it.store.GetByTree(ctx, tree.id)
+	require.NoError(t, err)
+	require.Len(t, rows, wedgeNodes-len(tanked), "active rows after tanking a subtree of %d", len(tanked))
+	entries, err := it.store.HoldingTank(ctx, tree.id, nil, v1TankOrder)
+	require.NoError(t, err)
+	require.Equal(t, tanked, tankUsers(entries))
+	for k, e := range entries {
+		i := tankedIndex[k]
+		require.Equal(t, measureUser(m.parent(i)), e.SponsorID, "sponsor of tanked node %d", i)
+		require.NotNil(t, e.FirstPlacedVersion, "first placement of tanked node %d", i)
+		require.Equal(t, int64(i+1), *e.FirstPlacedVersion, "first placement of tanked node %d", i)
+	}
+}
+
 func TestTreeWriter_ALargeRemovalProjectsUnderAStatementTimeoutInChunks(t *testing.T) {
 	it := newWriterIntegration(t)
 	ctx := context.Background()

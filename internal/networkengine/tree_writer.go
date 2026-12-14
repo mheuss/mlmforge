@@ -316,12 +316,12 @@ func checkPlaceRequest(treeType, tree, user, parent string, position *int) error
 	switch {
 	case parent == "" && treeType != treeTypeMatrix:
 		observed = fmt.Sprintf("the %s placement request has no parent", treeType)
-	case parent == "" && position != nil:
+	case parent == "" && treeType == treeTypeMatrix && position != nil:
 		observed = fmt.Sprintf("the matrix placement request names position %d and no parent", *position)
 	case position == nil && treeType == treeTypeBinary:
 		observed = "the binary placement request has no position"
 	case position == nil && treeType == treeTypeMatrix && parent != "":
-		observed = fmt.Sprintf("the request names parent %s and no position", parent)
+		observed = fmt.Sprintf("the matrix placement request names parent %s and no position", parent)
 	default:
 		return nil
 	}

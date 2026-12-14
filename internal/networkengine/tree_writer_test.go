@@ -565,7 +565,7 @@ func TestTreeWriterRemove_RecordsTheModeItWasAskedFor(t *testing.T) {
 	}
 }
 
-func TestTreeWriterPlace_EnforcesThePositionRuleBeforeTheLock(t *testing.T) {
+func TestTreeWriterPlace_EnforcesTheParentAndPositionRulesBeforeTheLock(t *testing.T) {
 	zero := 0
 	refused := "place " + writerChild + " in tree " + writerTree + ": placement policy refused [POSITION_REQUIRED]: "
 	cases := []struct {
@@ -574,7 +574,7 @@ func TestTreeWriterPlace_EnforcesThePositionRuleBeforeTheLock(t *testing.T) {
 		code, want             string
 	}{
 		{"a matrix parent with no position", treeTypeMatrix, writerRoot, nil, policyCodePositionRequired,
-			refused + "the request names parent " + writerRoot + " and no position"},
+			refused + "the matrix placement request names parent " + writerRoot + " and no position"},
 		{"a matrix position with no parent", treeTypeMatrix, "", &zero, policyCodePositionRequired,
 			refused + "the matrix placement request names position 0 and no parent"},
 		{"a binary parent with no position", treeTypeBinary, writerRoot, nil, policyCodePositionRequired,
@@ -605,6 +605,9 @@ func TestTreeWriterPlace_EnforcesThePositionRuleBeforeTheLock(t *testing.T) {
 			if tc.code != "" {
 				requireRefusal(t, err, tc.code)
 				require.EqualError(t, err, tc.want)
+			} else {
+				var refusal *PolicyRefusal
+				assert.False(t, errors.As(err, &refusal), "a plain error, not a policy refusal: %v", err)
 			}
 			assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 1)
 		})

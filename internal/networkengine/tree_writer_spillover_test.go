@@ -222,9 +222,10 @@ func TestTreeWriterPlace_ASpilloverTheEngineRefusesAppendsNothing(t *testing.T) 
 	_, err := w.Place(context.Background(), spillRequest(writerChild, writerRoot))
 
 	require.Equal(t, engineCodeChangeStepRefused, engineCodeOf(err), "%v", err)
+	require.ErrorContains(t, err, "check_change in tree "+writerTree+" returned: ")
 	require.ErrorContains(t, err, "refused: "+engineCodeUserAlreadyExists+": ")
 	require.ErrorContains(t, err, "nothing was appended")
-	assert.Len(t, engine.checkedSteps, 1)
-	assert.Len(t, engine.appliedSteps, 2, "the load replays the root and the placed child, and nothing else is applied")
+	require.Len(t, engine.checkedSteps, 1)
+	assert.NotContains(t, engine.appliedSteps, engine.checkedSteps[0], "apply_change calls")
 	assert.Equal(t, before, readWritten(t, env.events, env.store), "stream, rows, tank and projected version")
 }

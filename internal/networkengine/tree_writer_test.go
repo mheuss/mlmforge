@@ -565,27 +565,50 @@ func TestTreeWriterRemove_RecordsTheModeItWasAskedFor(t *testing.T) {
 	}
 }
 
-func TestTreeWriterPlace_EnforcesThePositionRuleBeforeTheLock(t *testing.T) {
+func TestTreeWriterPlace_EnforcesTheParentAndPositionRulesBeforeTheLock(t *testing.T) {
 	zero := 0
+	refused := "place " + writerChild + " in tree " + writerTree + ": placement policy refused [POSITION_REQUIRED]: "
 	cases := []struct {
-		treeType string
-		position *int
-		want     string
+		name, treeType, parent string
+		position               *int
+		code, want             string
 	}{
-		{treeTypeMatrix, nil, "matrix node_placed for " + writerChild + " in tree " + writerTree +
-			" has no position; matrix events must carry explicit placement"},
-		{treeTypeUnilevel, &zero, "unilevel node_placed for " + writerChild + " in tree " + writerTree +
-			" carries position 0; unilevel trees have no slots"},
+		{"a matrix parent with no position", treeTypeMatrix, writerRoot, nil, policyCodePositionRequired,
+			refused + "the matrix placement request names parent " + writerRoot + " and no position"},
+		{"a matrix position with no parent", treeTypeMatrix, "", &zero, policyCodePositionRequired,
+			refused + "the matrix placement request names position 0 and no parent"},
+		{"a binary parent with no position", treeTypeBinary, writerRoot, nil, policyCodePositionRequired,
+			refused + "the binary placement request has no position"},
+		{"a binary position with no parent", treeTypeBinary, "", &zero, policyCodePositionRequired,
+			refused + "the binary placement request has no parent"},
+		{"a binary request with neither", treeTypeBinary, "", nil, policyCodePositionRequired,
+			refused + "the binary placement request has no parent"},
+		{"a unilevel request with no parent", treeTypeUnilevel, "", nil, policyCodePositionRequired,
+			refused + "the unilevel placement request has no parent"},
+		{"a unilevel position", treeTypeUnilevel, writerRoot, &zero, "",
+			"unilevel node_placed for " + writerChild + " in tree " + writerTree +
+				" carries position 0; unilevel trees have no slots"},
+		{"a unilevel parent that is not a UUID", treeTypeUnilevel, "not-a-uuid", nil, "",
+			`parent_id "not-a-uuid" is not a UUID: `},
 	}
 	for _, tc := range cases {
-		t.Run(tc.treeType, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			env := newWriterEnv()
 			mustAddRoot(t, env, tc.treeType)
 			w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), refusingLocker{t})
+			req := placeRequest(writerChild, tc.position)
+			req.ParentID = tc.parent
 
-			_, err := w.Place(context.Background(), placeRequest(writerChild, tc.position))
+			_, err := w.Place(context.Background(), req)
 
-			require.EqualError(t, err, tc.want)
+			require.ErrorContains(t, err, tc.want)
+			if tc.code != "" {
+				requireRefusal(t, err, tc.code)
+				require.EqualError(t, err, tc.want)
+			} else {
+				var refusal *PolicyRefusal
+				assert.False(t, errors.As(err, &refusal), "a plain error, not a policy refusal: %v", err)
+			}
 			assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 1)
 		})
 	}

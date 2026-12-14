@@ -1,19 +1,23 @@
 # 003: Network Engine Design
 
 > **Status: mostly built, one section is not.** The Rust engine, CV-only
-> volume, position-indexed trees, holding tanks, wire type separation, and the
-> `EngineError` code taxonomy all ship. Two things to watch. The
-> **Cross-Structure Queries** section describes a `QueryTree` method that was
-> never built. It survives only as a stale comment at
-> `internal/networkengine/types.go:8`, and the **Query power at the boundary**
+> volume, position-indexed trees, wire type separation, and the `EngineError`
+> code taxonomy all ship. The **Cross-Structure Queries** section describes a
+> `QueryTree` method that was never built. It survives only as a stale comment
+> in `internal/networkengine/types.go`, and the **Query power at the boundary**
 > bullet repeats the claim. `TreeNavigator`, named under Generalized Tree
-> Positions, is an engine-internal Rust trait at
-> `engine/network-engine/src/tree/navigator.rs`, not a Go interface. The Go
-> boundary is `EngineClient` over `EngineTransport`. And **Holding Tanks**
-> describes per-structure tanks, but only `MatrixTree` has one: `get_holding_tank`
-> and `place_from_tank` reject every other tree type with `INVALID_PARAMS` and
-> "only supported for matrix trees" (`handlers/tree.rs:426-430`, `:477-481`). The matrix tank is filled by node removal
-> (`tree/matrix.rs:441`), not by an enrollment-time position choice.
+> Positions, is an engine-internal Rust trait, not a Go interface. The Go
+> boundary is `EngineClient` over `EngineTransport`.
+>
+> Holding tanks, checked 2026-12-14. Since MLM-554 the engine holds no holding
+> tank. Go keeps one per structure, in a Postgres table beside `tree_nodes`.
+> Go's placement policy also owns slot choice, repositioning after a removal,
+> and the choice of a new sponsor. The engine applies the change sets Go plans
+> and checks tree invariants. Today only a matrix removal in holding-tank mode
+> puts users in a tank. No request places a user back out of one yet
+> (MLM-1242), and nothing routes an enrollment into one. MLM-554's decision
+> record is
+> `mlmforge-hub:docs/discovery/2026-12-07-mlm-554-tree-policy-realignment-design.md`.
 
 ## The Problem
 
@@ -27,7 +31,7 @@ The engine also needs to support multiple tree types (binary, unilevel, matrix, 
 
 The commission engine is written in Rust. The rest of the application is Go. The Rust engine is called from Go via a subprocess with NDJSON over stdin/stdout (StdioTransport). See [019 NDJSON Protocol](019-ndjson-protocol.md) for the wire format, error taxonomy, and transport details.
 
-The Go side defines an `EngineTransport` interface with two methods: `Call` and `Close`. `StdioTransport` implements it for subprocess communication. A gRPC transport can implement the same interface for distributed deployment. Consumers interact with the higher-level `EngineClient`, which provides typed methods (`AddRoot`, `GetUpline`, `CalculateUnilevel`, etc.) and handles JSON marshaling. `EngineClient` accepts any `EngineTransport`, so tests use a mock transport without spawning a Rust process.
+The Go side defines an `EngineTransport` interface with two methods: `Call` and `Close`. `StdioTransport` implements it for subprocess communication. A gRPC transport can implement the same interface for distributed deployment. Consumers interact with the higher-level `EngineClient`, which provides typed methods (`ApplyChange`, `GetUpline`, `CalculateUnilevel`, etc.) and handles JSON marshaling. `EngineClient` accepts any `EngineTransport`, so tests use a mock transport without spawning a Rust process.
 
 Commission calculation is the one place where performance is non-negotiable. Walking a binary tree of 500,000 nodes, checking rank qualifications at each level, and computing commissions with exact decimal arithmetic is compute-bound work. Rust's zero-cost abstractions and predictable performance matter here. Go's garbage collector would introduce latency spikes during the exact operations where consistent performance is most important.
 
@@ -71,7 +75,7 @@ When a user is enrolled, they may qualify for placement on multiple tree structu
 
 The sponsor or an admin later places the user from their back office dashboard.
 
-Holding tanks are per-structure. A user can be placed on the unilevel immediately (auto-placement) while sitting in another structure's holding tank waiting for their sponsor to choose. Only matrix implements a tank today, and it is fed by removal rather than enrollment. The legacy system had a single holding tank, which meant a user stuck in the binary tank also could not be placed on the matrix. Per-structure tanks allow independent placement timelines.
+Holding tanks are per-structure. A user can be placed on the unilevel immediately (auto-placement) while sitting in another structure's holding tank waiting for their sponsor to choose. The legacy system had a single holding tank, which meant a user stuck in the binary tank also could not be placed on the matrix. Per-structure tanks allow independent placement timelines.
 
 ### Cross-Structure Queries
 

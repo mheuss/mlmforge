@@ -35,14 +35,14 @@ put rather than only what came back.
 memory store therefore could not see a cancellation, whatever the test was
 called.
 
-A test asserting that a compensating write survives a cancelled context passed
+A test asserting that a compensating write survives a canceled context passed
 against an implementation with no shield at all, because the double it embedded
 could not tell the two apart.
 
 When a double stands in for the production implementation, it has to model the
 behavior under test even where the embedded type omits it. The example below
-was written while the gap existed, against a store method MLM-1251 later
-removed. It is kept for the order of its two records. That order still matters
+was written while the gap existed. MLM-1251 later removed the store method it
+wraps. It is kept for the order of its two records. That order still matters
 now that the embedded store refuses too:
 
 ```go
@@ -271,8 +271,8 @@ both.
 
 Found in final review for HEU-1058 on 2026-11-17. The fake's matrix removal
 check refused nothing once a pruning mode was set. Its own removal refused the
-root and an absent user, as the worker's check did. Agreement cases now pin
-it.
+root and an absent user, as the worker's check did. Agreement cases pinned it
+until MLM-1252 removed the check.
 
 ## Pin a restore refusal against an edited worker snapshot
 
@@ -408,7 +408,7 @@ second entry came first. On A, B, B, A it named B. A scan from the end also
 named B. On A, B, A, B it named A. A count-first scan also named A. That scan
 names the first user in tank order with more than one entry. Each shape alone
 let one wrong rule through. The pair caught both. Snapshot format 2 took the
-tank out of the worker, so neither side makes this check now.
+tank out of matrix snapshots, so neither side makes this check now.
 
 A count works the same way. A shape where two rules give the same count does not
 pin the count. Add a shape where they differ.
@@ -487,7 +487,7 @@ then gets the same cases as the real one. Its counts can be compared.
 
 Used for HEU-1090 on 2026-11-23. The HEU-1083 sweep caught its weakest mutant on
 2 seeds in 300. Aiming removals at the nodes with the most children raised that
-to 12 in 200. One seed in four stays unbiased.
+to 12 in 200. One seed in four stayed unbiased.
 
 ## A lenient decode in a probe hides a shape difference
 

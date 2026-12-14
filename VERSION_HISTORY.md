@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 1948 (Rust), 1967 (Go)
+**Test count:** 1948 (Rust), 8426 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -70,6 +70,7 @@
 - Engine change sets. The worker answers three new ops for unilevel, binary and matrix trees. `get_subtree` reads a whole subtree in one call. `apply_change` applies an ordered list of steps all at once or not at all. `check_change` answers whether `apply_change` would accept the same steps, and leaves the tree as it was. A refused change set answers `CHANGE_STEP_REFUSED`, `CHANGE_FINAL_STATE_REFUSED` or `SPONSORLESS_NON_ROOT`. A panic or a failed restore marks the tree unusable. Every op that reads or changes a structure under that tree's name then answers `TREE_UNUSABLE`, board plan and streamline ops included. Creating or restoring a structure under that name answers `TREE_EXISTS`. `drop_structure` clears it. The protocol number is frozen at 33. (MLM-1249)
 - Go placement policy v1. Go now holds the placement rules behind seams for slot choice, removal planning, sponsor choice and tank order. `resolvePolicy` returns them as one `Policy`. `loadTreeView` reads a subtree and its sponsor upline in two engine calls. `planPlacement` and `planRemoval` turn a decision into change-set steps. A parity test runs each placement and removal on today's engine and on v1 through `apply_change`. It uses 200 seeds of 60 operations for each tree type, plus the wedge tree. (MLM-1250)
 - The holding tank is stored in Postgres. The `holding_tank` table (migration 000013) gets its rows in the transaction that stores the removal. The tank lists users in the order they first joined the tree. `tree place` refuses a user who is in the tank. (MLM-1251, MLM-1247)
+- A matrix placement with no parent and no position. `TreeWriter.Place` and `mlmforge tree place` take the slot that v1's spillover chooses below the sponsor, after catch-up, and append a `node_placed` that names it. A matrix request with only one of parent and position is refused with `POSITION_REQUIRED`. So is a unilevel or binary request with no parent, and a binary request with no position. (MLM-1253)
 
 ### Changed
 - Doc block accuracy fixes in `error.rs` (panic documentation), `unilevel.rs` (get_node description, downline count terminology)

@@ -920,18 +920,7 @@ Repairing one holder and not the other is worse than repairing neither.
 
 The version move alone only rejects a client built before the field existed. It says nothing about a client built after it and wired up wrong. The decode requirement is what closes that.
 
-Decode into a pointer and reject nil:
-
-```go
-type applyChangeWire struct {
-    // A pointer, so an absent key is distinguishable from an empty list.
-    Tombstoned *[]string `json:"tombstoned"`
-}
-
-if w.Tombstoned == nil {
-    return ApplyChangeResult{}, fmt.Errorf("apply_change: response \"tombstoned\" is absent or null")
-}
-```
+Decode the field into a pointer, and reject the response when the pointer is nil.
 
 `encoding/json` leaves a plain slice nil for a missing key or `null`. It decodes `[]` as a non-nil empty slice. So a plain slice can tell the two apart, but only for a caller that checks `== nil`. A caller that checks `len` reads silence as an empty answer. The pointer puts the difference in the type.
 

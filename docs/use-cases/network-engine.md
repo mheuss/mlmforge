@@ -479,7 +479,7 @@ if _, err := orderBySponsor(treeID, nodes); err != nil {
 }
 ```
 
-**Notes:** Three non-obvious parts. Parent links must **not** count. A legal tree can loop through a mix of parent and sponsor links, and counting both refuses it. The root's stored sponsor must **not** count either. The engine's `place_root` step takes no sponsor, so counting it makes the root wait on a member it sponsors and rejects the whole tree as a cycle. And when reporting a cycle, do not print the stuck set: it is the cycle members *plus everything blocked behind them*, and the blocked nodes usually dominate, so any prefix names only bystanders. Walk to an actual cycle instead — every stuck node's sponsor is itself stuck, so following sponsors from any stuck node closes a loop within `len(stuck)` steps, in O(n) and without a DFS. Related: UC-NET-012, which supplies the validation half and guarantees the preconditions this relies on.
+**Notes:** Three non-obvious parts. Parent links must **not** count. A legal tree can loop through a mix of parent and sponsor links, and counting both refuses it. The root's stored sponsor must **not** count either. The engine's `place_root` step takes no sponsor. Counting it makes the root wait on a member it sponsors, which rejects the whole tree as a cycle. And when reporting a cycle, do not print the stuck set: it is the cycle members *plus everything blocked behind them*, and the blocked nodes usually dominate, so any prefix names only bystanders. Walk to an actual cycle instead — every stuck node's sponsor is itself stuck, so following sponsors from any stuck node closes a loop within `len(stuck)` steps, in O(n) and without a DFS. Related: UC-NET-012, which supplies the validation half and guarantees the preconditions this relies on.
 
 ---
 ### UC-NET-014: Pre-projection event gate with database backstop
@@ -888,26 +888,16 @@ Dropping the `Value` changes behaviour, not just cost. `Value` sorts object keys
 
 The reason a later validator cannot fix it: the arena's free list hands a cleared slot to the next arrival. Once that happens the stale index names a live node, and no property distinguishes it from an edge someone meant. The information needed to repair it exists only at removal.
 
-**Solution:** Two phases over the whole removed set, both before any mutation.
+**Solution:** Two phases. `check_sponsored_removable` runs before any mutation and can refuse. `reparent_sponsored` runs after the node is unlinked from its parent and its sponsor, and before it is tombstoned.
 
-`check_sponsored_removable` runs first and can refuse. For each dying node it collects the recruits that outlive the removal, then walks up the sponsor chain past anyone else dying in the same call. No survivor in that chain means the recruits would be orphaned, so the removal is refused rather than half-applied.
+`check_sponsored_removable` takes a set of dying nodes. Every caller now passes one. For each dying node it collects the recruits that outlive the removal, then walks up the sponsor chain past any other node in the set. No survivor in that chain means the recruits would be orphaned, so the removal is refused rather than half-applied.
 
 `reparent_sponsored` then builds the full plan of `(node, recruits, new sponsor)` and applies it. Planning before mutating is what makes the walk safe: a chain read while the same chain is being rewritten gives a different answer depending on visit order.
 
 Two guards the walk needs and does not get for free:
 
 - The upward walk is bounded by the arena's slot count. A chain longer than that has revisited a node, which is a cycle, and it reports `SponsorCycle` rather than looping.
-- A target that is itself one of the recruits being moved would end up sponsoring itself. Checked in the precondition, because the resulting tree passes `validate_restored` and looks fine.
-
-**Usage:**
-
-```rust
-// The check runs before any mutation. The repair runs before the tombstone.
-self.arena.check_sponsored_removable(&[idx])?;
-// ... unlink the node from its parent and its sponsor ...
-let moved = self.arena.reparent_sponsored(&[idx]);
-self.arena.tombstone(idx);
-```
+- A target that is itself one of the recruits being moved would end up sponsoring itself. Checked in the precondition, so the removal is refused before it writes anything.
 
 **Notes:** The refusal is the part to get right. A node with no surviving sponsor and *no* recruits must still be removable, or correct removals start failing. Only the combination of surviving recruits and no surviving sponsor is refused.
 
@@ -1219,7 +1209,7 @@ return w.buildFromStream(ctx, tree, shape, projected, rows)
 **Added:** Unreleased
 **Files:** `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_replay.go`, `internal/networkengine/snapshot_store.go`
 
-**Problem:** A tree load builds the engine from the tree's events, not from `tree_nodes`. The load must also not grow with the stream's length forever.
+**Problem:** A tree load must rebuild the engine from the tree's events, not from `tree_nodes`. The load must also not grow with the stream's length forever.
 
 **Solution:** Restore the latest snapshot at version S, replay events S+1 through the projected version into the engine only, then compare the engine's membership with the store's rows. Fall back to replaying the whole stream on an engine refusal or a mismatch.
 
@@ -1412,7 +1402,7 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 ### UC-NET-040: Planning a placement or removal in Go
 
 **Added:** Unreleased (MLM-1250)
-**Files:** `internal/networkengine/placement_policy.go`, `internal/networkengine/placement_view.go`, `internal/networkengine/placement_plan.go`
+**Files:** `internal/networkengine/placement_policy.go`, `internal/networkengine/placement_view.go`, `internal/networkengine/placement_plan.go`, `internal/networkengine/tree_writer.go` (`TreeWriter`)
 
 **Problem:** Placement and removal rules have to change per tree and per version without changing the engine.
 
@@ -1444,6 +1434,6 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 - v1 refuses every root removal with `CANNOT_REMOVE_ROOT`. The root check comes before the `HAS_CHILDREN` check.
 - `planPlacement` is for a placement where the policy chooses the slot, the matrix spillover. `TreeWriter.Place` calls it for a matrix request with no parent and no position (MLM-1253). A unilevel placement names its parent. A binary placement names its parent and position. Both go straight to `ChangeSet.Place`. v1's `ChooseSlot` refuses a width-0 view with `POSITION_REQUIRED`.
 - The removal mode depends on the tree. A unilevel or binary tree takes `RemovalLeaf`. A matrix takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
-- `TreeWriter` backs `SponsorHistory` with `TreeStore.SponsorOf`. v1's `ChooseSponsor` ignores it. MLM-1177 is its first caller.
+- `TreeWriter` backs `SponsorHistory` with `TreeStore.SponsorOf`. v1's `ChooseSponsor` ignores it. MLM-1177 is the first policy to read it.
 - `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its `Depth`, `SponsorID` and `EnrolledAt`. It has no `ParentID`, `Position`, `Children` or `Sponsored`. A recruit outside the subtree carries only its `SponsorID`.
 - Related: UC-NET-037, UC-NET-038.

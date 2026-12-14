@@ -145,13 +145,86 @@ func TestTreeWriterPlace_ASpilloverBelowASponsorTheTreeDoesNotHoldAppendsNothing
 	assert.Equal(t, before, readWritten(t, env.events, env.store), "stream, rows, tank and projected version")
 }
 
-func TestTreeWriterPlace_ASpilloverWithTheNilSponsorIsRefusedBeforeTheLock(t *testing.T) {
+func TestTreeWriterPlace_ASpilloverWithANilIDIsRefusedBeforeTheLock(t *testing.T) {
+	for field, req := range map[string]PlaceRequest{
+		"user_id":    spillRequest(uuid.Nil.String(), writerRoot),
+		"sponsor_id": spillRequest(writerChild, uuid.Nil.String()),
+	} {
+		t.Run(field, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, treeTypeMatrix)
+			w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), refusingLocker{t})
+
+			_, err := w.Place(context.Background(), req)
+
+			require.EqualError(t, err, "node_placed in tree "+writerTree+" has the nil UUID as "+field)
+			assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 1)
+		})
+	}
+}
+
+func TestTreeWriterPlace_ASpilloverRefusesASlotThatFailsTheEventChecks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		slots stubSlots
+		want  string
+	}{
+		"a nil parent": {stubSlots{parent: uuid.Nil.String()},
+			"node_placed in tree " + writerTree + " has the nil UUID as parent_id"},
+		"a parent that is not canonical": {stubSlots{parent: "urn:uuid:" + writerChild},
+			"node_placed in tree " + writerTree + ` has parent_id "urn:uuid:` + writerChild + `", which is not a canonical UUID`},
+		"a negative position": {stubSlots{parent: writerChild, position: -1},
+			"node_placed for " + writerOther + " in tree " + writerTree + " has negative position -1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, treeTypeMatrix)
+			mustPlace(t, env, writerChild, intPtr(0))
+			before := readWritten(t, env.events, env.store)
+			w, engine := env.writer()
+			plannedBy(w, func(p *Policy, _ SponsorHistory) { p.Slots = tc.slots })
+
+			_, err := w.Place(context.Background(), spillRequest(writerOther, writerRoot))
+
+			require.ErrorContains(t, err, "plan the placement of "+writerOther+" in tree "+writerTree+": ")
+			require.ErrorContains(t, err, tc.want)
+			require.ErrorContains(t, err, "nothing was appended")
+			assert.Empty(t, engine.checkedSteps)
+			assert.Equal(t, before, readWritten(t, env.events, env.store), "stream, rows, tank and projected version")
+		})
+	}
+}
+
+func TestTreeWriterPlace_ASpilloverKeepsTheSlotChoosersRefusal(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeMatrix)
-	w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), refusingLocker{t})
+	before := readWritten(t, env.events, env.store)
+	w, engine := env.writer()
+	plannedBy(w, func(p *Policy, _ SponsorHistory) {
+		p.Slots = stubSlots{err: &PolicyRefusal{Code: policyCodePositionRequired, Message: "no slot"}}
+	})
 
-	_, err := w.Place(context.Background(), spillRequest(writerChild, uuid.Nil.String()))
+	_, err := w.Place(context.Background(), spillRequest(writerChild, writerRoot))
 
-	require.EqualError(t, err, "node_placed in tree "+writerTree+" has the nil UUID as sponsor_id")
-	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 1)
+	requireRefusal(t, err, policyCodePositionRequired)
+	require.EqualError(t, err, "plan the placement of "+writerChild+" in tree "+writerTree+
+		": placement policy refused [POSITION_REQUIRED]: no slot; nothing was appended")
+	assert.Empty(t, engine.checkedSteps)
+	assert.Equal(t, before, readWritten(t, env.events, env.store), "stream, rows, tank and projected version")
+}
+
+func TestTreeWriterPlace_ASpilloverTheEngineRefusesAppendsNothing(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeMatrix)
+	mustPlace(t, env, writerChild, intPtr(0))
+	before := readWritten(t, env.events, env.store)
+	w, engine := env.writer()
+
+	_, err := w.Place(context.Background(), spillRequest(writerChild, writerRoot))
+
+	require.Equal(t, engineCodeChangeStepRefused, engineCodeOf(err), "%v", err)
+	require.ErrorContains(t, err, "refused: "+engineCodeUserAlreadyExists+": ")
+	require.ErrorContains(t, err, "nothing was appended")
+	assert.Len(t, engine.checkedSteps, 1)
+	assert.Len(t, engine.appliedSteps, 2, "the load replays the root and the placed child, and nothing else is applied")
+	assert.Equal(t, before, readWritten(t, env.events, env.store), "stream, rows, tank and projected version")
 }

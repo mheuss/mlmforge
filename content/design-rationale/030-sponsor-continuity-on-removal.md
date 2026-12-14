@@ -1,6 +1,19 @@
 # 030: Sponsor Continuity on Removal
 
-> Status: implemented on `main`.
+> Status: in force. Checked 2026-12-14.
+>
+> Since MLM-554 the engine no longer chooses a new sponsor in a change set on a
+> unilevel, binary or matrix tree. Go's placement policy plans every such
+> removal. Go's v1 sponsor choice is the nearest surviving sponsor described
+> here. The removal's `tree.nodes_changed` event records each choice as a
+> `set_sponsor` step. The engine applies those steps and still enforces the
+> invariant at the end of every change set. A live node left sponsored by a
+> tombstone gets `CHANGE_FINAL_STATE_REFUSED`. A live non-root node left with no
+> live sponsor gets `SPONSORLESS_NON_ROOT`. Streamline still removes members
+> through the engine's own repair walk. MLM-772 owns that. Where this document
+> says the engine reports the recruits it moved, that was the mechanism before
+> MLM-554. MLM-554's decision record is
+> `mlmforge-hub:docs/discovery/2026-12-07-mlm-554-tree-policy-realignment-design.md`.
 
 ## The Problem
 
@@ -27,9 +40,9 @@ A removal repairs the sponsor edges pointing at it, at removal time.
 
 The third row is the one that is easy to get wrong. A sponsorless node with nothing pointing at it dangles nothing, so refusing it would break removals that are correct today.
 
-"Nearest surviving sponsor" is one step in four of the five repair sites, which is the grandsponsor. Only the matrix holding tank removes a whole subtree at once. There, a node's sponsor can be dying in the same call. So the walk continues upward until it reaches someone who is not.
+"Nearest surviving sponsor" is usually one step, the grandsponsor. Only a matrix holding-tank removal takes a whole subtree at once. There, a recruit's sponsor can be leaving in the same removal. So the walk continues upward until it reaches someone who is not.
 
-Five repair sites cover six tombstone sites. The holding tank tombstones in two places and takes one repair over its whole removed set.
+One sponsor choice serves every removal mode on a unilevel, binary or matrix tree.
 
 ### The repair runs at removal, not at restore
 
@@ -43,7 +56,7 @@ Repairing one holder and not the other is worse than repairing neither, because 
 
 **The engine must therefore report which recruits it moved, and the projection must write them.** That is what the `remove_node` response field and the accompanying protocol move are for. Both landed with this decision.
 
-The client requires that field on decode rather than letting it default. Absence and emptiness are different claims. An empty list says the engine looked and moved nobody, which a caller can act on. A missing key says nothing at all. Defaulting turns silence into the one answer that needs no work, so a worker that dropped the field would read as a worker that had nothing to move.
+The client required that field on decode rather than letting it default. The `apply_change` result keeps the rule. The client refuses a response that omits `tombstoned`, `moved` or `detached_subtrees`. Absence and emptiness are different claims. An empty list says the engine looked and moved nobody, which a caller can act on. A missing key says nothing at all. Defaulting turns silence into the one answer that needs no work, so a worker that dropped the field would read as a worker that had nothing to move.
 
 The ordering that requires is not the one ADR-021 states. ADR-021 puts store projection before engine projection so a failed engine call leaves the table consistent. The moved-recruit list only exists after the engine has run, so both store writes move after the engine call and commit together. The stated ordering inverts and the property it protects improves: a failed engine call now leaves the table untouched rather than half-updated.
 
@@ -95,19 +108,19 @@ Whether these should converge is HEU-772. Nothing here preempts its answer.
 
 ## Known Limits
 
-Re-sponsoring a live node is not possible. There is no operation for it, so a refused removal has no operator remedy. HEU-771 carries that.
+Re-sponsoring a live node is not possible through the writer. The engine has a `set_sponsor` step, but no writer request or event carries one on its own, so a refused removal has no operator remedy. MLM-771 carries that.
 
 A sponsorless node whose recruits sit outside its subtree is refused by both pruning modes and cannot be removed at all. HEU-775 carries that.
 
 A holding-tank round trip moves a recruit placed outside the subtree onto a surviving sponsor and does not move it back. The tank entry holds the returning node's own sponsor and nothing about who that node recruited, so re-placing it cannot restore the relationship.
 
-The `remove_node` response names the recruits a removal moved, so a caller can see the move happen. It has no way to learn that re-placing from the tank did not undo it. This is by design: a round trip does not give recruits back, so the removal response is the only record of the move.
+The removal's `tree.nodes_changed` event names each recruit it moved, as a `set_sponsor` step. Nothing records that re-placing from the tank did not undo it. This is by design: a round trip does not give recruits back, so the removal event is the only record of the move.
 
-The engine has to answer before the store can be written. A removal whose reply is lost, or whose store write fails, leaves the engine and the store disagreeing. The next write or `tree load` redelivers the removal to an engine rebuilt from the stream. That engine still holds the user, so it computes the moved recruits again (HEU-777).
+The engine has to answer before the store can be written. A removal whose reply is lost, or whose store write fails, leaves the engine and the store disagreeing. The next write or `tree load` redelivers the removal to an engine rebuilt from the stream. That engine still holds the user. It applies the event's steps again, and the event already names every new sponsor, so the store gets the same answer (HEU-777).
 
-Two removals in one tree have to reach the store in the order the engine applied them. The engine answers each removal with the recruits it moved, and the store write happens afterwards in Go. If two store writes landed in the opposite order, the later write would carry the earlier answer.
+Two removals in one tree have to reach the store in the order the engine applied them. Each removal's event names the recruits it moves, and the store write happens after the engine applies it. If two store writes landed in the opposite order, the later write would carry the earlier answer.
 
-Take root, then A, then B, with C recruited by B. Removing B and then A has the engine move C to A and then to root. If B's store write landed after A's, the store would say C is sponsored by A. Both writes would have done what they were told and neither would fail. The disagreement would surface at the next load of the tree.
+Take root, then A, then B, with C recruited by B. Removing B and then A moves C to A and then to root. If B's store write landed after A's, the store would say C is sponsored by A. Both writes would have done what they were told and neither would fail. The disagreement would surface at the next load of the tree.
 
 This is a different failure class from the lost reply above, and the two should not be read as one problem. That one fails loudly, through a retry that exhausts or a transaction that rolls back. This one would produce no signal at all. A loud failure gets fixed. A silent one gets inherited.
 

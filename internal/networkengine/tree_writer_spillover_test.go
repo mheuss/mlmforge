@@ -163,6 +163,37 @@ func TestTreeWriterPlace_ASpilloverWithANilIDIsRefusedBeforeTheLock(t *testing.T
 	}
 }
 
+func TestSpilloverSlot_RefusesAPlanThatIsNotOnePlaceStep(t *testing.T) {
+	parent := writerRoot
+	place := ChangeStep{Kind: StepPlace, UserID: writerOther, ParentID: &parent, Position: intPtr(0)}
+	sponsor := ChangeStep{Kind: StepSetSponsor, UserID: writerOther, SponsorID: &parent}
+	for name, tc := range map[string]struct {
+		steps []ChangeStep
+		want  string
+	}{
+		"no steps":           {nil, "the placement plan holds 0 steps, of kinds []"},
+		"two steps":          {[]ChangeStep{place, sponsor}, "the placement plan holds 2 steps, of kinds [place set_sponsor]"},
+		"one non-place step": {[]ChangeStep{sponsor}, "the placement plan holds 1 steps, of kinds [set_sponsor]"},
+		"a place step with no parent": {[]ChangeStep{{Kind: StepPlace, UserID: writerOther, Position: intPtr(0)}},
+			"the placement plan's place step for " + writerOther + " names no parent"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := spilloverSlot(tc.steps)
+
+			require.EqualError(t, err, tc.want)
+		})
+	}
+}
+
+func TestSpilloverSlot_ReturnsTheSlotOfOnePlaceStep(t *testing.T) {
+	parent := writerRoot
+	got, position, err := spilloverSlot([]ChangeStep{{Kind: StepPlace, UserID: writerOther, ParentID: &parent, Position: intPtr(1)}})
+
+	require.NoError(t, err)
+	assert.Equal(t, writerRoot, got)
+	assert.Equal(t, intPtr(1), position)
+}
+
 func TestTreeWriterPlace_ASpilloverRefusesASlotThatFailsTheEventChecks(t *testing.T) {
 	for name, tc := range map[string]struct {
 		slots stubSlots

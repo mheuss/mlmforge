@@ -323,8 +323,12 @@ func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeS
 	if err != nil {
 		return platform.NewEvent{}, nil, refused(err)
 	}
-	payload := NodePlacedPayload{TreeID: tree, UserID: user, ParentID: *steps[0].ParentID, SponsorID: sponsor,
-		Position: steps[0].Position, TreeType: shape.treeType, EnrolledAt: at}
+	parent, position, err := spilloverSlot(steps)
+	if err != nil {
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	payload := NodePlacedPayload{TreeID: tree, UserID: user, ParentID: parent, SponsorID: sponsor,
+		Position: position, TreeType: shape.treeType, EnrolledAt: at}
 	if err := checkNodePlacedIDs(payload); err != nil {
 		return platform.NewEvent{}, nil, refused(err)
 	}
@@ -333,6 +337,21 @@ func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeS
 	}
 	event, err := newTreeEvent(EventTypeNodePlaced, payload)
 	return event, w.checkChange(tree, placedSteps(payload)), err
+}
+
+// spilloverSlot returns the parent and position of the single place step in steps.
+func spilloverSlot(steps []ChangeStep) (string, *int, error) {
+	kinds := make([]string, len(steps))
+	for i, step := range steps {
+		kinds[i] = step.Kind
+	}
+	if len(steps) != 1 || steps[0].Kind != StepPlace {
+		return "", nil, fmt.Errorf("the placement plan holds %d steps, of kinds %v", len(steps), kinds)
+	}
+	if steps[0].ParentID == nil {
+		return "", nil, fmt.Errorf("the placement plan's place step for %s names no parent", steps[0].UserID)
+	}
+	return *steps[0].ParentID, steps[0].Position, nil
 }
 
 // writeCheck returns why a write would not apply, or nil.

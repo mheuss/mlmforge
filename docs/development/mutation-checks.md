@@ -609,9 +609,10 @@ Before marking a deleted case covered, name the function it exercised. Mutate
 that function and watch the covering case go red.
 
 HEU-864 mapped "DeleteNode does not cross tree boundaries" to a case written
-through `ProjectChange`. That path never calls the memory store's `deleteNode`.
-`UndoRootProjection` still did. Dropping the tree check from `deleteNode` passed
-the whole suite until a case drove the undo.
+through `ProjectRemoval`. That path never called the memory store's
+`deleteNode`. `UndoRootProjection` did. Dropping the tree check from
+`deleteNode` passed the whole suite until a case drove the undo. MLM-1251 later
+renamed `ProjectRemoval` to `ProjectChange` and removed `UndoRootProjection`.
 
 A rule written across several branches can be pinned for only one of them.
 Delete that branch and its test, and the rule goes unpinned for the branches

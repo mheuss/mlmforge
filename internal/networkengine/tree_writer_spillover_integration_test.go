@@ -3,7 +3,6 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"testing"
 	"time"
 
@@ -55,14 +54,28 @@ func matrixAfterSpillover() treeState {
 	}}
 }
 
+// matrixStoreSnapshotAt stores a snapshot of tree, taken by a worker that
+// loaded it to version, in it.snapshots.
+func (it *writerIntegration) matrixStoreSnapshotAt(t *testing.T, tree string, version int64) {
+	t.Helper()
+	ctx := context.Background()
+	seeding := it.engine(t)
+	it.matrixLoad(t, seeding, NewMemorySnapshotStore(), tree)
+	taken, err := seeding.TakeSnapshot(ctx, tree)
+	require.NoError(t, err)
+	requireStored(t, ctx, it.snapshots,
+		Snapshot{TreeID: tree, Version: version, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})
+}
+
 func TestTreeWriter_AMatrixSpilloverPlacementRestartsAsTheSameTree(t *testing.T) {
-	for i, snapshot := range []bool{false, true} {
-		t.Run(fmt.Sprintf("snapshot %t", snapshot), func(t *testing.T) {
+	const none, before, after = "no snapshot", "a snapshot before the spillovers", "a snapshot after the spillovers"
+	for i, snapshot := range []string{none, before, after} {
+		t.Run(snapshot, func(t *testing.T) {
 			it := newWriterIntegration(t)
 			ctx := context.Background()
 			tree := testTreeUUID(12531 + i)
 			it.matrixBuild(t, tree)
-			if snapshot {
+			if snapshot == before {
 				it.matrixStoreSnapshot(t, tree)
 			}
 			want := matrixAfterSpillover()
@@ -85,13 +98,16 @@ func TestTreeWriter_AMatrixSpilloverPlacementRestartsAsTheSameTree(t *testing.T)
 				assert.Equal(t, int(node.Depth), row.Depth, "row depth of %s", user)
 			}
 			matrixRequireState(t, writing, tree, want, "writing")
+			if snapshot == after {
+				it.matrixStoreSnapshotAt(t, tree, matrixFixtureVersion+2)
+			}
 
 			fresh := it.engine(t)
 			reloading := &matrixLoadCounter{TreeRebuilder: fresh}
 			loaded := it.matrixLoad(t, reloading, it.snapshots, tree)
 
 			assert.Equal(t, len(want.Nodes), loaded.Nodes)
-			if snapshot {
+			if snapshot != none {
 				assert.Equal(t, 1, reloading.restores, "restores by the reloading worker")
 				assert.Zero(t, reloading.creates, "creates by the reloading worker")
 			} else {

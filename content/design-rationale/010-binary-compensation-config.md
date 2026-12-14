@@ -99,7 +99,7 @@ Binary placement is more complex than any other structure type because of spillo
 
 Spillover creates excitement because distributors see new people appearing in their downline without personally recruiting them. It also means sponsor and placement parent are almost always different people. The engine tracks both.
 
-**Holding tank** is configurable for binary in `HoldingTankConfig.applicable_structures`, but no placement or removal code acts on it. Go keeps the tank in Postgres, per structure. The writer refuses a holding-tank removal for binary, so no binary user enters a tank today. See [003](003-network-engine-design.md).
+**Holding tank** is configurable for binary in `HoldingTankConfig.applicable_structures`, but no placement or removal code reads that setting. Go keeps the tank in Postgres, per structure. The writer refuses a holding-tank removal for binary, so no binary user enters a tank today. See [003](003-network-engine-design.md).
 
 ## Binary-Specific Gaps From Legacy
 

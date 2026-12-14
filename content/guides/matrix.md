@@ -121,7 +121,7 @@ What happens when someone leaves the matrix? The person above them now has an em
 
 **Promote earliest.** The longest-tenured child of the departing distributor moves up to fill the gap automatically. Their children stay with them. It is simple and requires no manual work. The tree heals itself.
 
-**Holding tank.** The departing distributor and everyone below them go to a holding area. An administrator is meant to decide where to re-place them in the matrix. That step is not available yet. This gives the company more control but requires ongoing attention. When a group goes to the holding tank, a recruit of anyone in that group who sits outside it moves to the nearest remaining sponsor. That recruit keeps the new sponsor when its original sponsor is placed back. The holding tank lists people in the order they first joined the matrix.
+**Holding tank.** The departing distributor and everyone below them go to a holding area. An administrator is meant to decide where to re-place them in the matrix. This gives the company more control but requires ongoing attention. The re-placing step is not available yet. When a group goes to the holding tank, a recruit of anyone in that group who sits outside it moves to the nearest remaining sponsor. Once people can be placed back from the tank, those recruits will keep their new sponsors (MLM-1242). The holding tank lists people in the order they first joined the matrix.
 
 **Most common:** Promote earliest.
 

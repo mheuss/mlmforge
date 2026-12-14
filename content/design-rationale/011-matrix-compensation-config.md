@@ -61,10 +61,10 @@ When a node is removed from the matrix and has children, two behaviors are avail
 
 | Mode | What happens | When to use |
 |------|-------------|-------------|
-| **Promote earliest** | The earliest child (by enrollment date) inherits the removed node's position. Remaining children are repositioned under the inheritor. No admin action needed. | Default behavior. Works well when removals are rare and the order of inheritance is not contentious. |
-| **Holding tank** | The removed user and their whole downline move to the holding tank. An admin is meant to decide where to re-place them, and no request does that yet (MLM-1242). | When the company wants full control over post-removal placement. Safest option but requires admin action. |
+| **Promote earliest** | The earliest child (by enrollment date) inherits the removed node's position. Remaining children are repositioned under the inheritor. No admin action needed. | Works well when removals are rare and the order of inheritance is not contentious. |
+| **Holding tank** | The removed user and their whole downline move to the holding tank. An admin is meant to decide where to re-place them. No request does that yet (MLM-1242). | When the company wants full control over post-removal placement. Safest option but requires admin action. |
 
-Each removal appends a `tree.nodes_changed` event to the tree's stream, which records its decisions for audit. Volume redistribution from repositioning should flag the affected period's commission calculation. That is not wired, and there is no event bus. See [000](000-architecture-overview.md).
+Each removal appends a `tree.nodes_changed` event to the tree's stream. The event records the policy's steps for audit. Volume redistribution from repositioning should flag the affected period's commission calculation. That is not wired. There is no event bus. See [000](000-architecture-overview.md).
 
 ## Matrix-Specific Bonuses
 

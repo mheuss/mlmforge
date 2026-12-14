@@ -88,12 +88,12 @@ which maps every `TreeError` variant, plus a few handler-level checks.
 | `UNSUPPORTED_SPILLOVER` | The requested spillover strategy is not implemented for this tree type |
 | `SPONSORLESS_WITH_RECRUITS` | Cannot remove a node whose recruits outlive it when no sponsor of its own does. See [030](030-sponsor-continuity-on-removal.md) |
 | `SPONSOR_CYCLE` | A sponsor chain did not reach an end within the number of slots in the tree |
-| `NIL_USER_ID` | A tree add or place named the nil UUID as its user id. Also raised by streamline |
+| `NIL_USER_ID` | A `place_root` or `place` step named the nil UUID as its user id. Also raised by streamline |
 
 Since MLM-554, every node change to a unilevel, binary or matrix tree goes
 through a change set. A step refused for a reason in this table arrives as
-`CHANGE_STEP_REFUSED`, with the code named in its message. Go's placement policy
-refuses some removals and placements before any engine call. It reuses
+`CHANGE_STEP_REFUSED`, with the code named in its message. Go refuses some
+removals and placements before it sends a change set to the engine. It reuses
 `CANNOT_REMOVE_ROOT`, `HAS_CHILDREN`, `SPONSORLESS_WITH_RECRUITS`,
 `POSITION_REQUIRED` and `USER_IN_HOLDING_TANK` for them. Those are Go errors and
 never cross the wire.
@@ -158,7 +158,7 @@ was.
 | Code | Meaning |
 |------|---------|
 | `INVALID_REQUEST` | Request JSON itself is malformed |
-| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step, and any `position` on a `place_root` step, are accepted and dropped today. MLM-1281 will refuse both with `INVALID_PARAMS`. `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207) |
+| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step is accepted and dropped today. So is any `position` on a `place_root` step. MLM-1281 will refuse both with `INVALID_PARAMS`. A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207) |
 | `MISSING_PARAM` | A required parameter is absent |
 | `INVALID_UUID` | A user ID is not a valid UUID |
 | `UNKNOWN_OP` | Unrecognized operation name |
@@ -179,11 +179,11 @@ match on specific codes without parsing error message strings.
 
 ### Panic Recovery
 
-The worker's main loop wraps each `dispatch` call in `panic::catch_unwind`. If a handler panics, the worker returns an `INTERNAL_ERROR` response and continues processing the next request.
+The worker's main loop wraps each `dispatch` call in `panic::catch_unwind`. If a handler panics, the worker returns an `INTERNAL_ERROR` response and continues processing the next request. `check_change` and `apply_change` are the exception, described below.
 
 Without this, a panic in any handler would crash the process. The Go side would see EOF on stdout and need to restart the worker. With catch_unwind, one bad request does not break the connection. The Go caller gets a typed error and can decide whether to retry or surface it.
 
-`AssertUnwindSafe` is used because the handler takes `&mut WorkerState`. `check_change` and `apply_change` catch their own panics first. A panic there can leave the tree half-changed. A journal restore that fails leaves it the same way. Either way the worker marks that structure unusable. Every later op on it answers `TREE_UNUSABLE` until `drop_structure` removes it. Plan loading replaces the entire plan.
+`AssertUnwindSafe` is used because the handler takes `&mut WorkerState`. `check_change` and `apply_change` catch their own panics first. A panic there can leave the tree half-changed. A journal restore that fails leaves it the same way. Either way the worker marks that structure unusable. That call and every later op on it answer `TREE_UNUSABLE` until `drop_structure` removes it.
 
 ### Context Cancellation
 

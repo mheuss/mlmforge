@@ -32,13 +32,15 @@ func (it *writerIntegration) matrixSpill(t *testing.T, engine TreeRebuilder, tre
 	stored, err := it.events.ReadStream(ctx, TreeStreamName(tree), version, 1)
 	require.NoError(t, err)
 	require.Len(t, stored, 1)
+	require.Equal(t, EventTypeNodePlaced, stored[0].Type, "event type at version %d", version)
 	var p NodePlacedPayload
 	require.NoError(t, json.Unmarshal(stored[0].Payload, &p))
+	require.Equal(t, user, p.UserID, "user_id at version %d", version)
 	return p
 }
 
-// matrixAfterSpillover is matrixFixture after matrixF and matrixG are placed by
-// spillover.
+// matrixAfterSpillover is the expected tree after matrixF and matrixG are
+// placed by spillover.
 func matrixAfterSpillover() treeState {
 	return treeState{Nodes: map[string]restoredNode{
 		matrixRoot: matrixNode(nil, nil, 0, 0, 0),
@@ -77,8 +79,9 @@ func TestTreeWriter_AMatrixSpilloverPlacementRestartsAsTheSameTree(t *testing.T)
 				row, err := it.store.GetNode(ctx, tree, user)
 				require.NoError(t, err)
 				require.NotNil(t, row, "no active row for %s", user)
-				assert.Equal(t, *node.Parent, *row.ParentID, "row parent of %s", user)
-				assert.Equal(t, *node.Slot, *row.Position, "row slot of %s", user)
+				assert.Equal(t, node.Parent, row.ParentID, "row parent of %s", user)
+				assert.Equal(t, node.Sponsor, row.SponsorID, "row sponsor of %s", user)
+				assert.Equal(t, node.Slot, row.Position, "row slot of %s", user)
 				assert.Equal(t, int(node.Depth), row.Depth, "row depth of %s", user)
 			}
 			matrixRequireState(t, writing, tree, want, "writing")

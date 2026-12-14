@@ -9,8 +9,8 @@
 > `set_sponsor` step. The engine applies those steps and still enforces the
 > invariant at the end of every change set. A live node left sponsored by a
 > tombstone gets `CHANGE_FINAL_STATE_REFUSED`. A live non-root node left with no
-> live sponsor gets `SPONSORLESS_NON_ROOT`. Streamline still removes members
-> through the engine's own repair walk. MLM-772 owns that. Where this document
+> live sponsor gets `SPONSORLESS_NON_ROOT`. Streamline still repairs sponsors
+> inside its own engine, by compaction. MLM-772 owns that. Where this document
 > says the engine reports the recruits it moved, that was the mechanism before
 > MLM-554. MLM-554's decision record is
 > `mlmforge-hub:docs/discovery/2026-12-07-mlm-554-tree-policy-realignment-design.md`.
@@ -26,7 +26,7 @@ That surfaced two ways.
 - `Arena::check_edge` rejects an edge whose target holds a nil `user_id`, so the snapshot would not restore. A tree that had lost a recruiter could not be loaded from its own snapshot.
 - `Arena::alloc_slot` pops the free list before extending it. Add one more node after the removal and the freed slot goes to the new arrival, while the survivor still names it. The survivor is then sponsored by a live unrelated person. That state restores without error, because the slot is no longer a tombstone.
 
-The second is the worse one. The restore failure is the defect announcing itself. One more `add_node` and it stops announcing.
+The second is the worse one. The restore failure is the defect announcing itself. One more placement and it stops announcing.
 
 ## The Decision
 
@@ -56,9 +56,9 @@ Repairing one holder and not the other is worse than repairing neither, because 
 
 **The engine must therefore report which recruits it moved, and the projection must write them.** That is what the `remove_node` response field and the accompanying protocol move are for. Both landed with this decision.
 
-The client required that field on decode rather than letting it default. The `apply_change` result keeps the rule. The client refuses a response that omits `tombstoned`, `moved` or `detached_subtrees`. Absence and emptiness are different claims. An empty list says the engine looked and moved nobody, which a caller can act on. A missing key says nothing at all. Defaulting turns silence into the one answer that needs no work, so a worker that dropped the field would read as a worker that had nothing to move.
+The client required that field on decode rather than letting it default. The `apply_change` result keeps the rule. The client refuses a response that omits `tombstoned`, `moved` or `detached_subtrees`. Absence and emptiness are different claims. An empty list says the engine looked and moved nobody, which a caller can act on. A missing key says nothing at all. Defaulting turns silence into the one answer that needs no work, so a worker that dropped the field would read as a worker that had nothing to move. Since MLM-554, `moved` lists placement changes only: nodes a change set placed, or whose parent, slot or depth changed. Sponsor choices travel only in the event's `set_sponsor` steps.
 
-The ordering that requires is not the one ADR-021 states. ADR-021 puts store projection before engine projection so a failed engine call leaves the table consistent. The moved-recruit list only exists after the engine has run, so both store writes move after the engine call and commit together. The stated ordering inverts and the property it protects improves: a failed engine call now leaves the table untouched rather than half-updated.
+The ordering that requires is not the one ADR-021 states. ADR-021 puts store projection before engine projection so a failed engine call leaves the table consistent. Before MLM-554, the moved-recruit list only existed after the engine had run, so both store writes moved after the engine call and commit together. The event now carries every sponsor choice, and the writer still applies to the engine before it projects. The stated ordering inverts and the property it protects improves: a failed engine call now leaves the table untouched rather than half-updated.
 
 That inversion is deliberate and is not a concession. A reader meeting it will assume something was given up, and nothing was.
 
@@ -98,7 +98,7 @@ Streamline's compaction removes and re-adds every descendant, so it overwrites a
 
 Board plan keeps its `sponsor_map` entries after removal for re-entry routing, and `validate_restored` skips that map by design. That is a requirement the tree types do not have.
 
-Whether these should converge is HEU-772. Nothing here preempts its answer.
+Whether these should converge is MLM-772. Nothing here preempts its answer.
 
 ## What This Enables
 
@@ -112,9 +112,9 @@ Re-sponsoring a live node is not possible through the writer. The engine has a `
 
 A sponsorless node whose recruits sit outside its subtree is refused by both pruning modes and cannot be removed at all. HEU-775 carries that.
 
-A holding-tank round trip moves a recruit placed outside the subtree onto a surviving sponsor and does not move it back. The tank entry holds the returning node's own sponsor and nothing about who that node recruited, so re-placing it cannot restore the relationship.
+A removal into the holding tank moves each recruit placed outside the subtree onto a surviving sponsor. No request places a user back out of the tank yet (MLM-1242). Once one exists, re-placing a user will not move those recruits back. The tank entry holds the user's own sponsor and nothing about who that user recruited.
 
-The removal's `tree.nodes_changed` event names each recruit it moved, as a `set_sponsor` step. Nothing records that re-placing from the tank did not undo it. This is by design: a round trip does not give recruits back, so the removal event is the only record of the move.
+The removal's `tree.nodes_changed` event names each recruit it moved, as a `set_sponsor` step. This is by design: the removal event is the only record of the move.
 
 The engine has to answer before the store can be written. A removal whose reply is lost, or whose store write fails, leaves the engine and the store disagreeing. The next write or `tree load` redelivers the removal to an engine rebuilt from the stream. That engine still holds the user. It applies the event's steps again, and the event already names every new sponsor, so the store gets the same answer (HEU-777).
 
@@ -136,6 +136,6 @@ The version check also covers a user placed again before the late write lands. T
 
 If the first writer had only loaded the tree, other writers' events can land before it reads the stream's last event. The writer reads the tree's projected version and its rows in one read before it builds the tree. It goes ahead only when the stream's last event is at that version or one past it. Otherwise it refuses and appends nothing. Two integration tests cover this. In one, a removal would have left a recruit placed in the meantime sponsored by the removed user. In the other, a placement would have gone under a user removed in the meantime.
 
-Before HEU-582, the three matrix repair sites had no path to the store. Matrix removal never reached the engine through the consumer, so nothing carried their moved recruits to `tree_nodes`. The engine half was done and the store half was not. The rule under The Decision warns about that shape. Whoever wired matrix removal up had to wire both.
+Before HEU-582, the engine's matrix repairs had no path to the store. Matrix removal never reached the engine through the consumer, so nothing carried their moved recruits to `tree_nodes`. The engine half was done and the store half was not. The rule under The Decision warns about that shape. Whoever wired matrix removal up had to wire both.
 
 HEU-582 closed this limit. A matrix removal now reaches the store in both pruning modes. The consumer projects its re-sponsored recruits with the removed set and the relocations in one transaction, so a holding-tank removal's recruits reach `tree_nodes` as a promotion's do.

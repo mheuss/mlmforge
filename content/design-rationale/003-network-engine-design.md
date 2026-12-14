@@ -1,6 +1,6 @@
 # 003: Network Engine Design
 
-> **Status: mostly built, one section is not.** The Rust engine, CV-only
+> **Status: mostly built. Parts of it are not.** The Rust engine, CV-only
 > volume, position-indexed trees, wire type separation, and the `EngineError`
 > code taxonomy all ship. The **Cross-Structure Queries** section describes a
 > `QueryTree` method that was never built. It survives only as a stale comment

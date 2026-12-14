@@ -1,6 +1,7 @@
 # 020: Tree Topology Separation
 
-> Status: the rule holds for unilevel, binary and matrix trees. Checked 2026-12-14.
+> Status: the rule holds for unilevel, binary and matrix trees.
+> Checked 2026-12-14.
 >
 > Until MLM-554 the matrix tree broke it. It chose slots by spillover, stored
 > its spillover strategy and kept its own holding tank. MLM-554 moved slot
@@ -45,7 +46,7 @@ The tree never uses sponsor edges to make placement decisions. It stores them so
 
 ### The Caller Decides Placement
 
-The Go platform layer (or a future placement service) is responsible for:
+Go's placement policy is responsible for:
 1. Determining which position a new user occupies
 2. Resolving spillover (walking the subtree to find the first open slot)
 3. Consulting per-user placement preferences

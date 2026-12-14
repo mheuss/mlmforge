@@ -32,9 +32,9 @@ Upline walks follow parent links directly. O(d) where d is depth. No queue neede
 
 ### Tombstone Deletion with Free List
 
-Deleted nodes are tombstoned. Their arena slots go on a free list for reuse by the next `add_root` or `add_node` call.
+Deleted nodes are tombstoned. Their arena slots go on a free list for reuse by the next node the tree adds.
 
-Node removal is rare in MLM trees. Distributors are deactivated, not deleted. When removal does happen, it is leaf-only. Removing a node with children returns an error to prevent orphaned subtrees.
+Node removal is rare in MLM trees. Distributors are deactivated, not deleted. When removal does happen, Go's placement policy allows only a leaf for now. It refuses a node with children, and the engine refuses any change set that would leave a subtree without a parent.
 
 This avoids the complexity of arena compaction. The trade-off is that tombstoned slots consume memory until reused. For MLM workloads where removal is uncommon, this is acceptable.
 

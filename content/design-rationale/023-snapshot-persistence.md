@@ -18,6 +18,8 @@ Any future field addition to Arena, Node, UnilevelTree, BinaryTree, MatrixTree, 
 
 JSON via `serde_json`. Debuggable and adequate for the data sizes involved. Format can be swapped to bincode or MessagePack by changing one line — serde derives are format-agnostic.
 
+The envelope around that JSON carries a `format` number beside `tree_type` and `data`. The worker restores only the format it writes. A load that meets any other format deletes the snapshot and replays the stream. Format 2 dropped the matrix tree's holding tank and spillover fields (MLM-554). A snapshot holds the tree only. The holding tank lives in Postgres.
+
 ### Recovery Flow
 
 1. A write whose projection succeeded takes a snapshot once the stream is 1000 events past the stored one.

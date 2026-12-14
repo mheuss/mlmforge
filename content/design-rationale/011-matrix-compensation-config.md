@@ -49,7 +49,7 @@ Forced placement is the defining mechanic for matrix. The system decides where r
 |--------|------|-----------------|
 | **Spillover direction** | `breadth_first` | How the matrix fills. Fill each level completely before the next. Balanced growth. Industry standard. |
 
-`depth_first` is not available. The schema enum accepts only `breadth_first`. `MatrixTree::new` rejects `SpilloverDirection::DepthFirst`. The variant exists in the Rust enum as a placeholder for a plan type nobody has asked for yet.
+`depth_first` is not available. The schema enum accepts only `breadth_first`. The engine refuses it twice. The `load_plan` plan check answers `INVALID_PLAN`, and `create_tree` answers `UNSUPPORTED_SPILLOVER`. The tree itself stores no spillover strategy. The variant exists in the Rust enum as a placeholder for a plan type nobody has asked for yet.
 
 Forced placement means sponsor and placement parent are almost always different people. The engine tracks both.
 
@@ -62,9 +62,9 @@ When a node is removed from the matrix and has children, two behaviors are avail
 | Mode | What happens | When to use |
 |------|-------------|-------------|
 | **Promote earliest** | The earliest child (by enrollment date) inherits the removed node's position. Remaining children are repositioned under the inheritor. No admin action needed. | Default behavior. Works well when removals are rare and the order of inheritance is not contentious. |
-| **Holding tank** | All children are moved to the holding tank. Admin decides where to re-place them. | When the company wants full control over post-removal placement. Safest option but requires admin action. |
+| **Holding tank** | The removed user and their whole downline move to the holding tank. An admin is meant to decide where to re-place them, and no request does that yet (MLM-1242). | When the company wants full control over post-removal placement. Safest option but requires admin action. |
 
-Both modes are intended to emit domain events for audit, and volume redistribution from repositioning should flag the affected period's commission calculation. Neither is wired: there is no event bus, and no production code appends a tree event. See [000](000-architecture-overview.md).
+Each removal appends a `tree.nodes_changed` event to the tree's stream, which records its decisions for audit. Volume redistribution from repositioning should flag the affected period's commission calculation. That is not wired, and there is no event bus. See [000](000-architecture-overview.md).
 
 ## Matrix-Specific Bonuses
 

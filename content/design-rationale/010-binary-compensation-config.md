@@ -99,13 +99,13 @@ Binary placement is more complex than any other structure type because of spillo
 
 Spillover creates excitement because distributors see new people appearing in their downline without personally recruiting them. It also means sponsor and placement parent are almost always different people. The engine tracks both.
 
-**Holding tank** is configurable for binary in `HoldingTankConfig.applicable_structures`, but the engine does not implement it. `get_holding_tank` and `place_from_tank` reject every non-matrix tree (`handlers/tree.rs:426-430`, `:477-481`). See [003](003-network-engine-design.md).
+**Holding tank** is configurable for binary in `HoldingTankConfig.applicable_structures`, but no placement or removal code acts on it. Go keeps the tank in Postgres, per structure. The writer refuses a holding-tank removal for binary, so no binary user enters a tank today. See [003](003-network-engine-design.md).
 
 ## Binary-Specific Gaps From Legacy
 
 The legacy system had an empty stub for binary volume propagation and no pairing bonus implementation. The commission calculation was delegated to custom per-deployment code.
 
-That gap is closed. `calculate_binary_pairing` (`commission/binary.rs:154`) handles both the pairing and cycle/step modes and returns `BinaryCalculationResult` with post-payout leg volumes for carry-forward. Placement preference and spillover are config the Go placement layer reads; the tree itself takes an explicit position.
+That gap is closed. `calculate_binary_pairing` handles both the pairing and cycle/step modes and returns `BinaryCalculationResult` with post-payout leg volumes for carry-forward. Placement preference and spillover are plan config that no placement code acts on yet. Go's placement policy chooses no binary slot, so every binary placement names its position.
 
 ## What This Enables
 

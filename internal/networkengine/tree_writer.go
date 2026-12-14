@@ -228,9 +228,11 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	if err != nil {
 		return WriteResult{}, err
 	}
-	parentID, err := parseRequestID("parent_id", r.ParentID)
-	if err != nil {
-		return WriteResult{}, err
+	var parentID uuid.UUID
+	if r.ParentID != "" {
+		if parentID, err = parseRequestID("parent_id", r.ParentID); err != nil {
+			return WriteResult{}, err
+		}
 	}
 	sponsorID, err := parseRequestID("sponsor_id", r.SponsorID)
 	if err != nil {
@@ -245,6 +247,9 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	}
 	if !found {
 		return WriteResult{}, fmt.Errorf("place %s in tree %s: stream %s has no events", userID, tree, stream)
+	}
+	if err := checkPlaceRequest(shape.treeType, tree, userID.String(), r.ParentID, r.Position); err != nil {
+		return WriteResult{}, err
 	}
 	payload := NodePlacedPayload{
 		TreeID:     tree,
@@ -302,6 +307,26 @@ func (w *TreeWriter) refuseTanked(ctx context.Context, tree, user string) error 
 			Code: policyCodeUserInHoldingTank, Message: fmt.Sprintf("user %s has an active holding-tank entry", user)})
 	}
 	return nil
+}
+
+// checkPlaceRequest refuses a placement request whose parent and position do
+// not fit treeType.
+func checkPlaceRequest(treeType, tree, user, parent string, position *int) error {
+	var observed string
+	switch {
+	case parent == "" && treeType != treeTypeMatrix:
+		observed = fmt.Sprintf("the %s placement request has no parent", treeType)
+	case parent == "" && position != nil:
+		observed = fmt.Sprintf("the matrix placement request names position %d and no parent", *position)
+	case position == nil && treeType == treeTypeBinary:
+		observed = "the binary placement request has no position"
+	case position == nil && treeType == treeTypeMatrix && parent != "":
+		observed = fmt.Sprintf("the request names parent %s and no position", parent)
+	default:
+		return nil
+	}
+	return fmt.Errorf("place %s in tree %s: %w", user, tree,
+		&PolicyRefusal{Code: policyCodePositionRequired, Message: observed})
 }
 
 // Remove plans a removal, appends it as a tree.nodes_changed event and

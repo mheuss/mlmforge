@@ -479,19 +479,19 @@ if _, err := orderBySponsor(treeID, nodes); err != nil {
 }
 ```
 
-**Notes:** Three non-obvious parts. Parent links must **not** count. A legal tree can loop through a mix of parent and sponsor links, and counting both refuses it. The root's stored sponsor must **not** count either. `AddRoot` takes no sponsor, so counting it makes the root wait on a member it sponsors and rejects the whole tree as a cycle. And when reporting a cycle, do not print the stuck set: it is the cycle members *plus everything blocked behind them*, and the blocked nodes usually dominate, so any prefix names only bystanders. Walk to an actual cycle instead — every stuck node's sponsor is itself stuck, so following sponsors from any stuck node closes a loop within `len(stuck)` steps, in O(n) and without a DFS. Related: UC-NET-012, which supplies the validation half and guarantees the preconditions this relies on.
+**Notes:** Three non-obvious parts. Parent links must **not** count. A legal tree can loop through a mix of parent and sponsor links, and counting both refuses it. The root's stored sponsor must **not** count either. The engine's `place_root` step takes no sponsor, so counting it makes the root wait on a member it sponsors and rejects the whole tree as a cycle. And when reporting a cycle, do not print the stuck set: it is the cycle members *plus everything blocked behind them*, and the blocked nodes usually dominate, so any prefix names only bystanders. Walk to an actual cycle instead — every stuck node's sponsor is itself stuck, so following sponsors from any stuck node closes a loop within `len(stuck)` steps, in O(n) and without a DFS. Related: UC-NET-012, which supplies the validation half and guarantees the preconditions this relies on.
 
 ---
 ### UC-NET-014: Pre-projection event gate with database backstop
 
 **Added:** Unreleased (HEU-553), redelivery discriminator moved to the store layer in HEU-576, root uniqueness in HEU-810, type match in HEU-942, ID check in HEU-933
-**Files:** `internal/networkengine/tree_consumer.go`, `internal/networkengine/tree_store.go` (`ErrNodeAlreadyProjected`, `ErrActiveUserConflict`, `ErrSlotConflict`, `ErrRootConflict`), `internal/networkengine/tree_store_postgres.go` (`insertNode`, `ProjectInsert`), `internal/networkengine/tree_store_memory.go` (`insertNode`, `ProjectInsert`), `migrations/000004_add_tree_nodes_slot_unique.up.sql`, `migrations/000006_add_tree_nodes_root_unique.up.sql`, `internal/networkengine/tree_events.go` (`checkNodePlacedShape`, `checkNodePlacedOnStream`, `checkNodeRemovedOnStream`, `checkCanonicalID`, `checkRootAddedIDs`, `checkNodePlacedIDs`, `checkNodeRemovedIDs`)
+**Files:** `internal/networkengine/tree_consumer.go`, `internal/networkengine/tree_store.go` (`ErrNodeAlreadyProjected`, `ErrActiveUserConflict`, `ErrSlotConflict`, `ErrRootConflict`), `internal/networkengine/tree_store_postgres.go` (`insertNode`, `ProjectInsert`), `internal/networkengine/tree_store_memory.go` (`insertNode`, `ProjectInsert`), `migrations/000004_add_tree_nodes_slot_unique.up.sql`, `migrations/000006_add_tree_nodes_root_unique.up.sql`, `internal/networkengine/tree_events.go` (`checkNodePlacedShape`, `checkNodePlacedOnStream`, `checkNodesChangedShape`, `checkChangeStep`, `checkCanonicalID`, `checkRootAddedIDs`, `checkNodePlacedIDs`)
 
-**Problem:** A projection consumer writes one event into two targets, the adjacency store and then the engine. An event that cannot be applied faithfully must not land in either. A stored row the engine never honored is silent divergence, and some malformed rows make reload preflight refuse the whole tree. Per-event validation cannot see races between events, and redelivering an already-stored event must stay distinguishable from corruption.
+**Problem:** A projection consumer writes one event into two targets, the engine and then the adjacency store. An event that cannot be applied faithfully must not land in either. A stored row the engine never honored is silent divergence, and some malformed rows make reload preflight refuse the whole tree. Per-event validation cannot see races between events, and redelivering an already-stored event must stay distinguishable from corruption.
 
-**Solution:** Three layers. A gate at the top of the handler rejects everything checkable from the payload and the shape the stream records at version 1. It runs before either projection. A rejected event leaves no trace outside the EventStore. It checks stream identity, canonical user, parent and sponsor IDs (HEU-933), a known `tree_type` that matches the recorded one (HEU-942), and per-type position rules. A removal may omit `tree_type`, except on a matrix tree. Partial unique indexes arbitrate what the gate cannot see. `idx_tree_nodes_tree_parent_position_active` (migration 000004) resolves two events claiming one slot. `idx_tree_nodes_tree_root_active` (migration 000006) resolves two claiming to root one tree. Both resolve at the insert, loudly, with the store still reloadable. A root is outside the slot index. That index covers only rows carrying a position. That is why the root needed its own index. The insert names the primary key as its `ON CONFLICT` arbiter and does nothing on a match. A row already carrying this event's id is skipped and reported rather than raising. A row conflicting only on one of the partial unique indexes raises. The layers do not make the two projections atomic. The store insert still lands before the engine call. An engine failure leaves a stored row whose engine side is unconfirmed. Since HEU-576 a redelivery of that event completes the engine side rather than failing at the insert.
+**Solution:** Three layers. A gate at the top of the handler rejects everything checkable from the payload and the shape the stream records at version 1. It runs before either projection. A rejected event leaves no trace outside the EventStore. It checks stream identity, canonical user, parent and sponsor IDs (HEU-933), a known `tree_type` that matches the recorded one (HEU-942), and per-type position rules. A `tree.nodes_changed` must carry the recorded `tree_type`. The consumer refuses every `tree.node_removed`. Partial unique indexes arbitrate what the gate cannot see. `idx_tree_nodes_tree_parent_position_active` (migration 000004) resolves two events claiming one slot. `idx_tree_nodes_tree_root_active` (migration 000006) resolves two claiming to root one tree. Both resolve at the insert, loudly, with the store still reloadable. A root is outside the slot index. That index covers only rows carrying a position. That is why the root needed its own index. The insert names the primary key as its `ON CONFLICT` arbiter and does nothing on a match. A row already carrying this event's id is skipped and reported rather than raising. A row conflicting only on one of the partial unique indexes raises. The layers do not make the two projections atomic. The engine call comes first and is never retried. The store write follows it. A store failure after the engine call leaves the store one event behind its stream. The next write or tree load rebuilds the engine and redelivers that event (UC-NET-030).
 
-**Notes:** Distinct from UC-NET-012, which preflights an irreversible bulk replay. Here each event is individually recoverable. So the gate stays thin. It checks only rules that the payload and the recorded shape can answer. The database owns cross-event races. The gate does not yet check the matrix width bound (HEU-554). The u8 ceiling is gated. The width..255 band is the documented residual. Redelivering a placement whose projection is still current succeeds (HEU-576), however old it is. It stops being current once its node was removed, or once a later event re-placed the user, and is then refused rather than reapplied. It is also refused when its parent's row was since removed (HEU-813). That scope is the event in flight. `TreeWriter` provides it (UC-NET-027). A redelivered removal that the engine refuses converges when its own tombstone is in the store (HEU-811). That holds even when a later placement of the user never reached the engine. A removal with no stamp follows the redelivery rules in `docs/development/network-engine.md` (HEU-868). One arriving after a later placement landed in full is below the tree's projected version. The store refuses it (HEU-857). The engine may still have applied it. HEU-789 tracks that for when a caller redelivers old events. `TreeWriter` does not reach that case. Catch-up redelivers only the stream's last event. A removal followed by a later placement is no longer the last event. `MemoryTreeStore` mirrors all four constraints and checks the row id in its own pass. That makes the discriminator unit-testable against the double. The two stores do not agree on which constraint they name when several are violated at once (HEU-794).
+**Notes:** Distinct from UC-NET-012, which preflights an irreversible bulk replay. Here each event is individually recoverable. So the gate stays thin. It checks only rules that the payload and the recorded shape can answer. The database owns cross-event races. The gate does not yet check the matrix width bound (HEU-554). The u8 ceiling is gated. The width..255 band is the documented residual. A placement whose store insert finds a row already carrying its event ID succeeds only when that row is the user's active row. Otherwise the consumer refuses it with `ErrReplayedPlacement`. That check runs after the engine call. An event below the projected version is refused before the engine call (UC-NET-029). Catch-up redelivers only the stream's last event, and only when it is one past the projected version (UC-NET-030). `MemoryTreeStore` mirrors all four constraints and checks the row id in its own pass. That makes the discriminator unit-testable against the double. The two stores do not agree on which constraint they name when several are violated at once (HEU-794).
 
 ---
 
@@ -840,7 +840,7 @@ state.trees.insert(name, TreeInstance::Streamline(engine));
 `from_value` here. Building the `Value` costs a full tree for a large snapshot. It also collapses
 duplicate keys, which the protocol rejects. HEU-743 changed this call.
 
-**Notes:** Read the docblock on the arm you are calling. It states what that arm proves, and the arms differ. Two failures shaped this. A validator that rejects what the crate itself produces is worse than the gap it closes, so a check that looks obviously right is worth testing against real engine output first. And a check that reads as complete while covering one direction is the failure mode HEU-750 exists to close. The arena refuses a root that has a sponsor (HEU-916). The arena refuses a tombstone the free list does not name (HEU-1126). The matrix refuses a holding tank entry whose sponsor is the nil UUID (HEU-1009). Board plan has no arena root. Neither check reaches it.
+**Notes:** Read the docblock on the arm you are calling. It states what that arm proves, and the arms differ. Two failures shaped this. A validator that rejects what the crate itself produces is worse than the gap it closes, so a check that looks obviously right is worth testing against real engine output first. And a check that reads as complete while covering one direction is the failure mode HEU-750 exists to close. The arena refuses a root that has a sponsor (HEU-916). The arena refuses a tombstone the free list does not name (HEU-1126). Board plan has no arena root. Neither check reaches it.
 
 ---
 
@@ -882,7 +882,7 @@ Dropping the `Value` changes behaviour, not just cost. `Value` sorts object keys
 ### UC-NET-023: Repair inbound edges before tombstoning a node
 
 **Added:** Unreleased (HEU-766)
-**Files:** `engine/network-engine/src/tree/arena.rs` (`surviving_sponsor`, `surviving_recruits`, `check_sponsored_removable`, `reparent_sponsored`), `engine/network-engine/src/tree/node.rs` (`Responsored`), `engine/network-engine/src/tree/error.rs` (`SponsorlessWithRecruits`, `SponsorCycle`), `engine/network-engine/src/tree/unilevel.rs`, `engine/network-engine/src/tree/binary.rs`, `engine/network-engine/src/tree/matrix.rs`
+**Files:** `engine/network-engine/src/tree/arena.rs` (`surviving_sponsor`, `surviving_recruits`, `check_sponsored_removable`, `reparent_sponsored`), `engine/network-engine/src/tree/node.rs` (`Responsored`), `engine/network-engine/src/tree/error.rs` (`SponsorlessWithRecruits`, `SponsorCycle`), `engine/network-engine/src/tree/unilevel.rs`
 
 **Problem:** A tombstone clears a slot. Every edge pointing *out* of the dying node goes with it, and those are easy to see because they are fields on the node being removed. Edges pointing *in* are not, because they live on other nodes. Each removal path dropped the dying node from its own sponsor's list and walked nothing else, so every recruit it had kept an index into a slot about to be cleared.
 
@@ -902,29 +902,27 @@ Two guards the walk needs and does not get for free:
 **Usage:**
 
 ```rust
-// Whole-subtree removal: one check and one repair over the entire set,
-// before any node is tombstoned.
-let mut removed_set: Vec<NodeIndex> = vec![idx];
-removed_set.extend(&descendants);
-
-self.arena.check_sponsored_removable(&removed_set)?;
-let responsored = self.arena.reparent_sponsored(&removed_set);
+// The check runs before any mutation. The repair runs before the tombstone.
+self.arena.check_sponsored_removable(&[idx])?;
+// ... unlink the node from its parent and its sponsor ...
+let moved = self.arena.reparent_sponsored(&[idx]);
+self.arena.tombstone(idx);
 ```
 
 **Notes:** The refusal is the part to get right. A node with no surviving sponsor and *no* recruits must still be removable, or correct removals start failing. Only the combination of surviving recruits and no surviving sponsor is refused.
 
-The engine is not the only holder of these edges. `tree_nodes.sponsor_id` holds them too, which is why the repair has to be reported rather than performed silently. See UC-NET-024 and design rationale 030.
+Only `UnilevelTree::remove_node` and `remove_node_allowing_root` run this repair, and streamline removal is their caller outside tests. A change set on a unilevel, binary or matrix tree does not use it. Its detach steps leave each surviving recruit with no sponsor. Go plans a `set_sponsor` step for each one (UC-NET-040). The final-state check refuses a non-root node left with no sponsor. See design rationale 030.
 
 ---
 
 ### UC-NET-024: Adding a response field a caller must not ignore
 
 **Added:** Unreleased (HEU-766)
-**Files:** `engine/network-engine-worker/src/protocol.rs` (`PROTOCOL_VERSION`), `engine/network-engine-worker/src/handlers/tree.rs` (`responsored_json`), `internal/networkengine/wire_types.go` (`RemovalResult`, `MatrixRemovalResult`, `Responsored`, `responsoredWire`, `BoardAddMemberResultDTO`, `BoardRemoveMemberResultDTO`, `CompressionResultDTO`, `DissolutionResultDTO`), `internal/networkengine/engine_client.go` (`expectedProtocolVersion`, `RemoveNode`, `RemoveMatrixNode`, `responsoredFrom`, `BoardAddMember`, `BoardRemoveMember`, `BoardCompressInactive`, `BoardDissolve`)
+**Files:** `engine/network-engine-worker/src/protocol.rs` (`PROTOCOL_VERSION`), `engine/network-engine-worker/src/handlers/change.rs`, `internal/networkengine/engine_client_change.go` (`applyChangeWire`, `movedWire`, `detachedSubtreeWire`, `detachedMemberWire`, `ApplyChange`, `movedFrom`, `detachedFrom`), `internal/networkengine/wire_types.go` (`BoardAddMemberResultDTO`, `BoardRemoveMemberResultDTO`, `CompressionResultDTO`, `DissolutionResultDTO`), `internal/networkengine/engine_client.go` (`expectedProtocolVersion`, `BoardAddMember`, `BoardRemoveMember`, `BoardCompressInactive`, `BoardDissolve`)
 
 **Problem:** Adding a field to a response is normally free. A client that ignores it is still correct, so the protocol version does not have to move.
 
-That reasoning fails when the field carries work the caller has to do. `remove_node` gained the list of recruits whose sponsor it changed. The Go projection holds the same edges in `tree_nodes.sponsor_id`, and nothing reconciles the two afterwards. A client that ignores the field writes a store that disagrees with the engine about who sponsors whom, and the disagreement surfaces at the next restart as a tree that will not rebuild.
+That reasoning fails when the field carries work the caller has to do. HEU-766 met this when the old `remove_node` op gained the list of recruits whose sponsor it changed. The Go projection held the same edges in `tree_nodes.sponsor_id`, and nothing reconciled the two afterwards. A client that ignored the field wrote a store that disagreed with the engine about who sponsors whom. `apply_change` has the same property. The consumer writes its `tombstoned`, `moved` and `detached_subtrees` lists into the store.
 
 Repairing one holder and not the other is worse than repairing neither.
 
@@ -935,25 +933,25 @@ The version move alone only rejects a client built before the field existed. It 
 Decode into a pointer and reject nil:
 
 ```go
-type RemovalResult struct {
+type applyChangeWire struct {
     // A pointer, so an absent key is distinguishable from an empty list.
-    Responsored *[]responsoredWire `json:"responsored"`
+    Tombstoned *[]string `json:"tombstoned"`
 }
 
-if r.Responsored == nil {
-    return nil, fmt.Errorf("remove_node: response has no \"responsored\" key")
+if w.Tombstoned == nil {
+    return ApplyChangeResult{}, fmt.Errorf("apply_change: response \"tombstoned\" is absent or null")
 }
 ```
 
 `encoding/json` leaves a plain slice nil for a missing key or `null`. It decodes `[]` as a non-nil empty slice. So a plain slice can tell the two apart, but only for a caller that checks `== nil`. A caller that checks `len` reads silence as an empty answer. The pointer puts the difference in the type.
 
-**When to use this pattern:** any added response field where ignoring it leaves two systems holding the same fact. Apply it at every decode site for that field, not just the one the feature goes through. `remove_node` has two, and a rule enforced at one of them is not enforced.
+**When to use this pattern:** any added response field where ignoring it leaves two systems holding the same fact. Apply it at every decode site for that field, not just the one the feature goes through. A rule enforced at one decode site is not enforced at the others.
 
 **Notes:** This is the mirror of UC-NET-016, which covers removing a *request* field without a red interval. The technique is the one UC-NET-018 uses on `protocol_version`, reached for a different reason: there it separates two failure causes so the message can name the fix, here it separates silence from an answer.
 
 The board ops' `cycle_events` use the same pointer and nil check, at their four decode sites.
 
-Each `responsored` entry decodes through `responsoredWire`, whose members are pointers too. A missing or null `user_id` or `new_sponsor_id` is refused with an error naming the field, at both decode sites (HEU-926). `relocated` entries use the same shape.
+Each `moved` and `detached_subtrees` entry decodes through a wire struct whose members are pointers too. A missing or null required member is refused with an error naming the field. A `moved` entry needs `user_id`, `parent_id` and `depth`.
 
 Absence and emptiness are different claims. An empty list says the engine looked and moved nobody, which a caller can act on. A missing key says nothing at all. Letting it default turns silence into the one answer that requires no work.
 
@@ -1051,7 +1049,7 @@ if err != nil && treeLoadRetryable(err) {
 
 **Problem:** Two processes can each load a tree. Each can decide correctly against what it saw. Together they can append a state neither would have allowed. An event store's version check serialises appends, not decisions.
 
-**Solution:** `TreeWriter` holds a per-tree Postgres advisory lock from before the load until projection returns. The lock sits on a connection of its own. Before the lock, it refuses a request whose user, parent or sponsor ID the consumer would refuse, using the same per-event ID checks (HEU-959). Under the lock it reads the tree's projected version, rebuilds the tree in a scratch engine, and redelivers the stream's last event. It refuses the write unless that event is at the projected version or one past it. It asks `check_mutation` whether the mutation would succeed, appends, and projects the stored copy. `MemoryTreeLocker` is a real per-tree lock for tests.
+**Solution:** `TreeWriter` holds a per-tree Postgres advisory lock from before the load until projection returns. The lock sits on a connection of its own. Before the lock, it refuses a request whose user, parent or sponsor ID the consumer would refuse, using the same per-event ID checks (HEU-959). Under the lock it reads the tree's projected version and rebuilds the tree in a scratch engine. It refuses the write unless the stream's last event is at the projected version or one past it. When that event is one past, it redelivers it. A removal is planned in Go after that, from the rebuilt tree (UC-NET-040). A placement is refused while the user has an active holding-tank entry. It asks `check_change` whether the change set would apply, appends, and projects the stored copy. `MemoryTreeLocker` is a real per-tree lock for tests.
 
 **Usage:**
 ```go
@@ -1072,7 +1070,7 @@ if res.ProjectionErr != nil {
 }
 ```
 
-**Notes:** A writer makes one write per tree per engine. Each write rebuilds its tree in the engine. A second write through the same engine is refused with `TREE_EXISTS`. Build a new writer over a new worker for each write, as the CLI does. The lock is cheap only because a CLI invocation lasts seconds. The scratch engine is what makes several HEU-789 and HEU-813 conclusions hold. It is also what lets HEU-777's repair redeliver a removal to an engine rebuilt from the stream. A long-lived service re-examines both. The engine check shares its rules with the mutation through Rust `check_*` functions the mutating functions call first. Nothing is copied into Go. See `docs/development/network-engine.md`, "Tree Writes Go Through `TreeWriter`". To test a writer that loses its lock partway through, see `lockKillingEvents`, `lockKillingLoadStore` and `terminateTreeLockHolder` in `internal/networkengine/tree_writer_lost_lock_integration_test.go`.
+**Notes:** A writer makes one write per tree per engine. Each write rebuilds its tree in the engine. A second write through the same engine is refused with `TREE_EXISTS`. Build a new writer over a new worker for each write, as the CLI does. The lock is cheap only because a CLI invocation lasts seconds. The scratch engine is what makes several HEU-789 and HEU-813 conclusions hold. It is also what lets HEU-777's repair redeliver a removal to an engine rebuilt from the stream. A long-lived service re-examines both. `check_change` runs the same steps and final-state checks as `apply_change`, then undoes them (UC-NET-037). No engine rule is copied into Go. See `docs/development/network-engine.md`, "Tree Writes Go Through `TreeWriter`". To test a writer that loses its lock partway through, see `lockKillingEvents`, `lockKillingLoadStore` and `terminateTreeLockHolder` in `internal/networkengine/tree_writer_lost_lock_integration_test.go`.
 
 ---
 
@@ -1116,7 +1114,7 @@ if errors.As(err, &refused) {
 }
 ```
 
-**Notes:** An event at the projected version runs the existing redelivery logic, which writes nothing for an event the store already holds. The Postgres writes run at Read Committed and create the projection row at 0 before locking it. Two first projections then queue. `TreeStore` declares no write that skips the check (HEU-864). `handleNodeRemoved` also reads the projected version before its engine call. A removal below it is refused with the same error and never reaches the engine. A removal at the projected version passes. The read is not atomic with the engine call. See HEU-789 and HEU-1024.
+**Notes:** An event at the projected version runs the existing redelivery logic, which writes nothing for an event the store already holds. The Postgres writes run at Read Committed and create the projection row at 0 before locking it. Two first projections then queue. `TreeStore` declares no write that skips the check (HEU-864). The consumer also reads the projected version before each engine call. An event below it is refused with the same error and never reaches the engine. An event at the projected version passes. The read is not atomic with the engine call. See HEU-789 and HEU-1024.
 
 ---
 
@@ -1179,7 +1177,7 @@ if res.ProjectionErr != nil {
 }
 ```
 
-**Notes:** A rejected event did not happen. Rejecting a removal leaves the user in the tree. Version 1 still sets the tree's shape after its root is rejected. Build a new writer over a new worker for each call, as UC-NET-027 says for writes. A write or load that meets a pending rejection refuses with `RejectionPendingError`. The consumer refuses a placement or removal whose `tree_type` disagrees with the type that version 1 records. `Reject` clears it on its first run (HEU-942). A removal with no `tree_type` still passes on a unilevel or binary tree. An event the store applied before HEU-942 is different. `Reject` refuses a mismatched removal. It also refuses a mismatched placement whose row passes the load's preflight. Those trees stay stuck. A placement whose row the store committed before the engine refused it is cleared when replay refuses it with a refusal code, such as `USER_IN_HOLDING_TANK` for a user in the holding tank (HEU-930). The consumer also refuses an event whose user, parent or sponsor ID is not a canonical UUID. It also refuses the nil UUID where one is not allowed. `Reject` clears it (HEU-933). An event the store applied before HEU-933 with a non-canonical ID fails replay. Replay's refusal is not evidence. `Reject` cannot clear such an event when replay is the only check that refuses it. Related: UC-NET-027, UC-NET-030.
+**Notes:** A rejected event did not happen. Rejecting a removal leaves the user in the tree. Version 1 still sets the tree's shape after its root is rejected. Build a new writer over a new worker for each call, as UC-NET-027 says for writes. A write or load that meets a pending rejection refuses with `RejectionPendingError`. The consumer refuses a placement or removal whose `tree_type` disagrees with the type that version 1 records. `Reject` clears it on its first run (HEU-942). A removal is a `tree.nodes_changed`, and one with no `tree_type` is refused too. An event the store applied before HEU-942 is different. `Reject` refuses a mismatched placement whose row passes the load's preflight. It also refuses any `tree.node_removed`, and so do the consumer and replay. Those trees stay stuck. A placement whose row the store committed before the engine refused it is cleared when replay refuses it with a refusal code (HEU-930). The consumer also refuses an event whose user, parent or sponsor ID is not a canonical UUID. It also refuses the nil UUID where one is not allowed. `Reject` clears it (HEU-933). An event the store applied before HEU-933 with a non-canonical ID fails replay. Replay's refusal is not evidence. `Reject` cannot clear such an event when replay is the only check that refuses it. Related: UC-NET-027, UC-NET-030.
 
 ---
 
@@ -1221,7 +1219,7 @@ return w.buildFromStream(ctx, tree, shape, projected, rows)
 **Added:** Unreleased
 **Files:** `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_replay.go`, `internal/networkengine/snapshot_store.go`
 
-**Problem:** A tree load must rebuild engine state the adjacency table cannot hold. A matrix holding tank is one example. The load must also not grow with the stream's length forever.
+**Problem:** A tree load builds the engine from the tree's events, not from `tree_nodes`. The load must also not grow with the stream's length forever.
 
 **Solution:** Restore the latest snapshot at version S, replay events S+1 through the projected version into the engine only, then compare the engine's membership with the store's rows. Fall back to replaying the whole stream on an engine refusal or a mismatch.
 
@@ -1234,24 +1232,26 @@ return w.buildFromStream(ctx, tree, shape, projected, rows)
 
 **Problem:** A removal can tombstone more than one user and move survivors. The store has to follow all of it or none of it.
 
-**Solution:** The engine reports what moved, and `ProjectChange` takes it as one `RemovalProjection`. In one transaction, Postgres enters the tanked users, tombstones the removed set, repoints sponsors, then moves the relocated rows. The memory twin stages the whole result and validates it before it changes a row.
+**Solution:** The consumer builds one `RemovalProjection` from the change set and the `apply_change` result. The engine reports the tombstoned users, the moved nodes and the detached subtrees. The re-sponsored recruits come from the change set's `set_sponsor` steps. `ProjectChange` takes the projection. In one transaction, Postgres enters the tanked users, tombstones the removed set, repoints sponsors, then moves the relocated rows. The memory twin stages the whole result and validates it before it changes a row.
 
 **Usage:**
 ```go
-r, err := engine.RemoveMatrixNode(ctx, treeID, userID, networkengine.PruningHoldingTank)
+r, err := engine.ApplyChange(ctx, treeID, steps, eventID)
 if err != nil {
 	return err
 }
 projection := networkengine.RemovalProjection{
-	Users:       r.MovedToTank,
-	Responsored: r.Responsored,
-	Relocated:   r.Relocated,
+	Users:       r.Tombstoned,
+	Responsored: responsored, // the last set_sponsor step per surviving user
+	Relocated:   relocated,   // one per r.Moved entry
+	Tanked:      tanked,      // members of each r.DetachedSubtrees entry with ToTank set
+	EnteredAt:   changedAt,
 }
 return store.ProjectChange(ctx, treeID, projection, eventID, eventVersion)
 ```
 
 **Notes:**
-- A promote_earliest removal removes only `userID`. Pass `[]string{userID}` as `Users`.
+- `Users` is the engine's `Tombstoned` list. A promote_earliest removal's list holds only the removed user.
 - An empty `Users` is refused.
 - A relocation that changes parent or slot must target a slot that is free once the removed rows are tombstoned, and that no other relocation vacates. A depth-only relocation keeps its own slot.
 - Each step runs as statements of at most a fixed number of rows, inside the one transaction. The consumer gives a removal a deadline that grows with the rows it writes.
@@ -1420,7 +1420,7 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 
 **Usage:**
 ```go
-p := resolvePolicy(shape)
+p := resolvePolicy(shape, history)
 v, err := loadTreeView(ctx, client, structure, userID, width)
 if err != nil {
 	return err
@@ -1440,10 +1440,10 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 
 **Notes:**
 - `TreeWriter` plans every removal with v1. It also plans every matrix placement with no parent and no position.
-- v1 matches today's engine placement. A parity test checks this write by write.
-- v1 refuses every root removal with `CANNOT_REMOVE_ROOT`. `remove_node` does the same on every tree type. The root check comes before the `HAS_CHILDREN` check.
+- v1 reproduced the engine's placement rules. A parity test checked that write by write until MLM-1252 removed the engine's rules and the test with them.
+- v1 refuses every root removal with `CANNOT_REMOVE_ROOT`. The root check comes before the `HAS_CHILDREN` check.
 - `planPlacement` is for a placement where the policy chooses the slot, the matrix spillover. `TreeWriter.Place` calls it for a matrix request with no parent and no position (MLM-1253). A unilevel placement names its parent. A binary placement names its parent and position. Both go straight to `ChangeSet.Place`. v1's `ChooseSlot` refuses a width-0 view with `POSITION_REQUIRED`.
 - The removal mode depends on the tree. A unilevel or binary tree takes `RemovalLeaf`. A matrix takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
-- `SponsorHistory` has no implementation yet. MLM-1177 is its first caller.
+- `TreeWriter` backs `SponsorHistory` with `TreeStore.SponsorOf`. v1's `ChooseSponsor` ignores it. MLM-1177 is its first caller.
 - `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its `Depth`, `SponsorID` and `EnrolledAt`. It has no `ParentID`, `Position`, `Children` or `Sponsored`. A recruit outside the subtree carries only its `SponsorID`.
 - Related: UC-NET-037, UC-NET-038.

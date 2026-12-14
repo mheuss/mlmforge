@@ -100,17 +100,10 @@ func (it *writerIntegration) matrixBuild(t *testing.T, tree string) {
 	}
 }
 
-// matrixStoreSnapshot loads tree into a fresh worker, and stores its snapshot
-// in Postgres at matrixFixtureVersion.
+// matrixStoreSnapshot stores a snapshot of tree at matrixFixtureVersion.
 func (it *writerIntegration) matrixStoreSnapshot(t *testing.T, tree string) {
 	t.Helper()
-	ctx := context.Background()
-	seeding := it.engine(t)
-	it.matrixLoad(t, seeding, NewMemorySnapshotStore(), tree)
-	taken, err := seeding.TakeSnapshot(ctx, tree)
-	require.NoError(t, err)
-	requireStored(t, ctx, it.snapshots,
-		Snapshot{TreeID: tree, Version: matrixFixtureVersion, Format: taken.Format, TreeType: taken.TreeType, Data: taken.Data})
+	it.matrixStoreSnapshotAt(t, tree, matrixFixtureVersion)
 }
 
 // matrixRemove removes matrixA from tree under mode, through a writer over

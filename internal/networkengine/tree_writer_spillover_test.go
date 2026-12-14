@@ -91,7 +91,7 @@ func TestTreeWriterPlace_ASpilloverIsPlannedFromTheCaughtUpTree(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	assert.Equal(t, &CaughtUpEvent{EventID: unprojected.ID, Version: 2, Type: EventTypeNodePlaced}, res.CaughtUp)
-	assert.Equal(t, intPtr(1), lastPlaced(t, env).Position, "slot 0 is held by the event catch-up projected")
+	assert.Equal(t, intPtr(1), lastPlaced(t, env).Position, "position of the spilled node")
 }
 
 func TestTreeWriterPlace_ASpilloverOfATankedUserReadsNoTreeAndAppendsNothing(t *testing.T) {

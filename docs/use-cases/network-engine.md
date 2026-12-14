@@ -1439,7 +1439,7 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 ```
 
 **Notes:**
-- `TreeWriter` plans every removal, and every matrix placement with no parent and no position, with v1.
+- `TreeWriter` plans every removal with v1. It also plans every matrix placement with no parent and no position.
 - v1 matches today's engine placement. A parity test checks this write by write.
 - v1 refuses every root removal with `CANNOT_REMOVE_ROOT`. `remove_node` does the same on every tree type. The root check comes before the `HAS_CHILDREN` check.
 - `planPlacement` is for a placement where the policy chooses the slot, the matrix spillover. `TreeWriter.Place` calls it for a matrix request with no parent and no position (MLM-1253). A unilevel placement names its parent. A binary placement names its parent and position. Both go straight to `ChangeSet.Place`. v1's `ChooseSlot` refuses a width-0 view with `POSITION_REQUIRED`.

@@ -1,27 +1,15 @@
 # 020: Tree Topology Separation
 
-> **Status: known drift.** The rule holds for unilevel and binary. `MatrixTree`
-> broke it and this document never caught up.
+> Status: the rule holds for unilevel, binary and matrix trees. Checked 2026-12-14.
 >
-> - The tree owns a holding tank (`tree/matrix.rs:49`) and its spillover
->   strategy (`:47`, exposed at `:75`), both listed below under "A tree does
->   not know".
-> - `MatrixTree::add_node` (`:229`) takes `(user_id, sponsor_id, enrolled_at)`.
->   No parent, no position. It calls `find_spillover_slot` (`:199`) and picks
->   the slot itself. The "Spillover inside the tree" alternative rejected below
->   is what shipped.
-> - Matrix also has `add_node_at` (`:129`) for explicit placement, so the tree
->   offers both paths. That is the "Hybrid approach" this document rejects.
-> - `add_node` signatures differ per tree type, against the "same `add_node`
->   contract" claim below. Unilevel takes `(user_id, parent_id, sponsor_id,
->   enrolled_at)`, binary adds `position`, matrix takes neither parent nor
->   position.
->
-> The Go side already records the consequence:
-> `internal/networkengine/tree_mutator.go:14-16` notes that matrix `AddNode`
-> "re-derives placement by spillover and ignores the stored parent and
-> position." Reconciling the decision with the code is real work, not a doc
-> edit, so this banner marks the gap rather than papering over it.
+> Until MLM-554 the matrix tree broke it. It chose slots by spillover, stored
+> its spillover strategy and kept its own holding tank. MLM-554 moved slot
+> choice, repositioning after a removal, sponsor repair and the holding tank to
+> Go's placement policy. The holding tank is a Postgres table. The engine's
+> trees apply the change sets Go plans, and check shape and invariants.
+> Streamline is not one of these tree types. It still repairs sponsors inside
+> its own engine (MLM-772). MLM-554's decision record is
+> `mlmforge-hub:docs/discovery/2026-12-07-mlm-554-tree-policy-realignment-design.md`.
 
 ## The Problem
 
@@ -62,7 +50,7 @@ The Go platform layer (or a future placement service) is responsible for:
 2. Resolving spillover (walking the subtree to find the first open slot)
 3. Consulting per-user placement preferences
 4. Managing holding tanks (parking users who need manual placement)
-5. Calling `add_node(user_id, parent_id, position, enrolled_at)` with the final answer
+5. Sending the final answer to the tree as a `place` step, naming user, parent, position, sponsor and enrolled_at
 
 The tree validates the request (position in range, not already occupied, user doesn't already exist) and wires it up. If the position is invalid, the tree returns an error. It never silently picks an alternative.
 
@@ -88,5 +76,5 @@ This is validation, not decision-making. The tree says "that position is invalid
 
 - **Testable trees.** Tree tests verify topology and traversal without mocking placement services, sponsor lookups, or preference stores.
 - **Swappable placement strategies.** A company can change from balanced spillover to power-leg spillover without touching the tree implementation.
-- **Consistent API.** Every tree type has the same `add_node` contract: caller provides exact placement, tree validates and wires. No special cases per structure type.
+- **Consistent API.** Every tree type takes the same `place` step: caller provides exact placement, tree validates and wires. No special cases per structure type.
 - **Holding tank compatibility.** Per-structure holding tanks (decision 003) work naturally. A user sits in the binary holding tank while already placed on the unilevel. The tree doesn't need to know about this.

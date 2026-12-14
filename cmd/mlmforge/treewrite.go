@@ -176,14 +176,18 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 
 	cmd := &cobra.Command{
 		Use:   "place",
-		Short: "Append a placement at an explicit parent and try to project it",
+		Short: "Append a placement and try to project it",
 		Long: "Opens a database pool, starts the engine worker, appends one tree.node_placed event, tries to project it, and exits. " +
-			"Matrix and binary trees need --position. Unilevel trees take none. " +
+			"Unilevel trees take --parent-id and no --position. Binary trees need both. A matrix tree takes both or neither. " +
+			"With neither, the user takes the first open slot below --sponsor-id, searched breadth-first. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("position") && parentID == "" {
+				return errors.New("--position was given with no --parent-id")
+			}
 			at, err := timeFlag("enrolled-at", enrolledAt, time.Now())
 			if err != nil {
 				return err
@@ -202,11 +206,11 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 	}
 	cmd.Flags().StringVar(&treeID, "tree-id", "", "Tree to write (UUID)")
 	cmd.Flags().StringVar(&userID, "user-id", "", "User to place (UUID)")
-	cmd.Flags().StringVar(&parentID, "parent-id", "", "Parent to place under (UUID)")
+	cmd.Flags().StringVar(&parentID, "parent-id", "", "Parent to place under (UUID). Leave out both --parent-id and --position to let a matrix tree choose the slot")
 	cmd.Flags().StringVar(&sponsorID, "sponsor-id", "", "Sponsor (UUID)")
 	cmd.Flags().IntVar(&position, "position", 0, "Slot under the parent (matrix and binary trees only)")
 	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrolment time, RFC 3339 (default now, in UTC)")
-	for _, name := range []string{"tree-id", "user-id", "parent-id", "sponsor-id"} {
+	for _, name := range []string{"tree-id", "user-id", "sponsor-id"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
 	return cmd

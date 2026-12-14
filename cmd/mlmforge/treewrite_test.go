@@ -131,6 +131,37 @@ func TestTreePlaceCmd_SendsNoPositionWhenTheFlagIsAbsent(t *testing.T) {
 	assert.Nil(t, w.place.Position)
 }
 
+func TestTreePlaceCmd_SendsNoParentWhenTheFlagIsAbsent(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "place", "--tree-id", "t", "--user-id", "u", "--sponsor-id", "s")
+
+	require.NoError(t, err)
+	assert.Equal(t, "u", w.place.UserID)
+	assert.Empty(t, w.place.ParentID)
+	assert.Nil(t, w.place.Position)
+}
+
+func TestTreePlaceCmd_RefusesAPositionWithNoParent(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "place", "--tree-id", "t", "--user-id", "u", "--sponsor-id", "s", "--position", "0")
+
+	require.EqualError(t, err, "--position was given with no --parent-id")
+	assert.Equal(t, networkengine.PlaceRequest{}, w.place, "the writer was called")
+}
+
+func TestTreePlaceCmd_HelpNamesAMatrixPlacementWithNeitherFlag(t *testing.T) {
+	cmd := newTreePlaceCmd(nil, nil, nil)
+
+	assert.NotContains(t, cmd.Short, "explicit parent")
+	assert.Contains(t, cmd.Long, "A matrix tree takes both or neither.")
+	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below --sponsor-id, searched breadth-first.")
+	flag := cmd.Flags().Lookup("parent-id")
+	require.NotNil(t, flag)
+	assert.Contains(t, flag.Usage, "Leave out both --parent-id and --position to let a matrix tree choose the slot")
+}
+
 func TestTreeRemoveCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 	w := &recordingWriter{}
 
@@ -533,7 +564,7 @@ func TestTreePlaceCmd_WarnsOnAReleaseFailureAlongsideAnError(t *testing.T) {
 func TestTreeWriteCmds_RequireTheirFlags(t *testing.T) {
 	cases := map[string][]string{
 		"add-root": {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s", "--tree-type", "unilevel"},
-		"place":    {"--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--sponsor-id", "s"},
+		"place":    {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s"},
 		"remove":   {"--tree-id", "t", "--user-id", "u"},
 	}
 	for command, flags := range cases {

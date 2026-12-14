@@ -54,8 +54,8 @@ func matrixAfterSpillover() treeState {
 	}}
 }
 
-// matrixStoreSnapshotAt stores a snapshot of tree, taken by a worker that
-// loaded it to version, in it.snapshots.
+// matrixStoreSnapshotAt loads tree into a fresh worker, and stores its
+// snapshot in it.snapshots at version.
 func (it *writerIntegration) matrixStoreSnapshotAt(t *testing.T, tree string, version int64) {
 	t.Helper()
 	ctx := context.Background()
@@ -76,7 +76,7 @@ func TestTreeWriter_AMatrixSpilloverPlacementRestartsAsTheSameTree(t *testing.T)
 			tree := testTreeUUID(12531 + i)
 			it.matrixBuild(t, tree)
 			if snapshot == before {
-				it.matrixStoreSnapshot(t, tree)
+				it.matrixStoreSnapshotAt(t, tree, matrixFixtureVersion)
 			}
 			want := matrixAfterSpillover()
 

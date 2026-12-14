@@ -151,6 +151,22 @@ func TestTreePlaceCmd_RefusesAPositionWithNoParent(t *testing.T) {
 	assert.Equal(t, networkengine.PlaceRequest{}, w.place, "the writer was called")
 }
 
+func TestTreePlaceCmd_RefusesAnEmptyParent(t *testing.T) {
+	for name, args := range map[string][]string{
+		"with a position":  {"--parent-id", "", "--position", "0"},
+		"with no position": {"--parent-id", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &recordingWriter{}
+
+			_, err := runWriteCmd(t, w, append([]string{"place", "--tree-id", "t", "--user-id", "u", "--sponsor-id", "s"}, args...)...)
+
+			require.EqualError(t, err, "--parent-id was given an empty value")
+			assert.Equal(t, networkengine.PlaceRequest{}, w.place, "the writer was called")
+		})
+	}
+}
+
 func TestTreePlaceCmd_HelpNamesAMatrixPlacementWithNeitherFlag(t *testing.T) {
 	cmd := newTreePlaceCmd(nil, nil, nil)
 

@@ -185,6 +185,9 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("parent-id") && parentID == "" {
+				return errors.New("--parent-id was given an empty value")
+			}
 			if cmd.Flags().Changed("position") && parentID == "" {
 				return errors.New("--position was given with no --parent-id")
 			}

@@ -1,0 +1,157 @@
+package networkengine
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// spillRequest asks for user, sponsored by sponsor, with no parent and no position.
+func spillRequest(user, sponsor string) PlaceRequest {
+	return PlaceRequest{TreeID: writerTree, UserID: user, SponsorID: sponsor, EnrolledAt: writeTime}
+}
+
+// lastPlaced decodes the last event of writerTree's stream as a node_placed.
+func lastPlaced(t *testing.T, env *writerEnv) NodePlacedPayload {
+	t.Helper()
+	all := streamEvents(t, env.events, TreeStreamName(writerTree))
+	last := all[len(all)-1]
+	require.Equal(t, EventTypeNodePlaced, last.Type)
+	var p NodePlacedPayload
+	require.NoError(t, json.Unmarshal(last.Payload, &p))
+	return p
+}
+
+func TestTreeWriterPlace_AMatrixPlacementWithNoPositionTakesTheFirstOpenSlotBelowTheSponsor(t *testing.T) {
+	third, placed := testUserUUID(5), testUserUUID(6)
+	for name, tc := range map[string]struct {
+		under      []string // placed under writerRoot at slots 0, 1, ...
+		wantParent string
+		wantSlot   int
+	}{
+		"an open slot under the sponsor": {[]string{writerChild}, writerRoot, 1},
+		"the sponsor's slots are full":   {[]string{writerChild, writerOther, third}, writerChild, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, treeTypeMatrix)
+			for slot, user := range tc.under {
+				mustPlace(t, env, user, intPtr(slot))
+			}
+			w, engine := env.writer()
+
+			res, err := w.Place(context.Background(), spillRequest(placed, writerRoot))
+
+			require.NoError(t, err)
+			require.NoError(t, res.ProjectionErr)
+			assert.Equal(t, NodePlacedPayload{TreeID: writerTree, UserID: placed, ParentID: tc.wantParent,
+				SponsorID: writerRoot, Position: intPtr(tc.wantSlot), TreeType: treeTypeMatrix, EnrolledAt: writeTime},
+				lastPlaced(t, env))
+			want := NewChangeSet().Place(placed, tc.wantParent, intPtr(tc.wantSlot), writerRoot, writeTime.Unix()).Steps()
+			assert.Equal(t, [][]ChangeStep{want}, engine.checkedSteps)
+			row, err := env.store.GetNode(context.Background(), writerTree, placed)
+			require.NoError(t, err)
+			require.NotNil(t, row)
+			assert.Equal(t, tc.wantParent, *row.ParentID)
+			assert.Equal(t, tc.wantSlot, *row.Position)
+		})
+	}
+}
+
+func TestTreeWriterPlace_ASwappedSlotChooserDecidesTheSpilloverPlacement(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeMatrix)
+	mustPlace(t, env, writerChild, intPtr(0))
+	w, _ := env.writer()
+	plannedBy(w, func(p *Policy, _ SponsorHistory) { p.Slots = stubSlots{parent: writerChild, position: 2} })
+
+	res, err := w.Place(context.Background(), spillRequest(writerOther, writerRoot))
+
+	require.NoError(t, err)
+	require.NoError(t, res.ProjectionErr)
+	got := lastPlaced(t, env)
+	assert.Equal(t, writerChild, got.ParentID)
+	assert.Equal(t, intPtr(2), got.Position)
+}
+
+func TestTreeWriterPlace_ASpilloverIsPlannedFromTheCaughtUpTree(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeMatrix)
+	unprojected := appendDirect(t, env.events, EventTypeNodePlaced, NodePlacedPayload{TreeID: writerTree,
+		UserID: writerChild, ParentID: writerRoot, SponsorID: writerRoot, Position: intPtr(0),
+		TreeType: treeTypeMatrix, EnrolledAt: writeTime})
+	w, _ := env.writer()
+
+	res, err := w.Place(context.Background(), spillRequest(writerOther, writerRoot))
+
+	require.NoError(t, err)
+	require.NoError(t, res.ProjectionErr)
+	assert.Equal(t, &CaughtUpEvent{EventID: unprojected.ID, Version: 2, Type: EventTypeNodePlaced}, res.CaughtUp)
+	assert.Equal(t, intPtr(1), lastPlaced(t, env).Position, "slot 0 is held by the event catch-up projected")
+}
+
+func TestTreeWriterPlace_ASpilloverOfATankedUserReadsNoTreeAndAppendsNothing(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeMatrix)
+	mustPlace(t, env, writerChild, intPtr(0))
+	remove, _ := env.writer()
+	req := removeChild()
+	req.PruningMode = PruningHoldingTank
+	_, err := remove.Remove(context.Background(), req)
+	require.NoError(t, err)
+	before := readWritten(t, env.events, env.store)
+	w, engine := env.writer()
+
+	_, err = w.Place(context.Background(), spillRequest(writerChild, writerRoot))
+
+	requireRefusal(t, err, policyCodeUserInHoldingTank)
+	require.ErrorContains(t, err, "nothing was appended")
+	assert.NotContains(t, engine.calls, "get_subtree")
+	assert.Empty(t, engine.checkedSteps)
+	assert.Equal(t, before, readWritten(t, env.events, env.store), "stream, rows, tank and projected version")
+}
+
+func TestTreeWriterPlace_ASpilloverWhoseTankReadFailsReadsNoTreeAndAppendsNothing(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeMatrix)
+	engine := newFakeWriterEngine()
+	w := NewTreeWriter(env.events, tankReadFailingStore{env.store}, env.snapshots, engine, env.locker)
+
+	_, err := w.Place(context.Background(), spillRequest(writerChild, writerRoot))
+
+	require.EqualError(t, err, "read the holding tank of tree "+writerTree+" for "+writerChild+
+		": connection reset by peer; nothing was appended")
+	assert.NotContains(t, engine.calls, "get_subtree")
+	assert.Empty(t, engine.checkedSteps)
+	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 1)
+}
+
+func TestTreeWriterPlace_ASpilloverBelowASponsorTheTreeDoesNotHoldAppendsNothing(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeMatrix)
+	before := readWritten(t, env.events, env.store)
+	w, engine := env.writer()
+
+	_, err := w.Place(context.Background(), spillRequest(writerChild, writerOther))
+
+	require.Equal(t, engineCodeUserNotFound, engineCodeOf(err), "%v", err)
+	assert.ErrorContains(t, err, "plan the placement of "+writerChild+" in tree "+writerTree+": ")
+	assert.ErrorContains(t, err, "nothing was appended")
+	assert.Empty(t, engine.checkedSteps)
+	assert.Equal(t, before, readWritten(t, env.events, env.store), "stream, rows, tank and projected version")
+}
+
+func TestTreeWriterPlace_ASpilloverWithTheNilSponsorIsRefusedBeforeTheLock(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeMatrix)
+	w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), refusingLocker{t})
+
+	_, err := w.Place(context.Background(), spillRequest(writerChild, uuid.Nil.String()))
+
+	require.EqualError(t, err, "node_placed in tree "+writerTree+" has the nil UUID as sponsor_id")
+	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 1)
+}

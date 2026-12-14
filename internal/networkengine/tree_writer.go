@@ -31,8 +31,9 @@ type AddRootRequest struct {
 	EnrolledAt      time.Time
 }
 
-// PlaceRequest asks for a node at an explicit parent and position. Position is
-// nil for a unilevel tree.
+// PlaceRequest asks for a node. Position is nil for a unilevel tree. A matrix
+// request with no ParentID and no Position takes the slot the tree's policy
+// chooses below SponsorID.
 type PlaceRequest struct {
 	TreeID     string
 	UserID     string
@@ -217,8 +218,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 	return w.write(ctx, spec)
 }
 
-// Place appends a tree.node_placed event at the parent and position the
-// request names, and projects it.
+// Place appends a tree.node_placed event and projects it.
 func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, error) {
 	treeID, err := parseRequestID("tree_id", r.TreeID)
 	if err != nil {
@@ -251,6 +251,9 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	if err := checkPlaceRequest(shape.treeType, tree, userID.String(), r.ParentID, r.Position); err != nil {
 		return WriteResult{}, err
 	}
+	if r.ParentID == "" {
+		return w.placeBySpillover(ctx, treeID, shape, userID.String(), sponsorID.String(), r.EnrolledAt)
+	}
 	payload := NodePlacedPayload{
 		TreeID:     tree,
 		UserID:     userID.String(),
@@ -281,6 +284,55 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 			}, err
 		},
 	})
+}
+
+// placeBySpillover appends a tree.node_placed at the slot the tree's policy
+// chooses below sponsor, and projects it.
+func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, shape treeShape, user, sponsor string,
+	at time.Time) (WriteResult, error) {
+	tree := treeID.String()
+	for _, f := range []struct{ name, value string }{{"user_id", user}, {"sponsor_id", sponsor}} {
+		if err := checkCanonicalID("node_placed", tree, f.name, f.value, false); err != nil {
+			return WriteResult{}, err
+		}
+	}
+	return w.write(ctx, writeSpec{
+		treeID: treeID,
+		shape:  shape,
+		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
+			return w.planSpillover(ctx, tree, shape, user, sponsor, at)
+		},
+	})
+}
+
+// planSpillover returns the event that places user at the slot the policy
+// chooses below sponsor in the loaded tree, and the check that it would apply.
+func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeShape, user, sponsor string,
+	at time.Time) (platform.NewEvent, writeCheck, error) {
+	if err := w.refuseTanked(ctx, tree, user); err != nil {
+		return platform.NewEvent{}, nil, err
+	}
+	refused := func(err error) error {
+		return fmt.Errorf("plan the placement of %s in tree %s: %w; nothing was appended", user, tree, err)
+	}
+	view, err := loadTreeView(ctx, w.engine, tree, sponsor, shape.width)
+	if err != nil {
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	steps, err := planPlacement(view, w.policyFor(ctx, tree, shape), user, sponsor, at.Unix())
+	if err != nil {
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	payload := NodePlacedPayload{TreeID: tree, UserID: user, ParentID: *steps[0].ParentID, SponsorID: sponsor,
+		Position: steps[0].Position, TreeType: shape.treeType, EnrolledAt: at}
+	if err := checkNodePlacedIDs(payload); err != nil {
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	if err := checkNodePlacedShape(payload); err != nil {
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	event, err := newTreeEvent(EventTypeNodePlaced, payload)
+	return event, w.checkChange(tree, placedSteps(payload)), err
 }
 
 // writeCheck returns why a write would not apply, or nil.

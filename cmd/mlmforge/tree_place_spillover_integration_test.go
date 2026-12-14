@@ -27,6 +27,8 @@ func TestTreePlace_AMatrixPlacementWithNoParentTakesTheFirstOpenSlot(t *testing.
 	row, err := networkengine.NewPostgresTreeStore(pool).GetNode(t.Context(), tree, second)
 	require.NoError(t, err)
 	require.NotNil(t, row, "the placement left no row for %s", second)
+	require.NotNil(t, row.ParentID, "parent of %s", second)
+	require.NotNil(t, row.Position, "position of %s", second)
 	require.Equal(t, root, *row.ParentID)
 	require.Equal(t, 1, *row.Position)
 }

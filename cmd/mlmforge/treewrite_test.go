@@ -154,7 +154,7 @@ func TestTreePlaceCmd_RefusesAPositionWithNoParent(t *testing.T) {
 func TestTreePlaceCmd_HelpNamesAMatrixPlacementWithNeitherFlag(t *testing.T) {
 	cmd := newTreePlaceCmd(nil, nil, nil)
 
-	assert.NotContains(t, cmd.Short, "explicit parent")
+	assert.Equal(t, "Append a placement and try to project it", cmd.Short)
 	assert.Contains(t, cmd.Long, "A matrix tree takes both or neither.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below --sponsor-id, searched breadth-first.")
 	flag := cmd.Flags().Lookup("parent-id")

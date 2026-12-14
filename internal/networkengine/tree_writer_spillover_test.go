@@ -226,6 +226,7 @@ func TestTreeWriterPlace_ASpilloverTheEngineRefusesAppendsNothing(t *testing.T) 
 	require.ErrorContains(t, err, "refused: "+engineCodeUserAlreadyExists+": ")
 	require.ErrorContains(t, err, "nothing was appended")
 	require.Len(t, engine.checkedSteps, 1)
+	assert.Len(t, engine.appliedSteps, 2, "apply_change calls")
 	assert.NotContains(t, engine.appliedSteps, engine.checkedSteps[0], "apply_change calls")
 	assert.Equal(t, before, readWritten(t, env.events, env.store), "stream, rows, tank and projected version")
 }

@@ -186,8 +186,8 @@ func (it *writerIntegration) matrixRequireTank(t *testing.T, tree string, want [
 	require.Equal(t, want, got)
 }
 
-// matrixRequireState fails t unless engine holds want in tree, every user and
-// the holding tank, from the root down.
+// matrixRequireState fails t unless engine holds want's users in tree, from the
+// root down.
 func matrixRequireState(t *testing.T, engine treeStateReader, tree string, want treeState, which string) {
 	t.Helper()
 	got, err := readTreeState(context.Background(), engine, tree, matrixRoot, treeTypeMatrix)

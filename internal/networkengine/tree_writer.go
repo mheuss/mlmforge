@@ -43,8 +43,8 @@ type PlaceRequest struct {
 	EnrolledAt time.Time
 }
 
-// RemoveRequest asks for a node's removal. PruningMode names how a matrix
-// removal treats the subtree. It is empty for any other tree type.
+// RemoveRequest asks for a node's removal. PruningMode names how the removal
+// treats the node's downline. Empty means attach.
 type RemoveRequest struct {
 	TreeID      string
 	UserID      string
@@ -509,20 +509,16 @@ func (w *TreeWriter) HoldingTank(ctx context.Context, treeID string, sponsorID *
 // stream records.
 func checkRemovalMode(user, tree, stream, treeType string, mode PruningMode) error {
 	prefix := fmt.Sprintf("remove %s from tree %s: stream %s records tree type %s at version 1", user, tree, stream, treeType)
-	if treeType != treeTypeMatrix {
-		if mode != "" {
-			return fmt.Errorf("%s, and the request names pruning mode %q", prefix, mode)
-		}
+	switch {
+	case mode == "" || mode == PruningAttach:
 		return nil
-	}
-	switch mode {
-	case PruningPromoteEarliest, PruningHoldingTank:
+	case treeType != treeTypeMatrix:
+		return fmt.Errorf("%s, and the request names pruning mode %q, which is not %s", prefix, mode, PruningAttach)
+	case mode == PruningPromoteEarliest || mode == PruningHoldingTank:
 		return nil
-	case "":
-		return fmt.Errorf("%s, and the request names no pruning mode", prefix)
 	default:
-		return fmt.Errorf("%s, and the request names pruning mode %q, which is not %s or %s",
-			prefix, mode, PruningPromoteEarliest, PruningHoldingTank)
+		return fmt.Errorf("%s, and the request names pruning mode %q, which is not %s, %s or %s",
+			prefix, mode, PruningAttach, PruningPromoteEarliest, PruningHoldingTank)
 	}
 }
 

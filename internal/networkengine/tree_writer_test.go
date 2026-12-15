@@ -491,23 +491,26 @@ func TestTreeWriterRemove_RefusesAMismatchedPruningModeBeforeTheLock(t *testing.
 		mode     PruningMode
 		want     string
 	}{
-		{"a matrix tree with no mode", treeTypeMatrix, "",
-			"remove " + writerChild + " from tree " + writerTree + ": stream " + stream +
-				" records tree type matrix at version 1, and the request names no pruning mode"},
 		{"a matrix tree with an unknown mode", treeTypeMatrix, "prune_all",
 			"remove " + writerChild + " from tree " + writerTree + ": stream " + stream +
-				` records tree type matrix at version 1, and the request names pruning mode "prune_all", which is not promote_earliest or holding_tank`},
-		{"a unilevel tree with a mode", treeTypeUnilevel, PruningPromoteEarliest,
+				` records tree type matrix at version 1, and the request names pruning mode "prune_all", which is not attach, promote_earliest or holding_tank`},
+		{"a unilevel tree with promote_earliest", treeTypeUnilevel, PruningPromoteEarliest,
 			"remove " + writerChild + " from tree " + writerTree + ": stream " + stream +
-				` records tree type unilevel at version 1, and the request names pruning mode "promote_earliest"`},
+				` records tree type unilevel at version 1, and the request names pruning mode "promote_earliest", which is not attach`},
+		{"a binary tree with holding_tank", treeTypeBinary, PruningHoldingTank,
+			"remove " + writerChild + " from tree " + writerTree + ": stream " + stream +
+				` records tree type binary at version 1, and the request names pruning mode "holding_tank", which is not attach`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newWriterEnv()
 			mustAddRoot(t, env, tc.treeType)
 			var position *int
-			if tc.treeType == treeTypeMatrix {
+			switch tc.treeType {
+			case treeTypeMatrix:
 				position = intPtr(2)
+			case treeTypeBinary:
+				position = intPtr(0)
 			}
 			mustPlace(t, env, writerChild, position)
 			w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), refusingLocker{t})
@@ -531,11 +534,15 @@ func TestTreeWriterRemove_RecordsTheModeItWasAskedFor(t *testing.T) {
 		steps    string
 	}{
 		{treeTypeUnilevel, nil, "", RemovalAttach, " detach_leaf"},
+		{treeTypeUnilevel, nil, PruningAttach, RemovalAttach, " detach_leaf"},
 		{treeTypeBinary, &zero, "", RemovalAttach, " detach_leaf"},
+		{treeTypeBinary, &zero, PruningAttach, RemovalAttach, " detach_leaf"},
+		{treeTypeMatrix, &zero, "", RemovalAttach, " detach_leaf"},
+		{treeTypeMatrix, &zero, PruningAttach, RemovalAttach, " detach_leaf"},
 		{treeTypeMatrix, &zero, PruningPromoteEarliest, RemovalPromoteEarliest, " detach_leaf"},
 		{treeTypeMatrix, &zero, PruningHoldingTank, RemovalHoldingTank, " detach_subtree"},
 	} {
-		t.Run(strings.TrimSpace(tc.treeType+" "+string(tc.mode)), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s %q", tc.treeType, tc.mode), func(t *testing.T) {
 			env := newWriterEnv()
 			mustAddRoot(t, env, tc.treeType)
 			mustPlace(t, env, writerChild, tc.position)
@@ -1280,6 +1287,31 @@ func TestTreeWriterRemove_ABinaryMemberWhoseChildrenDoNotFitIsRefusedAndAppendsN
 			", "+writerChild+"'s placement parent; only "+writerChild+"'s freed slot 0 counts; "+writerRoot+
 			" also has free slots [1], where a child can be moved first; shortfall 1")
 	assert.ErrorContains(t, err, "nothing was appended")
+	assert.Empty(t, engine.checkedSteps)
+	assert.Equal(t, before, readWritten(t, env.events, env.store))
+}
+
+func TestTreeWriterRemove_AMatrixMemberWhoseChildrenDoNotFitIsRefusedWithNoMode(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeMatrix)
+	mustPlace(t, env, writerChild, intPtr(2))
+	a, b := testUserUUID(4), testUserUUID(5)
+	for slot, user := range []string{a, b} {
+		w, _ := env.writer()
+		req := placeRequest(user, intPtr(slot))
+		req.ParentID = writerChild
+		_, err := w.Place(context.Background(), req)
+		require.NoError(t, err)
+	}
+	before := readWritten(t, env.events, env.store)
+	w, engine := env.writer()
+
+	_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+
+	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit,
+		"cannot remove "+writerChild+": 2 children ("+a+" in slot 0, "+b+" in slot 1) need a slot under "+writerRoot+
+			", "+writerChild+"'s placement parent; only "+writerChild+"'s freed slot 2 counts; "+writerRoot+
+			" also has free slots [0 1], where a child can be moved first; shortfall 1")
 	assert.Empty(t, engine.checkedSteps)
 	assert.Equal(t, before, readWritten(t, env.events, env.store))
 }

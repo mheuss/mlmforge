@@ -119,7 +119,7 @@ Same structure as unilevel. A grid of percentages where each rank has a row and 
 
 What happens when someone leaves the matrix? The person above them now has an empty spot, and the person below them is disconnected. Pruning handles this.
 
-**Attach (the default).** If the departing distributor has one person directly below them, that person moves up into the empty spot. Their own downline moves with them. If there are two or more, the removal is refused until an administrator moves the others somewhere else. That move is not available yet.
+**Attach (the default).** If the departing distributor has one person directly below them, that person moves up into the empty spot. Their own downline moves with them. If there are two or more, the removal is refused until an administrator moves the others somewhere else. That move is not available yet. Attach is not a plan setting. It is what happens when a removal does not ask for promote earliest or holding tank.
 
 **Promote earliest.** The longest-tenured child of the departing distributor moves up to fill the gap automatically. Their children stay with them. It is simple and requires no manual work. The tree heals itself.
 
@@ -176,6 +176,6 @@ The spillover payoff: Root recruited D, but A gets the level 1 commission from D
 
 **No breakaway mechanics.** Groups do not detach when a distributor reaches a certain rank. That is how stairstep breakaway plans work. In matrix, your downline stays your downline regardless of rank.
 
-**Positions are fixed.** Distributors do not automatically move up when someone above them leaves. The tree structure is rigid. There are two exceptions. A departing distributor's only direct child moves into the vacated spot. When pruning is configured to promote, the earliest child moves into it.
+**Positions are fixed.** Distributors do not automatically move up when someone above them leaves. The tree structure is rigid. There are two exceptions. A departing distributor's only direct child moves into the vacated spot. When a removal asks to promote, the earliest child moves into it.
 
 **Distributors do not control placement.** Spillover is handled by the system based on the configured direction (breadth first or depth first). A distributor cannot choose where their recruits land in the matrix. The system picks the next open position according to its rules.

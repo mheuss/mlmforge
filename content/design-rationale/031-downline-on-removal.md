@@ -29,10 +29,10 @@ Letting a child take another empty slot under the parent would move a whole subt
 
 The refusal comes from Go's placement policy, before any change set reaches the engine. Its code is `REMOVAL_DOWNLINE_DOES_NOT_FIT`. Its message names:
 
-- each child, with the slot it holds;
-- the freed slot the rule uses;
-- the parent's other free slots, where an operator could move a child first;
-- the shortfall.
+- each child, with the slot it holds
+- the freed slot the rule uses
+- the parent's other free slots, where an operator could move a child first
+- the shortfall
 
 The refusal goes back to whoever asked for the removal. It does not go to a site-admin queue for now.
 

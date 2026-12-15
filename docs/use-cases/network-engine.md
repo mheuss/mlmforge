@@ -1395,11 +1395,11 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 
 **Problem:** Placement and removal rules have to change per tree and per version without changing the engine.
 
-**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`. Its `Slots`, `Removal` and `Sponsors` plan the change. Its `Tank` orders the holding tank. `planPlacement` and `planRemoval` return a list of `ChangeStep` for `ApplyChange`.
+**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`. It also takes a `TakenSlots`, which the attach fit check reads. The policy's `Slots`, `Removal` and `Sponsors` plan the change. Its `Tank` orders the holding tank. `planPlacement` and `planRemoval` return a list of `ChangeStep` for `ApplyChange`.
 
 **Usage:**
 ```go
-p := resolvePolicy(shape, history, slots)
+p := resolvePolicy(shape, history, takenSlots)
 v, err := loadTreeView(ctx, client, structure, userID, width)
 if err != nil {
 	return err

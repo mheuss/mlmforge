@@ -61,4 +61,4 @@ This validates the generalized tree model from decision 003. No tree-type-specif
 - **Pattern for future tree types.** Binary and matrix implementations follow the same arena + index + BFS approach.
 - **Predictable performance.** Arena storage and iterative traversal give consistent performance regardless of tree shape.
 - **Safe at scale.** No stack overflow, no hash lookup overhead during walks, O(1) user lookup by UUID.
-- **One abstraction boundary.** The position-indexed model means consumers do not need to know which tree type they are querying.
+- **Type-blind consumers.** The position-indexed model means consumers do not need to know which tree type they are querying.

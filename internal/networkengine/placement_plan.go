@@ -3,7 +3,8 @@ package networkengine
 // resolvePolicy returns the placement policy for a tree of the given shape,
 // reading past sponsors from h and a parent's taken slots from s.
 func resolvePolicy(_ treeShape, h SponsorHistory, s TakenSlots) Policy {
-	return Policy{Name: policyNameV1, Slots: v1Slots{}, Removal: v1Removal{History: h, Slots: s}, Sponsors: v1Sponsors{}, Tank: v1TankOrder}
+	return Policy{Name: policyNameV1, Slots: v1Slots{}, Removal: v1Removal{History: h, Slots: s}, Sponsors: v1Sponsors{},
+		TankSponsors: v1TankSponsors{}, Tank: v1TankOrder}
 }
 
 // sponsorHistoryFunc is a SponsorHistory from a function.
@@ -11,6 +12,12 @@ type sponsorHistoryFunc func(userID string) (sponsorID string, found bool, err e
 
 // SponsorOf calls f.
 func (f sponsorHistoryFunc) SponsorOf(userID string) (string, bool, error) { return f(userID) }
+
+// treeMembershipFunc is a TreeMembership from a function.
+type treeMembershipFunc func(userID string) (bool, error)
+
+// InTree calls f.
+func (f treeMembershipFunc) InTree(userID string) (bool, error) { return f(userID) }
 
 // takenSlotsFunc is a TakenSlots from a function.
 type takenSlotsFunc func(parentID string) ([]int, error)

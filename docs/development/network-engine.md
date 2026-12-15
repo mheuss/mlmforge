@@ -1007,7 +1007,7 @@ The stamp says which event removed a row. It does not order several removals of 
 
 ## Tree Writes Go Through `TreeWriter`
 
-`TreeWriter` appends every tree event (HEU-301). `mlmforge tree add-root`, `tree place`, `tree remove` and `tree reject-event` drive it, and `tree load` drives its `Load`. Code that appends to a tree stream without it breaks each guarantee below.
+`TreeWriter` appends every tree event (HEU-301). `mlmforge tree add-root`, `tree place`, `tree place-from-tank`, `tree remove` and `tree reject-event` drive it, and `tree load` drives its `Load`. Code that appends to a tree stream without it breaks each guarantee below.
 
 ### One writer per tree at a time
 
@@ -1028,6 +1028,10 @@ Each write holds a per-tree Postgres advisory lock from before the load until pr
 ### The engine is scratch
 
 Each invocation starts a worker. It rebuilds the tree in the worker from the tree's event stream, under the lock, starting from a stored snapshot when one is usable. It discards the worker on exit. The engine gives the removal planner a view of the tree. It checks the change set, then applies it. What HEU-789 and HEU-813 record as unreachable under the writer holds only while the engine is scratch. So does HEU-777's repair, which redelivers a removal to an engine rebuilt from the stream. A service that keeps an engine in memory reopens HEU-789, HEU-813 and that repair.
+
+### One engine per write in a writer integration test
+
+A `TreeWriter` write builds the tree in its engine before it catches up. With no usable snapshot, it creates the tree from the stream. When that engine already holds the tree, the create fails with `TREE_EXISTS`. A writer integration test therefore gives each write its own engine from `it.engine(t)`. The last write's engine applies the newest event live, not by replay. A restart check therefore loads the tree into a fresh engine after the last write and compares the two.
 
 ### The projected version
 
@@ -1619,7 +1623,7 @@ Each step runs as set-based statements of at most a fixed size, all inside the o
 
 The `holding_tank` table holds an entry for each user a removal sent to the tank.
 
-The writer refuses to place a user who has an active tank entry, with `USER_IN_HOLDING_TANK`. Nothing is appended. Projecting a placement closes the user's active tank entry. Rejecting that placement reopens it. No request places a user out of the tank yet (MLM-1242).
+`TreeWriter.Place` refuses a user who has an active tank entry, with `USER_IN_HOLDING_TANK`. Nothing is appended. Projecting a placement closes the user's active tank entry. Rejecting that placement reopens it. `TreeWriter.PlaceFromTank` places a user out of the tank (MLM-1242). Their sponsor is the first user up the recorded sponsor history who is still in the tree. The policy's `TankSponsors` seam makes that choice. When the request names no parent, the `Slots` seam picks the slot below that sponsor. When nobody up the history is in the tree, the write is refused with `NO_SURVIVING_SPONSOR`.
 
 Placement policy v1 lists the holding tank in the order users first joined the tree, with ties by user ID (MLM-1247). A user never placed in the tree counts as joining when they entered the tank.
 

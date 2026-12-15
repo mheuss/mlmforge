@@ -547,6 +547,20 @@ func (s *PostgresTreeStore) InHoldingTank(ctx context.Context, treeID, userID st
 	return held, err
 }
 
+const tankEnrollmentSQL = `SELECT enrolled_at FROM holding_tank WHERE tree_id = $1 AND user_id = $2 AND left_at IS NULL`
+
+func (s *PostgresTreeStore) TankEnrollment(ctx context.Context, treeID, userID string) (time.Time, bool, error) {
+	var at time.Time
+	err := s.pool.QueryRow(ctx, tankEnrollmentSQL, treeID, userID).Scan(&at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return at.UTC(), true, nil
+}
+
 const sponsorOfSQL = `SELECT sponsor_id::text FROM (
 		   (SELECT sponsor_id, 1 AS rank FROM tree_nodes
 		     WHERE tree_id = $1 AND user_id = $2 AND rejected_by_event_id IS NULL

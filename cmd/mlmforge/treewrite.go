@@ -15,6 +15,7 @@ import (
 type treeWriter interface {
 	AddRoot(ctx context.Context, r networkengine.AddRootRequest) (networkengine.WriteResult, error)
 	Place(ctx context.Context, r networkengine.PlaceRequest) (networkengine.WriteResult, error)
+	PlaceFromTank(ctx context.Context, r networkengine.PlaceFromTankRequest) (networkengine.WriteResult, error)
 	Remove(ctx context.Context, r networkengine.RemoveRequest) (networkengine.WriteResult, error)
 	Reject(ctx context.Context, r networkengine.RejectRequest) (networkengine.RejectResult, error)
 }
@@ -214,6 +215,51 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 	cmd.Flags().IntVar(&position, "position", 0, "Slot under the parent (matrix and binary trees only)")
 	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrolment time, RFC 3339 (default now, in UTC)")
 	for _, name := range []string{"tree-id", "user-id", "sponsor-id"} {
+		_ = cmd.MarkFlagRequired(name)
+	}
+	return cmd
+}
+
+func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer writerFor) *cobra.Command {
+	var treeID, userID, parentID string
+	var position int
+
+	cmd := &cobra.Command{
+		Use:   "place-from-tank",
+		Short: "Append a placement of a user in the holding tank and try to project it",
+		Long: "Opens a database pool, starts the engine worker, appends one tree.node_placed event for a user in the tree's holding tank, tries to project it, and exits. " +
+			"The user's sponsor is the first sponsor up their recorded sponsor history who is still in the tree. " +
+			"When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank. " +
+			"The user keeps the enrollment time their tank entry holds. " +
+			"The tree must be a matrix. " +
+			"Give --parent-id and --position together, or neither. " +
+			"With neither, the user takes the first open slot below their new sponsor, searched breadth-first. " +
+			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
+			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed("parent-id") && parentID == "" {
+				return errors.New("--parent-id was given an empty value")
+			}
+			if cmd.Flags().Changed("position") && parentID == "" {
+				return errors.New("--position was given with no --parent-id")
+			}
+			req := networkengine.PlaceFromTankRequest{TreeID: treeID, UserID: userID, ParentID: parentID}
+			if cmd.Flags().Changed("position") {
+				req.Position = &position
+			}
+			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+				res, err := writer(deps).PlaceFromTank(ctx, req)
+				return reportWrite(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&treeID, "tree-id", "", "Tree to write (UUID)")
+	cmd.Flags().StringVar(&userID, "user-id", "", "User in the holding tank to place (UUID)")
+	cmd.Flags().StringVar(&parentID, "parent-id", "", "Parent to place under (UUID). Leave out both --parent-id and --position to let the tree choose the slot")
+	cmd.Flags().IntVar(&position, "position", 0, "Slot under the parent")
+	for _, name := range []string{"tree-id", "user-id"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
 	return cmd

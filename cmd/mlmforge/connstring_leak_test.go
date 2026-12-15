@@ -78,6 +78,7 @@ var treeRefusalCommands = []struct {
 	{"add-root", []string{"--tree-id", "t9", "--user-id", "u", "--sponsor-id", "u", "--tree-type", "unilevel"}},
 	{"place", []string{"--tree-id", "t9", "--user-id", "u", "--parent-id", "p", "--sponsor-id", "u"}},
 	{"remove", []string{"--tree-id", "t9", "--user-id", "u"}},
+	{"place-from-tank", []string{"--tree-id", "t9", "--user-id", "u"}},
 	{"reject-event", []string{"--tree-id", "t9", "--event-id", "e9", "--reason", "r"}},
 }
 
@@ -103,7 +104,7 @@ func TestTreeCommands_ARefusedConnStringPrintsNoPassword(t *testing.T) {
 			})
 		}
 	}
-	require.Equal(t, 10, selected, "tree cases selected")
+	require.Equal(t, 12, selected, "tree cases selected")
 }
 
 // failingOpener fails the test if a tree command opens its dependencies.
@@ -179,7 +180,7 @@ func TestTreeCommands_RefuseBeforeTheDriver(t *testing.T) {
 			})
 		}
 	}
-	require.Equal(t, 155, selected, "tree runs")
+	require.Equal(t, 186, selected, "tree runs")
 }
 
 func TestMigrateVersion_AStringThatReachesTheDriverPassesTheCLI(t *testing.T) {

@@ -62,6 +62,7 @@ func newTreeCmdWith(open depsOpener, loader loadWriterFor, writer writerFor) *co
 		newTreeLoadCmd(resolve, open, loader),
 		newTreeAddRootCmd(resolve, open, writer),
 		newTreePlaceCmd(resolve, open, writer),
+		newTreePlaceFromTankCmd(resolve, open, writer),
 		newTreeRemoveCmd(resolve, open, writer),
 		newTreeRejectEventCmd(resolve, open, writer),
 	)

@@ -18,7 +18,7 @@ func (r v1Removal) planAttach(v TreeView, x ViewNode) ([]ChangeStep, error) {
 			return nil, fmt.Errorf("plan removal: child %s of %s is not in the view", id, x.UserID)
 		}
 		if (c.Position == nil) != (x.Position == nil) {
-			return nil, fmt.Errorf("plan removal: %s has position %s and its child %s has position %s; a view's nodes are all slotted or all unslotted",
+			return nil, fmt.Errorf("plan removal: %s has position %s and its child %s has position %s",
 				x.UserID, positionText(x.Position), id, positionText(c.Position))
 		}
 		children = append(children, c)
@@ -37,8 +37,7 @@ func (r v1Removal) planAttach(v TreeView, x ViewNode) ([]ChangeStep, error) {
 	return r.repair(v, cs, []string{x.UserID})
 }
 
-// downlineDoesNotFit refuses x's removal. It names each child's slot, the
-// freed slot the rule uses, the parent's other free slots and the shortfall.
+// downlineDoesNotFit refuses x's removal because its children do not fit under its placement parent.
 func (r v1Removal) downlineDoesNotFit(v TreeView, x ViewNode, children []ViewNode) error {
 	if r.Slots == nil {
 		return fmt.Errorf("plan removal: %d children of %s need a slot under %s, and the planner has no slot reader to name %s's free slots",

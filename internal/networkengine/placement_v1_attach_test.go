@@ -149,9 +149,10 @@ func TestV1Attach_RefusesAViewThatMixesSlottedAndUnslottedNodes(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		x, a *int
+		want string
 	}{
-		{"unslotted parent, slotted child", nil, intPtr(0)},
-		{"slotted parent, unslotted child", intPtr(0), nil},
+		{"unslotted parent, slotted child", nil, intPtr(0), "x has position null and its child a has position 0"},
+		{"slotted parent, unslotted child", intPtr(0), nil, "x has position 0 and its child a has position null"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := testView(t, 0, upline("p"), vrow("x", "p", tc.x, 1, "p", 5), vrow("a", "x", tc.a, 2, "p", 6))
@@ -161,7 +162,7 @@ func TestV1Attach_RefusesAViewThatMixesSlottedAndUnslottedNodes(t *testing.T) {
 			var r *PolicyRefusal
 			require.Error(t, err)
 			assert.False(t, errors.As(err, &r), "a mixed view is a plain error, not a refusal")
-			assert.ErrorContains(t, err, "all slotted or all unslotted")
+			assert.ErrorContains(t, err, tc.want)
 		})
 	}
 }

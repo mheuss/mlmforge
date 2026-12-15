@@ -1,0 +1,135 @@
+package networkengine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// matrixFromTank places user from tree's holding tank through a writer over
+// engine, at parent and slot when given, and returns the node_placed the write
+// appended at version.
+func (it *writerIntegration) matrixFromTank(t *testing.T, engine TreeRebuilder, tree, user, parent string, slot *int,
+	version int64) NodePlacedPayload {
+	t.Helper()
+	ctx := context.Background()
+	res, err := it.matrixWriterOver(engine, NewMemorySnapshotStore()).PlaceFromTank(ctx,
+		PlaceFromTankRequest{TreeID: tree, UserID: user, ParentID: parent, Position: slot})
+	require.NoError(t, err, "placing %s from the tank", user)
+	require.NoError(t, res.ProjectionErr, "projecting %s", user)
+	require.NoError(t, res.ReleaseErr, "unlocking after %s", user)
+	assert.Empty(t, res.Warnings, "warnings placing %s", user)
+	require.Equal(t, version, res.Version, "stream version after placing %s", user)
+	stored, err := it.events.ReadStream(ctx, TreeStreamName(tree), version, 1)
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	require.Equal(t, EventTypeNodePlaced, stored[0].Type, "event type at version %d", version)
+	var p NodePlacedPayload
+	require.NoError(t, json.Unmarshal(stored[0].Payload, &p))
+	require.Equal(t, user, p.UserID, "user_id at version %d", version)
+	return p
+}
+
+// rowPlace is one active row's place, as matrixRequireRows compares it.
+type rowPlace struct {
+	Parent, Sponsor *string
+	Depth           int
+	Slot            *int
+	EnrolledAt      int64
+}
+
+// matrixRequireRows fails t unless tree's active rows, the root's aside, hold
+// want's users with want's parent, sponsor, depth, slot and enrolled_at.
+func (it *writerIntegration) matrixRequireRows(t *testing.T, tree string, want treeState) {
+	t.Helper()
+	rows, err := it.store.GetByTree(context.Background(), tree)
+	require.NoError(t, err)
+	got := make(map[string]rowPlace, len(rows))
+	for _, r := range rows {
+		if r.UserID != matrixRoot {
+			got[r.UserID] = rowPlace{Parent: r.ParentID, Sponsor: r.SponsorID, Depth: r.Depth, Slot: r.Position,
+				EnrolledAt: r.EnrolledAt.Unix()}
+		}
+	}
+	expected := make(map[string]rowPlace, len(want.Nodes))
+	for user, n := range want.Nodes {
+		if user != matrixRoot {
+			expected[user] = rowPlace{Parent: n.Parent, Sponsor: n.Sponsor, Depth: int(n.Depth), Slot: n.Slot,
+				EnrolledAt: n.EnrolledAt}
+		}
+	}
+	require.Equal(t, expected, got, "active rows of tree %s", tree)
+}
+
+// matrixAfterTankReturns is matrixFixture after matrixA's holding_tank removal
+// and the return of A, D, C and E from the tank.
+func matrixAfterTankReturns() treeState {
+	return treeState{Nodes: map[string]restoredNode{
+		matrixRoot: matrixNode(nil, nil, 0, 0, 0),
+		matrixA:    matrixNode(&matrixRoot, &matrixRoot, 1, 0, time.Hour),
+		matrixX:    matrixNode(&matrixRoot, &matrixRoot, 1, 1, 2*time.Hour),
+		matrixD:    matrixNode(&matrixA, &matrixA, 2, 0, 5*time.Hour),
+		matrixC:    matrixNode(&matrixA, &matrixA, 2, 1, 3*time.Hour),
+		matrixE:    matrixNode(&matrixX, &matrixX, 2, 0, 6*time.Hour),
+	}}
+}
+
+// matrixTankAfterReturns is the holding tank once A, D, C and E have left it.
+func matrixTankAfterReturns() []TankEntry {
+	placed := int64(5)
+	return []TankEntry{{UserID: matrixB, SponsorID: matrixA, EnrolledAt: writeTime.Add(4 * time.Hour).Unix(),
+		FirstPlacedVersion: &placed, EnteredVersion: matrixFixtureVersion + 1}}
+}
+
+func TestTreeWriter_UsersPlacedBackFromTheTankRestartAsTheSameTree(t *testing.T) {
+	for i, snapshot := range []bool{false, true} {
+		t.Run(fmt.Sprintf("snapshot %t", snapshot), func(t *testing.T) {
+			it := newWriterIntegration(t)
+			tree := testTreeUUID(12421 + i)
+			it.matrixBuild(t, tree)
+			if snapshot {
+				it.matrixStoreSnapshot(t, tree)
+			}
+			want := matrixAfterTankReturns()
+			writing := it.engine(t)
+			it.matrixRemove(t, it.engine(t), NewMemorySnapshotStore(), tree, PruningHoldingTank)
+
+			a := it.matrixFromTank(t, it.engine(t), tree, matrixA, "", nil, matrixFixtureVersion+2)
+			d := it.matrixFromTank(t, it.engine(t), tree, matrixD, "", nil, matrixFixtureVersion+3)
+			c := it.matrixFromTank(t, it.engine(t), tree, matrixC, matrixA, intPtr(1), matrixFixtureVersion+4)
+			e := it.matrixFromTank(t, writing, tree, matrixE, "", nil, matrixFixtureVersion+5)
+
+			assert.Equal(t, matrixRoot, a.SponsorID, "sponsor of A")
+			assert.Equal(t, matrixA, d.SponsorID, "sponsor of D")
+			assert.Equal(t, matrixA, c.SponsorID, "sponsor of C")
+			assert.Equal(t, matrixX, e.SponsorID, "sponsor of E")
+			matrixRequireState(t, writing, tree, want, "writing")
+			it.matrixRequireRows(t, tree, want)
+			it.matrixRequireTank(t, tree, matrixTankAfterReturns())
+			requireAbsent(t, writing, tree, matrixB)
+
+			fresh := it.engine(t)
+			reloading := &matrixLoadCounter{TreeRebuilder: fresh}
+			loaded := it.matrixLoad(t, reloading, it.snapshots, tree)
+
+			assert.Equal(t, len(want.Nodes), loaded.Nodes)
+			if snapshot {
+				assert.Equal(t, 1, reloading.restores, "restores by the reloading worker")
+				assert.Zero(t, reloading.creates, "creates by the reloading worker")
+			} else {
+				assert.Zero(t, reloading.restores, "restores by the reloading worker")
+				assert.Equal(t, 1, reloading.creates, "creates by the reloading worker")
+			}
+			matrixRequireState(t, fresh, tree, want, "reloading")
+			it.matrixRequireRows(t, tree, want)
+			it.matrixRequireTank(t, tree, matrixTankAfterReturns())
+			requireAbsent(t, fresh, tree, matrixB)
+			requireSameTree(t, writing, fresh, tree, matrixRoot, treeTypeMatrix)
+		})
+	}
+}

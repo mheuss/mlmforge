@@ -96,7 +96,6 @@ func TestTreeWriter_AUnilevelMoveRestartsAsTheSameTree(t *testing.T) {
 	root, s, q, a, b := it.unilevelMoveFixture(t, tree)
 	writing := it.engine(t)
 
-	// s enrolled before b and has the lower ID, so only appending puts s after b.
 	it.moveThrough(t, writing, tree, s, a, nil)
 
 	it.requireStoredPlace(t, tree, s, a, nil, 2)

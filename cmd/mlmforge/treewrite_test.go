@@ -246,7 +246,7 @@ func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
 	assert.Contains(t, cmd.Long, "The user's sponsor is the first sponsor up their recorded sponsor history who is still in the tree.")
 	assert.Contains(t, cmd.Long, "When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank.")
 	assert.Contains(t, cmd.Long, "The user keeps the enrollment time their tank entry holds.")
-	assert.Contains(t, cmd.Long, "The tree must be a matrix. Give --parent-id and --position together, or neither.")
+	assert.Contains(t, cmd.Long, "The tree must be a matrix. Give --parent-id and --position together, or neither. Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below their new sponsor, searched breadth-first.")
 	assert.Nil(t, cmd.Flags().Lookup("sponsor-id"), "flag --sponsor-id")
 	assert.Nil(t, cmd.Flags().Lookup("enrolled-at"), "flag --enrolled-at")

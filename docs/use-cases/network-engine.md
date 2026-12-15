@@ -1473,7 +1473,7 @@ if res.ProjectionErr != nil {
 ```go
 res, err := writer.Move(ctx, networkengine.MoveRequest{TreeID: tree, UserID: member, ParentID: newParent, Position: &slot, MovedAt: time.Now().UTC()})
 if err != nil {
-	return err // a refusal appends nothing; an AppendOutcomeUnknownError may have landed
+	return err // a refusal appends nothing. After an AppendOutcomeUnknownError the event may have landed.
 }
 if res.ProjectionErr != nil {
 	return res.ProjectionErr // appended, not observed projected

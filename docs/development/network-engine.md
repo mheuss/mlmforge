@@ -969,7 +969,7 @@ A placement whose sponsor is missing is refused with `CHANGE_STEP_REFUSED`, and 
 
 ### Matrix and binary require a position on every non-root row
 
-Reload replays each matrix and binary placement as a `place` step that carries the event's `position`. Preflight rejects a nil position on either type rather than defaulting to 0, because a silent 0 places the node in the wrong slot and the divergence is invisible afterwards.
+Reload replays each matrix and binary placement as a `place` step that carries the event's `position`. Preflight rejects a nil position on either type rather than defaulting to 0. A silent 0 places the node in the wrong slot, and the divergence is invisible afterwards.
 
 Unilevel carries no position. It appends to the parent's child list. Preflight rejects a unilevel non-root row that has a position, the same way it rejects a root that has one (HEU-563). A unilevel `place` step with a numeric position is refused with `CHANGE_STEP_REFUSED`, and the message names the rule `POSITION_NOT_ALLOWED`. A `check_change` of it is refused the same way. A `null` position on a unilevel step, and any position on a `place_root` step, are accepted and dropped today (MLM-1281).
 

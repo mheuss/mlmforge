@@ -31,7 +31,7 @@ The refusal comes from Go's placement policy, before any change set reaches the 
 
 - each child, with the slot it holds
 - the freed slot the rule uses
-- the parent's other free slots, where an operator could move a child first
+- the parent's other free slots
 - the shortfall
 
 The refusal goes back to whoever asked for the removal. It does not go to a site-admin queue for now.

@@ -13,11 +13,12 @@ import (
 func TestTreeWriter_AUnilevelAttachRemovalRestartsAsTheSameTree(t *testing.T) {
 	it := newWriterIntegration(t)
 	tree := testTreeUUID(12431)
-	root, s, x, a, b, c, q := testUserUUID(1), testUserUUID(2), testUserUUID(3), testUserUUID(4), testUserUUID(5), testUserUUID(6), testUserUUID(7)
+	root, s, x, a, b, c, q, r := testUserUUID(1), testUserUUID(2), testUserUUID(3), testUserUUID(4), testUserUUID(5), testUserUUID(6), testUserUUID(7), testUserUUID(8)
 	it.addUnilevelRoot(t, tree, root)
 	placeUnilevel(t, it.writer(t), tree, s, root, root, time.Hour)
 	placeUnilevel(t, it.writer(t), tree, q, s, s, 90*time.Minute)
 	placeUnilevel(t, it.writer(t), tree, x, s, s, 2*time.Hour)
+	placeUnilevel(t, it.writer(t), tree, r, s, s, 150*time.Minute)
 	placeUnilevel(t, it.writer(t), tree, a, x, x, 3*time.Hour)
 	placeUnilevel(t, it.writer(t), tree, b, x, root, 4*time.Hour)
 	placeUnilevel(t, it.writer(t), tree, c, a, x, 5*time.Hour)
@@ -28,7 +29,7 @@ func TestTreeWriter_AUnilevelAttachRemovalRestartsAsTheSameTree(t *testing.T) {
 	reloaded := it.engine(t)
 	loaded := it.loadUnilevel(t, reloaded, tree)
 
-	assert.Equal(t, 6, loaded.Nodes)
+	assert.Equal(t, 7, loaded.Nodes)
 	requireAbsent(t, reloaded, tree, x)
 	for name, engine := range map[string]*EngineClient{"writing": writing, "reloaded": reloaded} {
 		children, err := engine.GetChildren(context.Background(), tree, s)
@@ -37,7 +38,7 @@ func TestTreeWriter_AUnilevelAttachRemovalRestartsAsTheSameTree(t *testing.T) {
 		for i, n := range children {
 			ids[i] = n.UserID
 		}
-		assert.Equal(t, []string{q, a, b}, ids, "children of s in the %s engine", name)
+		assert.Equal(t, []string{q, r, a, b}, ids, "children of s in the %s engine", name)
 	}
 	requireNode(t, reloaded, tree, a, treeTypeUnilevel,
 		restoredNode{Parent: ptr(s), Sponsor: ptr(s), Depth: 2, EnrolledAt: writeTime.Add(3 * time.Hour).Unix()})

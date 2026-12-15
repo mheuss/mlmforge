@@ -1601,7 +1601,7 @@ A matrix removal can tombstone a whole subtree and move nodes that were not remo
 3. Repoint every re-sponsored row.
 4. Move every relocated row.
 
-The order matters. A tank entry copies its user's placed version from the live row, so it runs before the tombstones. `idx_tree_nodes_tree_parent_position_active` is a unique index that is not deferrable, and Postgres checks it row by row. A promoted node takes the slot its removed parent held. That slot is free only after step 2. An attach removal in any tree type moves its children in step 4, and a binary or matrix child takes the slot step 2 frees.
+The order matters. A tank entry copies its user's placed version from the live row, so it runs before the tombstones. `idx_tree_nodes_tree_parent_position_active` is a unique index that is not deferrable, and Postgres checks it row by row. A promoted node takes the slot its removed parent held. That slot is free only after step 2. An attach removal in any tree type moves its children in step 4. A binary or matrix child takes the slot step 2 frees.
 
 Inside step 4 the row order is undefined. So a relocation that changes parent or slot has to target a slot that is free after step 2 and that no other relocation vacates. A relocation that changes only depth keeps its own slot, and no other relocation targets it. The memory store refuses a relocation that breaks this rule. `TestTreeConsumer_SeededMatrixRemovalsKeepEveryRowOnTheEngine` checks it against the real index.
 

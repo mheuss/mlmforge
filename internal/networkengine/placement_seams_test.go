@@ -47,6 +47,9 @@ func TestResolvePolicy_ReturnsV1ForEveryTreeShape(t *testing.T) {
 		if _, ok := p.Sponsors.(v1Sponsors); !ok {
 			t.Errorf("%s: Sponsors = %T, want v1Sponsors", shape.treeType, p.Sponsors)
 		}
+		if _, ok := p.TankSponsors.(v1TankSponsors); !ok {
+			t.Errorf("%s: TankSponsors = %T, want v1TankSponsors", shape.treeType, p.TankSponsors)
+		}
 		if reflect.ValueOf(p.Tank).Pointer() != reflect.ValueOf(TankOrder(v1TankOrder)).Pointer() {
 			t.Errorf("%s: Tank is not v1TankOrder", shape.treeType)
 		}

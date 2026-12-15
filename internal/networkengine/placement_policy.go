@@ -51,6 +51,16 @@ type SponsorChooser interface {
 	ChooseSponsor(v TreeView, h SponsorHistory, recruitID string, leaving map[string]bool) (string, error)
 }
 
+// TreeMembership reports whether a user is in a tree.
+type TreeMembership interface {
+	InTree(userID string) (bool, error)
+}
+
+// TankSponsorChooser picks the sponsor of a user leaving the holding tank.
+type TankSponsorChooser interface {
+	ChooseTankSponsor(m TreeMembership, h SponsorHistory, userID string) (string, error)
+}
+
 // TankEntry is one holding-tank entry, as tank order reads it.
 type TankEntry struct {
 	UserID             string
@@ -65,11 +75,12 @@ type TankOrder func(a, b TankEntry) bool
 
 // Policy holds the placement decisions for one tree.
 type Policy struct {
-	Name     string
-	Slots    SlotChooser
-	Removal  RemovalPlanner
-	Sponsors SponsorChooser
-	Tank     TankOrder
+	Name         string
+	Slots        SlotChooser
+	Removal      RemovalPlanner
+	Sponsors     SponsorChooser
+	TankSponsors TankSponsorChooser
+	Tank         TankOrder
 }
 
 // Policy refusal codes.
@@ -79,6 +90,8 @@ const (
 	policyCodeSponsorlessWithRecruits = "SPONSORLESS_WITH_RECRUITS"
 	policyCodePositionRequired        = "POSITION_REQUIRED"
 	policyCodeUserInHoldingTank       = "USER_IN_HOLDING_TANK"
+	policyCodeNoSurvivingSponsor      = "NO_SURVIVING_SPONSOR"
+	policyCodeUserNotInHoldingTank    = "USER_NOT_IN_HOLDING_TANK"
 )
 
 // PolicyRefusal is a placement policy's refusal of a write.

@@ -424,7 +424,7 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 
 **Context:** Every tree write redelivers the stream's last event before it appends its own. An event that fails every redelivery leaves the tree refusing every write. The events table is append-only, so nothing removes the event (HEU-850).
 
-**Decision:** An operator command, `mlmforge tree reject-event`, appends a `tree.event_rejected` event naming the stream's last event. It appends only after retrying the event and seeing an error that shows the event cannot apply. Applying the rejection soft-deletes any active row whose ID is the rejected event's ID, leaves `removed_by_event_id` null, reopens any holding-tank entry that event closed, and moves the projected version to the rejection's. No event is deleted or rewritten.
+**Decision:** An operator command, `mlmforge tree reject-event`, appends a `tree.event_rejected` event naming the stream's last event. It appends only after retrying the event and seeing an error that shows the event cannot apply. Applying the rejection soft-deletes any active row whose ID is the rejected event's ID. It leaves `removed_by_event_id` null. It reopens any holding-tank entry that event closed. It moves the projected version to the rejection's. No event is deleted or rewritten.
 
 **Consequences:**
 - A rejected event did not happen. Rejecting a removal leaves the user in the tree.

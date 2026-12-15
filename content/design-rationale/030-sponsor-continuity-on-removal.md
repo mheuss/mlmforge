@@ -108,7 +108,7 @@ Whether these should converge is MLM-772. Nothing here preempts its answer.
 
 ## Known Limits
 
-Re-sponsoring a live node is not possible through the writer. The engine has a `set_sponsor` step, but no writer request or event carries one on its own, so a refused removal has no operator remedy. MLM-771 carries that.
+Re-sponsoring a live node is not possible through the writer. The engine has a `set_sponsor` step. No writer request or event carries one on its own. A refused removal therefore has no operator remedy. MLM-771 carries that.
 
 A sponsorless node whose recruits sit outside its subtree is refused by both pruning modes and cannot be removed at all. HEU-775 carries that.
 
@@ -116,7 +116,7 @@ A removal into the holding tank moves each recruit placed outside the subtree on
 
 The removal's `tree.nodes_changed` event names each recruit it moved, as a `set_sponsor` step. This is by design: the removal event is the only record of the move.
 
-The engine has to answer before the store can be written. A removal whose reply is lost, or whose store write fails, leaves the engine and the store disagreeing. The next write or `tree load` redelivers the removal to an engine rebuilt from the stream. That engine still holds the user. It applies the event's steps again, and the event already names every new sponsor, so the store gets the same answer (HEU-777).
+The engine has to answer before the store can be written. A removal whose reply is lost, or whose store write fails, leaves the engine and the store disagreeing. The next write or `tree load` redelivers the removal to an engine rebuilt from the stream. That engine still holds the user. It applies the event's steps again. The event already names every new sponsor. The store gets the same answer (HEU-777).
 
 Two removals in one tree have to reach the store in the order the engine applied them. Each removal's event names the recruits it moves, and the store write happens after the engine applies it. If two store writes landed in the opposite order, the later write would carry the earlier answer.
 

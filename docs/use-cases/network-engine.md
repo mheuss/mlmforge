@@ -1028,7 +1028,7 @@ if err != nil && treeLoadRetryable(err) {
 
 **Problem:** Two processes can each load a tree. Each can decide correctly against what it saw. Together they can append a state neither would have allowed. An event store's version check serialises appends, not decisions.
 
-**Solution:** `TreeWriter` holds a per-tree Postgres advisory lock from before the load until projection returns. The lock sits on a connection of its own. Before the lock, it refuses a request whose user, parent or sponsor ID the consumer would refuse, using the same per-event ID checks (HEU-959). Under the lock it reads the tree's projected version and rebuilds the tree in a scratch engine. It refuses the write unless the stream's last event is at the projected version or one past it. When that event is one past, it redelivers it. A removal is planned in Go after that, from the rebuilt tree (UC-NET-040). A placement is refused while the user has an active holding-tank entry. It asks `check_change` whether the change set would apply, appends, and projects the stored copy. `MemoryTreeLocker` is a real per-tree lock for tests.
+**Solution:** `TreeWriter` holds a per-tree Postgres advisory lock from before the load until projection returns. The lock sits on a connection of its own. Before the lock, it refuses a request whose user, parent or sponsor ID the consumer would refuse, using the same per-event ID checks (HEU-959). Under the lock it reads the tree's projected version and rebuilds the tree in a scratch engine. It refuses the write unless the stream's last event is at the projected version or one past it. When that event is one past, it redelivers it. A removal is planned in Go after that, from the rebuilt tree (UC-NET-040). A placement is refused while the user has an active holding-tank entry. The writer asks `check_change` whether the change set would apply, appends, and projects the stored copy. `MemoryTreeLocker` is a real per-tree lock for tests.
 
 **Usage:**
 ```go
@@ -1221,9 +1221,9 @@ if err != nil {
 }
 projection := networkengine.RemovalProjection{
 	Users:       r.Tombstoned,
-	Responsored: responsored, // the last set_sponsor step per surviving user
-	Relocated:   relocated,   // one per r.Moved entry
-	Tanked:      tanked,      // members of each r.DetachedSubtrees entry with ToTank set
+	Responsored: responsored,
+	Relocated:   relocated,
+	Tanked:      tanked,
 	EnteredAt:   changedAt,
 }
 return store.ProjectChange(ctx, treeID, projection, eventID, eventVersion)

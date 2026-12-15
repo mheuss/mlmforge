@@ -276,7 +276,7 @@ Some of those branches refuse a type they do not name. Others fall through to a 
 
 - Refuse: the worker's `create_tree` and `restore_snapshot` dispatches, `supportedTreeTypes`, `validateNodes`' slot-rule switch, and `checkNodePlacedShape`.
 - Fall through: the writer's `Remove`. It plans a leaf removal for every type but matrix.
-- Fall through: the `nodes_changed` move check. It treats every type it does not list as having no slots. A new type with slots would have its removals planned as leaf removals, and its moves refused when they carry a position.
+- Fall through: the `nodes_changed` move check. It treats every type it does not list as having no slots. A new type with slots would have its removals planned as leaf removals. Its moves would be refused when they carry a position.
 - Fall through: `snapshot_label` in the worker. A type it does not name skips the array check in `restore_snapshot` (MLM-1148).
 
 A refusal fails at runtime, not in a test. A fall-through does not fail at all.
@@ -1571,7 +1571,7 @@ work.
 This is the same technique the `ping` handshake uses on `protocol_version`, and
 it is worth reaching for on any field whose presence is the point.
 
-## A Canned Mock Response Answers Every Op But `apply_change`, Including The One You Just Changed
+## A Canned Mock Response Answers Every Op But `apply_change`, So A New Response Field Goes Untested
 
 `recordingTransport` in `tree_consumer_test.go` answers `apply_change` from the
 steps it is sent, unless a test sets `err`. Each placed user is reported at

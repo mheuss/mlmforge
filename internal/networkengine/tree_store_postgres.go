@@ -335,6 +335,11 @@ const (
 		 FROM unnest($2::text[]::uuid[], $3::text[]::uuid[], $4::int[], $5::int[]) AS r(user_id, parent_id, position, depth)
 		 WHERE n.tree_id = $1 AND n.user_id = r.user_id AND n.removed_at IS NULL
 		 RETURNING n.user_id::text`
+	relocationsHeldSQL = `SELECT count(*) FROM tree_nodes AS n
+		 JOIN unnest($2::text[]::uuid[], $3::text[]::uuid[], $4::int[], $5::int[]) AS r(user_id, parent_id, position, depth)
+		   ON n.user_id = r.user_id
+		 WHERE n.tree_id = $1 AND n.removed_at IS NULL AND n.parent_id = r.parent_id
+		   AND n.position IS NOT DISTINCT FROM r.position AND n.depth = r.depth`
 )
 
 // defaultRemovalChunk is the default chunk size for a removal's statements.
@@ -360,8 +365,8 @@ func (s *PostgresTreeStore) ProjectChange(
 	removalEventID string,
 	eventVersion int64,
 ) error {
-	if len(r.Users) == 0 {
-		return fmt.Errorf("project removal in tree %s: the removal names no users", treeID)
+	if err := checkChangeUsers(treeID, r); err != nil {
+		return err
 	}
 	chunk := s.chunk()
 	return s.project(ctx, treeID, eventVersion, func(tx pgx.Tx) error {
@@ -393,7 +398,7 @@ func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProj
 		}
 		tombstoned += tag.RowsAffected()
 	}
-	if tombstoned == 0 {
+	if tombstoned == 0 && len(r.Users) > 0 {
 		held, err := removalAlreadyHeld(ctx, tx, treeID, r.Users, removalEventID)
 		if err != nil {
 			return err
@@ -407,6 +412,15 @@ func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProj
 				return err
 			}
 			return refuseNonInt4("project removal", treeID, relocationIntFields(r)...)
+		}
+	}
+	if len(r.Users) == 0 {
+		held, err := relocationsAlreadyHeld(ctx, tx, treeID, r.Relocated, chunk)
+		if err != nil {
+			return err
+		}
+		if held {
+			return nil
 		}
 	}
 	if tombstoned != int64(len(r.Users)) {
@@ -468,6 +482,28 @@ func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProj
 		}
 	}
 	return nil
+}
+
+// relocationsAlreadyHeld reports whether every relocated row already holds its
+// parent, slot and depth, reading at most chunk rows per statement.
+func relocationsAlreadyHeld(ctx context.Context, tx pgx.Tx, treeID string, relocated []RelocatedNode, chunk int) (bool, error) {
+	var held int64
+	for lo := 0; lo < len(relocated); lo += chunk {
+		hi := min(lo+chunk, len(relocated))
+		users := make([]string, hi-lo)
+		parents := make([]string, hi-lo)
+		positions := make([]*int, hi-lo)
+		depths := make([]int, hi-lo)
+		for i, m := range relocated[lo:hi] {
+			users[i], parents[i], positions[i], depths[i] = m.UserID, m.ParentID, m.Position, m.Depth
+		}
+		var n int64
+		if err := tx.QueryRow(ctx, relocationsHeldSQL, treeID, users, parents, positions, depths).Scan(&n); err != nil {
+			return false, fmt.Errorf("read held relocations in tree %s, %s: %w", treeID, chunkRange(lo, hi, len(relocated)), err)
+		}
+		held += n
+	}
+	return held == int64(len(relocated)), nil
 }
 
 // collectUserIDs runs sql, which returns one user id per row, and returns those ids.

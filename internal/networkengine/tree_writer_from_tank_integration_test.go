@@ -66,8 +66,8 @@ func (it *writerIntegration) matrixRequireRows(t *testing.T, tree string, want t
 	require.Equal(t, expected, got, "active rows of tree %s", tree)
 }
 
-// matrixAfterTankReturns is matrixFixture after matrixA's holding_tank removal
-// and the return of A, D, C and E from the tank.
+// matrixAfterTankReturns is the fixture tree after A's holding_tank removal and
+// the return of A, D, C and E from the tank.
 func matrixAfterTankReturns() treeState {
 	return treeState{Nodes: map[string]restoredNode{
 		matrixRoot: matrixNode(nil, nil, 0, 0, 0),
@@ -96,12 +96,12 @@ func TestTreeWriter_UsersPlacedBackFromTheTankRestartAsTheSameTree(t *testing.T)
 				it.matrixStoreSnapshot(t, tree)
 			}
 			want := matrixAfterTankReturns()
-			writing := it.engine(t)
 			it.matrixRemove(t, it.engine(t), NewMemorySnapshotStore(), tree, PruningHoldingTank)
 
 			a := it.matrixFromTank(t, it.engine(t), tree, matrixA, "", nil, matrixFixtureVersion+2)
 			d := it.matrixFromTank(t, it.engine(t), tree, matrixD, "", nil, matrixFixtureVersion+3)
 			c := it.matrixFromTank(t, it.engine(t), tree, matrixC, matrixA, intPtr(1), matrixFixtureVersion+4)
+			writing := it.engine(t)
 			e := it.matrixFromTank(t, writing, tree, matrixE, "", nil, matrixFixtureVersion+5)
 
 			assert.Equal(t, matrixRoot, a.SponsorID, "sponsor of A")

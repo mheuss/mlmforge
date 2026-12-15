@@ -26,6 +26,19 @@ type failingHistory struct{ err error }
 
 func (h failingHistory) SponsorOf(string) (string, bool, error) { return "", false, h.err }
 
+// failingAfterHistory answers from known and fails for any other user.
+type failingAfterHistory struct {
+	known mapHistory
+	err   error
+}
+
+func (h failingAfterHistory) SponsorOf(userID string) (string, bool, error) {
+	if s, ok := h.known[userID]; ok {
+		return s, true, nil
+	}
+	return "", false, h.err
+}
+
 // failingMembership fails every read.
 type failingMembership struct{ err error }
 
@@ -91,4 +104,14 @@ func TestV1TankSponsors_PassesAReadFailureThroughNamingTheUserRead(t *testing.T)
 	assert.ErrorContains(t, histErr, "read the recorded sponsor of u")
 	require.ErrorIs(t, memberErr, boom)
 	assert.ErrorContains(t, memberErr, "read whether s is in the tree")
+}
+
+func TestV1TankSponsors_AReadFailurePartWayUpNamesTheUserTheClimbReached(t *testing.T) {
+	boom := errors.New("boom")
+	h := failingAfterHistory{known: mapHistory{"u": "s"}, err: boom}
+
+	_, err := v1TankSponsors{}.ChooseTankSponsor(mapMembership{}, h, "u")
+
+	require.ErrorIs(t, err, boom)
+	assert.ErrorContains(t, err, "choose the sponsor of u: read the recorded sponsor of s: boom")
 }

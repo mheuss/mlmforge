@@ -218,16 +218,20 @@ func (c *TreeEventConsumer) handleNodesChanged(ctx context.Context, shape treeSh
 func (c *TreeEventConsumer) projectChange(ctx context.Context, payload NodesChangedPayload, event platform.Event, out engineOutcome) error {
 	projection := RemovalProjection{Users: out.removed, Responsored: out.responsored, Relocated: out.relocated,
 		Tanked: out.tanked, EnteredAt: payload.ChangedAt}
+	what := "remove node and re-sponsor recruits"
+	if payload.Reason.Kind == changeReasonOperatorMove {
+		what = "project the move of " + payload.Reason.UserID
+	}
 	rows := removalRows(projection)
 	limit := c.removalFloor + time.Duration(rows)*c.removalPerRow
 	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancelWrite()
 	if err := c.store.ProjectChange(writeCtx, payload.TreeID, projection, event.ID, event.Version); err != nil {
 		if writeCtx.Err() != nil {
-			return fmt.Errorf("remove node and re-sponsor recruits: the removal projection's %s deadline, for %d rows, ended: %w: %w",
-				limit, rows, writeCtx.Err(), err)
+			return fmt.Errorf("%s: the removal projection's %s deadline, for %d rows, ended: %w: %w",
+				what, limit, rows, writeCtx.Err(), err)
 		}
-		return fmt.Errorf("remove node and re-sponsor recruits: %w", err)
+		return fmt.Errorf("%s: %w", what, err)
 	}
 	return nil
 }

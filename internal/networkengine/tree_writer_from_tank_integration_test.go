@@ -208,6 +208,7 @@ func TestTreeWriter_AUserWhoseSponsorLeftComesBackFromTheTankWithALiveSponsor(t 
 	it.matrixLoad(t, fresh, it.snapshots, tree)
 	matrixRequireState(t, fresh, tree, want, "reloading")
 	it.matrixRequireRows(t, tree, want)
+	it.matrixRequireTank(t, tree, []TankEntry{})
 	requireAbsent(t, fresh, tree, sequenceS)
 	requireAbsent(t, fresh, tree, sequenceX)
 	requireSameTree(t, writing, fresh, tree, matrixRoot, treeTypeMatrix)

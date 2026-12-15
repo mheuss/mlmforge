@@ -1610,7 +1610,7 @@ Each step runs as set-based statements of at most a fixed size, all inside the o
 
 The `holding_tank` table holds an entry for each user a removal sent to the tank.
 
-The writer refuses to place a user who has an active tank entry, with `USER_IN_HOLDING_TANK`. Nothing is appended. Projecting a placement closes the user's active tank entry. Rejecting that placement reopens it. `TreeWriter.PlaceFromTank` places a user out of the tank (MLM-1242). Their sponsor is the first user up the recorded sponsor history who is still in the tree. The policy's `TankSponsors` seam makes that choice. When the request names no parent, the `Slots` seam picks the slot below that sponsor. When nobody up the history is in the tree, the write is refused with `NO_SURVIVING_SPONSOR`.
+`TreeWriter.Place` refuses a user who has an active tank entry, with `USER_IN_HOLDING_TANK`. Nothing is appended. Projecting a placement closes the user's active tank entry. Rejecting that placement reopens it. `TreeWriter.PlaceFromTank` places a user out of the tank (MLM-1242). Their sponsor is the first user up the recorded sponsor history who is still in the tree. The policy's `TankSponsors` seam makes that choice. When the request names no parent, the `Slots` seam picks the slot below that sponsor. When nobody up the history is in the tree, the write is refused with `NO_SURVIVING_SPONSOR`.
 
 Placement policy v1 lists the holding tank in the order users first joined the tree, with ties by user ID (MLM-1247). A user never placed in the tree counts as joining when they entered the tank.
 

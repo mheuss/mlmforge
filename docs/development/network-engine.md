@@ -1499,6 +1499,14 @@ The question to ask of any field on a restorable type: does a mutator maintain a
 property of this that the type system does not? If so, a restore does not run
 that mutator.
 
+## A Restart Comparison Does Not See Unilevel Sibling Order
+
+2026-12-15, MLM-1243.
+
+`requireSameTree` compares each user's parent, sponsor, depth, slot and enrolled_at. A unilevel child has no slot. Two engines that hold the same children in different orders pass it.
+
+A restart test that claims an order asserts it with `get_children` on both engines.
+
 ## A Test Helper That Does Not Call The Thing Under Test
 
 `assert_board_invariants` checked three properties by hand: map key equals board

@@ -434,7 +434,7 @@ func TestTreeRemove_ABinaryMemberWithTwoChildrenIsRefused(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, 1, exitCode(err))
 	require.Contains(t, out.stderr.String(), "REMOVAL_DOWNLINE_DOES_NOT_FIT")
-	require.Contains(t, out.stderr.String(), root+" also has free slots [1], where a child can be moved first; shortfall 1")
+	require.Contains(t, out.stderr.String(), root+" also has free slots [1]; shortfall 1")
 	require.Contains(t, out.stderr.String(), "nothing was appended")
 	stored, err := platform.NewPostgresEventStore(pool).ReadStream(t.Context(), "tree-"+tree, 1, 0)
 	require.NoError(t, err)

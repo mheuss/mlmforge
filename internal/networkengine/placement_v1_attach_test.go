@@ -98,7 +98,7 @@ func TestV1Attach_RefusesBinaryChildrenThatDoNotFit(t *testing.T) {
 	}{
 		{"the parent has a free slot", []int{0},
 			"cannot remove x: 2 children (a in slot 0, b in slot 1) need a slot under p, x's placement parent; " +
-				"only x's freed slot 0 counts; p also has free slots [1], where a child can be moved first; shortfall 1"},
+				"only x's freed slot 0 counts; p also has free slots [1]; shortfall 1"},
 		{"the parent is full", []int{0, 1},
 			"cannot remove x: 2 children (a in slot 0, b in slot 1) need a slot under p, x's placement parent; " +
 				"only x's freed slot 0 counts; p has no other free slots; shortfall 1"},
@@ -124,7 +124,7 @@ func TestV1Attach_RefusesMatrixChildrenThatDoNotFit(t *testing.T) {
 		vrow("b", "x", intPtr(1), 2, "p", 7),
 		vrow("c", "x", intPtr(2), 2, "p", 8))
 	want := "cannot remove x: 3 children (a in slot 0, b in slot 1, c in slot 2) need a slot under p, x's placement parent; " +
-		"only x's freed slot 1 counts; p also has free slots [0 2], where a child can be moved first; shortfall 2"
+		"only x's freed slot 1 counts; p also has free slots [0 2]; shortfall 2"
 
 	_, err := planAttach(v, "x", &countingSlots{taken: map[string][]int{"p": {1}}})
 

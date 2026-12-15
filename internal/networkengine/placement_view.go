@@ -139,7 +139,7 @@ type slotReader interface {
 	GetDownline(ctx context.Context, structure, userID string, depth uint32) ([]EngineNode, error)
 }
 
-// readTakenSlots returns the slot of each live child of parent, in child order.
+// readTakenSlots returns the slot of each live child of parent.
 func readTakenSlots(ctx context.Context, r slotReader, structure, parent string) ([]int, error) {
 	kids, err := r.GetDownline(ctx, structure, parent, 1)
 	if err != nil {

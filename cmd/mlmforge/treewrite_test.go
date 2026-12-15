@@ -659,6 +659,7 @@ func TestTreeRemoveCmd_HelpNamesThePruningMode(t *testing.T) {
 	assert.NotContains(t, cmd.Long, "A matrix tree needs --pruning-mode")
 	assert.Contains(t, cmd.Long, "--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent.")
 	assert.Contains(t, cmd.Long, "An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot.")
+	assert.Contains(t, cmd.Long, "The move that would make room is not available yet (MLM-1255).")
 	assert.Contains(t, cmd.Long, "A matrix tree also takes promote_earliest or holding_tank.")
 	flag := cmd.Flags().Lookup("pruning-mode")
 	require.NotNil(t, flag)

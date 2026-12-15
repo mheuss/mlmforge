@@ -71,7 +71,7 @@ func (r v1Removal) downlineDoesNotFit(v TreeView, x ViewNode, children []ViewNod
 	}
 	others := fmt.Sprintf("%s has no other free slots", x.ParentID)
 	if len(free) > 0 {
-		others = fmt.Sprintf("%s also has free slots %v, where a child can be moved first", x.ParentID, free)
+		others = fmt.Sprintf("%s also has free slots %v", x.ParentID, free)
 	}
 	return &PolicyRefusal{Code: policyCodeRemovalDownlineDoesNotFit, Message: fmt.Sprintf(
 		"cannot remove %s: %d children (%s) need a slot under %s, %s's placement parent; only %s's freed slot %d counts; %s; shortfall %d",

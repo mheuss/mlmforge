@@ -1288,7 +1288,7 @@ func TestTreeWriterRemove_ABinaryMemberWhoseChildrenDoNotFitIsRefusedAndAppendsN
 	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit,
 		"cannot remove "+writerChild+": 2 children ("+a+" in slot 0, "+b+" in slot 1) need a slot under "+writerRoot+
 			", "+writerChild+"'s placement parent; only "+writerChild+"'s freed slot 0 counts; "+writerRoot+
-			" also has free slots [1], where a child can be moved first; shortfall 1")
+			" also has free slots [1]; shortfall 1")
 	assert.ErrorContains(t, err, "nothing was appended")
 	assert.Empty(t, engine.checkedSteps)
 	assert.Equal(t, before, readWritten(t, env.events, env.store))
@@ -1314,7 +1314,7 @@ func TestTreeWriterRemove_AMatrixMemberWhoseChildrenDoNotFitIsRefusedWithNoMode(
 	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit,
 		"cannot remove "+writerChild+": 2 children ("+a+" in slot 0, "+b+" in slot 1) need a slot under "+writerRoot+
 			", "+writerChild+"'s placement parent; only "+writerChild+"'s freed slot 2 counts; "+writerRoot+
-			" also has free slots [0 1], where a child can be moved first; shortfall 1")
+			" also has free slots [0 1]; shortfall 1")
 	assert.Empty(t, engine.checkedSteps)
 	assert.Equal(t, before, readWritten(t, env.events, env.store))
 }

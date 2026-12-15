@@ -276,6 +276,7 @@ Some of those branches refuse a type they do not name. Others fall through to a 
 
 - Refuse: the worker's `create_tree` and `restore_snapshot` dispatches, `supportedTreeTypes`, `validateNodes`' slot-rule switch, and `checkNodePlacedShape`.
 - Fall through: v1's attach planner. It treats a removed node with no position as unilevel and attaches every child to the parent.
+- Fall through: v1's attach refusal. A removed node with a position in a view of width 0 lists the parent's free slots as if the width were 2.
 - Fall through: the `nodes_changed` move check. It treats every type it does not list as having no slots. A new type with slots would have its attach moves refused, because they carry a position.
 - Fall through: `snapshot_label` in the worker. A type it does not name skips the array check in `restore_snapshot` (MLM-1148).
 
@@ -1589,7 +1590,7 @@ When you add a field to one operation's response, set the response on the tests
 that exercise that operation. For `apply_change`, add the field to the computed
 answer instead. A green suite is not evidence that the tests carry it.
 
-## A Matrix Removal Projects As One Transaction In Four Steps
+## A Removal Projects As One Transaction In Four Steps
 
 A matrix removal can tombstone a whole subtree and move nodes that were not removed. `apply_change` reports both. `tombstoned` names who left. `moved` names every survivor whose parent, slot or depth changed, and where it now sits. `detached_subtrees` lists the members of each detached subtree and says whether it went to the tank. The consumer takes each re-sponsored recruit and its new sponsor from the change set's `set_sponsor` steps.
 
@@ -1600,7 +1601,7 @@ A matrix removal can tombstone a whole subtree and move nodes that were not remo
 3. Repoint every re-sponsored row.
 4. Move every relocated row.
 
-The order matters. A tank entry copies its user's placed version from the live row, so it runs before the tombstones. `idx_tree_nodes_tree_parent_position_active` is a unique index that is not deferrable, and Postgres checks it row by row. A promoted node takes the slot its removed parent held. That slot is free only after step 2.
+The order matters. A tank entry copies its user's placed version from the live row, so it runs before the tombstones. `idx_tree_nodes_tree_parent_position_active` is a unique index that is not deferrable, and Postgres checks it row by row. A promoted node takes the slot its removed parent held. That slot is free only after step 2. An attach removal in any tree type moves its children in step 4, and a binary or matrix child takes the slot step 2 frees.
 
 Inside step 4 the row order is undefined. So a relocation that changes parent or slot has to target a slot that is free after step 2 and that no other relocation vacates. A relocation that changes only depth keeps its own slot, and no other relocation targets it. The memory store refuses a relocation that breaks this rule. `TestTreeConsumer_SeededMatrixRemovalsKeepEveryRowOnTheEngine` checks it against the real index.
 

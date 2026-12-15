@@ -245,17 +245,35 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		assert.Equal(t, []string{testUserUUID(32)}, tankUsers(sponsored))
 	})
 
-	t.Run("a tank entry's enrollment reads back to the microsecond", func(t *testing.T) {
+	t.Run("a tank entry's enrollment reads back in UTC to the microsecond", func(t *testing.T) {
 		s := newStore(t)
 		row := makeTankRow(tree, child, 4, nil)
-		row.enrolledAt = time.Date(2026, 1, 1, 0, 0, 0, 123456000, time.UTC)
+		row.enrolledAt = time.Date(2026, 1, 1, 1, 0, 0, 123456000, time.FixedZone("UTC+1", 3600))
 		require.NoError(t, insertTank(ctx, s, row))
 
 		at, found, err := s.TankEnrollment(ctx, tree, child)
 
 		require.NoError(t, err)
 		assert.True(t, found)
-		assert.Equal(t, row.enrolledAt, at)
+		assert.Equal(t, time.Date(2026, 1, 1, 0, 0, 0, 123456000, time.UTC), at)
+	})
+
+	t.Run("a user who left the tank and came back reads the active entry's enrollment", func(t *testing.T) {
+		s := newStore(t)
+		left := makeTankRow(tree, child, 4, nil)
+		left.leftAt, left.leftByEventID = &tankTime, ptr(testNodeUUID(80))
+		left.enrolledAt = time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+		active := makeTankRow(tree, child, 6, nil)
+		active.enrolledAt = time.Date(2025, 7, 1, 0, 0, 0, 0, time.UTC)
+		for _, row := range []tankRow{left, active} {
+			require.NoError(t, insertTank(ctx, s, row))
+		}
+
+		at, found, err := s.TankEnrollment(ctx, tree, child)
+
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, active.enrolledAt, at)
 	})
 
 	t.Run("a left entry, another tree's entry and an unknown user read no tank enrollment", func(t *testing.T) {

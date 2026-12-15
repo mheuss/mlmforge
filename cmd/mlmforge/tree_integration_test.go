@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mlmforge/mlmforge/internal/networkengine"
 	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/stretchr/testify/require"
 )
@@ -432,6 +433,11 @@ func TestTreePlaceFromTank_PlacesATankedUserBackOnceThenLoads(t *testing.T) {
 	stored, err := platform.NewPostgresEventStore(pool).ReadStream(t.Context(), stream, 1, 0)
 	require.NoError(t, err)
 	require.Len(t, stored, 4)
+	row, err := networkengine.NewPostgresTreeStore(pool).GetNode(t.Context(), tree, child)
+	require.NoError(t, err)
+	require.NotNil(t, row, "active row of %s", child)
+	require.Equal(t, []any{root, 0, root}, []any{*row.ParentID, *row.Position, *row.SponsorID},
+		"parent, slot and sponsor of %s", child)
 
 	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "matrix"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())

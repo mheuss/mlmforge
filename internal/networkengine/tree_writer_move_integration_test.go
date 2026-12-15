@@ -42,7 +42,7 @@ func TestTreeWriter_TheEngineRefusesToMoveTheRoot(t *testing.T) {
 	}
 }
 
-// moveAt is after every enrollment the move tests write.
+// moveAt must fall after every enrollment the move tests write.
 var moveAt = writeTime.Add(48 * time.Hour)
 
 // moveThrough moves user under parent through a writer over engine.
@@ -96,22 +96,23 @@ func TestTreeWriter_AUnilevelMoveRestartsAsTheSameTree(t *testing.T) {
 	root, s, q, a, b := it.unilevelMoveFixture(t, tree)
 	writing := it.engine(t)
 
-	it.moveThrough(t, writing, tree, a, s, nil)
+	// s enrolled before b and has the lower ID, so only appending puts s after b.
+	it.moveThrough(t, writing, tree, s, a, nil)
 
-	it.requireStoredPlace(t, tree, a, s, nil, 2)
-	it.requireStoredPlace(t, tree, b, a, nil, 3)
-	it.requireStoredSponsor(t, tree, a, root)
-	it.requireStoredSponsor(t, tree, b, a)
+	it.requireStoredPlace(t, tree, s, a, nil, 2)
+	it.requireStoredPlace(t, tree, q, s, nil, 3)
+	it.requireStoredSponsor(t, tree, s, root)
+	it.requireStoredSponsor(t, tree, q, s)
 	reloaded := it.engine(t)
 	it.loadUnilevel(t, reloaded, tree)
 	for name, engine := range map[string]*EngineClient{"writing": writing, "reloaded": reloaded} {
-		children, err := engine.GetChildren(context.Background(), tree, s)
+		children, err := engine.GetChildren(context.Background(), tree, a)
 		require.NoError(t, err)
 		ids := make([]string, len(children))
 		for i, n := range children {
 			ids[i] = n.UserID
 		}
-		assert.Equal(t, []string{q, a}, ids, "children of s in the %s engine", name)
+		assert.Equal(t, []string{b, s}, ids, "children of a in the %s engine", name)
 	}
 	requireSameTree(t, writing, reloaded, tree, root, treeTypeUnilevel)
 }
@@ -174,8 +175,8 @@ func TestTreeWriter_AMatrixRemovalRefusedForRoomSucceedsAfterAMove(t *testing.T)
 	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit)
 	writing := it.engine(t)
 
-	it.moveThrough(t, writing, tree, matrixC, matrixX, intPtr(0))
-	it.requireStoredPlace(t, tree, matrixC, matrixX, intPtr(0), 2)
+	it.moveThrough(t, writing, tree, matrixC, matrixX, intPtr(1))
+	it.requireStoredPlace(t, tree, matrixC, matrixX, intPtr(1), 2)
 	it.requireStoredPlace(t, tree, matrixD, matrixC, intPtr(0), 3)
 	it.requireStoredSponsor(t, tree, matrixC, matrixA)
 	afterMove := it.engine(t)

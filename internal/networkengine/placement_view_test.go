@@ -3,10 +3,14 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // vrow is one hand-built get_subtree entry. parent and sponsor are "" for none.
@@ -204,4 +208,59 @@ func TestLoadTreeView_RefusesASubtreeOfAnotherUser(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "get_subtree's first entry is w") {
 		t.Fatalf("err = %v, want a refusal naming w", err)
 	}
+}
+
+func TestReadTakenSlots_ListsEachChildsSlot(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		treeType string
+		slots    []int
+		want     []int
+	}{
+		{treeTypeBinary, []int{1}, []int{1}},
+		{treeTypeMatrix, []int{2, 0}, []int{0, 2}},
+	} {
+		t.Run(tc.treeType, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, tc.treeType)
+			for i, slot := range tc.slots {
+				mustPlace(t, env, testUserUUID(10+i), intPtr(slot))
+			}
+			req := LoadRequest{TreeID: writerTree, TreeType: tc.treeType}
+			if tc.treeType == treeTypeMatrix {
+				width, spillover := 3, "breadth_first"
+				req.MatrixWidth, req.MatrixSpillover = &width, &spillover
+			}
+			w, engine := env.writer()
+			_, err := w.Load(ctx, req)
+			require.NoError(t, err)
+
+			got, err := readTakenSlots(ctx, engine, writerTree, writerRoot)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestReadTakenSlots_PassesADownlineErrorThrough(t *testing.T) {
+	engine := newFakeWriterEngine()
+	engine.downlineErr = errors.New("worker gone")
+
+	_, err := readTakenSlots(context.Background(), engine, writerTree, writerRoot)
+
+	require.ErrorContains(t, err, "read the children of "+writerRoot)
+	require.ErrorContains(t, err, "worker gone")
+}
+
+func TestResolvePolicy_HandsTheSlotReaderToTheRemovalPlanner(t *testing.T) {
+	slots := takenSlotsFunc(func(string) ([]int, error) { return []int{7}, nil })
+
+	p := resolvePolicy(treeShape{treeType: treeTypeBinary}, nil, slots)
+
+	r, ok := p.Removal.(v1Removal)
+	require.True(t, ok, "Removal = %T", p.Removal)
+	got, err := r.Slots.TakenSlots("p")
+	require.NoError(t, err)
+	assert.Equal(t, []int{7}, got)
 }

@@ -107,7 +107,7 @@ type TreeWriter struct {
 	engine    TreeRebuilder
 	locker    TreeLocker
 	consumer  *TreeEventConsumer
-	policy    func(treeShape, SponsorHistory) Policy
+	policy    func(treeShape, SponsorHistory, TakenSlots) Policy
 	lockWait  time.Duration
 }
 
@@ -469,10 +469,12 @@ func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeSha
 }
 
 // policyFor returns the placement policy for tree. It reads past sponsors
-// under ctx.
+// and a parent's taken slots under ctx.
 func (w *TreeWriter) policyFor(ctx context.Context, tree string, shape treeShape) Policy {
 	return w.policy(shape, sponsorHistoryFunc(func(user string) (string, bool, error) {
 		return w.store.SponsorOf(ctx, tree, user)
+	}), takenSlotsFunc(func(parent string) ([]int, error) {
+		return readTakenSlots(ctx, w.engine, tree, parent)
 	}))
 }
 

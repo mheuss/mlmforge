@@ -111,7 +111,7 @@ func plannedRemoval(t *testing.T, engine treeReader, tree string, shape treeShap
 	require.NoError(t, err)
 	p := removalIn(tree, shape.treeType, user)
 	p.Reason.Mode = mode
-	p.Steps, err = planRemoval(view, resolvePolicy(shape, nil), user, mode)
+	p.Steps, err = planRemoval(view, resolvePolicy(shape, nil, nil), user, mode)
 	require.NoError(t, err)
 	return p
 }

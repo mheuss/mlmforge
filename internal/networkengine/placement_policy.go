@@ -51,6 +51,11 @@ type SponsorChooser interface {
 	ChooseSponsor(v TreeView, h SponsorHistory, recruitID string, leaving map[string]bool) (string, error)
 }
 
+// TakenSlots reads which slots under a parent hold a live child.
+type TakenSlots interface {
+	TakenSlots(parentID string) ([]int, error)
+}
+
 // TankEntry is one holding-tank entry, as tank order reads it.
 type TankEntry struct {
 	UserID             string

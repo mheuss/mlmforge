@@ -5,6 +5,7 @@ import "fmt"
 // v1Removal plans the change set that removes one user.
 type v1Removal struct {
 	History  SponsorHistory
+	Slots    TakenSlots
 	sponsors SponsorChooser
 }
 

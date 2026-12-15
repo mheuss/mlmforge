@@ -315,15 +315,7 @@ func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeS
 	refused := func(err error) error {
 		return fmt.Errorf("plan the placement of %s in tree %s: %w; nothing was appended", user, tree, err)
 	}
-	view, err := loadTreeView(ctx, w.engine, tree, sponsor, shape.width)
-	if err != nil {
-		return platform.NewEvent{}, nil, refused(err)
-	}
-	steps, err := planPlacement(view, w.policyFor(ctx, tree, shape), user, sponsor, at.Unix())
-	if err != nil {
-		return platform.NewEvent{}, nil, refused(err)
-	}
-	parent, position, err := spilloverSlot(steps)
+	parent, position, err := w.chooseSpillSlot(ctx, tree, shape, w.policyFor(ctx, tree, shape), user, sponsor, at)
 	if err != nil {
 		return platform.NewEvent{}, nil, refused(err)
 	}
@@ -337,6 +329,21 @@ func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeS
 	}
 	event, err := newTreeEvent(EventTypeNodePlaced, payload)
 	return event, w.checkChange(tree, placedSteps(payload)), err
+}
+
+// chooseSpillSlot returns the parent and slot p chooses for user below sponsor
+// in the loaded tree.
+func (w *TreeWriter) chooseSpillSlot(ctx context.Context, tree string, shape treeShape, p Policy, user, sponsor string,
+	at time.Time) (string, *int, error) {
+	view, err := loadTreeView(ctx, w.engine, tree, sponsor, shape.width)
+	if err != nil {
+		return "", nil, err
+	}
+	steps, err := planPlacement(view, p, user, sponsor, at.Unix())
+	if err != nil {
+		return "", nil, err
+	}
+	return spilloverSlot(steps)
 }
 
 // spilloverSlot returns the parent and position of the single place step in steps.
@@ -471,9 +478,14 @@ func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeSha
 // policyFor returns the placement policy for tree. It reads past sponsors
 // under ctx.
 func (w *TreeWriter) policyFor(ctx context.Context, tree string, shape treeShape) Policy {
-	return w.policy(shape, sponsorHistoryFunc(func(user string) (string, bool, error) {
+	return w.policy(shape, w.historyOf(ctx, tree))
+}
+
+// historyOf reads past sponsors in tree under ctx.
+func (w *TreeWriter) historyOf(ctx context.Context, tree string) SponsorHistory {
+	return sponsorHistoryFunc(func(user string) (string, bool, error) {
 		return w.store.SponsorOf(ctx, tree, user)
-	}))
+	})
 }
 
 // HoldingTank returns the tree's holding tank in its policy's order. A non-nil

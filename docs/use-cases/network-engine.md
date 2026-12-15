@@ -1433,9 +1433,9 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 **Added:** Unreleased (MLM-1242, MLM-1177)
 **Files:** `internal/networkengine/tree_writer_from_tank.go`, `internal/networkengine/placement_v1_tank_sponsor.go`, `cmd/mlmforge/treewrite.go`
 
-**Problem:** A user in the holding tank has to go back into the tree, and their recorded sponsor may have left it.
+**Problem:** A user in the holding tank has to go back into the tree. Their recorded sponsor may have left it.
 
-**Solution:** `TreeWriter.PlaceFromTank` plans after catch-up. The policy's `TankSponsors` seam climbs `SponsorHistory` to the first sponsor with an active row. The slot is the request's parent and position, or the `Slots` seam's choice below that sponsor. The write appends an ordinary `tree.node_placed`, so replay and the tank projection need nothing new.
+**Solution:** `TreeWriter.PlaceFromTank` plans after catch-up. The policy's `TankSponsors` seam climbs `SponsorHistory` to the first sponsor with an active row. The slot is the request's parent and position, or the `Slots` seam's choice below that sponsor. The write appends an ordinary `tree.node_placed`. Replay and the tank projection need nothing new.
 
 **Usage:**
 ```go

@@ -220,7 +220,7 @@ func TestTreePlaceFromTankCmd_RefusesAPositionWithNoParent(t *testing.T) {
 	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u", "--position", "0")
 
 	require.EqualError(t, err, "--position was given with no --parent-id")
-	assert.Equal(t, networkengine.PlaceFromTankRequest{}, w.placeFromTank, "the writer was called")
+	assert.Equal(t, networkengine.PlaceFromTankRequest{}, w.placeFromTank, "request the writer recorded")
 }
 
 func TestTreePlaceFromTankCmd_RefusesAnEmptyParent(t *testing.T) {
@@ -229,7 +229,7 @@ func TestTreePlaceFromTankCmd_RefusesAnEmptyParent(t *testing.T) {
 	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u", "--parent-id", "")
 
 	require.EqualError(t, err, "--parent-id was given an empty value")
-	assert.Equal(t, networkengine.PlaceFromTankRequest{}, w.placeFromTank, "the writer was called")
+	assert.Equal(t, networkengine.PlaceFromTankRequest{}, w.placeFromTank, "request the writer recorded")
 }
 
 func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {

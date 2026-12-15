@@ -352,7 +352,7 @@ func TestTreeWrite_ARefusedPlacementExitsNonZeroAndAppendsNothing(t *testing.T) 
 	require.Len(t, stored, 1)
 }
 
-func TestTreeRemove_AMatrixTreeDefaultsToAttach(t *testing.T) {
+func TestTreeRemove_AMatrixTreeDefaultsToAttachAndTakesANamedMode(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
@@ -386,8 +386,9 @@ func TestTreeRemove_AMatrixTreeDefaultsToAttach(t *testing.T) {
 	stored, err = platform.NewPostgresEventStore(pool).ReadStream(t.Context(), "tree-"+tree, 1, 0)
 	require.NoError(t, err)
 	require.Len(t, stored, 5)
-	require.NoError(t, json.Unmarshal(stored[4].Payload, &removal))
-	require.Equal(t, networkengine.RemovalHoldingTank, removal.Reason.Mode)
+	var tanked networkengine.NodesChangedPayload
+	require.NoError(t, json.Unmarshal(stored[4].Payload, &tanked))
+	require.Equal(t, networkengine.RemovalHoldingTank, tanked.Reason.Mode)
 }
 
 func TestTreeRemove_AUnilevelTreeRefusesAPruningMode(t *testing.T) {

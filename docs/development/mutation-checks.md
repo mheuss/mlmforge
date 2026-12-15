@@ -361,7 +361,7 @@ the only thing that qualifies. `not obtained` is shared; `command -v
 golangci-lint found nothing` is not.
 
 This presents as a clean pass, which is why reading the suite does not find it.
-Delete the guard and read which message prints. The colour will not tell you.
+Delete the guard and read which message prints. The color will not tell you.
 
 **Grep for the message the mutation actually produces.** In testify v1.11.1,
 `assert.ErrorIs` prints two different messages. With a non-nil error that is
@@ -462,10 +462,10 @@ an append that landed.
 
 See [test-doubles.md](test-doubles.md).
 
-## Mutate the twin that decides the behaviour
+## Mutate the twin that decides the behavior
 
 A shared suite runs one case against every store twin. A mutation only proves
-something against a twin whose implementation can tell the correct behaviour
+something against a twin whose implementation can tell the correct behavior
 from the mutated one.
 
 `MemoryTreeStore` only appends rows. Its slice order is therefore the order the
@@ -609,9 +609,10 @@ Before marking a deleted case covered, name the function it exercised. Mutate
 that function and watch the covering case go red.
 
 HEU-864 mapped "DeleteNode does not cross tree boundaries" to a case written
-through `ProjectChange`. That path never calls the memory store's `deleteNode`.
-`UndoRootProjection` still did. Dropping the tree check from `deleteNode` passed
-the whole suite until a case drove the undo.
+through `ProjectRemoval`. That path never called the memory store's
+`deleteNode`. `UndoRootProjection` did. Dropping the tree check from
+`deleteNode` passed the whole suite until a case drove the undo. MLM-1251 later
+renamed `ProjectRemoval` to `ProjectChange` and removed `UndoRootProjection`.
 
 A rule written across several branches can be pinned for only one of them.
 Delete that branch and its test, and the rule goes unpinned for the branches
@@ -701,11 +702,11 @@ before its first.
 1. List the production files the change touched with
    `git diff --name-only --no-renames <base> <change>`, leaving out the tests.
    Without `--no-renames`, a renamed file shows only its new path. Swap the
-   ones that hold the behaviour the test is about. Leave a file unswapped when
+   ones that hold the behavior the test is about. Leave a file unswapped when
    anything still in the build needs a definition its base version lacks. That
    can be the new test or a production file you do not swap. Swap it and the
    build fails, naming the missing symbol. If that file also holds the
-   behaviour, the overlay cannot take one out without the other. Use the copy
+   behavior, the overlay cannot take one out without the other. Use the copy
    method above.
 2. Check that no commit after the change touched the files you swap.
    `git log <change>..HEAD -- <files>` should print nothing. Otherwise the
@@ -977,9 +978,9 @@ an insert loses the version race. It reads on a context detached from the
 caller's. The window it guards is a caller's context that ends between the
 lost insert and that read. No call to `Append` lands there on demand.
 `TestPostgresVersionConflict_ReadsTheStreamsVersionAfterTheCallersContextEnds`
-calls `versionConflict` with a context that is already cancelled, on a
+calls `versionConflict` with a context that is already canceled, on a
 stream with committed rows. It expects a `*ConcurrencyError` with the real
-version. Without the detached context, the read fails on the cancelled
+version. Without the detached context, the read fails on the canceled
 context and the test fails.
 
 ## A no-regression bar needs a differential against main

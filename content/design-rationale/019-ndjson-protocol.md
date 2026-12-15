@@ -64,8 +64,8 @@ The Rust `Request` struct deserializes `params` as `Box<serde_json::value::RawVa
 
 ### Error Code Taxonomy
 
-The worker returns an error code in the `error.code` field. There are 53 of
-them, grouped below by the area that raises them. Codes are shared across areas
+The worker returns an error code in the `error.code` field. The codes are
+grouped below by the area that raises them. Codes are shared across areas
 where the condition is the same, so each one is listed once.
 
 **Tree topology.** Raised by `tree_error_to_response` in `handlers/common.rs`,
@@ -85,14 +85,20 @@ which maps every `TreeError` variant, plus a few handler-level checks.
 | `TREE_EMPTY` | Operation requires at least one node and the tree has none |
 | `INVALID_WIDTH` | Configured matrix width is not valid |
 | `SPONSOR_NOT_FOUND` | Named sponsor does not exist. Also raised by board and streamline placement |
-| `USER_NOT_IN_HOLDING_TANK` | `place_from_tank` named a user who is not in the tank |
-| `USER_IN_HOLDING_TANK` | A matrix add or place named a user who is in the holding tank (HEU-930) |
-| `SPONSOR_IN_HOLDING_TANK` | `place_from_tank` named a user whose stored sponsor is still in the holding tank (HEU-998) |
 | `UNSUPPORTED_SPILLOVER` | The requested spillover strategy is not implemented for this tree type |
-| `SUBTREE_FULL` | Spillover found no open slot in the target subtree |
 | `SPONSORLESS_WITH_RECRUITS` | Cannot remove a node whose recruits outlive it when no sponsor of its own does. See [030](030-sponsor-continuity-on-removal.md) |
 | `SPONSOR_CYCLE` | A sponsor chain did not reach an end within the number of slots in the tree |
-| `NIL_USER_ID` | A tree add or place named the nil UUID as its user id. Also raised by streamline |
+| `NIL_USER_ID` | A `place_root` or `place` step named the nil UUID as its user id. Also raised by streamline |
+
+Since MLM-554, every node change to a unilevel, binary or matrix tree goes
+through a change set. A step refused for a reason in this table arrives as
+`CHANGE_STEP_REFUSED`, with the code named in its message. Go refuses some
+removals and placements before it sends a change set to the engine. Its
+refusals carry the codes `CANNOT_REMOVE_ROOT`, `HAS_CHILDREN`,
+`SPONSORLESS_WITH_RECRUITS`, `POSITION_REQUIRED` and `USER_IN_HOLDING_TANK`.
+Those refusals are Go errors and never cross the wire. Some engine rules share
+a name, such as `HAS_CHILDREN`. The engine's refusals arrive inside
+`CHANGE_STEP_REFUSED`.
 
 **Plan loading.** Raised by `handle_load_plan` and by the commission handlers'
 `require_plan` gate. See [028](028-commission-config-from-validated-state.md).
@@ -154,7 +160,7 @@ was.
 | Code | Meaning |
 |------|---------|
 | `INVALID_REQUEST` | Request JSON itself is malformed |
-| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). A unilevel `add_node` that carries a `position` gets it too, as does a check of it. A unilevel tree has no slots (MLM-1204). A unilevel, binary or matrix `add_root` that carries a `position` gets it, as does a check of it (MLM-1219). A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207) |
+| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step is accepted and dropped today. So is any `position` on a `place_root` step. MLM-1281 will refuse both with `INVALID_PARAMS`. A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207) |
 | `MISSING_PARAM` | A required parameter is absent |
 | `INVALID_UUID` | A user ID is not a valid UUID |
 | `UNKNOWN_OP` | Unrecognized operation name |
@@ -175,11 +181,11 @@ match on specific codes without parsing error message strings.
 
 ### Panic Recovery
 
-The worker's main loop wraps each `dispatch` call in `panic::catch_unwind`. If a handler panics, the worker returns an `INTERNAL_ERROR` response and continues processing the next request.
+The worker's main loop wraps each `dispatch` call in `panic::catch_unwind`. If a handler panics, the worker returns an `INTERNAL_ERROR` response and continues processing the next request. `check_change` and `apply_change` are the exception, described below.
 
 Without this, a panic in any handler would crash the process. The Go side would see EOF on stdout and need to restart the worker. With catch_unwind, one bad request does not break the connection. The Go caller gets a typed error and can decide whether to retry or surface it.
 
-`AssertUnwindSafe` is used because the handler takes `&mut WorkerState`. This is safe in practice because a panicking handler does not produce a partial state mutation. Tree operations are atomic (insert or error, never partial insert). Plan loading replaces the entire plan.
+`AssertUnwindSafe` is used because the handler takes `&mut WorkerState`. `check_change` and `apply_change` catch their own panics first. A panic there can leave the tree half-changed. A journal restore that fails leaves it the same way. Either way the worker marks that structure unusable. That call and every later op on it answer `TREE_UNUSABLE` until `drop_structure` removes it. A create under that name answers `TREE_EXISTS`.
 
 ### Context Cancellation
 

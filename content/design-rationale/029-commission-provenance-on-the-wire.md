@@ -185,7 +185,7 @@ enrollment order are not recoverable from an ordered list of ancestor IDs, and
 the reason is sharper than "not in the snapshot": a walk records ancestors by
 parent edge, and both of these read a node's children by sponsor edge.
 `get_upline` follows parent, `get_sponsored` reads the node's own sponsored
-list, and `add_node` takes the two separately. No amount of recorded path
+list, and a `place` step takes the two separately. No amount of recorded path
 closes it.
 
 HEU-556 settled this. The record is to state both outcomes, and to store the

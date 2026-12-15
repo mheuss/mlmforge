@@ -31,18 +31,19 @@ put rather than only what came back.
 ## Embedding carries the gaps with it
 
 `MemoryTreeStore` ignored `context.Context` entirely until HEU-798.
-`PostgresTreeStore` honours it, because a pool does. A double wrapping the
+`PostgresTreeStore` honors it, because a pool does. A double wrapping the
 memory store therefore could not see a cancellation, whatever the test was
 called.
 
-A test asserting that a compensating write survives a cancelled context passed
+A test asserting that a compensating write survives a canceled context passed
 against an implementation with no shield at all, because the double it embedded
 could not tell the two apart.
 
 When a double stands in for the production implementation, it has to model the
-behaviour under test even where the embedded type omits it. The example below
-was written while the gap existed. It is kept for the order of its two records.
-That order still matters now that the embedded store refuses too:
+behavior under test even where the embedded type omits it. The example below
+was written while the gap existed. MLM-1251 later removed the store method it
+wraps. It is kept for the order of its two records. That order still matters
+now that the embedded store refuses too:
 
 ```go
 func (c *deleteRecordingStore) UndoRootProjection(ctx context.Context, treeID, userID string, eventVersion int64) error {
@@ -178,7 +179,9 @@ a valid payload, use `INTERNAL_ERROR` with the message "handler panicked
 unexpectedly". Check the worker's panic reply before copying the message.
 
 Read from the worker for HEU-949 on 2026-11-13. Its dispatch loop gives that
-reply for any request whose handler panics.
+reply for any request whose handler panics. A panic inside `check_change` or
+`apply_change` never reaches the dispatch loop. Those handlers answer
+`TREE_UNUSABLE` and leave the tree unusable.
 
 A setup can come from a stored snapshot as well as from writes. The writer
 loads from its snapshot store. So an edited snapshot is a state the writer can
@@ -235,7 +238,7 @@ the code under test and false at the worker, or the reverse.
 Found in review for HEU-1130 on 2026-11-26. The matrix search stopped at 6
 writes after creating the tree. The adversarial reviewer reached
 `SPONSORLESS_WITH_RECRUITS` on the raw worker in 8 such writes. Two of them were
-`place_from_tank`, which the writer never sends.
+`place_from_tank`, which the writer never sent. MLM-1252 removed that op.
 
 ## A double that ends the path leaves nothing past it to assert
 
@@ -270,8 +273,8 @@ both.
 
 Found in final review for HEU-1058 on 2026-11-17. The fake's matrix removal
 check refused nothing once a pruning mode was set. Its own removal refused the
-root and an absent user, as the worker's check does. Agreement cases now pin
-it.
+root and an absent user, as the worker's check did. Agreement cases pinned it
+until MLM-1252 removed the check.
 
 ## Pin a restore refusal against an edited worker snapshot
 
@@ -327,7 +330,7 @@ sponsor-chain checks.
 ## Before you move a check in a double, list the real engine's whole sequence
 
 A check moved to match one ordering can land wrong against another. The new
-place is right against the neighbour you were looking at. It can be wrong
+place is right against the neighbor you were looking at. It can be wrong
 against a check further along.
 
 Read the real engine's handler end to end before you move a check. Write
@@ -336,11 +339,11 @@ every validation check, each in the order the engine runs it. Then put the
 double's checks beside that list and compare the two.
 
 Found for MLM-1214 on 2026-12-01. Two fixes in a row each placed a new
-restore check correctly against one neighbour and wrongly against another.
+restore check correctly against one neighbor and wrongly against another.
 The first fix put the check ahead of the missing-field checks. The second
 put it ahead of the matrix width check. The worker ran both of those first.
 
-## Check a canonicalised key for a collision before you merge it
+## Check a canonicalized key for a collision before you merge it
 
 A double that rewrites map keys into a canonical form can merge two spellings
 of one key without a word. The last key written wins. The double then accepts
@@ -402,11 +405,12 @@ shape passes for all of them.
 Write down the wrong rules a rewrite could plausibly use. Check each shape
 against each of them. Add shapes until every wrong rule fails at least one.
 
-A tank that lists two users twice shows it. The worker names the user whose
-second entry comes first. On A, B, B, A it names B. A scan from the end also
-names B. On A, B, A, B it names A. A count-first scan also names A. That scan
+A tank that listed two users twice showed it. The worker named the user whose
+second entry came first. On A, B, B, A it named B. A scan from the end also
+named B. On A, B, A, B it named A. A count-first scan also named A. That scan
 names the first user in tank order with more than one entry. Each shape alone
-let one wrong rule through. The pair caught both.
+let one wrong rule through. The pair caught both. Snapshot format 2 took the
+tank out of matrix snapshots, so neither side makes this check now.
 
 A count works the same way. A shape where two rules give the same count does not
 pin the count. Add a shape where they differ.
@@ -477,15 +481,15 @@ too much. Loosen the condition the counter tests and it counts a superset of the
 same cases. The count can only rise, so the floor still passes. Where a looser
 condition would matter, say so in the PR. Pin the count with a ceiling only when
 a rise would mean a defect. Used for HEU-1114 on 2026-11-25. Counting results
-with one slot-changing relocation instead of two would raise 575 to 781. The
-floor is 450.
+with one slot-changing relocation instead of two would have raised 575 to 781.
+The floor was 450. MLM-1252 deleted that sweep.
 
 Choose each step from the real engine's state, never the fake's. A mutated fake
 then gets the same cases as the real one. Its counts can be compared.
 
 Used for HEU-1090 on 2026-11-23. The HEU-1083 sweep caught its weakest mutant on
 2 seeds in 300. Aiming removals at the nodes with the most children raised that
-to 12 in 200. One seed in four stays unbiased.
+to 12 in 200. One seed in four stayed unbiased.
 
 ## A lenient decode in a probe hides a shape difference
 
@@ -496,8 +500,8 @@ engines can write different shapes and the probe still reports agreement.
 When the shape matters, compare the raw keys as well as the decoded values.
 
 Found in final review for HEU-1083 on 2026-11-20. A generated sweep compared the
-fake's holding tank with the worker's this way. It missed that the fake leaves
-the key out where the worker writes an empty list. Filed as HEU-1092.
+fake's holding tank with the worker's this way. It missed that the fake left
+the key out where the worker wrote an empty list. Filed as HEU-1092.
 
 ## Mirror checked arithmetic with an explicit guard
 
@@ -572,8 +576,7 @@ The writer fake computes `ChildCount`, `DownlineCounts` and the unilevel
   later sibling up one.
 
 An agreement test compares every field the worker returns for a position. It
-runs on all three tree types, before and after a removal and a restore. The
-HEU-1090 sweep compares the counts too.
+runs on all three tree types, before and after a removal and a restore.
 
 Decided for MLM-1115 on 2026-12-03. The fake returned 0 and an empty map for
 every user. It returned a unilevel position of 0 for every child.
@@ -588,7 +591,6 @@ position order.
 The fake now sorts each parent's children by `Position` before it walks them.
 An agreement test compares the whole downline with the worker's on all three
 tree types, before and after a removal and a restore. Its layouts put user-ID
-order and position order apart at every level it compares. The HEU-1090 sweep
-compares the root downline too.
+order and position order apart at every level it compares.
 
 Decided for MLM-1222 on 2026-12-03.

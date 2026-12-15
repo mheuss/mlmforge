@@ -122,11 +122,11 @@ different input.
 
 ## Tombstone Deletion
 
-Removed nodes are tombstoned: cleared to `Uuid::nil()` with empty fields, then added to the free list. The slot is reused by the next `add_root` or `add_node`.
+Removed nodes are tombstoned: cleared to `Uuid::nil()` with empty fields, then added to the free list. The next node placed in the tree reuses the slot.
 
 Clear the slot on removal. This releases heap allocations (the children Vec) and marks the slot as dead so stale data is never accidentally read.
 
-Removal is leaf-only. Removing a node with children returns an error. The caller must remove children first, working from leaves up. `remove_node` refuses the root on every tree type.
+A change set removes nodes with three step kinds. `detach_leaf` removes a node with no children and refuses a node that has children. `detach_node` removes one node and leaves its children without a parent. A later step in the same set must move them, or the set is refused. `detach_subtree` removes a node and every node below it. All three refuse the root.
 
 A live node never holds `Uuid::nil()`. Every mutation that adds a user to a tree refuses it with `NilUserId`. The streamline engine refuses it before it touches any state. (HEU-710)
 
@@ -142,11 +142,11 @@ Where the cost lands, read on 2026-10-19:
 - The other commission calculators walk through `walk_upline`, `bfs_downline`, `get_sponsored` and `get_sponsor`, which index `nodes` directly. Stairstep also calls `get_parent` once per breakaway, which reaches `node()` twice.
 - Rank evaluation calls `get_children` from the leg-volume and leg-quality predicates, once per predicate it evaluates.
 - Rank evaluation also orders users by depth. It calls `get_position` once per user in each tree that holds the user. Binary and matrix `get_position` call `node()` once.
-- Mutations call `node()` and `node_mut()` a fixed number of times per operation. Matrix removal is the exception. It reads every node in the removed or promoted subtree.
+- Change-set steps call `node()` and `node_mut()` on the nodes they touch. A `detach_subtree` step reads every node in the subtree it detaches. After the steps, every node below a placed or moved node whose depth changed is rewritten through `node_mut()`. A `promote_earliest` removal moves a whole subtree up one level, so each node in it pays that cost. Read 2026-12-14.
 
 Rerun both measurements before changing these asserts back.
 
-A panic here reaches the worker's `catch_unwind` and answers `INTERNAL_ERROR`. Nothing restores the engine's state. A panic partway through a mutation leaves it as the handler had left it. A freed-slot read is a bug. A loud failure beats a silently wrong payout.
+When this assert panics inside `check_change` or `apply_change`, the change handler catches the panic. It marks the tree unusable and answers `TREE_UNUSABLE`. A journal restore that fails does the same. Later ops on that tree answer `TREE_UNUSABLE` until `drop_structure` clears it. A create under that name answers `TREE_EXISTS`. A panic in any other op reaches the worker's `catch_unwind` and answers `INTERNAL_ERROR`. After a panic, nothing restores the engine's state. A freed-slot read is a bug. A loud failure beats a silently wrong payout.
 
 ## Testing Conventions
 
@@ -275,7 +275,8 @@ git grep -nE 'treeType(Unilevel|Binary|Matrix)|"(unilevel|binary|matrix)" =>' --
 Some of those branches refuse a type they do not name. Others fall through to a default that treats it like another type. Among them:
 
 - Refuse: the worker's `create_tree` and `restore_snapshot` dispatches, `supportedTreeTypes`, `validateNodes`' slot-rule switch, and `checkNodePlacedShape`.
-- Fall through: `placementCheck` in the writer, the consumer's placement call, and its position comparison. A new type with slots would be checked without its position and projected with it.
+- Fall through: the writer's `Remove`. It plans a leaf removal for every type but matrix.
+- Fall through: the `nodes_changed` move check. It treats every type it does not list as having no slots. A new type with slots would have its removals planned as leaf removals. Its moves would be refused when they carry a position.
 - Fall through: `snapshot_label` in the worker. A type it does not name skips the array check in `restore_snapshot` (MLM-1148).
 
 A refusal fails at runtime, not in a test. A fall-through does not fail at all.
@@ -297,7 +298,7 @@ A property test that only asserts something holds after each op passes just as
 well when the ops stop doing anything. Twice on the restore-validation branch,
 the net looked complete and mostly tested an empty engine.
 
-* Streamline. At the time, only a stream owner could sponsor an enrolment. With
+* Streamline. At the time, only a stream owner could sponsor an enrollment. With
   sponsors drawn from all members, about half of adds failed and runs stayed
   near four members.
 * Board plan. Removed members stay in `sponsor_map`. Once every member was
@@ -404,9 +405,9 @@ All tree-layer types (including BoardPlanEngine) must remain serde-serializable.
 
 `enrolled_at` is Unix seconds (i64) throughout the engine. Not milliseconds, not nanoseconds.
 
-It is also load-bearing, not just descriptive. `MatrixTree` picks the promotion target on node removal with `min_by_key(enrolled_at)`, so the value decides *who moves up* when someone leaves. Anything that rebuilds a tree — reload, snapshot restore, migration — must carry `enrolled_at` through unchanged. Lose it or shift it and the tree still looks structurally correct, then promotes the wrong distributor on the next removal, with commission consequences and no error anywhere.
+It is also load-bearing, not just descriptive. A `promote_earliest` matrix removal moves the removed node's earliest-enrolled child into its slot, so the value decides *who moves up* when someone leaves. Ties go to the lowest slot. The Go removal planner reads the value from the engine. Anything that rebuilds a tree — reload, snapshot restore, migration — must carry `enrolled_at` through unchanged. Lose it or shift it and the tree still looks structurally correct, then promotes the wrong distributor on the next removal, with commission consequences and no error anywhere.
 
-Assert it explicitly in round-trip tests. HEU-534 shipped a matrix reload where the value travelled correctly but nothing checked it; zeroing it during replay left the entire Go package green.
+Assert it explicitly in round-trip tests. HEU-534 shipped a matrix reload where the value traveled correctly but nothing checked it; zeroing it during replay left the entire Go package green.
 
 ## Rank Evaluation: Empty `qualification.structures`
 
@@ -454,9 +455,7 @@ A filter selects on the *test function's* name, and a suite's tests are not all 
 
 `message_contains` matches a substring. It cannot anchor the end of the message.
 
-So a new error message that starts with an older message's whole text makes the older fixture match both. HEU-1009 added `HoldingTankSponsorNil`. Its message reads "holding tank entry {position} names the nil UUID as its sponsor". `HoldingTankUserNil` reads "holding tank entry {position} names the nil UUID". The nil-user fixture's `message_contains` now matches both refusals.
-
-That fixture still passes for the right reason today. Its entry has no sponsor, and the nil-user loop runs before the nil-sponsor loop. The fixture alone no longer tells the two refusals apart.
+So a new error message that starts with an older message's whole text makes the older fixture match both. HEU-1009 hit this. It added a nil-sponsor refusal for holding-tank entries whose message began with the whole text of the nil-user refusal. The nil-user fixture's `message_contains` then matched both. Both refusals were removed with the engine's holding tank.
 
 When you add a sibling variant, make its message differ from the older one before the older text ends. Otherwise, pin the distinction in a Rust unit test that asserts the variant.
 
@@ -947,15 +946,15 @@ Every load runs `preflight` over the store's active rows before it restores a sn
 
 ### A root's stored sponsor is dropped on reload
 
-`AddRoot` takes no sponsor and the engine root carries `sponsor: None`. So whatever `sponsor_id` a depth-0 row holds is projection metadata, not a replay input, and reload discards it. Round-tripping a tree therefore does not preserve the root's stored sponsor.
+A `place_root` step takes no sponsor, and the engine root carries `sponsor: None`. So whatever `sponsor_id` a depth-0 row holds is projection metadata, not a replay input, and reload discards it. Round-tripping a tree therefore does not preserve the root's stored sponsor.
 
 Preflight deliberately exempts that field from every check a non-root gets: no nil check, no self-reference check, no existence check. Validating it would reject rows the engine can restore perfectly well, and counting it as a sponsor link makes the root wait on a member it sponsors, which rejects the whole tree as a cycle.
 
-Root **parent** and **position** are the opposite: `AddRoot` accepts neither, so a depth-0 row carrying either describes a topology the engine cannot reproduce, and preflight rejects it.
+Root parent and position are the opposite. `place_root` has no parent or position field. A depth-0 row carrying either describes a topology the engine cannot reproduce. Preflight rejects it.
 
 ### Preflight refuses a sponsor cycle
 
-A load replays in stream order. The rows' own order does not matter to it. Every tree type resolves the sponsor when it adds a node (`unilevel.rs`, `binary.rs`, `matrix.rs`), so the stream already has each sponsor ahead of the members they recruited.
+A load replays in stream order. The rows' own order does not matter to it. A `place` step resolves the sponsor when it adds a node, so the stream already has each sponsor ahead of the members they recruited.
 
 Preflight refuses two kinds of loop.
 
@@ -964,15 +963,15 @@ Preflight refuses two kinds of loop.
 
 A loop through both kinds is legal (MLM-1277). A `promote_earliest` removal can move a member above their own sponsor. With 6 above 4, 4 above 5, and 6 sponsored by 5, the links run 6, 5, 4, 6. Preflight once looked for an order that put each member after both their parent and their sponsor. No such order exists for that tree, so it could never be loaded or changed again.
 
-Every tree type reports a missing sponsor as `SponsorNotFound` → `SPONSOR_NOT_FOUND`, and a missing parent as `USER_NOT_FOUND`. The parent is checked first, so a placement missing both reports the parent. Before HEU-940, unilevel and binary reported a missing sponsor as `USER_NOT_FOUND`, so older logs show that code for this fault.
+A placement whose sponsor is missing is refused with `CHANGE_STEP_REFUSED`, and the message names the rule `SPONSOR_NOT_FOUND`. A missing parent names `USER_NOT_FOUND`. The parent is checked first, so a placement missing both names the parent. Before HEU-940, unilevel and binary reported a missing sponsor as `USER_NOT_FOUND`, so older logs show that code for this fault.
 
 `preflight` keeps only `orderBySponsor`'s error.
 
 ### Matrix and binary require a position on every non-root row
 
-Matrix reload replays through `add_node_at`, which takes an explicit slot. Binary replay passes `position` through `add_node`. Both reject a nil position at preflight rather than defaulting to 0, because a silent 0 places the node in the wrong slot and the divergence is invisible afterwards.
+Reload replays each matrix and binary placement as a `place` step that carries the event's `position`. Preflight rejects a nil position on either type rather than defaulting to 0. A silent 0 places the node in the wrong slot, and the divergence is invisible afterwards.
 
-Unilevel carries no position. It appends to the parent's child list. Preflight rejects a unilevel non-root row that has a position, the same way it rejects a root that has one (HEU-563). A unilevel `add_node` that carries a `position` gets `INVALID_PARAMS` from the worker. So does a check of it (MLM-1204). An `add_root` that carries a `position` gets `INVALID_PARAMS` on unilevel, binary and matrix trees, and so does a check of it (MLM-1219). A null position counts as carrying one in both cases.
+Unilevel carries no position. It appends to the parent's child list. Preflight rejects a unilevel non-root row that has a position, the same way it rejects a root that has one (HEU-563). A unilevel `place` step with a numeric position is refused with `CHANGE_STEP_REFUSED`, and the message names the rule `POSITION_NOT_ALLOWED`. A `check_change` of it is refused the same way. A `null` position on a unilevel step, and any position on a `place_root` step, are accepted and dropped today (MLM-1281).
 
 ### Why preflight validates everything before mutating anything
 
@@ -982,7 +981,7 @@ A load checks its input in two phases. `validateTreeConfig` checks the shape bef
 
 ### Matrix events carry authoritative placement (HEU-553)
 
-`node_placed` events are the single statement of placement. The payload requires `tree_type`. Matrix and binary events require an explicit `position`. Unilevel events must omit it. The consumer rejects an event that fails a payload check before either projection, so those rejections land nowhere. The rejected payload classes: wrong stream, unknown type, missing position, negative position, matrix position above the u8 ceiling (255), binary position outside 0..1, unilevel position present. All but the first are `node_placed`'s own. The stream check is shared: `root_added` and `node_removed` reject a mismatched stream too, through the same helper. Placements project through `apply_change`, so the engine applies exactly the stored parent and position. The engine refuses a double-claimed slot before the store is written. A partial unique index (migration 000004) refuses the insert behind it.
+`node_placed` events are the single statement of placement. The payload requires `tree_type`. Matrix and binary events require an explicit `position`. Unilevel events must omit it. The consumer rejects an event that fails a payload check before either projection, so those rejections land nowhere. The rejected payload classes: wrong stream, unknown type, missing position, negative position, matrix position above the u8 ceiling (255), binary position outside 0..1, unilevel position present. All but the first are `node_placed`'s own. The stream check is shared: `root_added` and `nodes_changed` reject a mismatched stream too, through the same helper. Placements project through `apply_change`, so the engine applies exactly the stored parent and position. The engine refuses a double-claimed slot before the store is written. A partial unique index (migration 000004) refuses the insert behind it.
 
 These limits remain:
 
@@ -1001,7 +1000,7 @@ Matrix reload is no longer blocked by the placement divergence HEU-553 fixed.
 
 Migration 000007 adds `removed_by_event_id`. `ProjectChange` writes it in the tombstone's own statement. The stamp lands with the tombstone or not at all. The column is null while the row is active. A rejection's soft delete leaves it null. That soft delete undoes an insert. It is not a removal (HEU-850).
 
-`GetNodeByRemovalEvent` reads the row a given removal event stamped, scoped to one tree. When one event has stamped more than one row, the newest tombstone wins. `GetNodeIncludingRemoved` uses the same rule. On equal removal times, both return the highest id (HEU-803). For `GetNodeByRemovalEvent`, a stamped row with no removal time sorts ahead of every tombstone (HEU-844). The id order is defined for canonical hyphenated UUIDs. A redelivered removal arriving after the user was placed again is below the tree's projected version. On a tree with a projection row, the consumer refuses it before the engine call, so no second stamp lands. `ProjectChange` refuses it too (HEU-857). A tree created before migration 000009 has no projection row, so neither check refuses the removal there. The consumer applies a removal in the engine before the store write. When the engine refuses it, no stamp lands.
+`GetNodeIncludingRemoved` reads a user's row in one tree, tombstoned or not. An active row wins over any tombstone. Among tombstones the newest wins. On equal removal times, it returns the highest id (HEU-803). The id order is defined for canonical hyphenated UUIDs. A redelivered removal arriving after the user was placed again is below the tree's projected version. On a tree with a projection row, the consumer refuses it before the engine call, so no second stamp lands. `ProjectChange` refuses it too (HEU-857). A tree created before migration 000009 has no projection row, so neither check refuses the removal there. The consumer applies a removal in the engine before the store write. When the engine refuses it, no stamp lands.
 
 The stamp says which event removed a row. It does not order several removals of the same user. HEU-789 asks that question.
 
@@ -1027,24 +1026,24 @@ Each write holds a per-tree Postgres advisory lock from before the load until pr
 
 ### The engine is scratch
 
-Each invocation starts a worker. It rebuilds the tree in the worker from the tree's event stream, under the lock, starting from a stored snapshot when one is usable. It discards the worker on exit. The engine's jobs in a write are to check the mutation and to compute a removal's moved recruits. What HEU-789 and HEU-813 record as unreachable under the writer holds only while the engine is scratch. So does HEU-777's repair, which redelivers a removal to an engine rebuilt from the stream. A service that keeps an engine in memory reopens HEU-789, HEU-813 and that repair.
+Each invocation starts a worker. It rebuilds the tree in the worker from the tree's event stream, under the lock, starting from a stored snapshot when one is usable. It discards the worker on exit. The engine gives the removal planner a view of the tree. It checks the change set, then applies it. What HEU-789 and HEU-813 record as unreachable under the writer holds only while the engine is scratch. So does HEU-777's repair, which redelivers a removal to an engine rebuilt from the stream. A service that keeps an engine in memory reopens HEU-789, HEU-813 and that repair.
 
 ### The projected version
 
-The store records one version per tree, the stream version its rows reflect, in `tree_projections` (migration 000009). `ProjectInsert`, `ProjectChange` and `ProjectRejection` check it in the same transaction as their row writes. An event below it is refused with `ProjectionRefusedError` and writes nothing. An event at it runs the existing redelivery logic, which writes nothing for an event the store already holds. A removal at the projected version can find that its tombstone matches no active row. It then writes nothing if the rows its event stamped in the tree are exactly its removed users (HEU-935). Any other set of stamped rows, or none, is an error. Both stores return that error as `RemovalMismatchError`. They return the same type when the tombstone matched some of the removed users but not all (HEU-1049). `TreeStore` declares no write that skips the check (HEU-864). Trees created before migration 000009 have no projection row, and the writer refuses them once their stream passes version 1. `ProjectChange` and `ProjectRejection` read the tombstone time with `clock_timestamp()` after taking the projection lock. A write that waited on the lock is not stamped with its transaction's start time (HEU-866).
+The store records one version per tree, the stream version its rows reflect, in `tree_projections` (migration 000009). `ProjectInsert`, `ProjectChange` and `ProjectRejection` check it in the same transaction as their row writes. An event below it is refused with `ProjectionRefusedError` and writes nothing. An event at it runs the existing redelivery logic, which writes nothing for an event the store already holds. A removal at the projected version can find that its tombstone matches no active row. It then writes nothing if the rows its event stamped in the tree are exactly its removed users (HEU-935). The users its event entered in the holding tank must also be exactly the users it sends there. Any other set of stamped rows, or none, is an error. So is any other set of tank entries. Both stores return that error as `RemovalMismatchError`. They return the same type when the tombstone matched some of the removed users but not all (HEU-1049). `TreeStore` declares no write that skips the check (HEU-864). Trees created before migration 000009 have no projection row, and the writer refuses them once their stream passes version 1. `ProjectChange` and `ProjectRejection` read the tombstone time with `clock_timestamp()` after taking the projection lock. A write that waited on the lock is not stamped with its transaction's start time (HEU-866).
 
 ### Before the append
 
 - Version 1 of a tree's stream records the tree type. For a matrix it also records the width and spillover. Every later write reads the shape from there. A version 1 that is not a complete `root_added` refuses the write.
-- `HandleEvent` takes the shape that version 1 records. The consumer refuses a placement or removal whose `tree_type` disagrees with it. That refusal is unprojectable and comes before any store or engine call. `reject-event` can then clear it. A removal with no `tree_type` still passes on a unilevel or binary tree. An event the store applied before HEU-942 is different. A mismatched removal stays stuck. So does a mismatched placement whose row passes the load's preflight, because only replay refuses it.
-- The consumer refuses a `root_added`, `node_placed` or `node_removed` whose `user_id`, `parent_id` or `sponsor_id` is not a canonical UUID (HEU-933). Canonical means the value equals `uuid.Parse(value).String()`. That value is lowercase and hyphenated, with no `urn:uuid:` prefix and no braces. It also refuses the nil UUID in those fields, except as a root's `sponsor_id`. The refusal is unprojectable and comes before any store or engine call. `reject-event` can then clear it. Replay runs the same ID checks. An event the store applied before HEU-933 with a non-canonical ID now fails replay. Replay's refusal is not evidence. `reject-event` cannot clear such an event when replay is the only check that refuses it. A stored row whose user or sponsor ID is the nil UUID is still cleared, because the load preflight refuses it before replay. A tree whose usable snapshot already covers such an event still loads, because replay starts after the snapshot. Found by reading the code on 2026-10-20. No test pinned it then.
+- `HandleEvent` takes the shape that version 1 records. The consumer refuses a placement or `nodes_changed` whose `tree_type` disagrees with it. That refusal is unprojectable and comes before any store or engine call. `reject-event` can then clear it. A `nodes_changed` with no `tree_type` is refused too. An event the store applied before HEU-942 is different. A mismatched placement whose row passes the load's preflight stays stuck, because only replay refuses it.
+- The consumer refuses a `root_added`, a `node_placed` or a `nodes_changed` step whose `user_id`, `parent_id` or `sponsor_id` is not a canonical UUID (HEU-933). Canonical means the value equals `uuid.Parse(value).String()`. That value is lowercase and hyphenated, with no `urn:uuid:` prefix and no braces. It also refuses the nil UUID in those fields, except as a root's `sponsor_id`. The refusal is unprojectable and comes before any store or engine call. `reject-event` can then clear it. Replay runs the same ID checks. An event the store applied before HEU-933 with a non-canonical ID now fails replay. Replay's refusal is not evidence. `reject-event` cannot clear such an event when replay is the only check that refuses it. A stored row whose user or sponsor ID is the nil UUID is still cleared, because the load preflight refuses it before replay. A tree whose usable snapshot already covers such an event still loads, because replay starts after the snapshot. Found by reading the code on 2026-10-20. No test pinned it then.
 - `TreeWriter` does not take the label from its caller. It copies it from version 1. So a mismatched label can only come from an event appended without the writer.
 - `add-root` on a stream that already has a version 1 is refused when its type, matrix width or spillover differs from what version 1 records. A matrix flag on a non-matrix tree is refused. Matrix flags left off the request match. On an empty stream the check runs again under the lock. A root that landed between the first check and the lock is what the second check compares against.
 - A matrix `Place` with no parent and no position takes its slot from the tree's policy (MLM-1253). The writer plans it after catch-up, from `get_subtree` of the sponsor. It appends a `node_placed` that names the chosen parent and position, so replay needs no policy. A matrix request with only one of parent and position is refused with `POSITION_REQUIRED`. A unilevel or binary request with no parent is refused the same way. So is a binary request with no position. v1 chooses no placement for those types.
 - Removing a tree's root is refused with `CANNOT_REMOVE_ROOT`. Nothing is appended. The root is always the company (Michael, 2026-12-08, MLM-1259). That replaces his 2026-09-23 ruling, which let a unilevel or binary root be removed and replaced. A stream whose root removal was projected under the old ruling now fails replay. `reject-event` cannot clear it. Wipe that database. No live installation existed when the rule changed.
 - The writer reads the tree's projected version and its active rows in one consistent read. It builds the tree from the stream through that version, then reads the stream's last version. It goes ahead only when the last version is the projected version or one past it. A tree with no projection row whose stream ends past version 1 is refused with `ProjectionMissingError`, unless the stream ends with a pending rejection. Any other mismatch is refused with `StreamMovedError`. Neither appends anything.
-- The stream's last event is redelivered through `HandleEvent`. Under the lock it is the only event that can be unprojected. The one exception is the event a pending rejection names. Catch-up redelivers only `tree.root_added`, `tree.node_placed`, `tree.node_removed` and `tree.event_rejected`. A rejection is redelivered only when the store has applied it. A write or `tree load` on a stream ending in a rejection the store is one or two versions behind is refused with `RejectionPendingError`, which names `tree reject-event`. A wider gap is refused with `StreamMovedError`, or `ProjectionMissingError` when the tree has no projection row (HEU-850). A last event of any other type refuses the write before `HandleEvent` is called. `HandleEvent` returns nil for a type it does not project. Calling it would report that event as projected.
-- `check_mutation` asks the engine whether the mutation would succeed. The worker runs the check functions the mutating ops call first. That is why no refusal rule is copied into Go.
+- The stream's last event is redelivered through `HandleEvent` when it is one past the projected version. Under the lock it is the only event that can be unprojected. The one exception is the event a pending rejection names. Catch-up accepts `tree.root_added`, `tree.node_placed`, `tree.nodes_changed` and `tree.event_rejected` as the stream's last event. It never redelivers a rejection. A rejection the store has applied sits at the projected version. Catch-up checks its target. A write or `tree load` on a stream ending in a rejection the store is one or two versions behind is refused with `RejectionPendingError`, which names `tree reject-event`. A wider gap is refused with `StreamMovedError`, or `ProjectionMissingError` when the tree has no projection row (HEU-850). A last event of any other type refuses the write before `HandleEvent` is called. `HandleEvent` returns nil for a type it does not project. Calling it would report that event as projected.
+- `check_change` asks the engine whether the change set would apply. The worker runs the same steps and final-state checks as `apply_change`, then undoes them. The writer does not predict whether the engine will accept the change set. Go's policy and payload checks still refuse some of the same shapes before the engine sees them.
 
 ### Three outcomes for an append
 
@@ -1055,7 +1054,7 @@ The store records one version per tree, the stream version its rows reflect, in 
 - No event: treated as not appended. The error states only what the read found. A caller cancelled during COMMIT can see the commit fail while the server finishes it. The read may run before the commit is visible. Such an event shows up as the stream's last event. The next write or `tree load` redelivers it. When that event is a rejection, the write or load is refused instead, with `RejectionPendingError`.
 - The read fails: unknown. The CLI exits 1.
 
-A confirmed append is a success even when projection fails. A projection error does not show the store is behind. A placement commits its row and version before its engine call. So the writer reads the tree's projected version on a detached context and reports it as `Observed`. The CLI exits by what it saw:
+A confirmed append is a success even when projection fails. A projection error does not show the store is behind. So the writer reads the tree's projected version on a detached context and reports it as `Observed`. The CLI exits by what it saw:
 
 - At or past the appended version, it exits 0 and states the version. The exception is a removal whose projection returned `RemovalMismatchError`. It exits 3 and states how many of the event's users the tombstone matched (HEU-1049).
 - Exactly one below, it exits 3, states what it saw, and says the next write or `tree load` redelivers the event. An appended version 1 with no projection row is one below.
@@ -1091,7 +1090,7 @@ Every load builds the tree in the engine from the tree's events, not from `tree_
 - With a usable snapshot, the load restores it and replays the events after it through the projected version. Otherwise it replays the whole stream. Replay stops at the projected version. `catchUp` keeps the stream's last event.
 - Replay skips an event when the next event is a rejection naming it. Only a rejection at or below the projected version counts. One at the projected version plus one is a pending rejection, as before.
 - Replay never calls `HandleEvent` and never writes the store. HEU-789 stays parked while only `TreeWriter` calls `HandleEvent`. `TestHandleEventGuardHoldsOnTheModule` fails when a non-test file other than `tree_writer.go` refers to `HandleEvent` (HEU-1108).
-- After the build, the load compares the engine's root and downline with the rows on user, depth and enrolment second. It does not compare parent, position or sponsor, and it does not look at the matrix holding tank.
+- After the build, the load compares the engine's root and downline with the rows on user, depth and enrollment second. It does not compare parent, position or sponsor, and it does not read the holding tank.
 - On the snapshot path, an engine refusal during restore or replay drops the structure. So does a mismatch. The load then deletes the snapshot and replays the whole stream. It reports one warning. On the full path, either fails the load with `TreeReplayError` and attempts no drop. A transport or context failure fails the load with `TreeReplayError` and attempts no drop. So does a restore refused with `TREE_EXISTS`, because the load did not build that structure.
 - The load deletes a snapshot and warns when any of these hold. The snapshot is above the projected version. It is of another tree type. Its bytes are not valid JSON. The next event is a rejection naming its version.
 - A snapshot warning states what the load observed and what happened to the snapshot. The replay that follows reports its own result.
@@ -1350,10 +1349,6 @@ and matrix also prove each parent's occupied slots, in slot order, equal its
 its sponsors in `sponsor_map`, not in an arena. The root check does not reach
 it. A board's top seat legitimately has a sponsor.
 
-The matrix holding tank refuses an entry whose sponsor is the nil UUID
-(HEU-1009). An entry whose sponsor is absent is legal. Its sponsor may have left
-the tree.
-
 A cycle through `parent` edges never needed its own check. The depth pass
 requires a child to sit one below its parent, so a parent chain cannot return.
 
@@ -1471,7 +1466,7 @@ It was correct and it could not ship alone.
 
 `add_member` produced that state legitimately. A displaced member is absent from
 `member_boards` by design, so the duplicate check missed them, the displaced pool
-seated them, and the enrolment seated them again. The call returned `Ok`.
+seated them, and the enrollment seated them again. The call returned `Ok`.
 
 Ship the guard alone and a live engine starts writing snapshots it can never
 load back. A silent seating bug becomes an unrecoverable board plan.
@@ -1576,37 +1571,27 @@ work.
 This is the same technique the `ping` handshake uses on `protocol_version`, and
 it is worth reaching for on any field whose presence is the point.
 
-## A Canned Mock Response Answers Every Op, Including The One You Just Changed
+## A Canned Mock Response Answers Every Op But `apply_change`, So A New Response Field Goes Untested
 
-`recordingTransport` in `tree_consumer_test.go` holds a single `response` field
-and returns it for every operation. It is `{"ok":true}` unless a test sets it.
+`recordingTransport` in `tree_consumer_test.go` answers `apply_change` from the
+steps it is sent, unless a test sets `err`. Each placed user is reported at
+depth 1 under the parent its step names. Each `detach_leaf` and `detach_node`
+user is tombstoned. `detached_subtrees` is always empty. Every other op gets one
+`response` field, `{"ok":true}` unless a test sets it.
 
 That makes a consumer test read as coverage of whatever the engine call returns,
-when it is really coverage of one fixed payload. A response field added to one
-operation is absent from every one of those tests and nothing says so. The
-removal test decoded a reply with no `responsored` key and passed, until strict
-decode turned the silence into a failure.
+when it is really coverage of one fixed or computed payload. A response field
+added to one operation is absent from every one of those tests and nothing says
+so. An earlier removal test decoded a reply with no `responsored` key and
+passed, until strict decode turned the silence into a failure.
 
 When you add a field to one operation's response, set the response on the tests
-that exercise that operation. A green suite is not evidence that they carry it.
-
-## A Matrix Fixture Cannot Put A Recruit Outside Its Sponsor's Subtree With `add_node`
-
-`add_node` picks the slot by spillover search starting at the sponsor's own
-index, so the new node always lands below the sponsor. No argument changes that.
-
-A test that needs a recruit whose placement sits outside the sponsor's subtree
-has to build it with `add_node_at`, which takes the parent and slot explicitly.
-The case matters because it is the one where a holding-tank removal takes the
-recruit but not the sponsor, which is what makes the multi-step sponsor walk
-load-bearing.
-
-Fixtures written on `add_node` for this case are not merely awkward. They cannot
-express the state, and they look like they do.
+that exercise that operation. For `apply_change`, add the field to the computed
+answer instead. A green suite is not evidence that the tests carry it.
 
 ## A Matrix Removal Projects As One Transaction In Four Steps
 
-A matrix removal can tombstone a whole subtree and move nodes that were not removed. The worker reports both. `removed` and `moved_to_tank` name who left. `relocated` names every survivor whose parent, slot or depth changed, and where it now sits. `responsored` names the recruits whose sponsor the removal changed, and their new sponsor.
+A matrix removal can tombstone a whole subtree and move nodes that were not removed. `apply_change` reports both. `tombstoned` names who left. `moved` names every survivor whose parent, slot or depth changed, and where it now sits. `detached_subtrees` lists the members of each detached subtree and says whether it went to the tank. The consumer takes each re-sponsored recruit and its new sponsor from the change set's `set_sponsor` steps.
 
 `ProjectChange` writes all of it in one transaction, in this order:
 
@@ -1617,17 +1602,21 @@ A matrix removal can tombstone a whole subtree and move nodes that were not remo
 
 The order matters. A tank entry copies its user's placed version from the live row, so it runs before the tombstones. `idx_tree_nodes_tree_parent_position_active` is a unique index that is not deferrable, and Postgres checks it row by row. A promoted node takes the slot its removed parent held. That slot is free only after step 2.
 
-Inside step 4 the row order is undefined. So a relocation that changes parent or slot has to target a slot that is free after step 2 and that no other relocation vacates. A relocation that changes only depth keeps its own slot, and no other relocation targets it. The Rust property test in `matrix_properties.rs` checks that against a model of the slot map. `TestTreeConsumer_SeededMatrixRemovalsKeepEveryRowOnTheEngine` checks it against the real index.
+Inside step 4 the row order is undefined. So a relocation that changes parent or slot has to target a slot that is free after step 2 and that no other relocation vacates. A relocation that changes only depth keeps its own slot, and no other relocation targets it. The memory store refuses a relocation that breaks this rule. `TestTreeConsumer_SeededMatrixRemovalsKeepEveryRowOnTheEngine` checks it against the real index.
 
 Each step runs as set-based statements of at most a fixed size, all inside the one transaction. The removal's deadline grows with the rows it writes.
 
+## The Holding Tank
+
 The `holding_tank` table holds an entry for each user a removal sent to the tank.
 
-The engine refuses to place a user who is in the holding tank. `add_root`, `add_node`, `add_node_at` and a `check_mutation` for `add_root` or `add_node_at` answer `USER_IN_HOLDING_TANK` (HEU-930). `place_from_tank` is the only way out of the tank, and the event path has no event for it. `place_from_tank` answers `SPONSOR_IN_HOLDING_TANK` for a user whose stored sponsor is still in the tank, until that sponsor is placed. `restore_snapshot` refuses a matrix tank whose sponsor links loop back through the tank, with `INCONSISTENT_SNAPSHOT`. That covers an entry that sponsors itself, entries that sponsor each other, and an entry whose sponsor chain runs into such a loop (HEU-1008). `restore_snapshot` also refuses a tank entry for the nil UUID (HEU-951). `get_holding_tank` lists a removed subtree's descendants before the removed node. A caller that places entries in that order is refused with `SPONSOR_IN_HOLDING_TANK` for any entry whose stored sponsor is still in the tank. Place each sponsor before the users it sponsors.
+The writer refuses to place a user who has an active tank entry, with `USER_IN_HOLDING_TANK`. Nothing is appended. Projecting a placement closes the user's active tank entry. Rejecting that placement reopens it. No request places a user out of the tank yet (MLM-1242).
+
+Placement policy v1 lists the holding tank in the order users first joined the tree, with ties by user ID (MLM-1247). A user never placed in the tree counts as joining when they entered the tank.
 
 ## Rounding A Rounded Quotient Can Invent A Tie
 
-`checked_div` already rounds, at whatever scale its 96-bit coefficient allows. Rounding that result again at 13 places gives the right answer in almost every case. It goes wrong when the first rounding lands exactly on a 13-place midpoint. The true quotient was a little above or below that midpoint, but the second rounding sees a tie and breaks it to even. That can pick the wrong neighbour.
+`checked_div` already rounds, at whatever scale its 96-bit coefficient allows. Rounding that result again at 13 places gives the right answer in almost every case. It goes wrong when the first rounding lands exactly on a 13-place midpoint. The true quotient was a little above or below that midpoint, but the second rounding sees a tie and breaks it to even. That can pick the wrong neighbor.
 
 E2 sends any quotient that lands on a 13-place midpoint to the wide path, which rounds once from the exact quotient (HEU-969).
 

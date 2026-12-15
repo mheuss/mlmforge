@@ -91,7 +91,7 @@ Treat a blank Status as "nobody has found a problem here yet."
 | [017](017-commission-calculation-architecture.md) | **Commission Calculation Architecture** | | Snapshot vs rules separation, flat earnings output, prep+walk phases, no premature abstraction |
 | [018](018-config-pipeline.md) | **Config Pipeline** | Known drift | Five-stage validation, two-pass commission parsing, Commission marker interface, severity model |
 | [019](019-ndjson-protocol.md) | **NDJSON Protocol** | | Request-response envelope, RawValue params, error code taxonomy, panic recovery, context cancellation |
-| [020](020-tree-topology-separation.md) | **Tree Topology Separation** | Known drift | Trees enforce shape, callers decide placement, position validation vs placement logic |
+| [020](020-tree-topology-separation.md) | **Tree Topology Separation** | | Trees enforce shape, callers decide placement, position validation vs placement logic |
 | [021](021-sponsor-vs-placement-in-commission.md) | **Sponsor vs. Placement in Commission** | | Placement edges determine commission flow, sponsor edges determine personal qualification |
 | [022](022-shared-commission-walk.md) | **Shared Commission Walk** | Known drift | Generic functions over TreeNavigator, no CommissionCalculator trait, callback injection for plan-specific behavior |
 | [023](023-snapshot-persistence.md) | **Snapshot Persistence** | | Serde-based serialization for all tree types, JSON format, Go-managed storage |

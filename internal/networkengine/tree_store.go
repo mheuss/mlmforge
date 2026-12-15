@@ -151,6 +151,10 @@ type TreeStore interface {
 	// the tree.
 	InHoldingTank(ctx context.Context, treeID, userID string) (bool, error)
 
+	// TankEnrollment returns the enrolled_at of the user's active holding-tank
+	// entry in the tree. found is false when the user has none.
+	TankEnrollment(ctx context.Context, treeID, userID string) (enrolledAt time.Time, found bool, err error)
+
 	// SponsorOf returns the sponsor the user's latest placement in the tree
 	// records, counting removed placements and skipping rejected ones. When that
 	// names no sponsor, it returns the active holding-tank entry's. found is

@@ -696,6 +696,19 @@ func (s *MemoryTreeStore) InHoldingTank(ctx context.Context, treeID, userID stri
 	}), nil
 }
 
+func (s *MemoryTreeStore) TankEnrollment(ctx context.Context, treeID, userID string) (time.Time, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return time.Time{}, false, err
+	}
+	treeID, userID = uuidKey(treeID), uuidKey(userID)
+	for _, row := range s.tank {
+		if row.treeID == treeID && row.userID == userID && row.leftAt == nil {
+			return row.enrolledAt.UTC(), true, nil
+		}
+	}
+	return time.Time{}, false, nil
+}
+
 func (s *MemoryTreeStore) SponsorOf(ctx context.Context, treeID, userID string) (string, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return "", false, err

@@ -411,6 +411,51 @@ func TestTreeRemove_AUnilevelTreeRefusesAPruningMode(t *testing.T) {
 	require.Len(t, stored, 2)
 }
 
+func TestTreePlaceFromTank_PlacesATankedUserBackOnceThenLoads(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	worker := requireWorker(t)
+	pool := pgContainer.NewPool(t)
+	tree, root, child := testTreeID(1242), testUserID(1), testUserID(2)
+	conn := []string{"--db-url", pgContainer.DSN, "--worker", worker, "--tree-id", tree}
+	stream := "tree-" + tree
+	out, err := runTreeCmd(t, append([]string{"add-root", "--user-id", root, "--sponsor-id", root,
+		"--tree-type", "matrix", "--matrix-width", "2", "--matrix-spillover", "breadth_first"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	out, err = runTreeCmd(t, append([]string{"place", "--user-id", child, "--parent-id", root,
+		"--sponsor-id", root, "--position", "1"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	out, err = runTreeCmd(t, append([]string{"remove", "--user-id", child, "--pruning-mode", "holding_tank"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+
+	out, err = runTreeCmd(t, append([]string{"place-from-tank", "--user-id", child}, conn...)...)
+
+	require.NoError(t, err, out.stderr.String())
+	require.Regexp(t, `^appended event `+eventIDPattern+` at version 4 to stream `+stream+`; projected\n$`, out.stdout.String())
+	require.Empty(t, out.stderr.String())
+
+	out, err = runTreeCmd(t, append([]string{"place-from-tank", "--user-id", child}, conn...)...)
+
+	require.Error(t, err)
+	require.Equal(t, 1, exitCode(err))
+	require.Empty(t, out.stdout.String())
+	require.Contains(t, out.stderr.String(), "USER_NOT_IN_HOLDING_TANK")
+	require.Contains(t, out.stderr.String(), "nothing was appended")
+	stored, err := platform.NewPostgresEventStore(pool).ReadStream(t.Context(), stream, 1, 0)
+	require.NoError(t, err)
+	require.Len(t, stored, 4)
+	row, err := networkengine.NewPostgresTreeStore(pool).GetNode(t.Context(), tree, child)
+	require.NoError(t, err)
+	require.NotNil(t, row, "active row of %s", child)
+	require.Equal(t, []any{root, 0, root}, []any{*row.ParentID, *row.Position, *row.SponsorID},
+		"parent, slot and sponsor of %s", child)
+
+	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "matrix"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	require.Equal(t, "loaded tree "+tree+" (2 nodes)\n", out.stdout.String())
+}
+
 func TestTreeRemove_ABinaryMemberWithTwoChildrenIsRefused(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")

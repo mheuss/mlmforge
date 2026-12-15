@@ -112,7 +112,7 @@ Re-sponsoring a live node is not possible through the writer. The engine has a `
 
 A sponsorless node whose recruits sit outside its subtree is refused by both pruning modes and cannot be removed at all. MLM-775 carries that.
 
-A removal into the holding tank moves each recruit placed outside the subtree onto a surviving sponsor. No request places a user back out of the tank yet (MLM-1242). Once one exists, re-placing a user will not move those recruits back. The tank entry holds the user's own sponsor and nothing about who that user recruited.
+A removal into the holding tank moves each recruit placed outside the subtree onto a surviving sponsor. `TreeWriter.PlaceFromTank` places a user back out of the tank (MLM-1242). Re-placing a user does not move those recruits back. The tank entry holds the user's own sponsor and nothing about who that user recruited.
 
 The removal's `tree.nodes_changed` event names each recruit it moved, as a `set_sponsor` step. This is by design: the removal event is the only record of the move.
 

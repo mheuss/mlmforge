@@ -1395,7 +1395,7 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 
 **Problem:** Placement and removal rules have to change per tree and per version without changing the engine.
 
-**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`. Its `Slots`, `Removal` and `Sponsors` plan the change. Its `Tank` orders the holding tank. `planPlacement` and `planRemoval` return a list of `ChangeStep` for `ApplyChange`.
+**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`. Its `Slots`, `Removal`, `Sponsors` and `TankSponsors` plan the change. Its `Tank` orders the holding tank. `planPlacement` and `planRemoval` return a list of `ChangeStep` for `ApplyChange`.
 
 **Usage:**
 ```go
@@ -1423,6 +1423,37 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 - v1 refuses every root removal with `CANNOT_REMOVE_ROOT`. The root check comes before the `HAS_CHILDREN` check.
 - `planPlacement` is for a placement where the policy chooses the slot, the matrix spillover. `TreeWriter.Place` calls it for a matrix request with no parent and no position (MLM-1253). A unilevel placement names its parent. A binary placement names its parent and position. Both go straight to `ChangeSet.Place`. v1's `ChooseSlot` refuses a width-0 view with `POSITION_REQUIRED`.
 - The removal mode depends on the tree. A unilevel or binary tree takes `RemovalLeaf`. A matrix takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
-- `TreeWriter` backs `SponsorHistory` with `TreeStore.SponsorOf`. v1's `ChooseSponsor` ignores it. MLM-1177 is the first policy to read it.
+- `TreeWriter` backs `SponsorHistory` with `TreeStore.SponsorOf`. v1's `ChooseSponsor` ignores it. v1's `ChooseTankSponsor` reads it (UC-NET-041).
 - `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its `Depth`, `SponsorID` and `EnrolledAt`. It has no `ParentID`, `Position`, `Children` or `Sponsored`. A recruit outside the subtree carries only its `SponsorID`.
 - Related: UC-NET-037, UC-NET-038.
+
+### UC-NET-041: Placing a user back from the holding tank
+
+**Added:** Unreleased (MLM-1242, MLM-1177)
+**Files:** `internal/networkengine/tree_writer_from_tank.go`, `internal/networkengine/placement_v1_tank_sponsor.go`, `cmd/mlmforge/treewrite.go`
+
+**Problem:** A user in the holding tank has to go back into the tree, and their recorded sponsor may have left it.
+
+**Solution:** `TreeWriter.PlaceFromTank` plans after catch-up. The policy's `TankSponsors` seam climbs `SponsorHistory` to the first sponsor with an active row. The slot is the request's parent and position, or the `Slots` seam's choice below that sponsor. The write appends an ordinary `tree.node_placed`, so replay and the tank projection need nothing new.
+
+**Usage:**
+```go
+res, err := writer.PlaceFromTank(ctx, networkengine.PlaceFromTankRequest{TreeID: tree, UserID: user})
+var refusal *networkengine.PolicyRefusal
+if errors.As(err, &refusal) {
+	return refusal // NO_SURVIVING_SPONSOR, USER_NOT_IN_HOLDING_TANK, POSITION_REQUIRED
+}
+if err != nil {
+	return err
+}
+if res.ProjectionErr != nil {
+	return res.ProjectionErr // appended, not observed projected
+}
+```
+
+**Notes:**
+- The user keeps the `enrolled_at` their tank entry holds.
+- A refusal appends nothing. The user stays in the tank.
+- A history that loops is a plain error, not a `PolicyRefusal`. It names the users walked, in order.
+- `TreeWriter.Place` still refuses a user with an active tank entry, with `USER_IN_HOLDING_TANK`.
+- Related: UC-NET-040.

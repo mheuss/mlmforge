@@ -1006,7 +1006,7 @@ The stamp says which event removed a row. It does not order several removals of 
 
 ## Tree Writes Go Through `TreeWriter`
 
-`TreeWriter` appends every tree event (HEU-301). `mlmforge tree add-root`, `tree place`, `tree remove` and `tree reject-event` drive it, and `tree load` drives its `Load`. Code that appends to a tree stream without it breaks each guarantee below.
+`TreeWriter` appends every tree event (HEU-301). `mlmforge tree add-root`, `tree place`, `tree place-from-tank`, `tree remove` and `tree reject-event` drive it, and `tree load` drives its `Load`. Code that appends to a tree stream without it breaks each guarantee below.
 
 ### One writer per tree at a time
 

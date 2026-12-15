@@ -44,6 +44,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-038: Reading a whole subtree in one call](#uc-net-038-reading-a-whole-subtree-in-one-call)
 - [UC-NET-039: Refusing every call on a tree that failed mid-change](#uc-net-039-refusing-every-call-on-a-tree-that-failed-mid-change)
 - [UC-NET-040: Planning a placement or removal in Go](#uc-net-040-planning-a-placement-or-removal-in-go)
+- [UC-NET-041: Placing a user back from the holding tank](#uc-net-041-placing-a-user-back-from-the-holding-tank)
 
 ---
 

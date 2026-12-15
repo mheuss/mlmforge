@@ -1031,7 +1031,7 @@ Each invocation starts a worker. It rebuilds the tree in the worker from the tre
 
 ### One engine per write in a writer integration test
 
-A `TreeWriter` write builds the tree in its engine before it catches up. With no usable snapshot, it creates the tree from the stream. When that engine already holds the tree, the create fails with `TREE_EXISTS`. A writer integration test therefore gives each write its own engine from `it.engine(t)`. The last write goes through the engine the final reads use. That engine loads the tree from Postgres at that write. Its state therefore proves the stored stream replays.
+A `TreeWriter` write builds the tree in its engine before it catches up. With no usable snapshot, it creates the tree from the stream. When that engine already holds the tree, the create fails with `TREE_EXISTS`. A writer integration test therefore gives each write its own engine from `it.engine(t)`. The last write's engine applies the newest event live, not by replay. A restart check therefore loads the tree into a fresh engine after the last write and compares the two.
 
 ### The projected version
 

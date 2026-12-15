@@ -65,7 +65,7 @@ When a node is removed from the matrix and has children, three behaviors are ava
 | **Promote earliest** | The earliest child (by enrollment date) inherits the removed node's position. Remaining children are repositioned under the inheritor. No admin action needed. | Works well when removals are rare and the order of inheritance is not contentious. |
 | **Holding tank** | The removed user and their whole downline move to the holding tank. An admin is meant to decide where to re-place them. No request does that yet (MLM-1242). | When the company wants full control over post-removal placement. Safest option but requires admin action. |
 
-A removal request names its mode. `attach` is a request mode only. The plan config's `pruning.mode` takes only `promote_earliest` or `holding_tank`. The plan schema and the engine both refuse `attach` there. The plan's `pruning.mode` is accepted, but nothing reads it yet (MLM-1014).
+A removal request names its mode. `attach` is a request mode only. The plan config's `pruning.mode` takes only `promote_earliest` or `holding_tank`. The plan schema and the engine both refuse `attach` there. No removal reads the plan config's `pruning.mode` yet (MLM-1014).
 
 Each removal appends a `tree.nodes_changed` event to the tree's stream. The event records the policy's steps for audit. Volume redistribution from repositioning should flag the affected period's commission calculation. That is not wired. There is no event bus. See [000](000-architecture-overview.md).
 

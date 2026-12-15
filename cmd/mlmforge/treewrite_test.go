@@ -18,13 +18,14 @@ import (
 
 // recordingWriter captures the request each write command sends.
 type recordingWriter struct {
-	addRoot      networkengine.AddRootRequest
-	place        networkengine.PlaceRequest
-	remove       networkengine.RemoveRequest
-	result       networkengine.WriteResult
-	err          error
-	reject       networkengine.RejectRequest
-	rejectResult networkengine.RejectResult
+	addRoot       networkengine.AddRootRequest
+	place         networkengine.PlaceRequest
+	placeFromTank networkengine.PlaceFromTankRequest
+	remove        networkengine.RemoveRequest
+	result        networkengine.WriteResult
+	err           error
+	reject        networkengine.RejectRequest
+	rejectResult  networkengine.RejectResult
 }
 
 func (w *recordingWriter) AddRoot(_ context.Context, r networkengine.AddRootRequest) (networkengine.WriteResult, error) {
@@ -34,6 +35,11 @@ func (w *recordingWriter) AddRoot(_ context.Context, r networkengine.AddRootRequ
 
 func (w *recordingWriter) Place(_ context.Context, r networkengine.PlaceRequest) (networkengine.WriteResult, error) {
 	w.place = r
+	return w.result, w.err
+}
+
+func (w *recordingWriter) PlaceFromTank(_ context.Context, r networkengine.PlaceFromTankRequest) (networkengine.WriteResult, error) {
+	w.placeFromTank = r
 	return w.result, w.err
 }
 
@@ -76,7 +82,7 @@ func TestNewTreeCmd_RegistersTheWriteSubcommands(t *testing.T) {
 		names[c.Name()] = true
 	}
 
-	for _, want := range []string{"add-root", "place", "remove", "reject-event"} {
+	for _, want := range []string{"add-root", "place", "place-from-tank", "remove", "reject-event"} {
 		assert.True(t, names[want], "missing subcommand %s", want)
 	}
 }
@@ -176,6 +182,56 @@ func TestTreePlaceCmd_HelpNamesAMatrixPlacementWithNeitherFlag(t *testing.T) {
 	flag := cmd.Flags().Lookup("parent-id")
 	require.NotNil(t, flag)
 	assert.Contains(t, flag.Usage, "Leave out both --parent-id and --position to let a matrix tree choose the slot")
+}
+
+func TestTreePlaceFromTankCmd_PassesItsFlagsToTheWriter(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u", "--parent-id", "p",
+		"--position", "2")
+
+	require.NoError(t, err)
+	two := 2
+	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u", ParentID: "p", Position: &two},
+		w.placeFromTank)
+}
+
+func TestTreePlaceFromTankCmd_SendsNeitherParentNorPositionWhenBothAreAbsent(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u")
+
+	require.NoError(t, err)
+	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u"}, w.placeFromTank)
+}
+
+func TestTreePlaceFromTankCmd_RefusesAPositionWithNoParent(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u", "--position", "0")
+
+	require.EqualError(t, err, "--position was given with no --parent-id")
+	assert.Equal(t, networkengine.PlaceFromTankRequest{}, w.placeFromTank, "the writer was called")
+}
+
+func TestTreePlaceFromTankCmd_RefusesAnEmptyParent(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u", "--parent-id", "")
+
+	require.EqualError(t, err, "--parent-id was given an empty value")
+	assert.Equal(t, networkengine.PlaceFromTankRequest{}, w.placeFromTank, "the writer was called")
+}
+
+func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
+	cmd := newTreePlaceFromTankCmd(nil, nil, nil)
+
+	assert.Equal(t, "Append a placement of a user in the holding tank and try to project it", cmd.Short)
+	assert.Contains(t, cmd.Long, "The user's sponsor is the first sponsor up their recorded sponsor history who is still in the tree.")
+	assert.Contains(t, cmd.Long, "When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank.")
+	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below their new sponsor, searched breadth-first.")
+	assert.Nil(t, cmd.Flags().Lookup("sponsor-id"), "flag --sponsor-id")
+	assert.Nil(t, cmd.Flags().Lookup("enrolled-at"), "flag --enrolled-at")
 }
 
 func TestTreeRemoveCmd_PassesItsFlagsToTheWriter(t *testing.T) {
@@ -421,7 +477,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 	var named []string
 	for _, c := range newTreeCmd().Commands() {
 		switch c.Name() {
-		case "add-root", "place", "remove":
+		case "add-root", "place", "place-from-tank", "remove":
 			named = append(named, c.Name())
 			assert.Contains(t, c.Long, "Exits 0 when the event was appended and the store was observed current, "+
 				"with any warnings on stderr.", "%s help", c.Name())
@@ -437,7 +493,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 			assert.Contains(t, c.Long, "When the stream ends with a rejection one or two events past the store, it refuses instead and names tree reject-event.", "load help")
 		}
 	}
-	assert.ElementsMatch(t, []string{"add-root", "place", "remove", "load"}, named)
+	assert.ElementsMatch(t, []string{"add-root", "place", "place-from-tank", "remove", "load"}, named)
 }
 
 func TestTreePlaceCmd_WarnsOnAReleaseFailureAfterAProjectionFailure(t *testing.T) {
@@ -579,9 +635,10 @@ func TestTreePlaceCmd_WarnsOnAReleaseFailureAlongsideAnError(t *testing.T) {
 
 func TestTreeWriteCmds_RequireTheirFlags(t *testing.T) {
 	cases := map[string][]string{
-		"add-root": {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s", "--tree-type", "unilevel"},
-		"place":    {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s"},
-		"remove":   {"--tree-id", "t", "--user-id", "u"},
+		"add-root":        {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s", "--tree-type", "unilevel"},
+		"place":           {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s"},
+		"remove":          {"--tree-id", "t", "--user-id", "u"},
+		"place-from-tank": {"--tree-id", "t", "--user-id", "u"},
 	}
 	for command, flags := range cases {
 		for i := 0; i < len(flags); i += 2 {

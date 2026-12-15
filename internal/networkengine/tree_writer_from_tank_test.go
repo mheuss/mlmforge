@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,8 +25,8 @@ func (s stubTankSponsors) ChooseTankSponsor(TreeMembership, SponsorHistory, stri
 	return s.sponsor, nil
 }
 
-// tankSAndX places S under the root and X under S, sponsored by S, then sends
-// S and X to the holding tank.
+// tankSAndX places S under the root and X under S, sponsored by S, then removes
+// S with holding-tank pruning.
 func tankSAndX(t *testing.T, env *writerEnv) {
 	t.Helper()
 	mustAddRoot(t, env, treeTypeMatrix)
@@ -159,6 +160,7 @@ func TestTreeWriterPlaceFromTank_RefusesWhenNobodyUpTheSponsorHistoryIsInTheTree
 
 	requireRefusal(t, err, policyCodeNoSurvivingSponsor, "user "+fromTankZ+" has no sponsor in the tree",
 		"the climb reached "+fromTankGhost+", which has no recorded sponsor")
+	assert.ErrorContains(t, err, "plan the placement of "+fromTankZ+" from the holding tank of tree "+writerTree+": ")
 	assert.ErrorContains(t, err, "nothing was appended")
 	assert.Equal(t, before, readWritten(t, env.events, env.store))
 	requireInTank(t, env, fromTankZ, true)
@@ -223,7 +225,8 @@ func TestTreeWriterPlaceFromTank_RefusesAnOutOfRangePositionBeforeReadingTheTank
 			env := newWriterEnv()
 			tankSAndX(t, env)
 			before := readWritten(t, env.events, env.store)
-			w, engine := env.writer()
+			engine := newFakeWriterEngine()
+			w := NewTreeWriter(env.events, env.store, env.snapshots, engine, refusingLocker{t})
 
 			_, err := w.PlaceFromTank(context.Background(), fromTank(fromTankS, writerRoot, intPtr(tc.position)))
 
@@ -320,4 +323,41 @@ func TestTreeWriterPlaceFromTank_ASwappedSlotChooserDecidesTheSlot(t *testing.T)
 	assert.Equal(t, writerChild, got.ParentID)
 	assert.Equal(t, intPtr(2), got.Position)
 	assert.Equal(t, writerRoot, got.SponsorID)
+}
+
+func TestTreeWriterPlaceFromTank_ClimbsAfterCatchingUp(t *testing.T) {
+	env := newWriterEnv()
+	tankSAndX(t, env)
+	appendDirect(t, env.events, EventTypeNodePlaced, NodePlacedPayload{
+		TreeID: writerTree, UserID: fromTankS, ParentID: writerRoot, SponsorID: writerRoot, Position: intPtr(0),
+		TreeType: treeTypeMatrix, EnrolledAt: writeTime.Add(100 * time.Second),
+	})
+	w, _ := env.writer()
+
+	res, err := w.PlaceFromTank(context.Background(), fromTank(fromTankX, writerRoot, intPtr(1)))
+
+	require.NoError(t, err)
+	require.NoError(t, res.ProjectionErr)
+	assert.Equal(t, fromTankS, lastPlaced(t, env).SponsorID, "sponsor of X")
+}
+
+func TestTreeWriterPlaceFromTank_RefusesANilIDBeforeTheLock(t *testing.T) {
+	nilID := uuid.Nil.String()
+	for name, tc := range map[string]struct {
+		req     PlaceFromTankRequest
+		wantErr string
+	}{
+		"a user who is nil":    {fromTank(nilID, "", nil), "node_placed in tree " + writerTree + " has the nil UUID as user_id"},
+		"a parent that is nil": {fromTank(fromTankS, nilID, intPtr(0)), "node_placed in tree " + writerTree + " has the nil UUID as parent_id"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, treeTypeMatrix)
+			w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), refusingLocker{t})
+
+			_, err := w.PlaceFromTank(context.Background(), tc.req)
+
+			require.EqualError(t, err, tc.wantErr)
+		})
+	}
 }

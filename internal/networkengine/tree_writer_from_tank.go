@@ -9,8 +9,7 @@ import (
 )
 
 // PlaceFromTankRequest asks for a user in the holding tank to go back into the
-// tree. ParentID and Position are both given or both left out. With neither,
-// the tree's policy chooses the slot below the user's new sponsor.
+// tree. ParentID and Position are both given or both left out.
 type PlaceFromTankRequest struct {
 	TreeID   string
 	UserID   string

@@ -244,17 +244,41 @@ func TestReadTakenSlots_ListsEachChildsSlot(t *testing.T) {
 }
 
 func TestReadTakenSlots_PassesADownlineErrorThrough(t *testing.T) {
+	gone := errors.New("worker gone")
 	engine := newFakeWriterEngine()
-	engine.downlineErr = errors.New("worker gone")
+	engine.downlineErr = gone
 
 	_, err := readTakenSlots(context.Background(), engine, writerTree, writerRoot)
 
-	require.ErrorContains(t, err, "read the children of "+writerRoot)
-	require.ErrorContains(t, err, "worker gone")
+	require.ErrorIs(t, err, gone)
+	require.ErrorContains(t, err, "read the children of "+writerRoot+": worker gone")
+}
+
+func TestReadTakenSlots_PassesAPositionErrorThrough(t *testing.T) {
+	ctx := context.Background()
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeBinary)
+	child := testUserUUID(10)
+	mustPlace(t, env, child, intPtr(0))
+	w, engine := env.writer()
+	_, err := w.Load(ctx, LoadRequest{TreeID: writerTree, TreeType: treeTypeBinary})
+	require.NoError(t, err)
+	gone := errors.New("worker gone")
+	engine.positionErr = gone
+
+	_, err = readTakenSlots(ctx, engine, writerTree, writerRoot)
+
+	require.ErrorIs(t, err, gone)
+	require.ErrorContains(t, err, "read the slot of "+child+" under "+writerRoot+": worker gone")
 }
 
 func TestResolvePolicy_HandsTheSlotReaderToTheRemovalPlanner(t *testing.T) {
-	slots := takenSlotsFunc(func(string) ([]int, error) { return []int{7}, nil })
+	slots := takenSlotsFunc(func(parent string) ([]int, error) {
+		if parent != "p" {
+			return nil, fmt.Errorf("asked for the slots under %q, not p", parent)
+		}
+		return []int{7}, nil
+	})
 
 	p := resolvePolicy(treeShape{treeType: treeTypeBinary}, nil, slots)
 

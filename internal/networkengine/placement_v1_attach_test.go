@@ -55,12 +55,12 @@ func TestV1Attach_UnilevelAttachesEveryChildInChildOrder(t *testing.T) {
 	slots := &countingSlots{}
 	v := testView(t, 0, upline("p"),
 		vrow("x", "p", nil, 1, "p", 5, "b"),
-		vrow("a", "x", nil, 2, "p", 6),
-		vrow("b", "x", nil, 2, "x", 7))
+		vrow("b", "x", nil, 2, "x", 7),
+		vrow("a", "x", nil, 2, "p", 6))
 
 	got, err := planAttach(v, "x", slots)
 
-	requireSteps(t, got, err, NewChangeSet().DetachNode("x").Move("a", "p", nil).Move("b", "p", nil).SetSponsor("b", "p"))
+	requireSteps(t, got, err, NewChangeSet().DetachNode("x").Move("b", "p", nil).Move("a", "p", nil).SetSponsor("b", "p"))
 	assert.Zero(t, slots.calls, "slot reads")
 }
 

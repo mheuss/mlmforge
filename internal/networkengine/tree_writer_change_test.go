@@ -93,7 +93,7 @@ func removalOf(user string, steps ...ChangeStep) NodesChangedPayload {
 	return removalIn(writerTree, treeTypeUnilevel, user, steps...)
 }
 
-// storedLeafMode is the reason.mode removals recorded before attach replaced leaf.
+// storedLeafMode is the reason.mode a stored leaf removal carries.
 const storedLeafMode RemovalMode = "leaf"
 
 // removalIn returns a nodes_changed that detaches user from tree, after steps.

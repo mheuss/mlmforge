@@ -1252,6 +1252,10 @@ func TestTreeWriterRemove_AUnilevelMemberWithChildrenAttachesThemToItsParent(t *
 		assert.Equal(t, writerRoot, *row.ParentID, "stored parent of %s", user)
 		assert.Equal(t, 1, row.Depth, "stored depth of %s", user)
 	}
+	recruit, err := env.store.GetNode(context.Background(), writerTree, writerOther)
+	require.NoError(t, err)
+	require.NotNil(t, recruit.SponsorID)
+	assert.Equal(t, writerRoot, *recruit.SponsorID, "stored sponsor of %s", writerOther)
 }
 
 func TestTreeWriterRemove_ABinaryMemberWhoseChildrenDoNotFitIsRefusedAndAppendsNothing(t *testing.T) {

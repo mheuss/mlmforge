@@ -88,7 +88,7 @@ func TestNewTreeCmd_RegistersTheWriteSubcommands(t *testing.T) {
 		names[c.Name()] = true
 	}
 
-	for _, want := range []string{"add-root", "place", "place-from-tank", "remove", "reject-event"} {
+	for _, want := range []string{"add-root", "place", "place-from-tank", "remove", "move", "reject-event"} {
 		assert.True(t, names[want], "missing subcommand %s", want)
 	}
 }
@@ -494,7 +494,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 	var named []string
 	for _, c := range newTreeCmd().Commands() {
 		switch c.Name() {
-		case "add-root", "place", "place-from-tank", "remove":
+		case "add-root", "place", "place-from-tank", "remove", "move":
 			named = append(named, c.Name())
 			assert.Contains(t, c.Long, "Exits 0 when the event was appended and the store was observed current, "+
 				"with any warnings on stderr.", "%s help", c.Name())
@@ -510,7 +510,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 			assert.Contains(t, c.Long, "When the stream ends with a rejection one or two events past the store, it refuses instead and names tree reject-event.", "load help")
 		}
 	}
-	assert.ElementsMatch(t, []string{"add-root", "place", "place-from-tank", "remove", "load"}, named)
+	assert.ElementsMatch(t, []string{"add-root", "place", "place-from-tank", "remove", "move", "load"}, named)
 }
 
 func TestTreePlaceCmd_WarnsOnAReleaseFailureAfterAProjectionFailure(t *testing.T) {
@@ -740,6 +740,7 @@ func TestTreeRemoveCmd_HelpNamesThePruningMode(t *testing.T) {
 	require.NotNil(t, flag)
 	assert.Equal(t, "Removal mode: attach, the default, or for a matrix tree promote_earliest or holding_tank", flag.Usage)
 }
+
 func TestTreeMoveCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 	w, one := &recordingWriter{}, 1
 
@@ -770,6 +771,16 @@ func TestTreeMoveCmd_RefusesATimeThatIsNotRFC3339(t *testing.T) {
 		"--moved-at", "yesterday")
 
 	require.ErrorContains(t, err, `--moved-at "yesterday" is not an RFC 3339 time`)
+}
+
+func TestTreeMoveCmd_PassesSlotZeroWhenTheFlagNamesIt(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--position", "0")
+
+	require.NoError(t, err)
+	require.NotNil(t, w.move.Position)
+	assert.Equal(t, 0, *w.move.Position)
 }
 
 func TestTreeMoveCmd_PassesNoPositionWhenTheFlagIsOmitted(t *testing.T) {

@@ -339,9 +339,9 @@ func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *co
 		},
 	}
 	cmd.Flags().StringVar(&treeID, "tree-id", "", "Tree to write (UUID)")
-	cmd.Flags().StringVar(&userID, "user-id", "", "Member to move (UUID)")
+	cmd.Flags().StringVar(&userID, "user-id", "", "User to move (UUID)")
 	cmd.Flags().StringVar(&parentID, "parent-id", "", "New parent (UUID)")
-	cmd.Flags().IntVar(&position, "position", 0, "Slot under the new parent (binary and matrix trees only)")
+	cmd.Flags().IntVar(&position, "position", 0, "Slot under the new parent (matrix and binary trees only)")
 	cmd.Flags().StringVar(&movedAt, "moved-at", "", "Move time recorded in the event, RFC 3339 (default now, in UTC)")
 	for _, name := range []string{"tree-id", "user-id", "parent-id"} {
 		_ = cmd.MarkFlagRequired(name)

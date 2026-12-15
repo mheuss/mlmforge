@@ -216,6 +216,25 @@ func TestTreeWriterMove_AnEngineRefusalNamesTheStepAndRuleAndAppendsNothing(t *t
 	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), len(before))
 }
 
+func TestTreeWriterMove_RefusesATakenSlotAndAppendsNothing(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeBinary)
+	mustPlace(t, env, writerChild, intPtr(0))
+	mustPlace(t, env, writerOther, intPtr(1))
+	grand := testUserUUID(4)
+	placeUnder(t, env, grand, writerOther, intPtr(0))
+	before := streamEvents(t, env.events, TreeStreamName(writerTree))
+	w, _ := env.writer()
+
+	_, err := w.Move(context.Background(), moveRequest(grand, writerRoot, intPtr(0)))
+
+	require.Error(t, err)
+	assert.Equal(t, engineCodeChangeStepRefused, engineCodeOf(err))
+	assert.ErrorContains(t, err, "step 0 (move) refused: POSITION_OCCUPIED")
+	assert.ErrorContains(t, err, "nothing was appended")
+	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), len(before))
+}
+
 func TestTreeWriterMove_RefusesATreeWithNoEvents(t *testing.T) {
 	env := newWriterEnv()
 	w, _ := env.writer()

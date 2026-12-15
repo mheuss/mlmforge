@@ -53,7 +53,7 @@ type RemoveRequest struct {
 }
 
 // MoveRequest asks for a member, with its downline, to move under a new
-// parent. Binary and matrix trees need Position. Unilevel trees take none.
+// parent.
 type MoveRequest struct {
 	TreeID   string
 	UserID   string

@@ -2,7 +2,7 @@
 
 ## The Problem
 
-The unilevel tree is the first concrete tree type for the network engine. It needs to handle trees with millions of nodes, support all operations from the `TreeNavigator` interface, and prove that the generalized position-indexed model from decision 003 works in practice.
+The unilevel tree is the first concrete tree type for the network engine. It needs to handle trees with millions of nodes and support all operations from the `TreeNavigator` interface. It also proves that the generalized position-indexed model from decision 003 works in practice.
 
 The implementation choices here set the pattern for binary and matrix trees.
 
@@ -34,7 +34,7 @@ Upline walks follow parent links directly. O(d) where d is depth. No queue neede
 
 Deleted nodes are tombstoned. Their arena slots go on a free list for reuse by the next node the tree adds.
 
-Node removal is rare in MLM trees. Distributors are deactivated, not deleted. When removal does happen, Go's placement policy allows only a leaf for now. It refuses a node with children. The engine refuses any change set that would leave a subtree without a parent.
+Node removal is rare in MLM trees. Distributors are deactivated, not deleted. When removal does happen, Go's placement policy moves the removed node's children to its placement parent. See [031](031-downline-on-removal.md). The engine refuses any change set that would leave a subtree without a parent.
 
 This avoids the complexity of arena compaction. The trade-off is that tombstoned slots consume memory until reused. For MLM workloads where removal is uncommon, this is acceptable.
 
@@ -61,4 +61,4 @@ This validates the generalized tree model from decision 003. No tree-type-specif
 - **Pattern for future tree types.** Binary and matrix implementations follow the same arena + index + BFS approach.
 - **Predictable performance.** Arena storage and iterative traversal give consistent performance regardless of tree shape.
 - **Safe at scale.** No stack overflow, no hash lookup overhead during walks, O(1) user lookup by UUID.
-- **Clean abstraction boundary.** The position-indexed model means consumers do not need to know which tree type they are querying.
+- **One abstraction boundary.** The position-indexed model means consumers do not need to know which tree type they are querying.

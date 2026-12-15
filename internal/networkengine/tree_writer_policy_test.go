@@ -465,7 +465,8 @@ func TestRejectionEvidence_APolicyRefusalCountsWhenItsCodeDoes(t *testing.T) {
 	last := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodesChanged, Version: 2}
 	for code, want := range map[string]bool{
 		policyCodeCannotRemoveRoot:          true,
-		policyCodeHasChildren:               true,
+		"HAS_CHILDREN":                      true,
+		policyCodeRemovalDownlineDoesNotFit: false,
 		policyCodeSponsorlessWithRecruits:   true,
 		policyCodePositionRequired:          true,
 		policyCodeUserInHoldingTank:         true,

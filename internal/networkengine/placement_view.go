@@ -133,7 +133,7 @@ func derefID(p *string) string {
 	return *p
 }
 
-// slotReader is the engine reads that list a parent's children and their slots.
+// slotReader holds the engine reads that list a parent's children and their slots.
 type slotReader interface {
 	TreeInspector
 	GetDownline(ctx context.Context, structure, userID string, depth uint32) ([]EngineNode, error)

@@ -102,7 +102,7 @@ func TestPolicySeams_AStubSponsorChooserDecidesTheRepair(t *testing.T) {
 	p.Sponsors = stub
 	v := testView(t, 0, upline("s"), vrow("x", "p", nil, 1, "s", 5, "y"))
 
-	got, err := planRemoval(v, p, "x", RemovalLeaf)
+	got, err := planRemoval(v, p, "x", RemovalAttach)
 
 	requireSteps(t, got, err, NewChangeSet().DetachLeaf("x").SetSponsor("y", "chosen"))
 }

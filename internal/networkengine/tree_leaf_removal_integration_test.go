@@ -80,7 +80,7 @@ func runSeededLeafRemoval(t *testing.T, store TreeStore, engine *EngineClient, t
 		}
 	}
 	removed := leaves[rng.IntN(len(leaves))]
-	handle(EventTypeNodesChanged, plannedRemoval(t, engine, tree, treeShape{treeType: treeType}, user(removed), RemovalLeaf))
+	handle(EventTypeNodesChanged, plannedRemoval(t, engine, tree, treeShape{treeType: treeType}, user(removed), RemovalAttach))
 
 	requireRowsAgree(t, store, engine, tree, treeType == treeTypeBinary)
 	rows, err := store.GetByTree(ctx, tree)

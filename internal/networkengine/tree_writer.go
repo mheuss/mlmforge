@@ -428,8 +428,8 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 		return WriteResult{}, err
 	}
 	mode := RemovalMode(r.PruningMode)
-	if shape.treeType != treeTypeMatrix {
-		mode = RemovalLeaf
+	if mode == "" {
+		mode = RemovalAttach
 	}
 
 	return w.write(ctx, writeSpec{

@@ -530,8 +530,8 @@ func TestTreeWriterRemove_RecordsTheModeItWasAskedFor(t *testing.T) {
 		want     RemovalMode
 		steps    string
 	}{
-		{treeTypeUnilevel, nil, "", RemovalLeaf, " detach_leaf"},
-		{treeTypeBinary, &zero, "", RemovalLeaf, " detach_leaf"},
+		{treeTypeUnilevel, nil, "", RemovalAttach, " detach_leaf"},
+		{treeTypeBinary, &zero, "", RemovalAttach, " detach_leaf"},
 		{treeTypeMatrix, &zero, PruningPromoteEarliest, RemovalPromoteEarliest, " detach_leaf"},
 		{treeTypeMatrix, &zero, PruningHoldingTank, RemovalHoldingTank, " detach_subtree"},
 	} {
@@ -723,14 +723,6 @@ func TestTreeWriterRemove_ARemovalThePolicyRefusesIsNotCheckedAndAppendsNothing(
 		{"a lone unilevel root", policyCodeCannotRemoveRoot, "", writerRoot, rooted(treeTypeUnilevel)},
 		{"a lone binary root", policyCodeCannotRemoveRoot, "", writerRoot, rooted(treeTypeBinary)},
 		{"a matrix root", policyCodeCannotRemoveRoot, PruningPromoteEarliest, writerRoot, rooted(treeTypeMatrix)},
-		{"a unilevel member with children", policyCodeHasChildren, "", writerChild, func(t *testing.T, env *writerEnv) {
-			withChild(t, env)
-			w, _ := env.writer()
-			req := placeRequest(writerOther, nil)
-			req.ParentID = writerChild
-			_, err := w.Place(context.Background(), req)
-			require.NoError(t, err)
-		}},
 		{"a unilevel member whose recruits have no sponsor left", policyCodeSponsorlessWithRecruits, "", writerChild,
 			sponsorCutInStoredSnapshot(treeTypeUnilevel)},
 		{"a matrix member whose recruits have no sponsor left", policyCodeSponsorlessWithRecruits, PruningPromoteEarliest, writerChild,
@@ -1224,4 +1216,66 @@ func TestTreeWriterLock_KeepsAConnectTimeoutReachable(t *testing.T) {
 	require.ErrorAs(t, err, &got)
 	require.Same(t, cte, got)
 	assert.Empty(t, streamEvents(t, env.events, TreeStreamName(writerTree)))
+}
+
+func TestTreeWriterRemove_AUnilevelMemberWithChildrenAttachesThemToItsParent(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeUnilevel)
+	mustPlace(t, env, writerChild, nil)
+	grandchild := testUserUUID(4)
+	w, _ := env.writer()
+	req := placeRequest(writerOther, nil)
+	req.ParentID, req.SponsorID = writerChild, writerChild
+	_, err := w.Place(context.Background(), req)
+	require.NoError(t, err)
+	w, _ = env.writer()
+	req = placeRequest(grandchild, nil)
+	req.ParentID = writerChild
+	_, err = w.Place(context.Background(), req)
+	require.NoError(t, err)
+	w, engine := env.writer()
+
+	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+
+	require.NoError(t, err)
+	require.NoError(t, res.ProjectionErr)
+	payload := lastChange(t, env.events)
+	assert.Equal(t, " detach_node move move set_sponsor", stepKinds(payload.Steps))
+	assert.Equal(t, RemovalAttach, payload.Reason.Mode)
+	for _, user := range []string{writerOther, grandchild} {
+		pos, err := engine.GetPosition(context.Background(), writerTree, user)
+		require.NoError(t, err)
+		assert.Equal(t, writerRoot, *pos.ParentUserID, "parent of %s", user)
+		assert.Equal(t, uint32(1), pos.Depth, "depth of %s", user)
+		row, err := env.store.GetNode(context.Background(), writerTree, user)
+		require.NoError(t, err)
+		assert.Equal(t, writerRoot, *row.ParentID, "stored parent of %s", user)
+		assert.Equal(t, 1, row.Depth, "stored depth of %s", user)
+	}
+}
+
+func TestTreeWriterRemove_ABinaryMemberWhoseChildrenDoNotFitIsRefusedAndAppendsNothing(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeBinary)
+	mustPlace(t, env, writerChild, intPtr(0))
+	a, b := testUserUUID(4), testUserUUID(5)
+	for slot, user := range []string{a, b} {
+		w, _ := env.writer()
+		req := placeRequest(user, intPtr(slot))
+		req.ParentID = writerChild
+		_, err := w.Place(context.Background(), req)
+		require.NoError(t, err)
+	}
+	before := readWritten(t, env.events, env.store)
+	w, engine := env.writer()
+
+	_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+
+	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit,
+		"cannot remove "+writerChild+": 2 children ("+a+" in slot 0, "+b+" in slot 1) need a slot under "+writerRoot+
+			", "+writerChild+"'s placement parent; only "+writerChild+"'s freed slot 0 counts; "+writerRoot+
+			" also has free slots [1], where a child can be moved first; shortfall 1")
+	assert.ErrorContains(t, err, "nothing was appended")
+	assert.Empty(t, engine.checkedSteps)
+	assert.Equal(t, before, readWritten(t, env.events, env.store))
 }

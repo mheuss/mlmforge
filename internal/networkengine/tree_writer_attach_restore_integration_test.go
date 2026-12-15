@@ -43,7 +43,7 @@ func TestTreeWriter_ABinaryAttachRemovalRestartsAsTheSameTree(t *testing.T) {
 	ctx := context.Background()
 	tree := testTreeUUID(12432)
 	it.binaryAddRoot(t, tree, binaryRoot)
-	// RR starts in slot 0, not R's slot 1, so the move into the freed slot changes its slot.
+	// RR must not start in R's slot, or the slot assertion cannot tell a move from no move.
 	places := append([]binaryPlacement(nil), binaryTwoLevels[:4]...)
 	places = append(places, binaryPlacement{user: binaryRR, parent: binaryR, sponsor: binaryLR, slot: 0})
 	it.binaryPlace(t, tree, places...)

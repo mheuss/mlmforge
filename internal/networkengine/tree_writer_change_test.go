@@ -2,7 +2,9 @@ package networkengine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -104,6 +106,79 @@ func removalIn(tree, treeType, user string, steps ...ChangeStep) NodesChangedPay
 		Reason: ChangeReason{Kind: changeReasonRemove, UserID: user, Mode: storedLeafMode},
 		Policy: policyNameV1,
 	}
+}
+
+// operatorMoveOf returns a nodes_changed that moves user under parent in
+// writerTree, a unilevel tree.
+func operatorMoveOf(user, parent string) NodesChangedPayload {
+	return NodesChangedPayload{
+		Schema: nodesChangedSchema, TreeID: writerTree, TreeType: treeTypeUnilevel, ChangedAt: writeTime.Add(time.Hour),
+		Steps:  NewChangeSet().Move(user, parent, nil).Steps(),
+		Reason: ChangeReason{Kind: changeReasonOperatorMove, UserID: user},
+		Policy: policyNameOperator,
+	}
+}
+
+func TestCheckNodesChangedShape_AcceptsAnOperatorMove(t *testing.T) {
+	require.NoError(t, checkNodesChangedShape(operatorMoveOf(writerChild, writerOther), treeTypeUnilevel))
+}
+
+func TestCheckNodesChangedShape_RefusesAnOperatorMoveThatIsNotOneMoveOfItsUser(t *testing.T) {
+	cases := []struct {
+		name  string
+		steps []ChangeStep
+		want  string
+	}{
+		{"no steps", nil, `has reason kind "operator_move" and steps [], not one move`},
+		{"two moves", NewChangeSet().Move(writerChild, writerOther, nil).Move(writerChild, writerRoot, nil).Steps(),
+			`has reason kind "operator_move" and steps [move move], not one move`},
+		{"a move and a detach", NewChangeSet().Move(writerChild, writerOther, nil).DetachLeaf(writerOther).Steps(),
+			`has reason kind "operator_move" and steps [move detach_leaf], not one move`},
+		{"a sponsor change", NewChangeSet().SetSponsor(writerChild, writerOther).Steps(),
+			`has reason kind "operator_move" and steps [set_sponsor], not one move`},
+		{"a move of another user", NewChangeSet().Move(writerOther, writerRoot, nil).Steps(),
+			"has reason user_id " + writerChild + " and its move step moves " + writerOther},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := operatorMoveOf(writerChild, writerOther)
+			p.Steps = tc.steps
+
+			require.ErrorContains(t, checkNodesChangedShape(p, treeTypeUnilevel), tc.want)
+		})
+	}
+}
+
+func TestCheckNodesChangedShape_RefusesAReasonKindItDoesNotKnow(t *testing.T) {
+	for name, base := range map[string]NodesChangedPayload{
+		"removal steps": removalOf(writerChild),
+		"move steps":    operatorMoveOf(writerChild, writerOther),
+	} {
+		for _, kind := range []string{"", "promote", "Remove"} {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				p := base
+				p.Reason.Kind = kind
+
+				require.EqualError(t, checkNodesChangedShape(p, treeTypeUnilevel), fmt.Sprintf(
+					"nodes_changed in tree %s has reason kind %q, which is neither %q nor %q",
+					writerTree, kind, changeReasonRemove, changeReasonOperatorMove))
+			})
+		}
+	}
+}
+
+func TestCheckNodesChangedShape_StillRefusesARemovalWithOnlyAMove(t *testing.T) {
+	p := removalOf(writerChild)
+	p.Steps = NewChangeSet().Move(writerChild, writerOther, nil).Steps()
+
+	require.ErrorContains(t, checkNodesChangedShape(p, treeTypeUnilevel), "has 1 steps, and none detaches a user")
+}
+
+func TestChangeReason_AnOperatorMoveCarriesNoMode(t *testing.T) {
+	data, err := json.Marshal(ChangeReason{Kind: changeReasonOperatorMove, UserID: writerChild})
+
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"kind":"operator_move","user_id":"`+writerChild+`"}`, string(data))
 }
 
 // plannedRemoval returns the nodes_changed the resolved policy plans to remove

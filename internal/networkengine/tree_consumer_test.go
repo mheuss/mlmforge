@@ -1333,7 +1333,8 @@ func TestTreeConsumer_RefusesANodesChangedWhoseShapeItCannotProject(t *testing.T
 		"a placement": func(p *NodesChangedPayload) {
 			p.Steps = append(NewChangeSet().Place(writerOther, writerRoot, nil, writerRoot, 1).Steps(), p.Steps...)
 		},
-		"no steps": func(p *NodesChangedPayload) { p.Steps = nil },
+		"no steps":               func(p *NodesChangedPayload) { p.Steps = nil },
+		"an unknown reason kind": func(p *NodesChangedPayload) { p.Reason.Kind = "promote" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()

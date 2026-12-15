@@ -45,11 +45,12 @@ func checkNodePlacedIDs(p NodePlacedPayload) error {
 
 // Tree event type constants for the EventStore type field.
 const (
-	EventTypeRootAdded     = "tree.root_added"
-	EventTypeNodePlaced    = "tree.node_placed"
-	EventTypeNodeRemoved   = "tree.node_removed"
-	EventTypeNodesChanged  = "tree.nodes_changed"
-	EventTypeEventRejected = "tree.event_rejected"
+	EventTypeRootAdded        = "tree.root_added"
+	EventTypeNodePlaced       = "tree.node_placed"
+	EventTypeNodeRemoved      = "tree.node_removed"
+	EventTypeNodesChanged     = "tree.nodes_changed"
+	EventTypeEventRejected    = "tree.event_rejected"
+	EventTypeTankEntryDropped = "tree.tank_entry_dropped"
 )
 
 // TreeStreamName returns the EventStore stream name for a tree.
@@ -151,6 +152,27 @@ func checkNodePlacedOnStream(p NodePlacedPayload, streamType string) error {
 			p.UserID, p.TreeID, p.TreeType, streamType)
 	}
 	return checkNodePlacedShape(p)
+}
+
+// TankEntryDroppedPayload is the payload of a tree.tank_entry_dropped event.
+type TankEntryDroppedPayload struct {
+	TreeID    string    `json:"tree_id"`
+	UserID    string    `json:"user_id"`
+	DroppedAt time.Time `json:"dropped_at"`
+}
+
+// checkTankEntryDroppedShape refuses a tank_entry_dropped whose tree_id or
+// user_id is not a canonical, non-nil UUID, or whose dropped_at is zero.
+func checkTankEntryDroppedShape(p TankEntryDroppedPayload) error {
+	for _, f := range []struct{ name, value string }{{"tree_id", p.TreeID}, {"user_id", p.UserID}} {
+		if err := checkCanonicalID("tank_entry_dropped", p.TreeID, f.name, f.value, false); err != nil {
+			return err
+		}
+	}
+	if p.DroppedAt.IsZero() {
+		return fmt.Errorf("tank_entry_dropped for %s in tree %s has a zero dropped_at", p.UserID, p.TreeID)
+	}
+	return nil
 }
 
 // Values a nodes_changed payload carries.
@@ -271,7 +293,8 @@ type EventRejectedPayload struct {
 
 // rejectableEventTypes are the event types a rejection may name.
 var rejectableEventTypes = map[string]bool{
-	EventTypeRootAdded:    true,
-	EventTypeNodePlaced:   true,
-	EventTypeNodesChanged: true,
+	EventTypeRootAdded:        true,
+	EventTypeNodePlaced:       true,
+	EventTypeNodesChanged:     true,
+	EventTypeTankEntryDropped: true,
 }

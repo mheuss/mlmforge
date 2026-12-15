@@ -517,7 +517,10 @@ func TestTreeConsumer_UnknownEventType(t *testing.T) {
 	event := makeEvent("tree.unknown", map[string]string{"foo": "bar"})
 
 	err := deliver(context.Background(), consumer, event)
-	require.NoError(t, err, "unknown event types should be silently ignored")
+
+	require.EqualError(t, err, fmt.Sprintf(
+		"event %s at version 1 in stream %s has type %q, which the consumer does not know; nothing was projected",
+		event.ID, event.Stream, "tree.unknown"))
 	assert.Empty(t, transport.calls)
 }
 

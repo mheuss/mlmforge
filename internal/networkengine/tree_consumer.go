@@ -48,7 +48,8 @@ func (c *TreeEventConsumer) HandleEvent(ctx context.Context, shape treeShape, ev
 	case EventTypeEventRejected:
 		return c.handleEventRejected(ctx, event)
 	default:
-		return nil
+		return fmt.Errorf("event %s at version %d in stream %s has type %q, which the consumer does not know; nothing was projected",
+			event.ID, event.Version, event.Stream, event.Type)
 	}
 }
 

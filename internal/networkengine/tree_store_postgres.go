@@ -514,6 +514,29 @@ func (s *PostgresTreeStore) ProjectRejection(ctx context.Context, treeID, reject
 	})
 }
 
+const tankDropAppliedSQL = `SELECT EXISTS (SELECT 1 FROM holding_tank
+		 WHERE tree_id = $1 AND user_id = $2 AND left_by_event_id = $3)`
+
+func (s *PostgresTreeStore) ProjectTankDrop(ctx context.Context, treeID, userID, eventID string, eventVersion int64) error {
+	return s.project(ctx, treeID, eventVersion, func(tx pgx.Tx) error {
+		var applied bool
+		if err := tx.QueryRow(ctx, tankDropAppliedSQL, treeID, userID, eventID).Scan(&applied); err != nil {
+			return fmt.Errorf("look for the holding-tank entry event %s left for %s in tree %s: %w", eventID, userID, treeID, err)
+		}
+		if applied {
+			return nil
+		}
+		tag, err := tx.Exec(ctx, leaveTankSQL, treeID, userID, eventID)
+		if err != nil {
+			return fmt.Errorf("close the holding-tank entry of %s in tree %s: %w", userID, treeID, err)
+		}
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("%w: user %s in tree %s, event %s", ErrNoActiveTankEntry, userID, treeID, eventID)
+		}
+		return nil
+	})
+}
+
 const holdingTankSQL = `SELECT user_id::text, COALESCE(sponsor_id::text, ''), enrolled_at, first_placed_version, entered_version
 		 FROM holding_tank
 		 WHERE tree_id = $1 AND left_at IS NULL AND ($2::uuid IS NULL OR sponsor_id = $2::uuid)`

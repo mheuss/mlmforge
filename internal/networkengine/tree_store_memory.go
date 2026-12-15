@@ -638,6 +638,40 @@ func (s *MemoryTreeStore) ProjectRejection(ctx context.Context, treeID, rejected
 	return nil
 }
 
+func (s *MemoryTreeStore) ProjectTankDrop(ctx context.Context, treeID, userID, eventID string, eventVersion int64) error {
+	given := treeID
+	if err := checkEventVersion(given, eventVersion); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := refuseNonUUID("project tank drop", given, idField{"tree_id", given}, idField{"user_id", userID},
+		idField{"event_id", eventID}); err != nil {
+		return err
+	}
+	treeID, userID, eventID = uuidKey(treeID), uuidKey(userID), uuidKey(eventID)
+	if err := s.refuseBelow(treeID, given, eventVersion); err != nil {
+		return err
+	}
+	for i := range s.tank {
+		row := &s.tank[i]
+		if row.treeID == treeID && row.userID == userID && row.leftByEventID != nil && *row.leftByEventID == eventID {
+			s.advance(treeID, eventVersion)
+			return nil
+		}
+	}
+	for i := range s.tank {
+		if row := &s.tank[i]; row.treeID == treeID && row.userID == userID && row.leftAt == nil {
+			now := time.Now()
+			row.leftAt, row.leftByEventID = &now, &eventID
+			s.advance(treeID, eventVersion)
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: user %s in tree %s, event %s", ErrNoActiveTankEntry, userID, given, eventID)
+}
+
 func (s *MemoryTreeStore) HoldingTank(ctx context.Context, treeID string, sponsorID *string, order TankOrder) ([]TankEntry, error) {
 	if err := refuseNilOrder(treeID, order); err != nil {
 		return nil, err

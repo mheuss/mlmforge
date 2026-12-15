@@ -415,6 +415,12 @@ func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProj
 		}
 	}
 	if len(r.Users) == 0 {
+		if err := refuseNonUUID("project change", treeID, removalIDFields(r, removalEventID)...); err != nil {
+			return err
+		}
+		if err := refuseNonInt4("project change", treeID, relocationIntFields(r)...); err != nil {
+			return err
+		}
 		held, err := relocationsAlreadyHeld(ctx, tx, treeID, r.Relocated, chunk)
 		if err != nil {
 			return err

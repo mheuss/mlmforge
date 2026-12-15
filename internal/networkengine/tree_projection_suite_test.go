@@ -105,6 +105,10 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 		insert("user_id wrapped in non-braces", func(r *TreeNodeRow) { r.UserID = wrapped }),
 		remove("tree_id", notAUUID, onlyChild, testNodeUUID(9)),
 		remove("removal_event_id", tree, onlyChild, notAUUID),
+		remove("removal_event_id on a move", tree, RemovalProjection{
+			Relocated: []RelocatedNode{{UserID: recruit, ParentID: child, Position: intPtr(0), Depth: 2}}}, notAUUID),
+		remove("removal_event_id on a move its rows already hold", tree, RemovalProjection{
+			Relocated: []RelocatedNode{{UserID: recruit, ParentID: root, Position: intPtr(1), Depth: 1}}}, notAUUID),
 		remove("removed user_id", tree, RemovalProjection{Users: []string{child, notAUUID}}, testNodeUUID(9)),
 		remove("re-sponsored user_id", tree, RemovalProjection{Users: []string{child},
 			Responsored: []Responsored{{UserID: notAUUID, NewSponsorID: root}}}, testNodeUUID(9)),

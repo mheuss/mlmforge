@@ -110,7 +110,7 @@ Whether these should converge is MLM-772. Nothing here preempts its answer.
 
 Re-sponsoring a live node is not possible through the writer. The engine has a `set_sponsor` step. No writer request or event carries one on its own. A refused removal therefore has no operator remedy. MLM-771 carries that.
 
-A sponsorless node whose recruits sit outside its subtree is refused by both pruning modes and cannot be removed at all. MLM-775 carries that.
+A sponsorless node whose recruits sit outside its subtree is refused by every removal mode and cannot be removed at all. MLM-775 carries that.
 
 A removal into the holding tank moves each recruit placed outside the subtree onto a surviving sponsor. `TreeWriter.PlaceFromTank` places a user back out of the tank (MLM-1242). Re-placing a user does not move those recruits back. The tank entry holds the user's own sponsor and nothing about who that user recruited.
 

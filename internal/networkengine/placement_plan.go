@@ -1,9 +1,9 @@
 package networkengine
 
 // resolvePolicy returns the placement policy for a tree of the given shape,
-// reading past sponsors from h.
-func resolvePolicy(_ treeShape, h SponsorHistory) Policy {
-	return Policy{Name: policyNameV1, Slots: v1Slots{}, Removal: v1Removal{History: h}, Sponsors: v1Sponsors{},
+// reading past sponsors from h and a parent's taken slots from s.
+func resolvePolicy(_ treeShape, h SponsorHistory, s TakenSlots) Policy {
+	return Policy{Name: policyNameV1, Slots: v1Slots{}, Removal: v1Removal{History: h, Slots: s}, Sponsors: v1Sponsors{},
 		TankSponsors: v1TankSponsors{}, Tank: v1TankOrder}
 }
 
@@ -18,6 +18,12 @@ type treeMembershipFunc func(userID string) (bool, error)
 
 // InTree calls f.
 func (f treeMembershipFunc) InTree(userID string) (bool, error) { return f(userID) }
+
+// takenSlotsFunc is a TakenSlots from a function.
+type takenSlotsFunc func(parentID string) ([]int, error)
+
+// TakenSlots calls f.
+func (f takenSlotsFunc) TakenSlots(parentID string) ([]int, error) { return f(parentID) }
 
 // planPlacement returns the change set that places userID, sponsored by sponsorID, at the slot p chooses.
 func planPlacement(v TreeView, p Policy, userID, sponsorID string, enrolledAt int64) ([]ChangeStep, error) {

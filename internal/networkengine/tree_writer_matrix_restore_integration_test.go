@@ -125,7 +125,7 @@ func (it *writerIntegration) matrixRemove(t *testing.T, engine TreeRebuilder, sn
 func (it *writerIntegration) matrixLoad(t *testing.T, engine TreeRebuilder, snapshots SnapshotStore, tree string) LoadResult {
 	t.Helper()
 	w := it.matrixWriterOver(engine, snapshots)
-	w.policy = func(treeShape, SponsorHistory) Policy { panic("the load asked for a policy") }
+	w.policy = func(treeShape, SponsorHistory, TakenSlots) Policy { panic("the load asked for a policy") }
 	loaded, err := w.Load(context.Background(),
 		LoadRequest{TreeID: tree, TreeType: treeTypeMatrix, MatrixWidth: &matrixWidth, MatrixSpillover: &matrixSpillover})
 	require.NoError(t, err)

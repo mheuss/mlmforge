@@ -545,7 +545,7 @@ func TestTreeConsumer_AUnilevelRemovalReSponsorsInChunksOfOne(t *testing.T) {
 			TreeType: treeTypeUnilevel, EnrolledAt: writeTime.Add(time.Duration(i+1) * time.Minute)})
 	}
 
-	handle(EventTypeNodesChanged, plannedRemoval(t, engine, tree, unilevelShape, x, RemovalLeaf))
+	handle(EventTypeNodesChanged, plannedRemoval(t, engine, tree, unilevelShape, x, RemovalAttach))
 
 	rows, err := store.GetByTree(ctx, tree)
 	require.NoError(t, err)

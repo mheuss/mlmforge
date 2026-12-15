@@ -15,8 +15,8 @@ import (
 
 // plannedBy makes w decide every write with the policy edit returns for v1's.
 func plannedBy(w *TreeWriter, edit func(p *Policy, h SponsorHistory)) {
-	w.policy = func(shape treeShape, h SponsorHistory) Policy {
-		p := resolvePolicy(shape, h)
+	w.policy = func(shape treeShape, h SponsorHistory, s TakenSlots) Policy {
+		p := resolvePolicy(shape, h, s)
 		p.Name = "stub"
 		edit(&p, h)
 		return p
@@ -250,7 +250,7 @@ func TestTreeWriter_AStreamLoadsWithoutAskingAPolicy(t *testing.T) {
 	_, err := first.Remove(context.Background(), removeChild())
 	require.NoError(t, err)
 	w, engine := env.writer()
-	w.policy = func(treeShape, SponsorHistory) Policy { panic("the load asked for a policy") }
+	w.policy = func(treeShape, SponsorHistory, TakenSlots) Policy { panic("the load asked for a policy") }
 
 	loaded, err := w.Load(context.Background(), loadRequest())
 
@@ -465,7 +465,8 @@ func TestRejectionEvidence_APolicyRefusalCountsWhenItsCodeDoes(t *testing.T) {
 	last := platform.Event{ID: testNodeUUID(5), Type: EventTypeNodesChanged, Version: 2}
 	for code, want := range map[string]bool{
 		policyCodeCannotRemoveRoot:          true,
-		policyCodeHasChildren:               true,
+		"HAS_CHILDREN":                      true,
+		policyCodeRemovalDownlineDoesNotFit: false,
 		policyCodeSponsorlessWithRecruits:   true,
 		policyCodePositionRequired:          true,
 		policyCodeUserInHoldingTank:         true,

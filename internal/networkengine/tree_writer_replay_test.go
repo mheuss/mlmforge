@@ -248,3 +248,20 @@ func TestTreeWriter_AMalformedPendingRejectionKeepsTheFailedBuild(t *testing.T) 
 	assert.ErrorIs(t, err, readErr)
 	assert.NotContains(t, err.Error(), "\n")
 }
+
+func TestTreeWriterLoad_ReplaysARemovalStoredWithModeLeaf(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeUnilevel)
+	mustPlace(t, env, writerChild, nil)
+	removal := removalOf(writerChild)
+	require.Equal(t, storedLeafMode, removal.Reason.Mode)
+	appendDirect(t, env.events, EventTypeNodesChanged, removal)
+	w, engine := env.writer()
+
+	loaded, err := w.Load(context.Background(), loadRequest())
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, loaded.Nodes)
+	_, err = engine.GetPosition(context.Background(), writerTree, writerChild)
+	assert.Equal(t, engineCodeUserNotFound, engineCodeOf(err), "%v", err)
+}

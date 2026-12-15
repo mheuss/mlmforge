@@ -31,9 +31,9 @@ type RemovalMode string
 
 // The removal modes.
 const (
+	RemovalAttach          RemovalMode = "attach"
 	RemovalPromoteEarliest RemovalMode = "promote_earliest"
 	RemovalHoldingTank     RemovalMode = "holding_tank"
-	RemovalLeaf            RemovalMode = "leaf"
 )
 
 // RemovalPlanner plans the change set that removes one user.
@@ -61,6 +61,11 @@ type TankSponsorChooser interface {
 	ChooseTankSponsor(m TreeMembership, h SponsorHistory, userID string) (string, error)
 }
 
+// TakenSlots reads which slots under a parent hold a live child.
+type TakenSlots interface {
+	TakenSlots(parentID string) ([]int, error)
+}
+
 // TankEntry is one holding-tank entry, as tank order reads it.
 type TankEntry struct {
 	UserID             string
@@ -85,13 +90,13 @@ type Policy struct {
 
 // Policy refusal codes.
 const (
-	policyCodeCannotRemoveRoot        = "CANNOT_REMOVE_ROOT"
-	policyCodeHasChildren             = "HAS_CHILDREN"
-	policyCodeSponsorlessWithRecruits = "SPONSORLESS_WITH_RECRUITS"
-	policyCodePositionRequired        = "POSITION_REQUIRED"
-	policyCodeUserInHoldingTank       = "USER_IN_HOLDING_TANK"
-	policyCodeNoSurvivingSponsor      = "NO_SURVIVING_SPONSOR"
-	policyCodeUserNotInHoldingTank    = "USER_NOT_IN_HOLDING_TANK"
+	policyCodeCannotRemoveRoot          = "CANNOT_REMOVE_ROOT"
+	policyCodeRemovalDownlineDoesNotFit = "REMOVAL_DOWNLINE_DOES_NOT_FIT"
+	policyCodeSponsorlessWithRecruits   = "SPONSORLESS_WITH_RECRUITS"
+	policyCodePositionRequired          = "POSITION_REQUIRED"
+	policyCodeUserInHoldingTank         = "USER_IN_HOLDING_TANK"
+	policyCodeNoSurvivingSponsor        = "NO_SURVIVING_SPONSOR"
+	policyCodeUserNotInHoldingTank      = "USER_NOT_IN_HOLDING_TANK"
 )
 
 // PolicyRefusal is a placement policy's refusal of a write.

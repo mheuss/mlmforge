@@ -872,7 +872,7 @@ func TestTreePersistence_RedeliveredRemovalConverges(t *testing.T) {
 	next := seedRecruiterAndRecruit(t, eventStore, consumer, treeID, rootID, recruiterID, recruitID, base)
 
 	removeEvent := appendTreeEvent(t, eventStore, stream, next, EventTypeNodesChanged,
-		plannedRemoval(t, engine, treeID, unilevelShape, recruiterID, RemovalLeaf))
+		plannedRemoval(t, engine, treeID, unilevelShape, recruiterID, RemovalAttach))
 	before := engineCopy(t, engine, treeID)
 	require.NoError(t, deliver(ctx, consumer, removeEvent))
 
@@ -912,7 +912,7 @@ func TestTreePersistence_ARemovalTheEngineRefusesWritesNothing(t *testing.T) {
 	consumer := NewTreeEventConsumer(treeStore, engine)
 	next := seedRecruiterAndRecruit(t, eventStore, consumer, treeID, rootID, recruiterID, recruitID, base)
 
-	planned := plannedRemoval(t, engine, treeID, unilevelShape, recruiterID, RemovalLeaf)
+	planned := plannedRemoval(t, engine, treeID, unilevelShape, recruiterID, RemovalAttach)
 	_, err := nodesChangedCall(planned, nextEventUUID()).apply(ctx, engine)
 	require.NoError(t, err)
 	removeEvent := appendTreeEvent(t, eventStore, stream, next, EventTypeNodesChanged, planned)

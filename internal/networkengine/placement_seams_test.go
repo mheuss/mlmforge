@@ -37,7 +37,7 @@ func reverseTank(a, b TankEntry) bool { return a.UserID > b.UserID }
 
 func TestResolvePolicy_ReturnsV1ForEveryTreeShape(t *testing.T) {
 	for _, shape := range []treeShape{{treeType: treeTypeUnilevel}, {treeType: treeTypeBinary}, {treeType: treeTypeMatrix, width: 3, spillover: "breadth_first"}} {
-		p := resolvePolicy(shape, nil)
+		p := resolvePolicy(shape, nil, nil)
 		if _, ok := p.Slots.(v1Slots); !ok {
 			t.Errorf("%s: Slots = %T, want v1Slots", shape.treeType, p.Slots)
 		}
@@ -57,7 +57,7 @@ func TestResolvePolicy_ReturnsV1ForEveryTreeShape(t *testing.T) {
 }
 
 func TestPolicySeams_AStubSlotChooserDecidesThePlacement(t *testing.T) {
-	p := resolvePolicy(treeShape{treeType: treeTypeMatrix, width: 2}, nil)
+	p := resolvePolicy(treeShape{treeType: treeTypeMatrix, width: 2}, nil, nil)
 	p.Slots = stubSlots{parent: "q", position: 1}
 	v := testView(t, 2, nil, vrow("r", "", nil, 0, "", 1))
 
@@ -67,7 +67,7 @@ func TestPolicySeams_AStubSlotChooserDecidesThePlacement(t *testing.T) {
 }
 
 func TestPolicySeams_PlacementPassesASlotRefusalThrough(t *testing.T) {
-	p := resolvePolicy(treeShape{treeType: treeTypeMatrix, width: 2}, nil)
+	p := resolvePolicy(treeShape{treeType: treeTypeMatrix, width: 2}, nil, nil)
 	refusal := &PolicyRefusal{Code: policyCodePositionRequired, Message: "stub"}
 	p.Slots = stubSlots{err: refusal}
 	v := testView(t, 2, nil, vrow("r", "", nil, 0, "", 1))
@@ -84,7 +84,7 @@ func TestPolicySeams_PlacementPassesASlotRefusalThrough(t *testing.T) {
 }
 
 func TestPolicySeams_AStubRemovalPlannerDecidesTheChangeSet(t *testing.T) {
-	p := resolvePolicy(treeShape{treeType: treeTypeMatrix, width: 2}, nil)
+	p := resolvePolicy(treeShape{treeType: treeTypeMatrix, width: 2}, nil, nil)
 	want := NewChangeSet().DetachLeaf("x")
 	var handed SponsorChooser
 	p.Removal = stubRemoval{steps: want.Steps(), got: &handed}
@@ -101,11 +101,11 @@ func TestPolicySeams_AStubRemovalPlannerDecidesTheChangeSet(t *testing.T) {
 
 func TestPolicySeams_AStubSponsorChooserDecidesTheRepair(t *testing.T) {
 	stub := stubSponsors{sponsor: "chosen"}
-	p := resolvePolicy(treeShape{treeType: treeTypeUnilevel}, nil)
+	p := resolvePolicy(treeShape{treeType: treeTypeUnilevel}, nil, nil)
 	p.Sponsors = stub
 	v := testView(t, 0, upline("s"), vrow("x", "p", nil, 1, "s", 5, "y"))
 
-	got, err := planRemoval(v, p, "x", RemovalLeaf)
+	got, err := planRemoval(v, p, "x", RemovalAttach)
 
 	requireSteps(t, got, err, NewChangeSet().DetachLeaf("x").SetSponsor("y", "chosen"))
 }

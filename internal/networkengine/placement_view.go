@@ -132,3 +132,26 @@ func derefID(p *string) string {
 	}
 	return *p
 }
+
+// slotReader holds the engine reads that list a parent's children and their slots.
+type slotReader interface {
+	TreeInspector
+	GetDownline(ctx context.Context, structure, userID string, depth uint32) ([]EngineNode, error)
+}
+
+// readTakenSlots returns the slot of each live child of parent.
+func readTakenSlots(ctx context.Context, r slotReader, structure, parent string) ([]int, error) {
+	kids, err := r.GetDownline(ctx, structure, parent, 1)
+	if err != nil {
+		return nil, fmt.Errorf("read the children of %s: %w", parent, err)
+	}
+	taken := make([]int, 0, len(kids))
+	for _, k := range kids {
+		pos, err := r.GetPosition(ctx, structure, k.UserID)
+		if err != nil {
+			return nil, fmt.Errorf("read the slot of %s under %s: %w", k.UserID, parent, err)
+		}
+		taken = append(taken, pos.Position)
+	}
+	return taken, nil
+}

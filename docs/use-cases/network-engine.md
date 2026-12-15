@@ -45,6 +45,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-039: Refusing every call on a tree that failed mid-change](#uc-net-039-refusing-every-call-on-a-tree-that-failed-mid-change)
 - [UC-NET-040: Planning a placement or removal in Go](#uc-net-040-planning-a-placement-or-removal-in-go)
 - [UC-NET-041: Placing a user back from the holding tank](#uc-net-041-placing-a-user-back-from-the-holding-tank)
+- [UC-NET-042: Moving a member with no placement policy](#uc-net-042-moving-a-member-with-no-placement-policy)
 
 ---
 
@@ -1458,3 +1459,30 @@ if res.ProjectionErr != nil {
 - A history that loops is a plain error, not a `PolicyRefusal`. It names the users walked, in order.
 - `TreeWriter.Place` still refuses a user with an active tank entry, with `USER_IN_HOLDING_TANK`.
 - Related: UC-NET-040.
+
+### UC-NET-042: Moving a member with no placement policy
+
+**Added:** Unreleased (MLM-1255)
+**Files:** `internal/networkengine/tree_writer.go` (`TreeWriter.Move`), `internal/networkengine/tree_events.go` (`checkNodesChangedShape`), `cmd/mlmforge/treewrite.go` (`tree move`)
+
+**Problem:** An operator has to move a member and its downline, for example to free a slot that a refused removal needs.
+
+**Solution:** `TreeWriter.Move` builds one `move` step and asks no policy. It appends a `tree.nodes_changed` whose reason is `operator_move` and whose policy is `operator`. The engine's `check_change` decides whether the move is allowed. The stores project it as relocations with no removed users.
+
+**Usage:**
+```go
+res, err := writer.Move(ctx, MoveRequest{TreeID: tree, UserID: member, ParentID: newParent, Position: &slot, MovedAt: time.Now().UTC()})
+if err != nil {
+	return err // nothing was appended
+}
+if res.ProjectionErr != nil {
+	return res.ProjectionErr // appended; the next write or load redelivers it
+}
+```
+
+**Notes:**
+- A unilevel move takes no position. The member goes after the new parent's children. Binary and matrix moves need one.
+- A move to the member's current parent and slot is refused before anything is appended. It is a plain error, not a `PolicyRefusal`.
+- The sponsor does not change.
+- The shape check needs exactly one move, of `reason.user_id`. It refuses any other reason kind.
+- Related: UC-NET-034, UC-NET-040.

@@ -61,7 +61,7 @@ When a node is removed from the matrix and has children, three behaviors are ava
 
 | Mode | What happens | When to use |
 |------|-------------|-------------|
-| **Attach** (the default) | The removed node's one child takes its slot. A node with two or more children is not removed, and the refusal names the children, the parent's free slots and the shortfall. The move that would make room is not available yet (MLM-1255). See [031](031-downline-on-removal.md). | When a lone child should move up, and an admin should decide where a larger downline goes. |
+| **Attach** (the default) | The removed node's one child takes its slot. A node with two or more children is not removed, and the refusal names the children, the parent's free slots and the shortfall. To make room, move a child first with `mlmforge tree move`. See [031](031-downline-on-removal.md). | When a lone child should move up, and an admin should decide where a larger downline goes. |
 | **Promote earliest** | The earliest child (by enrollment date) inherits the removed node's position. Remaining children are repositioned under the inheritor. No admin action needed. | Works well when removals are rare and the order of inheritance is not contentious. |
 | **Holding tank** | The removed user and their whole downline move to the holding tank. An admin is meant to decide where to re-place them. `TreeWriter.PlaceFromTank` does that (MLM-1242). | When the company wants full control over post-removal placement. Safest option but requires admin action. |
 

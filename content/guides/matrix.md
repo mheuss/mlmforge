@@ -121,7 +121,7 @@ What happens when someone leaves the matrix? The person above them now has an em
 
 Each removal names its own mode. When a removal names none, attach is used. A plan's `pruning.mode` is accepted, but nothing reads it yet (MLM-1014).
 
-**Attach (the default).** If the departing distributor has one person directly below them, that person moves up into the empty spot. Their own downline moves with them. If there are two or more, the removal is refused until an administrator moves the others somewhere else. That move is not available yet.
+**Attach (the default).** If the departing distributor has one person directly below them, that person moves up into the empty spot. Their own downline moves with them. If there are two or more, the removal is refused until an administrator moves the others somewhere else. To make room, move a child first with `mlmforge tree move`.
 
 **Promote earliest.** The longest-tenured child of the departing distributor moves up to fill the gap automatically. Their children stay with them. It is simple and requires no manual work. The tree heals itself.
 

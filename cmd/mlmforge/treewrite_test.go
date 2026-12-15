@@ -22,6 +22,7 @@ type recordingWriter struct {
 	place         networkengine.PlaceRequest
 	placeFromTank networkengine.PlaceFromTankRequest
 	remove        networkengine.RemoveRequest
+	move          networkengine.MoveRequest
 	result        networkengine.WriteResult
 	err           error
 	reject        networkengine.RejectRequest
@@ -45,6 +46,11 @@ func (w *recordingWriter) PlaceFromTank(_ context.Context, r networkengine.Place
 
 func (w *recordingWriter) Remove(_ context.Context, r networkengine.RemoveRequest) (networkengine.WriteResult, error) {
 	w.remove = r
+	return w.result, w.err
+}
+
+func (w *recordingWriter) Move(_ context.Context, r networkengine.MoveRequest) (networkengine.WriteResult, error) {
+	w.move = r
 	return w.result, w.err
 }
 
@@ -727,9 +733,76 @@ func TestTreeRemoveCmd_HelpNamesThePruningMode(t *testing.T) {
 	assert.NotContains(t, cmd.Long, "A matrix tree needs --pruning-mode")
 	assert.Contains(t, cmd.Long, "--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent.")
 	assert.Contains(t, cmd.Long, "An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot.")
-	assert.Contains(t, cmd.Long, "The move that would make room is not available yet (MLM-1255).")
+	assert.NotContains(t, cmd.Long, "MLM-1255")
+	assert.Contains(t, cmd.Long, "To make room, move a child first with `mlmforge tree move`.")
 	assert.Contains(t, cmd.Long, "A matrix tree also takes promote_earliest or holding_tank.")
 	flag := cmd.Flags().Lookup("pruning-mode")
 	require.NotNil(t, flag)
 	assert.Equal(t, "Removal mode: attach, the default, or for a matrix tree promote_earliest or holding_tank", flag.Usage)
+}
+func TestTreeMoveCmd_PassesItsFlagsToTheWriter(t *testing.T) {
+	w, one := &recordingWriter{}, 1
+
+	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--position", "1",
+		"--moved-at", "2026-09-23T12:00:00Z")
+
+	require.NoError(t, err)
+	assert.Equal(t, networkengine.MoveRequest{
+		TreeID: "t", UserID: "u", ParentID: "p", Position: &one, MovedAt: time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC),
+	}, w.move)
+}
+
+func TestTreeMoveCmd_DefaultsItsTimeToNowInUTC(t *testing.T) {
+	w := &recordingWriter{}
+	before := time.Now()
+
+	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p")
+
+	after := time.Now()
+	require.NoError(t, err)
+	assert.Equal(t, time.UTC, w.move.MovedAt.Location())
+	assert.False(t, w.move.MovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.move.MovedAt, before)
+	assert.False(t, w.move.MovedAt.After(after), "%s is after %s", w.move.MovedAt, after)
+}
+
+func TestTreeMoveCmd_RefusesATimeThatIsNotRFC3339(t *testing.T) {
+	_, err := runWriteCmd(t, &recordingWriter{}, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p",
+		"--moved-at", "yesterday")
+
+	require.ErrorContains(t, err, `--moved-at "yesterday" is not an RFC 3339 time`)
+}
+
+func TestTreeMoveCmd_PassesNoPositionWhenTheFlagIsOmitted(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p")
+
+	require.NoError(t, err)
+	assert.Nil(t, w.move.Position)
+}
+
+func TestTreeMoveCmd_RequiresTheTreeUserAndParent(t *testing.T) {
+	for _, missing := range []string{"tree-id", "user-id", "parent-id"} {
+		t.Run(missing, func(t *testing.T) {
+			args := []string{"move"}
+			for _, name := range []string{"tree-id", "user-id", "parent-id"} {
+				if name != missing {
+					args = append(args, "--"+name, "x")
+				}
+			}
+
+			_, err := runWriteCmd(t, &recordingWriter{}, args...)
+
+			require.ErrorContains(t, err, `required flag(s) "`+missing+`" not set`)
+		})
+	}
+}
+
+func TestTreeMoveCmd_HelpStatesThePositionRulePerTreeType(t *testing.T) {
+	cmd := newTreeMoveCmd(nil, nil, nil)
+
+	assert.Contains(t, cmd.Long, "A unilevel tree takes no --position. The member goes after the new parent's existing children.")
+	assert.Contains(t, cmd.Long, "Binary and matrix trees need --position. A matrix move takes the named slot and no spillover.")
+	assert.Contains(t, cmd.Long, "The member's sponsor does not change.")
+	assert.Contains(t, cmd.Long, "Exits 1 when no append was confirmed.")
 }

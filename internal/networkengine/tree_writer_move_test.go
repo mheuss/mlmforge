@@ -103,6 +103,7 @@ func TestTreeWriterMove_RefusesAMoveToWhereTheMemberIsAndAppendsNothing(t *testi
 	}{
 		{"unilevel, same parent", treeTypeUnilevel, nil, writerChild + " is already under " + writerRoot},
 		{"binary, same slot", treeTypeBinary, intPtr(0), writerChild + " is already in slot 0 under " + writerRoot},
+		{"matrix, same slot", treeTypeMatrix, intPtr(0), writerChild + " is already in slot 0 under " + writerRoot},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,20 +123,51 @@ func TestTreeWriterMove_RefusesAMoveToWhereTheMemberIsAndAppendsNothing(t *testi
 	}
 }
 
-func TestTreeWriterMove_ABinaryMoveToTheOtherSlotOfTheSameParentIsAllowed(t *testing.T) {
-	env := newWriterEnv()
-	mustAddRoot(t, env, treeTypeBinary)
-	mustPlace(t, env, writerChild, intPtr(0))
-	w, _ := env.writer()
+func TestTreeWriterMove_AMoveToAnotherSlotOfTheSameParentIsAllowed(t *testing.T) {
+	for treeType, slot := range map[string]int{treeTypeBinary: 1, treeTypeMatrix: 2} {
+		t.Run(treeType, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, treeType)
+			mustPlace(t, env, writerChild, intPtr(0))
+			w, _ := env.writer()
 
-	res, err := w.Move(context.Background(), moveRequest(writerChild, writerRoot, intPtr(1)))
+			res, err := w.Move(context.Background(), moveRequest(writerChild, writerRoot, intPtr(slot)))
 
-	require.NoError(t, err)
-	require.NoError(t, res.ProjectionErr)
-	row, err := env.store.GetNode(context.Background(), writerTree, writerChild)
-	require.NoError(t, err)
-	require.NotNil(t, row.Position)
-	assert.Equal(t, 1, *row.Position)
+			require.NoError(t, err)
+			require.NoError(t, res.ProjectionErr)
+			row, err := env.store.GetNode(context.Background(), writerTree, writerChild)
+			require.NoError(t, err)
+			require.NotNil(t, row.Position)
+			assert.Equal(t, slot, *row.Position)
+		})
+	}
+}
+
+func TestTreeWriterMove_TheEngineRefusesToMoveTheRoot(t *testing.T) {
+	for name, sponsor := range map[string]string{
+		"sponsored by itself":             writerRoot,
+		"sponsored from outside the tree": testUserUUID(99),
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			w, _ := env.writer()
+			res, err := w.AddRoot(context.Background(), AddRootRequest{
+				TreeID: writerTree, UserID: writerRoot, SponsorID: sponsor, TreeType: treeTypeUnilevel, EnrolledAt: writeTime,
+			})
+			require.NoError(t, err)
+			require.NoError(t, res.ProjectionErr)
+			mustPlace(t, env, writerChild, nil)
+			before := streamEvents(t, env.events, TreeStreamName(writerTree))
+			w, _ = env.writer()
+
+			_, err = w.Move(context.Background(), moveRequest(writerRoot, writerChild, nil))
+
+			require.Error(t, err)
+			assert.Equal(t, engineCodeChangeStepRefused, engineCodeOf(err))
+			assert.ErrorContains(t, err, "step 0 (move) refused: ROOT_CANNOT_MOVE")
+			assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), len(before))
+		})
+	}
 }
 
 func TestTreeWriterMove_RefusesAPositionRuleBreakAndAppendsNothing(t *testing.T) {

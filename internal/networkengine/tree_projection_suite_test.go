@@ -881,6 +881,27 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		assert.Equal(t, child, *got.rows[grand].SponsorID, "sponsor of the moved user's child")
 	})
 
+	t.Run("a move lands when only some of its rows already hold their targets", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
+		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
+		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
+		require.NoError(t, s.ProjectInsert(ctx, grandRow, 4))
+		partlyHeld := RemovalProjection{Relocated: []RelocatedNode{
+			{UserID: child, ParentID: recruit, Position: intPtr(0), Depth: 2},
+			{UserID: grand, ParentID: child, Position: intPtr(0), Depth: 2},
+		}}
+
+		require.NoError(t, s.ProjectChange(ctx, tree, partlyHeld, testNodeUUID(9), 5))
+
+		got := readProjectionState(t, s, tree, child)
+		require.NotNil(t, got.rows[child])
+		require.NotNil(t, got.rows[child].ParentID)
+		assert.Equal(t, recruit, *got.rows[child].ParentID, "parent of the moved user")
+		assert.Equal(t, 2, got.rows[child].Depth, "depth of the moved user")
+	})
+
 	t.Run("a move delivered again at its version leaves the store unchanged", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()

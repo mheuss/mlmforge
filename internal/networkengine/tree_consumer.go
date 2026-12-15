@@ -213,7 +213,7 @@ func (c *TreeEventConsumer) handleNodesChanged(ctx context.Context, shape treeSh
 	return c.projectChange(ctx, payload, event, out)
 }
 
-// projectChange stores what a removal changed. The outcome cannot be rebuilt
+// projectChange stores what a nodes_changed event changed. The outcome cannot be rebuilt
 // here, so the write outlives the caller's context.
 func (c *TreeEventConsumer) projectChange(ctx context.Context, payload NodesChangedPayload, event platform.Event, out engineOutcome) error {
 	projection := RemovalProjection{Users: out.removed, Responsored: out.responsored, Relocated: out.relocated,
@@ -228,7 +228,7 @@ func (c *TreeEventConsumer) projectChange(ctx context.Context, payload NodesChan
 	defer cancelWrite()
 	if err := c.store.ProjectChange(writeCtx, payload.TreeID, projection, event.ID, event.Version); err != nil {
 		if writeCtx.Err() != nil {
-			return fmt.Errorf("%s: the removal projection's %s deadline, for %d rows, ended: %w: %w",
+			return fmt.Errorf("%s: the projection's %s deadline, for %d rows, ended: %w: %w",
 				what, limit, rows, writeCtx.Err(), err)
 		}
 		return fmt.Errorf("%s: %w", what, err)

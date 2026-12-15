@@ -133,3 +133,71 @@ func TestTreeWriter_UsersPlacedBackFromTheTankRestartAsTheSameTree(t *testing.T)
 		})
 	}
 }
+
+var (
+	sequenceS = testUserUUID(127)
+	sequenceX = testUserUUID(128)
+	sequenceY = testUserUUID(129)
+)
+
+func TestTreeWriter_AUserWhoseSponsorLeftComesBackFromTheTankWithALiveSponsor(t *testing.T) {
+	it := newWriterIntegration(t)
+	ctx := context.Background()
+	tree := testTreeUUID(11771)
+	w := func(engine TreeRebuilder) *TreeWriter { return it.matrixWriterOver(engine, NewMemorySnapshotStore()) }
+	res, err := w(it.engine(t)).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: matrixRoot, SponsorID: matrixRoot,
+		TreeType: treeTypeMatrix, MatrixWidth: &matrixWidth, MatrixSpillover: &matrixSpillover, EnrolledAt: writeTime})
+	require.NoError(t, err)
+	require.NoError(t, res.ProjectionErr)
+	for _, p := range []matrixPlacement{
+		{user: sequenceS, parent: matrixRoot, sponsor: matrixRoot, slot: 0, after: time.Hour},
+		{user: sequenceX, parent: sequenceS, sponsor: sequenceS, slot: 0, after: 2 * time.Hour},
+	} {
+		res, err := w(it.engine(t)).Place(ctx, PlaceRequest{TreeID: tree, UserID: p.user, ParentID: p.parent, SponsorID: p.sponsor,
+			Position: intPtr(p.slot), EnrolledAt: writeTime.Add(p.after)})
+		require.NoError(t, err, "placing %s", p.user)
+		require.NoError(t, res.ProjectionErr, "projecting %s", p.user)
+	}
+	remove := func(engine TreeRebuilder, user string, mode PruningMode, version int64) {
+		t.Helper()
+		res, err := w(engine).Remove(ctx, RemoveRequest{TreeID: tree, UserID: user, RemovedAt: matrixRemovedAt, PruningMode: mode})
+		require.NoError(t, err, "removing %s", user)
+		require.NoError(t, res.ProjectionErr, "projecting the removal of %s", user)
+		require.Equal(t, version, res.Version, "stream version after removing %s", user)
+	}
+
+	remove(it.engine(t), sequenceS, PruningHoldingTank, 4)
+	s := it.matrixFromTank(t, it.engine(t), tree, sequenceS, "", nil, 5)
+	remove(it.engine(t), sequenceS, PruningPromoteEarliest, 6)
+	x := it.matrixFromTank(t, it.engine(t), tree, sequenceX, "", nil, 7)
+	beforeX := it.engine(t)
+	res, err = w(beforeX).Place(ctx, PlaceRequest{TreeID: tree, UserID: sequenceY, SponsorID: sequenceX,
+		EnrolledAt: writeTime.Add(3 * time.Hour)})
+	require.NoError(t, err)
+	require.NoError(t, res.ProjectionErr)
+	require.Equal(t, int64(8), res.Version, "stream version after placing Y")
+
+	assert.Equal(t, matrixRoot, s.SponsorID, "sponsor of S")
+	assert.Equal(t, matrixRoot, x.SponsorID, "sponsor of X")
+	matrixRequireState(t, beforeX, tree, treeState{Nodes: map[string]restoredNode{
+		matrixRoot: matrixNode(nil, nil, 0, 0, 0),
+		sequenceX:  matrixNode(&matrixRoot, &matrixRoot, 1, 0, 2*time.Hour),
+		sequenceY:  matrixNode(&sequenceX, &sequenceX, 2, 0, 3*time.Hour),
+	}}, "writing, before X leaves")
+
+	writing := it.engine(t)
+	remove(writing, sequenceX, PruningPromoteEarliest, 9)
+
+	want := treeState{Nodes: map[string]restoredNode{
+		matrixRoot: matrixNode(nil, nil, 0, 0, 0),
+		sequenceY:  matrixNode(&matrixRoot, &matrixRoot, 1, 0, 3*time.Hour),
+	}}
+	matrixRequireState(t, writing, tree, want, "writing")
+	it.matrixRequireRows(t, tree, want)
+	it.matrixRequireTank(t, tree, []TankEntry{})
+	fresh := it.engine(t)
+	it.matrixLoad(t, fresh, it.snapshots, tree)
+	matrixRequireState(t, fresh, tree, want, "reloading")
+	it.matrixRequireRows(t, tree, want)
+	requireSameTree(t, writing, fresh, tree, matrixRoot, treeTypeMatrix)
+}

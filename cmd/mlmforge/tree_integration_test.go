@@ -376,6 +376,18 @@ func TestTreeRemove_AMatrixTreeDefaultsToAttach(t *testing.T) {
 	var removal networkengine.NodesChangedPayload
 	require.NoError(t, json.Unmarshal(stored[2].Payload, &removal))
 	require.Equal(t, networkengine.RemovalAttach, removal.Reason.Mode)
+
+	out, err = runTreeCmd(t, append([]string{"place", "--user-id", child, "--parent-id", root,
+		"--sponsor-id", root, "--position", "0"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	out, err = runTreeCmd(t, append([]string{"remove", "--user-id", child, "--pruning-mode", "holding_tank"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	require.Contains(t, out.stdout.String(), "at version 5 to stream tree-"+tree+"; projected")
+	stored, err = platform.NewPostgresEventStore(pool).ReadStream(t.Context(), "tree-"+tree, 1, 0)
+	require.NoError(t, err)
+	require.Len(t, stored, 5)
+	require.NoError(t, json.Unmarshal(stored[4].Payload, &removal))
+	require.Equal(t, networkengine.RemovalHoldingTank, removal.Reason.Mode)
 }
 
 func TestTreeRemove_AUnilevelTreeRefusesAPruningMode(t *testing.T) {

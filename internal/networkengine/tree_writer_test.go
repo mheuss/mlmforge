@@ -500,6 +500,9 @@ func TestTreeWriterRemove_RefusesAMismatchedPruningModeBeforeTheLock(t *testing.
 		{"a binary tree with holding_tank", treeTypeBinary, PruningHoldingTank,
 			"remove " + writerChild + " from tree " + writerTree + ": stream " + stream +
 				` records tree type binary at version 1, and the request names pruning mode "holding_tank", which is not attach`},
+		{"a unilevel tree with an unknown mode", treeTypeUnilevel, "prune_all",
+			"remove " + writerChild + " from tree " + writerTree + ": stream " + stream +
+				` records tree type unilevel at version 1, and the request names pruning mode "prune_all", which is not attach`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -184,6 +184,7 @@ func TestTreePlaceCmd_HelpNamesAMatrixPlacementWithNeitherFlag(t *testing.T) {
 
 	assert.Equal(t, "Append a placement and try to project it", cmd.Short)
 	assert.Contains(t, cmd.Long, "A matrix tree takes both or neither.")
+	assert.Contains(t, cmd.Long, "Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below --sponsor-id, searched breadth-first.")
 	flag := cmd.Flags().Lookup("parent-id")
 	require.NotNil(t, flag)
@@ -734,7 +735,7 @@ func TestTreeRemoveCmd_HelpNamesThePruningMode(t *testing.T) {
 	assert.Contains(t, cmd.Long, "--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent.")
 	assert.Contains(t, cmd.Long, "An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot.")
 	assert.NotContains(t, cmd.Long, "MLM-1255")
-	assert.Contains(t, cmd.Long, "To make room, move a child first with `mlmforge tree move`.")
+	assert.Contains(t, cmd.Long, "To make room, move children elsewhere with `mlmforge tree move` first.")
 	assert.Contains(t, cmd.Long, "A matrix tree also takes promote_earliest or holding_tank.")
 	flag := cmd.Flags().Lookup("pruning-mode")
 	require.NotNil(t, flag)
@@ -813,7 +814,8 @@ func TestTreeMoveCmd_HelpStatesThePositionRulePerTreeType(t *testing.T) {
 	cmd := newTreeMoveCmd(nil, nil, nil)
 
 	assert.Contains(t, cmd.Long, "A unilevel tree takes no --position. The member goes after the new parent's existing children.")
-	assert.Contains(t, cmd.Long, "Binary and matrix trees need --position. A matrix move takes the named slot and no spillover.")
+	assert.Contains(t, cmd.Long, "Binary and matrix trees need --position. Slots count from 0. A matrix move takes the named slot and no spillover.")
 	assert.Contains(t, cmd.Long, "The member's sponsor does not change.")
+	assert.Contains(t, cmd.Long, "A move to the member's current parent, and current slot in binary and matrix, is refused.")
 	assert.Contains(t, cmd.Long, "Exits 1 when no append was confirmed.")
 }

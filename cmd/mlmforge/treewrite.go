@@ -180,7 +180,7 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 		Use:   "place",
 		Short: "Append a placement and try to project it",
 		Long: "Opens a database pool, starts the engine worker, appends one tree.node_placed event, tries to project it, and exits. " +
-			"Unilevel trees take --parent-id and no --position. Binary trees need both. A matrix tree takes both or neither. " +
+			"Unilevel trees take --parent-id and no --position. Binary trees need both. A matrix tree takes both or neither. Slots count from 0. " +
 			"With neither, the user takes the first open slot below --sponsor-id, searched breadth-first. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
@@ -275,7 +275,7 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 		Long: "Opens a database pool, starts the engine worker, appends one tree.nodes_changed event, tries to project it, and exits. " +
 			"--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent. " +
 			"An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot. " +
-			"To make room, move a child first with `mlmforge tree move`. " +
+			"To make room, move children elsewhere with `mlmforge tree move` first. " +
 			"A matrix tree also takes promote_earliest or holding_tank. Any other tree refuses those. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"The exception is a removal whose tombstone matched fewer active rows than the users the event removes. " +
@@ -317,8 +317,8 @@ func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *co
 		Long: "Opens a database pool, starts the engine worker, appends one tree.nodes_changed event that moves --user-id under --parent-id, tries to project it, and exits. " +
 			"The member's downline moves with it. The member's sponsor does not change. " +
 			"A unilevel tree takes no --position. The member goes after the new parent's existing children. " +
-			"Binary and matrix trees need --position. A matrix move takes the named slot and no spillover. " +
-			"A move to the member's current parent and slot is refused. The engine refuses a move of the root, a move into a taken slot, and a move under the member's own downline. " +
+			"Binary and matrix trees need --position. Slots count from 0. A matrix move takes the named slot and no spillover. " +
+			"A move to the member's current parent, and current slot in binary and matrix, is refused. The engine refuses a move of the root, a move into a taken slot, and a move under the member's own downline. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
 		Args:         cobra.NoArgs,

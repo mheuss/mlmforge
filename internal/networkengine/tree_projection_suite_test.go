@@ -888,6 +888,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
 		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
 		require.NoError(t, s.ProjectInsert(ctx, grandRow, 4))
+		// No real move leaves grand at child's new depth. The shape isolates the held-row check.
 		partlyHeld := RemovalProjection{Relocated: []RelocatedNode{
 			{UserID: child, ParentID: recruit, Position: intPtr(0), Depth: 2},
 			{UserID: grand, ParentID: child, Position: intPtr(0), Depth: 2},

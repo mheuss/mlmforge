@@ -213,8 +213,8 @@ func (c *TreeEventConsumer) handleNodesChanged(ctx context.Context, shape treeSh
 	return c.projectChange(ctx, payload, event, out)
 }
 
-// projectChange stores what a nodes_changed event changed. The outcome cannot be rebuilt
-// here, so the write outlives the caller's context.
+// projectChange stores what a nodes_changed event changed. The outcome cannot be
+// rebuilt here, so the write outlives the caller's context.
 func (c *TreeEventConsumer) projectChange(ctx context.Context, payload NodesChangedPayload, event platform.Event, out engineOutcome) error {
 	projection := RemovalProjection{Users: out.removed, Responsored: out.responsored, Relocated: out.relocated,
 		Tanked: out.tanked, EnteredAt: payload.ChangedAt}

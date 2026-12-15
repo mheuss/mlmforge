@@ -1471,18 +1471,18 @@ if res.ProjectionErr != nil {
 
 **Usage:**
 ```go
-res, err := writer.Move(ctx, MoveRequest{TreeID: tree, UserID: member, ParentID: newParent, Position: &slot, MovedAt: time.Now().UTC()})
+res, err := writer.Move(ctx, networkengine.MoveRequest{TreeID: tree, UserID: member, ParentID: newParent, Position: &slot, MovedAt: time.Now().UTC()})
 if err != nil {
-	return err // nothing was appended
+	return err // a refusal appends nothing; an AppendOutcomeUnknownError may have landed
 }
 if res.ProjectionErr != nil {
-	return res.ProjectionErr // appended; the next write or load redelivers it
+	return res.ProjectionErr // appended, not observed projected
 }
 ```
 
 **Notes:**
 - A unilevel move takes no position. The member goes after the new parent's children. Binary and matrix moves need one.
-- A move to the member's current parent and slot is refused before anything is appended. It is a plain error, not a `PolicyRefusal`.
+- A move to the member's current parent, and current slot in binary and matrix, is refused before anything is appended. It is a plain error, not a `PolicyRefusal`.
 - The sponsor does not change.
-- The shape check needs exactly one move, of `reason.user_id`. It refuses any other reason kind.
+- The shape check needs exactly one move, of `reason.user_id`. It refuses a reason kind other than `remove` or `operator_move`.
 - Related: UC-NET-034, UC-NET-040.

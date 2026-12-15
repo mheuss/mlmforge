@@ -232,7 +232,7 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 			"When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank. " +
 			"The user keeps the enrollment time their tank entry holds. " +
 			"The tree must be a matrix. " +
-			"A matrix tree takes --parent-id and --position together, or neither. " +
+			"It takes --parent-id and --position together, or neither. " +
 			"With neither, the user takes the first open slot below their new sponsor, searched breadth-first. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",

@@ -65,6 +65,10 @@ func TestRunArgs_MapsAWritesOutcomeToItsExitCode(t *testing.T) {
 			args: []string{"remove", "--tree-id", "t", "--user-id", "u"},
 		},
 		{
+			name: "place-from-tank with the store observed behind", exit: 3, result: behind, warn: redelivers,
+			args: []string{"place-from-tank", "--tree-id", "t", "--user-id", "u"},
+		},
+		{
 			name: "place with the store observed current", exit: 0, args: place,
 			result: projectionFailure(&networkengine.ProjectionObservation{Version: 2, Found: true}),
 			warn:   "The tree's projected version is 2.",

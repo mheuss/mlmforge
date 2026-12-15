@@ -156,9 +156,10 @@ func runTimedWriteCmd(t *testing.T, w treeWriter, args ...string) (*cmdOutput, e
 
 func TestWriteCommands_AnnotateATimedOutProjection(t *testing.T) {
 	commands := map[string][]string{
-		"add-root": {"add-root", "--tree-id", "t", "--user-id", "u", "--sponsor-id", "u", "--tree-type", "unilevel"},
-		"place":    {"place", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--sponsor-id", "p"},
-		"remove":   {"remove", "--tree-id", "t", "--user-id", "u"},
+		"add-root":        {"add-root", "--tree-id", "t", "--user-id", "u", "--sponsor-id", "u", "--tree-type", "unilevel"},
+		"place":           {"place", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--sponsor-id", "p"},
+		"remove":          {"remove", "--tree-id", "t", "--user-id", "u"},
+		"place-from-tank": {"place-from-tank", "--tree-id", "t", "--user-id", "u"},
 	}
 	for name, args := range commands {
 		t.Run(name, func(t *testing.T) {

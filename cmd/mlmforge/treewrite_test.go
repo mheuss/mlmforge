@@ -205,6 +205,15 @@ func TestTreePlaceFromTankCmd_SendsNeitherParentNorPositionWhenBothAreAbsent(t *
 	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u"}, w.placeFromTank)
 }
 
+func TestTreePlaceFromTankCmd_SendsNoPositionWhenTheFlagIsAbsent(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u", "--parent-id", "p")
+
+	require.NoError(t, err)
+	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u", ParentID: "p"}, w.placeFromTank)
+}
+
 func TestTreePlaceFromTankCmd_RefusesAPositionWithNoParent(t *testing.T) {
 	w := &recordingWriter{}
 
@@ -229,6 +238,8 @@ func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
 	assert.Equal(t, "Append a placement of a user in the holding tank and try to project it", cmd.Short)
 	assert.Contains(t, cmd.Long, "The user's sponsor is the first sponsor up their recorded sponsor history who is still in the tree.")
 	assert.Contains(t, cmd.Long, "When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank.")
+	assert.Contains(t, cmd.Long, "The user keeps the enrollment time their tank entry holds.")
+	assert.Contains(t, cmd.Long, "The tree must be a matrix. It takes --parent-id and --position together, or neither.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below their new sponsor, searched breadth-first.")
 	assert.Nil(t, cmd.Flags().Lookup("sponsor-id"), "flag --sponsor-id")
 	assert.Nil(t, cmd.Flags().Lookup("enrolled-at"), "flag --enrolled-at")

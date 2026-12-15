@@ -7,9 +7,9 @@
 > removal. Go's v1 sponsor choice is the nearest surviving sponsor described
 > here. The removal's `tree.nodes_changed` event records each choice as a
 > `set_sponsor` step. The engine applies those steps and still enforces the
-> invariant at the end of every change set. A live node left sponsored by a
-> tombstone gets `CHANGE_FINAL_STATE_REFUSED`. A live non-root node left with no
-> live sponsor gets `SPONSORLESS_NON_ROOT`. Streamline still repairs sponsors
+> invariant at the end of every change set. A tombstone clears its live
+> recruits' sponsor. A recruit left with no live sponsor refuses the change set
+> with `SPONSORLESS_NON_ROOT`. Streamline still repairs sponsors
 > inside its own engine, by compaction. MLM-772 owns that. Where this document
 > says the engine reports the recruits it moved, that was the mechanism before
 > MLM-554. MLM-554's decision record is
@@ -110,13 +110,13 @@ Whether these should converge is MLM-772. Nothing here preempts its answer.
 
 Re-sponsoring a live node is not possible through the writer. The engine has a `set_sponsor` step. No writer request or event carries one on its own. A refused removal therefore has no operator remedy. MLM-771 carries that.
 
-A sponsorless node whose recruits sit outside its subtree is refused by both pruning modes and cannot be removed at all. HEU-775 carries that.
+A sponsorless node whose recruits sit outside its subtree is refused by both pruning modes and cannot be removed at all. MLM-775 carries that.
 
 A removal into the holding tank moves each recruit placed outside the subtree onto a surviving sponsor. No request places a user back out of the tank yet (MLM-1242). Once one exists, re-placing a user will not move those recruits back. The tank entry holds the user's own sponsor and nothing about who that user recruited.
 
 The removal's `tree.nodes_changed` event names each recruit it moved, as a `set_sponsor` step. This is by design: the removal event is the only record of the move.
 
-The engine has to answer before the store can be written. A removal whose reply is lost, or whose store write fails, leaves the engine and the store disagreeing. The next write or `tree load` redelivers the removal to an engine rebuilt from the stream. That engine still holds the user. It applies the event's steps again. The event already names every new sponsor. The store gets the same answer (HEU-777).
+The engine has to answer before the store can be written. A removal whose reply is lost, or whose store write fails, leaves the engine and the store disagreeing. The next write or `tree load` redelivers the removal to an engine rebuilt from the stream. That engine still holds the user. It applies the event's steps again. The event already names every new sponsor. The store gets the same answer (MLM-777).
 
 Two removals in one tree have to reach the store in the order the engine applied them. Each removal's event names the recruits it moves, and the store write happens after the engine applies it. If two store writes landed in the opposite order, the later write would carry the earlier answer.
 

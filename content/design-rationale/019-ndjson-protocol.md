@@ -93,10 +93,12 @@ which maps every `TreeError` variant, plus a few handler-level checks.
 Since MLM-554, every node change to a unilevel, binary or matrix tree goes
 through a change set. A step refused for a reason in this table arrives as
 `CHANGE_STEP_REFUSED`, with the code named in its message. Go refuses some
-removals and placements before it sends a change set to the engine. It reuses
-`CANNOT_REMOVE_ROOT`, `HAS_CHILDREN`, `SPONSORLESS_WITH_RECRUITS`,
-`POSITION_REQUIRED` and `USER_IN_HOLDING_TANK` for them. Those are Go errors and
-never cross the wire.
+removals and placements before it sends a change set to the engine. Its
+refusals carry the codes `CANNOT_REMOVE_ROOT`, `HAS_CHILDREN`,
+`SPONSORLESS_WITH_RECRUITS`, `POSITION_REQUIRED` and `USER_IN_HOLDING_TANK`.
+Those refusals are Go errors and never cross the wire. Some engine rules share
+a name, such as `HAS_CHILDREN`. The engine's refusals arrive inside
+`CHANGE_STEP_REFUSED`.
 
 **Plan loading.** Raised by `handle_load_plan` and by the commission handlers'
 `require_plan` gate. See [028](028-commission-config-from-validated-state.md).
@@ -183,7 +185,7 @@ The worker's main loop wraps each `dispatch` call in `panic::catch_unwind`. If a
 
 Without this, a panic in any handler would crash the process. The Go side would see EOF on stdout and need to restart the worker. With catch_unwind, one bad request does not break the connection. The Go caller gets a typed error and can decide whether to retry or surface it.
 
-`AssertUnwindSafe` is used because the handler takes `&mut WorkerState`. `check_change` and `apply_change` catch their own panics first. A panic there can leave the tree half-changed. A journal restore that fails leaves it the same way. Either way the worker marks that structure unusable. That call and every later op on it answer `TREE_UNUSABLE` until `drop_structure` removes it.
+`AssertUnwindSafe` is used because the handler takes `&mut WorkerState`. `check_change` and `apply_change` catch their own panics first. A panic there can leave the tree half-changed. A journal restore that fails leaves it the same way. Either way the worker marks that structure unusable. That call and every later op on it answer `TREE_UNUSABLE` until `drop_structure` removes it. A create under that name answers `TREE_EXISTS`.
 
 ### Context Cancellation
 

@@ -59,7 +59,7 @@ The tree validates the request (position in range, not already occupied, user do
 
 While placement decisions are the caller's job, position enforcement is the tree's job. Each tree type validates positions against its own constraints:
 
-- **Unilevel:** Any position (append to end of children list). No position parameter needed.
+- **Unilevel:** No position. A step appends to the parent's child list. A numeric position is refused with `POSITION_NOT_ALLOWED`.
 - **Binary:** Position must be 0 (left) or 1 (right). Position must not already be occupied.
 - **Matrix:** Position must be within the configured width. Position must not already be occupied.
 

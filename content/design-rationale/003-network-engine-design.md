@@ -12,11 +12,13 @@
 > Holding tanks, checked 2026-12-14. Since MLM-554 the engine holds no holding
 > tank. Go keeps one per structure, in a Postgres table beside `tree_nodes`.
 > Go's placement policy also owns slot choice, repositioning after a removal,
-> and the choice of a new sponsor. The engine applies the change sets Go plans
+> and the choice of a new sponsor. Streamline still chooses sponsors inside its
+> own engine (MLM-772). The engine applies the change sets Go plans
 > and checks tree invariants. Today only a matrix removal in holding-tank mode
 > puts users in a tank. No request places a user back out of one yet
-> (MLM-1242). Nothing routes an enrollment into one. MLM-554's decision
-> record is
+> (MLM-1242). Nothing routes an enrollment into one. The Holding Tanks section
+> below describes the enrollment flow as designed. It is not built. MLM-554's
+> decision record is
 > `mlmforge-hub:docs/discovery/2026-12-07-mlm-554-tree-policy-realignment-design.md`.
 
 ## The Problem

@@ -275,8 +275,8 @@ git grep -nE 'treeType(Unilevel|Binary|Matrix)|"(unilevel|binary|matrix)" =>' --
 Some of those branches refuse a type they do not name. Others fall through to a default that treats it like another type. Among them:
 
 - Refuse: the worker's `create_tree` and `restore_snapshot` dispatches, `supportedTreeTypes`, `validateNodes`' slot-rule switch, and `checkNodePlacedShape`.
-- Fall through: the writer's `Remove`. It plans a leaf removal for every type but matrix.
-- Fall through: the `nodes_changed` move check. It treats every type it does not list as having no slots. A new type with slots would have its removals planned as leaf removals. Its moves would be refused when they carry a position.
+- Fall through: v1's attach planner. It treats a removed node with no position as unilevel and attaches every child to the parent.
+- Fall through: the `nodes_changed` move check. It treats every type it does not list as having no slots. A new type with slots would have its attach moves refused, because they carry a position.
 - Fall through: `snapshot_label` in the worker. A type it does not name skips the array check in `restore_snapshot` (MLM-1148).
 
 A refusal fails at runtime, not in a test. A fall-through does not fail at all.

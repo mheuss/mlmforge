@@ -178,6 +178,6 @@ The spillover payoff: Root recruited D, but A gets the level 1 commission from D
 
 **No breakaway mechanics.** Groups do not detach when a distributor reaches a certain rank. That is how stairstep breakaway plans work. In matrix, your downline stays your downline regardless of rank.
 
-**Positions are fixed.** Distributors do not automatically move up when someone above them leaves. The tree structure is rigid. There are two exceptions. A departing distributor's only direct child moves into the vacated spot. When a removal asks to promote, the earliest child moves into it.
+**Positions are fixed.** Distributors do not automatically move up when someone above them leaves. The tree structure is rigid. There are two exceptions. Under attach, the default, a departing distributor's only direct child moves into the vacated spot. When a removal asks to promote, the earliest child moves into it.
 
 **Distributors do not control placement.** Spillover is handled by the system based on the configured direction (breadth first or depth first). A distributor cannot choose where their recruits land in the matrix. The system picks the next open position according to its rules.

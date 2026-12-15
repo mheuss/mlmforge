@@ -245,6 +245,33 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		assert.Equal(t, []string{testUserUUID(32)}, tankUsers(sponsored))
 	})
 
+	t.Run("a tank entry's enrollment reads back to the microsecond", func(t *testing.T) {
+		s := newStore(t)
+		row := makeTankRow(tree, child, 4, nil)
+		row.enrolledAt = time.Date(2026, 1, 1, 0, 0, 0, 123456000, time.UTC)
+		require.NoError(t, insertTank(ctx, s, row))
+
+		at, found, err := s.TankEnrollment(ctx, tree, child)
+
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, row.enrolledAt, at)
+	})
+
+	t.Run("a left entry, another tree's entry and an unknown user read no tank enrollment", func(t *testing.T) {
+		s := newStore(t)
+		left := makeTankRow(tree, child, 4, nil)
+		left.leftAt, left.leftByEventID = &tankTime, ptr(testNodeUUID(80))
+		require.NoError(t, insertTank(ctx, s, left))
+		require.NoError(t, insertTank(ctx, s, makeTankRow(other, recruit, 5, nil)))
+
+		for _, user := range []string{child, recruit, root} {
+			_, found, err := s.TankEnrollment(ctx, tree, user)
+			require.NoError(t, err)
+			assert.False(t, found, "user %s", user)
+		}
+	})
+
 	t.Run("a departed user's sponsor reads back from their tombstone", func(t *testing.T) {
 		s := newStore(t)
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))

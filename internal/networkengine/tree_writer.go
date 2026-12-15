@@ -475,13 +475,12 @@ func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeSha
 	return event, w.checkChange(tree, steps), err
 }
 
-// policyFor returns the placement policy for tree. It reads past sponsors
-// under ctx.
+// policyFor returns the placement policy for tree.
 func (w *TreeWriter) policyFor(ctx context.Context, tree string, shape treeShape) Policy {
 	return w.policy(shape, w.historyOf(ctx, tree))
 }
 
-// historyOf reads past sponsors in tree under ctx.
+// historyOf returns the sponsor history of tree, read under ctx.
 func (w *TreeWriter) historyOf(ctx context.Context, tree string) SponsorHistory {
 	return sponsorHistoryFunc(func(user string) (string, bool, error) {
 		return w.store.SponsorOf(ctx, tree, user)

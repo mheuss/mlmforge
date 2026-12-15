@@ -1012,7 +1012,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 			{UserID: child, ParentID: root, Position: intPtr(2), Depth: 1},
 		}}, testNodeUUID(9), 5)
 
-		require.ErrorContains(t, err, "relocating 2 survivors in tree "+tree+" updated 1 active rows")
+		require.ErrorContains(t, err, "relocating 2 rows in tree "+tree+" updated 1 active rows")
 		var mismatch *RemovalMismatchError
 		assert.False(t, errors.As(err, &mismatch), "a duplicate relocation is not a tombstone mismatch")
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child, recruit, grand))

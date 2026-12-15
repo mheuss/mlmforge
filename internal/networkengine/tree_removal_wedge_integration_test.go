@@ -223,6 +223,6 @@ func TestTreeWriter_ALargeRemovalProjectsUnderAStatementTimeoutInChunks(t *testi
 		require.Equal(t, "57014", pgErr.Code, "expected SQLSTATE 57014")
 		require.Equal(t, "canceling statement due to statement timeout", pgErr.Message, "server message for the 57014")
 		n := len(outcome.relocated)
-		require.ErrorContains(t, res.ProjectionErr, fmt.Sprintf("relocate survivors in tree %s, rows 1-%d of %d", tree.id, n, n))
+		require.ErrorContains(t, res.ProjectionErr, fmt.Sprintf("relocate rows in tree %s, rows 1-%d of %d", tree.id, n, n))
 	})
 }

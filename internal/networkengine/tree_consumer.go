@@ -17,7 +17,7 @@ import (
 type TreeEventConsumer struct {
 	store  TreeStore
 	engine TreeEngine
-	// removalFloor and removalPerRow set a removal projection's deadline.
+	// removalFloor and removalPerRow set a projection's deadline.
 	removalFloor  time.Duration
 	removalPerRow time.Duration
 }
@@ -305,7 +305,7 @@ func sameUUID(a, b string) bool {
 // this the write has no bound at all.
 const storeWriteTimeout = 5 * time.Second
 
-// Defaults for a removal projection's deadline.
+// Defaults for a projection's deadline.
 const (
 	defaultRemovalFloor  = 5 * time.Second
 	defaultRemovalPerRow = 100 * time.Microsecond

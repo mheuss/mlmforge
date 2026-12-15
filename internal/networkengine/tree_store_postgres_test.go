@@ -732,7 +732,7 @@ func TestPostgresTreeStore_ARelocationChunkConflictNamesItsRows(t *testing.T) {
 
 			err := store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{leaf}, Relocated: moves}, testNodeUUID(9), 9)
 
-			require.ErrorContains(t, err, "relocate survivors in tree "+tree+", "+tc.where+": ")
+			require.ErrorContains(t, err, "relocate rows in tree "+tree+", "+tc.where+": ")
 			assert.ErrorIs(t, err, ErrSlotConflict)
 			var pgErr *pgconn.PgError
 			require.ErrorAs(t, err, &pgErr)
@@ -771,7 +771,7 @@ func TestPostgresTreeStore_ARelocationChunkErrorNamesItsRows(t *testing.T) {
 
 			err := store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{leaf}, Relocated: moves}, testNodeUUID(9), 8)
 
-			require.ErrorContains(t, err, "relocate survivors in tree "+tree+", "+tc.where+": ")
+			require.ErrorContains(t, err, "relocate rows in tree "+tree+", "+tc.where+": ")
 			assert.NotErrorIs(t, err, ErrSlotConflict)
 			var pgErr *pgconn.PgError
 			require.ErrorAs(t, err, &pgErr)

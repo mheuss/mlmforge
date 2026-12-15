@@ -282,17 +282,17 @@ func (s *MemoryTreeStore) ProjectChange(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := refuseNonUUID("project removal", given, idField{"tree_id", given}); err != nil {
+	if err := refuseNonUUID("project change", given, idField{"tree_id", given}); err != nil {
 		return err
 	}
 	treeID = uuidKey(treeID)
 	if err := s.refuseBelow(treeID, given, eventVersion); err != nil {
 		return err
 	}
-	if err := refuseNonUUID("project removal", given, removalIDFields(r, removalEventID)...); err != nil {
+	if err := refuseNonUUID("project change", given, removalIDFields(r, removalEventID)...); err != nil {
 		return err
 	}
-	if err := refuseNonInt4("project removal", given, relocationIntFields(r)...); err != nil {
+	if err := refuseNonInt4("project change", given, relocationIntFields(r)...); err != nil {
 		return err
 	}
 	entries, err := s.stageTank(treeID, given, r, uuidKey(removalEventID), eventVersion)
@@ -419,7 +419,7 @@ func (s *MemoryTreeStore) stageRemoval(treeID, given string, r RemovalProjection
 		}
 	}
 	if len(relocated) != len(r.Relocated) {
-		return nil, fmt.Errorf("relocating %d survivors in tree %s updated %d active rows",
+		return nil, fmt.Errorf("relocating %d rows in tree %s updated %d active rows",
 			len(r.Relocated), given, len(relocated))
 	}
 

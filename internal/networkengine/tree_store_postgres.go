@@ -408,10 +408,10 @@ func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProj
 			return err
 		}
 		if held && tankHeld {
-			if err := refuseNonUUID("project removal", treeID, removalIDFields(r, removalEventID)...); err != nil {
+			if err := refuseNonUUID("project change", treeID, removalIDFields(r, removalEventID)...); err != nil {
 				return err
 			}
-			return refuseNonInt4("project removal", treeID, relocationIntFields(r)...)
+			return refuseNonInt4("project change", treeID, relocationIntFields(r)...)
 		}
 	}
 	if len(r.Users) == 0 {
@@ -468,16 +468,16 @@ func projectRemoval(ctx context.Context, tx pgx.Tx, treeID string, r RemovalProj
 			if err != nil {
 				where := chunkRange(lo, hi, len(r.Relocated))
 				if c := conflictError(err); c != nil {
-					return fmt.Errorf("relocate survivors in tree %s, %s: %w: %w", treeID, where, c, err)
+					return fmt.Errorf("relocate rows in tree %s, %s: %w: %w", treeID, where, c, err)
 				}
-				return fmt.Errorf("relocate survivors in tree %s, %s: %w", treeID, where, err)
+				return fmt.Errorf("relocate rows in tree %s, %s: %w", treeID, where, err)
 			}
 			for _, id := range ids {
 				moved[id] = struct{}{}
 			}
 		}
 		if len(moved) != len(r.Relocated) {
-			return fmt.Errorf("relocating %d survivors in tree %s updated %d active rows",
+			return fmt.Errorf("relocating %d rows in tree %s updated %d active rows",
 				len(r.Relocated), treeID, len(moved))
 		}
 	}

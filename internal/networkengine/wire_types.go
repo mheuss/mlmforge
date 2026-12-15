@@ -183,10 +183,11 @@ type BinaryCalculationResultDTO struct {
 	CarryForward map[string]LegVolumesDTO     `json:"carry_forward"`
 }
 
-// PruningMode names how a matrix removal treats the removed node's subtree.
+// PruningMode names how a removal treats the removed node's downline.
 type PruningMode string
 
 const (
+	PruningAttach          PruningMode = "attach"
 	PruningPromoteEarliest PruningMode = "promote_earliest"
 	PruningHoldingTank     PruningMode = "holding_tank"
 )

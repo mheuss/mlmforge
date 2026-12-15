@@ -631,7 +631,7 @@ func TestReportWrite_PrintsWarningsAfterItsOutputAndBeforeTheReleaseWarning(t *t
 }
 
 func TestTreeRemoveCmd_PassesThePruningModeToTheWriter(t *testing.T) {
-	for _, mode := range []networkengine.PruningMode{networkengine.PruningPromoteEarliest, networkengine.PruningHoldingTank} {
+	for _, mode := range []networkengine.PruningMode{networkengine.PruningAttach, networkengine.PruningPromoteEarliest, networkengine.PruningHoldingTank} {
 		t.Run(string(mode), func(t *testing.T) {
 			w := &recordingWriter{}
 
@@ -643,13 +643,25 @@ func TestTreeRemoveCmd_PassesThePruningModeToTheWriter(t *testing.T) {
 	}
 }
 
+func TestTreeRemoveCmd_PassesNoPruningModeWhenTheFlagIsOmitted(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "remove", "--tree-id", "t", "--user-id", "u")
+
+	require.NoError(t, err)
+	assert.Equal(t, networkengine.PruningMode(""), w.remove.PruningMode)
+}
+
 func TestTreeRemoveCmd_HelpNamesThePruningMode(t *testing.T) {
 	cmd := newTreeRemoveCmd(nil, nil, nil)
 
 	assert.NotContains(t, cmd.Short, "Append a leaf's removal")
-	assert.NotContains(t, cmd.Long, "Removal from a matrix tree is refused")
-	assert.Contains(t, cmd.Long, "A matrix tree needs --pruning-mode, promote_earliest or holding_tank.")
+	assert.NotContains(t, cmd.Long, "A matrix tree needs --pruning-mode")
+	assert.Contains(t, cmd.Long, "--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent.")
+	assert.Contains(t, cmd.Long, "An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot.")
+	assert.Contains(t, cmd.Long, "The move that would make room is not available yet (MLM-1255).")
+	assert.Contains(t, cmd.Long, "A matrix tree also takes promote_earliest or holding_tank.")
 	flag := cmd.Flags().Lookup("pruning-mode")
 	require.NotNil(t, flag)
-	assert.Contains(t, flag.Usage, "Required for a matrix tree, refused for any other")
+	assert.Equal(t, "Removal mode: attach, the default, or for a matrix tree promote_earliest or holding_tank", flag.Usage)
 }

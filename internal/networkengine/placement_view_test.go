@@ -3,10 +3,14 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // vrow is one hand-built get_subtree entry. parent and sponsor are "" for none.
@@ -204,4 +208,83 @@ func TestLoadTreeView_RefusesASubtreeOfAnotherUser(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "get_subtree's first entry is w") {
 		t.Fatalf("err = %v, want a refusal naming w", err)
 	}
+}
+
+func TestReadTakenSlots_ListsEachChildsSlot(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		treeType string
+		slots    []int
+		want     []int
+	}{
+		{treeTypeBinary, []int{1}, []int{1}},
+		{treeTypeMatrix, []int{2, 0}, []int{0, 2}},
+	} {
+		t.Run(tc.treeType, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, tc.treeType)
+			for i, slot := range tc.slots {
+				mustPlace(t, env, testUserUUID(10+i), intPtr(slot))
+			}
+			req := LoadRequest{TreeID: writerTree, TreeType: tc.treeType}
+			if tc.treeType == treeTypeMatrix {
+				width, spillover := 3, "breadth_first"
+				req.MatrixWidth, req.MatrixSpillover = &width, &spillover
+			}
+			w, engine := env.writer()
+			_, err := w.Load(ctx, req)
+			require.NoError(t, err)
+
+			got, err := readTakenSlots(ctx, engine, writerTree, writerRoot)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestReadTakenSlots_PassesADownlineErrorThrough(t *testing.T) {
+	gone := errors.New("worker gone")
+	engine := newFakeWriterEngine()
+	engine.downlineErr = gone
+
+	_, err := readTakenSlots(context.Background(), engine, writerTree, writerRoot)
+
+	require.ErrorIs(t, err, gone)
+	require.ErrorContains(t, err, "read the children of "+writerRoot+": worker gone")
+}
+
+func TestReadTakenSlots_PassesAPositionErrorThrough(t *testing.T) {
+	ctx := context.Background()
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeBinary)
+	child := testUserUUID(10)
+	mustPlace(t, env, child, intPtr(0))
+	w, engine := env.writer()
+	_, err := w.Load(ctx, LoadRequest{TreeID: writerTree, TreeType: treeTypeBinary})
+	require.NoError(t, err)
+	gone := errors.New("worker gone")
+	engine.positionErr = gone
+
+	_, err = readTakenSlots(ctx, engine, writerTree, writerRoot)
+
+	require.ErrorIs(t, err, gone)
+	require.ErrorContains(t, err, "read the slot of "+child+" under "+writerRoot+": worker gone")
+}
+
+func TestResolvePolicy_HandsTheSlotReaderToTheRemovalPlanner(t *testing.T) {
+	slots := takenSlotsFunc(func(parent string) ([]int, error) {
+		if parent != "p" {
+			return nil, fmt.Errorf("asked for the slots under %q, not p", parent)
+		}
+		return []int{7}, nil
+	})
+
+	p := resolvePolicy(treeShape{treeType: treeTypeBinary}, nil, slots)
+
+	r, ok := p.Removal.(v1Removal)
+	require.True(t, ok, "Removal = %T", p.Removal)
+	got, err := r.Slots.TakenSlots("p")
+	require.NoError(t, err)
+	assert.Equal(t, []int{7}, got)
 }

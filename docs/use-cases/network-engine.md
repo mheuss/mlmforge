@@ -1395,11 +1395,11 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 
 **Problem:** Placement and removal rules have to change per tree and per version without changing the engine.
 
-**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`. Its `Slots`, `Removal` and `Sponsors` plan the change. Its `Tank` orders the holding tank. `planPlacement` and `planRemoval` return a list of `ChangeStep` for `ApplyChange`.
+**Solution:** `loadTreeView` reads the target's subtree and sponsor upline in two engine calls. `resolvePolicy` returns a `Policy`. It also takes a `TakenSlots`, which the attach refusal reads to name the parent's free slots. The policy's `Slots`, `Removal` and `Sponsors` plan the change. Its `Tank` orders the holding tank. `planPlacement` and `planRemoval` return a list of `ChangeStep` for `ApplyChange`.
 
 **Usage:**
 ```go
-p := resolvePolicy(shape, history)
+p := resolvePolicy(shape, history, takenSlots)
 v, err := loadTreeView(ctx, client, structure, userID, width)
 if err != nil {
 	return err
@@ -1407,7 +1407,7 @@ if err != nil {
 steps, err := planRemoval(v, p, userID, RemovalPromoteEarliest)
 var refusal *PolicyRefusal
 if errors.As(err, &refusal) {
-	return refusal // CANNOT_REMOVE_ROOT, HAS_CHILDREN, ...
+	return refusal // CANNOT_REMOVE_ROOT, REMOVAL_DOWNLINE_DOES_NOT_FIT, ...
 }
 if err != nil {
 	return err
@@ -1420,9 +1420,9 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 **Notes:**
 - `TreeWriter` plans every removal with v1. It also plans every matrix placement with no parent and no position.
 - v1 reproduced the engine's placement rules. A parity test checked that write by write until MLM-1252 removed the engine's rules and the test with them.
-- v1 refuses every root removal with `CANNOT_REMOVE_ROOT`. The root check comes before the `HAS_CHILDREN` check.
+- v1 refuses every root removal with `CANNOT_REMOVE_ROOT`. The root check comes before the attach fit check, which comes before sponsor repair.
 - `planPlacement` is for a placement where the policy chooses the slot, the matrix spillover. `TreeWriter.Place` calls it for a matrix request with no parent and no position (MLM-1253). A unilevel placement names its parent. A binary placement names its parent and position. Both go straight to `ChangeSet.Place`. v1's `ChooseSlot` refuses a width-0 view with `POSITION_REQUIRED`.
-- The removal mode depends on the tree. A unilevel or binary tree takes `RemovalLeaf`. A matrix takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
+- Every tree type takes `RemovalAttach`, the default. A unilevel removal moves every child to the parent. A binary or matrix removal moves one child into the freed slot, or refuses with `REMOVAL_DOWNLINE_DOES_NOT_FIT`. Only that refusal reads the parent's taken slots, through the `TakenSlots` seam. A matrix also takes `RemovalPromoteEarliest` or `RemovalHoldingTank`. Any other mode is a plain error, not a `PolicyRefusal`.
 - `TreeWriter` backs `SponsorHistory` with `TreeStore.SponsorOf`. v1's `ChooseSponsor` ignores it. MLM-1177 is the first policy to read it.
 - `InSubtree` is the only field that marks a node outside the subtree. A sponsor-upline node carries its `Depth`, `SponsorID` and `EnrolledAt`. It has no `ParentID`, `Position`, `Children` or `Sponsored`. A recruit outside the subtree carries only its `SponsorID`.
 - Related: UC-NET-037, UC-NET-038.

@@ -94,10 +94,10 @@ Since MLM-554, every node change to a unilevel, binary or matrix tree goes
 through a change set. A step refused for a reason in this table arrives as
 `CHANGE_STEP_REFUSED`, with the code named in its message. Go refuses some
 removals and placements before it sends a change set to the engine. Its
-refusals carry the codes `CANNOT_REMOVE_ROOT`, `HAS_CHILDREN`,
+refusals carry the codes `CANNOT_REMOVE_ROOT`, `REMOVAL_DOWNLINE_DOES_NOT_FIT`,
 `SPONSORLESS_WITH_RECRUITS`, `POSITION_REQUIRED` and `USER_IN_HOLDING_TANK`.
 Those refusals are Go errors and never cross the wire. Some engine rules share
-a name, such as `HAS_CHILDREN`. The engine's refusals arrive inside
+a name, such as `POSITION_REQUIRED`. The engine's refusals arrive inside
 `CHANGE_STEP_REFUSED`.
 
 **Plan loading.** Raised by `handle_load_plan` and by the commission handlers'

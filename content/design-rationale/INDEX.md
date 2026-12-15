@@ -102,6 +102,7 @@ Treat a blank Status as "nobody has found a problem here yet."
 | [028](028-commission-config-from-validated-state.md) | **Commission Config From Validated State** | | Why commission handlers read the plan and structure config from `WorkerState` instead of request params, so the `load_plan` validation gate cannot be bypassed |
 | [029](029-commission-provenance-on-the-wire.md) | **Commission Provenance on the Wire** | Partial | Why provenance is emitted per walk rather than per earning, why the walk index is the correlation key rather than `(earner_id, source_id)`, and why the outcome taxonomy is still provisional |
 | [030](030-sponsor-continuity-on-removal.md) | **Sponsor Continuity on Removal** | | What happens to a sponsor edge when the sponsor is removed, why the repair runs at removal rather than at restore, why this diverges from 021 on purpose, and why three components answer it three different ways |
+| [031](031-downline-on-removal.md) | **Downline on Removal** | | What happens to a removed member's children, why they attach to the placement parent, and why binary and matrix refuse when more than one child would need the freed slot |
 
 ## Reading Order
 

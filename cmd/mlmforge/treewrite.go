@@ -226,7 +226,10 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 		Use:   "remove",
 		Short: "Append a node's removal and try to project it",
 		Long: "Opens a database pool, starts the engine worker, appends one tree.nodes_changed event, tries to project it, and exits. " +
-			"A matrix tree needs --pruning-mode, promote_earliest or holding_tank. Any other tree refuses it. " +
+			"--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent. " +
+			"An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot. " +
+			"The move that would make room is not available yet (MLM-1255). " +
+			"A matrix tree also takes promote_earliest or holding_tank. Any other tree refuses those. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"The exception is a removal whose tombstone matched fewer active rows than the users the event removes. " +
 			"That case exits 3 even when the store was observed current. " +
@@ -250,7 +253,7 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 	cmd.Flags().StringVar(&userID, "user-id", "", "User to remove (UUID)")
 	cmd.Flags().StringVar(&removedAt, "removed-at", "", "Removal time recorded in the event, RFC 3339 (default now, in UTC)")
 	cmd.Flags().StringVar(&pruningMode, "pruning-mode", "",
-		"Matrix removal mode, promote_earliest or holding_tank. Required for a matrix tree, refused for any other")
+		"Removal mode: attach, the default, or for a matrix tree promote_earliest or holding_tank")
 	for _, name := range []string{"tree-id", "user-id"} {
 		_ = cmd.MarkFlagRequired(name)
 	}

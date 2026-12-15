@@ -3,8 +3,8 @@ package networkengine
 import "testing"
 
 func TestPolicyRefusal_ErrorNamesTheCodeAndTheMessage(t *testing.T) {
-	err := &PolicyRefusal{Code: policyCodeHasChildren, Message: "user a has 2 children"}
-	if got, want := err.Error(), "placement policy refused [HAS_CHILDREN]: user a has 2 children"; got != want {
+	err := &PolicyRefusal{Code: policyCodeRemovalDownlineDoesNotFit, Message: "user a has 2 children"}
+	if got, want := err.Error(), "placement policy refused [REMOVAL_DOWNLINE_DOES_NOT_FIT]: user a has 2 children"; got != want {
 		t.Fatalf("Error() = %q, want %q", got, want)
 	}
 }

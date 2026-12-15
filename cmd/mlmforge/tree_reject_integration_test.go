@@ -183,7 +183,7 @@ func detachLeafEvent(tree, user string) networkengine.NodesChangedPayload {
 	return networkengine.NodesChangedPayload{
 		Schema: 1, TreeID: tree, TreeType: "unilevel", ChangedAt: rejectTime,
 		Steps:  networkengine.NewChangeSet().DetachLeaf(user).Steps(),
-		Reason: networkengine.ChangeReason{Kind: "remove", UserID: user, Mode: networkengine.RemovalLeaf},
+		Reason: networkengine.ChangeReason{Kind: "remove", UserID: user, Mode: networkengine.RemovalAttach},
 		Policy: "v1",
 	}
 }

@@ -93,12 +93,15 @@ func removalOf(user string, steps ...ChangeStep) NodesChangedPayload {
 	return removalIn(writerTree, treeTypeUnilevel, user, steps...)
 }
 
+// storedLeafMode is the reason.mode a stored leaf removal carries.
+const storedLeafMode RemovalMode = "leaf"
+
 // removalIn returns a nodes_changed that detaches user from tree, after steps.
 func removalIn(tree, treeType, user string, steps ...ChangeStep) NodesChangedPayload {
 	return NodesChangedPayload{
 		Schema: nodesChangedSchema, TreeID: tree, TreeType: treeType, ChangedAt: writeTime.Add(time.Hour),
 		Steps:  append(steps, NewChangeSet().DetachLeaf(user).Steps()...),
-		Reason: ChangeReason{Kind: changeReasonRemove, UserID: user, Mode: RemovalLeaf},
+		Reason: ChangeReason{Kind: changeReasonRemove, UserID: user, Mode: storedLeafMode},
 		Policy: policyNameV1,
 	}
 }
@@ -111,7 +114,7 @@ func plannedRemoval(t *testing.T, engine treeReader, tree string, shape treeShap
 	require.NoError(t, err)
 	p := removalIn(tree, shape.treeType, user)
 	p.Reason.Mode = mode
-	p.Steps, err = planRemoval(view, resolvePolicy(shape, nil), user, mode)
+	p.Steps, err = planRemoval(view, resolvePolicy(shape, nil, nil), user, mode)
 	require.NoError(t, err)
 	return p
 }

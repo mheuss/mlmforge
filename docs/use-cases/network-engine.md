@@ -1482,7 +1482,7 @@ if res.ProjectionErr != nil {
 
 **Notes:**
 - A unilevel move takes no position. The member goes after the new parent's children. Binary and matrix moves need one.
-- A move to the member's current parent, and current slot in binary and matrix, is refused before anything is appended. It is a plain error, not a `PolicyRefusal`.
+- A move that changes neither the parent nor the slot is refused before anything is appended. Unilevel has no slot, so only the parent counts. The refusal is a plain error, not a `PolicyRefusal`.
 - The sponsor does not change.
 - The shape check needs exactly one move, of `reason.user_id`. It refuses a reason kind other than `remove` or `operator_move`.
 - Related: UC-NET-034, UC-NET-040.

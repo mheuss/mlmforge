@@ -36,7 +36,7 @@ The refusal comes from Go's placement policy, before any change set reaches the 
 
 The refusal goes back to whoever asked for the removal. It does not go to a site-admin queue for now.
 
-To make room, move children elsewhere with `mlmforge tree move` first, then retry. MLM-1256 tracks the site-admin version of that move.
+To make room, move children elsewhere with `mlmforge tree move` first. Then retry the removal. MLM-1256 tracks the site-admin version of that move.
 
 ## Matrix Modes
 

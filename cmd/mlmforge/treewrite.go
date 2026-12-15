@@ -318,7 +318,7 @@ func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *co
 			"The member's downline moves with it. The member's sponsor does not change. " +
 			"A unilevel tree takes no --position. The member goes after the new parent's existing children. " +
 			"Binary and matrix trees need --position. Slots count from 0. A matrix move takes the named slot and no spillover. " +
-			"A move to the member's current parent, and current slot in binary and matrix, is refused. The engine refuses a move of the root, a move into a taken slot, and a move under the member's own downline. " +
+			"A move that changes neither the parent nor the slot is refused. Unilevel has no slot, so only the parent counts. The engine refuses a move of the root, a move into a taken slot, and a move under the member's own downline. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
 		Args:         cobra.NoArgs,

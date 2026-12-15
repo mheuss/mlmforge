@@ -816,6 +816,6 @@ func TestTreeMoveCmd_HelpStatesThePositionRulePerTreeType(t *testing.T) {
 	assert.Contains(t, cmd.Long, "A unilevel tree takes no --position. The member goes after the new parent's existing children.")
 	assert.Contains(t, cmd.Long, "Binary and matrix trees need --position. Slots count from 0. A matrix move takes the named slot and no spillover.")
 	assert.Contains(t, cmd.Long, "The member's sponsor does not change.")
-	assert.Contains(t, cmd.Long, "A move to the member's current parent, and current slot in binary and matrix, is refused.")
+	assert.Contains(t, cmd.Long, "A move that changes neither the parent nor the slot is refused. Unilevel has no slot, so only the parent counts.")
 	assert.Contains(t, cmd.Long, "Exits 1 when no append was confirmed.")
 }

@@ -508,6 +508,23 @@ mod tests {
     }
 
     #[test]
+    fn validate_restored_rejects_a_non_root_with_no_sponsor() {
+        let (mut tree, child) = binary_pair();
+        let root = tree.arena.root.unwrap();
+        tree.arena.nodes[child.0].sponsor = None;
+        tree.arena.nodes[root.0].sponsored.clear();
+
+        assert_eq!(
+            tree.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorlessNodeNotRoot {
+                slot: child.0,
+                user_id: test_uuid(2),
+                root: root.0,
+            })
+        );
+    }
+
+    #[test]
     fn validate_restored_rejects_a_live_node_no_parent_slots() {
         let (mut tree, child) = binary_pair();
         for children in tree.slots.values_mut() {

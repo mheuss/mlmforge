@@ -33,8 +33,8 @@ impl UnilevelTree {
     }
 
     /// Prove a restored tree's stored indexes are in range and live, that the
-    /// parent edges form one rooted tree whose root has no sponsor, and that
-    /// every sponsor chain ends.
+    /// parent edges form one rooted tree whose root has no sponsor, that every
+    /// other live node has a sponsor, and that every sponsor chain ends.
     pub fn validate_restored(&self) -> Result<(), SnapshotConsistencyError> {
         self.arena.validate_restored()
     }
@@ -309,6 +309,26 @@ mod tests {
                 slot: 0,
                 user_id: test_uuid(1),
                 sponsor: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_non_root_with_no_sponsor() {
+        let mut tree = UnilevelTree::new();
+        let root = tree.add_root(test_uuid(1), 0).unwrap();
+        let child = tree
+            .add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1)
+            .unwrap();
+        tree.arena.nodes[child.0].sponsor = None;
+        tree.arena.nodes[root.0].sponsored.clear();
+
+        assert_eq!(
+            tree.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorlessNodeNotRoot {
+                slot: child.0,
+                user_id: test_uuid(2),
+                root: root.0,
             })
         );
     }

@@ -216,6 +216,7 @@ impl Arena {
         self.check_single_root()?;
         self.check_reciprocal("sponsored", "sponsor", sponsored_of, sponsor_of)?;
         self.check_sponsor_chains_end()?;
+        self.check_non_roots_sponsored()?;
 
         Ok(())
     }
@@ -466,6 +467,24 @@ impl Arena {
                 continue;
             }
             return Err(SnapshotConsistencyError::ParentlessNodeNotRoot {
+                slot,
+                user_id: node.user_id,
+                root: root.0,
+            });
+        }
+        Ok(())
+    }
+
+    /// Prove every live node other than the root names a sponsor.
+    fn check_non_roots_sponsored(&self) -> Result<(), SnapshotConsistencyError> {
+        let Some(root) = self.root else {
+            return Ok(());
+        };
+        for (slot, node) in self.nodes.iter().enumerate() {
+            if node.user_id == Uuid::nil() || node.sponsor.is_some() || slot == root.0 {
+                continue;
+            }
+            return Err(SnapshotConsistencyError::SponsorlessNodeNotRoot {
                 slot,
                 user_id: node.user_id,
                 root: root.0,
@@ -1514,6 +1533,54 @@ mod tests {
     }
 
     #[test]
+    fn validate_restored_rejects_a_non_root_with_no_sponsor() {
+        let arena = arena_with_a_child(1);
+        assert_eq!(arena.nodes[1].sponsor, None);
+
+        assert_eq!(
+            arena.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorlessNodeNotRoot {
+                slot: 1,
+                user_id: test_uuid(2),
+                root: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_sponsorless_slot() {
+        let mut arena = arena_with_a_child(1);
+        let second = arena.alloc_slot(make_node(test_uuid(3), Some(NodeIndex(0)), 1));
+        arena.index.insert(test_uuid(3), second);
+        arena.nodes[0].children.push(second);
+
+        assert_eq!(
+            arena.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorlessNodeNotRoot {
+                slot: 1,
+                user_id: test_uuid(2),
+                root: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_reports_a_parentless_node_before_a_sponsorless_one() {
+        let mut arena = live_arena();
+        let loose = arena.alloc_slot(make_node(test_uuid(2), None, 0));
+        arena.index.insert(test_uuid(2), loose);
+
+        assert_eq!(
+            arena.validate_restored(),
+            Err(SnapshotConsistencyError::ParentlessNodeNotRoot {
+                slot: 1,
+                user_id: test_uuid(2),
+                root: 0,
+            })
+        );
+    }
+
+    #[test]
     fn validate_restored_rejects_a_root_naming_a_tombstone() {
         // In range and dead, rather than out of range.
         let mut arena = live_arena();
@@ -1672,9 +1739,20 @@ mod tests {
         arena
     }
 
+    /// Makes slot 0 the sponsor of slot 1.
+    fn sponsor_the_child(mut arena: Arena) -> Arena {
+        arena.nodes[1].sponsor = Some(NodeIndex(0));
+        arena.nodes[0].sponsored.push(NodeIndex(1));
+        arena
+    }
+
     #[test]
     fn validate_restored_accepts_a_child_one_below_its_parent() {
-        assert!(arena_with_a_child(1).validate_restored().is_ok());
+        assert!(
+            sponsor_the_child(arena_with_a_child(1))
+                .validate_restored()
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1753,7 +1831,7 @@ mod tests {
 
     #[test]
     fn validate_restored_ignores_the_depth_on_a_tombstone() {
-        let mut arena = arena_with_a_child(1);
+        let mut arena = sponsor_the_child(arena_with_a_child(1));
         let dead = arena.alloc_slot(make_node(test_uuid(4), None, 42));
         arena.tombstone(dead);
 

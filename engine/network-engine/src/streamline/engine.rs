@@ -73,7 +73,9 @@ pub struct StreamlineEngine {
 }
 
 impl StreamlineEngine {
-    /// Prove a restored engine's indexes agree with the streams they index.
+    /// Prove a restored engine's indexes agree with the streams they index,
+    /// that each stream's owner lists that stream in `stream_owners`, and that
+    /// each member's sponsor sits at a smaller depth in that stream.
     pub fn validate_restored(&self) -> Result<(), SnapshotConsistencyError> {
         let mut nested: Option<(u32, SnapshotConsistencyError)> = None;
         for (key, stream) in &self.streams {
@@ -236,6 +238,52 @@ impl StreamlineEngine {
             }
         }
         if let Some((_, err)) = owner_fault {
+            return Err(err);
+        }
+
+        let owned_pairs: HashSet<(Uuid, u32)> = self
+            .stream_owners
+            .iter()
+            .flat_map(|(owner, ids)| ids.iter().map(move |id| (*owner, *id)))
+            .collect();
+        let unindexed_owner = self
+            .streams
+            .values()
+            .filter(|stream| {
+                !stream.owner_id.is_nil() && !owned_pairs.contains(&(stream.owner_id, stream.id))
+            })
+            .min_by_key(|stream| stream.id);
+        if let Some(stream) = unindexed_owner {
+            return Err(SnapshotConsistencyError::StreamOwnerNotIndexed {
+                stream_id: stream.id,
+                owner_id: stream.owner_id,
+            });
+        }
+
+        let misplaced = self
+            .streams
+            .values()
+            .filter_map(|stream| {
+                let nodes = &stream.tree.arena().nodes;
+                nodes
+                    .iter()
+                    .find_map(|node| {
+                        let sponsor = &nodes[node.sponsor?.0];
+                        if sponsor.depth < node.depth {
+                            return None;
+                        }
+                        Some(SnapshotConsistencyError::SponsorNotAboveMember {
+                            stream_id: stream.id,
+                            user_id: node.user_id,
+                            depth: node.depth,
+                            sponsor_id: sponsor.user_id,
+                            sponsor_depth: sponsor.depth,
+                        })
+                    })
+                    .map(|err| (stream.id, err))
+            })
+            .min_by_key(|(stream_id, _)| *stream_id);
+        if let Some((_, err)) = misplaced {
             return Err(err);
         }
 
@@ -1340,6 +1388,217 @@ mod tests {
     }
 
     #[test]
+    fn validate_restored_rejects_a_stream_member_with_no_sponsor() {
+        let engine = chain_of(&[(2, 1), (3, 2)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[2]["sponsor"] = serde_json::Value::Null;
+        nodes[1]["sponsored"] = serde_json::json!([]);
+        let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::Stream {
+                stream_id: 1,
+                source: Box::new(SnapshotConsistencyError::SponsorlessNodeNotRoot {
+                    slot: 2,
+                    user_id: test_uuid(3),
+                    root: 0,
+                }),
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_stream_its_owners_list_omits() {
+        let mut engine = seeded_streamline();
+        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
+        engine
+            .stream_owners
+            .get_mut(&test_uuid(1))
+            .unwrap()
+            .retain(|&id| id != 2);
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::StreamOwnerNotIndexed {
+                stream_id: 2,
+                owner_id: test_uuid(1),
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_stream_its_owner_index_omits() {
+        for _ in 0..64 {
+            let mut engine = seeded_streamline();
+            engine.expand_streams(test_uuid(1), 3, 1001).unwrap();
+            engine.stream_owners.clear();
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::StreamOwnerNotIndexed {
+                    stream_id: 1,
+                    owner_id: test_uuid(1),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_accepts_a_stream_with_the_nil_owner() {
+        let mut engine = seeded_streamline();
+        engine.remove_member(test_uuid(1), 1001).unwrap();
+        assert!(engine.get_stream(1).unwrap().owner_id.is_nil());
+
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    /// Moves slot 2's sponsor from slot 0 to slot 3 in the named stream's arena.
+    fn sponsor_three_from_four(json: &mut serde_json::Value, stream: &str) {
+        let nodes = &mut json["streams"][stream]["tree"]["arena"]["nodes"];
+        nodes[2]["sponsor"] = serde_json::json!(3);
+        nodes[0]["sponsored"] = serde_json::json!([1, 3]);
+        nodes[3]["sponsored"] = serde_json::json!([2]);
+    }
+
+    /// Copies stream 1 into a new stream 2 and adds stream 2 to every `user_streams`
+    /// and `stream_owners` entry.
+    fn copy_stream_one(json: &mut serde_json::Value) {
+        let mut copy = json["streams"]["1"].clone();
+        copy["id"] = serde_json::json!(2);
+        json["streams"]["2"] = copy;
+        for map in ["user_streams", "stream_owners"] {
+            for ids in json[map].as_object_mut().unwrap().values_mut() {
+                ids.as_array_mut().unwrap().push(serde_json::json!(2));
+            }
+        }
+        json["next_stream_id"] = serde_json::json!(3);
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_recruit_whose_sponsor_sits_below_it() {
+        let engine = chain_of(&[(2, 1), (3, 2), (4, 2)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slot 2's sponsor moves from slot 1 to slot 3.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[2]["sponsor"] = serde_json::json!(3);
+        nodes[1]["sponsored"] = serde_json::json!([3]);
+        nodes[3]["sponsored"] = serde_json::json!([2]);
+        let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorNotAboveMember {
+                stream_id: 1,
+                user_id: test_uuid(3),
+                depth: 2,
+                sponsor_id: test_uuid(4),
+                sponsor_depth: 3,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_member_sponsored_from_the_bottom_of_the_stream() {
+        let engine = chain_of(&[(5, 1), (2, 1), (3, 2), (4, 1)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slot 1's sponsor moves from slot 0 to slot 4.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[1]["sponsor"] = serde_json::json!(4);
+        nodes[0]["sponsored"] = serde_json::json!([2, 4]);
+        nodes[4]["sponsored"] = serde_json::json!([1]);
+        let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorNotAboveMember {
+                stream_id: 1,
+                user_id: test_uuid(5),
+                depth: 1,
+                sponsor_id: test_uuid(4),
+                sponsor_depth: 4,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_sponsor_below_when_the_rest_name_the_root() {
+        let engine = chain_of(&[(2, 1), (3, 1), (4, 1)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        sponsor_three_from_four(&mut json, "1");
+        let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorNotAboveMember {
+                stream_id: 1,
+                user_id: test_uuid(3),
+                depth: 2,
+                sponsor_id: test_uuid(4),
+                sponsor_depth: 3,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_sponsor_at_the_same_depth() {
+        let engine = chain_of(&[(2, 1), (3, 2)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slot 2 moves up to depth 1 under the root, keeping slot 1 as its sponsor.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[2]["parent"] = serde_json::json!(0);
+        nodes[2]["depth"] = serde_json::json!(1);
+        nodes[0]["children"] = serde_json::json!([1, 2]);
+        nodes[1]["children"] = serde_json::json!([]);
+        let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorNotAboveMember {
+                stream_id: 1,
+                user_id: test_uuid(3),
+                depth: 1,
+                sponsor_id: test_uuid(2),
+                sponsor_depth: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_stream_with_a_sponsor_below() {
+        for _ in 0..64 {
+            let engine = chain_of(&[(2, 1), (3, 1), (4, 1)]);
+            let mut json = serde_json::to_value(&engine).unwrap();
+            copy_stream_one(&mut json);
+            sponsor_three_from_four(&mut json, "1");
+            sponsor_three_from_four(&mut json, "2");
+            let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+
+            assert_eq!(
+                restored.validate_restored(),
+                Err(SnapshotConsistencyError::SponsorNotAboveMember {
+                    stream_id: 1,
+                    user_id: test_uuid(3),
+                    depth: 2,
+                    sponsor_id: test_uuid(4),
+                    sponsor_depth: 3,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_accepts_a_copied_stream_with_every_sponsor_above() {
+        let engine = chain_of(&[(2, 1), (3, 1), (4, 1)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        copy_stream_one(&mut json);
+        let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+
+        assert_eq!(restored.validate_restored(), Ok(()));
+    }
+
+    #[test]
     fn bootstrap_first_member() {
         let mut engine = StreamlineEngine::new(default_config(), 1000);
         let result = engine
@@ -2035,7 +2294,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restored_non_root_with_no_sponsor_hands_recruits_to_its_parent() {
+    fn a_non_root_with_no_sponsor_is_refused_at_restore_and_hands_recruits_to_its_parent() {
         let engine = chain_of(&[(2, 1), (3, 2), (4, 3), (5, 3)]);
         let mut json = serde_json::to_value(&engine).unwrap();
         // Slot 1 is member 2 and slot 2 is member 3.
@@ -2043,7 +2302,17 @@ mod tests {
         nodes[2]["sponsor"] = serde_json::Value::Null;
         nodes[1]["sponsored"] = serde_json::json!([]);
         let mut restored: StreamlineEngine = serde_json::from_value(json).unwrap();
-        assert_eq!(restored.validate_restored(), Ok(()));
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::Stream {
+                stream_id: 1,
+                source: Box::new(SnapshotConsistencyError::SponsorlessNodeNotRoot {
+                    slot: 2,
+                    user_id: test_uuid(3),
+                    root: 0,
+                }),
+            })
+        );
 
         restored.remove_member(test_uuid(3), 1010).unwrap();
 
@@ -2054,7 +2323,8 @@ mod tests {
     }
 
     #[test]
-    fn a_restored_member_whose_sponsor_sits_below_it_hands_recruits_to_its_parent() {
+    fn a_member_whose_sponsor_sits_below_it_is_refused_at_restore_and_hands_recruits_to_its_parent()
+    {
         let engine = chain_of(&[(2, 1), (3, 2), (4, 1)]);
         let mut json = serde_json::to_value(&engine).unwrap();
         // Slots 0 to 3 are members 1 to 4. Member 2's sponsor moves from 1 to 4.
@@ -2063,7 +2333,16 @@ mod tests {
         nodes[0]["sponsored"] = serde_json::json!([3]);
         nodes[3]["sponsored"] = serde_json::json!([1]);
         let mut restored: StreamlineEngine = serde_json::from_value(json).unwrap();
-        assert_eq!(restored.validate_restored(), Ok(()));
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorNotAboveMember {
+                stream_id: 1,
+                user_id: test_uuid(2),
+                depth: 1,
+                sponsor_id: test_uuid(4),
+                sponsor_depth: 3,
+            })
+        );
         assert_eq!(sponsor_on(&restored, 1, test_uuid(2)), Some(test_uuid(4)));
 
         restored.remove_member(test_uuid(2), 1010).unwrap();
@@ -2075,7 +2354,8 @@ mod tests {
     }
 
     #[test]
-    fn a_restored_member_whose_sponsor_sits_below_it_hands_recruits_to_its_parent_not_the_root() {
+    fn a_member_whose_sponsor_sits_below_it_is_refused_at_restore_and_hands_recruits_to_its_parent_not_the_root()
+     {
         let engine = chain_of(&[(5, 1), (2, 5), (3, 2), (4, 1)]);
         let mut json = serde_json::to_value(&engine).unwrap();
         // Slots 0 to 4 are members 1, 5, 2, 3 and 4. Member 2's sponsor moves from 5 to 4.
@@ -2084,7 +2364,16 @@ mod tests {
         nodes[1]["sponsored"] = serde_json::json!([]);
         nodes[4]["sponsored"] = serde_json::json!([2]);
         let mut restored: StreamlineEngine = serde_json::from_value(json).unwrap();
-        assert_eq!(restored.validate_restored(), Ok(()));
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorNotAboveMember {
+                stream_id: 1,
+                user_id: test_uuid(2),
+                depth: 2,
+                sponsor_id: test_uuid(4),
+                sponsor_depth: 4,
+            })
+        );
         assert_eq!(sponsor_on(&restored, 1, test_uuid(2)), Some(test_uuid(4)));
 
         restored.remove_member(test_uuid(2), 1010).unwrap();

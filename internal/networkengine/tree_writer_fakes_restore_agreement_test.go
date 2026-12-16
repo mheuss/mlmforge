@@ -125,43 +125,6 @@ func TestWorkerSnapshotEditor_RoundTripsTheWorkersArena(t *testing.T) {
 	}
 }
 
-func TestFakeWriterEngine_RestoresAUserWithNoSponsorAsTheWorkerDoes(t *testing.T) {
-	ctx := context.Background()
-	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
-		t.Run(treeType, func(t *testing.T) {
-			client := startWorker(t)
-			fake := newFakeWriterEngine()
-			restoreSetup(t, client, treeType)
-			restoreSetup(t, fake, treeType)
-			workerTaken, err := client.TakeSnapshot(ctx, writerTree)
-			require.NoError(t, err)
-			fakeTaken, err := fake.TakeSnapshot(ctx, writerTree)
-			require.NoError(t, err)
-
-			workerErr := client.RestoreSnapshot(ctx, restoredTree, workerTaken.Format, workerTaken.TreeType,
-				editWorkerSnapshot(t, workerTaken.Data, func(a *workerArena) {
-					x, r := a.slot(t, writerChild), a.slot(t, writerRoot)
-					a.Nodes[x].Sponsor = nil
-					a.Nodes[r].Sponsored = slices.DeleteFunc(a.Nodes[r].Sponsored, func(s int) bool { return s == x })
-				}))
-			fakeErr := fake.RestoreSnapshot(ctx, restoredTree, fakeTaken.Format, fakeTaken.TreeType,
-				editFakeSnapshot(t, fakeTaken.Data, func(s *fakeSnapshot) {
-					n := s.Nodes[writerChild]
-					n.SponsorUserID = nil
-					s.Nodes[writerChild] = n
-					delete(s.Sponsored, writerRoot)
-				}))
-
-			require.NoError(t, workerErr, "the worker's answer")
-			require.NoError(t, fakeErr, "the fake's answer")
-			for _, e := range []removalAgreementEngine{client, fake} {
-				assert.Equal(t, "", sponsorOf(t, e, restoredTree, writerChild), "writerChild's sponsor on %T", e)
-				assert.Equal(t, writerChild, sponsorOf(t, e, restoredTree, writerOther), "writerOther's sponsor on %T", e)
-			}
-		})
-	}
-}
-
 // tombstone returns the one slot on the worker's free list.
 func (a *workerArena) tombstone(t *testing.T) int {
 	t.Helper()
@@ -367,6 +330,44 @@ func restoreShapes() []restoreShape {
 			},
 			workerFault: `^node slot \d+ holds ` + writerOther + ` and names no parent; root names node slot \d+$`,
 			fakeMessage: "node " + writerOther + " names no parent and is not the root " + writerRoot,
+		},
+		{
+			name: "a non-root node with no sponsor",
+			editWorker: func(t *testing.T, a *workerArena) {
+				x, r := a.slot(t, writerChild), a.slot(t, writerRoot)
+				a.Nodes[x].Sponsor = nil
+				a.Nodes[r].Sponsored = slices.DeleteFunc(a.Nodes[r].Sponsored, func(s int) bool { return s == x })
+			},
+			editFake: func(s *fakeSnapshot) {
+				n := s.Nodes[writerChild]
+				n.SponsorUserID = nil
+				s.Nodes[writerChild] = n
+				delete(s.Sponsored, writerRoot)
+			},
+			workerFault: `^node slot \d+ holds ` + writerChild + ` and names no sponsor; root names node slot \d+$`,
+			fakeMessage: "node " + writerChild + " names no sponsor and is not the root " + writerRoot,
+		},
+		{
+			name: "a non-root node with no sponsor, and a sponsor cycle",
+			editWorker: func(t *testing.T, a *workerArena) {
+				r, x, y := a.slot(t, writerRoot), a.slot(t, writerChild), a.slot(t, writerOther)
+				a.Nodes[x].Sponsor = nil
+				a.Nodes[x].Sponsored = []int{}
+				a.Nodes[r].Sponsored = slices.DeleteFunc(a.Nodes[r].Sponsored, func(s int) bool { return s == x })
+				a.Nodes[y].Sponsor = &y
+				a.Nodes[y].Sponsored = []int{y}
+			},
+			editFake: func(s *fakeSnapshot) {
+				n := s.Nodes[writerChild]
+				n.SponsorUserID = nil
+				s.Nodes[writerChild] = n
+				delete(s.Sponsored, writerRoot)
+				delete(s.Sponsored, writerChild)
+				setFakeSponsor(s, writerOther, writerOther)
+				s.Sponsored[writerOther] = []string{writerOther}
+			},
+			workerFault: `^the sponsor chain from node slot \d+ reaches node slot \d+ twice$`,
+			fakeMessage: "the sponsor chain from " + writerOther + " reaches " + writerOther + " twice",
 		},
 		{
 			name:        "nodes with no root",

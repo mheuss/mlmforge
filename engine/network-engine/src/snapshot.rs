@@ -135,6 +135,13 @@ pub enum SnapshotConsistencyError {
         root: usize,
     },
 
+    #[error("node slot {slot} holds {user_id} and names no sponsor; root names node slot {root}")]
+    SponsorlessNodeNotRoot {
+        slot: usize,
+        user_id: Uuid,
+        root: usize,
+    },
+
     #[error("the sponsor chain from node slot {start} reaches node slot {revisited} twice")]
     SponsorChainRevisits { start: usize, revisited: usize },
 
@@ -295,6 +302,11 @@ pub enum SnapshotConsistencyError {
         owner_id: Uuid,
     },
 
+    #[error(
+        "stream {stream_id} names {owner_id} as its owner; stream_owners does not list that stream for them"
+    )]
+    StreamOwnerNotIndexed { stream_id: u32, owner_id: Uuid },
+
     #[error("the streams map files stream {stream_id} under key {key}")]
     StreamIdMismatch { key: u32, stream_id: u32 },
 
@@ -308,6 +320,17 @@ pub enum SnapshotConsistencyError {
 
     #[error("stream {stream_id}'s tree holds {user_id}; user_streams has no entry for that stream")]
     TreeUserNotIndexed { stream_id: u32, user_id: Uuid },
+
+    #[error(
+        "stream {stream_id} holds {user_id} at depth {depth}; their sponsor {sponsor_id} is at depth {sponsor_depth}"
+    )]
+    SponsorNotAboveMember {
+        stream_id: u32,
+        user_id: Uuid,
+        depth: u32,
+        sponsor_id: Uuid,
+        sponsor_depth: u32,
+    },
 
     #[error("stream {stream_id} is inconsistent: {source}")]
     Stream {

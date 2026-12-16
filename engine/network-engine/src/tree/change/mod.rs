@@ -1072,6 +1072,65 @@ mod tests {
         );
     }
 
+    fn with_a_sponsorless_node_off_the_path() -> UnilevelTree {
+        let mut tree = uni();
+        tree.apply_change(&[put(7, 1, None, 1)]).unwrap();
+        let seven = tree.arena().index[&u(7)];
+        let root = tree.arena().index[&u(1)];
+        tree.arena_mut().nodes[seven.0].sponsor = None;
+        tree.arena_mut().nodes[root.0].sponsored.clear();
+        tree
+    }
+
+    fn sponsorless_seven(tree: &UnilevelTree) -> String {
+        SnapshotConsistencyError::SponsorlessNodeNotRoot {
+            slot: tree.arena().index[&u(7)].0,
+            user_id: u(7),
+            root: tree.arena().index[&u(1)].0,
+        }
+        .to_string()
+    }
+
+    #[test]
+    fn a_refused_change_on_a_tree_with_a_sponsorless_node_reports_restore_failed() {
+        let mut tree = with_a_sponsorless_node_off_the_path();
+        let detail = sponsorless_seven(&tree);
+        let refused = ChangeError::StepRefused {
+            index: 0,
+            kind: StepKind::Place,
+            reason: StepRefusal::Tree(TreeError::UserNotFound(u(99))),
+        };
+
+        assert_eq!(
+            tree.apply_change(&refused_at(0, false)),
+            Err(ChangeError::RestoreFailed {
+                failed_step: Some((0, StepKind::Place)),
+                refusal: Some(refused.to_string()),
+                detail,
+            })
+        );
+    }
+
+    #[test]
+    fn a_passing_check_on_a_tree_with_a_sponsorless_node_reports_restore_failed() {
+        assert!(
+            with_a_sponsorless_node_off_the_path()
+                .apply_change(&valid_steps(false))
+                .is_ok()
+        );
+        let mut tree = with_a_sponsorless_node_off_the_path();
+        let detail = sponsorless_seven(&tree);
+
+        assert_eq!(
+            tree.check_change(&valid_steps(false)),
+            Err(ChangeError::RestoreFailed {
+                failed_step: None,
+                refusal: None,
+                detail,
+            })
+        );
+    }
+
     #[test]
     fn restore_failed_reads_as_what_was_observed() {
         let undoing = ChangeError::RestoreFailed {

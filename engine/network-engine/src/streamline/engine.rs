@@ -351,7 +351,8 @@ impl StreamlineEngine {
                 .map(|p| p.user_id);
 
             // Read before the removals below.
-            // A root has no sponsor, so its first descendant stands in.
+            // A non-root with no sponsor falls back to its parent.
+            // A root has neither, so its first descendant stands in.
             // Interim: see MLM-1265.
             let heir = stream
                 .tree
@@ -359,6 +360,7 @@ impl StreamlineEngine {
                 .ok()
                 .flatten()
                 .map(|s| s.user_id)
+                .or(parent_id)
                 .or_else(|| descendants.first().map(|&(first, _, _)| first));
 
             // Remove from leaf up: descendants in reverse, then the target.
@@ -2027,6 +2029,24 @@ mod tests {
             Some(test_uuid(4))
         );
         assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_restored_non_root_with_no_sponsor_hands_recruits_to_its_parent() {
+        let engine = chain_of(&[(2, 1), (3, 2), (4, 2)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slot 0 is member 1 and slot 1 is member 2.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[1]["sponsor"] = serde_json::Value::Null;
+        nodes[0]["sponsored"] = serde_json::json!([]);
+        let mut restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+
+        restored.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(chain(&restored, 1), ids(&[1, 3, 4]));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(3)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(4)), Some(test_uuid(1)));
+        assert_eq!(restored.validate_restored(), Ok(()));
     }
 
     #[test]

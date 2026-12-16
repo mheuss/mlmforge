@@ -954,16 +954,16 @@ impl StreamlineEngine {
     /// Returns the lowest user on any cycle in `true_sponsors`.
     fn lowest_on_a_true_sponsor_cycle(&self) -> Option<Uuid> {
         // Absent: unvisited. false: on the walk in progress. true: finished.
-        let mut finished: HashMap<Uuid, bool> = HashMap::new();
+        let mut visit: HashMap<Uuid, bool> = HashMap::new();
         let mut lowest: Option<Uuid> = None;
         for &start in self.true_sponsors.keys() {
-            if finished.contains_key(&start) {
+            if visit.contains_key(&start) {
                 continue;
             }
             let mut path = Vec::new();
             let mut current = Some(start);
             while let Some(user) = current {
-                match finished.get(&user) {
+                match visit.get(&user) {
                     Some(false) => {
                         let from = path.iter().position(|&p| p == user).expect("on the path");
                         let low = *path[from..].iter().min().expect("non-empty cycle");
@@ -972,14 +972,14 @@ impl StreamlineEngine {
                     }
                     Some(true) => break,
                     None => {
-                        finished.insert(user, false);
+                        visit.insert(user, false);
                         path.push(user);
                         current = self.true_sponsors.get(&user).copied();
                     }
                 }
             }
             for user in path {
-                finished.insert(user, true);
+                visit.insert(user, true);
             }
         }
         lowest
@@ -1686,6 +1686,31 @@ mod tests {
         assert!(engine.get_stream(1).is_none());
         assert!(engine.list_streams().is_empty());
         assert_eq!(engine.validate_restored(), Ok(()));
+
+        let placed = engine
+            .add_member(test_uuid(3), test_uuid(99), 1012, None)
+            .unwrap();
+        assert_eq!((placed.stream_id, placed.position), (2, 0));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn validate_restored_names_a_cycle_member_rather_than_a_tail_leading_in() {
+        for _ in 0..64 {
+            let mut engine = chain_of(&[(2, 1), (3, 1), (4, 1), (5, 1), (6, 1)]);
+            for (user, sponsor) in [(2, 3), (3, 4), (4, 3), (5, 6), (6, 5)] {
+                engine
+                    .true_sponsors
+                    .insert(test_uuid(user), test_uuid(sponsor));
+            }
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::TrueSponsorCycle {
+                    user_id: test_uuid(3),
+                })
+            );
+        }
     }
 
     #[test]

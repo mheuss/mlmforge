@@ -770,9 +770,9 @@ func TestTreeDropFromTankCmd_DefaultsTheDropTimeToNowInUTC(t *testing.T) {
 	after := time.Now()
 	require.NoError(t, err)
 	got := w.dropFromTank.DroppedAt
-	assert.Equal(t, time.UTC, got.Location())
-	assert.False(t, got.Before(before), "drop time %s is before the command started at %s", got, before)
-	assert.False(t, got.After(after), "drop time %s is after the command returned at %s", got, after)
+	assert.Same(t, time.UTC, got.Location())
+	assert.False(t, got.Before(before), "drop time %s is before the command started at %s", got, before.UTC())
+	assert.False(t, got.After(after), "drop time %s is after the command returned at %s", got, after.UTC())
 }
 
 func TestTreeDropFromTankCmd_RefusesADropTimeThatIsNotRFC3339(t *testing.T) {

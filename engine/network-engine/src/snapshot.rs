@@ -134,6 +134,7 @@ pub enum SnapshotConsistencyError {
         user_id: Uuid,
         root: usize,
     },
+
     #[error("node slot {slot} holds {user_id} and names no sponsor; root names node slot {root}")]
     SponsorlessNodeNotRoot {
         slot: usize,
@@ -300,6 +301,7 @@ pub enum SnapshotConsistencyError {
         stream_id: u32,
         owner_id: Uuid,
     },
+
     #[error(
         "stream {stream_id} names {owner_id} as its owner; stream_owners does not list that stream for them"
     )]

@@ -723,8 +723,8 @@ func TestTreeWriterRemove_ARemovalThePolicyRefusesIsNotCheckedAndAppendsNothing(
 	}
 }
 
-// storeSponsorCutSnapshot places writerChild under the root and writerOther as
-// writerChild's recruit, then stores a snapshot in which writerChild has no sponsor.
+// storeSponsorCutSnapshot stores a snapshot of writerTree in which writerChild,
+// writerOther's sponsor, names no sponsor.
 func storeSponsorCutSnapshot(t *testing.T, env *writerEnv, treeType string) {
 	t.Helper()
 	mustAddRoot(t, env, treeType)

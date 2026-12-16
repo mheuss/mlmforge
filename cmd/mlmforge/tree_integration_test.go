@@ -503,6 +503,16 @@ func TestTreeDropFromTank_DropsATankedUserOnceThenLoads(t *testing.T) {
 	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "matrix"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
 	require.Equal(t, "loaded tree "+tree+" (1 nodes)\n", out.stdout.String())
+
+	out, err = runTreeCmd(t, append([]string{"place", "--user-id", child, "--parent-id", root,
+		"--sponsor-id", root, "--position", "0"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	require.Regexp(t, `^appended event `+eventIDPattern+` at version 5 to stream `+stream+`; projected\n$`, out.stdout.String())
+	require.Empty(t, out.stderr.String())
+
+	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "matrix"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	require.Equal(t, "loaded tree "+tree+" (2 nodes)\n", out.stdout.String())
 }
 
 func TestTreeRemove_ABinaryMemberWithTwoChildrenIsRefused(t *testing.T) {

@@ -98,17 +98,35 @@ func TestTreeConsumer_RefusesATankDropItCannotProject(t *testing.T) {
 }
 
 func TestTreeConsumer_ATankDropTheStoreRefusesIsNotUnprojectable(t *testing.T) {
-	ctx := context.Background()
-	store := NewMemoryTreeStore()
-	transport := newRecordingTransport()
-	consumer := NewTreeEventConsumer(store, newEngineClientWithTransport(transport))
+	leftAt, leftBy := tankTime, testNodeUUID(41)
+	left := makeTankRow(consumerTree, userChild, 1, nil)
+	left.leftAt, left.leftByEventID = &leftAt, &leftBy
+	cases := map[string][]tankRow{
+		"an empty store":                      nil,
+		"a tank row already left out of band": {left},
+	}
+	for name, rows := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			store := NewMemoryTreeStore()
+			for _, row := range rows {
+				require.NoError(t, insertTank(ctx, store, row))
+			}
+			transport := newRecordingTransport()
+			consumer := NewTreeEventConsumer(store, newEngineClientWithTransport(transport))
 
-	err := consumer.HandleEvent(ctx, matrixShapeOf(3), droppedEvent())
+			err := consumer.HandleEvent(ctx, matrixShapeOf(3), droppedEvent())
 
-	require.ErrorIs(t, err, ErrNoActiveTankEntry)
-	assert.NotErrorIs(t, err, ErrUnprojectableEvent)
-	_, found, verr := store.ProjectedVersion(ctx, consumerTree)
-	require.NoError(t, verr)
-	assert.False(t, found, "a projected version of tree %s", consumerTree)
-	assert.Empty(t, transport.calls)
+			require.ErrorIs(t, err, ErrNoActiveTankEntry)
+			assert.NotErrorIs(t, err, ErrUnprojectableEvent)
+			for _, row := range readTank(t, store, consumerTree) {
+				require.NotNil(t, row.leftByEventID, "left_by_event_id of %s", row.userID)
+				assert.Equal(t, leftBy, *row.leftByEventID, "left_by_event_id of %s", row.userID)
+			}
+			_, found, verr := store.ProjectedVersion(ctx, consumerTree)
+			require.NoError(t, verr)
+			assert.False(t, found, "a projected version of tree %s", consumerTree)
+			assert.Empty(t, transport.calls)
+		})
+	}
 }

@@ -1441,6 +1441,18 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		assert.Equal(t, []int64{2, 3}, []int64{refused.EventVersion, refused.ProjectedVersion})
 	})
 
+	t.Run("a tank drop below the projected version with a non-UUID event id reports the version", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		require.NoError(t, s.ProjectInsert(ctx, rootRow, 3))
+
+		err := s.ProjectTankDrop(ctx, tree, child, notAUUID, 2)
+
+		var refused *ProjectionRefusedError
+		require.ErrorAs(t, err, &refused)
+		assert.Equal(t, []int64{2, 3}, []int64{refused.EventVersion, refused.ProjectedVersion})
+	})
+
 }
 
 func TestMemoryTreeStore_ProjectionSuite(t *testing.T) {

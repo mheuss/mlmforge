@@ -32,6 +32,9 @@ func makeTankRow(tree, user string, enteredVersion int64, firstPlaced *int64) ta
 func insertTank(ctx context.Context, s TreeStore, row tankRow) error {
 	switch store := s.(type) {
 	case *MemoryTreeStore:
+		row.sponsorID, row.leftByEventID = copyPointer(row.sponsorID), copyPointer(row.leftByEventID)
+		row.placedVersion, row.firstPlacedVersion = copyPointer(row.placedVersion), copyPointer(row.firstPlacedVersion)
+		row.leftAt = copyPointer(row.leftAt)
 		store.tank = append(store.tank, row)
 		return nil
 	case *PostgresTreeStore:
@@ -78,6 +81,10 @@ func readTank(t *testing.T, s TreeStore, tree string) []tankRow {
 			at := out[i].leftAt.UTC()
 			out[i].leftAt = &at
 		}
+		out[i].sponsorID = copyPointer(out[i].sponsorID)
+		out[i].placedVersion = copyPointer(out[i].placedVersion)
+		out[i].firstPlacedVersion = copyPointer(out[i].firstPlacedVersion)
+		out[i].leftByEventID = copyPointer(out[i].leftByEventID)
 	}
 	slices.SortFunc(out, func(a, b tankRow) int {
 		return cmp.Or(cmp.Compare(a.enteredVersion, b.enteredVersion), cmp.Compare(a.userID, b.userID))

@@ -41,6 +41,25 @@ func leafPaths(cmd *cobra.Command, prefix []string) [][]string {
 	return paths
 }
 
+// requireNamesEveryTreeLeaf fails t unless table and exempt together name each
+// tree subcommand once. Each exemption carries its reason.
+func requireNamesEveryTreeLeaf(t *testing.T, table []string, exempt map[string]string) {
+	t.Helper()
+	var leaves []string
+	for _, path := range leafPaths(newTreeCmd(), nil) {
+		leaves = append(leaves, strings.Join(path, " "))
+	}
+	// Without this the check passes when the walk finds nothing.
+	require.NotEmpty(t, leaves, "the walk found no tree subcommands")
+	named := append([]string{}, table...)
+	for name, reason := range exempt {
+		require.NotEmpty(t, reason, "the exemption of %s gives no reason", name)
+		require.NotContains(t, table, name, "%s is both in the table and exempt", name)
+		named = append(named, name)
+	}
+	require.ElementsMatch(t, leaves, named, "the table and its exemptions, against the tree subcommands")
+}
+
 // Holds every leaf to taking no positional arguments.
 func TestEveryLeafCommandRejectsAStrayArgument(t *testing.T) {
 	paths := leafPaths(newRootCmd(), nil)

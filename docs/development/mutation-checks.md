@@ -997,3 +997,14 @@ three-fault run later found 108 more.
 Prove the harness can fail. Run it against a fake known to regress, and expect
 a nonzero count. Check that both runs fed the fake the same bytes. Record a
 checksum of each input, and diff the decoded input where the checksums differ.
+
+## Mutate a comparison's boundary, not only its outcome
+
+A mutation that removes a check proves the check matters. Only a boundary
+mutation, `<` to `<=` or `>` to `>=`, proves the boundary is tested.
+
+MLM-1293's sponsor depth check accepts a sponsor when `sponsor.depth <
+node.depth`. With the check disabled, its tests failed. That made it read as
+pinned. With `<` changed to `<=`, every test still passed. No test held a
+sponsor at the same depth as its member. Commit `2803d202` added
+`validate_restored_rejects_a_sponsor_at_the_same_depth` to cover that case.

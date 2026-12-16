@@ -1357,12 +1357,24 @@ it. A board's top seat legitimately has a sponsor.
 A cycle through `parent` edges never needed its own check. The depth pass
 requires a child to sit one below its parent, so a parent chain cannot return.
 
-One gap remains. It is recorded rather than fixed.
+These gaps are recorded rather than fixed.
 
 A restored board that is already full is accepted. A cascade that reaches
 `max_cascade_depth` leaves a full board standing until a later operation
 cycles it, so rejecting one would reject engines the crate produces. Restore
 does not cycle it.
+
+A restored streamline stream can hold a member whose sponsor sits below it in
+the chain. Every sponsor chain still ends, so the arena accepts it. A removal on
+that stream can fail after it has already changed the stream, because each
+recruit comes back with a sponsor that is not yet back in the tree. MLM-1293
+tracks it.
+
+A non-root node with no sponsor is accepted. The arena checks only that the
+root has none. MLM-1288 tracks it.
+
+A streamline stream whose `owner_id` is missing from the owner index is
+accepted. The check runs only from the index to the stream. MLM-1291 tracks it.
 
 Read a `validate_restored` docblock as the boundary of what that arm proves. An
 arm that proves less than its name suggests is the failure this file already

@@ -687,40 +687,12 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 }
 
 func TestTreeWriterRemove_ARemovalThePolicyRefusesIsNotCheckedAndAppendsNothing(t *testing.T) {
-	zero := 0
 	rooted := func(treeType string) func(*testing.T, *writerEnv) {
 		return func(t *testing.T, env *writerEnv) { mustAddRoot(t, env, treeType) }
 	}
 	withChild := func(t *testing.T, env *writerEnv) {
 		mustAddRoot(t, env, treeTypeUnilevel)
 		mustPlace(t, env, writerChild, nil)
-	}
-	sponsorCutInStoredSnapshot := func(treeType string) func(*testing.T, *writerEnv) {
-		return func(t *testing.T, env *writerEnv) {
-			mustAddRoot(t, env, treeType)
-			var childSlot, otherSlot *int
-			if treeType == treeTypeMatrix {
-				one := 1
-				childSlot, otherSlot = &zero, &one
-			}
-			mustPlace(t, env, writerChild, childSlot)
-			w, engine := env.writer()
-			res, err := w.Place(context.Background(), PlaceRequest{TreeID: writerTree, UserID: writerOther,
-				ParentID: writerRoot, SponsorID: writerChild, Position: otherSlot, EnrolledAt: writeTime})
-			require.NoError(t, err)
-			require.NoError(t, res.ProjectionErr)
-			taken, err := engine.TakeSnapshot(context.Background(), writerTree)
-			require.NoError(t, err)
-			snap := Snapshot{TreeID: writerTree, Version: res.Version, Format: taken.Format, TreeType: taken.TreeType}
-			snap.Data = editFakeSnapshot(t, taken.Data, func(s *fakeSnapshot) {
-				n := s.Nodes[writerChild]
-				n.SponsorUserID = nil
-				s.Nodes[writerChild] = n
-				s.Sponsored[writerRoot] = slices.DeleteFunc(s.Sponsored[writerRoot],
-					func(id string) bool { return id == writerChild })
-			})
-			requireStored(t, context.Background(), env.snapshots, snap)
-		}
 	}
 	for _, tc := range []struct {
 		name  string
@@ -733,10 +705,6 @@ func TestTreeWriterRemove_ARemovalThePolicyRefusesIsNotCheckedAndAppendsNothing(
 		{"a lone unilevel root", policyCodeCannotRemoveRoot, "", writerRoot, rooted(treeTypeUnilevel)},
 		{"a lone binary root", policyCodeCannotRemoveRoot, "", writerRoot, rooted(treeTypeBinary)},
 		{"a matrix root", policyCodeCannotRemoveRoot, PruningPromoteEarliest, writerRoot, rooted(treeTypeMatrix)},
-		{"a unilevel member whose recruits have no sponsor left", policyCodeSponsorlessWithRecruits, "", writerChild,
-			sponsorCutInStoredSnapshot(treeTypeUnilevel)},
-		{"a matrix member whose recruits have no sponsor left", policyCodeSponsorlessWithRecruits, PruningPromoteEarliest, writerChild,
-			sponsorCutInStoredSnapshot(treeTypeMatrix)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newWriterEnv()
@@ -751,6 +719,58 @@ func TestTreeWriterRemove_ARemovalThePolicyRefusesIsNotCheckedAndAppendsNothing(
 			assert.ErrorContains(t, err, "nothing was appended")
 			assert.Empty(t, engine.checkedSteps)
 			assert.Equal(t, before, readWritten(t, env.events, env.store))
+		})
+	}
+}
+
+// storeSponsorCutSnapshot places writerChild under the root and writerOther as
+// writerChild's recruit, then stores a snapshot in which writerChild has no sponsor.
+func storeSponsorCutSnapshot(t *testing.T, env *writerEnv, treeType string) {
+	t.Helper()
+	mustAddRoot(t, env, treeType)
+	var childSlot, otherSlot *int
+	if treeType != treeTypeUnilevel {
+		childSlot, otherSlot = intPtr(0), intPtr(1)
+	}
+	mustPlace(t, env, writerChild, childSlot)
+	w, engine := env.writer()
+	res, err := w.Place(context.Background(), PlaceRequest{TreeID: writerTree, UserID: writerOther,
+		ParentID: writerRoot, SponsorID: writerChild, Position: otherSlot, EnrolledAt: writeTime})
+	require.NoError(t, err)
+	require.NoError(t, res.ProjectionErr)
+	taken, err := engine.TakeSnapshot(context.Background(), writerTree)
+	require.NoError(t, err)
+	snap := Snapshot{TreeID: writerTree, Version: res.Version, Format: taken.Format, TreeType: taken.TreeType}
+	snap.Data = editFakeSnapshot(t, taken.Data, func(s *fakeSnapshot) {
+		n := s.Nodes[writerChild]
+		n.SponsorUserID = nil
+		s.Nodes[writerChild] = n
+		s.Sponsored[writerRoot] = slices.DeleteFunc(s.Sponsored[writerRoot],
+			func(id string) bool { return id == writerChild })
+	})
+	requireStored(t, context.Background(), env.snapshots, snap)
+}
+
+func TestTreeWriterRemove_DropsAStoredSnapshotWithASponsorlessMemberAndRemovesFromTheReplay(t *testing.T) {
+	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix} {
+		t.Run(treeType, func(t *testing.T) {
+			env := newWriterEnv()
+			storeSponsorCutSnapshot(t, env, treeType)
+			w, engine := env.writer()
+
+			res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+
+			require.NoError(t, err)
+			require.NoError(t, res.ProjectionErr)
+			assert.Equal(t, 1, countCalls(engine, "drop_structure"))
+			require.Len(t, res.Warnings, 1)
+			assert.Contains(t, res.Warnings[0], "INCONSISTENT_SNAPSHOT")
+			assert.Contains(t, res.Warnings[0], "node "+writerChild+" names no sponsor")
+			assert.Equal(t, writerRoot, sponsorOf(t, engine, writerTree, writerOther), "writerOther's sponsor in the engine")
+			recruit, err := env.store.GetNode(context.Background(), writerTree, writerOther)
+			require.NoError(t, err)
+			require.NotNil(t, recruit.SponsorID)
+			assert.Equal(t, writerRoot, *recruit.SponsorID, "stored sponsor of %s", writerOther)
 		})
 	}
 }

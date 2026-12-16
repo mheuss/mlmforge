@@ -1335,7 +1335,15 @@ func checkRestored(snap fakeSnapshot) error {
 				id, *sponsor, *sponsor)
 		}
 	}
-	return checkSponsorChainsEnd(snap, ids)
+	if err := checkSponsorChainsEnd(snap, ids); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if snap.Nodes[id].SponsorUserID == nil && id != snap.Root {
+			return fakeEngineError("INCONSISTENT_SNAPSHOT", "node %s names no sponsor and is not the root %s", id, snap.Root)
+		}
+	}
+	return nil
 }
 
 // checkRestoredDepths refuses a parentless node not at depth 0, or a node not one below its parent.

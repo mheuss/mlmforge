@@ -8145,6 +8145,34 @@ fn streamline_enrols_again_after_its_last_stream_was_destroyed() {
 }
 
 #[test]
+fn streamline_refuses_a_named_stream_the_sponsor_does_not_sit_in() {
+    let mut worker = common::spawn_worker();
+    for req in [
+        r#"{"id":"c","op":"create_streamline","params":{"structure":"Named","enrollment_stream_choice":true,"timestamp":1000}}"#,
+        r#"{"id":"a1","op":"streamline_add_member","params":{"structure":"Named","user_id":"00000000-0000-0000-0000-000000000011","sponsor_id":"00000000-0000-0000-0000-000000000099","timestamp":1001}}"#,
+        r#"{"id":"a2","op":"streamline_add_member","params":{"structure":"Named","user_id":"00000000-0000-0000-0000-000000000012","sponsor_id":"00000000-0000-0000-0000-000000000011","timestamp":1002}}"#,
+        r#"{"id":"e","op":"streamline_expand_streams","params":{"structure":"Named","user_id":"00000000-0000-0000-0000-000000000011","total_allowed":2,"timestamp":1003}}"#,
+    ] {
+        let resp = common::send_receive(&mut worker, req);
+        assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
+    }
+
+    let resp = common::send_receive(
+        &mut worker,
+        r#"{"id":"a3","op":"streamline_add_member","params":{"structure":"Named","user_id":"00000000-0000-0000-0000-000000000013","sponsor_id":"00000000-0000-0000-0000-000000000012","timestamp":1004,"stream_id_override":2}}"#,
+    );
+
+    assert!(
+        resp.contains(r#""ok":false"#) && resp.contains("SPONSOR_NOT_IN_STREAM"),
+        "expected SPONSOR_NOT_IN_STREAM, got: {}",
+        resp
+    );
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
 fn check_change_then_get_subtree_shows_no_change() {
     let three = "00000000-0000-0000-0000-000000000003";
     for (create, slots) in [

@@ -24,8 +24,8 @@ pub enum StreamlineError {
     #[error("stream {0} is frozen and cannot accept new members")]
     StreamFrozen(u32),
 
-    #[error("sponsor {0} does not own stream {1}")]
-    SponsorDoesNotOwnStream(Uuid, u32),
+    #[error("sponsor {0} does not sit in stream {1}")]
+    SponsorNotInStream(Uuid, u32),
 
     #[error("no streams available for placement")]
     NoStreamsAvailable,

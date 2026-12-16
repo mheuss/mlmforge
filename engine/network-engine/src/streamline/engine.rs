@@ -419,12 +419,6 @@ impl StreamlineEngine {
                 stream.tree.remove_node(desc_id).map_err(|e| {
                     StreamlineError::TreeError(format!("remove descendant {desc_id}: {e}"))
                 })?;
-                if let Some(streams) = self.user_streams.get_mut(&desc_id) {
-                    streams.retain(|&id| id != stream_id);
-                    if streams.is_empty() {
-                        self.user_streams.remove(&desc_id);
-                    }
-                }
             }
             stream
                 .tree
@@ -456,10 +450,6 @@ impl StreamlineEngine {
                         })?;
                     }
                 }
-                self.user_streams
-                    .entry(desc_id)
-                    .or_default()
-                    .push(stream_id);
                 current_parent = Some(desc_id);
 
                 if i == descendants.len() - 1 {
@@ -2132,6 +2122,20 @@ mod tests {
         assert!(engine.contains_member(test_uuid(3)));
         let stream = engine.get_stream(1).unwrap();
         assert_eq!(stream.tree.user_ids().len(), 2);
+    }
+
+    #[test]
+    fn a_compaction_keeps_a_members_seat_order() {
+        let mut engine = chain_of(&[(2, 1), (3, 1)]);
+        engine.expand_streams(test_uuid(3), 1, 1010).unwrap();
+
+        engine.remove_member(test_uuid(2), 1011).unwrap();
+
+        assert_eq!(engine.get_member_streams(test_uuid(3)), Some(&vec![1, 2]));
+        let result = engine
+            .add_member(test_uuid(4), test_uuid(3), 1012, None)
+            .unwrap();
+        assert_eq!(result.stream_id, 1);
     }
 
     #[test]

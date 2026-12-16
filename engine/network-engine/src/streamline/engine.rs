@@ -1544,6 +1544,30 @@ mod tests {
     }
 
     #[test]
+    fn validate_restored_rejects_a_sponsor_at_the_same_depth() {
+        let engine = chain_of(&[(2, 1), (3, 2)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slots 0 to 2 are members 1 to 3. Member 3 moves up beside member 2, keeping 2 as its sponsor.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[2]["parent"] = serde_json::json!(0);
+        nodes[2]["depth"] = serde_json::json!(1);
+        nodes[0]["children"] = serde_json::json!([1, 2]);
+        nodes[1]["children"] = serde_json::json!([]);
+        let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorNotAboveMember {
+                stream_id: 1,
+                user_id: test_uuid(3),
+                depth: 1,
+                sponsor_id: test_uuid(2),
+                sponsor_depth: 1,
+            })
+        );
+    }
+
+    #[test]
     fn validate_restored_names_the_lowest_stream_with_a_sponsor_below() {
         for _ in 0..64 {
             let engine = chain_of(&[(2, 1), (3, 1), (4, 1)]);

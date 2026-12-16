@@ -1062,6 +1062,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 			{"ProjectInsert", func() error { return s.ProjectInsert(ctx, low, 2) }},
 			{"ProjectChange", func() error { return s.ProjectChange(ctx, upper, onlyChild, testNodeUUID(9), 2) }},
 			{"ProjectRejection", func() error { return s.ProjectRejection(ctx, upper, childRow.ID, testNodeUUID(90), 2) }},
+			{"ProjectTankDrop", func() error { return s.ProjectTankDrop(ctx, upper, child, testNodeUUID(41), 2) }},
 		}
 		for _, c := range calls {
 			var refused *ProjectionRefusedError
@@ -1326,6 +1327,18 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		s := newStore(t)
 		err := s.ProjectTankDrop(context.Background(), notAUUID, child, testNodeUUID(41), 0)
 		require.EqualError(t, err, "tree "+notAUUID+" was given event version 0, below 1; nothing was written")
+	})
+
+	t.Run("a tank drop below the projected version with a non-UUID user id reports the version", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		require.NoError(t, s.ProjectInsert(ctx, rootRow, 3))
+
+		err := s.ProjectTankDrop(ctx, tree, notAUUID, testNodeUUID(41), 2)
+
+		var refused *ProjectionRefusedError
+		require.ErrorAs(t, err, &refused)
+		assert.Equal(t, []int64{2, 3}, []int64{refused.EventVersion, refused.ProjectedVersion})
 	})
 
 }

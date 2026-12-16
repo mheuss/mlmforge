@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/mlmforge/mlmforge/internal/networkengine"
@@ -98,7 +99,8 @@ func TestRunArgs_MapsAWritesOutcomeToItsExitCode(t *testing.T) {
 			behindCommands = append(behindCommands, tc.args[0])
 		}
 	}
-	requireNamesEveryTreeLeaf(t, behindCommands, map[string]string{
+	slices.Sort(behindCommands)
+	requireNamesEveryTreeLeaf(t, slices.Compact(behindCommands), map[string]string{
 		"load":         "load appends no event, so it never exits 3",
 		"reject-event": "reject-event returns a RejectResult, not a WriteResult",
 	})

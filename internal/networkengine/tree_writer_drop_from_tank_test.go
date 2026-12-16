@@ -28,7 +28,7 @@ func mustDrop(t *testing.T, env *writerEnv, user string) WriteResult {
 	return res
 }
 
-// dropLoadRequest asks to load writerTree as mustAddRoot's matrix.
+// dropLoadRequest asks to load writerTree as a width-3 breadth_first matrix.
 func dropLoadRequest() LoadRequest {
 	width, spillover := 3, "breadth_first"
 	return LoadRequest{TreeID: writerTree, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover}

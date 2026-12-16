@@ -78,6 +78,10 @@ func readTank(t *testing.T, s TreeStore, tree string) []tankRow {
 			at := out[i].leftAt.UTC()
 			out[i].leftAt = &at
 		}
+		out[i].sponsorID = copyPointer(out[i].sponsorID)
+		out[i].placedVersion = copyPointer(out[i].placedVersion)
+		out[i].firstPlacedVersion = copyPointer(out[i].firstPlacedVersion)
+		out[i].leftByEventID = copyPointer(out[i].leftByEventID)
 	}
 	slices.SortFunc(out, func(a, b tankRow) int {
 		return cmp.Or(cmp.Compare(a.enteredVersion, b.enteredVersion), cmp.Compare(a.userID, b.userID))

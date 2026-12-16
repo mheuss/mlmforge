@@ -345,7 +345,6 @@ mod tests {
         .unwrap()
         .earnings;
 
-        // Two active legs give member 1 depth 2, so it earns from member 4.
         let earners: Vec<(Uuid, u8)> = earnings.iter().map(|e| (e.earner_id, e.level)).collect();
         assert_eq!(earners, vec![(test_uuid(1), 2), (test_uuid(3), 1)]);
     }

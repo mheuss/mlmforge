@@ -2037,8 +2037,6 @@ mod tests {
                 }
             }
             proptest::prop_assert_eq!(engine.list_streams().len(), 1);
-            // Without a snapshot, a departed member reads as ineligible on both
-            // sides, so a stale count for them would pass.
             let snapshots: HashMap<Uuid, DistributorSnapshot> = (1..next)
                 .map(|n| (test_uuid(n), test_helpers::eligible_snapshot()))
                 .collect();

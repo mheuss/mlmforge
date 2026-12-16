@@ -300,6 +300,10 @@ pub enum SnapshotConsistencyError {
         stream_id: u32,
         owner_id: Uuid,
     },
+    #[error(
+        "stream {stream_id} names {owner_id} as its owner; stream_owners does not list that stream for them"
+    )]
+    StreamOwnerNotIndexed { stream_id: u32, owner_id: Uuid },
 
     #[error("the streams map files stream {stream_id} under key {key}")]
     StreamIdMismatch { key: u32, stream_id: u32 },

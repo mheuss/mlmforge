@@ -73,7 +73,8 @@ pub struct StreamlineEngine {
 }
 
 impl StreamlineEngine {
-    /// Prove a restored engine's indexes agree with the streams they index.
+    /// Prove a restored engine's indexes agree with the streams they index, and
+    /// that each stream's owner lists that stream in `stream_owners`.
     pub fn validate_restored(&self) -> Result<(), SnapshotConsistencyError> {
         let mut nested: Option<(u32, SnapshotConsistencyError)> = None;
         for (key, stream) in &self.streams {
@@ -237,6 +238,25 @@ impl StreamlineEngine {
         }
         if let Some((_, err)) = owner_fault {
             return Err(err);
+        }
+
+        let owned_pairs: HashSet<(Uuid, u32)> = self
+            .stream_owners
+            .iter()
+            .flat_map(|(owner, ids)| ids.iter().map(move |id| (*owner, *id)))
+            .collect();
+        let unindexed_owner = self
+            .streams
+            .values()
+            .filter(|stream| {
+                !stream.owner_id.is_nil() && !owned_pairs.contains(&(stream.owner_id, stream.id))
+            })
+            .min_by_key(|stream| stream.id);
+        if let Some(stream) = unindexed_owner {
+            return Err(SnapshotConsistencyError::StreamOwnerNotIndexed {
+                stream_id: stream.id,
+                owner_id: stream.owner_id,
+            });
         }
 
         Ok(())
@@ -1360,6 +1380,51 @@ mod tests {
                 }),
             })
         );
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_stream_its_owners_list_omits() {
+        let mut engine = seeded_streamline();
+        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
+        engine
+            .stream_owners
+            .get_mut(&test_uuid(1))
+            .unwrap()
+            .retain(|&id| id != 2);
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::StreamOwnerNotIndexed {
+                stream_id: 2,
+                owner_id: test_uuid(1),
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_stream_its_owner_index_omits() {
+        for _ in 0..64 {
+            let mut engine = seeded_streamline();
+            engine.expand_streams(test_uuid(1), 3, 1001).unwrap();
+            engine.stream_owners.clear();
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::StreamOwnerNotIndexed {
+                    stream_id: 1,
+                    owner_id: test_uuid(1),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_accepts_a_stream_with_the_nil_owner() {
+        let mut engine = seeded_streamline();
+        engine.remove_member(test_uuid(1), 1001).unwrap();
+        assert!(engine.get_stream(1).unwrap().owner_id.is_nil());
+
+        assert_eq!(engine.validate_restored(), Ok(()));
     }
 
     #[test]

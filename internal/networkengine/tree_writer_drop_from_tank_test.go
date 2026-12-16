@@ -142,6 +142,22 @@ func TestTreeWriterDropFromTank_RefusesAUserWithNoActiveEntry(t *testing.T) {
 	}
 }
 
+func TestTreeWriterDropFromTank_AFailedTankReadIsNotARefusal(t *testing.T) {
+	env := newWriterEnv()
+	tankSAndX(t, env)
+	before := readWritten(t, env.events, env.store)
+	w := NewTreeWriter(env.events, tankReadFailingStore{env.store}, env.snapshots, newFakeWriterEngine(), env.locker)
+
+	_, err := w.DropFromTank(context.Background(), dropRequest(fromTankS))
+
+	require.ErrorContains(t, err, "connection reset by peer")
+	var refusal *PolicyRefusal
+	assert.False(t, errors.As(err, &refusal), "a policy refusal in %v", err)
+	assert.ErrorContains(t, err, "read the holding-tank entry")
+	assert.ErrorContains(t, err, "nothing was appended")
+	assert.Equal(t, before, readWritten(t, env.events, env.store))
+}
+
 func TestTreeWriterDropFromTank_RefusesATreeThatIsNotAMatrix(t *testing.T) {
 	for _, treeType := range []string{treeTypeUnilevel, treeTypeBinary} {
 		t.Run(treeType, func(t *testing.T) {

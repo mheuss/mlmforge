@@ -351,7 +351,9 @@ impl StreamlineEngine {
                 .map(|p| p.user_id);
 
             // Read before the removals below.
-            // A non-root with no sponsor falls back to its parent.
+            // A sponsor among the descendants is removed before its recruits
+            // come back, so it cannot be the heir.
+            // A non-root with no usable sponsor falls back to its parent.
             // A root has neither, so its first descendant stands in.
             // Interim: see MLM-1265.
             let heir = stream
@@ -360,6 +362,7 @@ impl StreamlineEngine {
                 .ok()
                 .flatten()
                 .map(|s| s.user_id)
+                .filter(|s| !descendants.iter().any(|&(d, _, _)| d == *s))
                 .or(parent_id)
                 .or_else(|| descendants.first().map(|&(first, _, _)| first));
 
@@ -2047,6 +2050,27 @@ mod tests {
         assert_eq!(chain(&restored, 1), ids(&[1, 2, 4, 5]));
         assert_eq!(sponsor_on(&restored, 1, test_uuid(4)), Some(test_uuid(2)));
         assert_eq!(sponsor_on(&restored, 1, test_uuid(5)), Some(test_uuid(2)));
+        assert_eq!(restored.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_restored_member_whose_sponsor_sits_below_it_hands_recruits_to_its_parent() {
+        let engine = chain_of(&[(2, 1), (3, 2), (4, 1)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slots 0 to 3 are members 1 to 4. Member 2's sponsor moves from 1 to 4.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[1]["sponsor"] = serde_json::json!(3);
+        nodes[0]["sponsored"] = serde_json::json!([3]);
+        nodes[3]["sponsored"] = serde_json::json!([1]);
+        let mut restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.validate_restored(), Ok(()));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(2)), Some(test_uuid(4)));
+
+        restored.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(chain(&restored, 1), ids(&[1, 3, 4]));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(3)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(4)), Some(test_uuid(1)));
         assert_eq!(restored.validate_restored(), Ok(()));
     }
 

@@ -1493,7 +1493,7 @@ if res.ProjectionErr != nil {
 **Added:** Unreleased (MLM-1007)
 **Files:** `internal/networkengine/tree_writer_drop_from_tank.go`, `internal/networkengine/tree_consumer.go`, `cmd/mlmforge/treewrite.go`
 
-**Problem:** A user in the holding tank stays there until `place-from-tank` places them. A user refused with `NO_SURVIVING_SPONSOR`, or one who left the business, has no way out.
+**Problem:** A user in the holding tank needs a way out other than `place-from-tank`, for example after `NO_SURVIVING_SPONSOR` or after leaving the business.
 
 **Solution:** `TreeWriter.DropFromTank` checks the user's active tank entry under the tree lock. It appends a `tree.tank_entry_dropped` and projects it. `TreeStore.ProjectTankDrop` closes the entry. The event makes no engine call, and replay skips it as a no-op.
 

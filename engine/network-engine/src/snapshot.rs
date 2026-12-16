@@ -363,6 +363,32 @@ pub enum SnapshotConsistencyError {
     #[error("following true_sponsors from {user_id} returns to {user_id}")]
     TrueSponsorCycle { user_id: Uuid },
 
+    #[error(
+        "true_sponsors names {sponsor_id} as the sponsor of {user_id}; stream {stream_id} holds {user_id} at depth {depth} and {sponsor_id} at depth {sponsor_depth}"
+    )]
+    TrueSponsorBelowMember {
+        user_id: Uuid,
+        sponsor_id: Uuid,
+        stream_id: u32,
+        depth: u32,
+        sponsor_depth: u32,
+    },
+
+    #[error("stream_owners lists no streams for {user_id}")]
+    StreamOwnersEntryEmpty { user_id: Uuid },
+
+    #[error("stream_owners has an entry for the nil id")]
+    StreamOwnersKeyNil,
+
+    #[error(
+        "stream {stream_id} has no owner and no members; the engine holds {stream_count} streams and {member_count} members"
+    )]
+    EmptyOwnerlessStream {
+        stream_id: u32,
+        stream_count: usize,
+        member_count: usize,
+    },
+
     #[error("stream {stream_id} is inconsistent: {source}")]
     Stream {
         stream_id: u32,

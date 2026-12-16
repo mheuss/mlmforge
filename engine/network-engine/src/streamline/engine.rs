@@ -214,24 +214,32 @@ impl StreamlineEngine {
 
         let mut owner_fault: Option<(Uuid, SnapshotConsistencyError)> = None;
         for (user_id, stream_ids) in &self.stream_owners {
-            let found = stream_ids.iter().find_map(|stream_id| {
-                // A distinct variant, so the message names the map that
-                // actually observed the absence.
-                match self.streams.get(stream_id) {
-                    None => Some(SnapshotConsistencyError::OwnerStreamAbsent {
-                        user_id: *user_id,
-                        stream_id: *stream_id,
-                    }),
-                    Some(stream) if stream.owner_id != *user_id => {
-                        Some(SnapshotConsistencyError::StreamOwnerMismatch {
+            // Both escape the walk below: the nil id matches a nil-owner
+            // stream, and find_map over an empty slice yields nothing.
+            let found = if user_id.is_nil() {
+                Some(SnapshotConsistencyError::StreamOwnersKeyNil)
+            } else if stream_ids.is_empty() {
+                Some(SnapshotConsistencyError::StreamOwnersEntryEmpty { user_id: *user_id })
+            } else {
+                stream_ids.iter().find_map(|stream_id| {
+                    // A distinct variant, so the message names the map that
+                    // actually observed the absence.
+                    match self.streams.get(stream_id) {
+                        None => Some(SnapshotConsistencyError::OwnerStreamAbsent {
                             user_id: *user_id,
                             stream_id: *stream_id,
-                            owner_id: stream.owner_id,
-                        })
+                        }),
+                        Some(stream) if stream.owner_id != *user_id => {
+                            Some(SnapshotConsistencyError::StreamOwnerMismatch {
+                                user_id: *user_id,
+                                stream_id: *stream_id,
+                                owner_id: stream.owner_id,
+                            })
+                        }
+                        Some(_) => None,
                     }
-                    Some(_) => None,
-                }
-            });
+                })
+            };
             if let Some(err) = found {
                 if owner_fault.as_ref().is_none_or(|(held, _)| user_id < held) {
                     owner_fault = Some((*user_id, err));
@@ -309,6 +317,23 @@ impl StreamlineEngine {
             });
         }
 
+        let fresh = self.streams.len() == 1 && self.user_streams.is_empty();
+        if !fresh {
+            if let Some(stream_id) = self
+                .streams
+                .values()
+                .filter(|stream| stream.owner_id.is_nil() && stream.tree.user_ids().is_empty())
+                .map(|stream| stream.id)
+                .min()
+            {
+                return Err(SnapshotConsistencyError::EmptyOwnerlessStream {
+                    stream_id,
+                    stream_count: self.streams.len(),
+                    member_count: self.user_streams.len(),
+                });
+            }
+        }
+
         let mut below_top: HashMap<Uuid, Vec<u32>> = HashMap::new();
         for stream in self.streams.values() {
             for user_id in stream.tree.user_ids() {
@@ -360,6 +385,39 @@ impl StreamlineEngine {
         }
         if let Some(user_id) = self.lowest_on_a_true_sponsor_cycle() {
             return Err(SnapshotConsistencyError::TrueSponsorCycle { user_id });
+        }
+
+        let mut inverted: Option<SnapshotConsistencyError> = None;
+        let mut lowest: Option<Uuid> = None;
+        for (&user_id, &sponsor_id) in &self.true_sponsors {
+            if lowest.is_some_and(|held| held <= user_id) {
+                continue;
+            }
+            let mut stream_ids = self.user_streams[&user_id].clone();
+            stream_ids.sort_unstable();
+            let found = stream_ids.into_iter().find_map(|stream_id| {
+                let arena = self.streams[&stream_id].tree.arena();
+                let depth_of =
+                    |user: Uuid| arena.index.get(&user).map(|idx| arena.nodes[idx.0].depth);
+                let depth = depth_of(user_id)?;
+                let sponsor_depth = depth_of(sponsor_id)?;
+                (sponsor_depth >= depth).then_some(
+                    SnapshotConsistencyError::TrueSponsorBelowMember {
+                        user_id,
+                        sponsor_id,
+                        stream_id,
+                        depth,
+                        sponsor_depth,
+                    },
+                )
+            });
+            if let Some(err) = found {
+                lowest = Some(user_id);
+                inverted = Some(err);
+            }
+        }
+        if let Some(err) = inverted {
+            return Err(err);
         }
 
         Ok(())
@@ -871,7 +929,7 @@ impl StreamlineEngine {
         self.next_stream_id += 1;
         let mut tree = UnilevelTree::new();
         tree.add_root(owner_id, timestamp)
-            .expect("a new tree has no root");
+            .expect("add_root on a fresh tree returned an error");
         let stream = Stream {
             id,
             tree,
@@ -1603,6 +1661,141 @@ mod tests {
         let stream = engine.get_stream(1).unwrap();
         assert!(stream.owner_id.is_nil());
         assert!(stream.tree.user_ids().is_empty());
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn validate_restored_accepts_an_engine_every_member_left() {
+        let mut engine = chain_of(&[(2, 1)]);
+        engine.remove_member(test_uuid(2), 1010).unwrap();
+        engine.remove_member(test_uuid(1), 1011).unwrap();
+
+        assert!(engine.list_streams().is_empty());
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    fn empty_ownerless_stream(id: u32) -> Stream {
+        Stream {
+            id,
+            tree: UnilevelTree::new(),
+            owner_id: Uuid::nil(),
+            frozen: false,
+            created_at: 1000,
+            bottom: None,
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_an_empty_ownerless_stream_beside_members() {
+        for _ in 0..64 {
+            let mut engine = chain_of(&[(2, 1)]);
+            for id in [9, 7] {
+                engine.streams.insert(id, empty_ownerless_stream(id));
+            }
+            engine.next_stream_id = 10;
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::EmptyOwnerlessStream {
+                    stream_id: 7,
+                    stream_count: 3,
+                    member_count: 2,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_second_empty_ownerless_stream_with_no_members() {
+        let mut engine = StreamlineEngine::new(default_config(), 1000);
+        engine.streams.insert(2, empty_ownerless_stream(2));
+        engine.next_stream_id = 3;
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::EmptyOwnerlessStream {
+                stream_id: 1,
+                stream_count: 2,
+                member_count: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_stream_owners_entry_listing_no_streams() {
+        for _ in 0..64 {
+            let mut engine = seeded_streamline();
+            engine.stream_owners.insert(test_uuid(51), vec![]);
+            engine.stream_owners.insert(test_uuid(50), vec![]);
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::StreamOwnersEntryEmpty {
+                    user_id: test_uuid(50),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_stream_owners_entry_for_the_nil_id() {
+        for streams in [vec![], vec![1]] {
+            let mut engine = StreamlineEngine::new(default_config(), 1000);
+            engine.stream_owners.insert(Uuid::nil(), streams);
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::StreamOwnersKeyNil)
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_true_sponsor_below_their_recruit() {
+        for _ in 0..64 {
+            let mut engine = chain_of(&[(2, 1), (3, 1), (4, 1), (5, 1)]);
+            engine.true_sponsors.insert(test_uuid(3), test_uuid(5));
+            engine.true_sponsors.insert(test_uuid(2), test_uuid(4));
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::TrueSponsorBelowMember {
+                    user_id: test_uuid(2),
+                    sponsor_id: test_uuid(4),
+                    stream_id: 1,
+                    depth: 1,
+                    sponsor_depth: 3,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_accepts_a_true_sponsor_in_another_stream() {
+        let mut engine = StreamlineEngine::new(choice_config(), 1000);
+        engine
+            .add_member(test_uuid(1), test_uuid(99), 1000, None)
+            .unwrap();
+        engine
+            .add_member(test_uuid(2), test_uuid(1), 1001, None)
+            .unwrap();
+        let earned = engine
+            .expand_streams(test_uuid(2), 2, 1002)
+            .unwrap()
+            .new_stream_ids[0];
+        engine
+            .add_member(test_uuid(3), test_uuid(2), 1003, Some(earned))
+            .unwrap();
+        engine.remove_member(test_uuid(2), 1004).unwrap();
+
+        assert_eq!(engine.true_sponsor(test_uuid(3)), Some(test_uuid(1)));
+        assert!(
+            !engine
+                .get_stream(earned)
+                .unwrap()
+                .tree
+                .contains(test_uuid(1))
+        );
         assert_eq!(engine.validate_restored(), Ok(()));
     }
 

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 1960 (Rust), 1967 (Go)
+**Test count:** 1978 (Rust), 1967 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -123,6 +123,7 @@
 - The design rationales, `DEVELOPMENT.md`, the developer guides, the matrix plan guide and the use-case catalog describe the change-set engine and Go's placement policy. Design rationale 020 no longer carries a drift banner. Design rationales 003 and 030 say where the holding tank and sponsor repair live. (MLM-1254)
 - `TreeWriter.Remove` and `mlmforge tree remove` take removal mode `attach`, the default for every tree type. `--pruning-mode` is optional. A matrix removal with no mode used to be refused. Unilevel and binary still refuse `promote_earliest` and `holding_tank`. A removal event records mode `attach` where it used to record `leaf`. Stored events that record `leaf` still replay. v1's `HAS_CHILDREN` refusal is gone. (MLM-1243)
 - `TreeEventConsumer.HandleEvent` returns an error for an event type it does not know, and projects nothing. It returned nil before. (MLM-1007)
+- `restore_snapshot` refuses a unilevel, binary or matrix snapshot whose arena holds a live non-root with no sponsor. It refuses a streamline snapshot when one of its streams' trees does. It also refuses a streamline snapshot with a stream that its owner's `stream_owners` list omits, or with a member whose sponsor sits at the same or a greater depth in that stream. Each answers `INCONSISTENT_SNAPSHOT`. The reviews found no engine operation that builds these shapes. Board plan is unaffected. A snapshot that was already refused is still refused. Its message can change. A `restore_snapshot` that succeeded can now fail. A stored snapshot in one of these shapes is dropped at load, and the tree is rebuilt from its stream. The protocol number is frozen at 33. The Version allocation table of the hub contract `contracts/ndjson-engine-protocol.md` records this change. (MLM-1288, MLM-1291, MLM-1293)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

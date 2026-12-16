@@ -101,6 +101,9 @@ func TestTreeConsumer_RefusesATankDropItCannotProject(t *testing.T) {
 			_, found, verr := store.ProjectedVersion(ctx, consumerTree)
 			require.NoError(t, verr)
 			assert.False(t, found, "a projected version of tree %s", consumerTree)
+			_, nilFound, nerr := store.ProjectedVersion(ctx, uuid.Nil.String())
+			require.NoError(t, nerr)
+			assert.False(t, nilFound, "a projected version of tree %s", uuid.Nil.String())
 			assert.Empty(t, transport.calls)
 		})
 	}
@@ -128,10 +131,7 @@ func TestTreeConsumer_ATankDropTheStoreRefusesIsNotUnprojectable(t *testing.T) {
 
 			require.ErrorIs(t, err, ErrNoActiveTankEntry)
 			assert.NotErrorIs(t, err, ErrUnprojectableEvent)
-			for _, row := range readTank(t, store, consumerTree) {
-				require.NotNil(t, row.leftByEventID, "left_by_event_id of %s", row.userID)
-				assert.Equal(t, leftBy, *row.leftByEventID, "left_by_event_id of %s", row.userID)
-			}
+			assert.ElementsMatch(t, rows, readTank(t, store, consumerTree), "tank rows of tree %s", consumerTree)
 			_, found, verr := store.ProjectedVersion(ctx, consumerTree)
 			require.NoError(t, verr)
 			assert.False(t, found, "a projected version of tree %s", consumerTree)

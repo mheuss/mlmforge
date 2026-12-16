@@ -1001,7 +1001,8 @@ checksum of each input, and diff the decoded input where the checksums differ.
 ## Mutate a comparison's boundary, not only its outcome
 
 A mutation that removes a check proves the check matters. Only a boundary
-mutation, `<` to `<=` or `>` to `>=`, proves the boundary is tested.
+mutation proves the boundary is tested. A boundary mutation changes `<` to
+`<=` or `>` to `>=`.
 
 MLM-1293's sponsor depth check accepts a sponsor when `sponsor.depth <
 node.depth`. With the check disabled, its tests failed. That made it read as

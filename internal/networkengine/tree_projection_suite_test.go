@@ -138,7 +138,7 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 }
 
 // tankDrop returns a tank drop write that reports a refusal for a missing
-// holding-tank entry as accepted, so that only a refused id fails it.
+// holding-tank entry as accepted.
 func tankDrop(name, treeID, userID, eventID string) badIDWrite {
 	return badIDWrite{"tank drop " + name, func(ctx context.Context, s TreeStore) error {
 		err := s.ProjectTankDrop(ctx, treeID, userID, eventID, 4)

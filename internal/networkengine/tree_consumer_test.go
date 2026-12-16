@@ -1333,7 +1333,8 @@ func TestTreeConsumer_RefusesANodesChangedWhoseShapeItCannotProject(t *testing.T
 		"a placement": func(p *NodesChangedPayload) {
 			p.Steps = append(NewChangeSet().Place(writerOther, writerRoot, nil, writerRoot, 1).Steps(), p.Steps...)
 		},
-		"no steps": func(p *NodesChangedPayload) { p.Steps = nil },
+		"no steps":               func(p *NodesChangedPayload) { p.Steps = nil },
+		"an unknown reason kind": func(p *NodesChangedPayload) { p.Reason.Kind = "promote" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
@@ -1459,7 +1460,7 @@ func TestHandleNodesChanged_ARemovalPastItsDeadlineNamesTheDeadline(t *testing.T
 
 	err := deliver(context.Background(), c, makeEvent(EventTypeNodesChanged, removedPayload()))
 
-	require.ErrorContains(t, err, "remove node and re-sponsor recruits: the removal projection's 20ms deadline, for 1 rows, ended: context deadline exceeded: blocked write: ")
+	require.ErrorContains(t, err, "remove node and re-sponsor recruits: the projection's 20ms deadline, for 1 rows, ended: context deadline exceeded: blocked write: ")
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
@@ -1481,6 +1482,6 @@ func TestHandleNodesChanged_ADeadlineStaysReachableWhenTheStoreDropsIt(t *testin
 
 	err := deliver(context.Background(), c, makeEvent(EventTypeNodesChanged, removedPayload()))
 
-	require.ErrorContains(t, err, "the removal projection's 20ms deadline, for 1 rows, ended: ")
+	require.ErrorContains(t, err, "the projection's 20ms deadline, for 1 rows, ended: ")
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }

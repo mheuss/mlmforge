@@ -85,6 +85,8 @@ func changeAgreementCases() []changeAgreementCase {
 				Move(writerChild, writerAbsentSponsor, slot(0)).Steps(), "", ""},
 		{"a user moved under itself", agreementChain(mat),
 			NewChangeSet().Move(writerChild, writerOther, slot(0)).Steps(), refused, "TARGET_INSIDE_OWN_SUBTREE"},
+		{"a move into a held slot", agreementChain(mat),
+			NewChangeSet().Move(writerOther, writerRoot, slot(0)).Steps(), refused, "POSITION_OCCUPIED"},
 		{"the root moved", agreementChain(mat),
 			NewChangeSet().Move(writerRoot, writerOther, slot(0)).Steps(), refused, "ROOT_CANNOT_MOVE"},
 		{"a sponsor cycle", agreementChain(uni), NewChangeSet().SetSponsor(writerChild, writerRemoved).Steps(), refused, "SPONSOR_CYCLE_WOULD_FORM"},

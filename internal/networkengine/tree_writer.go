@@ -52,6 +52,16 @@ type RemoveRequest struct {
 	PruningMode PruningMode
 }
 
+// MoveRequest asks for a member, with its downline, to move under a new
+// parent.
+type MoveRequest struct {
+	TreeID   string
+	UserID   string
+	ParentID string
+	Position *int
+	MovedAt  time.Time
+}
+
 // CaughtUpEvent names a redelivered last event.
 type CaughtUpEvent struct {
 	EventID string
@@ -470,6 +480,71 @@ func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeSha
 	}
 	if err := checkNodesChangedShape(payload, shape.treeType); err != nil {
 		return platform.NewEvent{}, nil, refused(err)
+	}
+	event, err := newTreeEvent(EventTypeNodesChanged, payload)
+	return event, w.checkChange(tree, steps), err
+}
+
+// Move appends one operator move as a tree.nodes_changed event and projects it.
+func (w *TreeWriter) Move(ctx context.Context, r MoveRequest) (WriteResult, error) {
+	treeID, err := parseRequestID("tree_id", r.TreeID)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	userID, err := parseRequestID("user_id", r.UserID)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	parentID, err := parseRequestID("parent_id", r.ParentID)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	tree, user, parent := treeID.String(), userID.String(), parentID.String()
+	stream := TreeStreamName(tree)
+
+	shape, found, err := w.readShape(ctx, stream)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	if !found {
+		return WriteResult{}, fmt.Errorf("move %s in tree %s: stream %s has no events", user, tree, stream)
+	}
+
+	return w.write(ctx, writeSpec{
+		treeID: treeID,
+		shape:  shape,
+		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
+			return w.planMove(ctx, tree, shape, user, parent, r.Position, r.MovedAt)
+		},
+	})
+}
+
+// planMove returns the event that moves user under parent in the loaded tree,
+// and the check that it would apply.
+func (w *TreeWriter) planMove(ctx context.Context, tree string, shape treeShape, user, parent string, position *int,
+	at time.Time) (platform.NewEvent, writeCheck, error) {
+	refused := func(err error) error {
+		return fmt.Errorf("plan the move of %s in tree %s: %w; nothing was appended", user, tree, err)
+	}
+	steps := NewChangeSet().Move(user, parent, position).Steps()
+	payload := NodesChangedPayload{
+		Schema: nodesChangedSchema, TreeID: tree, TreeType: shape.treeType, ChangedAt: at, Steps: steps,
+		Reason: ChangeReason{Kind: changeReasonOperatorMove, UserID: user}, Policy: policyNameOperator,
+	}
+	if err := checkNodesChangedShape(payload, shape.treeType); err != nil {
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	view, err := loadTreeView(ctx, w.engine, tree, user, shape.width)
+	if err != nil {
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	if node, ok := view.Node(user); ok && node.ParentID == parent {
+		switch {
+		case position == nil:
+			return platform.NewEvent{}, nil, refused(fmt.Errorf("%s is already under %s", user, parent))
+		case node.Position != nil && *node.Position == *position:
+			return platform.NewEvent{}, nil, refused(fmt.Errorf("%s is already in slot %d under %s", user, *position, parent))
+		}
 	}
 	event, err := newTreeEvent(EventTypeNodesChanged, payload)
 	return event, w.checkChange(tree, steps), err

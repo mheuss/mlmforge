@@ -373,7 +373,7 @@ func TestMemoryTreeStore_ProjectChangeNamesTheRefusedID(t *testing.T) {
 
 	err := s.ProjectChange(context.Background(), tree, RemovalProjection{Users: []string{child}}, "evt-1", 4)
 
-	require.EqualError(t, err, `project removal in tree `+tree+`: removal_event_id "evt-1" is not a UUID; nothing was written`)
+	require.EqualError(t, err, `project change in tree `+tree+`: removal_event_id "evt-1" is not a UUID; nothing was written`)
 }
 
 func TestMemoryTreeStore_ProjectRejectionNamesTheRefusedID(t *testing.T) {
@@ -423,5 +423,5 @@ func TestMemoryTreeStore_ProjectChangeNamesTheOutOfRangeValue(t *testing.T) {
 		Relocated: []RelocatedNode{{UserID: recruit, ParentID: root, Position: intPtr(5), Depth: -1 << 32}}}, testNodeUUID(9), 4)
 
 	require.EqualError(t, err,
-		`project removal in tree `+tree+`: relocated depth -4294967296 is outside the int4 range; nothing was written`)
+		`project change in tree `+tree+`: relocated depth -4294967296 is outside the int4 range; nothing was written`)
 }

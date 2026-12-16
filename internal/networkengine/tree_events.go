@@ -155,19 +155,21 @@ func checkNodePlacedOnStream(p NodePlacedPayload, streamType string) error {
 
 // Values a nodes_changed payload carries.
 const (
-	nodesChangedSchema = 1
-	changeReasonRemove = "remove"
-	policyNameV1       = "v1"
+	nodesChangedSchema       = 1
+	changeReasonRemove       = "remove"
+	changeReasonOperatorMove = "operator_move"
+	policyNameV1             = "v1"
+	policyNameOperator       = "operator"
 )
 
 // ChangeReason says what request a change set answers.
 type ChangeReason struct {
 	Kind   string      `json:"kind"`
 	UserID string      `json:"user_id"`
-	Mode   RemovalMode `json:"mode"`
+	Mode   RemovalMode `json:"mode,omitempty"`
 }
 
-// NodesChangedPayload is the event payload when a change set removes nodes.
+// NodesChangedPayload is the event payload of a tree.nodes_changed change set.
 type NodesChangedPayload struct {
 	Schema    int          `json:"schema"`
 	TreeID    string       `json:"tree_id"`
@@ -210,8 +212,34 @@ func checkNodesChangedShape(p NodesChangedPayload, streamType string) error {
 			detaches++
 		}
 	}
-	if detaches == 0 {
-		return fmt.Errorf("nodes_changed in tree %s has %d steps, and none detaches a user", p.TreeID, len(p.Steps))
+	switch p.Reason.Kind {
+	case changeReasonRemove:
+		if detaches == 0 {
+			return fmt.Errorf("nodes_changed in tree %s has %d steps, and none detaches a user", p.TreeID, len(p.Steps))
+		}
+		return nil
+	case changeReasonOperatorMove:
+		return checkOperatorMoveSteps(p)
+	default:
+		return fmt.Errorf("nodes_changed in tree %s has reason kind %q, which is neither %q nor %q",
+			p.TreeID, p.Reason.Kind, changeReasonRemove, changeReasonOperatorMove)
+	}
+}
+
+// checkOperatorMoveSteps refuses an operator move that is not one move of its
+// reason's user.
+func checkOperatorMoveSteps(p NodesChangedPayload) error {
+	if len(p.Steps) != 1 || p.Steps[0].Kind != StepMove {
+		kinds := make([]string, len(p.Steps))
+		for i, step := range p.Steps {
+			kinds[i] = step.Kind
+		}
+		return fmt.Errorf("nodes_changed in tree %s has reason kind %q and steps %v, not one move",
+			p.TreeID, p.Reason.Kind, kinds)
+	}
+	if p.Steps[0].UserID != p.Reason.UserID {
+		return fmt.Errorf("nodes_changed in tree %s has reason user_id %s and its move step moves %s",
+			p.TreeID, p.Reason.UserID, p.Steps[0].UserID)
 	}
 	return nil
 }

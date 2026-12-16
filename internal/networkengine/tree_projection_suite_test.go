@@ -105,6 +105,10 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 		insert("user_id wrapped in non-braces", func(r *TreeNodeRow) { r.UserID = wrapped }),
 		remove("tree_id", notAUUID, onlyChild, testNodeUUID(9)),
 		remove("removal_event_id", tree, onlyChild, notAUUID),
+		remove("removal_event_id on a move", tree, RemovalProjection{
+			Relocated: []RelocatedNode{{UserID: recruit, ParentID: child, Position: intPtr(0), Depth: 2}}}, notAUUID),
+		remove("removal_event_id on a move its rows already hold", tree, RemovalProjection{
+			Relocated: []RelocatedNode{{UserID: recruit, ParentID: root, Position: intPtr(1), Depth: 1}}}, notAUUID),
 		remove("removed user_id", tree, RemovalProjection{Users: []string{child, notAUUID}}, testNodeUUID(9)),
 		remove("re-sponsored user_id", tree, RemovalProjection{Users: []string{child},
 			Responsored: []Responsored{{UserID: notAUUID, NewSponsorID: root}}}, testNodeUUID(9)),
@@ -847,6 +851,102 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child))
 	})
 
+	// moveOfChild moves child, with grand under it, into recruit's slot 0.
+	moveOfChild := RemovalProjection{Relocated: []RelocatedNode{
+		{UserID: child, ParentID: recruit, Position: intPtr(0), Depth: 2},
+		{UserID: grand, ParentID: child, Position: intPtr(0), Depth: 3},
+	}}
+
+	t.Run("a move that removes no users relocates its rows and keeps their sponsors", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
+		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
+		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
+		require.NoError(t, s.ProjectInsert(ctx, grandRow, 4))
+
+		require.NoError(t, s.ProjectChange(ctx, tree, moveOfChild, testNodeUUID(9), 5))
+
+		got := readProjectionState(t, s, tree, child, grand)
+		assert.Equal(t, int64(5), got.version)
+		for _, want := range moveOfChild.Relocated {
+			row := got.rows[want.UserID]
+			require.NotNil(t, row, "row of %s", want.UserID)
+			assert.Nil(t, row.RemovedAt, "%s was tombstoned", want.UserID)
+			require.NotNil(t, row.ParentID)
+			require.NotNil(t, row.Position)
+			assert.Equal(t, want.ParentID, *row.ParentID, "parent of %s", want.UserID)
+			assert.Equal(t, *want.Position, *row.Position, "slot of %s", want.UserID)
+			assert.Equal(t, want.Depth, row.Depth, "depth of %s", want.UserID)
+		}
+		require.NotNil(t, got.rows[child].SponsorID)
+		assert.Equal(t, root, *got.rows[child].SponsorID, "sponsor of the moved user")
+		require.NotNil(t, got.rows[grand].SponsorID)
+		assert.Equal(t, child, *got.rows[grand].SponsorID, "sponsor of the moved user's child")
+	})
+
+	t.Run("a move lands when only some of its rows already hold their targets", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
+		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
+		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
+		require.NoError(t, s.ProjectInsert(ctx, grandRow, 4))
+		// grand's depth equals child's on purpose. Only the held-row check is under test.
+		partlyHeld := RemovalProjection{Relocated: []RelocatedNode{
+			{UserID: child, ParentID: recruit, Position: intPtr(0), Depth: 2},
+			{UserID: grand, ParentID: child, Position: intPtr(0), Depth: 2},
+		}}
+
+		require.NoError(t, s.ProjectChange(ctx, tree, partlyHeld, testNodeUUID(9), 5))
+
+		got := readProjectionState(t, s, tree, child)
+		require.NotNil(t, got.rows[child])
+		require.NotNil(t, got.rows[child].ParentID)
+		assert.Equal(t, recruit, *got.rows[child].ParentID, "parent of the moved user")
+		assert.Equal(t, 2, got.rows[child].Depth, "depth of the moved user")
+	})
+
+	t.Run("a move delivered again at its version leaves the store unchanged", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
+		require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
+		require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
+		require.NoError(t, s.ProjectInsert(ctx, grandRow, 4))
+		require.NoError(t, s.ProjectChange(ctx, tree, moveOfChild, testNodeUUID(9), 5))
+		before := readProjectionState(t, s, tree, root, child, recruit, grand)
+
+		err := s.ProjectChange(ctx, tree, moveOfChild, testNodeUUID(9), 5)
+
+		require.NoError(t, err)
+		assert.Equal(t, before, readProjectionState(t, s, tree, root, child, recruit, grand))
+	})
+
+	t.Run("a change that removes no users and re-sponsors or tanks someone is refused and writes nothing", func(t *testing.T) {
+		for name, r := range map[string]RemovalProjection{
+			"re-sponsors": {Relocated: moveOfChild.Relocated, Responsored: []Responsored{{UserID: grand, NewSponsorID: root}}},
+			"tanks":       {Relocated: moveOfChild.Relocated, Tanked: []TankedUser{{UserID: grand}}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				s := newStore(t)
+				ctx := context.Background()
+				require.NoError(t, s.ProjectInsert(ctx, rootRow, 1))
+				require.NoError(t, s.ProjectInsert(ctx, childRow, 2))
+				require.NoError(t, s.ProjectInsert(ctx, recruitRow, 3))
+				require.NoError(t, s.ProjectInsert(ctx, grandRow, 4))
+				before := readProjectionState(t, s, tree, root, child, recruit, grand)
+
+				err := s.ProjectChange(ctx, tree, r, testNodeUUID(9), 5)
+
+				require.EqualError(t, err, fmt.Sprintf(
+					"project change in tree %s: the change names no users, %d re-sponsored and %d tanked",
+					tree, len(r.Responsored), len(r.Tanked)))
+				assert.Equal(t, before, readProjectionState(t, s, tree, root, child, recruit, grand))
+			})
+		}
+	})
+
 	t.Run("a removal tombstones and stamps every removed user", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -917,7 +1017,7 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 			{UserID: child, ParentID: root, Position: intPtr(2), Depth: 1},
 		}}, testNodeUUID(9), 5)
 
-		require.ErrorContains(t, err, "relocating 2 survivors in tree "+tree+" updated 1 active rows")
+		require.ErrorContains(t, err, "relocating 2 rows in tree "+tree+" updated 1 active rows")
 		var mismatch *RemovalMismatchError
 		assert.False(t, errors.As(err, &mismatch), "a duplicate relocation is not a tombstone mismatch")
 		assert.Equal(t, before, readProjectionState(t, s, tree, root, child, recruit, grand))

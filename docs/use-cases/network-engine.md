@@ -904,7 +904,7 @@ Two guards the walk needs and does not get for free:
 
 **Notes:** The refusal is the part to get right. A node with no surviving sponsor and *no* recruits must still be removable, or correct removals start failing. Only the combination of surviving recruits and no surviving sponsor is refused.
 
-Only `UnilevelTree::remove_node` and `remove_node_allowing_root` run this repair, and streamline removal is their caller outside tests. A change set on a unilevel, binary or matrix tree does not use it. Its detach steps leave each surviving recruit with no sponsor. Go plans a `set_sponsor` step for each one (UC-NET-040). The final-state check refuses a non-root node left with no sponsor. See design rationale 030.
+Only `UnilevelTree::remove_node` and `remove_node_allowing_root` run this repair, and streamline removal is their caller outside tests. Streamline removes every descendant before the target, so on a stream the engine built, the repair finds no surviving recruit to move. A change set on a unilevel, binary or matrix tree does not use it. Its detach steps leave each surviving recruit with no sponsor. Go plans a `set_sponsor` step for each one (UC-NET-040). The final-state check refuses a non-root node left with no sponsor. See design rationale 030.
 
 ---
 

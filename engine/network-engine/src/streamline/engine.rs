@@ -300,13 +300,8 @@ impl StreamlineEngine {
         self.user_streams.get(&user_id)
     }
 
-    /// Removes a member from all streams they have positions on.
-    ///
-    /// In a linear chain, removing a non-leaf node requires chain
-    /// compaction: collect descendants, remove from leaf up, re-add
-    /// descendants under the removed node's parent. When the removed
-    /// user was a descendant's sponsor, the new parent becomes the
-    /// sponsor instead.
+    /// Removes a member from all streams they have positions on, and
+    /// closes the gap each removal leaves in that stream's chain.
     pub fn remove_member(
         &mut self,
         user_id: Uuid,
@@ -355,6 +350,22 @@ impl StreamlineEngine {
                 .flatten()
                 .map(|p| p.user_id);
 
+            // Read before the removals below.
+            // A sponsor among the descendants may not be back in the tree when
+            // a recruit is re-added, so it is skipped.
+            // A non-root with no usable sponsor falls back to its parent.
+            // A root has neither, so its first descendant stands in.
+            // Interim: see MLM-1265.
+            let heir = stream
+                .tree
+                .get_sponsor(user_id)
+                .ok()
+                .flatten()
+                .map(|s| s.user_id)
+                .filter(|s| !descendants.iter().any(|&(d, _, _)| d == *s))
+                .or(parent_id)
+                .or_else(|| descendants.first().map(|&(first, _, _)| first));
+
             // Remove from leaf up: descendants in reverse, then the target.
             for &(desc_id, _, _) in descendants.iter().rev() {
                 stream.tree.remove_node(desc_id).map_err(|e| {
@@ -372,13 +383,10 @@ impl StreamlineEngine {
                 .remove_node_allowing_root(user_id)
                 .map_err(|e| StreamlineError::TreeError(format!("remove target {user_id}: {e}")))?;
 
-            // Re-add descendants under the removed node's parent.
-            // When a descendant's sponsor was the removed user, use the
-            // new parent as sponsor instead.
             let mut current_parent = parent_id;
             for (i, &(desc_id, original_sponsor, enrolled_at)) in descendants.iter().enumerate() {
                 let sponsor = if original_sponsor == user_id {
-                    current_parent.unwrap_or(desc_id)
+                    heir.unwrap_or(desc_id)
                 } else {
                     original_sponsor
                 };
@@ -1850,6 +1858,241 @@ mod tests {
         assert!(s2.owner_id.is_nil());
         let s3 = engine.get_stream(3).unwrap();
         assert!(s3.owner_id.is_nil());
+    }
+
+    /// Builds an engine from member 1, then adds each (member, sponsor) pair in order.
+    fn chain_of(pairs: &[(u128, u128)]) -> StreamlineEngine {
+        let mut engine = seeded_streamline();
+        for (i, &(member, sponsor)) in pairs.iter().enumerate() {
+            engine
+                .add_member(test_uuid(member), test_uuid(sponsor), 1001 + i as i64, None)
+                .unwrap();
+        }
+        engine
+    }
+
+    fn ids(ns: &[u128]) -> Vec<Uuid> {
+        ns.iter().map(|&n| test_uuid(n)).collect()
+    }
+
+    /// Returns a stream's members from the root down, one child per member.
+    fn chain(engine: &StreamlineEngine, stream_id: u32) -> Vec<Uuid> {
+        let tree = &engine.get_stream(stream_id).unwrap().tree;
+        let Some(root) = tree
+            .user_ids()
+            .into_iter()
+            .find(|uid| tree.get_parent(*uid).unwrap().is_none())
+        else {
+            return Vec::new();
+        };
+        let mut members = vec![root];
+        let mut current = root;
+        loop {
+            let children = tree.get_children(current).unwrap();
+            match children.as_slice() {
+                [] => break,
+                [only] => {
+                    current = only.user_id;
+                    members.push(current);
+                }
+                _ => panic!(
+                    "stream {stream_id}: member {current} has {} children",
+                    children.len()
+                ),
+            }
+        }
+        members
+    }
+
+    fn sponsor_on(engine: &StreamlineEngine, stream_id: u32, user_id: Uuid) -> Option<Uuid> {
+        engine
+            .get_stream(stream_id)
+            .unwrap()
+            .tree
+            .get_sponsor(user_id)
+            .unwrap()
+            .map(|s| s.user_id)
+    }
+
+    #[test]
+    fn removing_a_mid_chain_member_keeps_the_rest_in_order() {
+        let mut engine = chain_of(&[(2, 1), (3, 1), (4, 3), (5, 3)]);
+        engine.remove_member(test_uuid(3), 1010).unwrap();
+
+        assert_eq!(chain(&engine, 1), ids(&[1, 2, 4, 5]));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(2)), Some(test_uuid(1)));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn removing_a_stream_root_keeps_the_rest_in_order() {
+        let mut engine = chain_of(&[(2, 1), (3, 2), (4, 1), (5, 1)]);
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+
+        assert_eq!(chain(&engine, 1), ids(&[2, 3, 4, 5]));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(2)), None);
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(2)));
+        assert_eq!(engine.get_stream(1).unwrap().owner_id, test_uuid(2));
+        assert_eq!(engine.stream_owners.get(&test_uuid(2)), Some(&vec![1]));
+        assert!(!engine.stream_owners.contains_key(&test_uuid(1)));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn removing_a_member_with_no_recruits_changes_no_sponsor() {
+        let mut engine = chain_of(&[(2, 1), (3, 1), (4, 1)]);
+        engine.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(chain(&engine, 1), ids(&[1, 3, 4]));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(1)));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn removing_a_member_keeps_the_sponsors_it_did_not_hold() {
+        let mut engine = chain_of(&[(2, 1), (3, 2), (4, 1), (5, 2), (6, 4)]);
+        engine.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(chain(&engine, 1), ids(&[1, 3, 4, 5, 6]));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(6)), Some(test_uuid(4)));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_removed_members_recruits_get_its_sponsor_not_the_new_parent() {
+        let mut engine = chain_of(&[(2, 1), (3, 1), (4, 3), (5, 3)]);
+        engine.remove_member(test_uuid(3), 1010).unwrap();
+
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(5)), Some(test_uuid(1)));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_removed_roots_other_recruits_get_the_new_root() {
+        let mut engine = chain_of(&[(2, 1), (3, 2), (4, 1), (5, 1)]);
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(2)));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(5)), Some(test_uuid(2)));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn only_the_removed_members_recruits_change_sponsor_in_a_mixed_chain() {
+        let mut engine = chain_of(&[(2, 1), (3, 2), (4, 1), (5, 2), (6, 4)]);
+        engine.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(5)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(6)), Some(test_uuid(4)));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn each_stream_hands_recruits_on_by_its_own_sponsor_edge() {
+        // Stream 1 is 1, 2, 6, 3. Member 6 was recruited by 1 and member 3 by 2.
+        let mut engine = chain_of(&[(2, 1), (6, 1), (3, 2)]);
+        // Stream 2 is 2, 4, 7, 5, seated by hand, with member 2 at its root.
+        let stream_id = engine.create_stream(test_uuid(1), 1010);
+        let stream = engine.streams.get_mut(&stream_id).unwrap();
+        stream.tree.add_root(test_uuid(2), 1011).unwrap();
+        stream
+            .tree
+            .add_node(test_uuid(4), test_uuid(2), test_uuid(2), 1012)
+            .unwrap();
+        stream
+            .tree
+            .add_node(test_uuid(7), test_uuid(4), test_uuid(4), 1013)
+            .unwrap();
+        stream
+            .tree
+            .add_node(test_uuid(5), test_uuid(7), test_uuid(2), 1014)
+            .unwrap();
+        stream.bottom = Some(test_uuid(5));
+        engine
+            .user_streams
+            .get_mut(&test_uuid(2))
+            .unwrap()
+            .push(stream_id);
+        for n in [4, 7, 5] {
+            engine.user_streams.insert(test_uuid(n), vec![stream_id]);
+        }
+
+        engine.remove_member(test_uuid(2), 1020).unwrap();
+
+        assert_eq!(chain(&engine, 1), ids(&[1, 6, 3]));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(1)));
+        assert_eq!(chain(&engine, stream_id), ids(&[4, 7, 5]));
+        assert_eq!(
+            sponsor_on(&engine, stream_id, test_uuid(5)),
+            Some(test_uuid(4))
+        );
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_restored_non_root_with_no_sponsor_hands_recruits_to_its_parent() {
+        let engine = chain_of(&[(2, 1), (3, 2), (4, 3), (5, 3)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slot 1 is member 2 and slot 2 is member 3.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[2]["sponsor"] = serde_json::Value::Null;
+        nodes[1]["sponsored"] = serde_json::json!([]);
+        let mut restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.validate_restored(), Ok(()));
+
+        restored.remove_member(test_uuid(3), 1010).unwrap();
+
+        assert_eq!(chain(&restored, 1), ids(&[1, 2, 4, 5]));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(4)), Some(test_uuid(2)));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(5)), Some(test_uuid(2)));
+        assert_eq!(restored.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_restored_member_whose_sponsor_sits_below_it_hands_recruits_to_its_parent() {
+        let engine = chain_of(&[(2, 1), (3, 2), (4, 1)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slots 0 to 3 are members 1 to 4. Member 2's sponsor moves from 1 to 4.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[1]["sponsor"] = serde_json::json!(3);
+        nodes[0]["sponsored"] = serde_json::json!([3]);
+        nodes[3]["sponsored"] = serde_json::json!([1]);
+        let mut restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.validate_restored(), Ok(()));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(2)), Some(test_uuid(4)));
+
+        restored.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(chain(&restored, 1), ids(&[1, 3, 4]));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(3)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(4)), Some(test_uuid(1)));
+        assert_eq!(restored.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_restored_member_whose_sponsor_sits_below_it_hands_recruits_to_its_parent_not_the_root() {
+        let engine = chain_of(&[(5, 1), (2, 5), (3, 2), (4, 1)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slots 0 to 4 are members 1, 5, 2, 3 and 4. Member 2's sponsor moves from 5 to 4.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[2]["sponsor"] = serde_json::json!(4);
+        nodes[1]["sponsored"] = serde_json::json!([]);
+        nodes[4]["sponsored"] = serde_json::json!([2]);
+        let mut restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.validate_restored(), Ok(()));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(2)), Some(test_uuid(4)));
+
+        restored.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(chain(&restored, 1), ids(&[1, 5, 3, 4]));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(3)), Some(test_uuid(5)));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(4)), Some(test_uuid(1)));
+        assert_eq!(restored.validate_restored(), Ok(()));
     }
 
     #[test]

@@ -349,13 +349,25 @@ pub(crate) fn evaluate_eligibility<T: TreeNavigator>(
     tree: &T,
     eligibility: &CommissionEligibility,
 ) -> HashMap<Uuid, EligibilityResult> {
+    evaluate_eligibility_with(snapshots, eligibility, |user_id| {
+        count_active_legs(tree, user_id, snapshots, eligibility)
+    })
+}
+
+/// Evaluate eligibility for all distributors in the snapshot map, taking each
+/// one's active-leg count from `active_legs`.
+pub(crate) fn evaluate_eligibility_with(
+    snapshots: &HashMap<Uuid, DistributorSnapshot>,
+    eligibility: &CommissionEligibility,
+    active_legs: impl Fn(Uuid) -> u16,
+) -> HashMap<Uuid, EligibilityResult> {
     let mut results = HashMap::with_capacity(snapshots.len());
 
     for (user_id, snapshot) in snapshots {
         let eligible = is_eligible(snapshot, eligibility);
 
         let active_leg_count = if eligible && !eligibility.active_leg_tiers.is_empty() {
-            count_active_legs(tree, *user_id, snapshots, eligibility)
+            active_legs(*user_id)
         } else {
             0
         };

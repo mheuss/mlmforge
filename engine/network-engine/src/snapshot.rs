@@ -374,6 +374,9 @@ pub enum SnapshotConsistencyError {
         sponsor_depth: u32,
     },
 
+    #[error("{user_id} is on or below a cycle in stream parent links and true_sponsors")]
+    JoinOrderCycle { user_id: Uuid },
+
     #[error("stream_owners lists no streams for {user_id}")]
     StreamOwnersEntryEmpty { user_id: Uuid },
 

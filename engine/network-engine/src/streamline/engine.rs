@@ -317,7 +317,9 @@ impl StreamlineEngine {
             });
         }
 
-        let fresh = self.streams.len() == 1 && self.user_streams.is_empty();
+        let fresh = self.streams.len() == 1
+            && self.user_streams.is_empty()
+            && self.streams.get(&1).is_some_and(|stream| !stream.frozen);
         if !fresh {
             if let Some(stream_id) = self
                 .streams
@@ -418,6 +420,10 @@ impl StreamlineEngine {
         }
         if let Some(err) = inverted {
             return Err(err);
+        }
+
+        if let Some(user_id) = self.lowest_outside_a_join_order() {
+            return Err(SnapshotConsistencyError::JoinOrderCycle { user_id });
         }
 
         Ok(())
@@ -1041,6 +1047,47 @@ impl StreamlineEngine {
             }
         }
         lowest
+    }
+
+    /// Returns the lowest member no join order can place, given every stream
+    /// parent link and every true sponsor as "joined before".
+    fn lowest_outside_a_join_order(&self) -> Option<Uuid> {
+        let mut later: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        let mut waiting: HashMap<Uuid, usize> =
+            self.user_streams.keys().map(|&user| (user, 0)).collect();
+        let mut link = |earlier: Uuid, user: Uuid| {
+            later.entry(earlier).or_default().push(user);
+            *waiting.entry(user).or_default() += 1;
+        };
+        for stream in self.streams.values() {
+            let nodes = &stream.tree.arena().nodes;
+            for user in stream.tree.user_ids() {
+                let slot = stream.tree.arena().index[&user];
+                if let Some(parent) = nodes[slot.0].parent {
+                    link(nodes[parent.0].user_id, user);
+                }
+            }
+        }
+        for (&user, &sponsor) in &self.true_sponsors {
+            link(sponsor, user);
+        }
+
+        let mut ready: Vec<Uuid> = waiting
+            .iter()
+            .filter(|&(_, &count)| count == 0)
+            .map(|(&user, _)| user)
+            .collect();
+        while let Some(user) = ready.pop() {
+            waiting.remove(&user);
+            for next in later.remove(&user).unwrap_or_default() {
+                let count = waiting.get_mut(&next).expect("counted when linked");
+                *count -= 1;
+                if *count == 0 {
+                    ready.push(next);
+                }
+            }
+        }
+        waiting.into_keys().min()
     }
 
     /// The streams a sponsor's next recruit may join, in the sponsor's seat order.
@@ -1717,6 +1764,151 @@ mod tests {
                 stream_id: 1,
                 stream_count: 2,
                 member_count: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_lone_empty_ownerless_stream_other_than_stream_one() {
+        let mut engine = StreamlineEngine::new(default_config(), 1000);
+        engine.streams.clear();
+        engine.streams.insert(7, empty_ownerless_stream(7));
+        engine.next_stream_id = 8;
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::EmptyOwnerlessStream {
+                stream_id: 7,
+                stream_count: 1,
+                member_count: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_lone_frozen_empty_stream() {
+        let mut engine = StreamlineEngine::new(default_config(), 1000);
+        engine.streams.get_mut(&1).unwrap().frozen = true;
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::EmptyOwnerlessStream {
+                stream_id: 1,
+                stream_count: 1,
+                member_count: 0,
+            })
+        );
+    }
+
+    /// Seats `user` below `parent` at the bottom of stream `id`.
+    fn seat_below(engine: &mut StreamlineEngine, id: u32, user: u128, parent: u128) {
+        let stream = engine.streams.get_mut(&id).unwrap();
+        stream
+            .tree
+            .add_node(test_uuid(user), test_uuid(parent), test_uuid(parent), 2000)
+            .unwrap();
+        stream.bottom = Some(test_uuid(user));
+        engine
+            .user_streams
+            .get_mut(&test_uuid(user))
+            .unwrap()
+            .push(id);
+    }
+
+    /// Member 1 at the top of stream 1, member 2 below them, and stream 2
+    /// earned by member 2.
+    fn two_with_an_earned_stream() -> StreamlineEngine {
+        let mut engine = StreamlineEngine::new(choice_config(), 1000);
+        engine
+            .add_member(test_uuid(1), test_uuid(99), 1000, None)
+            .unwrap();
+        engine
+            .add_member(test_uuid(2), test_uuid(1), 1001, None)
+            .unwrap();
+        engine.expand_streams(test_uuid(2), 2, 1002).unwrap();
+        engine
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_member_below_their_own_grand_recruit() {
+        for _ in 0..64 {
+            let mut engine = StreamlineEngine::new(choice_config(), 1000);
+            engine
+                .add_member(test_uuid(1), test_uuid(99), 1000, None)
+                .unwrap();
+            engine
+                .add_member(test_uuid(2), test_uuid(1), 1001, None)
+                .unwrap();
+            engine
+                .add_member(test_uuid(3), test_uuid(2), 1002, None)
+                .unwrap();
+            engine.expand_streams(test_uuid(3), 2, 1003).unwrap();
+            seat_below(&mut engine, 2, 1, 3);
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::JoinOrderCycle {
+                    user_id: test_uuid(1),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_two_members_each_above_the_other() {
+        for _ in 0..64 {
+            let mut engine = two_with_an_earned_stream();
+            seat_below(&mut engine, 2, 1, 2);
+            engine.true_sponsors.clear();
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::JoinOrderCycle {
+                    user_id: test_uuid(1),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_join_order_cycle_closed_by_a_true_sponsor() {
+        for _ in 0..64 {
+            let mut engine = two_with_an_earned_stream();
+            engine
+                .add_member(test_uuid(3), test_uuid(2), 1003, Some(2))
+                .unwrap();
+            engine.true_sponsors.clear();
+            engine.true_sponsors.insert(test_uuid(1), test_uuid(3));
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::JoinOrderCycle {
+                    user_id: test_uuid(1),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_true_sponsor_at_their_recruits_depth() {
+        let mut engine = chain_of(&[(2, 1)]);
+        let stream = engine.streams.get_mut(&1).unwrap();
+        stream
+            .tree
+            .add_node(test_uuid(3), test_uuid(1), test_uuid(1), 1002)
+            .unwrap();
+        engine.user_streams.insert(test_uuid(3), vec![1]);
+        engine.true_sponsors.insert(test_uuid(3), test_uuid(1));
+        engine.true_sponsors.insert(test_uuid(2), test_uuid(3));
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::TrueSponsorBelowMember {
+                user_id: test_uuid(2),
+                sponsor_id: test_uuid(3),
+                stream_id: 1,
+                depth: 1,
+                sponsor_depth: 1,
             })
         );
     }

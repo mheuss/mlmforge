@@ -293,6 +293,11 @@ mod tests {
                 .unwrap();
         }
         engine.remove_member(test_uuid(2), 1010).unwrap();
+        let stream = engine.get_stream(1).unwrap();
+        for member in [3, 4] {
+            let sponsor = stream.tree.get_sponsor(test_uuid(member)).unwrap();
+            assert_eq!(sponsor.map(|s| s.user_id), Some(test_uuid(1)));
+        }
 
         let structure = make_structure(
             vec![
@@ -340,17 +345,9 @@ mod tests {
         .unwrap()
         .earnings;
 
-        // Chain 1, 3, 4. Member 1 sponsors 3 and 4, so it has two active
-        // legs and earns at level 2 from member 4.
+        // Two active legs give member 1 depth 2, so it earns from member 4.
         let earners: Vec<(Uuid, u8)> = earnings.iter().map(|e| (e.earner_id, e.level)).collect();
-        assert!(
-            earners.contains(&(test_uuid(1), 2)),
-            "member 1 should earn at level 2, got {earners:?}"
-        );
-        assert!(
-            earners.contains(&(test_uuid(3), 1)),
-            "member 3 should earn at level 1, got {earners:?}"
-        );
+        assert_eq!(earners, vec![(test_uuid(1), 2), (test_uuid(3), 1)]);
     }
 
     #[test]

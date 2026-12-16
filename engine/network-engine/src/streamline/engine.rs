@@ -351,8 +351,8 @@ impl StreamlineEngine {
                 .map(|p| p.user_id);
 
             // Read before the removals below.
-            // A sponsor among the descendants is removed before its recruits
-            // come back, so it cannot be the heir.
+            // A sponsor among the descendants may not be back in the tree when
+            // a recruit is re-added, so it is skipped.
             // A non-root with no usable sponsor falls back to its parent.
             // A root has neither, so its first descendant stands in.
             // Interim: see MLM-1265.
@@ -2070,6 +2070,27 @@ mod tests {
 
         assert_eq!(chain(&restored, 1), ids(&[1, 3, 4]));
         assert_eq!(sponsor_on(&restored, 1, test_uuid(3)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(4)), Some(test_uuid(1)));
+        assert_eq!(restored.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_restored_member_whose_sponsor_sits_below_it_hands_recruits_to_its_parent_not_the_root() {
+        let engine = chain_of(&[(5, 1), (2, 5), (3, 2), (4, 1)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slots 0 to 4 are members 1, 5, 2, 3 and 4. Member 2's sponsor moves from 5 to 4.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[2]["sponsor"] = serde_json::json!(4);
+        nodes[1]["sponsored"] = serde_json::json!([]);
+        nodes[4]["sponsored"] = serde_json::json!([2]);
+        let mut restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+        assert_eq!(restored.validate_restored(), Ok(()));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(2)), Some(test_uuid(4)));
+
+        restored.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(chain(&restored, 1), ids(&[1, 5, 3, 4]));
+        assert_eq!(sponsor_on(&restored, 1, test_uuid(3)), Some(test_uuid(5)));
         assert_eq!(sponsor_on(&restored, 1, test_uuid(4)), Some(test_uuid(1)));
         assert_eq!(restored.validate_restored(), Ok(()));
     }

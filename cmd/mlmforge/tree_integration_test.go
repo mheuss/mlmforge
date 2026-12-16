@@ -534,3 +534,61 @@ func TestTreeRemove_ABinaryMemberWithTwoChildrenIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, stored, 4)
 }
+
+func TestTreeMove_MovesABinaryMemberUnderANewParent(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	worker := requireWorker(t)
+	pool := pgContainer.NewPool(t)
+	tree, root, child, other := testTreeID(12555), testUserID(1), testUserID(2), testUserID(3)
+	conn := []string{"--db-url", pgContainer.DSN, "--worker", worker, "--tree-id", tree}
+	for _, args := range [][]string{
+		{"add-root", "--user-id", root, "--sponsor-id", root, "--tree-type", "binary"},
+		{"place", "--user-id", child, "--parent-id", root, "--sponsor-id", root, "--position", "0"},
+		{"place", "--user-id", other, "--parent-id", root, "--sponsor-id", root, "--position", "1"},
+	} {
+		out, err := runTreeCmd(t, append(args, conn...)...)
+		require.NoError(t, err, out.stderr.String())
+	}
+
+	out, err := runTreeCmd(t, append([]string{"move", "--user-id", other, "--parent-id", child, "--position", "1"}, conn...)...)
+
+	require.NoError(t, err, out.stderr.String())
+	var parent string
+	var position, depth int
+	require.NoError(t, pool.QueryRow(t.Context(),
+		`SELECT parent_id::text, position, depth FROM tree_nodes WHERE tree_id = $1 AND user_id = $2 AND removed_at IS NULL`,
+		tree, other).Scan(&parent, &position, &depth))
+	require.Equal(t, child, parent)
+	require.Equal(t, 1, position)
+	require.Equal(t, 2, depth)
+}
+
+func TestTreeMove_AMoveUnderItsOwnDownlineExitsOneAndAppendsNothing(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	worker := requireWorker(t)
+	pool := pgContainer.NewPool(t)
+	tree, root, child, grand := testTreeID(12556), testUserID(1), testUserID(2), testUserID(3)
+	conn := []string{"--db-url", pgContainer.DSN, "--worker", worker, "--tree-id", tree}
+	for _, args := range [][]string{
+		{"add-root", "--user-id", root, "--sponsor-id", root, "--tree-type", "unilevel"},
+		{"place", "--user-id", child, "--parent-id", root, "--sponsor-id", root},
+		{"place", "--user-id", grand, "--parent-id", child, "--sponsor-id", child},
+	} {
+		out, err := runTreeCmd(t, append(args, conn...)...)
+		require.NoError(t, err, out.stderr.String())
+	}
+
+	out, err := runTreeCmd(t, append([]string{"move", "--user-id", child, "--parent-id", grand}, conn...)...)
+
+	require.Error(t, err)
+	require.Equal(t, 1, exitCode(err))
+	require.Contains(t, out.stderr.String(), "step 0 (move) refused: TARGET_INSIDE_OWN_SUBTREE")
+	require.Contains(t, out.stderr.String(), "nothing was appended")
+	stored, err := platform.NewPostgresEventStore(pool).ReadStream(t.Context(), "tree-"+tree, 1, 0)
+	require.NoError(t, err)
+	require.Len(t, stored, 3)
+}

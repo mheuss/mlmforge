@@ -18,6 +18,7 @@ type treeWriter interface {
 	PlaceFromTank(ctx context.Context, r networkengine.PlaceFromTankRequest) (networkengine.WriteResult, error)
 	DropFromTank(ctx context.Context, r networkengine.TankDropRequest) (networkengine.WriteResult, error)
 	Remove(ctx context.Context, r networkengine.RemoveRequest) (networkengine.WriteResult, error)
+	Move(ctx context.Context, r networkengine.MoveRequest) (networkengine.WriteResult, error)
 	Reject(ctx context.Context, r networkengine.RejectRequest) (networkengine.RejectResult, error)
 }
 
@@ -180,7 +181,7 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 		Use:   "place",
 		Short: "Append a placement and try to project it",
 		Long: "Opens a database pool, starts the engine worker, appends one tree.node_placed event, tries to project it, and exits. " +
-			"Unilevel trees take --parent-id and no --position. Binary trees need both. A matrix tree takes both or neither. " +
+			"Unilevel trees take --parent-id and no --position. Binary trees need both. A matrix tree takes both or neither. Slots count from 0. " +
 			"With neither, the user takes the first open slot below --sponsor-id, searched breadth-first. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
@@ -233,7 +234,7 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 			"When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank. " +
 			"The user keeps the enrollment time their tank entry holds. " +
 			"The tree must be a matrix. " +
-			"Give --parent-id and --position together, or neither. " +
+			"Give --parent-id and --position together, or neither. Slots count from 0. " +
 			"With neither, the user takes the first open slot below their new sponsor, searched breadth-first. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
@@ -311,7 +312,7 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 		Long: "Opens a database pool, starts the engine worker, appends one tree.nodes_changed event, tries to project it, and exits. " +
 			"--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent. " +
 			"An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot. " +
-			"The move that would make room is not available yet (MLM-1255). " +
+			"To make room, move children elsewhere with `mlmforge tree move` first. " +
 			"A matrix tree also takes promote_earliest or holding_tank. Any other tree refuses those. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"The exception is a removal whose tombstone matched fewer active rows than the users the event removes. " +
@@ -338,6 +339,48 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 	cmd.Flags().StringVar(&pruningMode, "pruning-mode", "",
 		"Removal mode: attach, the default, or for a matrix tree promote_earliest or holding_tank")
 	for _, name := range []string{"tree-id", "user-id"} {
+		_ = cmd.MarkFlagRequired(name)
+	}
+	return cmd
+}
+
+func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *cobra.Command {
+	var treeID, userID, parentID, movedAt string
+	var position int
+
+	cmd := &cobra.Command{
+		Use:   "move",
+		Short: "Append a member's move and try to project it",
+		Long: "Opens a database pool, starts the engine worker, appends one tree.nodes_changed event that moves --user-id under --parent-id, tries to project it, and exits. " +
+			"The member's downline moves with it. The member's sponsor does not change. " +
+			"A unilevel tree takes no --position. The member goes after the new parent's existing children. " +
+			"Binary and matrix trees need --position. Slots count from 0. A matrix move takes the named slot and no spillover. " +
+			"A move that changes neither the parent nor the slot is refused. Unilevel has no slot, so only the parent counts. The engine refuses a move of the root, a move into a taken slot, and a move under the member's own downline. " +
+			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
+			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			at, err := timeFlag("moved-at", movedAt, time.Now())
+			if err != nil {
+				return err
+			}
+			req := networkengine.MoveRequest{TreeID: treeID, UserID: userID, ParentID: parentID, MovedAt: at}
+			if cmd.Flags().Changed("position") {
+				req.Position = &position
+			}
+			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+				res, err := writer(deps).Move(ctx, req)
+				return reportWrite(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&treeID, "tree-id", "", "Tree to write (UUID)")
+	cmd.Flags().StringVar(&userID, "user-id", "", "User to move (UUID)")
+	cmd.Flags().StringVar(&parentID, "parent-id", "", "New parent (UUID)")
+	cmd.Flags().IntVar(&position, "position", 0, "Slot under the new parent (matrix and binary trees only)")
+	cmd.Flags().StringVar(&movedAt, "moved-at", "", "Move time recorded in the event, RFC 3339 (default now, in UTC)")
+	for _, name := range []string{"tree-id", "user-id", "parent-id"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
 	return cmd

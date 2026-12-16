@@ -36,7 +36,7 @@ The refusal comes from Go's placement policy, before any change set reaches the 
 
 The refusal goes back to whoever asked for the removal. It does not go to a site-admin queue for now.
 
-The way out is to move a conflicting child first, then retry. MLM-1255 is the stopgap operator command for that move. MLM-1256 is the site-admin version. Until MLM-1255 lands, no command makes that move.
+To make room, move children elsewhere with `mlmforge tree move` first. Then retry the removal. MLM-1256 tracks the site-admin version of that move.
 
 ## Matrix Modes
 

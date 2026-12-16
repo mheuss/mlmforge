@@ -47,13 +47,28 @@ type tankRow struct {
 	leftByEventID      *string
 }
 
-// RemovalProjection is what one removal changes in the store.
+// RemovalProjection is what one nodes_changed event changes in the store.
 type RemovalProjection struct {
 	Users       []string
 	Responsored []Responsored
 	Relocated   []RelocatedNode
 	Tanked      []TankedUser
 	EnteredAt   time.Time // when the tanked users entered the tank
+}
+
+// checkChangeUsers refuses a projection that names no users and is not a move.
+func checkChangeUsers(given string, r RemovalProjection) error {
+	if len(r.Users) > 0 {
+		return nil
+	}
+	if len(r.Relocated) == 0 {
+		return fmt.Errorf("project removal in tree %s: the removal names no users", given)
+	}
+	if len(r.Responsored) > 0 || len(r.Tanked) > 0 {
+		return fmt.Errorf("project change in tree %s: the change names no users, %d re-sponsored and %d tanked",
+			given, len(r.Responsored), len(r.Tanked))
+	}
+	return nil
 }
 
 // TankedUser is one user a removal sends to the holding tank.
@@ -115,11 +130,11 @@ type TreeStore interface {
 	// the tree's projected version. All of it lands or none of it does.
 	ProjectInsert(ctx context.Context, node TreeNodeRow, eventVersion int64) error
 
-	// ProjectChange tombstones each removed user's row and stamps the removal
-	// event on it, repoints the re-sponsored recruits, moves the relocated rows
-	// and enters the tanked users in the holding tank, for the removal event at
-	// eventVersion. It records eventVersion as the tree's projected version. All
-	// of it lands or none of it does.
+	// ProjectChange tombstones each removed user's row and stamps the event on
+	// it, repoints the re-sponsored recruits, moves the relocated rows and
+	// enters the tanked users in the holding tank, for the nodes_changed event
+	// at eventVersion. It records eventVersion as the tree's projected version.
+	// All of it lands or none of it does.
 	ProjectChange(ctx context.Context, treeID string, r RemovalProjection, removalEventID string, eventVersion int64) error
 
 	// ProjectRejection soft-deletes the tree's active row whose ID is

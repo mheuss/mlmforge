@@ -23,6 +23,7 @@ type recordingWriter struct {
 	placeFromTank networkengine.PlaceFromTankRequest
 	dropFromTank  networkengine.TankDropRequest
 	remove        networkengine.RemoveRequest
+	move          networkengine.MoveRequest
 	result        networkengine.WriteResult
 	err           error
 	reject        networkengine.RejectRequest
@@ -51,6 +52,11 @@ func (w *recordingWriter) DropFromTank(_ context.Context, r networkengine.TankDr
 
 func (w *recordingWriter) Remove(_ context.Context, r networkengine.RemoveRequest) (networkengine.WriteResult, error) {
 	w.remove = r
+	return w.result, w.err
+}
+
+func (w *recordingWriter) Move(_ context.Context, r networkengine.MoveRequest) (networkengine.WriteResult, error) {
+	w.move = r
 	return w.result, w.err
 }
 
@@ -88,7 +94,7 @@ func TestNewTreeCmd_RegistersTheWriteSubcommands(t *testing.T) {
 		names[c.Name()] = true
 	}
 
-	for _, want := range []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "reject-event"} {
+	for _, want := range []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "reject-event"} {
 		assert.True(t, names[want], "missing subcommand %s", want)
 	}
 }
@@ -184,6 +190,7 @@ func TestTreePlaceCmd_HelpNamesAMatrixPlacementWithNeitherFlag(t *testing.T) {
 
 	assert.Equal(t, "Append a placement and try to project it", cmd.Short)
 	assert.Contains(t, cmd.Long, "A matrix tree takes both or neither.")
+	assert.Contains(t, cmd.Long, "Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below --sponsor-id, searched breadth-first.")
 	flag := cmd.Flags().Lookup("parent-id")
 	require.NotNil(t, flag)
@@ -245,7 +252,7 @@ func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
 	assert.Contains(t, cmd.Long, "The user's sponsor is the first sponsor up their recorded sponsor history who is still in the tree.")
 	assert.Contains(t, cmd.Long, "When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank.")
 	assert.Contains(t, cmd.Long, "The user keeps the enrollment time their tank entry holds.")
-	assert.Contains(t, cmd.Long, "The tree must be a matrix. Give --parent-id and --position together, or neither.")
+	assert.Contains(t, cmd.Long, "The tree must be a matrix. Give --parent-id and --position together, or neither. Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below their new sponsor, searched breadth-first.")
 	assert.Nil(t, cmd.Flags().Lookup("sponsor-id"), "flag --sponsor-id")
 	assert.Nil(t, cmd.Flags().Lookup("enrolled-at"), "flag --enrolled-at")
@@ -494,7 +501,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 	var named []string
 	for _, c := range newTreeCmd().Commands() {
 		switch c.Name() {
-		case "add-root", "place", "place-from-tank", "drop-from-tank", "remove":
+		case "add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move":
 			named = append(named, c.Name())
 			assert.Contains(t, c.Long, "Exits 0 when the event was appended and the store was observed current, "+
 				"with any warnings on stderr.", "%s help", c.Name())
@@ -510,7 +517,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 			assert.Contains(t, c.Long, "When the stream ends with a rejection one or two events past the store, it refuses instead and names tree reject-event.", "load help")
 		}
 	}
-	assert.ElementsMatch(t, []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "load"}, named)
+	assert.ElementsMatch(t, []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "load"}, named)
 }
 
 func TestTreePlaceCmd_WarnsOnAReleaseFailureAfterAProjectionFailure(t *testing.T) {
@@ -734,7 +741,8 @@ func TestTreeRemoveCmd_HelpNamesThePruningMode(t *testing.T) {
 	assert.NotContains(t, cmd.Long, "A matrix tree needs --pruning-mode")
 	assert.Contains(t, cmd.Long, "--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent.")
 	assert.Contains(t, cmd.Long, "An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot.")
-	assert.Contains(t, cmd.Long, "The move that would make room is not available yet (MLM-1255).")
+	assert.NotContains(t, cmd.Long, "MLM-1255")
+	assert.Contains(t, cmd.Long, "To make room, move children elsewhere with `mlmforge tree move` first.")
 	assert.Contains(t, cmd.Long, "A matrix tree also takes promote_earliest or holding_tank.")
 	flag := cmd.Flags().Lookup("pruning-mode")
 	require.NotNil(t, flag)
@@ -778,4 +786,82 @@ func TestTreeDropFromTankCmd_HelpNamesTheMatrixRuleAndThePathBack(t *testing.T) 
 	assert.Contains(t, cmd.Long, "A user with no active tank entry is refused with USER_NOT_IN_HOLDING_TANK.")
 	assert.Contains(t, cmd.Long, "The tree must be a matrix.")
 	assert.Contains(t, cmd.Long, "A dropped user can enroll again with tree place.")
+}
+
+func TestTreeMoveCmd_PassesItsFlagsToTheWriter(t *testing.T) {
+	w, one := &recordingWriter{}, 1
+
+	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--position", "1",
+		"--moved-at", "2026-09-23T12:00:00Z")
+
+	require.NoError(t, err)
+	assert.Equal(t, networkengine.MoveRequest{
+		TreeID: "t", UserID: "u", ParentID: "p", Position: &one, MovedAt: time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC),
+	}, w.move)
+}
+
+func TestTreeMoveCmd_DefaultsItsTimeToNowInUTC(t *testing.T) {
+	w := &recordingWriter{}
+	before := time.Now()
+
+	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p")
+
+	after := time.Now()
+	require.NoError(t, err)
+	assert.Equal(t, time.UTC, w.move.MovedAt.Location())
+	assert.False(t, w.move.MovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.move.MovedAt, before)
+	assert.False(t, w.move.MovedAt.After(after), "%s is after %s", w.move.MovedAt, after)
+}
+
+func TestTreeMoveCmd_RefusesATimeThatIsNotRFC3339(t *testing.T) {
+	_, err := runWriteCmd(t, &recordingWriter{}, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p",
+		"--moved-at", "yesterday")
+
+	require.ErrorContains(t, err, `--moved-at "yesterday" is not an RFC 3339 time`)
+}
+
+func TestTreeMoveCmd_PassesSlotZeroWhenTheFlagNamesIt(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--position", "0")
+
+	require.NoError(t, err)
+	require.NotNil(t, w.move.Position)
+	assert.Equal(t, 0, *w.move.Position)
+}
+
+func TestTreeMoveCmd_PassesNoPositionWhenTheFlagIsOmitted(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p")
+
+	require.NoError(t, err)
+	assert.Nil(t, w.move.Position)
+}
+
+func TestTreeMoveCmd_RequiresTheTreeUserAndParent(t *testing.T) {
+	for _, missing := range []string{"tree-id", "user-id", "parent-id"} {
+		t.Run(missing, func(t *testing.T) {
+			args := []string{"move"}
+			for _, name := range []string{"tree-id", "user-id", "parent-id"} {
+				if name != missing {
+					args = append(args, "--"+name, "x")
+				}
+			}
+
+			_, err := runWriteCmd(t, &recordingWriter{}, args...)
+
+			require.ErrorContains(t, err, `required flag(s) "`+missing+`" not set`)
+		})
+	}
+}
+
+func TestTreeMoveCmd_HelpStatesThePositionRulePerTreeType(t *testing.T) {
+	cmd := newTreeMoveCmd(nil, nil, nil)
+
+	assert.Contains(t, cmd.Long, "A unilevel tree takes no --position. The member goes after the new parent's existing children.")
+	assert.Contains(t, cmd.Long, "Binary and matrix trees need --position. Slots count from 0. A matrix move takes the named slot and no spillover.")
+	assert.Contains(t, cmd.Long, "The member's sponsor does not change.")
+	assert.Contains(t, cmd.Long, "A move that changes neither the parent nor the slot is refused. Unilevel has no slot, so only the parent counts.")
+	assert.Contains(t, cmd.Long, "Exits 1 when no append was confirmed.")
 }

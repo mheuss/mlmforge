@@ -273,8 +273,8 @@ func (s *MemoryTreeStore) ProjectChange(
 	eventVersion int64,
 ) error {
 	given := treeID
-	if len(r.Users) == 0 {
-		return fmt.Errorf("project removal in tree %s: the removal names no users", given)
+	if err := checkChangeUsers(given, r); err != nil {
+		return err
 	}
 	if err := checkEventVersion(given, eventVersion); err != nil {
 		return err
@@ -282,17 +282,17 @@ func (s *MemoryTreeStore) ProjectChange(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := refuseNonUUID("project removal", given, idField{"tree_id", given}); err != nil {
+	if err := refuseNonUUID("project change", given, idField{"tree_id", given}); err != nil {
 		return err
 	}
 	treeID = uuidKey(treeID)
 	if err := s.refuseBelow(treeID, given, eventVersion); err != nil {
 		return err
 	}
-	if err := refuseNonUUID("project removal", given, removalIDFields(r, removalEventID)...); err != nil {
+	if err := refuseNonUUID("project change", given, removalIDFields(r, removalEventID)...); err != nil {
 		return err
 	}
-	if err := refuseNonInt4("project removal", given, relocationIntFields(r)...); err != nil {
+	if err := refuseNonInt4("project change", given, relocationIntFields(r)...); err != nil {
 		return err
 	}
 	entries, err := s.stageTank(treeID, given, r, uuidKey(removalEventID), eventVersion)
@@ -383,8 +383,11 @@ func (s *MemoryTreeStore) stageRemoval(treeID, given string, r RemovalProjection
 			tombstoned[i] = true
 		}
 	}
-	if len(tombstoned) == 0 && stampsCoverExactly(stampedBy(rows, treeID, removalEventID), r.Users) &&
+	if len(r.Users) > 0 && len(tombstoned) == 0 && stampsCoverExactly(stampedBy(rows, treeID, removalEventID), r.Users) &&
 		s.tankHeld(treeID, removalEventID, r) {
+		return rows, nil
+	}
+	if len(r.Users) == 0 && relocationsHeld(rows, treeID, r.Relocated) {
 		return rows, nil
 	}
 	if len(tombstoned) != len(r.Users) {
@@ -416,7 +419,7 @@ func (s *MemoryTreeStore) stageRemoval(treeID, given string, r RemovalProjection
 		}
 	}
 	if len(relocated) != len(r.Relocated) {
-		return nil, fmt.Errorf("relocating %d survivors in tree %s updated %d active rows",
+		return nil, fmt.Errorf("relocating %d rows in tree %s updated %d active rows",
 			len(r.Relocated), given, len(relocated))
 	}
 
@@ -456,6 +459,25 @@ func checkRelocationTargets(rows []TreeNodeRow, treeID string, relocated []Reloc
 		}
 	}
 	return nil
+}
+
+// relocationsHeld reports whether every relocated user's active row of treeID
+// already holds its parent, slot and depth.
+func relocationsHeld(rows []TreeNodeRow, treeID string, relocated []RelocatedNode) bool {
+	for _, m := range relocated {
+		held := false
+		for _, n := range rows {
+			if n.TreeID != treeID || n.RemovedAt != nil || uuidKey(n.UserID) != uuidKey(m.UserID) {
+				continue
+			}
+			samePosition := (n.Position == nil) == (m.Position == nil) && (n.Position == nil || *n.Position == *m.Position)
+			held = n.ParentID != nil && *n.ParentID == uuidKey(m.ParentID) && samePosition && n.Depth == m.Depth
+		}
+		if !held {
+			return false
+		}
+	}
+	return true
 }
 
 // uuidKey returns id in canonical form, so two spellings of one uuid compare equal. An id

@@ -17,7 +17,7 @@ import (
 type TreeEventConsumer struct {
 	store  TreeStore
 	engine TreeEngine
-	// removalFloor and removalPerRow set a removal projection's deadline.
+	// removalFloor and removalPerRow set a projection's deadline.
 	removalFloor  time.Duration
 	removalPerRow time.Duration
 }
@@ -216,21 +216,25 @@ func (c *TreeEventConsumer) handleNodesChanged(ctx context.Context, shape treeSh
 	return c.projectChange(ctx, payload, event, out)
 }
 
-// projectChange stores what a removal changed. The outcome cannot be rebuilt
-// here, so the write outlives the caller's context.
+// projectChange stores what a nodes_changed event changed. The outcome cannot be
+// rebuilt here, so the write outlives the caller's context.
 func (c *TreeEventConsumer) projectChange(ctx context.Context, payload NodesChangedPayload, event platform.Event, out engineOutcome) error {
 	projection := RemovalProjection{Users: out.removed, Responsored: out.responsored, Relocated: out.relocated,
 		Tanked: out.tanked, EnteredAt: payload.ChangedAt}
+	what := "remove node and re-sponsor recruits"
+	if payload.Reason.Kind == changeReasonOperatorMove {
+		what = "project the move of " + payload.Reason.UserID
+	}
 	rows := removalRows(projection)
 	limit := c.removalFloor + time.Duration(rows)*c.removalPerRow
 	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancelWrite()
 	if err := c.store.ProjectChange(writeCtx, payload.TreeID, projection, event.ID, event.Version); err != nil {
 		if writeCtx.Err() != nil {
-			return fmt.Errorf("remove node and re-sponsor recruits: the removal projection's %s deadline, for %d rows, ended: %w: %w",
-				limit, rows, writeCtx.Err(), err)
+			return fmt.Errorf("%s: the projection's %s deadline, for %d rows, ended: %w: %w",
+				what, limit, rows, writeCtx.Err(), err)
 		}
-		return fmt.Errorf("remove node and re-sponsor recruits: %w", err)
+		return fmt.Errorf("%s: %w", what, err)
 	}
 	return nil
 }
@@ -327,7 +331,7 @@ func sameUUID(a, b string) bool {
 // this the write has no bound at all.
 const storeWriteTimeout = 5 * time.Second
 
-// Defaults for a removal projection's deadline.
+// Defaults for a projection's deadline.
 const (
 	defaultRemovalFloor  = 5 * time.Second
 	defaultRemovalPerRow = 100 * time.Microsecond

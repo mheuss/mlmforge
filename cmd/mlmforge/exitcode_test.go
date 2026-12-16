@@ -73,6 +73,15 @@ func TestRunArgs_MapsAWritesOutcomeToItsExitCode(t *testing.T) {
 			args: []string{"drop-from-tank", "--tree-id", "t", "--user-id", "u"},
 		},
 		{
+			name: "move with the store observed behind", exit: 3, result: behind, warn: redelivers,
+			args: []string{"move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p"},
+		},
+		{
+			name: "move with nothing appended", result: networkengine.WriteResult{Stream: "tree-t"},
+			args: []string{"move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p"},
+			err:  errors.New("check_change refused"), exit: 1, warn: "Error: check_change refused",
+		},
+		{
 			name: "place with the store observed current", exit: 0, args: place,
 			result: projectionFailure(&networkengine.ProjectionObservation{Version: 2, Found: true}),
 			warn:   "The tree's projected version is 2.",

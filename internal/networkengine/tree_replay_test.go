@@ -576,6 +576,16 @@ func TestReplayStream_RefusesANodesChangedItCannotApply(t *testing.T) {
 			`has tree_type "", and the stream records tree type matrix`},
 		{"another schema", treeTypeBinary, func(p *NodesChangedPayload) { p.Schema = 2 }, "has schema 2, not 1"},
 		{"no steps", treeTypeUnilevel, func(p *NodesChangedPayload) { p.Steps = nil }, "has 0 steps"},
+		{"an operator move with two steps", treeTypeUnilevel, func(p *NodesChangedPayload) {
+			p.Reason = ChangeReason{Kind: changeReasonOperatorMove, UserID: writerChild}
+			p.Steps = NewChangeSet().Move(writerChild, writerRoot, nil).Move(writerChild, writerRoot, nil).Steps()
+		}, `has reason kind "operator_move" and steps [move move], not one move`},
+		{"an operator move of another user", treeTypeUnilevel, func(p *NodesChangedPayload) {
+			p.Reason = ChangeReason{Kind: changeReasonOperatorMove, UserID: writerChild}
+			p.Steps = NewChangeSet().Move(writerRoot, writerChild, nil).Steps()
+		}, "has reason user_id " + writerChild + " and its move step moves " + writerRoot},
+		{"an unknown reason kind", treeTypeUnilevel, func(p *NodesChangedPayload) { p.Reason.Kind = "promote" },
+			`has reason kind "promote", which is neither "remove" nor "operator_move"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

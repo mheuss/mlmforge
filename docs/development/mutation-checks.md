@@ -379,8 +379,8 @@ call still passes on some machines.
 
 It passes when the test runs with `TZ=UTC`, with `TZ` set to empty, or with no
 readable `/etc/localtime`. In each case Go names the local zone "UTC".
-`assert.Same` compares the pointer, and only a time converted with `.UTC()`
-returns `time.UTC` itself.
+`assert.Same` compares the pointer. Only a time converted with `.UTC()` returns
+`time.UTC` itself.
 
 Found in review for MLM-1290 on 2026-12-16. A mutant that dropped `.UTC()` from
 a default drop time passed the `Equal` check under `TZ=UTC` and empty `TZ`. It

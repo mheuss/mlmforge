@@ -158,8 +158,8 @@ in both when the store writes through it. The comparison passes.
 
 Copying on read is not enough. A fixture helper that inserts a row by value
 still hands the store the test's own pointers. The expected rows and the stored
-rows then share them, and a copy taken on read starts from a value that has
-already changed. Copy every pointer field on insert as well as on read.
+rows then share them. A copy taken on read starts from a value that has already
+changed. Copy every pointer field on insert as well as on read.
 
 Tell the two apart with a write-through mutant. Make the store write a new
 value through a pointer it holds, such as `*row.leftByEventID = eventID`. A

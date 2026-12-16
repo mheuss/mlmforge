@@ -1716,6 +1716,7 @@ mod tests {
         assert_eq!(result.destroyed, vec![2]);
         assert!(!engine.contains_member(a));
         assert!(!engine.contains_member(b));
+        assert!(engine.contains_member(c));
         assert_eq!(engine.true_sponsor(c), Some(s));
         assert!(!engine.true_sponsors.contains_key(&a));
         assert!(!engine.true_sponsors.contains_key(&b));
@@ -1723,7 +1724,7 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_roll_up_shares_a_walk_and_drops_survivors_with_no_surviving_sponsor() {
+    fn a_batch_roll_up_resolves_shared_and_looping_chains() {
         let mut engine = seeded_streamline();
         let id = test_uuid;
         // 2 -> 3 -> 4 -> 1 survives at the top. 5 and 6 both hang off 2.

@@ -350,10 +350,9 @@ impl StreamlineEngine {
                 .flatten()
                 .map(|p| p.user_id);
 
-            // Read before the removal below, which deletes this edge.
-            // A root has no sponsor, so its first descendant becomes the new
-            // root and stands in. That root case is interim until MLM-1265
-            // records the removed root's sponsor from another stream.
+            // Read before the removals below.
+            // A root has no sponsor, so its first descendant stands in.
+            // Interim: see MLM-1265.
             let heir = stream
                 .tree
                 .get_sponsor(user_id)
@@ -379,8 +378,6 @@ impl StreamlineEngine {
                 .remove_node_allowing_root(user_id)
                 .map_err(|e| StreamlineError::TreeError(format!("remove target {user_id}: {e}")))?;
 
-            // Re-add top first, so each sponsor is back in the tree before
-            // its recruits.
             let mut current_parent = parent_id;
             for (i, &(desc_id, original_sponsor, enrolled_at)) in descendants.iter().enumerate() {
                 let sponsor = if original_sponsor == user_id {

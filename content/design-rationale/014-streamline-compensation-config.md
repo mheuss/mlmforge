@@ -96,7 +96,7 @@ Per-enrollment choice gives sponsors control over which streams to grow. A spons
 
 ### Owner Exit
 
-When an owner leaves, each stream they owned that still has members continues with no owner. Nobody moves. A stream with no owner counts toward nobody's allowance, so no demotion freezes or destroys it. A stream the owner's exit leaves empty is deleted. A stream with no owner is also deleted when a later removal leaves it empty.
+When an owner leaves, each stream they owned that still has members continues with no owner. Nobody changes stream. The remaining members close up as in any removal. A stream with no owner counts toward nobody's allowance, so no demotion freezes or destroys it. A stream the owner's exit leaves empty is deleted. A stream with no owner is also deleted when a later removal leaves it empty.
 
 ### True Sponsors
 

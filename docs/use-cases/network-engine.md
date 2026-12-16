@@ -45,6 +45,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-039: Refusing every call on a tree that failed mid-change](#uc-net-039-refusing-every-call-on-a-tree-that-failed-mid-change)
 - [UC-NET-040: Planning a placement or removal in Go](#uc-net-040-planning-a-placement-or-removal-in-go)
 - [UC-NET-041: Placing a user back from the holding tank](#uc-net-041-placing-a-user-back-from-the-holding-tank)
+- [UC-NET-043: Dropping a user from the holding tank](#uc-net-043-dropping-a-user-from-the-holding-tank)
 
 ---
 
@@ -1458,3 +1459,35 @@ if res.ProjectionErr != nil {
 - A history that loops is a plain error, not a `PolicyRefusal`. It names the users walked, in order.
 - `TreeWriter.Place` still refuses a user with an active tank entry, with `USER_IN_HOLDING_TANK`.
 - Related: UC-NET-040.
+
+### UC-NET-043: Dropping a user from the holding tank
+
+**Added:** Unreleased (MLM-1007)
+**Files:** `internal/networkengine/tree_writer_drop_from_tank.go`, `internal/networkengine/tree_consumer.go`, `cmd/mlmforge/treewrite.go`
+
+**Problem:** A user in the holding tank stays there until `place-from-tank` places them. A user refused with `NO_SURVIVING_SPONSOR`, or one who left the business, has no way out.
+
+**Solution:** `TreeWriter.DropFromTank` checks the user's active tank entry under the tree lock. It appends a `tree.tank_entry_dropped` and projects it. `TreeStore.ProjectTankDrop` closes the entry. The event makes no engine call, and replay skips it as a no-op.
+
+**Usage:**
+```go
+res, err := writer.DropFromTank(ctx, networkengine.TankDropRequest{TreeID: tree, UserID: user, DroppedAt: at})
+var refusal *networkengine.PolicyRefusal
+if errors.As(err, &refusal) {
+	return refusal // USER_NOT_IN_HOLDING_TANK
+}
+if err != nil {
+	return err
+}
+if res.ProjectionErr != nil {
+	return res.ProjectionErr // appended, not observed projected
+}
+```
+
+**Notes:**
+- The tree must be a matrix.
+- The drop changes no `tree_nodes` row and no other user's tank entry.
+- A dropped user enrolls again with `TreeWriter.Place`, with a new `enrolled_at`.
+- A rejected drop reopens the entry.
+- `tree reject-event` can reject a drop whose entry was already gone when it was projected.
+- Related: UC-NET-041.

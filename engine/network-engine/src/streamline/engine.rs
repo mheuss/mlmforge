@@ -1724,6 +1724,31 @@ mod tests {
     }
 
     #[test]
+    fn a_destroy_drops_only_members_who_lose_every_seat() {
+        let config = StreamlineConfig {
+            enrollment_stream_choice: true,
+            ..destroying_config()
+        };
+        let mut engine = StreamlineEngine::new(config, 1000);
+        let (r, a, c) = (test_uuid(1), test_uuid(2), test_uuid(3));
+        engine.add_member(r, test_uuid(99), 1000, None).unwrap();
+        engine.expand_streams(r, 3, 1001).unwrap();
+        engine.add_member(a, r, 1002, Some(2)).unwrap();
+        let earned = engine.expand_streams(a, 1, 1003).unwrap().new_stream_ids[0];
+        engine.add_member(c, a, 1004, Some(earned)).unwrap();
+
+        let result = engine.update_stream_allowance(r, 0, 2000).unwrap();
+
+        assert_eq!(result.destroyed, vec![3, 2, 1]);
+        assert!(!engine.contains_member(r));
+        assert!(engine.contains_member(a));
+        assert_eq!(engine.true_sponsor(a), None);
+        assert_eq!(engine.true_sponsor(c), Some(a));
+        assert!(!engine.true_sponsors.contains_key(&r));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
     fn a_batch_roll_up_resolves_shared_and_looping_chains() {
         let mut engine = seeded_streamline();
         let id = test_uuid;

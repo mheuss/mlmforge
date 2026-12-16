@@ -70,6 +70,15 @@ func TestTreeConsumer_RefusesATankDropItCannotProject(t *testing.T) {
 		"a user_id that is not canonical": {matrix, func(ev *platform.Event) {
 			ev.Payload = payload(func(p *TankEntryDroppedPayload) { p.UserID = strings.ReplaceAll(userChild, "-", "") })
 		}},
+		"a nil tree_id": {matrix, func(ev *platform.Event) {
+			ev.Payload = payload(func(p *TankEntryDroppedPayload) { p.TreeID = uuid.Nil.String() })
+			ev.Stream = TreeStreamName(uuid.Nil.String())
+		}},
+		"a tree_id that is not canonical": {matrix, func(ev *platform.Event) {
+			noDashes := strings.ReplaceAll(consumerTree, "-", "")
+			ev.Payload = payload(func(p *TankEntryDroppedPayload) { p.TreeID = noDashes })
+			ev.Stream = TreeStreamName(noDashes)
+		}},
 		"a zero dropped_at": {matrix, func(ev *platform.Event) {
 			ev.Payload = payload(func(p *TankEntryDroppedPayload) { p.DroppedAt = time.Time{} })
 		}},

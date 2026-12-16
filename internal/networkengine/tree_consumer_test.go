@@ -524,9 +524,9 @@ func TestTreeConsumer_UnknownEventType(t *testing.T) {
 		event.ID, event.Version, event.Stream, "tree.unknown"))
 	assert.Empty(t, transport.calls)
 	assert.Empty(t, store.writes)
-	_, found, verr := store.ProjectedVersion(context.Background(), consumerTree)
+	projected, found, verr := store.ProjectedVersion(context.Background(), consumerTree)
 	require.NoError(t, verr)
-	assert.False(t, found, "a projected version of tree %s", consumerTree)
+	assert.False(t, found, "tree %s has projected version %d", consumerTree, projected)
 }
 
 // --- Malformed payload tests ---

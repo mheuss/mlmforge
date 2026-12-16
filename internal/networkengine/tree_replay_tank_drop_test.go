@@ -68,11 +68,10 @@ func TestReplayStream_RefusesADropNamingAnotherTree(t *testing.T) {
 	_, err := replayStream(context.Background(), events, newEngineClientWithTransport(transport),
 		writerTree, matrixShapeOf(3), 2, 2)
 
+	requireReplayInvariant(t, err, "tree_id "+writerTree, "tree_id "+testTreeUUID(2))
 	var replay *TreeReplayError
 	require.ErrorAs(t, err, &replay)
 	assert.Equal(t, int64(2), replay.FailedVersion)
-	assert.Equal(t, "tree_id "+writerTree, replay.Expected)
-	assert.Equal(t, "tree_id "+testTreeUUID(2), replay.Observed)
 	assert.Empty(t, transport.calls)
 }
 
@@ -86,6 +85,8 @@ func TestReplayStream_RefusesADropWhosePayloadDoesNotDecode(t *testing.T) {
 	var replay *TreeReplayError
 	require.ErrorAs(t, err, &replay)
 	assert.Equal(t, int64(2), replay.FailedVersion)
+	assert.Empty(t, replay.Expected, "expected side of a tree_id invariant")
+	assert.Empty(t, replay.Observed, "observed side of a tree_id invariant")
 	assert.ErrorContains(t, replay.Err, "unmarshal tank_entry_dropped payload")
 	assert.Empty(t, transport.calls)
 }

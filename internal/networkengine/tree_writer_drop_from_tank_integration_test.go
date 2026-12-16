@@ -70,10 +70,18 @@ func TestTreeWriterDropFromTank_RestartIntegration(t *testing.T) {
 			require.Equal(t, drop.ID, *left[0].leftByEventID)
 
 			fresh := it.engine(t)
-			loaded := it.matrixLoad(t, fresh, it.snapshots, tree)
+			reloading := &matrixLoadCounter{TreeRebuilder: fresh}
+			loaded := it.matrixLoad(t, reloading, it.snapshots, tree)
 
 			assert.Nil(t, loaded.CaughtUp, "event the reloading worker redelivered")
 			assert.Equal(t, len(matrixAfterHoldingTank().Nodes), loaded.Nodes)
+			if snapshot {
+				assert.Equal(t, 1, reloading.restores, "restores by the reloading worker")
+				assert.Zero(t, reloading.creates, "creates by the reloading worker")
+			} else {
+				assert.Zero(t, reloading.restores, "restores by the reloading worker")
+				assert.Equal(t, 1, reloading.creates, "creates by the reloading worker")
+			}
 			matrixRequireState(t, fresh, tree, matrixAfterHoldingTank(), "reloading")
 			it.matrixRequireTank(t, tree, matrixTankWithout(matrixD))
 			assert.Equal(t, left, tankRowsOf(t, it.store, tree, matrixD), "the dropped row after the reload")

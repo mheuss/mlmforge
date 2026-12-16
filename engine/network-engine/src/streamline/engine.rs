@@ -65,6 +65,9 @@ pub struct StreamlineEngine {
     /// Maps each user to the streams they own.
     stream_owners: HashMap<Uuid, Vec<u32>>,
 
+    /// Each person's true sponsor, for people who have one.
+    true_sponsors: HashMap<Uuid, Uuid>,
+
     /// Next stream ID to allocate.
     next_stream_id: u32,
 
@@ -309,6 +312,7 @@ impl StreamlineEngine {
             streams,
             user_streams: HashMap::new(),
             stream_owners: HashMap::new(),
+            true_sponsors: HashMap::new(),
             next_stream_id: 2,
             config,
         }
@@ -346,6 +350,16 @@ impl StreamlineEngine {
     /// Returns the stream IDs a member has positions on.
     pub fn get_member_streams(&self, user_id: Uuid) -> Option<&Vec<u32>> {
         self.user_streams.get(&user_id)
+    }
+
+    /// Returns the person who recruited this member, after any roll-up.
+    pub fn true_sponsor(&self, user_id: Uuid) -> Option<Uuid> {
+        self.true_sponsors.get(&user_id).copied()
+    }
+
+    /// Returns every recorded true sponsor, keyed by the recruit.
+    pub fn true_sponsors(&self) -> &HashMap<Uuid, Uuid> {
+        &self.true_sponsors
     }
 
     /// Removes a member from all streams they have positions on, and
@@ -402,8 +416,7 @@ impl StreamlineEngine {
             // A sponsor among the descendants may not be back in the tree when
             // a recruit is re-added, so it is skipped.
             // A non-root with no usable sponsor falls back to its parent.
-            // A root has neither, so its first descendant stands in.
-            // Interim: see MLM-1265.
+            // A root has neither, so its first descendant stands in as the in-tree sponsor.
             let heir = stream
                 .tree
                 .get_sponsor(user_id)
@@ -486,6 +499,8 @@ impl StreamlineEngine {
 
             removed_from.push(stream_id);
         }
+
+        self.roll_up_true_sponsors(&HashSet::from([user_id]));
 
         // Handle owned streams not visited in the loop above (e.g., empty
         // expanded streams the user never got placed into).
@@ -615,6 +630,7 @@ impl StreamlineEngine {
         };
 
         stream.bottom = Some(user_id);
+        self.true_sponsors.insert(user_id, sponsor_id);
         self.user_streams
             .entry(user_id)
             .or_default()
@@ -822,6 +838,60 @@ impl StreamlineEngine {
         self.user_streams.entry(owner_id).or_default().push(id);
         self.stream_owners.entry(owner_id).or_default().push(id);
         id
+    }
+
+    /// Gives each survivor whose true sponsor is gone that sponsor's nearest
+    /// surviving true sponsor, then drops the entries of everyone gone.
+    fn roll_up_true_sponsors(&mut self, gone: &HashSet<Uuid>) {
+        let mut resolved: HashMap<Uuid, Option<Uuid>> = HashMap::new();
+        let orphaned: Vec<(Uuid, Uuid)> = self
+            .true_sponsors
+            .iter()
+            .filter(|(user, sponsor)| !gone.contains(user) && gone.contains(sponsor))
+            .map(|(user, sponsor)| (*user, *sponsor))
+            .collect();
+        for (user, sponsor) in orphaned {
+            match self.nearest_survivor(sponsor, gone, &mut resolved) {
+                Some(heir) => {
+                    self.true_sponsors.insert(user, heir);
+                }
+                None => {
+                    self.true_sponsors.remove(&user);
+                }
+            }
+        }
+        self.true_sponsors.retain(|user, _| !gone.contains(user));
+    }
+
+    /// Follows true sponsors up from `start` to the first person not in `gone`.
+    fn nearest_survivor(
+        &self,
+        start: Uuid,
+        gone: &HashSet<Uuid>,
+        resolved: &mut HashMap<Uuid, Option<Uuid>>,
+    ) -> Option<Uuid> {
+        let mut path = Vec::new();
+        let mut seen = HashSet::new();
+        let mut current = start;
+        let answer = loop {
+            if !gone.contains(&current) {
+                break Some(current);
+            }
+            if let Some(&known) = resolved.get(&current) {
+                break known;
+            }
+            path.push(current);
+            seen.insert(current);
+            match self.true_sponsors.get(&current) {
+                // A loop in the record has no survivor on it.
+                Some(&next) if !seen.contains(&next) => current = next,
+                _ => break None,
+            }
+        };
+        for member in path {
+            resolved.insert(member, answer);
+        }
+        answer
     }
 
     /// The streams a sponsor's next recruit may join, in the sponsor's seat order.
@@ -2306,6 +2376,70 @@ mod tests {
 
         assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(2)));
         assert_eq!(sponsor_on(&engine, 1, test_uuid(5)), Some(test_uuid(2)));
+        // Member 1 had no true sponsor, so its recruits have none either.
+        assert_eq!(engine.true_sponsor(test_uuid(4)), None);
+        assert_eq!(engine.true_sponsor(test_uuid(5)), None);
+        assert_eq!(engine.true_sponsor(test_uuid(3)), Some(test_uuid(2)));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn add_member_records_the_true_sponsor_and_bootstrap_records_none() {
+        let engine = chain_of(&[(2, 1), (3, 2)]);
+
+        assert_eq!(engine.true_sponsor(test_uuid(1)), None);
+        assert_eq!(engine.true_sponsor(test_uuid(2)), Some(test_uuid(1)));
+        assert_eq!(engine.true_sponsor(test_uuid(3)), Some(test_uuid(2)));
+    }
+
+    #[test]
+    fn removing_a_member_hands_its_recruits_its_true_sponsor() {
+        let mut engine = chain_of(&[(2, 1), (3, 2), (4, 2)]);
+
+        engine.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(engine.true_sponsor(test_uuid(3)), Some(test_uuid(1)));
+        assert_eq!(engine.true_sponsor(test_uuid(4)), Some(test_uuid(1)));
+        assert!(!engine.true_sponsors.contains_key(&test_uuid(2)));
+    }
+
+    #[test]
+    fn removing_a_member_with_no_true_sponsor_leaves_its_recruits_with_none() {
+        let mut engine = chain_of(&[(2, 1), (3, 1)]);
+
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+
+        assert_eq!(engine.true_sponsor(test_uuid(2)), None);
+        assert_eq!(engine.true_sponsor(test_uuid(3)), None);
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(2)));
+    }
+
+    #[test]
+    fn removing_an_owner_rolls_their_recruits_up_in_every_stream() {
+        let mut engine = StreamlineEngine::new(choice_config(), 1000);
+        let (s, a, b, c, d) = (
+            test_uuid(1),
+            test_uuid(2),
+            test_uuid(3),
+            test_uuid(4),
+            test_uuid(5),
+        );
+        engine.add_member(s, test_uuid(99), 1000, None).unwrap();
+        engine.add_member(a, s, 1001, None).unwrap();
+        let earned = engine.expand_streams(a, 1, 1002).unwrap().new_stream_ids[0];
+        engine.add_member(b, a, 1003, Some(earned)).unwrap();
+        engine.add_member(c, a, 1004, Some(earned)).unwrap();
+        engine.add_member(d, a, 1005, None).unwrap();
+
+        engine.remove_member(a, 1006).unwrap();
+
+        assert_eq!(chain(&engine, earned), vec![b, c]);
+        assert_eq!(sponsor_on(&engine, earned, b), None);
+        assert_eq!(sponsor_on(&engine, earned, c), Some(b));
+        assert_eq!(sponsor_on(&engine, 1, d), Some(s));
+        for recruit in [b, c, d] {
+            assert_eq!(engine.true_sponsor(recruit), Some(s));
+        }
         assert_eq!(engine.validate_restored(), Ok(()));
     }
 

@@ -3292,21 +3292,21 @@ fn repeated_source_yields_distinguishable_skip_records() {
     worker.wait().unwrap();
 }
 
-/// Two streams, stream 1 active and stream 2 frozen, `SL_USER2` a node in both.
+/// Two streams, stream 1 active and stream 2 frozen. `SL_USER2` sits under
+/// `SL_USER1` in stream 1 and at the top of stream 2, which `SL_USER2` owns.
 ///
-/// Hand-edited from a captured snapshot. No sequence of worker operations
-/// builds this state.
-const SL_MIXED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":true},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1,2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":false,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"user_streams":{"00000000-0000-0000-0000-000000000011":[1,2],"00000000-0000-0000-0000-000000000012":[1,2]}}"#;
+/// Hand-edited from a captured snapshot.
+const SL_MIXED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":true},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":false,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[1,2]}}"#;
 
 /// Both streams frozen, with `user_streams` listing them as `[2, 1]`.
 ///
 /// The membership order is reversed on purpose: an implementation that emitted
 /// in membership order would report 2 before 1.
-const SL_UNSORTED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":true},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1,2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":true,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"user_streams":{"00000000-0000-0000-0000-000000000011":[2,1],"00000000-0000-0000-0000-000000000012":[2,1]}}"#;
+const SL_UNSORTED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":true},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":true,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2,1]}}"#;
 
 /// `SL_UNSORTED_SNAPSHOT` with the `streams` and `user_streams` object keys
 /// written in the opposite order.
-const SL_UNSORTED_SNAPSHOT_REKEYED: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":true},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1,2]},"streams":{"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":true,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"user_streams":{"00000000-0000-0000-0000-000000000012":[2,1],"00000000-0000-0000-0000-000000000011":[2,1]}}"#;
+const SL_UNSORTED_SNAPSHOT_REKEYED: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":true},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000012":[2],"00000000-0000-0000-0000-000000000011":[1]},"streams":{"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":true,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000012":[2,1],"00000000-0000-0000-0000-000000000011":[1]}}"#;
 
 fn restore_streamline_snapshot(worker: &mut std::process::Child, data: &str) {
     let request = format!(
@@ -7144,6 +7144,29 @@ fn restore_rejects_undeserializable_data_with_invalid_params() {
     assert!(
         !resp.contains("INCONSISTENT_SNAPSHOT"),
         "a shape that will not deserialize must not report INCONSISTENT_SNAPSHOT, got: {}",
+        resp
+    );
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn restore_refuses_a_streamline_snapshot_without_true_sponsors() {
+    let mut worker = common::spawn_worker();
+    let mut data: serde_json::Value = serde_json::from_str(SL_MIXED_SNAPSHOT).unwrap();
+    data.as_object_mut()
+        .expect("a streamline snapshot is an object")
+        .remove("true_sponsors")
+        .expect("the fixture carries true_sponsors");
+
+    let resp = restore_under(&mut worker, "NoTrue", "streamline", data);
+
+    assert!(
+        resp.contains(r#""ok":false"#)
+            && resp.contains("INVALID_PARAMS")
+            && resp.contains("missing field `true_sponsors`"),
+        "expected INVALID_PARAMS naming true_sponsors, got: {}",
         resp
     );
 

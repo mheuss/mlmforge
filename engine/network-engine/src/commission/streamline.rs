@@ -1764,6 +1764,8 @@ mod tests {
             first["user_streams"][test_uuid(user).to_string()] = serde_json::json!([2]);
         }
         first["stream_owners"][test_uuid(3).to_string()] = serde_json::json!([2]);
+        first["true_sponsors"][test_uuid(4).to_string()] =
+            serde_json::json!(test_uuid(3).to_string());
         first["next_stream_id"] = serde_json::json!(3);
         first.to_string()
     }

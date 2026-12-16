@@ -1366,8 +1366,8 @@ does not cycle it.
 
 A restored streamline stream can hold a member whose sponsor sits below it in
 the chain. Every sponsor chain still ends, so the arena accepts it. A removal on
-that stream can fail after it has already changed the stream, because each
-recruit comes back with a sponsor that is not yet back in the tree. MLM-1293
+that stream can fail after it has already changed the stream, because a
+recruit can come back with a sponsor that is not yet back in the tree. MLM-1293
 tracks it.
 
 A non-root node with no sponsor is accepted. The arena checks only that the

@@ -371,6 +371,21 @@ mutation that removes a guard often makes the error nil, so a proof grep
 written for the first form counts zero and reads as "not proven". HEU-784 hit
 this. Check the strings again after a testify upgrade.
 
+## A location check uses `assert.Same`, not `assert.Equal`
+
+`assert.Equal(t, time.UTC, got.Location())` compares the two locations field by
+field. A local zone named "UTC" matches it. So a time that skipped its `.UTC()`
+call still passes on some machines.
+
+It passes when the test runs with `TZ=UTC`, with `TZ` set to empty, or with no
+readable `/etc/localtime`. In each case Go names the local zone "UTC".
+`assert.Same` compares the pointer, and only a time converted with `.UTC()`
+returns `time.UTC` itself.
+
+Found in review for MLM-1290 on 2026-12-16. A mutant that dropped `.UTC()` from
+a default drop time passed the `Equal` check under `TZ=UTC` and empty `TZ`. It
+failed the `Same` check with `TZ` unset, `TZ=UTC` and empty `TZ`.
+
 ## A red says the test failed, not which line failed it
 
 `require` and `assert` differ in one way that decides what a mutation pass

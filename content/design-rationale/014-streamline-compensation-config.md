@@ -12,7 +12,7 @@ This document covers the configurable options specific to streamline commission 
 
 Each stream is a linear chain. Width = 1. Each person has exactly one person above and one below. A distributor can have positions on multiple streams within the same structure. This one-to-many mapping (one user to many positions) is unique to streamline.
 
-**Owner seats.** A stream's owner sits at its top from the moment the stream is created. Their recruits in that stream sit below them and pay them. A person holds at most one place in any one stream. A person sits below the top in at most one stream, the stream they joined. Restore refuses a snapshot that breaks either rule.
+Owner seats. A stream's owner sits at its top from the moment the stream is created. Their recruits in that stream sit below them and pay them. A person holds at most one place in any one stream. A person sits below the top in at most one stream, the stream they joined. Restore refuses a snapshot that breaks either rule.
 
 **Arena storage model.** Each stream is a width-1 `UnilevelTree`, which owns its own arena. A `StreamlineEngine` manages the collection of streams with a user-to-streams index. This keeps the arena model clean. No special-casing needed.
 

@@ -92,7 +92,7 @@ This decision governs the three tree types directly. Michael decided on 2026-12-
 | Component | On removal, a recruit whose recruiter left |
 |---|---|
 | Unilevel, binary, matrix | Promoted to the nearest surviving sponsor |
-| `StreamlineEngine::remove_member` | Given the removed member's in-tree sponsor on that stream, and the removed member's true sponsor in the engine's per-person record. If the removed member is the stream's root, the first remaining member becomes the new root and the in-tree sponsor of the removed root's other recruits. Their true sponsor is still the removed member's true sponsor. |
+| `StreamlineEngine::remove_member` | Given the removed member's in-tree sponsor on that stream, and the removed member's true sponsor in the engine's per-person record. If the removed member is the stream's root, the first remaining member becomes the new root. That member also becomes the in-tree sponsor of the removed root's other recruits. Their true sponsor is still the removed member's true sponsor. |
 | `BoardPlanEngine` | Keeps pointing at the departed recruiter, permanently and on purpose |
 
 Streamline's compaction removes and re-adds every descendant. It reads the removed member's sponsor first and gives it to that member's recruits as they are re-added. The placement order the compaction produces is unchanged. A removed member that is not the root, and has no sponsor above it in the stream, gives its recruits its placement parent instead.

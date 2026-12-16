@@ -487,7 +487,6 @@ fn build_multi_stream_engine(stream_count: u32) -> StreamlineEngine {
         .expand_streams(uuid_from_index(1), stream_count, 1001)
         .expect("expansion should succeed");
 
-    // Each stream's recruit goes in by override, sponsored by the owner who sits at its top.
     for s in 2..=stream_count {
         engine
             .add_member(
@@ -556,7 +555,7 @@ proptest! {
             snapshots.insert(stream_recruit(s), snapshot.clone());
         }
 
-        // One source per stream, so every stream contributes a walk that pays member 1.
+        // One source per stream.
         let mut volume = vec![VolumeSource { source_id: stream_one_child(), cv_amount: d!(100.0) }];
         for s in 2..=stream_count {
             volume.push(VolumeSource { source_id: stream_recruit(s), cv_amount: d!(100.0) });

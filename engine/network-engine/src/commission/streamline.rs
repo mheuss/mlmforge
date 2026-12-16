@@ -727,10 +727,17 @@ mod tests {
         plan: &CompensationPlan,
         structure: &StreamlineStructureConfig,
         sources: &[u8],
+        ineligible: &[u8],
     ) -> Vec<(Uuid, Uuid, u8)> {
         let snapshots: HashMap<Uuid, DistributorSnapshot> = engine
             .member_ids()
-            .map(|id| (id, test_helpers::eligible_snapshot()))
+            .map(|id| {
+                let mut snapshot = test_helpers::eligible_snapshot();
+                if ineligible.iter().any(|&n| test_uuid(n) == id) {
+                    snapshot.personal_volume = d!(0.0);
+                }
+                (id, snapshot)
+            })
             .collect();
         let volume: Vec<VolumeSource> = sources
             .iter()
@@ -756,8 +763,9 @@ mod tests {
         earners
     }
 
-    #[test]
-    fn active_legs_count_per_person_across_streams() {
+    /// Member 1 sits atop streams 1 and 2, with recruit 2 in stream 1 and
+    /// recruit 3 in stream 2. Member 4 is under 2, and member 5 is under 3.
+    fn one_recruit_in_each_of_two_streams() -> (StreamlineEngine, StreamlineStructureConfig) {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: true,
@@ -787,6 +795,12 @@ mod tests {
             ],
             5,
         );
+        (engine, structure)
+    }
+
+    #[test]
+    fn active_legs_count_per_person_across_streams() {
+        let (engine, structure) = one_recruit_in_each_of_two_streams();
         let plan = two_tier_plan(&structure, 2);
 
         let mut expected = vec![
@@ -796,7 +810,21 @@ mod tests {
             (test_uuid(3), test_uuid(5), 1),
         ];
         expected.sort();
-        assert_eq!(earners_of(&engine, &plan, &structure, &[4, 5]), expected);
+        assert_eq!(
+            earners_of(&engine, &plan, &structure, &[4, 5], &[]),
+            expected
+        );
+    }
+
+    #[test]
+    fn an_ineligible_recruit_is_not_an_active_leg() {
+        let (engine, structure) = one_recruit_in_each_of_two_streams();
+        let plan = two_tier_plan(&structure, 2);
+
+        assert_eq!(
+            earners_of(&engine, &plan, &structure, &[4, 5], &[3]),
+            vec![(test_uuid(2), test_uuid(4), 1)]
+        );
     }
 
     #[test]
@@ -813,6 +841,11 @@ mod tests {
                 .unwrap();
         }
         engine.remove_member(test_uuid(1), 1010).unwrap();
+        let stream = engine.get_stream(1).unwrap();
+        for member in [3, 4] {
+            let sponsor = stream.tree.get_sponsor(test_uuid(member)).unwrap();
+            assert_eq!(sponsor.map(|s| s.user_id), Some(test_uuid(2)));
+        }
         let structure = make_structure(
             vec![
                 level(1, "associate", d!(0.05)),
@@ -824,7 +857,7 @@ mod tests {
         let plan = two_tier_plan(&structure, 3);
 
         assert_eq!(
-            earners_of(&engine, &plan, &structure, &[5]),
+            earners_of(&engine, &plan, &structure, &[5], &[]),
             vec![(test_uuid(4), test_uuid(5), 1)]
         );
     }

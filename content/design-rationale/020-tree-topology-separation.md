@@ -9,7 +9,7 @@
 > Go's placement policy. The holding tank is a Postgres table. The engine's
 > trees apply the change sets Go plans, and check shape and invariants.
 > Streamline is not one of these tree types. It still repairs sponsors inside
-> its own engine, by the rule in decision 030. MLM-554's decision record is
+> its own engine, by the rule in design rationale 030. MLM-554's decision record is
 > `mlmforge-hub:docs/discovery/2026-12-07-mlm-554-tree-policy-realignment-design.md`.
 
 ## The Problem

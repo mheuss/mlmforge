@@ -13,7 +13,7 @@
 > tank. Go keeps one per structure, in a Postgres table beside `tree_nodes`.
 > Go's placement policy also owns slot choice, repositioning after a removal,
 > and the choice of a new sponsor. Streamline still chooses sponsors inside its
-> own engine (MLM-772). The engine applies the change sets Go plans
+> own engine, by the rule in decision 030. The engine applies the change sets Go plans
 > and checks tree invariants. Today only a matrix removal in holding-tank mode
 > puts users in a tank. `TreeWriter.PlaceFromTank` places a user back out of
 > one (MLM-1242). Nothing routes an enrollment into one. The Holding Tanks section

@@ -87,21 +87,21 @@ A reader who finds either contradiction should find it here rather than concludi
 
 ## Three Components, Two Answers
 
-This decision governs the three tree types directly. Michael decided on 2026-12-15 that credit rolls up to the nearest active sponsor in every plan type. Streamline follows that rule inside its own engine. Board plan still decides differently. The populations do not overlap, so one removal gets one answer.
+This decision governs the three tree types directly. Michael decided on 2026-12-15 that credit rolls up to the nearest surviving sponsor in every plan type. Streamline follows that rule inside its own engine. Board plan still decides differently. The populations do not overlap, so one removal gets one answer.
 
 | Component | On removal, a recruit whose recruiter left |
 |---|---|
 | Unilevel, binary, matrix | Promoted to the nearest surviving sponsor |
-| `StreamlineEngine::remove_member` | Given the removed member's sponsor on that stream. When the removed member is the stream's root, the first remaining member becomes the new root and the root's other recruits get the new root. That root case is interim. |
+| `StreamlineEngine::remove_member` | Given the removed member's sponsor on that stream. When the removed member is the stream's root, the first remaining member becomes the new root and the removed root's other recruits get the new root as sponsor. That root case is interim. |
 | `BoardPlanEngine` | Keeps pointing at the departed recruiter, permanently and on purpose |
 
-Streamline's compaction removes and re-adds every descendant. It reads the removed member's sponsor first and gives it to that member's recruits as they are re-added. Placement does not change.
+Streamline's compaction removes and re-adds every descendant. It reads the removed member's sponsor first and gives it to that member's recruits as they are re-added. Placement does not change. A removed member that is not the root but has no sponsor gives its recruits its placement parent instead.
 
-A stream's root has no sponsor on that stream, so there is no one above it to roll up to. The interim rule gives the root's other recruits the new root. The end state gives them the removed root's own sponsor, which can sit in another stream. That needs the cross-stream sponsor record MLM-1265 adds, and MLM-1265 owns it.
+A stream's root has no sponsor on that stream, so there is no one above it to roll up to. The interim rule gives the removed root's other recruits the new root as sponsor. The end state gives them the removed root's own sponsor, which can sit in another stream. That needs the cross-stream sponsor record MLM-1265 is to add, and MLM-1265 owns it.
 
 Board plan keeps its `sponsor_map` entries after removal for re-entry routing, and `validate_restored` skips that map by design. That is a requirement the tree types do not have.
 
-Board plan does not converge yet. MLM-1289 carries that.
+Board plan does not follow the roll-up rule yet. MLM-1289 carries that.
 
 ## What This Enables
 

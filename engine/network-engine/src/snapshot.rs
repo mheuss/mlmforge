@@ -349,6 +349,20 @@ pub enum SnapshotConsistencyError {
         other_stream_id: u32,
     },
 
+    #[error("true_sponsors has an entry for {user_id}; user_streams has none")]
+    TrueSponsorUserNotMember { user_id: Uuid },
+
+    #[error(
+        "true_sponsors names {sponsor_id} as the sponsor of {user_id}; user_streams has no entry for {sponsor_id}"
+    )]
+    TrueSponsorNotMember { user_id: Uuid, sponsor_id: Uuid },
+
+    #[error("true_sponsors names {user_id} as their own sponsor")]
+    TrueSponsorIsSelf { user_id: Uuid },
+
+    #[error("following true_sponsors from {user_id} returns to {user_id}")]
+    TrueSponsorCycle { user_id: Uuid },
+
     #[error("stream {stream_id} is inconsistent: {source}")]
     Stream {
         stream_id: u32,

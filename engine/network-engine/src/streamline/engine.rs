@@ -76,10 +76,7 @@ pub struct StreamlineEngine {
 }
 
 impl StreamlineEngine {
-    /// Prove a restored engine's indexes agree with the streams they index,
-    /// that each stream's owner lists that stream in `stream_owners` and sits
-    /// at its top, and that each member's sponsor sits at a smaller depth in
-    /// that stream.
+    /// Prove a restored engine is internally consistent.
     pub fn validate_restored(&self) -> Result<(), SnapshotConsistencyError> {
         let mut nested: Option<(u32, SnapshotConsistencyError)> = None;
         for (key, stream) in &self.streams {
@@ -331,6 +328,38 @@ impl StreamlineEngine {
                 stream_id: ids[0],
                 other_stream_id: ids[1],
             });
+        }
+
+        if let Some(&user_id) = self
+            .true_sponsors
+            .keys()
+            .filter(|user| !self.user_streams.contains_key(*user))
+            .min()
+        {
+            return Err(SnapshotConsistencyError::TrueSponsorUserNotMember { user_id });
+        }
+        if let Some((&user_id, &sponsor_id)) = self
+            .true_sponsors
+            .iter()
+            .filter(|(_, sponsor)| !self.user_streams.contains_key(*sponsor))
+            .min_by_key(|(user, _)| **user)
+        {
+            return Err(SnapshotConsistencyError::TrueSponsorNotMember {
+                user_id,
+                sponsor_id,
+            });
+        }
+        if let Some(&user_id) = self
+            .true_sponsors
+            .iter()
+            .filter(|(user, sponsor)| user == sponsor)
+            .map(|(user, _)| user)
+            .min()
+        {
+            return Err(SnapshotConsistencyError::TrueSponsorIsSelf { user_id });
+        }
+        if let Some(user_id) = self.lowest_on_a_true_sponsor_cycle() {
+            return Err(SnapshotConsistencyError::TrueSponsorCycle { user_id });
         }
 
         Ok(())
@@ -920,6 +949,40 @@ impl StreamlineEngine {
             resolved.insert(member, answer);
         }
         answer
+    }
+
+    /// Returns the lowest user on any cycle in `true_sponsors`.
+    fn lowest_on_a_true_sponsor_cycle(&self) -> Option<Uuid> {
+        // Absent: unvisited. false: on the walk in progress. true: finished.
+        let mut finished: HashMap<Uuid, bool> = HashMap::new();
+        let mut lowest: Option<Uuid> = None;
+        for &start in self.true_sponsors.keys() {
+            if finished.contains_key(&start) {
+                continue;
+            }
+            let mut path = Vec::new();
+            let mut current = Some(start);
+            while let Some(user) = current {
+                match finished.get(&user) {
+                    Some(false) => {
+                        let from = path.iter().position(|&p| p == user).expect("on the path");
+                        let low = *path[from..].iter().min().expect("non-empty cycle");
+                        lowest = Some(lowest.map_or(low, |held: Uuid| held.min(low)));
+                        break;
+                    }
+                    Some(true) => break,
+                    None => {
+                        finished.insert(user, false);
+                        path.push(user);
+                        current = self.true_sponsors.get(&user).copied();
+                    }
+                }
+            }
+            for user in path {
+                finished.insert(user, true);
+            }
+        }
+        lowest
     }
 
     /// The streams a sponsor's next recruit may join, in the sponsor's seat order.
@@ -1541,6 +1604,74 @@ mod tests {
         assert!(stream.owner_id.is_nil());
         assert!(stream.tree.user_ids().is_empty());
         assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_true_sponsor_entry_for_a_non_member() {
+        for _ in 0..64 {
+            let mut engine = seeded_streamline();
+            engine.true_sponsors.insert(test_uuid(51), test_uuid(1));
+            engine.true_sponsors.insert(test_uuid(50), test_uuid(1));
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::TrueSponsorUserNotMember {
+                    user_id: test_uuid(50),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_true_sponsor_who_is_not_a_member() {
+        for _ in 0..64 {
+            let mut engine = chain_of(&[(2, 1), (3, 1)]);
+            engine.true_sponsors.insert(test_uuid(3), test_uuid(61));
+            engine.true_sponsors.insert(test_uuid(2), test_uuid(60));
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::TrueSponsorNotMember {
+                    user_id: test_uuid(2),
+                    sponsor_id: test_uuid(60),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_member_who_is_their_own_true_sponsor() {
+        for _ in 0..64 {
+            let mut engine = chain_of(&[(2, 1), (3, 1)]);
+            engine.true_sponsors.insert(test_uuid(3), test_uuid(3));
+            engine.true_sponsors.insert(test_uuid(2), test_uuid(2));
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::TrueSponsorIsSelf {
+                    user_id: test_uuid(2),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_member_on_a_true_sponsor_cycle() {
+        for _ in 0..64 {
+            let mut engine = chain_of(&[(2, 1), (3, 1), (4, 1), (5, 1)]);
+            for (user, sponsor) in [(4, 5), (5, 4), (2, 3), (3, 2)] {
+                engine
+                    .true_sponsors
+                    .insert(test_uuid(user), test_uuid(sponsor));
+            }
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::TrueSponsorCycle {
+                    user_id: test_uuid(2),
+                })
+            );
+        }
     }
 
     #[test]

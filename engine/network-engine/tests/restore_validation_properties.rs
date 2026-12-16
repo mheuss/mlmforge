@@ -188,9 +188,14 @@ fn streamline_step(engine: &mut StreamlineEngine, live: &mut Vec<Uuid>, next: &m
         }
         _ => {
             let total = (b % 5) as u32;
+            let owns_a_stream = engine
+                .list_streams()
+                .iter()
+                .any(|stream| stream.owner_id == target);
             match engine.update_stream_allowance(target, total, timestamp) {
                 Ok(_) => {}
-                Err(StreamlineError::NoOwnedStreams(owner)) if owner == target => {}
+                Err(StreamlineError::NoOwnedStreams(owner))
+                    if owner == target && !owns_a_stream => {}
                 Err(e) => {
                     panic!("setting {target}'s stream allowance to {total} returned an error: {e}")
                 }

@@ -2035,7 +2035,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restored_non_root_with_no_sponsor_hands_recruits_to_its_parent() {
+    fn a_non_root_with_no_sponsor_is_refused_at_restore_and_hands_recruits_to_its_parent() {
         let engine = chain_of(&[(2, 1), (3, 2), (4, 3), (5, 3)]);
         let mut json = serde_json::to_value(&engine).unwrap();
         // Slot 1 is member 2 and slot 2 is member 3.
@@ -2043,7 +2043,17 @@ mod tests {
         nodes[2]["sponsor"] = serde_json::Value::Null;
         nodes[1]["sponsored"] = serde_json::json!([]);
         let mut restored: StreamlineEngine = serde_json::from_value(json).unwrap();
-        assert_eq!(restored.validate_restored(), Ok(()));
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::Stream {
+                stream_id: 1,
+                source: Box::new(SnapshotConsistencyError::SponsorlessNodeNotRoot {
+                    slot: 2,
+                    user_id: test_uuid(3),
+                    root: 0,
+                }),
+            })
+        );
 
         restored.remove_member(test_uuid(3), 1010).unwrap();
 

@@ -134,6 +134,12 @@ pub enum SnapshotConsistencyError {
         user_id: Uuid,
         root: usize,
     },
+    #[error("node slot {slot} holds {user_id} and names no sponsor; root names node slot {root}")]
+    SponsorlessNodeNotRoot {
+        slot: usize,
+        user_id: Uuid,
+        root: usize,
+    },
 
     #[error("the sponsor chain from node slot {start} reaches node slot {revisited} twice")]
     SponsorChainRevisits { start: usize, revisited: usize },

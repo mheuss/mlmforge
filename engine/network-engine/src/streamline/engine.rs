@@ -478,52 +478,14 @@ impl StreamlineEngine {
                 stream.bottom = None;
             }
 
-            // Transfer ownership if the removed user owned this stream.
-            if stream.owner_id == user_id {
-                // First remaining member becomes owner, or mark as unowned.
-                let new_owner = stream
-                    .tree
-                    .user_ids()
-                    .into_iter()
-                    .find(|uid| stream.tree.get_parent(*uid).ok().flatten().is_none());
-                match new_owner {
-                    Some(nid) => {
-                        stream.owner_id = nid;
-                        self.stream_owners.entry(nid).or_default().push(stream_id);
-                    }
-                    None => {
-                        stream.owner_id = Uuid::nil();
-                    }
-                }
-            }
-
             removed_from.push(stream_id);
         }
 
         self.roll_up_true_sponsors(&HashSet::from([user_id]));
 
-        // Handle owned streams not visited in the loop above (e.g., empty
-        // expanded streams the user never got placed into).
         if let Some(owned_ids) = self.stream_owners.remove(&user_id) {
-            for oid in owned_ids {
-                if let Some(stream) = self.streams.get_mut(&oid) {
-                    if stream.owner_id == user_id {
-                        let new_owner = stream
-                            .tree
-                            .user_ids()
-                            .into_iter()
-                            .find(|uid| stream.tree.get_parent(*uid).ok().flatten().is_none());
-                        match new_owner {
-                            Some(nid) => {
-                                stream.owner_id = nid;
-                                self.stream_owners.entry(nid).or_default().push(oid);
-                            }
-                            None => {
-                                stream.owner_id = Uuid::nil();
-                            }
-                        }
-                    }
-                }
+            for stream_id in owned_ids {
+                self.release_owned_stream(stream_id);
             }
         }
 
@@ -863,6 +825,18 @@ impl StreamlineEngine {
             }
         }
         self.true_sponsors.retain(|user, _| !gone.contains(user));
+    }
+
+    /// Settles a stream whose owner has left.
+    fn release_owned_stream(&mut self, stream_id: u32) {
+        let Some(stream) = self.streams.get_mut(&stream_id) else {
+            return;
+        };
+        if stream.tree.user_ids().is_empty() {
+            self.streams.remove(&stream_id);
+        } else {
+            stream.owner_id = Uuid::nil();
+        }
     }
 
     /// Follows true sponsors up from `start` to the first person not in `gone`.
@@ -1444,7 +1418,7 @@ mod tests {
 
     #[test]
     fn validate_restored_accepts_a_stream_with_the_nil_owner() {
-        let mut engine = seeded_streamline();
+        let mut engine = chain_of(&[(2, 1)]);
         engine.remove_member(test_uuid(1), 1001).unwrap();
         assert!(engine.get_stream(1).unwrap().owner_id.is_nil());
 
@@ -1721,6 +1695,62 @@ mod tests {
         assert!(!engine.true_sponsors.contains_key(&a));
         assert!(!engine.true_sponsors.contains_key(&b));
         assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn an_owners_earned_stream_with_members_continues_with_no_owner() {
+        let mut engine = StreamlineEngine::new(choice_config(), 1000);
+        let (s, a, b) = (test_uuid(1), test_uuid(2), test_uuid(3));
+        engine.add_member(s, test_uuid(99), 1000, None).unwrap();
+        engine.add_member(a, s, 1001, None).unwrap();
+        let earned = engine.expand_streams(a, 1, 1002).unwrap().new_stream_ids[0];
+        engine.add_member(b, a, 1003, Some(earned)).unwrap();
+
+        engine.remove_member(a, 1004).unwrap();
+
+        let stream = engine.get_stream(earned).unwrap();
+        assert!(stream.owner_id.is_nil());
+        assert_eq!(chain(&engine, earned), vec![b]);
+        assert!(!engine.stream_owners.contains_key(&a));
+        assert!(!engine.stream_owners.contains_key(&b));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn an_owners_stream_left_empty_by_their_exit_is_deleted() {
+        let mut engine = chain_of(&[(2, 1)]);
+        let earned = engine
+            .expand_streams(test_uuid(2), 1, 1010)
+            .unwrap()
+            .new_stream_ids[0];
+
+        engine.remove_member(test_uuid(2), 1011).unwrap();
+
+        assert!(engine.get_stream(earned).is_none());
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn the_first_members_exit_leaves_stream_one_with_no_owner() {
+        let mut engine = chain_of(&[(2, 1)]);
+
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+
+        assert!(engine.get_stream(1).unwrap().owner_id.is_nil());
+        assert_eq!(chain(&engine, 1), ids(&[2]));
+        assert!(engine.stream_owners.is_empty());
+    }
+
+    #[test]
+    fn an_ownerless_stream_counts_toward_nobodys_allowance() {
+        let mut engine = chain_of(&[(2, 1)]);
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+
+        let err = engine
+            .update_stream_allowance(test_uuid(2), 1, 1011)
+            .unwrap_err();
+
+        assert_eq!(err, StreamlineError::NoOwnedStreams(test_uuid(2)));
     }
 
     #[test]
@@ -2321,29 +2351,23 @@ mod tests {
     }
 
     #[test]
-    fn remove_owner_transfers_empty_stream_ownership() {
+    fn removing_an_owner_orphans_a_populated_stream_and_deletes_empty_ones() {
         let mut engine = StreamlineEngine::new(default_config(), 1000);
         engine
             .add_member(test_uuid(1), test_uuid(99), 1000, None)
             .unwrap();
-        // Expand: user 1 now owns streams 1, 2, 3. Streams 2 and 3 are empty.
+        // Expand: user 1 owns streams 1, 2 and 3, and sits at the top of each.
         engine.expand_streams(test_uuid(1), 3, 1001).unwrap();
-        // Add a second member to stream 1 so it's not empty after removal.
         engine
             .add_member(test_uuid(2), test_uuid(1), 1002, None)
             .unwrap();
 
-        // Remove user 1 (stream owner).
         engine.remove_member(test_uuid(1), 1003).unwrap();
 
-        // Stream 1 should transfer ownership to user 2.
-        let s1 = engine.get_stream(1).unwrap();
-        assert_eq!(s1.owner_id, test_uuid(2));
-        // Empty streams 2 and 3 should have nil owner (no members to transfer to).
-        let s2 = engine.get_stream(2).unwrap();
-        assert!(s2.owner_id.is_nil());
-        let s3 = engine.get_stream(3).unwrap();
-        assert!(s3.owner_id.is_nil());
+        assert!(engine.get_stream(1).unwrap().owner_id.is_nil());
+        // Streams 2 and 3 hold only user 1, so they are deleted.
+        assert!(engine.get_stream(2).is_none());
+        assert!(engine.get_stream(3).is_none());
     }
 
     /// Builds an engine from member 1, then adds each (member, sponsor) pair in order.
@@ -2418,9 +2442,8 @@ mod tests {
         assert_eq!(chain(&engine, 1), ids(&[2, 3, 4, 5]));
         assert_eq!(sponsor_on(&engine, 1, test_uuid(2)), None);
         assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(2)));
-        assert_eq!(engine.get_stream(1).unwrap().owner_id, test_uuid(2));
-        assert_eq!(engine.stream_owners.get(&test_uuid(2)), Some(&vec![1]));
-        assert!(!engine.stream_owners.contains_key(&test_uuid(1)));
+        assert!(engine.get_stream(1).unwrap().owner_id.is_nil());
+        assert!(engine.stream_owners.is_empty());
         assert_eq!(engine.validate_restored(), Ok(()));
     }
 

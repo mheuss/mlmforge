@@ -85,8 +85,8 @@ func TestReplayStream_RefusesADropWhosePayloadDoesNotDecode(t *testing.T) {
 	var replay *TreeReplayError
 	require.ErrorAs(t, err, &replay)
 	assert.Equal(t, int64(2), replay.FailedVersion)
-	assert.Empty(t, replay.Expected, "expected side of a tree_id invariant")
-	assert.Empty(t, replay.Observed, "observed side of a tree_id invariant")
+	assert.Empty(t, replay.Expected, "replay.Expected")
+	assert.Empty(t, replay.Observed, "replay.Observed")
 	assert.ErrorContains(t, replay.Err, "unmarshal tank_entry_dropped payload")
 	assert.Empty(t, transport.calls)
 }

@@ -1360,7 +1360,7 @@ requires a child to sit one below its parent, so a parent chain cannot return.
 
 Streamline also proves each stream's owner lists that stream in `stream_owners`
 (MLM-1291). Each member's sponsor sits at a smaller depth than the member in
-that stream (MLM-1293).
+that stream (MLM-1293). A stream with an owner has that owner at its top, and a person sits below the top in at most one stream. Every key and value in `true_sponsors` is a member, nobody is their own true sponsor, and the record holds no cycle (MLM-1265).
 
 These gaps are recorded rather than fixed.
 

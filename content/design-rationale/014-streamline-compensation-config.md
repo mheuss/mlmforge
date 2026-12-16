@@ -12,6 +12,8 @@ This document covers the configurable options specific to streamline commission 
 
 Each stream is a linear chain. Width = 1. Each person has exactly one person above and one below. A distributor can have positions on multiple streams within the same structure. This one-to-many mapping (one user to many positions) is unique to streamline.
 
+**Owner seats.** A stream's owner sits at its top from the moment the stream is created. Their recruits in that stream sit below them and pay them. A person holds at most one place in any one stream. A person sits below the top in at most one stream, the stream they joined. Restore refuses a snapshot that breaks either rule.
+
 **Arena storage model.** Each stream is a width-1 `UnilevelTree`, which owns its own arena. A `StreamlineEngine` manages the collection of streams with a user-to-streams index. This keeps the arena model clean. No special-casing needed.
 
 ## Commission Options
@@ -87,10 +89,32 @@ How new recruits are assigned to a sponsor's streams.
 
 | Option | Values | What it controls |
 |--------|--------|-----------------|
-| **Assignment mode** | `sponsor_stream` or `round_robin` | Default assignment strategy. Sponsor stream: recruit joins the same stream as their sponsor. Round robin: recruits are distributed across the sponsor's streams evenly. |
-| **Per-enrollment choice** | boolean | Whether the sponsor can explicitly choose which stream for a specific enrollment. The assignment mode is the fallback when no choice is made. |
+| **Assignment mode** | `sponsor_stream` or `round_robin` | Default assignment strategy. Sponsor stream: the recruit joins the first unfrozen stream the sponsor sits in, starting with the stream the sponsor joined. Round robin: the recruit joins the unfrozen stream the sponsor sits in that has the fewest members. |
+| **Per-enrollment choice** | boolean | Whether the sponsor can name any unfrozen stream they sit in for a specific enrollment. The assignment mode is the fallback when no choice is made. |
 
 Per-enrollment choice gives sponsors control over which streams to grow. A sponsor with 5 streams might want to focus new recruits into streams 2 and 3 to build momentum, while leaving stream 1 (which is already deep) alone.
+
+### Owner Exit
+
+When an owner leaves, each stream they owned that still has members continues with no owner. Nobody moves. A stream with no owner counts toward nobody's allowance, so no demotion freezes or destroys it. A stream the owner's exit leaves empty is deleted. A stream with no owner is also deleted when a later removal leaves it empty.
+
+### True Sponsors
+
+The engine records one true sponsor per person, set when they join. The first member has none. When a member leaves, each person they recruited takes the leaver's true sponsor, in every stream.
+
+Each stream's tree also keeps an in-tree sponsor for every member below its top, because the tree requires one. When a stream's top member leaves, the new top member becomes the in-tree sponsor of the leaver's other recruits there. Their true sponsor still follows the rule above.
+
+Active-leg tiers count a person's eligible true recruits across every stream. That one count sets their depth cap in every stream they sit in.
+
+### Future Settings
+
+Three decisions are each made in one function, so a plan setting can choose another answer later. None is a setting yet.
+
+| Decision | Built | Other options |
+|---|---|---|
+| Which streams a recruit may join | The unfrozen streams the sponsor sits in | Owned streams first under round robin. The sponsor's newest earned stream under sponsor stream. Round robin without the joined stream. A per-member target stream |
+| What happens to an owner's streams when the owner leaves | No owner, or deleted if empty | Transfer to the new top member. Transfer to the leaver's own sponsor |
+| How active legs are counted | Per person, across streams | Per stream |
 
 ## Monoline Variant
 
@@ -132,7 +156,7 @@ Most streamline plans use dynamic compression. Uncompressed mode is the exceptio
 
 ## Implementation Status
 
-Implemented in HEU-9. StreamlineEngine manages multiple streams per structure using width-1 UnilevelTrees. Dynamic compression walk extends the shared walk in walk.rs with per-level rank thresholds. Stream freeze/unfreeze on rank change is supported. All three placement modes implemented (sponsor_stream, round_robin, explicit choice). Monoline is validated as a zero-config streamline variant. Chain compaction handles mid-chain member removal.
+Implemented in HEU-9. StreamlineEngine manages multiple streams per structure using width-1 UnilevelTrees. Dynamic compression walk extends the shared walk in walk.rs with per-level rank thresholds. Stream freeze/unfreeze on rank change is supported. All three placement modes implemented (sponsor_stream, round_robin, explicit choice). Monoline is validated as a zero-config streamline variant. Chain compaction handles mid-chain member removal. MLM-1265 seated owners at the top of each stream they earn, added true sponsors, and counted active legs per person.
 
 ## What This Enables
 

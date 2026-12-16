@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 1959 (Rust), 1967 (Go)
+**Test count:** 1960 (Rust), 1967 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)

@@ -31,10 +31,11 @@ const consumerType = "TreeEventConsumer"
 
 // consumerHandlers names the methods only consumerFile may refer to.
 var consumerHandlers = map[string]bool{
-	"handleRootAdded":     true,
-	"handleNodePlaced":    true,
-	"handleNodesChanged":  true,
-	"handleEventRejected": true,
+	"handleRootAdded":        true,
+	"handleNodePlaced":       true,
+	"handleNodesChanged":     true,
+	"handleEventRejected":    true,
+	"handleTankEntryDropped": true,
 }
 
 // handleEventScan is what findHandleEventReferences saw.
@@ -198,7 +199,7 @@ func main() { _ = consumer.HandleEvent(ctx, shape, ev) }
 		"internal/networkengine/tree_writer.go:5: handleNodePlaced",
 	}, scan.others)
 	assert.Equal(t, 1, scan.inWriter)
-	assert.Equal(t, []string{"handleEventRejected", "handleNodesChanged", "handleRootAdded"}, scan.undeclared)
+	assert.Equal(t, []string{"handleEventRejected", "handleNodesChanged", "handleRootAdded", "handleTankEntryDropped"}, scan.undeclared)
 }
 
 func TestHandleEventGuardFailures_EachRuleFailsOnItsOwn(t *testing.T) {

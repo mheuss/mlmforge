@@ -47,6 +47,8 @@ func (c *TreeEventConsumer) HandleEvent(ctx context.Context, shape treeShape, ev
 		return c.handleNodesChanged(ctx, shape, event)
 	case EventTypeEventRejected:
 		return c.handleEventRejected(ctx, event)
+	case EventTypeTankEntryDropped:
+		return c.handleTankEntryDropped(ctx, shape, event)
 	default:
 		return fmt.Errorf("event %s at version %d in stream %s has type %q, which the consumer does not know; nothing was projected",
 			event.ID, event.Version, event.Stream, event.Type)
@@ -269,6 +271,29 @@ func (c *TreeEventConsumer) handleEventRejected(ctx context.Context, event platf
 	}
 	if err := c.store.ProjectRejection(ctx, p.TreeID, rejected.String(), event.ID, event.Version); err != nil {
 		return fmt.Errorf("project event_rejected %s: %w", event.ID, err)
+	}
+	return nil
+}
+
+// handleTankEntryDropped closes the dropped user's active holding-tank entry.
+func (c *TreeEventConsumer) handleTankEntryDropped(ctx context.Context, shape treeShape, event platform.Event) error {
+	var p TankEntryDroppedPayload
+	if err := json.Unmarshal(event.Payload, &p); err != nil {
+		return unprojectable(fmt.Errorf("unmarshal tank_entry_dropped payload: %w", err))
+	}
+	if err := checkStream(event, "tank_entry_dropped", p.TreeID, p.UserID); err != nil {
+		return unprojectable(err)
+	}
+	if err := checkTankEntryDroppedShape(p); err != nil {
+		return unprojectable(err)
+	}
+	if shape.treeType != treeTypeMatrix {
+		return unprojectable(fmt.Errorf(
+			"tank_entry_dropped %s for %s in tree %s is on a stream that records tree type %q; the holding tank takes a matrix tree",
+			event.ID, p.UserID, p.TreeID, shape.treeType))
+	}
+	if err := c.store.ProjectTankDrop(ctx, p.TreeID, p.UserID, event.ID, event.Version); err != nil {
+		return fmt.Errorf("project tank_entry_dropped %s for %s in tree %s: %w", event.ID, p.UserID, p.TreeID, err)
 	}
 	return nil
 }

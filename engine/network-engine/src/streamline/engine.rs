@@ -2378,7 +2378,6 @@ mod tests {
         engine.remove_member(test_uuid(1), 1003).unwrap();
 
         assert!(engine.get_stream(1).unwrap().owner_id.is_nil());
-        // Streams 2 and 3 hold only user 1, so they are deleted.
         assert!(engine.get_stream(2).is_none());
         assert!(engine.get_stream(3).is_none());
     }

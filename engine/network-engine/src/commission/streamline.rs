@@ -588,6 +588,92 @@ mod tests {
     }
 
     #[test]
+    fn an_owner_earns_from_a_recruit_in_their_earned_stream() {
+        let config = StreamlineConfig {
+            assignment_mode: StreamAssignmentMode::SponsorStream,
+            enrollment_stream_choice: true,
+            freeze_on_demotion: true,
+        };
+        let mut engine = StreamlineEngine::new(config, 1000);
+        engine
+            .add_member(test_uuid(1), test_uuid(99), 1000, None)
+            .unwrap();
+        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
+        engine
+            .add_member(test_uuid(2), test_uuid(1), 1002, Some(2))
+            .unwrap();
+
+        let structure = make_structure(vec![level(1, "associate", d!(0.10))], 5);
+        let plan = test_helpers::build_test_plan(
+            test_helpers::default_eligibility(),
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        let snapshots: HashMap<Uuid, DistributorSnapshot> = (1..=2)
+            .map(|i| (test_uuid(i), test_helpers::eligible_snapshot()))
+            .collect();
+        let volume = vec![VolumeSource {
+            source_id: test_uuid(2),
+            cv_amount: d!(100.0),
+        }];
+
+        let result = calculate_streamline(
+            &engine,
+            &plan,
+            &structure,
+            &snapshots,
+            &volume,
+            &crate::test_support::test_plan_identity(),
+        )
+        .unwrap();
+
+        let earners: Vec<(Uuid, u8)> = result
+            .earnings
+            .iter()
+            .map(|e| (e.earner_id, e.level))
+            .collect();
+        assert_eq!(earners, vec![(test_uuid(1), 1)]);
+        assert_eq!(result.walks[0].stream_id, Some(2));
+    }
+
+    #[test]
+    fn an_owners_own_purchase_walks_each_seat_and_pays_nobody() {
+        let mut engine = make_engine(1);
+        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
+
+        let structure = make_structure(vec![level(1, "associate", d!(0.10))], 5);
+        let plan = test_helpers::build_test_plan(
+            test_helpers::default_eligibility(),
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        let snapshots: HashMap<Uuid, DistributorSnapshot> =
+            HashMap::from([(test_uuid(1), test_helpers::eligible_snapshot())]);
+        let volume = vec![VolumeSource {
+            source_id: test_uuid(1),
+            cv_amount: d!(100.0),
+        }];
+
+        let result = calculate_streamline(
+            &engine,
+            &plan,
+            &structure,
+            &snapshots,
+            &volume,
+            &crate::test_support::test_plan_identity(),
+        )
+        .unwrap();
+
+        assert!(result.earnings.is_empty());
+        let walked: Vec<(Option<u32>, usize)> = result
+            .walks
+            .iter()
+            .map(|w| (w.stream_id, w.steps.len()))
+            .collect();
+        assert_eq!(walked, vec![(Some(1), 0), (Some(2), 0)]);
+    }
+
+    #[test]
     fn frozen_stream_skipped() {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
@@ -723,7 +809,7 @@ mod tests {
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(1), test_helpers::eligible_snapshot());
 
-        // Volume in stream 1 only. Stream 2 is empty.
+        // Member 1 is the top member of both streams.
         let volume = vec![VolumeSource {
             source_id: test_uuid(1),
             cv_amount: d!(100.0),
@@ -739,7 +825,7 @@ mod tests {
         )
         .unwrap()
         .earnings;
-        // Node 1 is at root of stream 1, no one above to earn.
+        // Nobody sits above member 1 in either stream.
         assert_eq!(earnings.len(), 0);
     }
 

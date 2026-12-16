@@ -646,28 +646,21 @@ impl StreamlineEngine {
         _sponsor_id: Uuid,
         timestamp: i64,
     ) -> Result<AddMemberResult, StreamlineError> {
-        let stream_id = if self.streams.contains_key(&1) {
-            self.stream_owners.entry(user_id).or_default().push(1);
-            1
-        } else {
+        let stream_id = match self.streams.get_mut(&1) {
+            Some(stream) => {
+                stream
+                    .tree
+                    .add_root(user_id, timestamp)
+                    .expect("empty tree has no root");
+                stream.owner_id = user_id;
+                stream.bottom = Some(user_id);
+                self.stream_owners.entry(user_id).or_default().push(1);
+                self.user_streams.entry(user_id).or_default().push(1);
+                1
+            }
             // Stream 1 is gone. Allocate a new id rather than recreate it.
-            self.create_stream(user_id, timestamp)
+            None => self.create_stream(user_id, timestamp),
         };
-        let stream = self
-            .streams
-            .get_mut(&stream_id)
-            .expect("stream_id was just found or created");
-        stream
-            .tree
-            .add_root(user_id, timestamp)
-            .expect("empty tree has no root");
-        stream.owner_id = user_id;
-        stream.bottom = Some(user_id);
-
-        self.user_streams
-            .entry(user_id)
-            .or_default()
-            .push(stream_id);
 
         Ok(AddMemberResult {
             stream_id,
@@ -823,19 +816,23 @@ impl StreamlineEngine {
         Ok(result)
     }
 
-    /// Creates a new empty stream owned by the given user.
+    /// Creates a new stream with its owner seated as the top member.
     pub(crate) fn create_stream(&mut self, owner_id: Uuid, timestamp: i64) -> u32 {
         let id = self.next_stream_id;
         self.next_stream_id += 1;
+        let mut tree = UnilevelTree::new();
+        tree.add_root(owner_id, timestamp)
+            .expect("a new tree has no root");
         let stream = Stream {
             id,
-            tree: UnilevelTree::new(),
+            tree,
             owner_id,
             frozen: false,
             created_at: timestamp,
-            bottom: None,
+            bottom: Some(owner_id),
         };
         self.streams.insert(id, stream);
+        self.user_streams.entry(owner_id).or_default().push(id);
         self.stream_owners.entry(owner_id).or_default().push(id);
         id
     }
@@ -1060,37 +1057,6 @@ mod tests {
         engine.stream_owners.clear();
 
         assert_eq!(engine.validate_restored(), Ok(()));
-    }
-
-    #[test]
-    fn add_member_returns_tree_error_when_the_sponsor_is_not_in_the_target_tree() {
-        let mut engine = StreamlineEngine::new(round_robin_config(), 1000);
-        let owner = test_uuid(1);
-        engine.add_member(owner, test_uuid(99), 1000, None).unwrap();
-        engine.expand_streams(owner, 2, 1001).unwrap();
-        for (n, stream_id) in [(2, 2), (3, 1)] {
-            let result = engine
-                .add_member(test_uuid(n), owner, 1000 + n as i64, None)
-                .unwrap();
-            assert_eq!(result.stream_id, stream_id);
-        }
-        assert!(!engine.get_stream(2).unwrap().tree.contains(owner));
-        let before = serde_json::to_value(&engine).unwrap();
-        let owners_before = engine.stream_owners.clone();
-
-        let err = engine
-            .add_member(test_uuid(4), owner, 1004, None)
-            .unwrap_err();
-
-        assert_eq!(
-            err,
-            StreamlineError::TreeError(
-                crate::tree::error::TreeError::SponsorNotFound(owner).to_string()
-            )
-        );
-        assert!(!engine.contains_member(test_uuid(4)));
-        assert_eq!(engine.stream_owners, owners_before);
-        assert_eq!(serde_json::to_value(&engine).unwrap(), before);
     }
 
     #[test]
@@ -1599,6 +1565,107 @@ mod tests {
     }
 
     #[test]
+    fn expand_streams_seats_the_owner_at_the_top_of_each_new_stream() {
+        let mut engine = seeded_streamline();
+
+        let result = engine.expand_streams(test_uuid(1), 3, 1001).unwrap();
+
+        assert_eq!(result.new_stream_ids, vec![2, 3]);
+        for id in [2, 3] {
+            assert_eq!(chain(&engine, id), ids(&[1]));
+            assert_eq!(engine.get_stream(id).unwrap().bottom, Some(test_uuid(1)));
+        }
+        let positions: Vec<(u32, usize)> = engine
+            .get_member_info(test_uuid(1))
+            .unwrap()
+            .streams
+            .iter()
+            .map(|p| (p.stream_id, p.position))
+            .collect();
+        assert_eq!(positions, vec![(1, 0), (2, 0), (3, 0)]);
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn update_stream_allowance_seats_the_owner_in_a_stream_it_creates() {
+        let mut engine = seeded_streamline();
+
+        let result = engine
+            .update_stream_allowance(test_uuid(1), 2, 1001)
+            .unwrap();
+
+        assert_eq!(result.created, vec![2]);
+        assert_eq!(chain(&engine, 2), ids(&[1]));
+        let info = engine.get_member_info(test_uuid(1)).unwrap();
+        assert!(
+            info.streams
+                .iter()
+                .any(|p| p.stream_id == 2 && p.position == 0)
+        );
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn an_earned_stream_takes_a_second_recruit_under_round_robin() {
+        let mut engine = StreamlineEngine::new(round_robin_config(), 1000);
+        let owner = test_uuid(1);
+        engine.add_member(owner, test_uuid(99), 1000, None).unwrap();
+        engine.expand_streams(owner, 2, 1001).unwrap();
+
+        let placed: Vec<u32> = (2..=4u128)
+            .map(|n| {
+                engine
+                    .add_member(test_uuid(n), owner, 1000 + n as i64, None)
+                    .unwrap()
+                    .stream_id
+            })
+            .collect();
+
+        assert_eq!(placed, vec![1, 2, 1]);
+        assert_eq!(chain(&engine, 1), ids(&[1, 2, 4]));
+        assert_eq!(chain(&engine, 2), ids(&[1, 3]));
+        assert_eq!(sponsor_on(&engine, 2, test_uuid(3)), Some(owner));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn an_earned_stream_takes_many_named_recruits() {
+        let mut engine = StreamlineEngine::new(choice_config(), 1000);
+        let owner = test_uuid(1);
+        engine.add_member(owner, test_uuid(99), 1000, None).unwrap();
+        engine.expand_streams(owner, 2, 1001).unwrap();
+
+        for n in 2..=4u128 {
+            let result = engine
+                .add_member(test_uuid(n), owner, 1000 + n as i64, Some(2))
+                .unwrap();
+            assert_eq!((result.stream_id, result.position), (2, n as usize - 1));
+            assert_eq!(sponsor_on(&engine, 2, test_uuid(n)), Some(owner));
+        }
+
+        assert_eq!(chain(&engine, 2), ids(&[1, 2, 3, 4]));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_member_who_lost_their_joined_stream_keeps_their_earned_seats() {
+        let mut engine = StreamlineEngine::new(destroying_config(), 2000);
+        let u1 = test_uuid(1);
+        engine.add_member(u1, test_uuid(99), 2000, None).unwrap();
+        engine.expand_streams(u1, 3, 500).unwrap();
+
+        let result = engine.update_stream_allowance(u1, 2, 2001).unwrap();
+
+        assert_eq!(result.destroyed, vec![1]);
+        assert_eq!(chain(&engine, 2), ids(&[1]));
+        assert_eq!(chain(&engine, 3), ids(&[1]));
+        let placed = engine.add_member(test_uuid(2), u1, 2002, None).unwrap();
+        assert_eq!((placed.stream_id, placed.position), (2, 1));
+        assert_eq!(chain(&engine, 2), ids(&[1, 2]));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
     fn bootstrap_first_member() {
         let mut engine = StreamlineEngine::new(default_config(), 1000);
         let result = engine
@@ -1676,7 +1743,7 @@ mod tests {
                 .unwrap();
 
             assert_eq!(result.stream_id, 2);
-            assert_eq!(result.position, 1);
+            assert_eq!(result.position, 2);
         }
     }
 
@@ -1702,7 +1769,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sponsor_in_a_frozen_stream_does_not_fall_back_to_one_they_own() {
+    fn a_sponsor_whose_joined_stream_is_frozen_recruits_into_their_next_seat() {
         let mut engine = member_two_seated_in_stream_two(StreamAssignmentMode::SponsorStream);
         engine
             .update_stream_allowance(test_uuid(1), 1, 2000)
@@ -1711,12 +1778,12 @@ mod tests {
         assert!(engine.get_stream(2).unwrap().frozen);
         assert!(!engine.get_stream(3).unwrap().frozen);
 
-        let err = engine
+        let result = engine
             .add_member(test_uuid(3), test_uuid(2), 2002, None)
-            .unwrap_err();
+            .unwrap();
 
-        assert_eq!(err, StreamlineError::NoStreamsAvailable);
-        assert!(!engine.contains_member(test_uuid(3)));
+        assert_eq!((result.stream_id, result.position), (3, 1));
+        assert!(engine.contains_member(test_uuid(3)));
     }
 
     #[test]
@@ -1733,18 +1800,7 @@ mod tests {
                 .unwrap();
             assert_eq!(result.stream_id, 1);
         }
-        assert!(engine.get_stream(2).unwrap().tree.user_ids().is_empty());
-    }
-
-    #[test]
-    fn a_sponsor_with_no_seat_recruits_into_a_stream_they_own() {
-        let mut engine = seeded_streamline();
-        let owner = test_uuid(50);
-        let owned = engine.create_stream(owner, 1001);
-
-        let result = engine.add_member(test_uuid(2), owner, 1002, None).unwrap();
-
-        assert_eq!(result.stream_id, owned);
+        assert_eq!(chain(&engine, 2), ids(&[2]));
     }
 
     #[test]
@@ -1771,19 +1827,17 @@ mod tests {
         // Give the sponsor a second stream.
         engine.create_stream(test_uuid(1), 1001);
 
-        // First enrollee goes to stream with fewer members. Stream 1
-        // has 1 member (the owner), stream 2 has 0.
+        // Both streams hold the owner, so the tie goes to stream 1.
         let r1 = engine
             .add_member(test_uuid(2), test_uuid(1), 1002, None)
             .unwrap();
-        assert_eq!(r1.stream_id, 2);
+        assert_eq!(r1.stream_id, 1);
 
-        // Now both streams have 1 member. Next goes to lowest ID (stable sort).
+        // Stream 1 now holds two members and stream 2 holds one.
         let r2 = engine
             .add_member(test_uuid(3), test_uuid(1), 1003, None)
             .unwrap();
-        // Stream 1 has 1 member, stream 2 has 1 member. First match wins.
-        assert_eq!(r2.stream_id, 1);
+        assert_eq!(r2.stream_id, 2);
     }
 
     #[test]
@@ -1874,6 +1928,11 @@ mod tests {
         assert!(engine.get_stream(1).is_none());
         assert_eq!(engine.get_stream(2).unwrap().owner_id, test_uuid(2));
         assert_eq!(engine.get_member_streams(test_uuid(2)), Some(&vec![2]));
+        assert_eq!(chain(&engine, 2), ids(&[2]));
+        assert_eq!(
+            engine.get_member_info(test_uuid(2)).unwrap().streams[0].position,
+            0
+        );
         assert_eq!(engine.validate_restored(), Ok(()));
     }
 
@@ -2062,25 +2121,16 @@ mod tests {
 
     #[test]
     fn remove_member_from_multiple_streams() {
-        let mut engine = StreamlineEngine::new(default_config(), 1000);
-        engine
-            .add_member(test_uuid(1), test_uuid(99), 1000, None)
-            .unwrap();
+        let mut engine = seeded_streamline();
         engine.create_stream(test_uuid(1), 1001);
-
-        // Place user 2 in stream 1 via sponsor.
         engine
             .add_member(test_uuid(2), test_uuid(1), 1002, None)
             .unwrap();
-        // Manually add user 2 to stream 2 as well (simulate multi-stream position).
-        let stream2 = engine.streams.get_mut(&2).unwrap();
-        stream2.tree.add_root(test_uuid(2), 1002).unwrap();
-        stream2.bottom = Some(test_uuid(2));
-        engine.user_streams.get_mut(&test_uuid(2)).unwrap().push(2);
 
-        let result = engine.remove_member(test_uuid(2), 1003).unwrap();
-        assert_eq!(result.removed_from.len(), 2);
-        assert!(!engine.contains_member(test_uuid(2)));
+        let result = engine.remove_member(test_uuid(1), 1003).unwrap();
+
+        assert_eq!(result.removed_from, vec![1, 2]);
+        assert!(!engine.contains_member(test_uuid(1)));
     }
 
     #[test]
@@ -2255,10 +2305,9 @@ mod tests {
     fn each_stream_hands_recruits_on_by_its_own_sponsor_edge() {
         // Stream 1 is 1, 2, 6, 3. Member 6 was recruited by 1 and member 3 by 2.
         let mut engine = chain_of(&[(2, 1), (6, 1), (3, 2)]);
-        // Stream 2 is 2, 4, 7, 5, seated by hand, with member 2 at its root.
-        let stream_id = engine.create_stream(test_uuid(1), 1010);
+        // Stream 2 is 2, 4, 7, 5, with member 2 seated at its top as owner.
+        let stream_id = engine.create_stream(test_uuid(2), 1010);
         let stream = engine.streams.get_mut(&stream_id).unwrap();
-        stream.tree.add_root(test_uuid(2), 1011).unwrap();
         stream
             .tree
             .add_node(test_uuid(4), test_uuid(2), test_uuid(2), 1012)
@@ -2272,11 +2321,6 @@ mod tests {
             .add_node(test_uuid(5), test_uuid(7), test_uuid(2), 1014)
             .unwrap();
         stream.bottom = Some(test_uuid(5));
-        engine
-            .user_streams
-            .get_mut(&test_uuid(2))
-            .unwrap()
-            .push(stream_id);
         for n in [4, 7, 5] {
             engine.user_streams.insert(test_uuid(n), vec![stream_id]);
         }

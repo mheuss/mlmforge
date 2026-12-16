@@ -1852,7 +1852,7 @@ mod tests {
         assert!(s3.owner_id.is_nil());
     }
 
-    /// Builds stream 1 from member 1, then adds each (member, sponsor) pair in order.
+    /// Builds an engine from member 1, then adds each (member, sponsor) pair in order.
     fn chain_of(pairs: &[(u128, u128)]) -> StreamlineEngine {
         let mut engine = seeded_streamline();
         for (i, &(member, sponsor)) in pairs.iter().enumerate() {
@@ -1913,6 +1913,7 @@ mod tests {
 
         assert_eq!(chain(&engine, 1), ids(&[1, 2, 4, 5]));
         assert_eq!(sponsor_on(&engine, 1, test_uuid(2)), Some(test_uuid(1)));
+        assert_eq!(engine.validate_restored(), Ok(()));
     }
 
     #[test]
@@ -1924,16 +1925,18 @@ mod tests {
         assert_eq!(sponsor_on(&engine, 1, test_uuid(2)), None);
         assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(2)));
         assert_eq!(engine.get_stream(1).unwrap().owner_id, test_uuid(2));
+        assert_eq!(engine.validate_restored(), Ok(()));
     }
 
     #[test]
     fn removing_a_member_with_no_recruits_changes_no_sponsor() {
-        let mut engine = chain_of(&[(2, 1), (3, 1), (4, 3)]);
+        let mut engine = chain_of(&[(2, 1), (3, 1), (4, 1)]);
         engine.remove_member(test_uuid(2), 1010).unwrap();
 
         assert_eq!(chain(&engine, 1), ids(&[1, 3, 4]));
         assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(1)));
-        assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(3)));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(1)));
+        assert_eq!(engine.validate_restored(), Ok(()));
     }
 
     #[test]
@@ -1944,6 +1947,7 @@ mod tests {
         assert_eq!(chain(&engine, 1), ids(&[1, 3, 4, 5, 6]));
         assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(1)));
         assert_eq!(sponsor_on(&engine, 1, test_uuid(6)), Some(test_uuid(4)));
+        assert_eq!(engine.validate_restored(), Ok(()));
     }
 
     #[test]

@@ -281,9 +281,9 @@ func TestTreeWriteCmds_DefaultTheirTimeToNowInUTC(t *testing.T) {
 
 	after := time.Now()
 	require.NoError(t, err)
-	assert.Equal(t, time.UTC, w.remove.RemovedAt.Location())
-	assert.False(t, w.remove.RemovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.remove.RemovedAt, before)
-	assert.False(t, w.remove.RemovedAt.After(after), "%s is after %s", w.remove.RemovedAt, after)
+	assert.Same(t, time.UTC, w.remove.RemovedAt.Location())
+	assert.False(t, w.remove.RemovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.remove.RemovedAt, before.UTC())
+	assert.False(t, w.remove.RemovedAt.After(after), "%s is after %s", w.remove.RemovedAt, after.UTC())
 }
 
 func TestTreeWriteCmds_RefuseATimeThatIsNotRFC3339(t *testing.T) {
@@ -825,9 +825,9 @@ func TestTreeMoveCmd_DefaultsItsTimeToNowInUTC(t *testing.T) {
 
 	after := time.Now()
 	require.NoError(t, err)
-	assert.Equal(t, time.UTC, w.move.MovedAt.Location())
-	assert.False(t, w.move.MovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.move.MovedAt, before)
-	assert.False(t, w.move.MovedAt.After(after), "%s is after %s", w.move.MovedAt, after)
+	assert.Same(t, time.UTC, w.move.MovedAt.Location())
+	assert.False(t, w.move.MovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.move.MovedAt, before.UTC())
+	assert.False(t, w.move.MovedAt.After(after), "%s is after %s", w.move.MovedAt, after.UTC())
 }
 
 func TestTreeMoveCmd_RefusesATimeThatIsNotRFC3339(t *testing.T) {

@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use common::uuid_from_index;
 use network_engine::config::streamline::StreamAssignmentMode;
+use network_engine::streamline::StreamlineError;
 use network_engine::streamline::engine::{StreamlineConfig, StreamlineEngine};
 use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::change::{ChangeError, ChangeSets, Step, StepRefusal};
@@ -175,13 +176,25 @@ fn streamline_step(engine: &mut StreamlineEngine, live: &mut Vec<Uuid>, next: &m
     let target = live[a % live.len()];
     match kind {
         6 => {
-            let _ = engine.remove_member(target, timestamp);
+            if let Err(e) = engine.remove_member(target, timestamp) {
+                panic!("removing {target} returned an error: {e}");
+            }
         }
         _ if c % 2 == 0 => {
-            let _ = engine.expand_streams(target, (c / 2) as u32 + 1, timestamp);
+            let total = (c / 2) as u32 + 1;
+            if let Err(e) = engine.expand_streams(target, total, timestamp) {
+                panic!("expanding {target} to {total} streams returned an error: {e}");
+            }
         }
         _ => {
-            let _ = engine.update_stream_allowance(target, (b % 5) as u32, timestamp);
+            let total = (b % 5) as u32;
+            match engine.update_stream_allowance(target, total, timestamp) {
+                Ok(_) => {}
+                Err(StreamlineError::NoOwnedStreams(owner)) if owner == target => {}
+                Err(e) => {
+                    panic!("setting {target}'s stream allowance to {total} returned an error: {e}")
+                }
+            }
         }
     }
     live.retain(|u| engine.contains_member(*u));

@@ -781,7 +781,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_stream_no_earnings() {
+    fn an_owner_alone_in_two_streams_earns_nothing() {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,

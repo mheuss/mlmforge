@@ -1827,7 +1827,7 @@ mod tests {
         // Give the sponsor a second stream.
         engine.create_stream(test_uuid(1), 1001);
 
-        // Both streams hold the owner, so the tie goes to stream 1.
+        // Both streams hold one member.
         let r1 = engine
             .add_member(test_uuid(2), test_uuid(1), 1002, None)
             .unwrap();
@@ -1928,6 +1928,7 @@ mod tests {
         assert!(engine.get_stream(1).is_none());
         assert_eq!(engine.get_stream(2).unwrap().owner_id, test_uuid(2));
         assert_eq!(engine.get_member_streams(test_uuid(2)), Some(&vec![2]));
+        assert_eq!(engine.stream_owners.get(&test_uuid(2)), Some(&vec![2]));
         assert_eq!(chain(&engine, 2), ids(&[2]));
         assert_eq!(
             engine.get_member_info(test_uuid(2)).unwrap().streams[0].position,
@@ -2131,6 +2132,7 @@ mod tests {
 
         assert_eq!(result.removed_from, vec![1, 2]);
         assert!(!engine.contains_member(test_uuid(1)));
+        assert_eq!(engine.validate_restored(), Ok(()));
     }
 
     #[test]
@@ -2305,7 +2307,7 @@ mod tests {
     fn each_stream_hands_recruits_on_by_its_own_sponsor_edge() {
         // Stream 1 is 1, 2, 6, 3. Member 6 was recruited by 1 and member 3 by 2.
         let mut engine = chain_of(&[(2, 1), (6, 1), (3, 2)]);
-        // Stream 2 is 2, 4, 7, 5, with member 2 seated at its top as owner.
+        // Stream 2 is 2, 4, 7, 5, owned by member 2.
         let stream_id = engine.create_stream(test_uuid(2), 1010);
         let stream = engine.streams.get_mut(&stream_id).unwrap();
         stream

@@ -160,6 +160,7 @@ func TestWriteCommands_AnnotateATimedOutProjection(t *testing.T) {
 		"place":           {"place", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--sponsor-id", "p"},
 		"remove":          {"remove", "--tree-id", "t", "--user-id", "u"},
 		"place-from-tank": {"place-from-tank", "--tree-id", "t", "--user-id", "u"},
+		"drop-from-tank":  {"drop-from-tank", "--tree-id", "t", "--user-id", "u"},
 	}
 	for name, args := range commands {
 		t.Run(name, func(t *testing.T) {

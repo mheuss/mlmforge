@@ -16,6 +16,7 @@ type treeWriter interface {
 	AddRoot(ctx context.Context, r networkengine.AddRootRequest) (networkengine.WriteResult, error)
 	Place(ctx context.Context, r networkengine.PlaceRequest) (networkengine.WriteResult, error)
 	PlaceFromTank(ctx context.Context, r networkengine.PlaceFromTankRequest) (networkengine.WriteResult, error)
+	DropFromTank(ctx context.Context, r networkengine.TankDropRequest) (networkengine.WriteResult, error)
 	Remove(ctx context.Context, r networkengine.RemoveRequest) (networkengine.WriteResult, error)
 	Reject(ctx context.Context, r networkengine.RejectRequest) (networkengine.RejectResult, error)
 }
@@ -259,6 +260,42 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 	cmd.Flags().StringVar(&userID, "user-id", "", "User in the holding tank to place (UUID)")
 	cmd.Flags().StringVar(&parentID, "parent-id", "", "Parent to place under (UUID). Leave out both --parent-id and --position to let the tree choose the slot")
 	cmd.Flags().IntVar(&position, "position", 0, "Slot under the parent")
+	for _, name := range []string{"tree-id", "user-id"} {
+		_ = cmd.MarkFlagRequired(name)
+	}
+	return cmd
+}
+
+func newTreeDropFromTankCmd(resolve flagResolver, open depsOpener, writer writerFor) *cobra.Command {
+	var treeID, userID, droppedAt string
+
+	cmd := &cobra.Command{
+		Use:   "drop-from-tank",
+		Short: "Append a drop of a user from the holding tank and try to project it",
+		Long: "Opens a database pool, starts the engine worker, appends one tree.tank_entry_dropped event for a user in the tree's holding tank, tries to project it, and exits. " +
+			"Projecting it closes the user's active tank entry. It changes no tree node and no other user's tank entry. " +
+			"A user with no active tank entry is refused with USER_NOT_IN_HOLDING_TANK. " +
+			"The tree must be a matrix. " +
+			"A dropped user can enroll again with tree place. " +
+			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
+			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			at, err := timeFlag("dropped-at", droppedAt, time.Now())
+			if err != nil {
+				return err
+			}
+			req := networkengine.TankDropRequest{TreeID: treeID, UserID: userID, DroppedAt: at}
+			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+				res, err := writer(deps).DropFromTank(ctx, req)
+				return reportWrite(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&treeID, "tree-id", "", "Tree to write (UUID)")
+	cmd.Flags().StringVar(&userID, "user-id", "", "User in the holding tank to drop (UUID)")
+	cmd.Flags().StringVar(&droppedAt, "dropped-at", "", "Drop time recorded in the event, RFC 3339 (default now, in UTC)")
 	for _, name := range []string{"tree-id", "user-id"} {
 		_ = cmd.MarkFlagRequired(name)
 	}

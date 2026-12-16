@@ -92,6 +92,16 @@ func TestRunArgs_MapsAWritesOutcomeToItsExitCode(t *testing.T) {
 			err: errors.New("check_change refused"), exit: 1, warn: "Error: check_change refused",
 		},
 	}
+	var behindCommands []string
+	for _, tc := range cases {
+		if tc.exit == 3 {
+			behindCommands = append(behindCommands, tc.args[0])
+		}
+	}
+	requireNamesEveryTreeLeaf(t, behindCommands, map[string]string{
+		"load":         "load appends no event, so it never exits 3",
+		"reject-event": "reject-event returns a RejectResult, not a WriteResult",
+	})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var warn bytes.Buffer

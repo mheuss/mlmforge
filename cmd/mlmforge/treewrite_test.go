@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -89,12 +91,14 @@ func runWriteCmdContext(t *testing.T, ctx context.Context, w treeWriter, args ..
 }
 
 func TestNewTreeCmd_RegistersTheWriteSubcommands(t *testing.T) {
+	writes := []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "reject-event"}
+	requireNamesEveryTreeLeaf(t, writes, map[string]string{"load": "load appends no event"})
 	names := map[string]bool{}
 	for _, c := range newTreeCmd().Commands() {
 		names[c.Name()] = true
 	}
 
-	for _, want := range []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "reject-event"} {
+	for _, want := range writes {
 		assert.True(t, names[want], "missing subcommand %s", want)
 	}
 }
@@ -517,7 +521,11 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 			assert.Contains(t, c.Long, "When the stream ends with a rejection one or two events past the store, it refuses instead and names tree reject-event.", "load help")
 		}
 	}
-	assert.ElementsMatch(t, []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "load"}, named)
+	covered := []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "load"}
+	assert.ElementsMatch(t, covered, named)
+	requireNamesEveryTreeLeaf(t, covered, map[string]string{
+		"reject-event": "reject-event states its own exit codes",
+	})
 }
 
 func TestTreePlaceCmd_WarnsOnAReleaseFailureAfterAProjectionFailure(t *testing.T) {
@@ -664,7 +672,11 @@ func TestTreeWriteCmds_RequireTheirFlags(t *testing.T) {
 		"remove":          {"--tree-id", "t", "--user-id", "u"},
 		"place-from-tank": {"--tree-id", "t", "--user-id", "u"},
 		"drop-from-tank":  {"--tree-id", "t", "--user-id", "u"},
+		"move":            {"--tree-id", "t", "--user-id", "u", "--parent-id", "p"},
+		"reject-event":    {"--tree-id", "t", "--event-id", "e", "--reason", "r"},
+		"load":            {"--tree-id", "t", "--tree-type", "unilevel"},
 	}
+	requireNamesEveryTreeLeaf(t, slices.Collect(maps.Keys(cases)), nil)
 	for command, flags := range cases {
 		for i := 0; i < len(flags); i += 2 {
 			omitted := flags[i]

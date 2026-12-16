@@ -189,7 +189,9 @@ fn streamline_step(engine: &mut StreamlineEngine, live: &mut Vec<Uuid>, next: &m
                 | StreamlineError::SponsorNotInStream(_, _)
                 | StreamlineError::NoStreamsAvailable,
             ) => {}
-            Err(e) => panic!("adding {id} sponsored by {sponsor} returned an error: {e}"),
+            Err(e) => panic!(
+                "adding {id} sponsored by {sponsor} with stream override {stream_override:?} returned an error: {e}"
+            ),
         }
         return;
     }

@@ -2013,4 +2013,45 @@ mod tests {
         let only = seen.first().unwrap();
         assert!(only.contains("0.00000000000000000001 and"), "{only}");
     }
+
+    proptest::proptest! {
+        #[test]
+        fn per_person_and_per_stream_leg_counts_agree_without_expansion_or_root_removal(
+            ops in proptest::collection::vec((0usize..64, proptest::bool::ANY), 1..40)
+        ) {
+            let mut engine = make_engine(1);
+            let mut live = vec![test_uuid(1)];
+            let mut next: u8 = 2;
+            for (pick, remove) in ops {
+                if remove && live.len() > 1 {
+                    let target = live[1 + pick % (live.len() - 1)];
+                    engine.remove_member(target, 2000).unwrap();
+                    live.retain(|user| *user != target);
+                } else {
+                    let sponsor = live[pick % live.len()];
+                    engine
+                        .add_member(test_uuid(next), sponsor, 1000 + next as i64, None)
+                        .unwrap();
+                    live.push(test_uuid(next));
+                    next += 1;
+                }
+            }
+            let snapshots: HashMap<Uuid, DistributorSnapshot> = live
+                .iter()
+                .map(|user| (*user, test_helpers::eligible_snapshot()))
+                .collect();
+            let eligibility = test_helpers::default_eligibility();
+
+            let per_person = active_leg_counts(&engine, &snapshots, &eligibility);
+
+            let tree = &engine.get_stream(1).unwrap().tree;
+            for user in &live {
+                proptest::prop_assert_eq!(
+                    per_person.get(user).copied().unwrap_or(0),
+                    walk::count_active_legs(tree, *user, &snapshots, &eligibility),
+                    "member {}", user
+                );
+            }
+        }
+    }
 }

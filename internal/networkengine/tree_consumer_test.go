@@ -362,7 +362,7 @@ func TestTreeConsumer_RefusesANodeRemovedByName(t *testing.T) {
 
 	err := consumer.HandleEvent(context.Background(), treeShape{treeType: treeTypeUnilevel}, event)
 
-	require.EqualError(t, err, "event "+event.ID+" at version 1 in stream tree-"+consumerTree+" has type tree.node_removed, which is not projected")
+	require.EqualError(t, err, "event "+event.ID+" at version 1 in stream tree-"+consumerTree+` has type "tree.node_removed", which is not projected`)
 	assert.Empty(t, transport.calls)
 	assert.Empty(t, store.writes)
 }

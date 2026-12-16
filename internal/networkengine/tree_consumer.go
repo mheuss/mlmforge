@@ -41,7 +41,7 @@ func (c *TreeEventConsumer) HandleEvent(ctx context.Context, shape treeShape, ev
 	case EventTypeNodePlaced:
 		return c.handleNodePlaced(ctx, shape, event)
 	case EventTypeNodeRemoved:
-		return fmt.Errorf("event %s at version %d in stream %s has type %s, which is not projected",
+		return fmt.Errorf("event %s at version %d in stream %s has type %q, which is not projected",
 			event.ID, event.Version, event.Stream, event.Type)
 	case EventTypeNodesChanged:
 		return c.handleNodesChanged(ctx, shape, event)

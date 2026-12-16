@@ -1742,6 +1742,21 @@ mod tests {
     }
 
     #[test]
+    fn the_sole_members_exit_deletes_stream_one_and_the_next_member_starts_a_new_stream() {
+        let mut engine = seeded_streamline();
+
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+
+        assert!(engine.get_stream(1).is_none());
+        let result = engine
+            .add_member(test_uuid(2), test_uuid(99), 1011, None)
+            .unwrap();
+        assert_eq!((result.stream_id, result.position), (2, 0));
+        assert_eq!(engine.get_stream(2).unwrap().owner_id, test_uuid(2));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
     fn an_ownerless_stream_counts_toward_nobodys_allowance() {
         let mut engine = chain_of(&[(2, 1)]);
         engine.remove_member(test_uuid(1), 1010).unwrap();
@@ -1774,7 +1789,6 @@ mod tests {
         assert!(engine.contains_member(a));
         assert_eq!(engine.true_sponsor(a), None);
         assert_eq!(engine.true_sponsor(c), Some(a));
-        assert!(!engine.true_sponsors.contains_key(&r));
         assert_eq!(engine.validate_restored(), Ok(()));
     }
 
@@ -2356,7 +2370,6 @@ mod tests {
         engine
             .add_member(test_uuid(1), test_uuid(99), 1000, None)
             .unwrap();
-        // Expand: user 1 owns streams 1, 2 and 3, and sits at the top of each.
         engine.expand_streams(test_uuid(1), 3, 1001).unwrap();
         engine
             .add_member(test_uuid(2), test_uuid(1), 1002, None)

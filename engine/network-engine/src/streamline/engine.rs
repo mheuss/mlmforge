@@ -352,7 +352,7 @@ impl StreamlineEngine {
         self.user_streams.get(&user_id)
     }
 
-    /// Returns the person who recruited this member, after any roll-up.
+    /// Returns this member's true sponsor, if they have one.
     pub fn true_sponsor(&self, user_id: Uuid) -> Option<Uuid> {
         self.true_sponsors.get(&user_id).copied()
     }
@@ -840,8 +840,7 @@ impl StreamlineEngine {
         id
     }
 
-    /// Gives each survivor whose true sponsor is gone that sponsor's nearest
-    /// surviving true sponsor, then drops the entries of everyone gone.
+    /// Rolls the true-sponsor record up past the members in `gone`.
     fn roll_up_true_sponsors(&mut self, gone: &HashSet<Uuid>) {
         let mut resolved: HashMap<Uuid, Option<Uuid>> = HashMap::new();
         let orphaned: Vec<(Uuid, Uuid)> = self

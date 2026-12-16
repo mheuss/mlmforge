@@ -531,6 +531,15 @@ impl StreamlineEngine {
                 self.release_owned_stream(stream_id);
             }
         }
+        for &stream_id in &removed_from {
+            if self
+                .streams
+                .get(&stream_id)
+                .is_some_and(|s| s.owner_id.is_nil() && s.tree.user_ids().is_empty())
+            {
+                self.streams.remove(&stream_id);
+            }
+        }
 
         Ok(RemoveMemberResult { removed_from })
     }
@@ -1526,13 +1535,25 @@ mod tests {
 
     #[test]
     fn validate_restored_accepts_an_empty_stream_with_the_nil_owner() {
-        let mut engine = chain_of(&[(2, 1)]);
-        engine.remove_member(test_uuid(1), 1010).unwrap();
-        engine.remove_member(test_uuid(2), 1011).unwrap();
+        let engine = StreamlineEngine::new(default_config(), 1000);
 
         let stream = engine.get_stream(1).unwrap();
         assert!(stream.owner_id.is_nil());
         assert!(stream.tree.user_ids().is_empty());
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_removal_that_empties_an_ownerless_stream_deletes_it() {
+        let mut engine = chain_of(&[(2, 1)]);
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+        assert!(engine.get_stream(1).unwrap().owner_id.is_nil());
+
+        let result = engine.remove_member(test_uuid(2), 1011).unwrap();
+
+        assert_eq!(result.removed_from, vec![1]);
+        assert!(engine.get_stream(1).is_none());
+        assert!(engine.list_streams().is_empty());
         assert_eq!(engine.validate_restored(), Ok(()));
     }
 

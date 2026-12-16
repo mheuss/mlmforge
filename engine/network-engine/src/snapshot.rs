@@ -332,6 +332,16 @@ pub enum SnapshotConsistencyError {
         sponsor_depth: u32,
     },
 
+    #[error(
+        "stream {stream_id} names {owner_id} as its owner; its tree's root is {}",
+        .root.map_or_else(|| "empty".to_string(), |r| r.to_string())
+    )]
+    StreamOwnerNotRoot {
+        stream_id: u32,
+        owner_id: Uuid,
+        root: Option<Uuid>,
+    },
+
     #[error("stream {stream_id} is inconsistent: {source}")]
     Stream {
         stream_id: u32,

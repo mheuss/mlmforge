@@ -77,8 +77,9 @@ pub struct StreamlineEngine {
 
 impl StreamlineEngine {
     /// Prove a restored engine's indexes agree with the streams they index,
-    /// that each stream's owner lists that stream in `stream_owners`, and that
-    /// each member's sponsor sits at a smaller depth in that stream.
+    /// that each stream's owner lists that stream in `stream_owners` and sits
+    /// at its top, and that each member's sponsor sits at a smaller depth in
+    /// that stream.
     pub fn validate_restored(&self) -> Result<(), SnapshotConsistencyError> {
         let mut nested: Option<(u32, SnapshotConsistencyError)> = None;
         for (key, stream) in &self.streams {
@@ -288,6 +289,27 @@ impl StreamlineEngine {
             .min_by_key(|(stream_id, _)| *stream_id);
         if let Some((_, err)) = misplaced {
             return Err(err);
+        }
+
+        let unseated = self
+            .streams
+            .values()
+            .filter_map(|stream| {
+                let arena = stream.tree.arena();
+                let root = arena.root.map(|slot| arena.nodes[slot.0].user_id);
+                (!stream.owner_id.is_nil() && root != Some(stream.owner_id)).then_some((
+                    stream.id,
+                    stream.owner_id,
+                    root,
+                ))
+            })
+            .min_by_key(|(stream_id, _, _)| *stream_id);
+        if let Some((stream_id, owner_id, root)) = unseated {
+            return Err(SnapshotConsistencyError::StreamOwnerNotRoot {
+                stream_id,
+                owner_id,
+                root,
+            });
         }
 
         Ok(())
@@ -1411,6 +1433,71 @@ mod tests {
                 Err(SnapshotConsistencyError::StreamOwnerNotIndexed {
                     stream_id: 1,
                     owner_id: test_uuid(1),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_an_owner_who_is_not_the_streams_top_member() {
+        let mut engine = chain_of(&[(2, 1)]);
+        engine.streams.get_mut(&1).unwrap().owner_id = test_uuid(2);
+        engine.stream_owners.clear();
+        engine.stream_owners.insert(test_uuid(2), vec![1]);
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::StreamOwnerNotRoot {
+                stream_id: 1,
+                owner_id: test_uuid(2),
+                root: Some(test_uuid(1)),
+            })
+        );
+    }
+
+    /// Empties stream `id` of an engine whose stream is owned by member 1.
+    fn empty_stream(engine: &mut StreamlineEngine, id: u32) {
+        let stream = engine.streams.get_mut(&id).unwrap();
+        stream.tree = UnilevelTree::new();
+        stream.bottom = None;
+        engine
+            .user_streams
+            .get_mut(&test_uuid(1))
+            .unwrap()
+            .retain(|&s| s != id);
+    }
+
+    #[test]
+    fn validate_restored_rejects_an_empty_stream_with_an_owner() {
+        let mut engine = seeded_streamline();
+        let id = engine.create_stream(test_uuid(1), 1001);
+        empty_stream(&mut engine, id);
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::StreamOwnerNotRoot {
+                stream_id: id,
+                owner_id: test_uuid(1),
+                root: None,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_stream_whose_owner_is_not_on_top() {
+        for _ in 0..64 {
+            let mut engine = seeded_streamline();
+            engine.expand_streams(test_uuid(1), 4, 1001).unwrap();
+            for id in [3, 2, 4] {
+                empty_stream(&mut engine, id);
+            }
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::StreamOwnerNotRoot {
+                    stream_id: 2,
+                    owner_id: test_uuid(1),
+                    root: None,
                 })
             );
         }

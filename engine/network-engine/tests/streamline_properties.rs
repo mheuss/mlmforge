@@ -471,7 +471,7 @@ fn stream_one_child() -> uuid::Uuid {
 /// one recruit beneath.
 ///
 /// Needs `enrollment_stream_choice`, because placing a member into a named
-/// stream is the only way to get volume into more than one of them.
+/// stream is the only way to seat a recruit in more than one of them.
 fn build_multi_stream_engine(stream_count: u32) -> StreamlineEngine {
     let config = StreamlineConfig {
         enrollment_stream_choice: true,

@@ -1371,8 +1371,8 @@ does not cycle it.
 
 A restored stream can branch. Restore does not check that each member has at
 most one child in a stream. The sponsor depth check reads a smaller depth as
-above, and a smaller depth means an ancestor only in a chain. MLM-1294 tracks
-it.
+above. A smaller depth means an ancestor only when the stream is a chain.
+MLM-1294 tracks it.
 
 Read a `validate_restored` docblock as the boundary of what that arm proves. An
 arm that proves less than its name suggests is the failure this file already

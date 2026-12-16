@@ -32,6 +32,9 @@ func makeTankRow(tree, user string, enteredVersion int64, firstPlaced *int64) ta
 func insertTank(ctx context.Context, s TreeStore, row tankRow) error {
 	switch store := s.(type) {
 	case *MemoryTreeStore:
+		row.sponsorID, row.leftByEventID = copyPointer(row.sponsorID), copyPointer(row.leftByEventID)
+		row.placedVersion, row.firstPlacedVersion = copyPointer(row.placedVersion), copyPointer(row.firstPlacedVersion)
+		row.leftAt = copyPointer(row.leftAt)
 		store.tank = append(store.tank, row)
 		return nil
 	case *PostgresTreeStore:

@@ -272,6 +272,88 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_members_recruits_count_as_active_legs_of_its_sponsor() {
+        let config = StreamlineConfig {
+            assignment_mode: StreamAssignmentMode::SponsorStream,
+            enrollment_stream_choice: false,
+            freeze_on_demotion: true,
+        };
+        let mut engine = StreamlineEngine::new(config, 1000);
+        engine
+            .add_member(test_uuid(1), test_uuid(99), 1001, None)
+            .unwrap();
+        for (member, sponsor) in [(2, 1), (3, 2), (4, 2)] {
+            engine
+                .add_member(
+                    test_uuid(member),
+                    test_uuid(sponsor),
+                    1000 + member as i64,
+                    None,
+                )
+                .unwrap();
+        }
+        engine.remove_member(test_uuid(2), 1010).unwrap();
+
+        let structure = make_structure(
+            vec![
+                level(1, "associate", d!(0.05)),
+                level(2, "associate", d!(0.04)),
+            ],
+            5,
+        );
+        let eligibility = crate::config::eligibility::CommissionEligibility {
+            active_leg_tiers: vec![
+                crate::config::eligibility::ActiveLegTier {
+                    min_active_legs: 0,
+                    max_commission_depth: 1,
+                },
+                crate::config::eligibility::ActiveLegTier {
+                    min_active_legs: 2,
+                    max_commission_depth: 2,
+                },
+            ],
+            ..test_helpers::default_eligibility()
+        };
+        let mut plan = test_helpers::build_test_plan(
+            eligibility,
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        plan.ranks = vec![rank_def("associate", 1)];
+
+        let snapshots: HashMap<Uuid, DistributorSnapshot> = (1..=4)
+            .map(|i| (test_uuid(i), test_helpers::eligible_snapshot()))
+            .collect();
+        let volume = vec![VolumeSource {
+            source_id: test_uuid(4),
+            cv_amount: d!(100.0),
+        }];
+
+        let earnings = calculate_streamline(
+            &engine,
+            &plan,
+            &structure,
+            &snapshots,
+            &volume,
+            &crate::test_support::test_plan_identity(),
+        )
+        .unwrap()
+        .earnings;
+
+        // Chain 1, 3, 4. Member 1 sponsors 3 and 4, so it has two active
+        // legs and earns at level 2 from member 4.
+        let earners: Vec<(Uuid, u8)> = earnings.iter().map(|e| (e.earner_id, e.level)).collect();
+        assert!(
+            earners.contains(&(test_uuid(1), 2)),
+            "member 1 should earn at level 2, got {earners:?}"
+        );
+        assert!(
+            earners.contains(&(test_uuid(3), 1)),
+            "member 3 should earn at level 1, got {earners:?}"
+        );
+    }
+
+    #[test]
     fn every_streamline_walk_carries_its_stream_id() {
         let engine = make_engine(5);
         let levels = vec![

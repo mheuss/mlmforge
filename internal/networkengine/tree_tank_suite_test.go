@@ -433,6 +433,21 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		assert.Equal(t, int64(1), projected)
 	})
 
+	t.Run("a tank drop for a user whose only entry another drop closed is refused", func(t *testing.T) {
+		s := newStore(t)
+		require.NoError(t, insertTank(ctx, s, makeTankRow(tree, recruit, 3, v(2))))
+		require.NoError(t, s.ProjectTankDrop(ctx, tree, recruit, testNodeUUID(30), 4))
+		before := readTank(t, s, tree)
+
+		err := s.ProjectTankDrop(ctx, tree, recruit, testNodeUUID(41), 5)
+
+		require.ErrorIs(t, err, ErrNoActiveTankEntry)
+		assert.Equal(t, before, readTank(t, s, tree))
+		projected, _, err := s.ProjectedVersion(ctx, tree)
+		require.NoError(t, err)
+		assert.Equal(t, int64(4), projected)
+	})
+
 	t.Run("a tank drop's event on another user's row is no redelivery for this user", func(t *testing.T) {
 		s := newStore(t)
 		require.NoError(t, insertTank(ctx, s, makeTankRow(tree, recruit, 3, v(2))))

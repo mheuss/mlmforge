@@ -646,14 +646,18 @@ func (s *MemoryTreeStore) ProjectTankDrop(ctx context.Context, treeID, userID, e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := refuseNonUUID("project tank drop", given, idField{"tree_id", given}, idField{"user_id", userID},
-		idField{"event_id", eventID}); err != nil {
+	if err := refuseNonUUID("project tank drop", given, idField{"tree_id", given}); err != nil {
 		return err
 	}
-	treeID, userID, eventID = uuidKey(treeID), uuidKey(userID), uuidKey(eventID)
+	treeID = uuidKey(treeID)
 	if err := s.refuseBelow(treeID, given, eventVersion); err != nil {
 		return err
 	}
+	if err := refuseNonUUID("project tank drop", given, idField{"user_id", userID},
+		idField{"event_id", eventID}); err != nil {
+		return err
+	}
+	userID, eventID = uuidKey(userID), uuidKey(eventID)
 	for i := range s.tank {
 		row := &s.tank[i]
 		if row.treeID == treeID && row.userID == userID && row.leftByEventID != nil && *row.leftByEventID == eventID {

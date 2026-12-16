@@ -127,7 +127,22 @@ func badIDWrites(tree, root, child, recruit string) (bad, controls []badIDWrite)
 			Tanked: []TankedUser{{UserID: notAUUID, SponsorID: ptr(root), EnrolledAt: tankTime}}}, testNodeUUID(9)),
 		remove("tanked sponsor_id", tree, RemovalProjection{Users: []string{child}, EnteredAt: tankTime,
 			Tanked: []TankedUser{{UserID: child, SponsorID: ptr(notAUUID), EnrolledAt: tankTime}}}, testNodeUUID(9)),
+		tankDrop("tree_id", notAUUID, child, testNodeUUID(41)),
+		tankDrop("user_id", tree, notAUUID, testNodeUUID(41)),
+		tankDrop("event_id", tree, child, notAUUID),
 	}, controls
+}
+
+// tankDrop returns a tank drop write that reports a refusal for a missing
+// holding-tank entry as accepted, so that only a refused id fails it.
+func tankDrop(name, treeID, userID, eventID string) badIDWrite {
+	return badIDWrite{"tank drop " + name, func(ctx context.Context, s TreeStore) error {
+		err := s.ProjectTankDrop(ctx, treeID, userID, eventID, 4)
+		if errors.Is(err, ErrNoActiveTankEntry) {
+			return nil
+		}
+		return err
+	}}
 }
 
 // int4Write is one write carrying a position and a depth, with the user whose
@@ -1304,6 +1319,12 @@ func runTreeProjectionSuite(t *testing.T, newStore func(t *testing.T) TreeStore)
 	t.Run("a rejection below version 1 with a non-UUID tree id reports the version", func(t *testing.T) {
 		s := newStore(t)
 		err := s.ProjectRejection(context.Background(), notAUUID, testNodeUUID(1), testNodeUUID(90), 0)
+		require.EqualError(t, err, "tree "+notAUUID+" was given event version 0, below 1; nothing was written")
+	})
+
+	t.Run("a tank drop below version 1 with a non-UUID tree id reports the version", func(t *testing.T) {
+		s := newStore(t)
+		err := s.ProjectTankDrop(context.Background(), notAUUID, child, testNodeUUID(41), 0)
 		require.EqualError(t, err, "tree "+notAUUID+" was given event version 0, below 1; nothing was written")
 	})
 

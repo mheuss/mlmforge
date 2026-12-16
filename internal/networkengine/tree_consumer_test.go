@@ -1384,6 +1384,11 @@ func (s *writeSpyStore) ProjectRejection(ctx context.Context, treeID, eventID, r
 	return s.MemoryTreeStore.ProjectRejection(ctx, treeID, eventID, rejectionID, v)
 }
 
+func (s *writeSpyStore) ProjectTankDrop(ctx context.Context, treeID, userID, eventID string, v int64) error {
+	s.writes = append(s.writes, "ProjectTankDrop")
+	return s.MemoryTreeStore.ProjectTankDrop(ctx, treeID, userID, eventID, v)
+}
+
 // deadlineRecordingStore records the time left on ProjectChange's context. It blocks until the context ends when block is set,
 // and otherwise returns nil without writing.
 type deadlineRecordingStore struct {

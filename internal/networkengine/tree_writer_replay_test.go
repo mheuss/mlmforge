@@ -51,6 +51,11 @@ func (s writeCountingStore) ProjectRejection(context.Context, string, string, st
 	return nil
 }
 
+func (s writeCountingStore) ProjectTankDrop(context.Context, string, string, string, int64) error {
+	s.t.Error("the load wrote a tank drop")
+	return nil
+}
+
 func TestTreeWriter_ALoadWithNothingBehindWritesNothingToTheStore(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)

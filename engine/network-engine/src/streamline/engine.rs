@@ -764,6 +764,7 @@ impl StreamlineEngine {
                 }
             } else {
                 // Destroy excess streams. Remove members from user_streams.
+                let mut gone = HashSet::new();
                 for &id in unfrozen_ids.iter().take(to_remove as usize) {
                     if let Some(stream) = self.streams.remove(&id) {
                         for member_id in stream.tree.user_ids() {
@@ -771,6 +772,7 @@ impl StreamlineEngine {
                                 streams.retain(|&sid| sid != id);
                                 if streams.is_empty() {
                                     self.user_streams.remove(&member_id);
+                                    gone.insert(member_id);
                                 }
                             }
                         }
@@ -788,6 +790,7 @@ impl StreamlineEngine {
                 {
                     self.stream_owners.remove(&user_id);
                 }
+                self.roll_up_true_sponsors(&gone);
             }
         } else if total_allowed > active_count {
             let deficit = total_allowed - active_count;
@@ -1691,6 +1694,65 @@ mod tests {
         assert_eq!((placed.stream_id, placed.position), (2, 1));
         assert_eq!(chain(&engine, 2), ids(&[1, 2]));
         assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_destroy_hands_a_survivor_their_nearest_surviving_true_sponsor() {
+        let config = StreamlineConfig {
+            enrollment_stream_choice: true,
+            ..destroying_config()
+        };
+        let mut engine = StreamlineEngine::new(config, 1000);
+        let (s, a, b, c) = (test_uuid(1), test_uuid(2), test_uuid(3), test_uuid(4));
+        engine.add_member(s, test_uuid(99), 1000, None).unwrap();
+        engine.expand_streams(s, 2, 1001).unwrap();
+        engine.add_member(a, s, 1002, Some(2)).unwrap();
+        engine.add_member(b, a, 1003, None).unwrap();
+        engine.add_member(c, b, 1004, None).unwrap();
+        engine.expand_streams(c, 1, 1005).unwrap();
+
+        let result = engine.update_stream_allowance(s, 1, 2000).unwrap();
+
+        assert_eq!(result.destroyed, vec![2]);
+        assert!(!engine.contains_member(a));
+        assert!(!engine.contains_member(b));
+        assert_eq!(engine.true_sponsor(c), Some(s));
+        assert!(!engine.true_sponsors.contains_key(&a));
+        assert!(!engine.true_sponsors.contains_key(&b));
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_batch_roll_up_shares_a_walk_and_drops_survivors_with_no_surviving_sponsor() {
+        let mut engine = seeded_streamline();
+        let id = test_uuid;
+        // 2 -> 3 -> 4 -> 1 survives at the top. 5 and 6 both hang off 2.
+        // 7 and 8 sponsor each other. 9 hangs off that loop. 11 hangs off 10,
+        // who has no entry.
+        for (user, sponsor) in [
+            (2, 3),
+            (3, 4),
+            (4, 1),
+            (5, 2),
+            (6, 2),
+            (7, 8),
+            (8, 7),
+            (9, 7),
+            (11, 10),
+        ] {
+            engine.true_sponsors.insert(id(user), id(sponsor));
+        }
+        let gone: HashSet<Uuid> = [2, 3, 4, 7, 8, 10].map(id).into_iter().collect();
+
+        engine.roll_up_true_sponsors(&gone);
+
+        assert_eq!(engine.true_sponsor(id(5)), Some(id(1)));
+        assert_eq!(engine.true_sponsor(id(6)), Some(id(1)));
+        assert_eq!(engine.true_sponsor(id(9)), None);
+        assert_eq!(engine.true_sponsor(id(11)), None);
+        let mut keys: Vec<Uuid> = engine.true_sponsors.keys().copied().collect();
+        keys.sort();
+        assert_eq!(keys, vec![id(5), id(6)]);
     }
 
     #[test]

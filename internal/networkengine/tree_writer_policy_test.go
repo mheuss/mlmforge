@@ -386,11 +386,13 @@ func TestTreeWriter_AWriteIsDecidedFromTheCaughtUpTreeAndTank(t *testing.T) {
 	}
 }
 
+var errTankReadFailed = errors.New("connection reset by peer")
+
 // tankReadFailingStore fails every InHoldingTank.
 type tankReadFailingStore struct{ TreeStore }
 
 func (tankReadFailingStore) InHoldingTank(context.Context, string, string) (bool, error) {
-	return false, errors.New("connection reset by peer")
+	return false, errTankReadFailed
 }
 
 func TestTreeWriter_AFailedTankReadAppendsNothing(t *testing.T) {

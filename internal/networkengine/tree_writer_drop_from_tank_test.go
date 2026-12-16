@@ -161,7 +161,7 @@ func TestTreeWriterDropFromTank_AFailedTankReadIsNotARefusal(t *testing.T) {
 
 	_, err := w.DropFromTank(context.Background(), dropRequest(fromTankS))
 
-	require.ErrorContains(t, err, "connection reset by peer")
+	require.ErrorIs(t, err, errTankReadFailed)
 	var refusal *PolicyRefusal
 	assert.False(t, errors.As(err, &refusal), "a policy refusal in %v", err)
 	assert.ErrorContains(t, err, "read the holding-tank entry")

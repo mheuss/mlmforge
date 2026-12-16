@@ -1455,7 +1455,7 @@ mod tests {
         );
     }
 
-    /// Empties stream `id` of an engine whose stream is owned by member 1.
+    /// Empties stream `id`, whose only member is member 1.
     fn empty_stream(engine: &mut StreamlineEngine, id: u32) {
         let stream = engine.streams.get_mut(&id).unwrap();
         stream.tree = UnilevelTree::new();
@@ -1501,6 +1501,18 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn validate_restored_accepts_an_empty_stream_with_the_nil_owner() {
+        let mut engine = chain_of(&[(2, 1)]);
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+        engine.remove_member(test_uuid(2), 1011).unwrap();
+
+        let stream = engine.get_stream(1).unwrap();
+        assert!(stream.owner_id.is_nil());
+        assert!(stream.tree.user_ids().is_empty());
+        assert_eq!(engine.validate_restored(), Ok(()));
     }
 
     #[test]

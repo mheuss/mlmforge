@@ -1391,7 +1391,6 @@ mod tests {
     fn validate_restored_rejects_a_stream_member_with_no_sponsor() {
         let engine = chain_of(&[(2, 1), (3, 2)]);
         let mut json = serde_json::to_value(&engine).unwrap();
-        // Slots 0 to 2 are members 1 to 3.
         let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
         nodes[2]["sponsor"] = serde_json::Value::Null;
         nodes[1]["sponsored"] = serde_json::json!([]);
@@ -1455,10 +1454,8 @@ mod tests {
         assert_eq!(engine.validate_restored(), Ok(()));
     }
 
-    /// Moves member 3's sponsor from member 1 to member 4 in a stream built by
-    /// `chain_of(&[(2, 1), (3, 1), (4, 1)])`.
+    /// Moves slot 2's sponsor from slot 0 to slot 3 in the named stream's arena.
     fn sponsor_three_from_four(json: &mut serde_json::Value, stream: &str) {
-        // Slots 0 to 3 are members 1 to 4.
         let nodes = &mut json["streams"][stream]["tree"]["arena"]["nodes"];
         nodes[2]["sponsor"] = serde_json::json!(3);
         nodes[0]["sponsored"] = serde_json::json!([1, 3]);
@@ -1483,7 +1480,7 @@ mod tests {
     fn validate_restored_rejects_a_recruit_whose_sponsor_sits_below_it() {
         let engine = chain_of(&[(2, 1), (3, 2), (4, 2)]);
         let mut json = serde_json::to_value(&engine).unwrap();
-        // Slots 0 to 3 are members 1 to 4. Member 3's sponsor moves from 2 to 4.
+        // Slot 2's sponsor moves from slot 1 to slot 3.
         let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
         nodes[2]["sponsor"] = serde_json::json!(3);
         nodes[1]["sponsored"] = serde_json::json!([3]);
@@ -1506,7 +1503,7 @@ mod tests {
     fn validate_restored_rejects_a_member_sponsored_from_the_bottom_of_the_stream() {
         let engine = chain_of(&[(5, 1), (2, 1), (3, 2), (4, 1)]);
         let mut json = serde_json::to_value(&engine).unwrap();
-        // Slots 0 to 4 are members 1, 5, 2, 3 and 4. Member 5's sponsor moves from 1 to 4.
+        // Slot 1's sponsor moves from slot 0 to slot 4.
         let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
         nodes[1]["sponsor"] = serde_json::json!(4);
         nodes[0]["sponsored"] = serde_json::json!([2, 4]);
@@ -1548,8 +1545,7 @@ mod tests {
     fn validate_restored_rejects_a_sponsor_at_the_same_depth() {
         let engine = chain_of(&[(2, 1), (3, 2)]);
         let mut json = serde_json::to_value(&engine).unwrap();
-        // Slots 0 to 2 are members 1 to 3. Member 3 moves up beside member 2,
-        // keeping 2 as its sponsor.
+        // Slot 2 moves up to depth 1 under the root, keeping slot 1 as its sponsor.
         let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
         nodes[2]["parent"] = serde_json::json!(0);
         nodes[2]["depth"] = serde_json::json!(1);

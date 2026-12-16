@@ -1739,7 +1739,7 @@ mod tests {
         arena
     }
 
-    /// Gives the child from `arena_with_a_child` the root as its sponsor.
+    /// Makes slot 0 the sponsor of slot 1.
     fn sponsor_the_child(mut arena: Arena) -> Arena {
         arena.nodes[1].sponsor = Some(NodeIndex(0));
         arena.nodes[0].sponsored.push(NodeIndex(1));

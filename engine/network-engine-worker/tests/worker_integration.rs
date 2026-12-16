@@ -8167,6 +8167,15 @@ fn streamline_refuses_a_named_stream_the_sponsor_does_not_sit_in() {
         "expected SPONSOR_NOT_IN_STREAM, got: {}",
         resp
     );
+    let resp = common::send_receive(
+        &mut worker,
+        r#"{"id":"g","op":"streamline_get_member","params":{"structure":"Named","user_id":"00000000-0000-0000-0000-000000000013"}}"#,
+    );
+    assert!(
+        resp.contains("MEMBER_NOT_FOUND"),
+        "expected the refused member to be absent, got: {}",
+        resp
+    );
 
     drop(worker.stdin.take());
     worker.wait().unwrap();

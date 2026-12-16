@@ -69,6 +69,10 @@ func TestRunArgs_MapsAWritesOutcomeToItsExitCode(t *testing.T) {
 			args: []string{"place-from-tank", "--tree-id", "t", "--user-id", "u"},
 		},
 		{
+			name: "drop-from-tank with the store observed behind", exit: 3, result: behind, warn: redelivers,
+			args: []string{"drop-from-tank", "--tree-id", "t", "--user-id", "u"},
+		},
+		{
 			name: "move with the store observed behind", exit: 3, result: behind, warn: redelivers,
 			args: []string{"move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p"},
 		},

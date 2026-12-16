@@ -1,0 +1,73 @@
+package networkengine
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/mlmforge/mlmforge/internal/platform"
+)
+
+// TankDropRequest asks for one user's active holding-tank entry to be dropped.
+type TankDropRequest struct {
+	TreeID    string
+	UserID    string
+	DroppedAt time.Time
+}
+
+// DropFromTank appends a tree.tank_entry_dropped for a user with an active
+// holding-tank entry, and projects it.
+func (w *TreeWriter) DropFromTank(ctx context.Context, r TankDropRequest) (WriteResult, error) {
+	treeID, err := parseRequestID("tree_id", r.TreeID)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	userID, err := parseRequestID("user_id", r.UserID)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	tree, user := treeID.String(), userID.String()
+	stream := TreeStreamName(tree)
+	shape, found, err := w.readShape(ctx, stream)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	if !found {
+		return WriteResult{}, fmt.Errorf("drop %s from the holding tank of tree %s: stream %s has no events", user, tree, stream)
+	}
+	if shape.treeType != treeTypeMatrix {
+		return WriteResult{}, fmt.Errorf(
+			"drop %s from the holding tank of tree %s: stream %s records tree type %s at version 1, and a drop from the holding tank takes a matrix tree",
+			user, tree, stream, shape.treeType)
+	}
+	payload := TankEntryDroppedPayload{TreeID: tree, UserID: user, DroppedAt: r.DroppedAt}
+	if err := checkTankEntryDroppedShape(payload); err != nil {
+		return WriteResult{}, err
+	}
+	return w.write(ctx, writeSpec{
+		treeID: treeID,
+		shape:  shape,
+		plan: func(ctx context.Context, _ treeShape) (platform.NewEvent, writeCheck, error) {
+			return w.planDrop(ctx, payload)
+		},
+	})
+}
+
+// planDrop returns the event that drops payload's user from the holding tank,
+// and a check that always passes.
+func (w *TreeWriter) planDrop(ctx context.Context, payload TankEntryDroppedPayload) (platform.NewEvent, writeCheck, error) {
+	refused := func(err error) error {
+		return fmt.Errorf("plan the drop of %s from the holding tank of tree %s: %w; nothing was appended",
+			payload.UserID, payload.TreeID, err)
+	}
+	held, err := w.store.InHoldingTank(ctx, payload.TreeID, payload.UserID)
+	if err != nil {
+		return platform.NewEvent{}, nil, refused(fmt.Errorf("read the holding-tank entry: %w", err))
+	}
+	if !held {
+		return platform.NewEvent{}, nil, refused(&PolicyRefusal{Code: policyCodeUserNotInHoldingTank,
+			Message: fmt.Sprintf("user %s has no active holding-tank entry", payload.UserID)})
+	}
+	event, err := newTreeEvent(EventTypeTankEntryDropped, payload)
+	return event, func(context.Context) error { return nil }, err
+}

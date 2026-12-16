@@ -143,6 +143,11 @@ type TreeStore interface {
 	// tree's projected version.
 	ProjectRejection(ctx context.Context, treeID, rejectedEventID, rejectionEventID string, eventVersion int64) error
 
+	// ProjectTankDrop closes the user's active holding-tank entry for the drop
+	// event at eventVersion, and records eventVersion as the tree's projected
+	// version. All of it lands or none of it does.
+	ProjectTankDrop(ctx context.Context, treeID, userID, eventID string, eventVersion int64) error
+
 	// HoldingTank returns the tree's active holding-tank entries in order's
 	// listing order. A non-nil sponsorID keeps only that sponsor's entries.
 	HoldingTank(ctx context.Context, treeID string, sponsorID *string, order TankOrder) ([]TankEntry, error)
@@ -268,6 +273,10 @@ var (
 	// ErrReplayedPlacement reports an event that carries no active row for its
 	// tree and user.
 	ErrReplayedPlacement = errors.New("no active row for this tree and user carries this event")
+
+	// ErrNoActiveTankEntry reports a tank drop that found no active
+	// holding-tank entry for its user, and no entry it had already left.
+	ErrNoActiveTankEntry = errors.New("no active holding-tank entry for this user, and none left by this event")
 
 	// ErrUnprojectableEvent reports an event refused for what it carries.
 	ErrUnprojectableEvent = errors.New("the event cannot be projected as written")

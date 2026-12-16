@@ -517,7 +517,10 @@ func TestTreeConsumer_UnknownEventType(t *testing.T) {
 	event := makeEvent("tree.unknown", map[string]string{"foo": "bar"})
 
 	err := deliver(context.Background(), consumer, event)
-	require.NoError(t, err, "unknown event types should be silently ignored")
+
+	require.EqualError(t, err, fmt.Sprintf(
+		"event %s at version 1 in stream %s has type %q, which the consumer does not know; nothing was projected",
+		event.ID, event.Stream, "tree.unknown"))
 	assert.Empty(t, transport.calls)
 }
 
@@ -1380,6 +1383,11 @@ func (s *writeSpyStore) ProjectChange(ctx context.Context, treeID string, r Remo
 func (s *writeSpyStore) ProjectRejection(ctx context.Context, treeID, eventID, rejectionID string, v int64) error {
 	s.writes = append(s.writes, "ProjectRejection")
 	return s.MemoryTreeStore.ProjectRejection(ctx, treeID, eventID, rejectionID, v)
+}
+
+func (s *writeSpyStore) ProjectTankDrop(ctx context.Context, treeID, userID, eventID string, v int64) error {
+	s.writes = append(s.writes, "ProjectTankDrop")
+	return s.MemoryTreeStore.ProjectTankDrop(ctx, treeID, userID, eventID, v)
 }
 
 // deadlineRecordingStore records the time left on ProjectChange's context. It blocks until the context ends when block is set,

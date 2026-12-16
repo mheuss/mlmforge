@@ -178,6 +178,23 @@ func (r *replayer) call(ev platform.Event) (engineCall, string, error) {
 			return engineCall{}, "", r.failEvent(ev, err)
 		}
 		return nodesChangedCall(p, ev.ID), "", nil
+	case EventTypeTankEntryDropped:
+		var p TankEntryDroppedPayload
+		if err := json.Unmarshal(ev.Payload, &p); err != nil {
+			return engineCall{}, "", r.failEvent(ev, fmt.Errorf("unmarshal tank_entry_dropped payload: %w", err))
+		}
+		if err := r.checkTree(ev, p.TreeID); err != nil {
+			return engineCall{}, "", err
+		}
+		if err := checkTankEntryDroppedShape(p); err != nil {
+			return engineCall{}, "", r.failEvent(ev, err)
+		}
+		if r.shape.treeType != treeTypeMatrix {
+			return engineCall{}, "", r.failEvent(ev, fmt.Errorf(
+				"tank_entry_dropped for %s is on a stream that records tree type %q; the holding tank takes a matrix tree",
+				p.UserID, r.shape.treeType))
+		}
+		return tankEntryDroppedCall(p), "", nil
 	default:
 		return engineCall{}, "", r.invariantAt(ev, "a tree event type", fmt.Sprintf("type %q", ev.Type))
 	}

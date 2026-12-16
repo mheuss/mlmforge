@@ -456,6 +456,55 @@ func TestTreePlaceFromTank_PlacesATankedUserBackOnceThenLoads(t *testing.T) {
 	require.Equal(t, "loaded tree "+tree+" (2 nodes)\n", out.stdout.String())
 }
 
+func TestTreeDropFromTank_DropsATankedUserOnceThenLoads(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	worker := requireWorker(t)
+	pool := pgContainer.NewPool(t)
+	tree, root, child := testTreeID(1007), testUserID(1), testUserID(2)
+	conn := []string{"--db-url", pgContainer.DSN, "--worker", worker, "--tree-id", tree}
+	stream := "tree-" + tree
+	out, err := runTreeCmd(t, append([]string{"add-root", "--user-id", root, "--sponsor-id", root,
+		"--tree-type", "matrix", "--matrix-width", "2", "--matrix-spillover", "breadth_first"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	out, err = runTreeCmd(t, append([]string{"place", "--user-id", child, "--parent-id", root,
+		"--sponsor-id", root, "--position", "1"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	out, err = runTreeCmd(t, append([]string{"remove", "--user-id", child, "--pruning-mode", "holding_tank"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+
+	out, err = runTreeCmd(t, append([]string{"drop-from-tank", "--user-id", child,
+		"--dropped-at", "2026-12-15T10:00:00Z"}, conn...)...)
+
+	require.NoError(t, err, out.stderr.String())
+	require.Regexp(t, `^appended event `+eventIDPattern+` at version 4 to stream `+stream+`; projected\n$`, out.stdout.String())
+	require.Empty(t, out.stderr.String())
+	held, err := networkengine.NewPostgresTreeStore(pool).InHoldingTank(t.Context(), tree, child)
+	require.NoError(t, err)
+	require.False(t, held, "active holding-tank entry of %s", child)
+
+	out, err = runTreeCmd(t, append([]string{"drop-from-tank", "--user-id", child}, conn...)...)
+
+	require.Error(t, err)
+	require.Equal(t, 1, exitCode(err))
+	require.Empty(t, out.stdout.String())
+	require.Contains(t, out.stderr.String(), "USER_NOT_IN_HOLDING_TANK")
+	require.Contains(t, out.stderr.String(), "nothing was appended")
+	stored, err := platform.NewPostgresEventStore(pool).ReadStream(t.Context(), stream, 1, 0)
+	require.NoError(t, err)
+	require.Len(t, stored, 4)
+	require.Equal(t, networkengine.EventTypeTankEntryDropped, stored[3].Type)
+	var dropped networkengine.TankEntryDroppedPayload
+	require.NoError(t, json.Unmarshal(stored[3].Payload, &dropped))
+	require.Equal(t, networkengine.TankEntryDroppedPayload{TreeID: tree, UserID: child,
+		DroppedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)}, dropped)
+
+	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "matrix"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	require.Equal(t, "loaded tree "+tree+" (1 nodes)\n", out.stdout.String())
+}
+
 func TestTreeRemove_ABinaryMemberWithTwoChildrenIsRefused(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")

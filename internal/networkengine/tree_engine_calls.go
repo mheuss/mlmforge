@@ -106,3 +106,10 @@ func nodePlacedCall(p NodePlacedPayload, eventID string) engineCall {
 func nodesChangedCall(p NodesChangedPayload, eventID string) engineCall {
 	return changeSetCall(p.TreeID, eventID, p.Reason.UserID, p.Steps)
 }
+
+// tankEntryDroppedCall returns the engine call of a tank_entry_dropped, which
+// changes nothing the engine holds.
+func tankEntryDroppedCall(p TankEntryDroppedPayload) engineCall {
+	return engineCall{op: "tank_entry_dropped", userID: p.UserID,
+		apply: func(context.Context, TreeMutator) (engineOutcome, error) { return engineOutcome{}, nil }}
+}

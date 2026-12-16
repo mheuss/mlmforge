@@ -1266,10 +1266,11 @@ func checkLoadedVersion(tree string, loaded int64, found bool, last int64) error
 
 // treeEventTypes are the event types catch-up redelivers.
 var treeEventTypes = map[string]bool{
-	EventTypeRootAdded:     true,
-	EventTypeNodePlaced:    true,
-	EventTypeNodesChanged:  true,
-	EventTypeEventRejected: true,
+	EventTypeRootAdded:        true,
+	EventTypeNodePlaced:       true,
+	EventTypeNodesChanged:     true,
+	EventTypeEventRejected:    true,
+	EventTypeTankEntryDropped: true,
 }
 
 // dropUnusable drops tree's structure when err reports it unusable, and returns

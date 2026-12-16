@@ -85,6 +85,18 @@ func readTank(t *testing.T, s TreeStore, tree string) []tankRow {
 	return out
 }
 
+// tankRowsOf returns user's tank rows in tree, left ones included.
+func tankRowsOf(t *testing.T, s TreeStore, tree, user string) []tankRow {
+	t.Helper()
+	var out []tankRow
+	for _, row := range readTank(t, s, tree) {
+		if row.userID == uuidKey(user) {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
 // tankUsers lists the users of entries.
 func tankUsers(entries []TankEntry) []string {
 	out := make([]string, len(entries))
@@ -372,6 +384,121 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		_, found, err = s.SponsorOf(ctx, other, recruit)
 		require.NoError(t, err)
 		assert.False(t, found, "SponsorOf found a sponsor in a tree that holds no row for the user")
+	})
+	t.Run("a tank drop leaves the user's active entry and records its version", func(t *testing.T) {
+		s := newStore(t)
+		require.NoError(t, insertTank(ctx, s, makeTankRow(tree, recruit, 3, v(2))))
+		drop := testNodeUUID(41)
+
+		require.NoError(t, s.ProjectTankDrop(ctx, tree, recruit, drop, 5))
+
+		rows := readTank(t, s, tree)
+		require.Len(t, rows, 1)
+		require.NotNil(t, rows[0].leftAt)
+		require.NotNil(t, rows[0].leftByEventID)
+		assert.Equal(t, drop, *rows[0].leftByEventID)
+		want := makeTankRow(tree, recruit, 3, v(2))
+		want.leftAt, want.leftByEventID = rows[0].leftAt, rows[0].leftByEventID
+		assert.Equal(t, want, rows[0])
+		assert.Empty(t, heldUsers(t, s, tree))
+		projected, found, err := s.ProjectedVersion(ctx, tree)
+		require.NoError(t, err)
+		assert.Equal(t, []any{int64(5), true}, []any{projected, found})
+	})
+
+	t.Run("a tank drop delivered again at its version changes nothing", func(t *testing.T) {
+		s := newStore(t)
+		require.NoError(t, insertTank(ctx, s, makeTankRow(tree, recruit, 3, v(2))))
+		drop := testNodeUUID(41)
+		require.NoError(t, s.ProjectTankDrop(ctx, tree, recruit, drop, 5))
+		before := readTank(t, s, tree)
+
+		require.NoError(t, s.ProjectTankDrop(ctx, tree, recruit, drop, 5))
+
+		assert.Equal(t, before, readTank(t, s, tree))
+		projected, _, err := s.ProjectedVersion(ctx, tree)
+		require.NoError(t, err)
+		assert.Equal(t, int64(5), projected)
+	})
+
+	t.Run("a tank drop for a user with no active entry is refused and records no version", func(t *testing.T) {
+		s := newStore(t)
+		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
+
+		err := s.ProjectTankDrop(ctx, tree, recruit, testNodeUUID(41), 2)
+
+		require.ErrorIs(t, err, ErrNoActiveTankEntry)
+		projected, _, err := s.ProjectedVersion(ctx, tree)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), projected)
+	})
+
+	t.Run("a tank drop for a user whose only entry another drop closed is refused", func(t *testing.T) {
+		s := newStore(t)
+		require.NoError(t, insertTank(ctx, s, makeTankRow(tree, recruit, 3, v(2))))
+		require.NoError(t, s.ProjectTankDrop(ctx, tree, recruit, testNodeUUID(30), 4))
+		before := readTank(t, s, tree)
+
+		err := s.ProjectTankDrop(ctx, tree, recruit, testNodeUUID(41), 5)
+
+		require.ErrorIs(t, err, ErrNoActiveTankEntry)
+		assert.Equal(t, before, readTank(t, s, tree))
+		projected, _, err := s.ProjectedVersion(ctx, tree)
+		require.NoError(t, err)
+		assert.Equal(t, int64(4), projected)
+	})
+
+	t.Run("a tank drop's event on another user's row is no redelivery for this user", func(t *testing.T) {
+		s := newStore(t)
+		require.NoError(t, insertTank(ctx, s, makeTankRow(tree, recruit, 3, v(2))))
+		drop := testNodeUUID(41)
+		require.NoError(t, s.ProjectTankDrop(ctx, tree, recruit, drop, 5))
+		before := readTank(t, s, tree)
+
+		err := s.ProjectTankDrop(ctx, tree, child, drop, 5)
+
+		require.ErrorIs(t, err, ErrNoActiveTankEntry)
+		projected, _, err := s.ProjectedVersion(ctx, tree)
+		require.NoError(t, err)
+		assert.Equal(t, int64(5), projected)
+		assert.Equal(t, before, readTank(t, s, tree))
+	})
+
+	t.Run("a rejection of a tank drop reopens the entry", func(t *testing.T) {
+		s := newStore(t)
+		row := makeTankRow(tree, recruit, 3, v(2))
+		require.NoError(t, insertTank(ctx, s, row))
+		drop := testNodeUUID(41)
+		require.NoError(t, s.ProjectTankDrop(ctx, tree, recruit, drop, 5))
+
+		require.NoError(t, s.ProjectRejection(ctx, tree, drop, testNodeUUID(42), 6))
+
+		assert.Equal(t, []tankRow{row}, readTank(t, s, tree))
+		assert.Equal(t, []string{recruit}, heldUsers(t, s, tree))
+	})
+
+	t.Run("a tank drop changes no other user's entry", func(t *testing.T) {
+		target := makeTankRow(tree, recruit, 3, v(2))
+		sibling := makeTankRow(tree, child, 4, v(3))
+		elsewhere := makeTankRow(other, recruit, 9, v(2))
+		orders := map[string][]tankRow{
+			"target first": {target, sibling, elsewhere},
+			"target last":  {elsewhere, sibling, target},
+		}
+		for name, rows := range orders {
+			t.Run(name, func(t *testing.T) {
+				s := newStore(t)
+				for _, row := range rows {
+					require.NoError(t, insertTank(ctx, s, row))
+				}
+
+				require.NoError(t, s.ProjectTankDrop(ctx, tree, recruit, testNodeUUID(41), 5))
+
+				assert.Equal(t, []string{child}, heldUsers(t, s, tree))
+				assert.Equal(t, []tankRow{sibling}, tankRowsOf(t, s, tree, child))
+				assert.Equal(t, []tankRow{elsewhere}, readTank(t, s, other))
+			})
+		}
 	})
 }
 

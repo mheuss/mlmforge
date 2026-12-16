@@ -21,6 +21,7 @@ type recordingWriter struct {
 	addRoot       networkengine.AddRootRequest
 	place         networkengine.PlaceRequest
 	placeFromTank networkengine.PlaceFromTankRequest
+	dropFromTank  networkengine.TankDropRequest
 	remove        networkengine.RemoveRequest
 	move          networkengine.MoveRequest
 	result        networkengine.WriteResult
@@ -41,6 +42,11 @@ func (w *recordingWriter) Place(_ context.Context, r networkengine.PlaceRequest)
 
 func (w *recordingWriter) PlaceFromTank(_ context.Context, r networkengine.PlaceFromTankRequest) (networkengine.WriteResult, error) {
 	w.placeFromTank = r
+	return w.result, w.err
+}
+
+func (w *recordingWriter) DropFromTank(_ context.Context, r networkengine.TankDropRequest) (networkengine.WriteResult, error) {
+	w.dropFromTank = r
 	return w.result, w.err
 }
 
@@ -88,7 +94,7 @@ func TestNewTreeCmd_RegistersTheWriteSubcommands(t *testing.T) {
 		names[c.Name()] = true
 	}
 
-	for _, want := range []string{"add-root", "place", "place-from-tank", "remove", "move", "reject-event"} {
+	for _, want := range []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "reject-event"} {
 		assert.True(t, names[want], "missing subcommand %s", want)
 	}
 }
@@ -495,7 +501,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 	var named []string
 	for _, c := range newTreeCmd().Commands() {
 		switch c.Name() {
-		case "add-root", "place", "place-from-tank", "remove", "move":
+		case "add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move":
 			named = append(named, c.Name())
 			assert.Contains(t, c.Long, "Exits 0 when the event was appended and the store was observed current, "+
 				"with any warnings on stderr.", "%s help", c.Name())
@@ -511,7 +517,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 			assert.Contains(t, c.Long, "When the stream ends with a rejection one or two events past the store, it refuses instead and names tree reject-event.", "load help")
 		}
 	}
-	assert.ElementsMatch(t, []string{"add-root", "place", "place-from-tank", "remove", "move", "load"}, named)
+	assert.ElementsMatch(t, []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "load"}, named)
 }
 
 func TestTreePlaceCmd_WarnsOnAReleaseFailureAfterAProjectionFailure(t *testing.T) {
@@ -657,6 +663,7 @@ func TestTreeWriteCmds_RequireTheirFlags(t *testing.T) {
 		"place":           {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s"},
 		"remove":          {"--tree-id", "t", "--user-id", "u"},
 		"place-from-tank": {"--tree-id", "t", "--user-id", "u"},
+		"drop-from-tank":  {"--tree-id", "t", "--user-id", "u"},
 	}
 	for command, flags := range cases {
 		for i := 0; i < len(flags); i += 2 {
@@ -740,6 +747,45 @@ func TestTreeRemoveCmd_HelpNamesThePruningMode(t *testing.T) {
 	flag := cmd.Flags().Lookup("pruning-mode")
 	require.NotNil(t, flag)
 	assert.Equal(t, "Removal mode: attach, the default, or for a matrix tree promote_earliest or holding_tank", flag.Usage)
+}
+
+func TestTreeDropFromTankCmd_PassesItsFlagsToTheWriter(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u",
+		"--dropped-at", "2026-12-15T10:00:00Z")
+
+	require.NoError(t, err)
+	assert.Equal(t, networkengine.TankDropRequest{TreeID: "t", UserID: "u",
+		DroppedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)}, w.dropFromTank)
+}
+
+func TestTreeDropFromTankCmd_DefaultsTheDropTimeToNowInUTC(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u")
+
+	require.NoError(t, err)
+	assert.Equal(t, time.UTC, w.dropFromTank.DroppedAt.Location())
+	assert.WithinDuration(t, time.Now(), w.dropFromTank.DroppedAt, time.Minute)
+}
+
+func TestTreeDropFromTankCmd_RefusesADropTimeThatIsNotRFC3339(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u", "--dropped-at", "yesterday")
+
+	require.ErrorContains(t, err, `--dropped-at "yesterday" is not an RFC 3339 time`)
+	assert.Equal(t, networkengine.TankDropRequest{}, w.dropFromTank, "request the writer recorded")
+}
+
+func TestTreeDropFromTankCmd_HelpNamesTheMatrixRuleAndThePathBack(t *testing.T) {
+	cmd := newTreeDropFromTankCmd(nil, nil, nil)
+
+	assert.Equal(t, "Append a drop of a user from the holding tank and try to project it", cmd.Short)
+	assert.Contains(t, cmd.Long, "A user with no active tank entry is refused with USER_NOT_IN_HOLDING_TANK.")
+	assert.Contains(t, cmd.Long, "The tree must be a matrix.")
+	assert.Contains(t, cmd.Long, "A dropped user can enroll again with tree place.")
 }
 
 func TestTreeMoveCmd_PassesItsFlagsToTheWriter(t *testing.T) {

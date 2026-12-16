@@ -46,6 +46,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-040: Planning a placement or removal in Go](#uc-net-040-planning-a-placement-or-removal-in-go)
 - [UC-NET-041: Placing a user back from the holding tank](#uc-net-041-placing-a-user-back-from-the-holding-tank)
 - [UC-NET-042: Moving a member with no placement policy](#uc-net-042-moving-a-member-with-no-placement-policy)
+- [UC-NET-043: Dropping a user from the holding tank](#uc-net-043-dropping-a-user-from-the-holding-tank)
 
 ---
 
@@ -1486,3 +1487,35 @@ if res.ProjectionErr != nil {
 - The sponsor does not change.
 - The shape check needs exactly one move, of `reason.user_id`. It refuses a reason kind other than `remove` or `operator_move`.
 - Related: UC-NET-034, UC-NET-040.
+
+### UC-NET-043: Dropping a user from the holding tank
+
+**Added:** Unreleased (MLM-1007)
+**Files:** `internal/networkengine/tree_writer_drop_from_tank.go`, `internal/networkengine/tree_consumer.go`, `cmd/mlmforge/treewrite.go`
+
+**Problem:** A user in the holding tank needs a way out besides `place-from-tank`, such as after `NO_SURVIVING_SPONSOR` or leaving the business.
+
+**Solution:** `TreeWriter.DropFromTank` checks the user's active tank entry under the tree lock. It appends a `tree.tank_entry_dropped` and projects it. `TreeStore.ProjectTankDrop` closes the entry. The event makes no engine call. Replay skips it as a no-op.
+
+**Usage:**
+```go
+res, err := writer.DropFromTank(ctx, networkengine.TankDropRequest{TreeID: tree, UserID: user, DroppedAt: at})
+var refusal *networkengine.PolicyRefusal
+if errors.As(err, &refusal) {
+	return refusal // USER_NOT_IN_HOLDING_TANK
+}
+if err != nil {
+	return err
+}
+if res.ProjectionErr != nil {
+	return res.ProjectionErr // appended, not observed projected
+}
+```
+
+**Notes:**
+- The tree must be a matrix.
+- The drop changes no `tree_nodes` row and no other user's tank entry.
+- A dropped user enrolls again with `TreeWriter.Place`, with a new `enrolled_at`.
+- A drop that projected cannot be rejected. Place the user again with `tree place` instead.
+- `tree reject-event` can reject a drop whose entry was already gone when the projection ran.
+- Related: UC-NET-041.

@@ -1925,6 +1925,8 @@ mod tests {
         assert_eq!(sponsor_on(&engine, 1, test_uuid(2)), None);
         assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(2)));
         assert_eq!(engine.get_stream(1).unwrap().owner_id, test_uuid(2));
+        assert_eq!(engine.stream_owners.get(&test_uuid(2)), Some(&vec![1]));
+        assert!(!engine.stream_owners.contains_key(&test_uuid(1)));
         assert_eq!(engine.validate_restored(), Ok(()));
     }
 

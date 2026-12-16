@@ -312,6 +312,27 @@ impl StreamlineEngine {
             });
         }
 
+        let mut below_top: HashMap<Uuid, Vec<u32>> = HashMap::new();
+        for stream in self.streams.values() {
+            for user_id in stream.tree.user_ids() {
+                if stream.tree.get_parent(user_id).ok().flatten().is_some() {
+                    below_top.entry(user_id).or_default().push(stream.id);
+                }
+            }
+        }
+        let doubled = below_top
+            .into_iter()
+            .filter(|(_, ids)| ids.len() > 1)
+            .min_by_key(|(user_id, _)| *user_id);
+        if let Some((user_id, mut ids)) = doubled {
+            ids.sort_unstable();
+            return Err(SnapshotConsistencyError::MemberBelowTopInTwoStreams {
+                user_id,
+                stream_id: ids[0],
+                other_stream_id: ids[1],
+            });
+        }
+
         Ok(())
     }
     /// Creates a new engine with one empty initial stream.
@@ -1659,13 +1680,44 @@ mod tests {
     }
 
     #[test]
-    fn validate_restored_accepts_a_copied_stream_with_every_sponsor_above() {
-        let engine = chain_of(&[(2, 1), (3, 1), (4, 1)]);
-        let mut json = serde_json::to_value(&engine).unwrap();
-        copy_stream_one(&mut json);
-        let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+    fn validate_restored_rejects_a_member_below_the_top_in_two_streams() {
+        for _ in 0..64 {
+            let engine = chain_of(&[(2, 1), (3, 1), (4, 1)]);
+            let mut json = serde_json::to_value(&engine).unwrap();
+            copy_stream_one(&mut json);
+            let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
 
-        assert_eq!(restored.validate_restored(), Ok(()));
+            assert_eq!(
+                restored.validate_restored(),
+                Err(SnapshotConsistencyError::MemberBelowTopInTwoStreams {
+                    user_id: test_uuid(2),
+                    stream_id: 1,
+                    other_stream_id: 2,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_rejects_the_one_member_below_the_top_in_two_streams() {
+        let mut engine = chain_of(&[(2, 1), (3, 1)]);
+        let id = engine.create_stream(test_uuid(1), 1010);
+        let stream = engine.streams.get_mut(&id).unwrap();
+        stream
+            .tree
+            .add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1011)
+            .unwrap();
+        stream.bottom = Some(test_uuid(2));
+        engine.user_streams.get_mut(&test_uuid(2)).unwrap().push(id);
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::MemberBelowTopInTwoStreams {
+                user_id: test_uuid(2),
+                stream_id: 1,
+                other_stream_id: id,
+            })
+        );
     }
 
     #[test]

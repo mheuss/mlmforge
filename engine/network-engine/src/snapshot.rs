@@ -342,6 +342,13 @@ pub enum SnapshotConsistencyError {
         root: Option<Uuid>,
     },
 
+    #[error("{user_id} sits below the top of stream {stream_id} and of stream {other_stream_id}")]
+    MemberBelowTopInTwoStreams {
+        user_id: Uuid,
+        stream_id: u32,
+        other_stream_id: u32,
+    },
+
     #[error("stream {stream_id} is inconsistent: {source}")]
     Stream {
         stream_id: u32,

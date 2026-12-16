@@ -1852,6 +1852,100 @@ mod tests {
         assert!(s3.owner_id.is_nil());
     }
 
+    /// Builds stream 1 from member 1, then adds each (member, sponsor) pair in order.
+    fn chain_of(pairs: &[(u128, u128)]) -> StreamlineEngine {
+        let mut engine = seeded_streamline();
+        for (i, &(member, sponsor)) in pairs.iter().enumerate() {
+            engine
+                .add_member(test_uuid(member), test_uuid(sponsor), 1001 + i as i64, None)
+                .unwrap();
+        }
+        engine
+    }
+
+    fn ids(ns: &[u128]) -> Vec<Uuid> {
+        ns.iter().map(|&n| test_uuid(n)).collect()
+    }
+
+    /// Returns a stream's members from the root down, one child per member.
+    fn chain(engine: &StreamlineEngine, stream_id: u32) -> Vec<Uuid> {
+        let tree = &engine.get_stream(stream_id).unwrap().tree;
+        let Some(root) = tree
+            .user_ids()
+            .into_iter()
+            .find(|uid| tree.get_parent(*uid).unwrap().is_none())
+        else {
+            return Vec::new();
+        };
+        let mut members = vec![root];
+        let mut current = root;
+        loop {
+            let children = tree.get_children(current).unwrap();
+            match children.as_slice() {
+                [] => break,
+                [only] => {
+                    current = only.user_id;
+                    members.push(current);
+                }
+                _ => panic!(
+                    "stream {stream_id}: member {current} has {} children",
+                    children.len()
+                ),
+            }
+        }
+        members
+    }
+
+    fn sponsor_on(engine: &StreamlineEngine, stream_id: u32, user_id: Uuid) -> Option<Uuid> {
+        engine
+            .get_stream(stream_id)
+            .unwrap()
+            .tree
+            .get_sponsor(user_id)
+            .unwrap()
+            .map(|s| s.user_id)
+    }
+
+    #[test]
+    fn removing_a_mid_chain_member_keeps_the_rest_in_order() {
+        let mut engine = chain_of(&[(2, 1), (3, 1), (4, 3), (5, 3)]);
+        engine.remove_member(test_uuid(3), 1010).unwrap();
+
+        assert_eq!(chain(&engine, 1), ids(&[1, 2, 4, 5]));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(2)), Some(test_uuid(1)));
+    }
+
+    #[test]
+    fn removing_a_stream_root_keeps_the_rest_in_order() {
+        let mut engine = chain_of(&[(2, 1), (3, 2), (4, 1), (5, 1)]);
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+
+        assert_eq!(chain(&engine, 1), ids(&[2, 3, 4, 5]));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(2)), None);
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(2)));
+        assert_eq!(engine.get_stream(1).unwrap().owner_id, test_uuid(2));
+    }
+
+    #[test]
+    fn removing_a_member_with_no_recruits_changes_no_sponsor() {
+        let mut engine = chain_of(&[(2, 1), (3, 1), (4, 3)]);
+        engine.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(chain(&engine, 1), ids(&[1, 3, 4]));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(3)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(3)));
+    }
+
+    #[test]
+    fn removing_a_member_keeps_the_sponsors_it_did_not_hold() {
+        let mut engine = chain_of(&[(2, 1), (3, 2), (4, 1), (5, 2), (6, 4)]);
+        engine.remove_member(test_uuid(2), 1010).unwrap();
+
+        assert_eq!(chain(&engine, 1), ids(&[1, 3, 4, 5, 6]));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(4)), Some(test_uuid(1)));
+        assert_eq!(sponsor_on(&engine, 1, test_uuid(6)), Some(test_uuid(4)));
+    }
+
     #[test]
     fn list_streams_returns_sorted_summaries() {
         let mut engine = StreamlineEngine::new(default_config(), 1000);

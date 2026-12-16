@@ -2036,9 +2036,10 @@ mod tests {
                     next += 1;
                 }
             }
-            let snapshots: HashMap<Uuid, DistributorSnapshot> = live
-                .iter()
-                .map(|user| (*user, test_helpers::eligible_snapshot()))
+            proptest::prop_assert_eq!(engine.list_streams().len(), 1);
+            // Members who left keep a snapshot, as they would mid-period.
+            let snapshots: HashMap<Uuid, DistributorSnapshot> = (1..next)
+                .map(|n| (test_uuid(n), test_helpers::eligible_snapshot()))
                 .collect();
             let eligibility = test_helpers::default_eligibility();
 

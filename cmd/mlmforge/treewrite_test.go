@@ -753,21 +753,26 @@ func TestTreeDropFromTankCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 	w := &recordingWriter{}
 
 	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u",
-		"--dropped-at", "2026-12-15T10:00:00Z")
+		"--dropped-at", "2026-12-15T12:00:00+02:00")
 
 	require.NoError(t, err)
 	assert.Equal(t, networkengine.TankDropRequest{TreeID: "t", UserID: "u",
 		DroppedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)}, w.dropFromTank)
+	assert.Equal(t, time.UTC, w.dropFromTank.DroppedAt.Location())
 }
 
 func TestTreeDropFromTankCmd_DefaultsTheDropTimeToNowInUTC(t *testing.T) {
 	w := &recordingWriter{}
+	before := time.Now()
 
 	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u")
 
+	after := time.Now()
 	require.NoError(t, err)
-	assert.Equal(t, time.UTC, w.dropFromTank.DroppedAt.Location())
-	assert.WithinDuration(t, time.Now(), w.dropFromTank.DroppedAt, time.Minute)
+	got := w.dropFromTank.DroppedAt
+	assert.Equal(t, time.UTC, got.Location())
+	assert.False(t, got.Before(before), "drop time %s is before the command started at %s", got, before)
+	assert.False(t, got.After(after), "drop time %s is after the command returned at %s", got, after)
 }
 
 func TestTreeDropFromTankCmd_RefusesADropTimeThatIsNotRFC3339(t *testing.T) {

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -163,6 +165,10 @@ func TestWriteCommands_AnnotateATimedOutProjection(t *testing.T) {
 		"drop-from-tank":  {"drop-from-tank", "--tree-id", "t", "--user-id", "u"},
 		"move":            {"move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p"},
 	}
+	requireNamesEveryTreeLeaf(t, slices.Collect(maps.Keys(commands)), map[string]string{
+		"load":         "load appends no event, so it returns no write result to annotate",
+		"reject-event": "reject-event returns a RejectResult, not a WriteResult",
+	})
 	for name, args := range commands {
 		t.Run(name, func(t *testing.T) {
 			w := &recordingWriter{result: networkengine.WriteResult{EventID: "e", Version: 2, Stream: "s",

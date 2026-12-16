@@ -503,6 +503,21 @@ func TestTreeDropFromTank_DropsATankedUserOnceThenLoads(t *testing.T) {
 	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "matrix"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
 	require.Equal(t, "loaded tree "+tree+" (1 nodes)\n", out.stdout.String())
+
+	out, err = runTreeCmd(t, append([]string{"place", "--user-id", child, "--parent-id", root,
+		"--sponsor-id", root, "--position", "1"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	require.Regexp(t, `^appended event `+eventIDPattern+` at version 5 to stream `+stream+`; projected\n$`, out.stdout.String())
+	require.Empty(t, out.stderr.String())
+	row, err := networkengine.NewPostgresTreeStore(pool).GetNode(t.Context(), tree, child)
+	require.NoError(t, err)
+	require.NotNil(t, row, "active row of %s", child)
+	require.Equal(t, []any{root, 1, root}, []any{*row.ParentID, *row.Position, *row.SponsorID},
+		"parent, slot and sponsor of %s", child)
+
+	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "matrix"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+	require.Equal(t, "loaded tree "+tree+" (2 nodes)\n", out.stdout.String())
 }
 
 func TestTreeRemove_ABinaryMemberWithTwoChildrenIsRefused(t *testing.T) {

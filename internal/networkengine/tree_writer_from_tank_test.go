@@ -25,6 +25,16 @@ func (s stubTankSponsors) ChooseTankSponsor(TreeMembership, SponsorHistory, stri
 	return s.sponsor, nil
 }
 
+// enrollmentFailingStore fails every TankEnrollment with err.
+type enrollmentFailingStore struct {
+	*MemoryTreeStore
+	err error
+}
+
+func (s *enrollmentFailingStore) TankEnrollment(context.Context, string, string) (time.Time, bool, error) {
+	return time.Time{}, false, s.err
+}
+
 // tankSAndX places S under the root and X under S, sponsored by S, then removes
 // S with holding-tank pruning.
 func tankSAndX(t *testing.T, env *writerEnv) {
@@ -191,6 +201,24 @@ func TestTreeWriterPlaceFromTank_RefusesAUserWithNoActiveTankEntry(t *testing.T)
 			assert.Equal(t, before, readWritten(t, env.events, env.store))
 		})
 	}
+}
+
+func TestTreeWriterPlaceFromTank_AFailedTankReadIsNotARefusal(t *testing.T) {
+	env := newWriterEnv()
+	tankSAndX(t, env)
+	before := readWritten(t, env.events, env.store)
+	readErr := errors.New("connection reset")
+	store := &enrollmentFailingStore{MemoryTreeStore: env.store, err: readErr}
+	w := NewTreeWriter(env.events, store, env.snapshots, newFakeWriterEngine(), env.locker)
+
+	_, err := w.PlaceFromTank(context.Background(), fromTank(fromTankS, "", nil))
+
+	require.ErrorIs(t, err, readErr)
+	var refusal *PolicyRefusal
+	assert.False(t, errors.As(err, &refusal), "a policy refusal in %v", err)
+	assert.ErrorContains(t, err, "read the holding-tank entry")
+	assert.ErrorContains(t, err, "nothing was appended")
+	assert.Equal(t, before, readWritten(t, env.events, env.store))
 }
 
 func TestTreeWriterPlaceFromTank_RefusesOneOfParentAndPosition(t *testing.T) {

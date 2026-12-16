@@ -150,6 +150,27 @@ test uses. Each check then sees what production gives it.
 
 Found in final review for HEU-1081 on 2026-11-18.
 
+## A snapshot that shares pointers with the double cannot see a write through them
+
+A test that compares a before and after snapshot of a memory store is blind to
+some changes. A pointer field held by both the snapshot and the store changes
+in both when the store writes through it. The comparison passes.
+
+Copying on read is not enough. A fixture helper that inserts a row by value
+still hands the store the test's own pointers. The expected rows and the stored
+rows then share them. A copy taken on read starts from a value that has already
+changed. Copy every pointer field on insert as well as on read.
+
+Tell the two apart with a write-through mutant. Make the store write a new
+value through a pointer it holds, such as `*row.leftByEventID = eventID`. A
+snapshot that shares the pointer stays green. Then make it replace the pointer
+instead, as `row.leftByEventID = &eventID`. That one goes red either way, so it
+proves the field is compared.
+
+Found in review for MLM-1290 on 2026-12-16. Copying on read in `readTank` left
+the out-of-band consumer test passing under the write-through mutant. Copying
+on insert in `insertTank` turned it red.
+
 ## Measure a new refusal with a probe that refuses nothing
 
 Before you make a double refuse an input, count who sends it. Copy the tree to

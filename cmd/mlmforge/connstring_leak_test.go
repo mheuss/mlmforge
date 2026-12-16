@@ -85,6 +85,11 @@ var treeRefusalCommands = []struct {
 }
 
 func TestTreeCommands_ARefusedConnStringPrintsNoPassword(t *testing.T) {
+	var names []string
+	for _, command := range treeRefusalCommands {
+		names = append(names, command.name)
+	}
+	requireNamesEveryTreeLeaf(t, names, nil)
 	selected := 0
 	for _, command := range treeRefusalCommands {
 		for _, tc := range testutil.ConnStringCases() {

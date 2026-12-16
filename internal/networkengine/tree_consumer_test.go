@@ -362,7 +362,7 @@ func TestTreeConsumer_RefusesANodeRemovedByName(t *testing.T) {
 
 	err := consumer.HandleEvent(context.Background(), treeShape{treeType: treeTypeUnilevel}, event)
 
-	require.EqualError(t, err, "event "+event.ID+" at version 1 in stream tree-"+consumerTree+" has type tree.node_removed, which is not projected")
+	require.EqualError(t, err, "event "+event.ID+" at version 1 in stream tree-"+consumerTree+` has type "tree.node_removed", which is not projected`)
 	assert.Empty(t, transport.calls)
 	assert.Empty(t, store.writes)
 }
@@ -509,19 +509,24 @@ func TestTreeConsumer_NodePlacedGateAccepts(t *testing.T) {
 }
 
 func TestTreeConsumer_UnknownEventType(t *testing.T) {
-	store := NewMemoryTreeStore()
+	store := &writeSpyStore{MemoryTreeStore: NewMemoryTreeStore()}
 	transport := newRecordingTransport()
 	engine := newEngineClientWithTransport(transport)
 	consumer := NewTreeEventConsumer(store, engine)
 
 	event := makeEvent("tree.unknown", map[string]string{"foo": "bar"})
+	event.Version = 7
 
 	err := deliver(context.Background(), consumer, event)
 
 	require.EqualError(t, err, fmt.Sprintf(
-		"event %s at version 1 in stream %s has type %q, which the consumer does not know; nothing was projected",
-		event.ID, event.Stream, "tree.unknown"))
+		"event %s at version %d in stream %s has type %q, which the consumer does not know; nothing was projected",
+		event.ID, event.Version, event.Stream, "tree.unknown"))
 	assert.Empty(t, transport.calls)
+	assert.Empty(t, store.writes)
+	projected, found, verr := store.ProjectedVersion(context.Background(), consumerTree)
+	require.NoError(t, verr)
+	assert.False(t, found, "tree %s has projected version %d", consumerTree, projected)
 }
 
 // --- Malformed payload tests ---

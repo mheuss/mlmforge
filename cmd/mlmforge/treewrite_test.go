@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -89,12 +91,14 @@ func runWriteCmdContext(t *testing.T, ctx context.Context, w treeWriter, args ..
 }
 
 func TestNewTreeCmd_RegistersTheWriteSubcommands(t *testing.T) {
+	writes := []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "reject-event"}
+	requireNamesEveryTreeLeaf(t, writes, map[string]string{"load": "load appends no event"})
 	names := map[string]bool{}
 	for _, c := range newTreeCmd().Commands() {
 		names[c.Name()] = true
 	}
 
-	for _, want := range []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "reject-event"} {
+	for _, want := range writes {
 		assert.True(t, names[want], "missing subcommand %s", want)
 	}
 }
@@ -277,9 +281,9 @@ func TestTreeWriteCmds_DefaultTheirTimeToNowInUTC(t *testing.T) {
 
 	after := time.Now()
 	require.NoError(t, err)
-	assert.Equal(t, time.UTC, w.remove.RemovedAt.Location())
-	assert.False(t, w.remove.RemovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.remove.RemovedAt, before)
-	assert.False(t, w.remove.RemovedAt.After(after), "%s is after %s", w.remove.RemovedAt, after)
+	assert.Same(t, time.UTC, w.remove.RemovedAt.Location())
+	assert.False(t, w.remove.RemovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.remove.RemovedAt, before.UTC())
+	assert.False(t, w.remove.RemovedAt.After(after), "%s is after %s", w.remove.RemovedAt, after.UTC())
 }
 
 func TestTreeWriteCmds_RefuseATimeThatIsNotRFC3339(t *testing.T) {
@@ -517,7 +521,11 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 			assert.Contains(t, c.Long, "When the stream ends with a rejection one or two events past the store, it refuses instead and names tree reject-event.", "load help")
 		}
 	}
-	assert.ElementsMatch(t, []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "load"}, named)
+	covered := []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "load"}
+	assert.ElementsMatch(t, covered, named)
+	requireNamesEveryTreeLeaf(t, covered, map[string]string{
+		"reject-event": "reject-event states its own exit codes",
+	})
 }
 
 func TestTreePlaceCmd_WarnsOnAReleaseFailureAfterAProjectionFailure(t *testing.T) {
@@ -664,7 +672,11 @@ func TestTreeWriteCmds_RequireTheirFlags(t *testing.T) {
 		"remove":          {"--tree-id", "t", "--user-id", "u"},
 		"place-from-tank": {"--tree-id", "t", "--user-id", "u"},
 		"drop-from-tank":  {"--tree-id", "t", "--user-id", "u"},
+		"move":            {"--tree-id", "t", "--user-id", "u", "--parent-id", "p"},
+		"reject-event":    {"--tree-id", "t", "--event-id", "e", "--reason", "r"},
+		"load":            {"--tree-id", "t", "--tree-type", "unilevel"},
 	}
+	requireNamesEveryTreeLeaf(t, slices.Collect(maps.Keys(cases)), nil)
 	for command, flags := range cases {
 		for i := 0; i < len(flags); i += 2 {
 			omitted := flags[i]
@@ -753,21 +765,26 @@ func TestTreeDropFromTankCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 	w := &recordingWriter{}
 
 	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u",
-		"--dropped-at", "2026-12-15T10:00:00Z")
+		"--dropped-at", "2026-12-15T12:00:00+02:00")
 
 	require.NoError(t, err)
 	assert.Equal(t, networkengine.TankDropRequest{TreeID: "t", UserID: "u",
 		DroppedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)}, w.dropFromTank)
+	assert.Same(t, time.UTC, w.dropFromTank.DroppedAt.Location())
 }
 
 func TestTreeDropFromTankCmd_DefaultsTheDropTimeToNowInUTC(t *testing.T) {
 	w := &recordingWriter{}
+	before := time.Now()
 
 	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u")
 
+	after := time.Now()
 	require.NoError(t, err)
-	assert.Equal(t, time.UTC, w.dropFromTank.DroppedAt.Location())
-	assert.WithinDuration(t, time.Now(), w.dropFromTank.DroppedAt, time.Minute)
+	got := w.dropFromTank.DroppedAt
+	assert.Same(t, time.UTC, got.Location())
+	assert.False(t, got.Before(before), "drop time %s is before the command started at %s", got, before.UTC())
+	assert.False(t, got.After(after), "drop time %s is after the command returned at %s", got, after.UTC())
 }
 
 func TestTreeDropFromTankCmd_RefusesADropTimeThatIsNotRFC3339(t *testing.T) {
@@ -808,9 +825,9 @@ func TestTreeMoveCmd_DefaultsItsTimeToNowInUTC(t *testing.T) {
 
 	after := time.Now()
 	require.NoError(t, err)
-	assert.Equal(t, time.UTC, w.move.MovedAt.Location())
-	assert.False(t, w.move.MovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.move.MovedAt, before)
-	assert.False(t, w.move.MovedAt.After(after), "%s is after %s", w.move.MovedAt, after)
+	assert.Same(t, time.UTC, w.move.MovedAt.Location())
+	assert.False(t, w.move.MovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.move.MovedAt, before.UTC())
+	assert.False(t, w.move.MovedAt.After(after), "%s is after %s", w.move.MovedAt, after.UTC())
 }
 
 func TestTreeMoveCmd_RefusesATimeThatIsNotRFC3339(t *testing.T) {

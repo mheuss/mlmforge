@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -82,11 +81,23 @@ func requireLeftBy(t *testing.T, env *writerEnv, user, eventID string) {
 	assert.Equal(t, eventID, *rows[0].leftByEventID, "left_by_event_id of %s", user)
 }
 
+// deepNodes copies rows and each value their pointer fields hold.
+func deepNodes(rows []TreeNodeRow) []TreeNodeRow {
+	out := make([]TreeNodeRow, len(rows))
+	for i, r := range rows {
+		r.ParentID, r.SponsorID, r.Position = copyPointer(r.ParentID), copyPointer(r.SponsorID), copyPointer(r.Position)
+		r.RemovedAt, r.RemovedByEventID = copyPointer(r.RemovedAt), copyPointer(r.RemovedByEventID)
+		r.RemovedVersion, r.RejectedByEventID = copyPointer(r.RemovedVersion), copyPointer(r.RejectedByEventID)
+		out[i] = r
+	}
+	return out
+}
+
 func TestTreeWriterDropFromTank_DropsAnActiveEntry(t *testing.T) {
 	ctx := context.Background()
 	env := newWriterEnv()
 	tankSAndX(t, env)
-	nodes := slices.Clone(env.store.nodes)
+	nodes := deepNodes(env.store.nodes)
 	recruit := tankRowsOf(t, env.store, writerTree, fromTankX)
 	w, engine := env.writer()
 
@@ -140,6 +151,22 @@ func TestTreeWriterDropFromTank_RefusesAUserWithNoActiveEntry(t *testing.T) {
 			assert.Equal(t, before, readWritten(t, env.events, env.store))
 		})
 	}
+}
+
+func TestTreeWriterDropFromTank_AFailedTankReadIsNotARefusal(t *testing.T) {
+	env := newWriterEnv()
+	tankSAndX(t, env)
+	before := readWritten(t, env.events, env.store)
+	w := NewTreeWriter(env.events, tankReadFailingStore{env.store}, env.snapshots, newFakeWriterEngine(), env.locker)
+
+	_, err := w.DropFromTank(context.Background(), dropRequest(fromTankS))
+
+	require.ErrorIs(t, err, errTankReadFailed)
+	var refusal *PolicyRefusal
+	assert.False(t, errors.As(err, &refusal), "a policy refusal in %v", err)
+	assert.ErrorContains(t, err, "read the holding-tank entry")
+	assert.ErrorContains(t, err, "nothing was appended")
+	assert.Equal(t, before, readWritten(t, env.events, env.store))
 }
 
 func TestTreeWriterDropFromTank_RefusesATreeThatIsNotAMatrix(t *testing.T) {

@@ -321,6 +321,17 @@ pub enum SnapshotConsistencyError {
     #[error("stream {stream_id}'s tree holds {user_id}; user_streams has no entry for that stream")]
     TreeUserNotIndexed { stream_id: u32, user_id: Uuid },
 
+    #[error(
+        "stream {stream_id} holds {user_id} at depth {depth}; their sponsor {sponsor_id} is at depth {sponsor_depth}"
+    )]
+    SponsorNotAboveMember {
+        stream_id: u32,
+        user_id: Uuid,
+        depth: u32,
+        sponsor_id: Uuid,
+        sponsor_depth: u32,
+    },
+
     #[error("stream {stream_id} is inconsistent: {source}")]
     Stream {
         stream_id: u32,

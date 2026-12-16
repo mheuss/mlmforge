@@ -104,6 +104,7 @@ var rejectionRefusalCodes = map[string]bool{
 // cannot apply.
 var rejectionSentinels = []error{
 	ErrReplayedPlacement, ErrActiveUserConflict, ErrSlotConflict, ErrRootConflict, ErrUnprojectableEvent,
+	ErrNoActiveTankEntry,
 }
 
 // rejectionEvidence reports whether a failed retry of last shows that last

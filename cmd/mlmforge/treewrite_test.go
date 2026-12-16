@@ -770,7 +770,7 @@ func TestTreeDropFromTankCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, networkengine.TankDropRequest{TreeID: "t", UserID: "u",
 		DroppedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)}, w.dropFromTank)
-	assert.Equal(t, time.UTC, w.dropFromTank.DroppedAt.Location())
+	assert.Same(t, time.UTC, w.dropFromTank.DroppedAt.Location())
 }
 
 func TestTreeDropFromTankCmd_DefaultsTheDropTimeToNowInUTC(t *testing.T) {

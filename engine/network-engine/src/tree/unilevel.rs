@@ -314,6 +314,26 @@ mod tests {
     }
 
     #[test]
+    fn validate_restored_rejects_a_non_root_with_no_sponsor() {
+        let mut tree = UnilevelTree::new();
+        let root = tree.add_root(test_uuid(1), 0).unwrap();
+        let child = tree
+            .add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1)
+            .unwrap();
+        tree.arena.nodes[child.0].sponsor = None;
+        tree.arena.nodes[root.0].sponsored.clear();
+
+        assert_eq!(
+            tree.validate_restored(),
+            Err(SnapshotConsistencyError::SponsorlessNodeNotRoot {
+                slot: child.0,
+                user_id: test_uuid(2),
+                root: root.0,
+            })
+        );
+    }
+
+    #[test]
     fn validate_restored_surfaces_an_arena_fault() {
         let mut tree = UnilevelTree::new();
         tree.add_root(test_uuid(1), 0).unwrap();

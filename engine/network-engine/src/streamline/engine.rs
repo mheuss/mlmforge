@@ -1340,6 +1340,29 @@ mod tests {
     }
 
     #[test]
+    fn validate_restored_rejects_a_stream_member_with_no_sponsor() {
+        let engine = chain_of(&[(2, 1), (3, 2)]);
+        let mut json = serde_json::to_value(&engine).unwrap();
+        // Slots 0 to 2 are members 1 to 3.
+        let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
+        nodes[2]["sponsor"] = serde_json::Value::Null;
+        nodes[1]["sponsored"] = serde_json::json!([]);
+        let restored: StreamlineEngine = serde_json::from_value(json).unwrap();
+
+        assert_eq!(
+            restored.validate_restored(),
+            Err(SnapshotConsistencyError::Stream {
+                stream_id: 1,
+                source: Box::new(SnapshotConsistencyError::SponsorlessNodeNotRoot {
+                    slot: 2,
+                    user_id: test_uuid(3),
+                    root: 0,
+                }),
+            })
+        );
+    }
+
+    #[test]
     fn bootstrap_first_member() {
         let mut engine = StreamlineEngine::new(default_config(), 1000);
         let result = engine

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 1948 (Rust), 1967 (Go)
+**Test count:** 1959 (Rust), 1967 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -161,6 +161,7 @@
 - Both event store twins refuse a Payload or Metadata over 33,554,432 bytes. The refusal wraps `ErrInvalidEvent` and states the event's index, the field, its length and the limit. The memory event store used to store a value of any size. Postgres refuses some values past 32 MiB, such as an array of more than 2^24 elements. The Postgres event store used to store an oversized value or return Postgres's `*pgconn.PgError`. It now refuses every value over the cap before any SQL. `TreeWriter`'s code does not change. An oversized event now reaches its existing `ErrInvalidEvent` branch instead of reading the stream back. (MLM-1221)
 - Both event store twins refuse an event whose numbers take more than 67,108,864 bytes written as plain decimals, Payload and Metadata together. Postgres prints every digit of a jsonb number when it reads one back. A 73,729-byte payload of 8,192 copies of `1e131071` used to be stored. Every Postgres read whose result included its row then failed with SQLSTATE 54000. The event store is append-only, so nothing removes such a row through the store. The refusal wraps `ErrInvalidEvent` and states the event's index, the total and the limit. No producer sends such a number. (MLM-1227)
 - A streamline member who owns no stream can recruit. Their recruit joins the stream they sit in. It is refused with `NO_STREAMS_AVAILABLE` when that stream is frozen. Every such add used to fail with `NO_OWNED_STREAMS`. In `sponsor_stream` mode, an owner who sits in a stream now follows the same rule. Their recruit can land in a different stream than before, or be refused. In `round_robin` mode, an owner's recruits still go to the streams they own. All of this covers a request that names no stream. A request that names one works as before. The protocol number is frozen at 33. (MLM-1263)
+- When a streamline member leaves, each of their recruits now gets the leaver's sponsor on that stream. It used to get its new placement parent. The placement order is unchanged. When a stream's root leaves, the first remaining member becomes the new root. The root's other recruits get the new root as sponsor, an interim rule until MLM-1265. A leaver with no usable sponsor hands its recruits to its placement parent. Active legs follow the sponsor, so `calculate_streamline` can pay differently after a removal. (MLM-772)
 - The Go toolchain moves to go1.27.5 in `go.mod`, `mise.toml` and CI. govulncheck flags GO-2026-7038 in `encoding/json` and GO-2026-7052 in `net/http` at go1.27.4. (MLM-1251)
 - A tree whose parent and sponsor links form a loop together can be loaded and changed. A `promote_earliest` removal can leave a matrix tree in that shape. Every later load or write of the tree used to be refused as a cycle. (MLM-1277)
 

@@ -1347,7 +1347,8 @@ HEU-750 closed the last of them.
 
 The arena proves one rooted tree. Parent and child edges name each other, and
 so do sponsor and sponsored edges. Exactly one live node has no parent, and it
-is the root. The root has no sponsor (HEU-916). Every sponsor chain ends. Every
+is the root. The root has no sponsor (HEU-916). Every other live node has one
+(MLM-1288). Every sponsor chain ends. Every
 free-list entry names a tombstone. Every tombstone is on the free list. Binary
 and matrix also prove each parent's occupied slots, in slot order, equal its
 `children`. HEU-732, HEU-712, HEU-744 and HEU-734 added these. Board plan keeps
@@ -1357,6 +1358,10 @@ it. A board's top seat legitimately has a sponsor.
 A cycle through `parent` edges never needed its own check. The depth pass
 requires a child to sit one below its parent, so a parent chain cannot return.
 
+Streamline also proves each stream's owner lists that stream in `stream_owners`
+(MLM-1291). Each member's sponsor sits at a smaller depth than the member in
+that stream (MLM-1293).
+
 These gaps are recorded rather than fixed.
 
 A restored board that is already full is accepted. A cascade that reaches
@@ -1364,17 +1369,10 @@ A restored board that is already full is accepted. A cascade that reaches
 cycles it, so rejecting one would reject engines the crate produces. Restore
 does not cycle it.
 
-A restored streamline stream can hold a member whose sponsor sits below it in
-the chain. Every sponsor chain still ends, so the arena accepts it. A removal on
-that stream can fail after it has already changed the stream, because a
-recruit can come back with a sponsor that is not yet back in the tree. MLM-1293
-tracks it.
-
-A non-root node with no sponsor is accepted. The arena checks only that the
-root has none. MLM-1288 tracks it.
-
-A streamline stream whose `owner_id` is missing from the owner index is
-accepted. The check runs only from the index to the stream. MLM-1291 tracks it.
+A restored stream can branch. Restore does not check that each member has at
+most one child in a stream. The sponsor depth check reads a smaller depth as
+above, and a smaller depth means an ancestor only in a chain. MLM-1294 tracks
+it.
 
 Read a `validate_restored` docblock as the boundary of what that arm proves. An
 arm that proves less than its name suggests is the failure this file already

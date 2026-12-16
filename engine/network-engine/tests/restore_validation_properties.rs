@@ -82,9 +82,10 @@ fn unilevel_step(tree: &mut UnilevelTree, live: &mut Vec<Uuid>, next: &mut usize
         let id = fresh_id(next);
         let parent = live[a % live.len()];
         let sponsor = live[b % live.len()];
-        if tree.add_node(id, parent, sponsor, *next as i64).is_ok() {
-            live.push(id);
+        if let Err(e) = tree.add_node(id, parent, sponsor, *next as i64) {
+            panic!("adding {id} under {parent} sponsored by {sponsor} returned an error: {e}");
         }
+        live.push(id);
     } else {
         let target = live[a % live.len()];
         remove_step(tree, live, target, false);
@@ -103,11 +104,17 @@ fn binary_step(tree: &mut BinaryTree, live: &mut Vec<Uuid>, next: &mut usize, op
         let id = fresh_id(next);
         let parent = live[a % live.len()];
         let sponsor = live[b % live.len()];
-        if tree
-            .add_node(id, parent, c % 2, sponsor, *next as i64)
-            .is_ok()
-        {
-            live.push(id);
+        let position = c % 2;
+        let occupied = !tree.get_branch(parent, position).unwrap().is_empty();
+        match tree.add_node(id, parent, position, sponsor, *next as i64) {
+            Ok(_) => live.push(id),
+            Err(TreeError::PositionOccupied {
+                user_id,
+                position: taken,
+            }) if occupied && user_id == parent && taken == position => {}
+            Err(e) => panic!(
+                "adding {id} under {parent} at position {position} sponsored by {sponsor} returned an error: {e}"
+            ),
         }
     } else {
         let target = live[a % live.len()];
@@ -129,11 +136,19 @@ fn matrix_step(tree: &mut MatrixTree, live: &mut Vec<Uuid>, next: &mut usize, op
         let sponsor = live[b % live.len()];
         let parent = live[a % live.len()];
         let position = (c % usize::from(width)) as u8;
-        if tree
-            .add_node_at(id, sponsor, parent, position, *next as i64)
-            .is_ok()
-        {
-            live.push(id);
+        let occupied = !tree
+            .get_branch(parent, usize::from(position))
+            .unwrap()
+            .is_empty();
+        match tree.add_node_at(id, sponsor, parent, position, *next as i64) {
+            Ok(_) => live.push(id),
+            Err(TreeError::PositionOccupied {
+                user_id,
+                position: taken,
+            }) if occupied && user_id == parent && taken == usize::from(position) => {}
+            Err(e) => panic!(
+                "adding {id} under {parent} at position {position} sponsored by {sponsor} returned an error: {e}"
+            ),
         }
     } else {
         let target = live[a % live.len()];

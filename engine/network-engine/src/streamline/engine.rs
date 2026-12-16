@@ -1465,7 +1465,8 @@ mod tests {
         nodes[3]["sponsored"] = serde_json::json!([2]);
     }
 
-    /// Copies stream 1 into a new stream 2 and indexes stream 2 for everyone stream 1 is indexed for.
+    /// Copies stream 1 into a new stream 2 and adds stream 2 to every `user_streams`
+    /// and `stream_owners` entry.
     fn copy_stream_one(json: &mut serde_json::Value) {
         let mut copy = json["streams"]["1"].clone();
         copy["id"] = serde_json::json!(2);
@@ -1547,7 +1548,8 @@ mod tests {
     fn validate_restored_rejects_a_sponsor_at_the_same_depth() {
         let engine = chain_of(&[(2, 1), (3, 2)]);
         let mut json = serde_json::to_value(&engine).unwrap();
-        // Slots 0 to 2 are members 1 to 3. Member 3 moves up beside member 2, keeping 2 as its sponsor.
+        // Slots 0 to 2 are members 1 to 3. Member 3 moves up beside member 2,
+        // keeping 2 as its sponsor.
         let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
         nodes[2]["parent"] = serde_json::json!(0);
         nodes[2]["depth"] = serde_json::json!(1);

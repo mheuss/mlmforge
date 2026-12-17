@@ -315,6 +315,22 @@ pub enum SnapshotConsistencyError {
     )]
     StreamBottomNotInTree { stream_id: u32, user_id: Uuid },
 
+    #[error("stream {stream_id} holds {user_id} with {child_count} children")]
+    StreamBranched {
+        stream_id: u32,
+        user_id: Uuid,
+        child_count: usize,
+    },
+
+    #[error(
+        "stream {stream_id} names {user_id} as its bottom; that member has {child_count} children"
+    )]
+    StreamBottomNotLast {
+        stream_id: u32,
+        user_id: Uuid,
+        child_count: usize,
+    },
+
     #[error("stream {stream_id} names no bottom; that stream's tree holds {node_count} users")]
     StreamBottomMissing { stream_id: u32, node_count: usize },
 
@@ -330,6 +346,66 @@ pub enum SnapshotConsistencyError {
         depth: u32,
         sponsor_id: Uuid,
         sponsor_depth: u32,
+    },
+
+    #[error(
+        "stream {stream_id} names {owner_id} as its owner; its tree's root is {}",
+        .root.map_or_else(|| "empty".to_string(), |r| r.to_string())
+    )]
+    StreamOwnerNotRoot {
+        stream_id: u32,
+        owner_id: Uuid,
+        root: Option<Uuid>,
+    },
+
+    #[error("{user_id} sits below the top of stream {stream_id} and of stream {other_stream_id}")]
+    MemberBelowTopInTwoStreams {
+        user_id: Uuid,
+        stream_id: u32,
+        other_stream_id: u32,
+    },
+
+    #[error("true_sponsors has an entry for {user_id}; user_streams has none")]
+    TrueSponsorUserNotMember { user_id: Uuid },
+
+    #[error(
+        "true_sponsors names {sponsor_id} as the sponsor of {user_id}; user_streams has no entry for {sponsor_id}"
+    )]
+    TrueSponsorNotMember { user_id: Uuid, sponsor_id: Uuid },
+
+    #[error("true_sponsors names {user_id} as their own sponsor")]
+    TrueSponsorIsSelf { user_id: Uuid },
+
+    #[error("following true_sponsors from {user_id} returns to {user_id}")]
+    TrueSponsorCycle { user_id: Uuid },
+
+    #[error(
+        "true_sponsors names {sponsor_id} as the sponsor of {user_id}; stream {stream_id} holds {user_id} at depth {depth} and {sponsor_id} at depth {sponsor_depth}"
+    )]
+    TrueSponsorBelowMember {
+        user_id: Uuid,
+        sponsor_id: Uuid,
+        stream_id: u32,
+        depth: u32,
+        sponsor_depth: u32,
+    },
+
+    #[error("{user_id} is on or below a cycle in stream parent links and true_sponsors")]
+    JoinOrderCycle { user_id: Uuid },
+
+    #[error("stream_owners lists no streams for {user_id}")]
+    StreamOwnersEntryEmpty { user_id: Uuid },
+
+    #[error("stream_owners has an entry for the nil id")]
+    StreamOwnersKeyNil,
+
+    #[error(
+        "stream {stream_id} has no owner and no members; the engine holds {stream_count} streams and {member_count} members"
+    )]
+    EmptyOwnerlessStream {
+        stream_id: u32,
+        stream_count: usize,
+        member_count: usize,
     },
 
     #[error("stream {stream_id} is inconsistent: {source}")]

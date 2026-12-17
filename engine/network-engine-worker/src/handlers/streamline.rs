@@ -73,7 +73,7 @@ fn streamline_error_to_response(
         StreamlineError::SponsorNotFound(_) => "SPONSOR_NOT_FOUND",
         StreamlineError::StreamNotFound(_) => "STREAM_NOT_FOUND",
         StreamlineError::StreamFrozen(_) => "STREAM_FROZEN",
-        StreamlineError::SponsorDoesNotOwnStream(_, _) => "SPONSOR_NOT_OWNER",
+        StreamlineError::SponsorNotInStream(_, _) => "SPONSOR_NOT_IN_STREAM",
         StreamlineError::NoStreamsAvailable => "NO_STREAMS_AVAILABLE",
         StreamlineError::NoOwnedStreams(_) => "NO_OWNED_STREAMS",
         StreamlineError::StreamChoiceNotAllowed => "STREAM_CHOICE_NOT_ALLOWED",

@@ -1360,19 +1360,22 @@ requires a child to sit one below its parent, so a parent chain cannot return.
 
 Streamline also proves each stream's owner lists that stream in `stream_owners`
 (MLM-1291). Each member's sponsor sits at a smaller depth than the member in
-that stream (MLM-1293).
+that stream (MLM-1293). A stream with an owner has that owner at its top. A
+person sits below the top in at most one stream. Every key and value in
+`true_sponsors` is a member. Nobody is their own true sponsor. The record holds
+no cycle. A true sponsor sits above their recruit in every stream that holds
+both. One join order fits every stream parent link and every true sponsor. No
+`stream_owners` entry is empty or keyed by the nil id. An empty stream with no
+owner appears only as a new engine's lone, unfrozen stream 1. A stream's bottom
+has no children (MLM-1265, MLM-1296). No member has two children in one stream,
+so every stream is a chain and a smaller depth means an ancestor (MLM-1294).
 
-These gaps are recorded rather than fixed.
+This gap is recorded rather than fixed.
 
 A restored board that is already full is accepted. A cascade that reaches
 `max_cascade_depth` leaves a full board standing until a later operation
 cycles it, so rejecting one would reject engines the crate produces. Restore
 does not cycle it.
-
-A restored stream can branch. Restore does not check that each member has at
-most one child in a stream. The sponsor depth check reads a smaller depth as
-above. A smaller depth means an ancestor only when the stream is a chain.
-MLM-1294 tracks it.
 
 Read a `validate_restored` docblock as the boundary of what that arm proves. An
 arm that proves less than its name suggests is the failure this file already

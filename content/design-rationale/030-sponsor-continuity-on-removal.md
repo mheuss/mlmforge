@@ -10,8 +10,8 @@
 > invariant at the end of every change set. A tombstone clears its live
 > recruits' sponsor. A recruit left with no live sponsor refuses the change set
 > with `SPONSORLESS_NON_ROOT`. Streamline repairs sponsors inside its own
-> engine, by compaction. Since MLM-772 it follows the same roll-up rule, with
-> an interim answer when a stream's root leaves. Where this document
+> engine, by compaction. Since MLM-772 it follows the same roll-up rule. Since
+> MLM-1265 a per-person true-sponsor record carries it across streams. Where this document
 > says the engine reports the recruits it moved, that was the mechanism before
 > MLM-554. MLM-554's decision record is
 > `mlmforge-hub:docs/discovery/2026-12-07-mlm-554-tree-policy-realignment-design.md`.
@@ -92,12 +92,12 @@ This decision governs the three tree types directly. Michael decided on 2026-12-
 | Component | On removal, a recruit whose recruiter left |
 |---|---|
 | Unilevel, binary, matrix | Promoted to the nearest surviving sponsor |
-| `StreamlineEngine::remove_member` | Given the removed member's sponsor on that stream. If the removed member is the stream's root, the first remaining member becomes the new root. The removed root's other recruits get the new root as sponsor. That root case is interim. |
+| `StreamlineEngine::remove_member` | Given the removed member's in-tree sponsor on that stream, and the removed member's true sponsor in the engine's per-person record. If the removed member is the stream's root, the first remaining member becomes the new root. That member also becomes the in-tree sponsor of the removed root's other recruits. Their true sponsor is still the removed member's true sponsor. |
 | `BoardPlanEngine` | Keeps pointing at the departed recruiter, permanently and on purpose |
 
 Streamline's compaction removes and re-adds every descendant. It reads the removed member's sponsor first and gives it to that member's recruits as they are re-added. The placement order the compaction produces is unchanged. A removed member that is not the root, and has no sponsor above it in the stream, gives its recruits its placement parent instead.
 
-A stream's root has no sponsor on that stream, so there is no one above it to roll up to. The interim rule gives the removed root's other recruits the new root as sponsor. The end state gives them the removed root's own sponsor. That sponsor can sit in another stream. Reaching it needs the cross-stream sponsor record. MLM-1265 is to add that record and owns it.
+A stream's root has no in-tree sponsor, so nobody above it in the stream can take its recruits. The new root stands in on the tree. The engine's true-sponsor record carries the roll-up to the removed root's own sponsor, even when that sponsor sits in another stream. Pay reads the true-sponsor record.
 
 Board plan keeps its `sponsor_map` entries after removal for re-entry routing, and `validate_restored` skips that map by design. That is a requirement the tree types do not have.
 

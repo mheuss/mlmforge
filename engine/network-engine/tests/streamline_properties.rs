@@ -457,14 +457,9 @@ proptest! {
 // Property 8: walk indexes ignore stream map iteration order
 // ---------------------------------------------------------------------------
 
-/// Stream 1's root is the bootstrap member, not a synthesised id. Returning
-/// the synthesised one here would hand back an id that is in no tree.
-fn stream_root(stream: u32) -> uuid::Uuid {
-    if stream == 1 {
-        uuid_from_index(1)
-    } else {
-        uuid_from_index(100 + stream as usize)
-    }
+/// The member placed under the owner in the given stream, from stream 2 up.
+fn stream_recruit(stream: u32) -> uuid::Uuid {
+    uuid_from_index(100 + stream as usize)
 }
 
 /// The member placed beneath stream 1's root.
@@ -472,17 +467,8 @@ fn stream_one_child() -> uuid::Uuid {
     uuid_from_index(201)
 }
 
-/// An engine with `stream_count` streams. Stream 1 holds a root and a child
-/// beneath it; every other stream holds its root alone.
-///
-/// So the fixture produces one walk per stream but only **one earning in
-/// total**, from stream 1, because a lone root has no ancestor to pay. The
-/// walks are what this property orders, and a walk is emitted per stream and
-/// source whether or not anything was earned.
-///
-/// Needs `enrollment_stream_choice`, because placing a member into a named
-/// stream is the only way to get volume into more than one of them. The
-/// default config rejects the override with `StreamChoiceNotAllowed`.
+/// An engine with `stream_count` streams, each with member 1 at its top and
+/// one recruit beneath.
 fn build_multi_stream_engine(stream_count: u32) -> StreamlineEngine {
     let config = StreamlineConfig {
         enrollment_stream_choice: true,
@@ -498,14 +484,15 @@ fn build_multi_stream_engine(stream_count: u32) -> StreamlineEngine {
         .expand_streams(uuid_from_index(1), stream_count, 1001)
         .expect("expansion should succeed");
 
-    // Roots go in by override, sponsored by the owner. The override is the
-    // only way to reach a stream that expansion created but never populated,
-    // and it requires a sponsor who owns that stream, which is why every one
-    // of these names member 1.
     for s in 2..=stream_count {
         engine
-            .add_member(stream_root(s), uuid_from_index(1), 1000 + s as i64, Some(s))
-            .expect("stream root should place");
+            .add_member(
+                stream_recruit(s),
+                uuid_from_index(1),
+                1000 + s as i64,
+                Some(s),
+            )
+            .expect("stream recruit should place");
     }
 
     engine
@@ -562,16 +549,13 @@ proptest! {
         snapshots.insert(uuid_from_index(1), snapshot.clone());
         snapshots.insert(stream_one_child(), snapshot.clone());
         for s in 2..=stream_count {
-            snapshots.insert(stream_root(s), snapshot.clone());
+            snapshots.insert(stream_recruit(s), snapshot.clone());
         }
 
-        // One source per stream, so every stream contributes a walk. Stream 1
-        // pays its root; the rest are single-member streams whose walk records
-        // a traversal that reached the top immediately. Both are walks, and
-        // walks are what this property orders.
+        // One source per stream.
         let mut volume = vec![VolumeSource { source_id: stream_one_child(), cv_amount: d!(100.0) }];
         for s in 2..=stream_count {
-            volume.push(VolumeSource { source_id: stream_root(s), cv_amount: d!(100.0) });
+            volume.push(VolumeSource { source_id: stream_recruit(s), cv_amount: d!(100.0) });
         }
 
         let identity = network_engine::test_support::test_plan_identity();

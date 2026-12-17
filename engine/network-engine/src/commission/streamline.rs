@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
+use crate::config::eligibility::CommissionEligibility;
 use crate::config::{CompensationPlan, StreamlineStructureConfig};
 use crate::decimal::{AuthoredDec, Dec};
 use crate::streamline::StreamlineEngine;
@@ -149,13 +150,16 @@ pub fn calculate_streamline(
     // stream's walks, so their ids stay unique across the response.
     let mut walks = Vec::new();
 
+    let leg_counts = active_leg_counts(engine, snapshots, &plan.eligibility);
+    let eligibility_cache =
+        walk::evaluate_eligibility_with(snapshots, &plan.eligibility, |user_id| {
+            leg_counts.get(&user_id).copied().unwrap_or(0)
+        });
+
     // Visit streams in id order so a failed calculation names the same operands every run.
     let mut streams: Vec<_> = engine.active_streams().collect();
     streams.sort_unstable_by_key(|stream| stream.id);
     for stream in streams {
-        let eligibility_cache =
-            walk::evaluate_eligibility(snapshots, &stream.tree, &plan.eligibility);
-
         // Filter volume to sources that are members of this stream.
         let stream_volume: Vec<&VolumeSource> = volume
             .iter()
@@ -210,6 +214,25 @@ pub fn calculate_streamline(
         plan_identity,
         minor_units,
     ))
+}
+
+/// Count each person's eligible personal recruits, for active-leg tiers.
+pub(crate) fn active_leg_counts(
+    engine: &StreamlineEngine,
+    snapshots: &HashMap<Uuid, DistributorSnapshot>,
+    eligibility: &CommissionEligibility,
+) -> HashMap<Uuid, u16> {
+    let mut counts: HashMap<Uuid, u16> = HashMap::new();
+    for (recruit, sponsor) in engine.true_sponsors() {
+        let eligible = snapshots
+            .get(recruit)
+            .is_some_and(|snapshot| super::is_eligible(snapshot, eligibility));
+        if eligible {
+            let count = counts.entry(*sponsor).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+    counts
 }
 
 #[cfg(test)]
@@ -588,6 +611,258 @@ mod tests {
     }
 
     #[test]
+    fn an_owner_earns_from_a_recruit_in_their_earned_stream() {
+        let config = StreamlineConfig {
+            assignment_mode: StreamAssignmentMode::SponsorStream,
+            enrollment_stream_choice: true,
+            freeze_on_demotion: true,
+        };
+        let mut engine = StreamlineEngine::new(config, 1000);
+        engine
+            .add_member(test_uuid(1), test_uuid(99), 1000, None)
+            .unwrap();
+        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
+        engine
+            .add_member(test_uuid(2), test_uuid(1), 1002, Some(2))
+            .unwrap();
+
+        let structure = make_structure(vec![level(1, "associate", d!(0.10))], 5);
+        let plan = test_helpers::build_test_plan(
+            test_helpers::default_eligibility(),
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        let snapshots: HashMap<Uuid, DistributorSnapshot> = (1..=2)
+            .map(|i| (test_uuid(i), test_helpers::eligible_snapshot()))
+            .collect();
+        let volume = vec![VolumeSource {
+            source_id: test_uuid(2),
+            cv_amount: d!(100.0),
+        }];
+
+        let result = calculate_streamline(
+            &engine,
+            &plan,
+            &structure,
+            &snapshots,
+            &volume,
+            &crate::test_support::test_plan_identity(),
+        )
+        .unwrap();
+
+        let earners: Vec<(Uuid, u8)> = result
+            .earnings
+            .iter()
+            .map(|e| (e.earner_id, e.level))
+            .collect();
+        assert_eq!(earners, vec![(test_uuid(1), 1)]);
+        assert_eq!(result.walks[0].stream_id, Some(2));
+    }
+
+    #[test]
+    fn an_owners_own_purchase_walks_each_seat_and_pays_nobody() {
+        let mut engine = make_engine(1);
+        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
+
+        let structure = make_structure(vec![level(1, "associate", d!(0.10))], 5);
+        let plan = test_helpers::build_test_plan(
+            test_helpers::default_eligibility(),
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        let snapshots: HashMap<Uuid, DistributorSnapshot> =
+            HashMap::from([(test_uuid(1), test_helpers::eligible_snapshot())]);
+        let volume = vec![VolumeSource {
+            source_id: test_uuid(1),
+            cv_amount: d!(100.0),
+        }];
+
+        let result = calculate_streamline(
+            &engine,
+            &plan,
+            &structure,
+            &snapshots,
+            &volume,
+            &crate::test_support::test_plan_identity(),
+        )
+        .unwrap();
+
+        assert!(result.earnings.is_empty());
+        let walked: Vec<(Option<u32>, usize)> = result
+            .walks
+            .iter()
+            .map(|w| (w.stream_id, w.steps.len()))
+            .collect();
+        assert_eq!(walked, vec![(Some(1), 0), (Some(2), 0)]);
+    }
+
+    fn two_tier_plan(
+        structure: &StreamlineStructureConfig,
+        two_leg_depth: u16,
+    ) -> CompensationPlan {
+        let eligibility = crate::config::eligibility::CommissionEligibility {
+            active_leg_tiers: vec![
+                crate::config::eligibility::ActiveLegTier {
+                    min_active_legs: 0,
+                    max_commission_depth: 1,
+                },
+                crate::config::eligibility::ActiveLegTier {
+                    min_active_legs: 2,
+                    max_commission_depth: two_leg_depth,
+                },
+            ],
+            ..test_helpers::default_eligibility()
+        };
+        let mut plan = test_helpers::build_test_plan(
+            eligibility,
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        plan.ranks = vec![rank_def("associate", 1)];
+        plan
+    }
+
+    fn earners_of(
+        engine: &StreamlineEngine,
+        plan: &CompensationPlan,
+        structure: &StreamlineStructureConfig,
+        sources: &[u8],
+        ineligible: &[u8],
+    ) -> Vec<(Uuid, Uuid, u8)> {
+        let snapshots: HashMap<Uuid, DistributorSnapshot> = engine
+            .member_ids()
+            .map(|id| {
+                let mut snapshot = test_helpers::eligible_snapshot();
+                if ineligible.iter().any(|&n| test_uuid(n) == id) {
+                    snapshot.personal_volume = d!(0.0);
+                }
+                (id, snapshot)
+            })
+            .collect();
+        let volume: Vec<VolumeSource> = sources
+            .iter()
+            .map(|&n| VolumeSource {
+                source_id: test_uuid(n),
+                cv_amount: d!(100.0),
+            })
+            .collect();
+        let mut earners: Vec<(Uuid, Uuid, u8)> = calculate_streamline(
+            engine,
+            plan,
+            structure,
+            &snapshots,
+            &volume,
+            &crate::test_support::test_plan_identity(),
+        )
+        .unwrap()
+        .earnings
+        .iter()
+        .map(|e| (e.earner_id, e.source_id, e.level))
+        .collect();
+        earners.sort();
+        earners
+    }
+
+    /// Member 1 sits atop streams 1 and 2, with recruit 2 in stream 1 and
+    /// recruit 3 in stream 2. Member 4 is under 2, and member 5 is under 3.
+    fn one_recruit_in_each_of_two_streams() -> (StreamlineEngine, StreamlineStructureConfig) {
+        let config = StreamlineConfig {
+            assignment_mode: StreamAssignmentMode::SponsorStream,
+            enrollment_stream_choice: true,
+            freeze_on_demotion: true,
+        };
+        let mut engine = StreamlineEngine::new(config, 1000);
+        engine
+            .add_member(test_uuid(1), test_uuid(99), 1000, None)
+            .unwrap();
+        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
+        engine
+            .add_member(test_uuid(2), test_uuid(1), 1002, None)
+            .unwrap();
+        engine
+            .add_member(test_uuid(3), test_uuid(1), 1003, Some(2))
+            .unwrap();
+        engine
+            .add_member(test_uuid(4), test_uuid(2), 1004, None)
+            .unwrap();
+        engine
+            .add_member(test_uuid(5), test_uuid(3), 1005, None)
+            .unwrap();
+        let structure = make_structure(
+            vec![
+                level(1, "associate", d!(0.05)),
+                level(2, "associate", d!(0.04)),
+            ],
+            5,
+        );
+        (engine, structure)
+    }
+
+    #[test]
+    fn active_legs_count_per_person_across_streams() {
+        let (engine, structure) = one_recruit_in_each_of_two_streams();
+        let plan = two_tier_plan(&structure, 2);
+
+        let mut expected = vec![
+            (test_uuid(1), test_uuid(4), 2),
+            (test_uuid(1), test_uuid(5), 2),
+            (test_uuid(2), test_uuid(4), 1),
+            (test_uuid(3), test_uuid(5), 1),
+        ];
+        expected.sort();
+        assert_eq!(
+            earners_of(&engine, &plan, &structure, &[4, 5], &[]),
+            expected
+        );
+    }
+
+    #[test]
+    fn an_ineligible_recruit_is_not_an_active_leg() {
+        let (engine, structure) = one_recruit_in_each_of_two_streams();
+        let plan = two_tier_plan(&structure, 2);
+
+        assert_eq!(
+            earners_of(&engine, &plan, &structure, &[4, 5], &[3]),
+            vec![(test_uuid(2), test_uuid(4), 1)]
+        );
+    }
+
+    #[test]
+    fn a_removed_roots_recruits_stop_counting_as_legs_of_the_new_root() {
+        let mut engine = make_engine(1);
+        for (member, sponsor) in [(2, 1), (3, 1), (4, 1), (5, 4)] {
+            engine
+                .add_member(
+                    test_uuid(member),
+                    test_uuid(sponsor),
+                    1000 + member as i64,
+                    None,
+                )
+                .unwrap();
+        }
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+        let stream = engine.get_stream(1).unwrap();
+        for member in [3, 4] {
+            let sponsor = stream.tree.get_sponsor(test_uuid(member)).unwrap();
+            assert_eq!(sponsor.map(|s| s.user_id), Some(test_uuid(2)));
+        }
+        let structure = make_structure(
+            vec![
+                level(1, "associate", d!(0.05)),
+                level(2, "associate", d!(0.04)),
+                level(3, "associate", d!(0.03)),
+            ],
+            5,
+        );
+        let plan = two_tier_plan(&structure, 3);
+
+        assert_eq!(
+            earners_of(&engine, &plan, &structure, &[5], &[]),
+            vec![(test_uuid(4), test_uuid(5), 1)]
+        );
+    }
+
+    #[test]
     fn frozen_stream_skipped() {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
@@ -695,7 +970,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_stream_no_earnings() {
+    fn an_owner_alone_in_two_streams_earns_nothing() {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
@@ -723,7 +998,7 @@ mod tests {
         let mut snapshots = HashMap::new();
         snapshots.insert(test_uuid(1), test_helpers::eligible_snapshot());
 
-        // Volume in stream 1 only. Stream 2 is empty.
+        // Member 1 is the top member of both streams.
         let volume = vec![VolumeSource {
             source_id: test_uuid(1),
             cv_amount: d!(100.0),
@@ -739,7 +1014,7 @@ mod tests {
         )
         .unwrap()
         .earnings;
-        // Node 1 is at root of stream 1, no one above to earn.
+        // Nobody sits above member 1 in either stream.
         assert_eq!(earnings.len(), 0);
     }
 
@@ -1678,6 +1953,8 @@ mod tests {
             first["user_streams"][test_uuid(user).to_string()] = serde_json::json!([2]);
         }
         first["stream_owners"][test_uuid(3).to_string()] = serde_json::json!([2]);
+        first["true_sponsors"][test_uuid(4).to_string()] =
+            serde_json::json!(test_uuid(3).to_string());
         first["next_stream_id"] = serde_json::json!(3);
         first.to_string()
     }
@@ -1735,5 +2012,46 @@ mod tests {
         assert_eq!(seen.len(), 1, "distinct errors across runs: {seen:?}");
         let only = seen.first().unwrap();
         assert!(only.contains("0.00000000000000000001 and"), "{only}");
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn per_person_and_per_stream_leg_counts_agree_without_expansion_or_root_removal(
+            ops in proptest::collection::vec((0usize..64, proptest::bool::ANY), 1..40)
+        ) {
+            let mut engine = make_engine(1);
+            let mut live = vec![test_uuid(1)];
+            let mut next: u8 = 2;
+            for (pick, remove) in ops {
+                if remove && live.len() > 1 {
+                    let target = live[1 + pick % (live.len() - 1)];
+                    engine.remove_member(target, 2000).unwrap();
+                    live.retain(|user| *user != target);
+                } else {
+                    let sponsor = live[pick % live.len()];
+                    engine
+                        .add_member(test_uuid(next), sponsor, 1000 + next as i64, None)
+                        .unwrap();
+                    live.push(test_uuid(next));
+                    next += 1;
+                }
+            }
+            proptest::prop_assert_eq!(engine.list_streams().len(), 1);
+            let snapshots: HashMap<Uuid, DistributorSnapshot> = (1..next)
+                .map(|n| (test_uuid(n), test_helpers::eligible_snapshot()))
+                .collect();
+            let eligibility = test_helpers::default_eligibility();
+
+            let per_person = active_leg_counts(&engine, &snapshots, &eligibility);
+
+            let tree = &engine.get_stream(1).unwrap().tree;
+            for user in &live {
+                proptest::prop_assert_eq!(
+                    per_person.get(user).copied().unwrap_or(0),
+                    walk::count_active_legs(tree, *user, &snapshots, &eligibility),
+                    "member {}", user
+                );
+            }
+        }
     }
 }

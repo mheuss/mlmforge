@@ -128,7 +128,7 @@ a name, such as `POSITION_REQUIRED`. The engine's refusals arrive inside
 | `STREAM_NOT_FOUND` | Named stream does not exist in the structure |
 | `STREAM_FROZEN` | Stream is frozen after a rank demotion and cannot take placements |
 | `STREAM_CHOICE_NOT_ALLOWED` | Caller supplied a stream but the config does not permit enrollment stream choice |
-| `SPONSOR_NOT_OWNER` | Sponsor does not own the stream they named |
+| `SPONSOR_NOT_IN_STREAM` | Sponsor does not sit in the stream they named |
 | `NO_STREAMS_AVAILABLE` | No stream can take the placement |
 | `NO_OWNED_STREAMS` | The user whose stream allowance is being updated owns no stream |
 | `TREE_ERROR` | A `TreeError` surfaced from inside a stream's underlying `UnilevelTree` |

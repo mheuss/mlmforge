@@ -2388,7 +2388,7 @@ mod tests {
         engine.add_member(owner, test_uuid(99), 1000, None).unwrap();
         engine.expand_streams(owner, 2, 1001).unwrap();
 
-        let placed: Vec<u32> = (2..=4u128)
+        let placed: Vec<u32> = (2..=5u128)
             .map(|n| {
                 engine
                     .add_member(test_uuid(n), owner, 1000 + n as i64, None)
@@ -2397,10 +2397,11 @@ mod tests {
             })
             .collect();
 
-        assert_eq!(placed, vec![1, 2, 1]);
+        assert_eq!(placed, vec![1, 2, 1, 2]);
         assert_eq!(chain(&engine, 1), ids(&[1, 2, 4]));
-        assert_eq!(chain(&engine, 2), ids(&[1, 3]));
+        assert_eq!(chain(&engine, 2), ids(&[1, 3, 5]));
         assert_eq!(sponsor_on(&engine, 2, test_uuid(3)), Some(owner));
+        assert_eq!(sponsor_on(&engine, 2, test_uuid(5)), Some(owner));
         assert_eq!(engine.validate_restored(), Ok(()));
     }
 

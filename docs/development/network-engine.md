@@ -1366,8 +1366,8 @@ person sits below the top in at most one stream. Every key and value in
 no cycle. A true sponsor sits above their recruit in every stream that holds
 both. One join order fits every stream parent link and every true sponsor. No
 `stream_owners` entry is empty or keyed by the nil id. An empty stream with no
-owner appears only as a new engine's lone, unfrozen stream 1 (MLM-1265,
-MLM-1296).
+owner appears only as a new engine's lone, unfrozen stream 1. A stream's bottom
+has no children (MLM-1265, MLM-1296).
 
 These gaps are recorded rather than fixed.
 

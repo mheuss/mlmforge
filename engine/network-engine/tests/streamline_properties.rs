@@ -469,9 +469,6 @@ fn stream_one_child() -> uuid::Uuid {
 
 /// An engine with `stream_count` streams, each with member 1 at its top and
 /// one recruit beneath.
-///
-/// Needs `enrollment_stream_choice`, because each recruit here is placed into a
-/// named stream.
 fn build_multi_stream_engine(stream_count: u32) -> StreamlineEngine {
     let config = StreamlineConfig {
         enrollment_stream_choice: true,

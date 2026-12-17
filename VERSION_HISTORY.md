@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2030 (Rust), 1967 (Go)
+**Test count:** 2031 (Rust), 1967 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -165,7 +165,7 @@
 - When a streamline member leaves, each of their recruits now gets the leaver's sponsor on that stream. It used to get its new placement parent. The placement order is unchanged. When a stream's root leaves, the first remaining member becomes the new root. The root's other recruits get the new root as their in-tree sponsor. MLM-1265 keeps this rule. Active legs now count from the true sponsor. A leaver with no usable sponsor hands its recruits to its placement parent. Pay can differ after a removal. (MLM-772)
 - The Go toolchain moves to go1.27.5 in `go.mod`, `mise.toml` and CI. govulncheck flags GO-2026-7038 in `encoding/json` and GO-2026-7052 in `net/http` at go1.27.4. (MLM-1251)
 - A tree whose parent and sponsor links form a loop together can be loaded and changed. A `promote_earliest` removal can leave a matrix tree in that shape. Every later load or write of the tree used to be refused as a cycle. (MLM-1277)
-- A streamline owner sits at the top of each stream they earn. Their recruits join below them and pay them. A second recruit into an earned stream used to fail with `TREE_ERROR`, and the owner earned nothing from it. A recruit joins one of the sponsor's unfrozen seats. A named stream must be one the sponsor sits in. `SPONSOR_NOT_IN_STREAM` replaces `SPONSOR_NOT_OWNER`. The engine keeps one true sponsor per person. Active legs count per person across streams. A leaving owner's streams keep their members and lose their owner. A stream left empty with no owner is deleted. `restore_snapshot` refuses a streamline snapshot without `true_sponsors` with `INVALID_PARAMS`. It refuses twelve new inconsistent states with `INCONSISTENT_SNAPSHOT`. The protocol number is frozen at 33. (MLM-1265, MLM-1296)
+- A streamline owner sits at the top of each stream they earn. Their recruits join below them and pay them. A second recruit into an earned stream used to fail with `TREE_ERROR`, and the owner earned nothing from it. A recruit joins one of the sponsor's unfrozen seats. A named stream must be one the sponsor sits in. `SPONSOR_NOT_IN_STREAM` replaces `SPONSOR_NOT_OWNER`. The engine keeps one true sponsor per person. Active legs count per person across streams. A leaving owner's streams keep their members and lose their owner. A stream left empty with no owner is deleted. `restore_snapshot` refuses a streamline snapshot without `true_sponsors` with `INVALID_PARAMS`. It refuses thirteen new inconsistent states with `INCONSISTENT_SNAPSHOT`. The protocol number is frozen at 33. (MLM-1265, MLM-1296, MLM-1294)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

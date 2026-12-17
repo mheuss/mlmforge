@@ -100,6 +100,15 @@ impl StreamlineEngine {
                             user_id: bottom_id,
                         })
                     }
+                    Some(bottom_id) => {
+                        let arena = stream.tree.arena();
+                        let child_count = arena.nodes[arena.index[&bottom_id].0].children.len();
+                        (child_count > 0).then_some(SnapshotConsistencyError::StreamBottomNotLast {
+                            stream_id: stream.id,
+                            user_id: bottom_id,
+                            child_count,
+                        })
+                    }
                     None if !stream.tree.user_ids().is_empty() => {
                         let node_count = stream.tree.user_ids().len();
                         Some(SnapshotConsistencyError::StreamBottomMissing {
@@ -1764,6 +1773,21 @@ mod tests {
                 stream_id: 1,
                 stream_count: 2,
                 member_count: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_rejects_a_bottom_that_is_not_the_last_member() {
+        let mut engine = chain_of(&[(2, 1), (3, 1)]);
+        engine.streams.get_mut(&1).unwrap().bottom = Some(test_uuid(2));
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::StreamBottomNotLast {
+                stream_id: 1,
+                user_id: test_uuid(2),
+                child_count: 1,
             })
         );
     }

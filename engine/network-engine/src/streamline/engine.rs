@@ -214,8 +214,8 @@ impl StreamlineEngine {
 
         let mut owner_fault: Option<(Uuid, SnapshotConsistencyError)> = None;
         for (user_id, stream_ids) in &self.stream_owners {
-            // Both escape the walk below: the nil id matches a nil-owner
-            // stream, and find_map over an empty slice yields nothing.
+            // The walk below passes both. The nil id matches a nil-owner stream.
+            // An empty list yields nothing.
             let found = if user_id.is_nil() {
                 Some(SnapshotConsistencyError::StreamOwnersKeyNil)
             } else if stream_ids.is_empty() {

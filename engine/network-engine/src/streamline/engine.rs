@@ -92,6 +92,20 @@ impl StreamlineEngine {
                     stream_id: stream.id,
                     source: Box::new(source),
                 })
+            } else if let Some((user_id, child_count)) = {
+                let arena = stream.tree.arena();
+                arena
+                    .index
+                    .iter()
+                    .map(|(&user, slot)| (user, arena.nodes[slot.0].children.len()))
+                    .filter(|&(_, count)| count > 1)
+                    .min_by_key(|&(user, _)| user)
+            } {
+                Some(SnapshotConsistencyError::StreamBranched {
+                    stream_id: stream.id,
+                    user_id,
+                    child_count,
+                })
             } else {
                 match stream.bottom {
                     Some(bottom_id) if !stream.tree.contains(bottom_id) => {
@@ -1914,7 +1928,7 @@ mod tests {
     }
 
     #[test]
-    fn validate_restored_rejects_a_true_sponsor_at_their_recruits_depth() {
+    fn validate_restored_refuses_a_true_sponsor_at_their_recruits_depth_as_a_branch() {
         let mut engine = chain_of(&[(2, 1)]);
         let stream = engine.streams.get_mut(&1).unwrap();
         stream
@@ -1927,14 +1941,36 @@ mod tests {
 
         assert_eq!(
             engine.validate_restored(),
-            Err(SnapshotConsistencyError::TrueSponsorBelowMember {
-                user_id: test_uuid(2),
-                sponsor_id: test_uuid(3),
+            Err(SnapshotConsistencyError::StreamBranched {
                 stream_id: 1,
-                depth: 1,
-                sponsor_depth: 1,
+                user_id: test_uuid(1),
+                child_count: 2,
             })
         );
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_member_with_two_children() {
+        for _ in 0..64 {
+            let mut engine = chain_of(&[(2, 1), (3, 2), (4, 3)]);
+            let stream = engine.streams.get_mut(&1).unwrap();
+            for (user, parent) in [(6, 3), (5, 2)] {
+                stream
+                    .tree
+                    .add_node(test_uuid(user), test_uuid(parent), test_uuid(parent), 1010)
+                    .unwrap();
+                engine.user_streams.insert(test_uuid(user), vec![1]);
+            }
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::StreamBranched {
+                    stream_id: 1,
+                    user_id: test_uuid(2),
+                    child_count: 2,
+                })
+            );
+        }
     }
 
     #[test]
@@ -2219,7 +2255,7 @@ mod tests {
     }
 
     #[test]
-    fn validate_restored_rejects_a_sponsor_at_the_same_depth() {
+    fn validate_restored_refuses_a_sponsor_at_the_same_depth_as_a_branch() {
         let engine = chain_of(&[(2, 1), (3, 2)]);
         let mut json = serde_json::to_value(&engine).unwrap();
         // Slot 2 moves up to depth 1 under the root, keeping slot 1 as its sponsor.
@@ -2232,12 +2268,10 @@ mod tests {
 
         assert_eq!(
             restored.validate_restored(),
-            Err(SnapshotConsistencyError::SponsorNotAboveMember {
+            Err(SnapshotConsistencyError::StreamBranched {
                 stream_id: 1,
-                user_id: test_uuid(3),
-                depth: 1,
-                sponsor_id: test_uuid(2),
-                sponsor_depth: 1,
+                user_id: test_uuid(1),
+                child_count: 2,
             })
         );
     }

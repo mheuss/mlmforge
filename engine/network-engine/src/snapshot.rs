@@ -315,6 +315,13 @@ pub enum SnapshotConsistencyError {
     )]
     StreamBottomNotInTree { stream_id: u32, user_id: Uuid },
 
+    #[error("stream {stream_id} holds {user_id} with {child_count} children")]
+    StreamBranched {
+        stream_id: u32,
+        user_id: Uuid,
+        child_count: usize,
+    },
+
     #[error(
         "stream {stream_id} names {user_id} as its bottom; that member has {child_count} children"
     )]

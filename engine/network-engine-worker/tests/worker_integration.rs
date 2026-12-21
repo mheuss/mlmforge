@@ -3111,14 +3111,13 @@ fn a_promotion_through_expand_streams_restores_placement_and_pay() {
             );
             serde_json::from_str::<serde_json::Value>(&resp).expect(&resp)
         };
-        let earned: Vec<u64> = expand(&mut worker, 2, 1002)["result"]["new_stream_ids"]
+        let allowance = 2;
+        let earned: Vec<u64> = expand(&mut worker, allowance, 1002)["result"]["new_stream_ids"]
             .as_array()
             .unwrap()
             .iter()
             .map(|v| v.as_u64().unwrap())
             .collect();
-        let earned_id = earned[0];
-        let owned_total = 1 + earned.len() as u32;
 
         let demote = common::send_receive(
             &mut worker,
@@ -3137,7 +3136,7 @@ fn a_promotion_through_expand_streams_restores_placement_and_pay() {
         frozen.sort_unstable();
         assert_eq!(frozen.is_empty(), value == "no_effect", "{value}: {demote}");
 
-        let promoted = expand(&mut worker, owned_total, 2001);
+        let promoted = expand(&mut worker, allowance, 2001);
         let unfrozen: Vec<u64> = promoted["result"]["unfrozen"]
             .as_array()
             .expect("unfrozen is always present")
@@ -3151,11 +3150,12 @@ fn a_promotion_through_expand_streams_restores_placement_and_pay() {
             "{value}"
         );
 
+        let target = frozen.first().copied().unwrap_or(earned[0]);
         let placed = common::send_receive(
             &mut worker,
             &format!(
                 r#"{{"id":"sl-m2","op":"streamline_add_member","params":{{"structure":"{}","user_id":"{}","sponsor_id":"{}","timestamp":2002,"stream_id_override":{}}}}}"#,
-                SL_STRUCTURE, SL_USER2, SL_USER1, earned_id
+                SL_STRUCTURE, SL_USER2, SL_USER1, target
             ),
         );
         assert!(placed.contains(r#""ok":true"#), "{value}: {placed}");

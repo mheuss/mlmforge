@@ -23,6 +23,8 @@ pub use network_engine::test_support::{member_snapshot, snapshot_with_rank, uuid
 use proptest::prelude::*;
 use std::collections::BTreeMap;
 
+pub mod streamline_ops;
+
 // ---------------------------------------------------------------------------
 // CompensationPlan builders
 // ---------------------------------------------------------------------------

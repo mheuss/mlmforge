@@ -2620,6 +2620,7 @@ mod tests {
         for config in [test_config_no_reentry(), sponsor_board_no_reentry] {
             let mut engine = BoardPlanEngine::new(2, 2, config, 1000).unwrap();
             let (members, _) = fill_2x2_board(&mut engine);
+            assert_eq!(engine.get_member_board(members[0]), None);
 
             let result = engine.add_member(test_uuid(31), members[0], 5000);
 

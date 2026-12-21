@@ -292,7 +292,7 @@ proptest! {
             let waiting = engine.displaced_members().contains(&uid);
             prop_assert!(
                 on_board || waiting || cycled.contains(&uid),
-                "member {} is on no board, not waiting, and never cycled",
+                "member {} is on no board, not waiting, and never reported finished",
                 uid
             );
         }

@@ -7781,6 +7781,38 @@ fn streamline_snapshot_round_trip_survives_a_frozen_stream() {
     worker.wait().unwrap();
 }
 
+#[test]
+fn an_owners_exit_unfreezes_their_stream_across_a_restore() {
+    let mut worker = common::spawn_worker();
+    create_streamline(&mut worker);
+    sl_add_member(&mut worker, "sl-1", SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, "sl-2", SL_USER2, SL_USER1, 1002);
+    freeze_streams_owned_by(&mut worker, SL_USER1);
+    let resp = common::send_receive(
+        &mut worker,
+        &format!(
+            r#"{{"id":"rm","op":"streamline_remove_member","params":{{"structure":"{}","user_id":"{}","timestamp":3000}}}}"#,
+            SL_STRUCTURE, SL_USER1
+        ),
+    );
+    assert!(resp.contains(r#""ok":true"#), "remove failed: {resp}");
+
+    let data = take_snapshot_data(&mut worker, SL_STRUCTURE);
+    restore_expecting_success(&mut worker, "SLEXIT", "streamline", data);
+    let listed = query(
+        &mut worker,
+        r#"{"id":"l","op":"streamline_list_streams","params":{"structure":"SLEXIT"}}"#,
+    );
+    assert_eq!(listed[0]["frozen"], false, "{listed}");
+    assert_eq!(
+        listed[0]["owner_id"], "00000000-0000-0000-0000-000000000000",
+        "{listed}"
+    );
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
 /// A duplicate struct field in a snapshot payload is rejected.
 #[test]
 fn restore_snapshot_rejects_a_duplicate_struct_field() {

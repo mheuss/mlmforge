@@ -976,6 +976,7 @@ impl StreamlineEngine {
             self.streams.remove(&stream_id);
         } else {
             stream.owner_id = Uuid::nil();
+            stream.frozen = false;
         }
     }
 
@@ -2866,6 +2867,43 @@ mod tests {
         engine.create_stream(test_uuid(1), 1000);
         engine.create_stream(test_uuid(1), 1000);
         engine
+    }
+
+    #[test]
+    fn a_frozen_stream_unfreezes_when_its_owner_leaves() {
+        let mut engine = chain_of(&[(2, 1)]);
+        engine
+            .update_stream_allowance(test_uuid(1), 0, 1010)
+            .unwrap();
+        assert!(engine.get_stream(1).unwrap().frozen);
+
+        engine.remove_member(test_uuid(1), 1011).unwrap();
+
+        let stream = engine.get_stream(1).unwrap();
+        assert!(stream.owner_id.is_nil() && !stream.frozen);
+        let placed = engine
+            .add_member(test_uuid(3), test_uuid(2), 1012, None)
+            .unwrap();
+        assert_eq!(placed.stream_id, 1);
+        assert_eq!(engine.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn the_next_member_after_a_frozen_sole_owner_leaves_is_not_seated_frozen() {
+        let mut engine = seeded_streamline();
+        engine
+            .update_stream_allowance(test_uuid(1), 0, 1010)
+            .unwrap();
+
+        engine.remove_member(test_uuid(1), 1011).unwrap();
+        let placed = engine
+            .add_member(test_uuid(2), test_uuid(99), 1012, None)
+            .unwrap();
+
+        assert!(!engine.get_stream(placed.stream_id).unwrap().frozen);
+        engine
+            .add_member(test_uuid(3), test_uuid(2), 1013, None)
+            .unwrap();
     }
 
     #[test]

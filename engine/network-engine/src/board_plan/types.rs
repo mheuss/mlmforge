@@ -43,7 +43,7 @@ pub struct CycleEvent {
     /// New boards created from the split.
     pub new_boards: Vec<Uuid>,
 
-    /// The board the cycled member re-entered, if re-entry is enabled.
+    /// The board the cycled member re-entered, if any.
     pub re_entry_board: Option<Uuid>,
 
     /// What happened to `cycled_member`.

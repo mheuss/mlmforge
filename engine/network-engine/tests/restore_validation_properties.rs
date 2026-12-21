@@ -323,3 +323,84 @@ proptest! {
         assert_restored_twin_tracks_original(engine, &ops, split, streamline_step)?;
     }
 }
+
+/// How many generated streamline sequences reached each shape that restore has to check.
+#[test]
+fn streamline_generator_reaches_every_restore_shape() {
+    use proptest::strategy::ValueTree;
+    use proptest::test_runner::TestRunner;
+    use std::collections::HashMap;
+
+    let mut runner = TestRunner::deterministic();
+    let (
+        mut frozen,
+        mut frozen_with_recruits,
+        mut ownerless,
+        mut two_owned,
+        mut removal_after_expand,
+        mut cases,
+    ) = (0, 0, 0, 0, 0, 0);
+    for round_robin in [false, true] {
+        for choice in [false, true] {
+            for freeze in [FreezeOnDemotion::FreezeOwner, FreezeOnDemotion::NoEffect] {
+                for _ in 0..256 {
+                    cases += 1;
+                    let sequence = ops().new_tree(&mut runner).unwrap().current();
+                    let mut engine =
+                        StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
+                    let (mut live, mut next) = (Vec::new(), 0);
+                    let (mut saw, mut expanded) = ([false; 5], false);
+                    for op in sequence {
+                        let (kind, _, _, c) = op;
+                        let adds = live.is_empty() || kind <= 5;
+                        let removes = !adds && kind == 6;
+                        let expands = !adds && kind != 6 && c % 2 == 0;
+                        let before = engine.stream_count();
+                        streamline_step(&mut engine, &mut live, &mut next, op);
+                        // Counts an expand that created a stream. An expand that only unfroze is not counted.
+                        if expands && engine.stream_count() > before {
+                            expanded = true;
+                        }
+                        if removes && expanded {
+                            saw[3] = true;
+                        }
+                        let streams = engine.list_streams();
+                        saw[0] |= streams.iter().any(|s| s.frozen);
+                        saw[4] |= streams.iter().any(|s| s.frozen && s.member_count > 1);
+                        saw[1] |= streams
+                            .iter()
+                            .any(|s| s.owner_id.is_nil() && s.member_count > 0);
+                        let mut owned: HashMap<_, usize> = HashMap::new();
+                        for s in streams.iter().filter(|s| !s.owner_id.is_nil()) {
+                            *owned.entry(s.owner_id).or_default() += 1;
+                        }
+                        saw[2] |= owned.values().any(|&n| n >= 2);
+                        if freeze == FreezeOnDemotion::NoEffect {
+                            assert!(
+                                !streams.iter().any(|s| s.frozen),
+                                "no_effect froze a stream"
+                            );
+                        }
+                    }
+                    frozen += usize::from(saw[0]);
+                    frozen_with_recruits += usize::from(saw[4]);
+                    ownerless += usize::from(saw[1]);
+                    two_owned += usize::from(saw[2]);
+                    removal_after_expand += usize::from(saw[3]);
+                }
+            }
+        }
+    }
+    eprintln!(
+        "restore reach over {cases} cases: frozen {frozen}, frozen with recruits {frozen_with_recruits}, ownerless {ownerless}, two or more owned {two_owned}, removal after expand {removal_after_expand}"
+    );
+    for (name, count) in [
+        ("frozen", frozen),
+        ("frozen with recruits", frozen_with_recruits),
+        ("ownerless", ownerless),
+        ("two or more owned", two_owned),
+        ("removal after expand", removal_after_expand),
+    ] {
+        assert!(count > 0, "the generator never reached a {name} state");
+    }
+}

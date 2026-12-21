@@ -611,7 +611,8 @@ func requireCycledMemberOutcomes(op string, events []CycleEventDTO) error {
 
 // BoardAddMember adds a member to a board plan structure.
 // upline lists the sponsors above sponsorID, nearest first. In sponsor_board mode the engine
-// seats the member on the board of the first of sponsorID and upline who holds a seat.
+// seats the member on the board of the first of sponsorID and upline who holds a seat,
+// when that board has room. Otherwise it uses the oldest board with room.
 func (c *EngineClient) BoardAddMember(ctx context.Context, structure, userID, sponsorID string, upline []string, timestamp int64) (*BoardAddMemberResultDTO, error) {
 	params := map[string]any{
 		"structure":  structure,

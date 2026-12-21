@@ -176,7 +176,7 @@ pub(crate) fn handle_create_board_plan(state: &mut WorkerState, request: &Reques
 
 /// Adds a member to a board plan structure.
 ///
-/// Params: structure, user_id, sponsor_id, timestamp.
+/// Params: structure, user_id, sponsor_id, optional upline, timestamp.
 pub(crate) fn handle_board_add_member(state: &mut WorkerState, request: &Request) -> Response {
     let params = match parse_params(request) {
         Ok(p) => p,

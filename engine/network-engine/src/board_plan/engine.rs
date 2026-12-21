@@ -448,6 +448,7 @@ impl BoardPlanEngine {
                 entries: upline.len(),
             });
         }
+        let mut first_seen: HashMap<Uuid, usize> = HashMap::with_capacity(upline.len());
         for (index, &entry) in upline.iter().enumerate() {
             let fault = if entry.is_nil() {
                 Some(UplineFault::Nil)
@@ -456,11 +457,11 @@ impl BoardPlanEngine {
             } else if entry == sponsor_id {
                 Some(UplineFault::Sponsor)
             } else {
-                upline[..index]
-                    .iter()
-                    .position(|e| *e == entry)
-                    .map(|first_index| UplineFault::Repeat { first_index })
+                first_seen
+                    .get(&entry)
+                    .map(|&first_index| UplineFault::Repeat { first_index })
             };
+            first_seen.entry(entry).or_insert(index);
             if let Some(fault) = fault {
                 return Err(BoardPlanError::InvalidUpline {
                     user_id,
@@ -2714,8 +2715,7 @@ mod tests {
         }
     }
 
-    /// A 2x1 engine at cascade bound 1 after five joins. In `sponsor_board`
-    /// mode the last join leaves a board full.
+    /// A 2x1 engine at cascade bound 1 after five joins.
     fn engine_after_five_joins(config: BoardPlanConfig) -> BoardPlanEngine {
         let config = BoardPlanConfig {
             max_cascade_depth: NonZeroU32::new(1).unwrap(),

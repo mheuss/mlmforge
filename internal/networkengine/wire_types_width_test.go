@@ -32,7 +32,6 @@ func TestWireTypesNarrowMirrors(t *testing.T) {
 		{"WalkDTO.Index", reflect.TypeFor[WalkDTO](), "Index", "uint32"},
 		{"WalkDTO.StreamID", reflect.TypeFor[WalkDTO](), "StreamID", "*uint32"},
 		{"PlanIdentityDTO.Version", reflect.TypeFor[PlanIdentityDTO](), "Version", "uint32"},
-		{"FrozenStreamSkipDTO.StreamID", reflect.TypeFor[FrozenStreamSkipDTO](), "StreamID", "uint32"},
 		{"EngineNode.Depth", reflect.TypeFor[EngineNode](), "Depth", "uint32"},
 		{"EnginePosition.Depth", reflect.TypeFor[EnginePosition](), "Depth", "uint32"},
 		{"StreamlineAddMemberRequest.StreamIDOverride", reflect.TypeFor[StreamlineAddMemberRequest](), "StreamIDOverride", "*uint32"},

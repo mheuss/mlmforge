@@ -1,9 +1,6 @@
-use network_engine::decimal::Dec;
 use std::collections::HashMap;
 
-use network_engine::commission::{
-    CommissionCalculationResult, DistributorSnapshot, VolumeSource, calculate_streamline,
-};
+use network_engine::commission::{DistributorSnapshot, VolumeSource, calculate_streamline};
 use network_engine::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
 use network_engine::config::{CompensationPlan, StreamlineStructureConfig, StructureConfig};
 use network_engine::serde_helpers::null_as_empty;
@@ -414,26 +411,6 @@ fn find_streamline_structure<'a>(
     })
 }
 
-/// One (volume entry, frozen stream) pair that contributed nothing.
-///
-/// A record is scoped to the pair. It does not mean the volume entry earned
-/// nothing overall.
-#[derive(serde::Serialize)]
-struct FrozenStreamSkip {
-    volume_index: usize,
-    source_id: Uuid,
-    cv_amount: Dec,
-    stream_id: u32,
-}
-
-/// The streamline calculate response: the shared result plus the skip list.
-#[derive(serde::Serialize)]
-struct StreamlineCalculationResponse {
-    #[serde(flatten)]
-    result: CommissionCalculationResult,
-    frozen_stream_skips: Vec<FrozenStreamSkip>,
-}
-
 pub(crate) fn handle_calculate_streamline(state: &WorkerState, request: &Request) -> Response {
     // The *commission* config comes from the plan validated by handle_load_plan,
     // never from request params (HEU-583, design rationale 028). "Validated"
@@ -450,8 +427,8 @@ pub(crate) fn handle_calculate_streamline(state: &WorkerState, request: &Request
     // - The engine's *stream* config (assignment_mode, freeze_on_demotion) still
     //   comes from create_streamline's request params and is never cross-checked
     //   against the plan's `streams` block. That is payout-relevant, since
-    //   freeze_on_demotion decides which streams stay active and only active
-    //   streams are paid. No divergence is reachable today because `streams` is
+    //   freeze_on_demotion decides whether a demotion withholds an owner in
+    //   their excess streams. No divergence is reachable today because `streams` is
     //   dead config, read nowhere outside tests (HEU-558 decides its semantics,
     //   which would make it live). The door itself is HEU-598, open question 1.
     // - require_plan returns whatever plan was loaded last, so a load_plan that
@@ -499,8 +476,6 @@ pub(crate) fn handle_calculate_streamline(state: &WorkerState, request: &Request
         }
     };
 
-    // Volume belonging to a frozen stream earns nothing from that stream, and
-    // each skipped (volume entry, stream) pair is reported below.
     match calculate_streamline(
         engine,
         plan,
@@ -509,37 +484,7 @@ pub(crate) fn handle_calculate_streamline(state: &WorkerState, request: &Request
         &params.volume,
         identity,
     ) {
-        Ok(result) => {
-            let mut frozen_stream_skips = Vec::new();
-            for (volume_index, source) in params.volume.iter().enumerate() {
-                // Defensive: no streams recorded for this source.
-                let Some(stream_ids) = engine.get_member_streams(source.source_id) else {
-                    continue;
-                };
-                // sort_unstable is what gives the stream_id half of the order.
-                let mut frozen: Vec<u32> = stream_ids
-                    .iter()
-                    .copied()
-                    .filter(|id| engine.get_stream(*id).is_some_and(|s| s.frozen))
-                    .collect();
-                frozen.sort_unstable();
-                frozen.dedup();
-                for stream_id in frozen {
-                    frozen_stream_skips.push(FrozenStreamSkip {
-                        volume_index,
-                        source_id: source.source_id,
-                        cv_amount: source.cv_amount.dec(),
-                        stream_id,
-                    });
-                }
-            }
-
-            let body = StreamlineCalculationResponse {
-                result,
-                frozen_stream_skips,
-            };
-            Response::success(request.id.clone(), &body)
-        }
+        Ok(result) => Response::success(request.id.clone(), &result),
         Err(e) => Response::error(
             request.id.clone(),
             "CALCULATION_ERROR",

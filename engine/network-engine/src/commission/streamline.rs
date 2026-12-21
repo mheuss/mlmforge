@@ -22,10 +22,10 @@ use super::{finalize, walk, walk_order};
 /// plan does not define, a snapshot whose personal_volume is negative, and a
 /// stream member with no snapshot, frozen streams included. Also rejects volume
 /// it cannot pay: a source with a negative CV amount, or a source held by no
-/// stream. A source held only by a frozen stream is accepted and earns nothing.
-/// Fails when an exact result cannot be held.
+/// stream. Fails when an exact result cannot be held.
 ///
-/// Each unfrozen stream is walked independently. Dynamic compression
+/// Each stream is walked independently. A frozen stream's owner is forfeited,
+/// and its other members are paid as in any stream. Dynamic compression
 /// thresholds gate per-level qualification by rank ordinal. Monoline
 /// behavior falls out naturally when all thresholds are zero.
 pub fn calculate_streamline(
@@ -157,7 +157,7 @@ pub fn calculate_streamline(
         });
 
     // Visit streams in id order so a failed calculation names the same operands every run.
-    let mut streams: Vec<_> = engine.unfrozen_streams().collect();
+    let mut streams: Vec<_> = engine.all_streams().collect();
     streams.sort_unstable_by_key(|stream| stream.id);
     for stream in streams {
         // Filter volume to sources that are members of this stream.
@@ -180,7 +180,7 @@ pub fn calculate_streamline(
             rate_table: &rate_table,
             pass_up: None,
             dynamic_thresholds: Some(&thresholds),
-            withheld_earner: None,
+            withheld_earner: stream.frozen.then_some(stream.owner_id),
         };
 
         // Convert filtered refs to owned slice for the walk.
@@ -239,6 +239,7 @@ pub(crate) fn active_leg_counts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commission::StepOutcome;
     use crate::commission::test_helpers;
     use crate::config::streamline::{
         FreezeOnDemotion, StreamAssignmentMode, StreamlineCommissionConfig, StreamlineLevel,
@@ -1803,12 +1804,81 @@ mod tests {
         );
     }
 
-    /// A frozen-only source is valid input, not a caller mistake.
-    ///
-    /// Narrowing the membership check to active streams would turn this into an
-    /// error. HEU-611 rules that out.
+    /// Member 1 owns stream 1 with 2 below them and 3 below 2, and stream 1 is frozen.
+    fn frozen_chain_of_three() -> StreamlineEngine {
+        let mut engine = make_engine(2);
+        engine
+            .add_member(test_uuid(3), test_uuid(2), 1003, None)
+            .unwrap();
+        engine
+            .update_stream_allowance(test_uuid(1), 0, 2000)
+            .unwrap();
+        assert!(engine.get_stream(1).unwrap().frozen);
+        engine
+    }
+
+    fn frozen_walk(owner_rank: &str) -> CommissionCalculationResult {
+        let engine = frozen_chain_of_three();
+        let structure = make_structure(
+            vec![level(1, "associate", d!(0.10)), level(2, "gold", d!(0.05))],
+            5,
+        );
+        let mut plan = test_helpers::build_test_plan(
+            test_helpers::default_eligibility(),
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        plan.ranks = vec![rank_def("associate", 1), rank_def("gold", 2)];
+        let mut snapshots: HashMap<Uuid, DistributorSnapshot> = (1..=3)
+            .map(|i| (test_uuid(i), test_helpers::eligible_snapshot()))
+            .collect();
+        snapshots.get_mut(&test_uuid(1)).unwrap().rank = owner_rank.to_string();
+        calculate_streamline(
+            &engine,
+            &plan,
+            &structure,
+            &snapshots,
+            &[VolumeSource {
+                source_id: test_uuid(3),
+                cv_amount: d!(100.0),
+            }],
+            &crate::test_support::test_plan_identity(),
+        )
+        .unwrap()
+    }
+
     #[test]
-    fn frozen_only_source_with_snapshot_returns_ok_with_no_earnings() {
+    fn a_frozen_stream_pays_its_non_owner_members() {
+        let result = frozen_walk("gold");
+        let earners: Vec<(Uuid, u8)> = result
+            .earnings
+            .iter()
+            .map(|e| (e.earner_id, e.level))
+            .collect();
+        assert_eq!(earners, vec![(test_uuid(2), 1)]);
+    }
+
+    #[test]
+    fn a_frozen_owner_who_clears_compression_is_forfeited() {
+        let result = frozen_walk("gold");
+        let steps: Vec<(Uuid, bool)> = result.walks[0]
+            .steps
+            .iter()
+            .map(|s| (s.node_id, matches!(s.outcome, StepOutcome::Paid)))
+            .collect();
+        assert_eq!(steps, vec![(test_uuid(2), true), (test_uuid(1), false)]);
+    }
+
+    #[test]
+    fn a_frozen_owner_below_rank_is_compressed_and_not_forfeited() {
+        let result = frozen_walk("associate");
+        let nodes: Vec<Uuid> = result.walks[0].steps.iter().map(|s| s.node_id).collect();
+        assert_eq!(nodes, vec![test_uuid(2)]);
+    }
+
+    /// A source in a frozen stream pays the members above it, except the owner.
+    #[test]
+    fn a_frozen_streams_source_pays_its_non_owner_upline() {
         let (mut engine, plan, structure, snapshots) = validation_fixture();
         engine
             .update_stream_allowance(test_uuid(1), 0, 2000)
@@ -1828,11 +1898,8 @@ mod tests {
         )
         .expect("expected ok from a frozen-only source");
 
-        assert!(
-            result.earnings.is_empty(),
-            "a frozen stream pays nothing, got: {:?}",
-            result.earnings
-        );
+        let earners: Vec<Uuid> = result.earnings.iter().map(|e| e.earner_id).collect();
+        assert_eq!(earners, vec![test_uuid(2)]);
     }
 
     /// Pins that streamline refuses a member with no snapshot that sits upline

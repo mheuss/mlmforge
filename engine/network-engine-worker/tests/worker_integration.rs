@@ -1951,37 +1951,6 @@ fn build_binary_calc_tree(worker: &mut std::process::Child) {
     );
 }
 
-#[test]
-fn frozen_stream_skips_write_normalized_cv_amounts() {
-    use std::str::FromStr as _;
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../testdata/contracts/calculate_streamline_frozen.json"
-    );
-    let fixture: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let mut worker = common::spawn_worker();
-    for line in fixture["setup_raw"].as_array().unwrap() {
-        let resp = common::send_receive(&mut worker, line.as_str().unwrap());
-        assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-    }
-    let mut request = fixture["request"].clone();
-    request["params"]["volume"][0]["cv_amount"] =
-        serde_json::Value::Number(serde_json::Number::from_str("100.000").unwrap());
-    let request_text = serde_json::to_string(&request).unwrap();
-    assert!(request_text.contains("100.000"), "request: {request_text}");
-
-    let resp = common::send_receive(&mut worker, &request_text);
-    let skips_at = resp
-        .find("frozen_stream_skips")
-        .unwrap_or_else(|| panic!("no frozen_stream_skips in: {resp}"));
-    assert!(resp[skips_at..].contains(r#""cv_amount":100,"#), "{resp}");
-    assert!(!resp.contains("100.0"), "{resp}");
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
 /// Sends `calculate_binary_pairing` on the BinaryCalc tree with `volume` and
 /// `carry_forward` spliced into the params as JSON text.
 fn binary_pairing_with(
@@ -3248,6 +3217,65 @@ fn calculate_streamline_for(worker: &mut std::process::Child, source: &str, cv: 
     common::send_receive(worker, &request)
 }
 
+/// In a frozen stream, a member below the owner is paid and the owner is forfeited.
+#[test]
+fn calculate_streamline_pays_non_owners_in_a_frozen_stream() {
+    let mut worker = common::spawn_worker();
+    load_streamline_test_plan(&mut worker);
+    create_streamline(&mut worker);
+    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
+    sl_add_member(&mut worker, "sl-m3", SL_USER3, SL_USER2, 1003);
+    freeze_streams_owned_by(&mut worker, SL_USER1);
+
+    let snapshot =
+        r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
+    let request = format!(
+        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{s}","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{c}","cv_amount":100.0}}]}}}}"#,
+        s = SL_STRUCTURE,
+        a = SL_USER1,
+        b = SL_USER2,
+        c = SL_USER3,
+        snap = snapshot,
+    );
+    let resp = common::send_receive(&mut worker, &request);
+    let v: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
+
+    let earnings = v["result"]["earnings"].as_array().expect(&resp);
+    assert_eq!(earnings.len(), 1, "{resp}");
+    assert_eq!(earnings[0]["earner_id"], SL_USER2, "{resp}");
+    let steps = v["result"]["walks"][0]["steps"].as_array().expect(&resp);
+    assert_eq!(steps.last().unwrap()["node_id"], SL_USER1, "{resp}");
+    assert_eq!(steps.last().unwrap()["outcome"], "forfeited", "{resp}");
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+/// The result carries earnings, walks and plan, and no skip list.
+#[test]
+fn calculate_streamline_carries_no_skip_list() {
+    let mut worker = common::spawn_worker();
+    load_streamline_test_plan(&mut worker);
+    create_streamline(&mut worker);
+    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
+    freeze_streams_owned_by(&mut worker, SL_USER1);
+
+    let resp = calculate_streamline_for(&mut worker, SL_USER1, 100.0);
+    let v: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
+    let mut keys: Vec<&str> = v["result"]
+        .as_object()
+        .expect(&resp)
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, vec!["earnings", "plan", "walks"], "{resp}");
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
 /// Volume naming a source no stream holds fails on the wire.
 ///
 /// The unit tests pin the error the calculation returns. This one adds what
@@ -3290,242 +3318,11 @@ fn calculate_streamline_rejects_volume_with_no_stream() {
     worker.wait().unwrap();
 }
 
-/// A frozen stream's skipped volume is reported rather than vanishing.
-#[test]
-fn calculate_streamline_reports_frozen_stream_skips() {
-    let mut worker = common::spawn_worker();
-    load_streamline_test_plan(&mut worker);
-    create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
-    // Sourcing from SL_USER2 rather than SL_USER1 is what lets the
-    // empty-earnings assertion below fail. Volume sourced from the stream root
-    // pays nobody either way.
-    sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
-    freeze_streams_owned_by(&mut worker, SL_USER1);
-
-    let resp = calculate_streamline_for(&mut worker, SL_USER2, 100.0);
-    let v: serde_json::Value = serde_json::from_str(&resp).unwrap();
-
-    // Both assertions matter: nothing paid, and a record saying why.
-    assert!(
-        v["result"]["earnings"].as_array().unwrap().is_empty(),
-        "a frozen stream must pay nothing, got: {}",
-        resp
-    );
-
-    let skips = v["result"]["frozen_stream_skips"].as_array().unwrap();
-    assert_eq!(skips.len(), 1, "expected one skip, got: {}", resp);
-    assert_eq!(skips[0]["volume_index"], 0);
-    assert_eq!(skips[0]["source_id"], SL_USER2);
-    assert_eq!(skips[0]["cv_amount"], 100.0);
-    assert_eq!(skips[0]["stream_id"], 1);
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-/// The field is present and empty, never absent. Absent and "no skips" would
-/// otherwise look the same on the wire.
-#[test]
-fn calculate_streamline_emits_empty_skips_when_nothing_skipped() {
-    let mut worker = common::spawn_worker();
-    load_streamline_test_plan(&mut worker);
-    create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
-
-    let resp = calculate_streamline_for(&mut worker, SL_USER1, 100.0);
-    let v: serde_json::Value = serde_json::from_str(&resp).unwrap();
-
-    assert_eq!(
-        v["result"]["frozen_stream_skips"],
-        serde_json::json!([]),
-        "the key must be present and empty, got: {}",
-        resp
-    );
-
-    // An active stream still pays nobody when the volume comes from its root.
-    assert!(
-        v["result"]["earnings"].as_array().unwrap().is_empty(),
-        "expected no earnings, got: {}",
-        resp
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-/// A repeated source is permitted (HEU-610 owns whether it should be). Two
-/// records are then identical unless they carry index and CV.
-#[test]
-fn repeated_source_yields_distinguishable_skip_records() {
-    let mut worker = common::spawn_worker();
-    load_streamline_test_plan(&mut worker);
-    create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
-    freeze_streams_owned_by(&mut worker, SL_USER1);
-
-    let request = format!(
-        r#"{{"id":"sl-rep","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{},"volume":[{{"source_id":"{}","cv_amount":100.0}},{{"source_id":"{}","cv_amount":250.0}}]}}}}"#,
-        SL_STRUCTURE,
-        streamline_snapshots_json(),
-        SL_USER1,
-        SL_USER1
-    );
-    let resp = common::send_receive(&mut worker, &request);
-    let v: serde_json::Value = serde_json::from_str(&resp).unwrap();
-
-    let skips = v["result"]["frozen_stream_skips"].as_array().unwrap();
-    assert_eq!(skips.len(), 2, "got: {}", resp);
-    assert_eq!(skips[0]["volume_index"], 0);
-    assert_eq!(skips[0]["cv_amount"], 100.0);
-    assert_eq!(skips[1]["volume_index"], 1);
-    assert_eq!(skips[1]["cv_amount"], 250.0);
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
 /// Two streams, stream 1 active and stream 2 frozen. `SL_USER2` sits under
 /// `SL_USER1` in stream 1 and at the top of stream 2, which `SL_USER2` owns.
 ///
 /// Hand-edited from a captured snapshot.
 const SL_MIXED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner"},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":false,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[1,2]}}"#;
-
-/// Both streams frozen, with `user_streams` listing `SL_USER2`'s streams as `[2, 1]`.
-///
-/// The membership order is reversed on purpose: an implementation that emitted
-/// in membership order would report 2 before 1.
-const SL_UNSORTED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner"},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":true,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2,1]}}"#;
-
-/// `SL_UNSORTED_SNAPSHOT` with the `streams`, `user_streams` and
-/// `stream_owners` object keys written in the opposite order.
-const SL_UNSORTED_SNAPSHOT_REKEYED: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner"},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000012":[2],"00000000-0000-0000-0000-000000000011":[1]},"streams":{"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":true,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000012":[2,1],"00000000-0000-0000-0000-000000000011":[1]}}"#;
-
-fn restore_streamline_snapshot(worker: &mut std::process::Child, data: &str) {
-    let request = format!(
-        r#"{{"id":"sl-restore","op":"restore_snapshot","params":{{"structure":"{}","format":2,"tree_type":"streamline","data":{}}}}}"#,
-        SL_STRUCTURE, data
-    );
-    let resp = common::send_receive(worker, &request);
-    assert!(resp.contains(r#""ok":true"#), "restore failed: {}", resp);
-}
-
-/// Asserts each `(stream_id, frozen)` pair against the live engine.
-///
-/// A fixture that restores without producing the state it describes gives a
-/// test that passes for the wrong reason.
-fn assert_stream_frozen_flags(worker: &mut std::process::Child, expected: &[(u64, bool)]) {
-    let request = format!(
-        r#"{{"id":"sl-list","op":"streamline_list_streams","params":{{"structure":"{}"}}}}"#,
-        SL_STRUCTURE
-    );
-    let resp = common::send_receive(worker, &request);
-    let v: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
-    let streams = v["result"].as_array().expect(&resp);
-    let mut got: Vec<(u64, bool)> = streams
-        .iter()
-        .map(|s| {
-            (
-                s["id"].as_u64().expect(&resp),
-                s["frozen"].as_bool().expect(&resp),
-            )
-        })
-        .collect();
-    got.sort_unstable();
-    let mut want = expected.to_vec();
-    want.sort_unstable();
-    assert_eq!(got, want, "stream flags do not match, got: {}", resp);
-}
-
-/// A source on one active and one frozen stream.
-///
-/// The response is not empty, it is short by one stream. Without the skip list a
-/// caller cannot tell that from a complete answer.
-#[test]
-fn mixed_active_and_frozen_returns_earnings_and_a_skip() {
-    let mut worker = common::spawn_worker();
-    load_streamline_test_plan(&mut worker);
-    restore_streamline_snapshot(&mut worker, SL_MIXED_SNAPSHOT);
-    assert_stream_frozen_flags(&mut worker, &[(1, false), (2, true)]);
-
-    let resp = calculate_streamline_for(&mut worker, SL_USER2, 100.0);
-    let v: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
-
-    // Pins which stream was walked.
-    let walks = v["result"]["walks"].as_array().expect(&resp);
-    assert_eq!(walks.len(), 1, "expected one walk, got: {}", resp);
-    assert_eq!(walks[0]["stream_id"], 1, "got: {}", resp);
-
-    let earnings = v["result"]["earnings"].as_array().expect(&resp);
-    assert_eq!(earnings.len(), 1, "expected one earning, got: {}", resp);
-    assert_eq!(earnings[0]["earner_id"], SL_USER1, "got: {}", resp);
-    assert_eq!(earnings[0]["dollar_amount"], 10.0, "got: {}", resp);
-
-    let skips = v["result"]["frozen_stream_skips"].as_array().expect(&resp);
-    assert_eq!(skips.len(), 1, "expected one skip, got: {}", resp);
-    assert_eq!(skips[0]["volume_index"], 0, "got: {}", resp);
-    assert_eq!(skips[0]["source_id"], SL_USER2, "got: {}", resp);
-    assert_eq!(skips[0]["cv_amount"], 100.0, "got: {}", resp);
-    assert_eq!(skips[0]["stream_id"], 2, "got: {}", resp);
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-/// Ordering is volume index, then stream id ascending.
-#[test]
-fn skips_sort_by_stream_id_within_one_volume_entry() {
-    let mut worker = common::spawn_worker();
-    load_streamline_test_plan(&mut worker);
-    restore_streamline_snapshot(&mut worker, SL_UNSORTED_SNAPSHOT);
-    assert_stream_frozen_flags(&mut worker, &[(1, true), (2, true)]);
-
-    let resp = calculate_streamline_for(&mut worker, SL_USER2, 100.0);
-    let v: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
-
-    let skips = v["result"]["frozen_stream_skips"].as_array().expect(&resp);
-    assert_eq!(skips.len(), 2, "both streams frozen, got: {}", resp);
-    assert_eq!(skips[0]["stream_id"], 1);
-    assert_eq!(skips[1]["stream_id"], 2);
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-/// Two snapshots describing the same engine with their JSON keys in different
-/// orders give the same list.
-///
-/// The final comparison is inert and cannot fail. What earns this test its place
-/// is the helper below: each fixture must restore to the asserted frozen state
-/// and yield two skips. It is not evidence for the ordering guarantee.
-#[test]
-fn skip_order_does_not_depend_on_map_iteration() {
-    fn skips_for_snapshot(data: &str) -> serde_json::Value {
-        let mut worker = common::spawn_worker();
-        load_streamline_test_plan(&mut worker);
-        restore_streamline_snapshot(&mut worker, data);
-        assert_stream_frozen_flags(&mut worker, &[(1, true), (2, true)]);
-
-        let resp = calculate_streamline_for(&mut worker, SL_USER2, 100.0);
-        let v: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
-        let skips = v["result"]["frozen_stream_skips"].clone();
-        assert_eq!(
-            skips.as_array().expect(&resp).len(),
-            2,
-            "expected two skips, got: {}",
-            resp
-        );
-
-        drop(worker.stdin.take());
-        worker.wait().unwrap();
-        skips
-    }
-
-    assert_eq!(
-        skips_for_snapshot(SL_UNSORTED_SNAPSHOT),
-        skips_for_snapshot(SL_UNSORTED_SNAPSHOT_REKEYED)
-    );
-}
 
 // --- Board plan commission integration tests ---
 

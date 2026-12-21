@@ -48,7 +48,6 @@
                     "walk": 0
                 }
             ],
-            "frozen_stream_skips": [],
             "plan": {
                 "hash": "sha256:c7505f22a38845a02fe4152fddc1329f5c2d39c6a4c8c5309b4dabf5bdb62753",
                 "name": "Contract Test Plan",

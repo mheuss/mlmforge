@@ -124,13 +124,14 @@ proptest! {
         let user = uuid_from_index(1);
 
         engine.expand_streams(user, initial_expand, 2000).expect("expansion should succeed");
-        let active_before = engine.unfrozen_streams().count() as u32;
-        prop_assert_eq!(active_before, initial_expand);
+        let unfrozen_before = engine.unfrozen_streams().count() as u32;
+        prop_assert_eq!(unfrozen_before, initial_expand);
 
         let target = freeze_to.min(initial_expand);
         let _ = engine.update_stream_allowance(user, target, 2000).expect("allowance update should succeed");
-        let active_after = engine.unfrozen_streams().count() as u32;
-        prop_assert_eq!(active_after, target);
+        let unfrozen_after = engine.unfrozen_streams().count() as u32;
+        prop_assert_eq!(unfrozen_after, target);
+        prop_assert_eq!(engine.validate_restored(), Ok(()));
     }
 }
 

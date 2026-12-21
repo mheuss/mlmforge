@@ -480,7 +480,7 @@ it produces.
 | `calculate_matrix` | same | a no-op |
 | `calculate_stairstep` | `for source in volume` | a no-op |
 | `calculate_generation` SameRank | rank-outer over `unique_ranks`, sorted by ordinal first, then `for source in volume` | a no-op |
-| `calculate_streamline` | active streams sorted by stream id (HEU-969) | a no-op |
+| `calculate_streamline` | unfrozen streams sorted by stream id (HEU-969) | a no-op |
 
 So a "two runs produce identical indexes" property written against any
 calculator cannot fail. Deleting the sort outright leaves it green. The sort's

@@ -594,3 +594,129 @@ proptest! {
         prop_assert_eq!(a, b);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Property 9: a purchase pays each upline once, from one stream
+// ---------------------------------------------------------------------------
+
+#[test]
+fn each_source_pays_each_upline_once_from_one_stream() {
+    use common::streamline_ops::{ops, streamline_config, streamline_step};
+    use network_engine::commission::calculate_streamline;
+    use network_engine::commission::types::{DistributorSnapshot, VolumeSource};
+    use network_engine::config::StreamlineStructureConfig;
+    use network_engine::config::streamline::{StreamlineCommissionConfig, StreamlineLevel};
+    use proptest::strategy::ValueTree;
+    use proptest::test_runner::TestRunner;
+    use std::collections::HashMap;
+
+    let structure = StreamlineStructureConfig {
+        name: "Test".to_string(),
+        streamline_commission: StreamlineCommissionConfig {
+            volume_to_dollar_multiplier: Some(d!(1.0)),
+            max_depth: 5,
+            levels: (1..=5)
+                .map(|level| StreamlineLevel {
+                    level,
+                    min_rank: "member".to_string(),
+                    percent: d!(0.05),
+                })
+                .collect(),
+            stream_config: None,
+        },
+    };
+    let plan = common::build_base_plan(
+        common::permissive_eligibility(),
+        network_engine::config::StructureConfig::Streamline(structure.clone()),
+        "Test",
+    );
+    let identity = network_engine::test_support::test_plan_identity();
+    let snapshot = DistributorSnapshot {
+        rank: "member".to_string(),
+        personal_volume: d!(150.0),
+        status: "active".to_string(),
+        has_order_in_period: true,
+    };
+
+    let mut runner = TestRunner::deterministic();
+    let mut reached = 0usize;
+    let mut cases = 0usize;
+    for round_robin in [false, true] {
+        for choice in [false, true] {
+            for freeze in [true, false] {
+                for _ in 0..128 {
+                    let sequence = ops().new_tree(&mut runner).unwrap().current();
+                    let mut engine =
+                        StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
+                    let (mut live, mut next) = (Vec::new(), 0);
+                    for op in sequence {
+                        streamline_step(&mut engine, &mut live, &mut next, op);
+                    }
+                    let members: Vec<_> = engine.member_ids().collect();
+                    if members.is_empty() {
+                        continue;
+                    }
+                    cases += 1;
+                    let snapshots: HashMap<_, _> =
+                        members.iter().map(|m| (*m, snapshot.clone())).collect();
+                    let volume: Vec<VolumeSource> = members
+                        .iter()
+                        .map(|m| VolumeSource {
+                            source_id: *m,
+                            cv_amount: d!(100.0),
+                        })
+                        .collect();
+                    let result = calculate_streamline(
+                        &engine, &plan, &structure, &snapshots, &volume, &identity,
+                    )
+                    .expect("calculation should not fail");
+
+                    let owners: HashSet<_> =
+                        engine.list_streams().iter().map(|s| s.owner_id).collect();
+                    for source in &members {
+                        let earnings: Vec<_> = result
+                            .earnings
+                            .iter()
+                            .filter(|e| e.source_id == *source)
+                            .collect();
+                        let streams: HashSet<_> = earnings
+                            .iter()
+                            .map(|e| {
+                                result
+                                    .walks
+                                    .iter()
+                                    .find(|w| Some(w.index) == e.walk)
+                                    .expect("an earning names a walk in the result")
+                                    .stream_id
+                            })
+                            .collect();
+                        assert!(streams.len() <= 1, "{source} paid from streams {streams:?}");
+                        let earners: HashSet<_> = earnings.iter().map(|e| e.earner_id).collect();
+                        assert_eq!(
+                            earners.len(),
+                            earnings.len(),
+                            "{source} paid an upline twice"
+                        );
+
+                        let below_top = engine
+                            .get_member_info(*source)
+                            .unwrap()
+                            .streams
+                            .iter()
+                            .any(|seat| seat.position > 0);
+                        if below_top && owners.contains(source) && !earnings.is_empty() {
+                            reached += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    eprintln!(
+        "pays-once reach: {reached} sources below the top that also own a stream and paid, over {cases} cases"
+    );
+    assert!(
+        reached > 0,
+        "the generator never built the shape this test exists for"
+    );
+}

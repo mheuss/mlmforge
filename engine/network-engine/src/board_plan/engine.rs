@@ -2613,12 +2613,19 @@ mod tests {
 
     #[test]
     fn a_finished_members_recruit_can_join() {
-        let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
-        let (members, _) = fill_2x2_board(&mut engine);
+        let sponsor_board_no_reentry = BoardPlanConfig {
+            re_entry_enabled: false,
+            ..test_config_sponsor_board()
+        };
+        for config in [test_config_no_reentry(), sponsor_board_no_reentry] {
+            let mut engine = BoardPlanEngine::new(2, 2, config, 1000).unwrap();
+            let (members, _) = fill_2x2_board(&mut engine);
 
-        let result = engine.add_member(test_uuid(31), members[0], 5000);
+            let result = engine.add_member(test_uuid(31), members[0], 5000);
 
-        assert!(result.is_ok(), "{result:?}");
+            assert!(result.is_ok(), "{result:?}");
+            assert!(engine.get_member_board(test_uuid(31)).is_some());
+        }
     }
 
     #[test]
@@ -2957,14 +2964,27 @@ mod tests {
 
     #[test]
     fn displaced_members_placed_before_new_members() {
-        let (mut engine, waiting) = engine_with_a_displaced_member();
-        let sponsor = *engine.member_boards.keys().next().unwrap();
+        let (mut engine, _) = engine_from_rows(
+            test_config(),
+            &[[Some(1), None, None], [Some(3), None, None]],
+            &[(1, 1), (3, 1), (9, 1)],
+        );
+        engine.displaced_members.push(test_uuid(9));
 
-        engine.add_member(test_uuid(30), sponsor, 5000).unwrap();
+        let result = engine
+            .add_member(test_uuid(30), test_uuid(1), 5000)
+            .unwrap();
 
         assert!(engine.displaced_members().is_empty());
-        assert!(engine.get_member_board(waiting).is_some());
-        assert!(engine.get_member_board(test_uuid(30)).is_some());
+        let split = &result.cycle_events[0].new_boards;
+        assert_eq!(
+            split
+                .iter()
+                .map(|b| engine.get_board(*b).unwrap().members())
+                .collect::<Vec<_>>(),
+            vec![vec![test_uuid(9)], vec![test_uuid(30)]],
+            "the waiting member takes the earlier seat"
+        );
     }
 
     #[test]

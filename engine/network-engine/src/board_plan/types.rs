@@ -24,7 +24,7 @@ pub struct AddMemberResult {
 pub enum CycledMemberOutcome {
     /// Seated on `re_entry_board`.
     Reentered,
-    /// Queued in `displaced_members` for a seat.
+    /// Queued for a seat.
     Waiting,
     /// Left the boards. Re-entry is off.
     Finished,

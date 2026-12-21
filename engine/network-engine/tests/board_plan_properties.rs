@@ -242,6 +242,14 @@ proptest! {
                         result.cycle_events.len(),
                         max_cascade
                     );
+                    for event in &result.cycle_events {
+                        prop_assert_eq!(
+                            event.re_entry_board.is_some(),
+                            event.cycled_member_outcome == CycledMemberOutcome::Reentered,
+                            "event {:?}",
+                            event
+                        );
+                    }
                 }
                 Err(_) => break,
             }
@@ -249,7 +257,7 @@ proptest! {
     }
 
     /// With re-entry off, every added member is on a board, waiting, or was
-    /// cycled out by a returned event.
+    /// reported finished by a returned event.
     #[test]
     fn no_orphans_without_reentry(
         width in 2u8..4,

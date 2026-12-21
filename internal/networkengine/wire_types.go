@@ -219,7 +219,7 @@ const (
 	CycledMemberFinished  CycledMemberOutcome = "finished"
 )
 
-// UnmarshalJSON accepts only the three outcomes the engine sends.
+// UnmarshalJSON refuses any value other than the declared outcomes.
 func (o *CycledMemberOutcome) UnmarshalJSON(b []byte) error {
 	var s string
 	if err := json.Unmarshal(b, &s); err != nil {
@@ -230,7 +230,7 @@ func (o *CycledMemberOutcome) UnmarshalJSON(b []byte) error {
 		*o = v
 		return nil
 	}
-	return fmt.Errorf("cycled_member_outcome is %q; expected reentered, waiting or finished", s)
+	return fmt.Errorf("cycled_member_outcome is %s; expected reentered, waiting or finished", b)
 }
 
 // CycleEventDTO is the wire format for a board cycle event.

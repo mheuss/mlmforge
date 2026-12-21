@@ -2992,6 +2992,7 @@ func TestEngineClient_BoardOps_RejectABadCycledMemberOutcome(t *testing.T) {
 		"missing": "",
 		"empty":   `,"cycled_member_outcome":""`,
 		"unknown": `,"cycled_member_outcome":"promoted"`,
+		"null":    `,"cycled_member_outcome":null`,
 	}
 	ops := []struct {
 		name string
@@ -3064,4 +3065,13 @@ func TestCycleEventDTO_DecodesEveryOutcome(t *testing.T) {
 			assert.Equal(t, want, (*result.CycleEvents)[0].CycledMemberOutcome)
 		})
 	}
+}
+
+func TestCycledMemberOutcome_RefusalStatesTheWireValue(t *testing.T) {
+	var o CycledMemberOutcome
+
+	err := json.Unmarshal([]byte(`null`), &o)
+
+	require.Error(t, err)
+	assert.Equal(t, "cycled_member_outcome is null; expected reentered, waiting or finished", err.Error())
 }

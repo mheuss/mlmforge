@@ -685,11 +685,6 @@ impl BoardPlanEngine {
     /// one per child subtree of the root. The original board is
     /// removed.
     ///
-    /// If re-entry is enabled, the cycled member is placed on a
-    /// board with an open slot. If no slot is available, they go to
-    /// displaced_members. If re-entry is disabled, the cycled member
-    /// leaves the boards.
-    ///
     /// Recursion is bounded by `max_cascade_depth` from config.
     fn process_cycles(
         &mut self,
@@ -724,7 +719,6 @@ impl BoardPlanEngine {
         // Remove cycled member from member_boards.
         self.member_boards.remove(&cycled_member);
 
-        // Re-enter the cycled member, or let them finish.
         let (re_entry_board, cycled_member_outcome) = if self.config.re_entry_enabled {
             self.re_enter(cycled_member, timestamp)
         } else {
@@ -2326,7 +2320,7 @@ mod tests {
 
     #[test]
     fn reentry_ignores_the_climb() {
-        // Pins today's re-entry rule. MLM-1304 changes it on purpose.
+        // Pins the current re-entry rule. See MLM-1304.
         let (mut engine, ids) = engine_from_rows(
             test_config_sponsor_board(),
             &[
@@ -2718,7 +2712,7 @@ mod tests {
 
     // --- cycling tests ---
 
-    /// Creates a config with re-entry disabled.
+    /// Creates a sponsor-board config with re-entry disabled.
     fn test_config_sponsor_board_no_reentry() -> BoardPlanConfig {
         BoardPlanConfig {
             re_entry_enabled: false,
@@ -2746,6 +2740,7 @@ mod tests {
         serde_json::to_value(engine).unwrap()
     }
 
+    /// Creates a config with re-entry disabled.
     fn test_config_no_reentry() -> BoardPlanConfig {
         BoardPlanConfig {
             cycle_commission: d!(500.0),

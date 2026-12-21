@@ -2907,6 +2907,44 @@ mod tests {
     }
 
     #[test]
+    fn transitions_under_each_freeze_on_demotion_value() {
+        for (value, frozen_after_demotion) in [
+            (FreezeOnDemotion::FreezeOwner, vec![3, 2]),
+            (FreezeOnDemotion::NoEffect, vec![]),
+        ] {
+            let config = StreamlineConfig {
+                freeze_on_demotion: value,
+                ..choice_config()
+            };
+            let mut engine = owner_of_three(config);
+            engine
+                .add_member(test_uuid(2), test_uuid(1), 1001, Some(3))
+                .unwrap();
+
+            let demoted = engine
+                .update_stream_allowance(test_uuid(1), 1, 2000)
+                .unwrap();
+            assert_eq!(demoted.frozen, frozen_after_demotion, "{value:?} demotion");
+
+            let restored: StreamlineEngine =
+                serde_json::from_value(serde_json::to_value(&engine).unwrap()).unwrap();
+            assert_eq!(restored.validate_restored(), Ok(()), "{value:?} round trip");
+
+            let promoted = engine.expand_streams(test_uuid(1), 3, 2001).unwrap();
+            let mut unfrozen = frozen_after_demotion.clone();
+            unfrozen.sort_unstable();
+            assert_eq!(promoted.unfrozen, unfrozen, "{value:?} promotion");
+
+            engine
+                .update_stream_allowance(test_uuid(1), 1, 2002)
+                .unwrap();
+            engine.remove_member(test_uuid(1), 2003).unwrap();
+            assert!(engine.all_streams().all(|s| !s.frozen), "{value:?} exit");
+            assert_eq!(engine.validate_restored(), Ok(()), "{value:?} after exit");
+        }
+    }
+
+    #[test]
     fn expand_streams_unfreezes_oldest_first_before_creating() {
         let mut engine = owner_of_three(default_config());
         engine

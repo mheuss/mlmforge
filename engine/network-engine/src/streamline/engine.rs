@@ -33,6 +33,13 @@ pub struct Stream {
     bottom: Option<Uuid>,
 }
 
+impl Stream {
+    /// Whether this stream withholds `user_id` from earning and recruiting.
+    fn withholds(&self, user_id: Uuid) -> bool {
+        self.frozen && self.owner_id == user_id
+    }
+}
+
 /// Engine configuration for stream assignment and lifecycle.
 ///
 /// Separate from StreamlineCommissionConfig. This controls placement
@@ -1120,7 +1127,11 @@ impl StreamlineEngine {
             .into_iter()
             .flatten()
             .copied()
-            .filter(|id| self.streams.get(id).is_some_and(|s| !s.frozen))
+            .filter(|id| {
+                self.streams
+                    .get(id)
+                    .is_some_and(|s| !s.withholds(sponsor_id))
+            })
             .collect()
     }
 
@@ -1140,7 +1151,7 @@ impl StreamlineEngine {
                 .streams
                 .get(&override_id)
                 .ok_or(StreamlineError::StreamNotFound(override_id))?;
-            if stream.frozen {
+            if stream.withholds(sponsor_id) {
                 return Err(StreamlineError::StreamFrozen(override_id));
             }
             if !candidates.contains(&override_id) {
@@ -2680,7 +2691,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sponsor_seated_only_in_a_frozen_stream_cannot_recruit() {
+    fn a_non_owner_seated_only_in_a_frozen_stream_recruits_into_it() {
         for mode in [
             StreamAssignmentMode::SponsorStream,
             StreamAssignmentMode::RoundRobin,
@@ -2691,31 +2702,48 @@ mod tests {
                 .unwrap();
             assert!(engine.get_stream(2).unwrap().frozen);
 
-            let err = engine
+            let result = engine
                 .add_member(test_uuid(3), test_uuid(2), 2001, None)
-                .unwrap_err();
+                .unwrap();
 
-            assert_eq!(err, StreamlineError::NoStreamsAvailable);
-            assert!(!engine.contains_member(test_uuid(3)));
+            assert_eq!((result.stream_id, result.position), (2, 2));
         }
     }
 
     #[test]
-    fn a_sponsor_whose_joined_stream_is_frozen_recruits_into_their_next_seat() {
+    fn a_non_owner_names_a_frozen_stream_by_override() {
         let mut engine = member_two_seated_in_stream_two(StreamAssignmentMode::SponsorStream);
         engine
             .update_stream_allowance(test_uuid(1), 1, 2000)
             .unwrap();
-        engine.expand_streams(test_uuid(2), 1, 2001).unwrap();
         assert!(engine.get_stream(2).unwrap().frozen);
-        assert!(!engine.get_stream(3).unwrap().frozen);
 
         let result = engine
-            .add_member(test_uuid(3), test_uuid(2), 2002, None)
+            .add_member(test_uuid(3), test_uuid(2), 2001, Some(2))
             .unwrap();
 
-        assert_eq!((result.stream_id, result.position), (3, 1));
-        assert!(engine.contains_member(test_uuid(3)));
+        assert_eq!((result.stream_id, result.position), (2, 2));
+    }
+
+    #[test]
+    fn a_frozen_streams_owner_is_refused_with_and_without_an_override() {
+        let mut engine = member_two_seated_in_stream_two(StreamAssignmentMode::SponsorStream);
+        engine
+            .update_stream_allowance(test_uuid(1), 0, 2000)
+            .unwrap();
+
+        assert_eq!(
+            engine
+                .add_member(test_uuid(3), test_uuid(1), 2001, Some(2))
+                .unwrap_err(),
+            StreamlineError::StreamFrozen(2)
+        );
+        assert_eq!(
+            engine
+                .add_member(test_uuid(3), test_uuid(1), 2001, None)
+                .unwrap_err(),
+            StreamlineError::NoStreamsAvailable
+        );
     }
 
     #[test]

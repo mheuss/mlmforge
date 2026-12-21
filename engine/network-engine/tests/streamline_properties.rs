@@ -649,7 +649,10 @@ fn each_source_pays_each_upline_once_from_one_stream() {
                     let case = format!(
                         "round_robin={round_robin} choice={choice} freeze={freeze:?} run={run}"
                     );
-                    let sequence = ops().new_tree(&mut runner).unwrap().current();
+                    let sequence = ops()
+                        .new_tree(&mut runner)
+                        .unwrap_or_else(|e| panic!("{case}: no sequence generated: {e}"))
+                        .current();
                     let mut engine =
                         StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
                     let (mut live, mut next) = (Vec::new(), 0);
@@ -690,9 +693,11 @@ fn each_source_pays_each_upline_once_from_one_stream() {
                                     .walks
                                     .iter()
                                     .find(|w| Some(w.index) == e.walk)
-                                    .expect("an earning names a walk in the result")
+                                    .unwrap_or_else(|| {
+                                        panic!("{case}: an earning names no walk in the result")
+                                    })
                                     .stream_id
-                                    .expect("a streamline walk names its stream")
+                                    .unwrap_or_else(|| panic!("{case}: a walk names no stream"))
                             })
                             .collect();
                         assert!(
@@ -708,7 +713,7 @@ fn each_source_pays_each_upline_once_from_one_stream() {
 
                         let below_top = engine
                             .get_member_info(*source)
-                            .unwrap()
+                            .unwrap_or_else(|e| panic!("{case}: no member info for {source}: {e}"))
                             .streams
                             .iter()
                             .any(|seat| seat.position > 0);

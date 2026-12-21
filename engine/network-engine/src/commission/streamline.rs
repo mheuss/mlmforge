@@ -24,10 +24,10 @@ use super::{finalize, walk, walk_order};
 /// it cannot pay: a source with a negative CV amount, or a source held by no
 /// stream. Fails when an exact result cannot be held.
 ///
-/// Each stream is walked independently. A frozen stream's owner is forfeited,
-/// and its other members are paid as in any stream. Dynamic compression
-/// thresholds gate per-level qualification by rank ordinal. Monoline
-/// behavior falls out naturally when all thresholds are zero.
+/// Each stream is walked independently. A frozen stream's owner is withheld
+/// from earning, and its other members are paid as in any stream. Dynamic
+/// compression thresholds gate per-level qualification by rank ordinal.
+/// Monoline behavior falls out naturally when all thresholds are zero.
 pub fn calculate_streamline(
     engine: &StreamlineEngine,
     plan: &CompensationPlan,
@@ -1861,12 +1861,18 @@ mod tests {
     #[test]
     fn a_frozen_owner_who_clears_compression_is_forfeited() {
         let result = frozen_walk("gold");
-        let steps: Vec<(Uuid, bool)> = result.walks[0]
+        let steps: Vec<(Uuid, StepOutcome)> = result.walks[0]
             .steps
             .iter()
-            .map(|s| (s.node_id, matches!(s.outcome, StepOutcome::Paid)))
+            .map(|s| (s.node_id, s.outcome))
             .collect();
-        assert_eq!(steps, vec![(test_uuid(2), true), (test_uuid(1), false)]);
+        assert_eq!(
+            steps,
+            vec![
+                (test_uuid(2), StepOutcome::Paid),
+                (test_uuid(1), StepOutcome::Forfeited)
+            ]
+        );
     }
 
     #[test]
@@ -1874,6 +1880,28 @@ mod tests {
         let result = frozen_walk("associate");
         let nodes: Vec<Uuid> = result.walks[0].steps.iter().map(|s| s.node_id).collect();
         assert_eq!(nodes, vec![test_uuid(2)]);
+    }
+
+    /// A frozen owner still earns in a stream someone else owns.
+    #[test]
+    fn a_frozen_owner_is_paid_in_a_stream_they_do_not_own() {
+        let (mut engine, plan, structure, _) = validation_fixture();
+        let owned = engine
+            .expand_streams(test_uuid(2), 1, 1010)
+            .unwrap()
+            .new_stream_ids;
+        assert_eq!(owned.len(), 1);
+        engine
+            .update_stream_allowance(test_uuid(2), 0, 2000)
+            .unwrap();
+        let stream = engine.get_stream(owned[0]).unwrap();
+        assert!(stream.frozen, "member 2's own stream should be frozen");
+        assert_eq!(stream.owner_id, test_uuid(2));
+
+        assert_eq!(
+            earners_of(&engine, &plan, &structure, &[3], &[]),
+            vec![(test_uuid(2), test_uuid(3), 1)]
+        );
     }
 
     /// A source in a frozen stream pays the members above it, except the owner.

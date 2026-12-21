@@ -3217,7 +3217,8 @@ fn calculate_streamline_for(worker: &mut std::process::Child, source: &str, cv: 
     common::send_receive(worker, &request)
 }
 
-/// In a frozen stream, a member below the owner is paid and the owner is forfeited.
+/// In a frozen stream, a member below the owner is paid and the owner is
+/// forfeited, including at a level the plan pays.
 #[test]
 fn calculate_streamline_pays_non_owners_in_a_frozen_stream() {
     let mut worker = common::spawn_worker();
@@ -3231,7 +3232,7 @@ fn calculate_streamline_pays_non_owners_in_a_frozen_stream() {
     let snapshot =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let request = format!(
-        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{s}","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{c}","cv_amount":100.0}}]}}}}"#,
+        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{s}","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{c}","cv_amount":100.0}},{{"source_id":"{b}","cv_amount":100.0}}]}}}}"#,
         s = SL_STRUCTURE,
         a = SL_USER1,
         b = SL_USER2,
@@ -3247,6 +3248,24 @@ fn calculate_streamline_pays_non_owners_in_a_frozen_stream() {
     let steps = v["result"]["walks"][0]["steps"].as_array().expect(&resp);
     assert_eq!(steps.last().unwrap()["node_id"], SL_USER1, "{resp}");
     assert_eq!(steps.last().unwrap()["outcome"], "forfeited", "{resp}");
+    let owner_walk = v["result"]["walks"]
+        .as_array()
+        .expect(&resp)
+        .iter()
+        .find(|w| w["source_id"] == SL_USER2)
+        .expect(&resp);
+    let owner_steps: Vec<(&str, &str)> = owner_walk["steps"]
+        .as_array()
+        .expect(&resp)
+        .iter()
+        .map(|s| {
+            (
+                s["node_id"].as_str().expect(&resp),
+                s["outcome"].as_str().expect(&resp),
+            )
+        })
+        .collect();
+    assert_eq!(owner_steps, vec![(SL_USER1, "forfeited")], "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();

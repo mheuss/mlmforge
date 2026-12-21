@@ -400,7 +400,7 @@ Remove and compress also cycle the member's own board once, if it is full. Then 
 
 The displaced member pool (`displaced_members`) holds members waiting for a seat. Dissolution puts members there. So does a re-entry that finds no board with room. They are placed before new enrollees in `add_member`. `remove_member` takes a waiting member out of the pool. The `place_displaced_members` method must push unplaced members back to the pool if no boards have openings. Never propagate errors that would drop them.
 
-With re-entry off, a member who cycles out finishes. They leave the boards and do not wait in the pool. Their `sponsor_map` entry stays. A later join may name them again, and it seats them like a new member. `remove_member` on a finished member returns `MEMBER_NOT_FOUND`. `compress_inactive` skips a member whose own board the drain cycles, because the cycle finishes them.
+With re-entry off, a member who cycles out finishes. They leave the boards and do not wait in the pool. Their `sponsor_map` entry stays. A later join may name them again, and it seats them like a new member. `remove_member` on a finished member returns `MEMBER_NOT_FOUND`. A removal whose own drain finishes the member succeeds. `compress_inactive` skips a member whose own board the drain cycles, because the cycle finishes them.
 
 All tree-layer types (including BoardPlanEngine) must remain serde-serializable. See design-rationale 023.
 

@@ -37,7 +37,7 @@ pub struct BoardPlanEngine {
     /// Maps each member to their sponsor.
     sponsor_map: HashMap<Uuid, Uuid>,
 
-    /// Members displaced by dissolution who need reassignment.
+    /// Members waiting for a seat.
     displaced_members: Vec<Uuid>,
 
     /// The `seq` the next new board receives.
@@ -627,7 +627,8 @@ impl BoardPlanEngine {
     ///
     /// If re-entry is enabled, the cycled member is placed on a
     /// board with an open slot. If no slot is available, they go to
-    /// displaced_members.
+    /// displaced_members. If re-entry is disabled, the cycled member
+    /// leaves the boards.
     ///
     /// Recursion is bounded by `max_cascade_depth` from config.
     fn process_cycles(
@@ -663,7 +664,7 @@ impl BoardPlanEngine {
         // Remove cycled member from member_boards.
         self.member_boards.remove(&cycled_member);
 
-        // Handle re-entry or displacement.
+        // Re-enter the cycled member, or let them finish.
         let re_entry_board = if self.config.re_entry_enabled {
             let sponsor_id = self
                 .sponsor_map
@@ -971,7 +972,10 @@ mod tests {
 
         let board_id = *engine.boards.keys().next().unwrap();
         engine.dissolve_board(board_id, 200).unwrap();
-        assert!(!engine.displaced_members.is_empty());
+        assert!(
+            !engine.displaced_members.is_empty(),
+            "dissolving a board should leave members waiting"
+        );
         assert_board_invariants(&engine);
 
         let displaced = *engine.displaced_members.first().unwrap();

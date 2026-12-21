@@ -13,9 +13,6 @@ pub enum BoardPlanError {
     #[error("member is awaiting reassignment: {0}")]
     MemberAwaitingReassignment(Uuid),
 
-    #[error("sponsor not found: {0}")]
-    SponsorNotFound(Uuid),
-
     #[error("board not found: {0}")]
     BoardNotFound(Uuid),
 

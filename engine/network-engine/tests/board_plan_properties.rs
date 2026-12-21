@@ -419,7 +419,7 @@ fn cycled_members_sponsor_was_dissolved_falls_back_to_bottom() {
         // The displaced members from dissolution should get re-placed.
         match engine.add_member(user, uuid_from_index(1), 9000 + i as i64) {
             Ok(_) => {}
-            Err(BoardPlanError::SponsorNotFound(_)) | Err(BoardPlanError::NoBoardsAvailable) => {
+            Err(BoardPlanError::NoBoardsAvailable) => {
                 break;
             }
             Err(e) => panic!("unexpected error: {}", e),

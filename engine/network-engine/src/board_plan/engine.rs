@@ -374,12 +374,6 @@ impl BoardPlanEngine {
     }
 
     /// Adds a member to a board.
-    ///
-    /// Validates the member is neither placed nor awaiting reassignment, and
-    /// that the sponsor exists.
-    /// First member is bootstrapped automatically. Displaced members are
-    /// placed before the new member. Placement board depends on the
-    /// configured `re_entry_position`.
     pub fn add_member(
         &mut self,
         user_id: Uuid,
@@ -396,15 +390,6 @@ impl BoardPlanEngine {
             return Err(BoardPlanError::MemberAwaitingReassignment(user_id));
         }
 
-        // The first member's sponsor is not enrolled, so only later adds
-        // check it.
-        let bootstrap = self.member_boards.is_empty() && self.sponsor_map.is_empty();
-        if !bootstrap
-            && !self.member_boards.contains_key(&sponsor_id)
-            && !self.displaced_members.contains(&sponsor_id)
-        {
-            return Err(BoardPlanError::SponsorNotFound(sponsor_id));
-        }
         if self.boards.is_empty() {
             return Err(BoardPlanError::NoBoardsAvailable);
         }
@@ -2054,22 +2039,20 @@ mod tests {
     }
 
     #[test]
-    fn add_member_rejects_unknown_sponsor() {
-        let mut engine = BoardPlanEngine::new(2, 2, test_config(), 1000).unwrap();
-        let sponsor = test_uuid(1);
+    fn a_join_whose_sponsor_holds_no_seat_goes_to_the_oldest_board() {
+        for config in [test_config(), test_config_sponsor_board()] {
+            let (mut engine, ids) = engine_from_rows(
+                config,
+                &[[Some(1), None, None], [Some(3), None, None]],
+                &[(1, 1), (3, 3)],
+            );
 
-        // Bootstrap a first member so the engine is no longer empty.
-        engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
+            let result = engine.add_member(test_uuid(9), test_uuid(50), 10).unwrap();
 
-        // Now try to add with an unknown sponsor.
-        let unknown_sponsor = test_uuid(99);
-        let result = engine.add_member(test_uuid(11), unknown_sponsor, 3000);
-
-        assert!(result.is_err());
-        assert!(matches!(
-            result.unwrap_err(),
-            BoardPlanError::SponsorNotFound(id) if id == unknown_sponsor
-        ));
+            assert_eq!(result.board_id, ids[0]);
+            assert_eq!(result.position, 1);
+            assert_eq!(engine.sponsor_map.get(&test_uuid(9)), Some(&test_uuid(50)));
+        }
     }
 
     #[test]
@@ -2876,10 +2859,10 @@ mod tests {
         let before = serde_json::to_value(&engine).unwrap();
 
         let err = engine
-            .add_member(test_uuid(6), test_uuid(99), 6)
+            .add_member(test_uuid(2), test_uuid(1), 6)
             .unwrap_err();
 
-        assert_eq!(err, BoardPlanError::SponsorNotFound(test_uuid(99)));
+        assert_eq!(err, BoardPlanError::MemberAlreadyExists(test_uuid(2)));
         assert_eq!(serde_json::to_value(&engine).unwrap(), before);
     }
 

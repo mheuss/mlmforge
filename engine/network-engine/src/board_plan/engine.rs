@@ -694,7 +694,6 @@ impl BoardPlanEngine {
                 }
             }
         } else {
-            self.displaced_members.push(cycled_member);
             None
         };
 
@@ -954,8 +953,8 @@ mod tests {
 
     #[test]
     fn engine_output_holds_the_three_board_invariants_through_displacement() {
-        // Re-entry is off here, so enrollments leave someone displaced. That
-        // is the path that hid a double-seating bug.
+        // The dissolution below leaves members displaced. That is the path
+        // that hid a double-seating bug.
         let mut engine = BoardPlanEngine::new(2, 1, test_config_no_reentry(), 0).unwrap();
         let first = Uuid::from_bytes([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
         engine.add_member(first, first, 1).unwrap();
@@ -966,12 +965,13 @@ mod tests {
             assert_board_invariants(&engine);
         }
         assert!(
-            !engine.displaced_members.is_empty(),
-            "re-entry is off, so twelve enrollments should leave someone displaced"
+            engine.displaced_members.is_empty(),
+            "re-entry is off, so cycled members finish and nobody waits"
         );
 
         let board_id = *engine.boards.keys().next().unwrap();
         engine.dissolve_board(board_id, 200).unwrap();
+        assert!(!engine.displaced_members.is_empty());
         assert_board_invariants(&engine);
 
         let displaced = *engine.displaced_members.first().unwrap();
@@ -1028,20 +1028,19 @@ mod tests {
         }
     }
 
-    /// Enrolls until one member is left awaiting reassignment.
+    /// Returns an engine with one member waiting after a dissolution, and that member.
     fn engine_with_a_displaced_member() -> (BoardPlanEngine, Uuid) {
-        let mut engine = BoardPlanEngine::new(2, 1, test_config_no_reentry(), 0).unwrap();
+        let mut engine = BoardPlanEngine::new(2, 1, test_config(), 0).unwrap();
         let first = Uuid::from_bytes([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
+        let second = Uuid::from_bytes([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
+        let third = Uuid::from_bytes([3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
         engine.add_member(first, first, 1).unwrap();
-        for n in 2..=8u8 {
-            let m = Uuid::from_bytes([n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
-            engine.add_member(m, first, n as i64).unwrap();
-        }
-        let displaced = *engine
-            .displaced_members
-            .first()
-            .expect("eight enrollments with re-entry off leave a displaced member");
-        (engine, displaced)
+        engine.add_member(second, first, 2).unwrap();
+        engine.add_member(third, first, 3).unwrap();
+        let board_id = engine.get_member_board(third).unwrap();
+        engine.dissolve_board(board_id, 4).unwrap();
+        assert_eq!(engine.displaced_members, vec![third]);
+        (engine, third)
     }
 
     #[test]
@@ -2217,7 +2216,7 @@ mod tests {
     }
 
     #[test]
-    fn a_removal_takes_a_member_the_drain_displaced_out_of_the_pool() {
+    fn a_removal_of_a_member_the_drain_finished_succeeds() {
         let (mut engine, full, _) = engine_with_two_boards(test_config_no_reentry());
 
         let result = engine.remove_member(test_uuid(1), 10).unwrap();
@@ -2478,11 +2477,11 @@ mod tests {
         let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
         let (members, _) = fill_2x2_board(&mut engine);
 
-        // After cycling: root (members[0]) is displaced.
         assert!(
-            engine.displaced_members().contains(&members[0]),
-            "root should be displaced when re-entry is disabled"
+            !engine.displaced_members().contains(&members[0]),
+            "the root finishes when re-entry is disabled"
         );
+        assert_eq!(engine.get_member_board(members[0]), None);
 
         // 2 new boards, each with 3 members.
         assert_eq!(engine.board_count(), 2);
@@ -2543,19 +2542,53 @@ mod tests {
     }
 
     #[test]
-    fn cycle_without_reentry_displaces_member() {
+    fn cycle_without_reentry_finishes_member() {
+        let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
+        let (members, _) = fill_2x2_board(&mut engine);
+        let root = members[0];
+
+        assert_eq!(engine.get_member_board(root), None);
+        assert!(!engine.displaced_members().contains(&root));
+        assert!(engine.sponsor_map.contains_key(&root));
+
+        engine
+            .add_member(test_uuid(30), test_uuid(11), 5000)
+            .unwrap();
+
+        assert_eq!(engine.get_member_board(root), None);
+        assert!(!engine.displaced_members().contains(&root));
+    }
+
+    #[test]
+    fn a_finished_member_rejoins_with_the_new_sponsor() {
+        let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
+        let (members, _) = fill_2x2_board(&mut engine);
+        let root = members[0];
+
+        engine.add_member(root, test_uuid(11), 5000).unwrap();
+
+        assert!(engine.get_member_board(root).is_some());
+        assert_eq!(engine.sponsor_map.get(&root), Some(&test_uuid(11)));
+    }
+
+    #[test]
+    fn a_finished_members_recruit_can_join() {
         let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
         let (members, _) = fill_2x2_board(&mut engine);
 
-        // Root should be displaced, not on any board.
+        let result = engine.add_member(test_uuid(31), members[0], 5000);
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn remove_member_refuses_a_finished_member() {
+        let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
+        let (members, _) = fill_2x2_board(&mut engine);
+
         assert_eq!(
-            engine.get_member_board(members[0]),
-            None,
-            "cycled root should not be on any board"
-        );
-        assert!(
-            engine.displaced_members().contains(&members[0]),
-            "cycled root should be in displaced_members"
+            engine.remove_member(members[0], 5000).unwrap_err(),
+            BoardPlanError::MemberNotFound(members[0])
         );
     }
 
@@ -2884,58 +2917,14 @@ mod tests {
 
     #[test]
     fn displaced_members_placed_before_new_members() {
-        // re_entry_enabled=false: cycled members go to displaced pool.
-        // Use 2x2 (7 positions) so there is plenty of room after cycling.
-        let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
+        let (mut engine, waiting) = engine_with_a_displaced_member();
+        let sponsor = *engine.member_boards.keys().next().unwrap();
 
-        // Fill the 2x2 board to trigger cycling.
-        let (members, result) = fill_2x2_board(&mut engine);
-        let root = members[0];
+        engine.add_member(test_uuid(30), sponsor, 5000).unwrap();
 
-        // Root should be displaced after cycling.
-        assert!(
-            !result.cycle_events.is_empty(),
-            "filling the board should trigger cycling"
-        );
-        assert!(
-            engine.displaced_members().contains(&root),
-            "root should be in displaced pool after cycling with re-entry disabled"
-        );
-
-        // Add a new member. The displaced root should be placed first.
-        let new_member = test_uuid(30);
-        engine.add_member(new_member, root, 5000).unwrap();
-
-        // Displaced pool should now be empty.
-        assert!(
-            engine.displaced_members().is_empty(),
-            "displaced pool should be empty after placing displaced members"
-        );
-
-        // The displaced root should be on a board.
-        let root_board = engine.get_member_board(root);
-        assert!(
-            root_board.is_some(),
-            "displaced root should have been placed on a board"
-        );
-
-        // Root was placed before the new member. Since place_displaced_members
-        // runs before placement, root should have gotten an earlier position
-        // or an earlier board than the new member.
-        let new_member_board = engine.get_member_board(new_member);
-        assert!(
-            new_member_board.is_some(),
-            "new member should also be on a board"
-        );
-
-        // Both should be placed. The key guarantee is that displaced
-        // members are drained before the new member is placed, so
-        // the root won't remain in the displaced pool.
-        assert_ne!(
-            engine.get_member_board(root),
-            None,
-            "root should not remain displaced"
-        );
+        assert!(engine.displaced_members().is_empty());
+        assert!(engine.get_member_board(waiting).is_some());
+        assert!(engine.get_member_board(test_uuid(30)).is_some());
     }
 
     #[test]
@@ -3194,14 +3183,19 @@ mod tests {
     }
 
     #[test]
-    fn compress_names_the_starting_board_of_a_member_the_drain_displaced() {
+    fn compress_skips_a_member_the_drain_finished() {
         let (mut engine, full, _) = engine_with_two_boards(test_config_no_reentry());
 
         let result = engine.compress_inactive(vec![test_uuid(1)], 10).unwrap();
 
-        assert_eq!(result.compressed.len(), 1);
-        assert_eq!(result.compressed[0].user_id, test_uuid(1));
-        assert_eq!(result.compressed[0].board_id, full);
+        assert!(result.compressed.is_empty());
+        assert_eq!(
+            result
+                .cycle_events
+                .first()
+                .map(|e| (e.board_id, e.cycled_member)),
+            Some((full, test_uuid(1)))
+        );
         assert_eq!(engine.get_member_board(test_uuid(1)), None);
         assert!(!engine.displaced_members().contains(&test_uuid(1)));
     }

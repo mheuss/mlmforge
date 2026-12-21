@@ -100,7 +100,11 @@ fn board_step(engine: &mut BoardPlanEngine, next: &mut usize, op: Op) -> bool {
     match kind {
         0 | 1 => {
             let id = uuid_from_index(*next);
-            let sponsor = present[b % present.len()];
+            let sponsor = if present.is_empty() {
+                anchor()
+            } else {
+                present[b % present.len()]
+            };
             engine.add_member(id, sponsor, timestamp).is_ok()
         }
         2 => {

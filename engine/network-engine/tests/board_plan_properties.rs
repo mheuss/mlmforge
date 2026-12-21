@@ -245,6 +245,42 @@ proptest! {
             }
         }
     }
+
+    /// With re-entry off, every added member is on a board, waiting, or was
+    /// cycled out by a returned event.
+    #[test]
+    fn no_orphans_without_reentry(
+        width in 2u8..4,
+        height in 1u8..3,
+        member_count in 1usize..30,
+    ) {
+        let config = BoardPlanConfig { re_entry_enabled: false, ..prop_config() };
+        let mut engine = BoardPlanEngine::new(width, height, config, 1000).unwrap();
+        let mut added = Vec::new();
+        let mut cycled = HashSet::new();
+        for i in 1..=member_count {
+            let user = uuid_from_index(i);
+            let s = if i == 1 { uuid_from_index(0) } else { uuid_from_index(1) };
+            match engine.add_member(user, s, 1000 + i as i64) {
+                Ok(result) => {
+                    added.push(user);
+                    cycled.extend(result.cycle_events.iter().map(|e| e.cycled_member));
+                }
+                Err(_) => break,
+            }
+        }
+
+        prop_assert!(engine.validate_restored().is_ok());
+        for &uid in &added {
+            let on_board = engine.get_member_board(uid).is_some();
+            let waiting = engine.displaced_members().contains(&uid);
+            prop_assert!(
+                on_board || waiting || cycled.contains(&uid),
+                "member {} is on no board, not waiting, and never cycled",
+                uid
+            );
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

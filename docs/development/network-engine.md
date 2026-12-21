@@ -312,6 +312,13 @@ full boards found both.
 Before trusting a new property net, measure what it reaches. Count the states
 its name claims, not only that it passed.
 
+A generator that picks from a filtered list of members must handle an empty
+list. A config can let every member leave the filter. With board re-entry off,
+every member in a generated run can finish, and `board_restore_properties`
+crashed picking a sponsor from the seated or waiting members. It now falls back
+to the anchor, which is a legal sponsor since a board join no longer needs a
+seated one.
+
 A test that picks among engine objects by iteration order can also replay
 differently, when the engine breaks ties in `HashMap` order. Pick by a key the
 strategy controls, such as the lowest occupant, and print the serialized state

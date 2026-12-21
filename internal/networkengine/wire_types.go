@@ -346,10 +346,9 @@ type StreamlineUpdateAllowanceRequest struct {
 
 // StreamlineFreezeResultDTO is the result of updating stream allowance.
 type StreamlineFreezeResultDTO struct {
-	Frozen    []uint32 `json:"frozen"`
-	Unfrozen  []uint32 `json:"unfrozen"`
-	Created   []uint32 `json:"created"`
-	Destroyed []uint32 `json:"destroyed"`
+	Frozen   []uint32 `json:"frozen"`
+	Unfrozen []uint32 `json:"unfrozen"`
+	Created  []uint32 `json:"created"`
 }
 
 // StreamlineRemoveMemberResultDTO is the result of removing a member.

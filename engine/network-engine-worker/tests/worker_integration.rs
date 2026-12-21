@@ -8183,7 +8183,7 @@ fn drop_structure_leaves_the_loaded_plan_in_place() {
 }
 
 #[test]
-fn streamline_enrols_again_after_its_last_stream_was_destroyed() {
+fn streamline_enrols_again_after_its_last_member_left() {
     let mut worker = common::spawn_worker();
     for (id, req) in [
         (
@@ -8198,14 +8198,24 @@ fn streamline_enrols_again_after_its_last_stream_was_destroyed() {
             "u",
             r#"{"id":"u","op":"streamline_update_allowance","params":{"structure":"Gone","user_id":"00000000-0000-0000-0000-000000000011","total_allowed":0,"timestamp":1002}}"#,
         ),
+        (
+            "r",
+            r#"{"id":"r","op":"streamline_remove_member","params":{"structure":"Gone","user_id":"00000000-0000-0000-0000-000000000011","timestamp":1003}}"#,
+        ),
     ] {
         let resp = common::send_receive(&mut worker, req);
         assert!(resp.contains(r#""ok":true"#), "{} failed: {}", id, resp);
+        if id == "u" {
+            assert!(
+                !resp.contains("destroyed"),
+                "the allowance result should carry no destroyed list: {resp}"
+            );
+        }
     }
 
     let resp = common::send_receive(
         &mut worker,
-        r#"{"id":"a2","op":"streamline_add_member","params":{"structure":"Gone","user_id":"00000000-0000-0000-0000-000000000012","sponsor_id":"00000000-0000-0000-0000-000000000011","timestamp":1003}}"#,
+        r#"{"id":"a2","op":"streamline_add_member","params":{"structure":"Gone","user_id":"00000000-0000-0000-0000-000000000012","sponsor_id":"00000000-0000-0000-0000-000000000011","timestamp":1004}}"#,
     );
     assert!(
         resp.contains(r#""ok":true"#) && resp.contains(r#""stream_id":2"#),

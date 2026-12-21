@@ -1758,9 +1758,7 @@ mod tests {
         rebuilt
             .add_member(test_uuid(1), test_uuid(99), 1001, None)
             .unwrap();
-        rebuilt
-            .update_stream_allowance(test_uuid(1), 0, 1001)
-            .unwrap();
+        rebuilt.remove_member(test_uuid(1), 1001).unwrap();
         rebuilt
             .add_member(test_uuid(2), test_uuid(1), 1002, None)
             .unwrap();

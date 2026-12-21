@@ -137,7 +137,7 @@ pub enum FreezeOnDemotion {
     /// The owner is withheld from earning and recruiting in each excess stream.
     #[default]
     FreezeOwner,
-    /// A demotion removes the owner's excess streams.
+    /// A demotion changes nothing in the owner's streams.
     NoEffect,
 }
 

@@ -1616,7 +1616,7 @@
         "freeze_on_demotion": {
           "type": "string",
           "enum": ["freeze_owner", "no_effect"],
-          "description": "What a demotion does to the owner's excess streams. freeze_owner withholds the owner from earning and recruiting in them. no_effect removes them."
+          "description": "What a demotion does to the owner's excess streams. freeze_owner withholds the owner from earning and recruiting in them. no_effect changes nothing."
         }
       }
     },

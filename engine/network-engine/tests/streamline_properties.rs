@@ -1,7 +1,7 @@
 mod common;
 
 use common::{cents, uuid_from_index, walk_order_fingerprint};
-use network_engine::config::streamline::StreamAssignmentMode;
+use network_engine::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
 use network_engine::d;
 use network_engine::decimal::Dec;
 use network_engine::streamline::engine::{StreamlineConfig, StreamlineEngine};
@@ -12,7 +12,7 @@ fn default_config() -> StreamlineConfig {
     StreamlineConfig {
         assignment_mode: StreamAssignmentMode::SponsorStream,
         enrollment_stream_choice: false,
-        freeze_on_demotion: true,
+        freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
     }
 }
 
@@ -75,7 +75,7 @@ proptest! {
         let choice_config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: true,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(choice_config, 1000);
         for i in 1..=member_count {
@@ -643,7 +643,7 @@ fn each_source_pays_each_upline_once_from_one_stream() {
     let mut cases = 0usize;
     for round_robin in [false, true] {
         for choice in [false, true] {
-            for freeze in [true, false] {
+            for freeze in [FreezeOnDemotion::FreezeOwner, FreezeOnDemotion::NoEffect] {
                 for _ in 0..128 {
                     let sequence = ops().new_tree(&mut runner).unwrap().current();
                     let mut engine =

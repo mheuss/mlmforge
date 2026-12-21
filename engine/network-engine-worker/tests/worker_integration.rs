@@ -3068,7 +3068,7 @@ fn create_streamline_named(worker: &mut std::process::Child, name: &str) {
     let resp = common::send_receive(
         worker,
         &format!(
-            r#"{{"id":"sl-create","op":"create_streamline","params":{{"structure":"{}","assignment_mode":"sponsor_stream","freeze_on_demotion":true,"timestamp":1000}}}}"#,
+            r#"{{"id":"sl-create","op":"create_streamline","params":{{"structure":"{}","assignment_mode":"sponsor_stream","freeze_on_demotion":"freeze_owner","timestamp":1000}}}}"#,
             name
         ),
     );
@@ -3296,17 +3296,17 @@ fn repeated_source_yields_distinguishable_skip_records() {
 /// `SL_USER1` in stream 1 and at the top of stream 2, which `SL_USER2` owns.
 ///
 /// Hand-edited from a captured snapshot.
-const SL_MIXED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":true},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":false,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[1,2]}}"#;
+const SL_MIXED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner"},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":false,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[1,2]}}"#;
 
 /// Both streams frozen, with `user_streams` listing `SL_USER2`'s streams as `[2, 1]`.
 ///
 /// The membership order is reversed on purpose: an implementation that emitted
 /// in membership order would report 2 before 1.
-const SL_UNSORTED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":true},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":true,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2,1]}}"#;
+const SL_UNSORTED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner"},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":true,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2,1]}}"#;
 
 /// `SL_UNSORTED_SNAPSHOT` with the `streams`, `user_streams` and
 /// `stream_owners` object keys written in the opposite order.
-const SL_UNSORTED_SNAPSHOT_REKEYED: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":true},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000012":[2],"00000000-0000-0000-0000-000000000011":[1]},"streams":{"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":true,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000012":[2,1],"00000000-0000-0000-0000-000000000011":[1]}}"#;
+const SL_UNSORTED_SNAPSHOT_REKEYED: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner"},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000012":[2],"00000000-0000-0000-0000-000000000011":[1]},"streams":{"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":true,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000012":[2,1],"00000000-0000-0000-0000-000000000011":[1]}}"#;
 
 fn restore_streamline_snapshot(worker: &mut std::process::Child, data: &str) {
     let request = format!(
@@ -4065,6 +4065,56 @@ fn streamline_expand_and_freeze() {
     assert!(parsed["ok"].as_bool().unwrap());
     assert!(parsed["result"]["frozen"].as_bool().unwrap());
 
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn create_streamline_refuses_a_bool_freeze_on_demotion() {
+    let mut worker = common::spawn_worker();
+    let resp = common::send_receive(
+        &mut worker,
+        r#"{"id":"c","op":"create_streamline","params":{"structure":"Bool","freeze_on_demotion":true,"timestamp":1000}}"#,
+    );
+    assert!(
+        resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
+        "a bool freeze_on_demotion should be refused, got: {resp}"
+    );
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn create_streamline_without_freeze_on_demotion_uses_freeze_owner() {
+    let mut worker = common::spawn_worker();
+    let resp = common::send_receive(
+        &mut worker,
+        r#"{"id":"c","op":"create_streamline","params":{"structure":"Bare","timestamp":1000}}"#,
+    );
+    assert!(resp.contains(r#""ok":true"#), "create failed: {resp}");
+    let data = take_snapshot_data(&mut worker, "Bare");
+    assert_eq!(
+        data["config"]["freeze_on_demotion"], "freeze_owner",
+        "{data}"
+    );
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn restore_snapshot_refuses_a_bool_freeze_on_demotion() {
+    let mut worker = common::spawn_worker();
+    create_streamline(&mut worker);
+    let mut data = take_snapshot_data(&mut worker, SL_STRUCTURE);
+    data["config"]["freeze_on_demotion"] = serde_json::json!(true);
+    let request = format!(
+        r#"{{"id":"r","op":"restore_snapshot","params":{{"structure":"BoolRestore","format":2,"tree_type":"streamline","data":{data}}}}}"#
+    );
+    let resp = common::send_receive(&mut worker, &request);
+    assert!(
+        resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
+        "a bool in the snapshot config should be refused, got: {resp}"
+    );
     drop(worker.stdin.take());
     worker.wait().unwrap();
 }
@@ -5105,7 +5155,7 @@ fn evaluate_ranks_refuses_a_held_streamline_as_unsupported() {
         "id": "sl", "op": "create_streamline",
         "params": {
             "structure": "Test", "assignment_mode": "sponsor_stream",
-            "freeze_on_demotion": false, "timestamp": 1000
+            "freeze_on_demotion":"no_effect", "timestamp": 1000
         }
     }));
     assert_eq!(parsed["ok"], false, "got: {}", parsed);
@@ -5183,7 +5233,7 @@ fn navigation_on_a_streamline_names_its_type() {
             "id": "sl", "op": "create_streamline",
             "params": {
                 "structure": "Held", "assignment_mode": "sponsor_stream",
-                "freeze_on_demotion": false, "timestamp": 1000
+                "freeze_on_demotion":"no_effect", "timestamp": 1000
             }
         }),
         "operation not supported for streamline structures",
@@ -8138,7 +8188,7 @@ fn streamline_enrols_again_after_its_last_stream_was_destroyed() {
     for (id, req) in [
         (
             "c",
-            r#"{"id":"c","op":"create_streamline","params":{"structure":"Gone","assignment_mode":"sponsor_stream","freeze_on_demotion":false,"timestamp":1000}}"#,
+            r#"{"id":"c","op":"create_streamline","params":{"structure":"Gone","assignment_mode":"sponsor_stream","freeze_on_demotion":"no_effect","timestamp":1000}}"#,
         ),
         (
             "a1",

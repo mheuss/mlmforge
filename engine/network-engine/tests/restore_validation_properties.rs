@@ -3,6 +3,7 @@ mod common;
 use std::collections::HashSet;
 
 use common::streamline_ops::{Op, fresh_id, ops, streamline_config, streamline_step};
+use network_engine::config::streamline::FreezeOnDemotion;
 use network_engine::streamline::engine::StreamlineEngine;
 use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::change::{ChangeError, ChangeSets, Step, StepRefusal};
@@ -285,7 +286,7 @@ proptest! {
     fn streamline_mutators_leave_a_restorable_engine(
         round_robin in any::<bool>(),
         choice in any::<bool>(),
-        freeze in any::<bool>(),
+        freeze in prop_oneof![Just(FreezeOnDemotion::FreezeOwner), Just(FreezeOnDemotion::NoEffect)],
         ops in ops(),
     ) {
         let mut engine = StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
@@ -314,7 +315,7 @@ proptest! {
     fn streamline_restored_engine_tracks_the_original(
         round_robin in any::<bool>(),
         choice in any::<bool>(),
-        freeze in any::<bool>(),
+        freeze in prop_oneof![Just(FreezeOnDemotion::FreezeOwner), Just(FreezeOnDemotion::NoEffect)],
         ops in ops(),
         split in 0usize..80,
     ) {

@@ -240,7 +240,7 @@ mod tests {
     use super::*;
     use crate::commission::test_helpers;
     use crate::config::streamline::{
-        StreamAssignmentMode, StreamlineCommissionConfig, StreamlineLevel,
+        FreezeOnDemotion, StreamAssignmentMode, StreamlineCommissionConfig, StreamlineLevel,
     };
     use crate::streamline::engine::StreamlineConfig;
     use crate::{assert_d, d};
@@ -265,7 +265,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         for i in 1..=n_members {
@@ -299,7 +299,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -615,7 +615,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: true,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -769,7 +769,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: true,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -867,7 +867,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -974,7 +974,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -1744,7 +1744,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: false,
+            freeze_on_demotion: FreezeOnDemotion::NoEffect,
         };
         let mut fresh = StreamlineEngine::new(config.clone(), 1000);
         fresh
@@ -1930,7 +1930,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -2060,7 +2060,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: true,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         let (a, b, c) = (test_uuid(1), test_uuid(2), test_uuid(3));

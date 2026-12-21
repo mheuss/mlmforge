@@ -188,7 +188,7 @@
             },
             "assignment_mode": "sponsor_stream",
             "per_enrollment_choice": false,
-            "freeze_on_demotion": true
+            "freeze_on_demotion": "freeze_owner"
           },
           "volume_to_dollar_multiplier": null
         }

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use network_engine::commission::{
     CommissionCalculationResult, DistributorSnapshot, VolumeSource, calculate_streamline,
 };
-use network_engine::config::streamline::StreamAssignmentMode;
+use network_engine::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
 use network_engine::config::{CompensationPlan, StreamlineStructureConfig, StructureConfig};
 use network_engine::serde_helpers::null_as_empty;
 use network_engine::streamline::StreamlineEngine;
@@ -93,14 +93,10 @@ pub(crate) fn handle_create_streamline(state: &mut WorkerState, request: &Reques
         assignment_mode: Option<String>,
         #[serde(default)]
         enrollment_stream_choice: bool,
-        #[serde(default = "default_true")]
-        freeze_on_demotion: bool,
+        #[serde(default)]
+        freeze_on_demotion: FreezeOnDemotion,
         #[serde(default)]
         timestamp: i64,
-    }
-
-    fn default_true() -> bool {
-        true
     }
 
     let params: Params = match parse_params_as(&request.params) {

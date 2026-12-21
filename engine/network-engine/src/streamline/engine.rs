@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::config::streamline::StreamAssignmentMode;
+use crate::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
 use crate::tree::unilevel::UnilevelTree;
 
 use super::error::StreamlineError;
@@ -43,8 +43,8 @@ pub struct StreamlineConfig {
     pub assignment_mode: StreamAssignmentMode,
     /// Whether sponsors can choose a stream for each enrollment.
     pub enrollment_stream_choice: bool,
-    /// Whether excess streams freeze on demotion (vs destroyed).
-    pub freeze_on_demotion: bool,
+    /// What a demotion does to the owner's excess streams.
+    pub freeze_on_demotion: FreezeOnDemotion,
 }
 
 /// Manages all streams for a single streamline structure.
@@ -885,7 +885,7 @@ impl StreamlineEngine {
                 .collect();
             unfrozen_ids.reverse(); // newest first
 
-            if self.config.freeze_on_demotion {
+            if self.config.freeze_on_demotion == FreezeOnDemotion::FreezeOwner {
                 for &id in unfrozen_ids.iter().take(to_remove as usize) {
                     if let Some(stream) = self.streams.get_mut(&id) {
                         stream.frozen = true;
@@ -1169,7 +1169,7 @@ mod tests {
         StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         }
     }
 
@@ -1177,7 +1177,7 @@ mod tests {
         StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: true,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         }
     }
 
@@ -1185,7 +1185,7 @@ mod tests {
         StreamlineConfig {
             assignment_mode: StreamAssignmentMode::RoundRobin,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         }
     }
 
@@ -2876,7 +2876,7 @@ mod tests {
         StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: false,
+            freeze_on_demotion: FreezeOnDemotion::NoEffect,
         }
     }
 

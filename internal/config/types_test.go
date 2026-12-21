@@ -433,7 +433,7 @@ func TestAdditionalPerRank_EmptyStaysPresent(t *testing.T) {
 	var s StreamConfig
 	require.NoError(t, yaml.Unmarshal([]byte(
 		"additional_per_rank: {}\nassignment_mode: round_robin\n"+
-			"per_enrollment_choice: false\nfreeze_on_demotion: false"), &s))
+			"per_enrollment_choice: false\nfreeze_on_demotion: no_effect"), &s))
 	data, err := json.Marshal(s)
 	require.NoError(t, err)
 	var m map[string]json.RawMessage

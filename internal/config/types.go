@@ -488,8 +488,17 @@ type StreamConfig struct {
 	AdditionalPerRank   map[string]uint8 `yaml:"additional_per_rank" json:"additional_per_rank"`
 	AssignmentMode      string           `yaml:"assignment_mode" json:"assignment_mode"`
 	PerEnrollmentChoice bool             `yaml:"per_enrollment_choice" json:"per_enrollment_choice"`
-	FreezeOnDemotion    bool             `yaml:"freeze_on_demotion" json:"freeze_on_demotion"`
+	FreezeOnDemotion    FreezeOnDemotion `yaml:"freeze_on_demotion" json:"freeze_on_demotion"`
 }
+
+// FreezeOnDemotion names what a demotion does to the owner's excess streams.
+type FreezeOnDemotion string
+
+// The values a plan may give freeze_on_demotion.
+const (
+	FreezeOnDemotionFreezeOwner FreezeOnDemotion = "freeze_owner"
+	FreezeOnDemotionNoEffect    FreezeOnDemotion = "no_effect"
+)
 
 // --- Matrix ---
 

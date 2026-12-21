@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1664,7 +1665,7 @@ func TestEngineClient_CalculateStreamline(t *testing.T) {
 
 	// 1. Create the streamline and build a 2-member sponsor chain:
 	//    member1 is the stream root, member2 sits one level below it.
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, true, 1000)
+	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
 	require.NoError(t, err)
 
 	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
@@ -2616,7 +2617,7 @@ func TestEngineClient_StreamlineLifecycle(t *testing.T) {
 	user3 := "00000000-0000-0000-0000-000000000013"
 
 	// Create streamline.
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, true, 1000)
+	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
 	require.NoError(t, err)
 
 	// Add 3 members.
@@ -2668,7 +2669,7 @@ func TestEngineClient_StreamlineExpandFreeze(t *testing.T) {
 	structure := "TestStreamline"
 	user1 := "00000000-0000-0000-0000-000000000011"
 
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, true, 1000)
+	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
 	require.NoError(t, err)
 
 	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
@@ -2706,7 +2707,7 @@ func TestEngineClient_StreamlineRemoveMember(t *testing.T) {
 	user1 := "00000000-0000-0000-0000-000000000011"
 	user2 := "00000000-0000-0000-0000-000000000012"
 
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, true, 1000)
+	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
 	require.NoError(t, err)
 
 	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
@@ -2739,7 +2740,7 @@ func TestEngineClient_StreamlineSnapshotRoundTrip(t *testing.T) {
 	structure := "TestStreamline"
 	user1 := "00000000-0000-0000-0000-000000000011"
 
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, true, 1000)
+	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
 	require.NoError(t, err)
 
 	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{

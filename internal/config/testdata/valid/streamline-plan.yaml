@@ -98,7 +98,7 @@ structures:
       streams:
         assignment_mode: sponsor_stream
         per_enrollment_choice: false
-        freeze_on_demotion: true
+        freeze_on_demotion: freeze_owner
         additional_per_rank:
           Team Lead: 1
           Director: 2

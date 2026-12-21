@@ -1,6 +1,6 @@
 //! Random operations over a streamline engine, shared by property tests.
 
-use network_engine::config::streamline::StreamAssignmentMode;
+use network_engine::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
 use network_engine::streamline::StreamlineError;
 use network_engine::streamline::engine::{StreamlineConfig, StreamlineEngine};
 use proptest::prelude::*;
@@ -96,7 +96,11 @@ pub fn streamline_step(
     live.retain(|u| engine.contains_member(*u));
 }
 
-pub fn streamline_config(round_robin: bool, choice: bool, freeze: bool) -> StreamlineConfig {
+pub fn streamline_config(
+    round_robin: bool,
+    choice: bool,
+    freeze: FreezeOnDemotion,
+) -> StreamlineConfig {
     StreamlineConfig {
         assignment_mode: if round_robin {
             StreamAssignmentMode::RoundRobin

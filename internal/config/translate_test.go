@@ -470,7 +470,7 @@ func TestTranslateStreamlineConfigWithStreams(t *testing.T) {
 			AdditionalPerRank:   map[string]uint8{"silver": 1, "gold": 2},
 			AssignmentMode:      "round_robin",
 			PerEnrollmentChoice: true,
-			FreezeOnDemotion:    true,
+			FreezeOnDemotion:    FreezeOnDemotionFreezeOwner,
 		},
 	}
 
@@ -493,7 +493,7 @@ func TestTranslateStreamlineConfigWithStreams(t *testing.T) {
 	streams := sc["streams"].(map[string]any)
 	assert.Equal(t, "round_robin", streams["assignment_mode"])
 	assert.Equal(t, true, streams["per_enrollment_choice"])
-	assert.Equal(t, true, streams["freeze_on_demotion"])
+	assert.Equal(t, "freeze_owner", streams["freeze_on_demotion"])
 
 	apr := streams["additional_per_rank"].(map[string]any)
 	assert.Equal(t, float64(1), apr["silver"])

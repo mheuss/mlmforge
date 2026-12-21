@@ -31,7 +31,7 @@
                 {
                     "assignment_mode": "sponsor_stream",
                     "enrollment_stream_choice": false,
-                    "freeze_on_demotion": true
+                    "freeze_on_demotion": "freeze_owner"
                 }
             ]
         }

@@ -77,10 +77,7 @@ pub struct StreamlineLevel {
 
 /// Multi-stream configuration for streamline plans.
 ///
-/// Higher ranks earn additional streams, each an independent
-/// commission chain. On rank demotion, excess streams either freeze or
-/// are destroyed. `freeze_on_demotion` picks which. Frozen streams lose
-/// commission eligibility but retain positions.
+/// Higher ranks earn additional streams, each an independent commission chain.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StreamConfig {
     /// Rank name to number of additional streams unlocked at that rank.
@@ -108,11 +105,8 @@ pub struct StreamConfig {
     #[serde(rename = "per_enrollment_choice")]
     pub enrollment_stream_choice: bool,
 
-    /// When true, excess streams freeze on rank demotion.
-    ///
-    /// Frozen streams retain positions but lose commission eligibility.
-    /// When false, excess streams are destroyed on demotion.
-    pub freeze_on_demotion: bool,
+    /// What a demotion does to the owner's excess streams.
+    pub freeze_on_demotion: FreezeOnDemotion,
 }
 
 /// How new enrollees are assigned to a sponsor's streams.
@@ -134,6 +128,17 @@ pub enum StreamAssignmentMode {
     ///
     /// Balances stream sizes automatically. Reduces manual management.
     RoundRobin,
+}
+
+/// What a demotion does to the owner's streams beyond their new allowance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FreezeOnDemotion {
+    /// The owner is withheld from earning and recruiting in each excess stream.
+    #[default]
+    FreezeOwner,
+    /// A demotion changes nothing in the owner's streams.
+    NoEffect,
 }
 
 #[cfg(test)]
@@ -161,7 +166,7 @@ mod tests {
                 },
                 "assignment_mode": "round_robin",
                 "per_enrollment_choice": true,
-                "freeze_on_demotion": true
+                "freeze_on_demotion": "freeze_owner"
             }
         }"#;
         let config: StreamlineCommissionConfig = serde_json::from_str(json).unwrap();
@@ -185,7 +190,7 @@ mod tests {
             StreamAssignmentMode::RoundRobin
         ));
         assert!(stream_cfg.enrollment_stream_choice);
-        assert!(stream_cfg.freeze_on_demotion);
+        assert_eq!(stream_cfg.freeze_on_demotion, FreezeOnDemotion::FreezeOwner);
     }
 
     #[test]
@@ -212,7 +217,7 @@ mod tests {
             },
             "assignment_mode": "sponsor_stream",
             "per_enrollment_choice": false,
-            "freeze_on_demotion": false
+            "freeze_on_demotion": "no_effect"
         }"#;
         let config: StreamConfig = serde_json::from_str(json).unwrap();
         assert_eq!(config.additional_streams.len(), 4);
@@ -225,7 +230,7 @@ mod tests {
             StreamAssignmentMode::SponsorStream
         ));
         assert!(!config.enrollment_stream_choice);
-        assert!(!config.freeze_on_demotion);
+        assert_eq!(config.freeze_on_demotion, FreezeOnDemotion::NoEffect);
     }
 
     #[test]
@@ -261,5 +266,20 @@ mod tests {
         assert_eq!(config.levels[1].min_rank, "bronze");
         assert_d!(config.levels[1].percent, 0.05);
         assert!(config.stream_config.is_none());
+    }
+
+    #[test]
+    fn freeze_on_demotion_reads_its_named_values() {
+        let owner: FreezeOnDemotion = serde_json::from_str(r#""freeze_owner""#).unwrap();
+        let none: FreezeOnDemotion = serde_json::from_str(r#""no_effect""#).unwrap();
+        assert_eq!(owner, FreezeOnDemotion::FreezeOwner);
+        assert_eq!(none, FreezeOnDemotion::NoEffect);
+        assert_eq!(FreezeOnDemotion::default(), FreezeOnDemotion::FreezeOwner);
+    }
+
+    #[test]
+    fn freeze_on_demotion_refuses_a_bool() {
+        assert!(serde_json::from_str::<FreezeOnDemotion>("true").is_err());
+        assert!(serde_json::from_str::<FreezeOnDemotion>("false").is_err());
     }
 }

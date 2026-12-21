@@ -334,7 +334,7 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
 mod tests {
     use super::*;
     use network_engine::config::board_plan::BoardPlanConfig;
-    use network_engine::config::streamline::StreamAssignmentMode;
+    use network_engine::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
     use network_engine::streamline::engine::StreamlineConfig;
 
     /// Returns one empty structure of every `TreeInstance` variant.
@@ -349,7 +349,7 @@ mod tests {
         let streamline_config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::RoundRobin,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let structures = vec![
             TreeInstance::Unilevel(UnilevelTree::new()),

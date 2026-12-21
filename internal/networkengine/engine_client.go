@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/mlmforge/mlmforge/internal/config"
 )
 
 // expectedProtocolVersion is the NDJSON wire semantics this client is built
@@ -732,7 +734,7 @@ func (c *EngineClient) CalculateBoardCommissions(ctx context.Context, req Calcul
 // --- Streamline methods ---
 
 // CreateStreamline creates a streamline structure in the engine.
-func (c *EngineClient) CreateStreamline(ctx context.Context, structure string, assignmentMode string, enrollmentStreamChoice bool, freezeOnDemotion bool, timestamp int64) error {
+func (c *EngineClient) CreateStreamline(ctx context.Context, structure string, assignmentMode string, enrollmentStreamChoice bool, freezeOnDemotion config.FreezeOnDemotion, timestamp int64) error {
 	_, err := c.call(ctx, "create_streamline", map[string]any{
 		"structure":                structure,
 		"assignment_mode":          assignmentMode,

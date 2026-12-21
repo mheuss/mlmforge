@@ -547,6 +547,33 @@ func TestSchemaRequiresAdditionalPerRank(t *testing.T) {
 	assert.True(t, found, "expected a schema_violation for missing additional_per_rank, got %+v", errs)
 }
 
+// TestSchemaFreezeOnDemotionTakesNamedValues verifies the schema accepts the
+// two named values and refuses a boolean.
+func TestSchemaFreezeOnDemotionTakesNamedValues(t *testing.T) {
+	p, err := NewPipeline(schemaPath(t))
+	require.NoError(t, err)
+	base := readFixture(t, "valid/streamline-plan.yaml")
+	require.Empty(t, p.validateSchema(base), "base fixture should validate cleanly")
+
+	noEffect := replaceInYAML(t, base, "freeze_on_demotion: freeze_owner", "freeze_on_demotion: no_effect")
+	assert.Empty(t, p.validateSchema(noEffect), "no_effect should pass the schema gate")
+
+	unknown := replaceInYAML(t, base, "freeze_on_demotion: freeze_owner", "freeze_on_demotion: freeze")
+	require.NotEmpty(t, p.validateSchema(unknown), "an unknown value should fail the schema gate")
+
+	boolean := replaceInYAML(t, base, "freeze_on_demotion: freeze_owner", "freeze_on_demotion: true")
+	errs := p.validateSchema(boolean)
+	require.NotEmpty(t, errs, "a boolean freeze_on_demotion should fail the schema gate")
+	found := false
+	for _, e := range errs {
+		if e.Code == "schema_violation" {
+			found = true
+			assert.Equal(t, SeverityError, e.Severity)
+		}
+	}
+	assert.True(t, found, "expected a schema_violation for a boolean, got %+v", errs)
+}
+
 func TestSchemaRejectsLegQualityBadPredicate(t *testing.T) {
 	p, err := NewPipeline(schemaPath(t))
 	require.NoError(t, err)

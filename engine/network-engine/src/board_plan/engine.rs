@@ -10,7 +10,9 @@ use crate::snapshot::{MAX_RESTORED_BOARD_SEQ, SnapshotConsistencyError};
 
 use super::board::{self, Board};
 use super::error::BoardPlanError;
-use super::types::{AddMemberResult, BoardSummary, CycleEvent, RemoveMemberResult};
+use super::types::{
+    AddMemberResult, BoardSummary, CycleEvent, CycledMemberOutcome, RemoveMemberResult,
+};
 
 /// Manages all boards for a single board plan structure.
 ///
@@ -618,6 +620,31 @@ impl BoardPlanEngine {
         moved
     }
 
+    /// Seats a cycled member again, or queues them when no board has room.
+    fn re_enter(
+        &mut self,
+        cycled_member: Uuid,
+        timestamp: i64,
+    ) -> (Option<Uuid>, CycledMemberOutcome) {
+        let sponsor_id = self
+            .sponsor_map
+            .get(&cycled_member)
+            .copied()
+            .unwrap_or(cycled_member);
+        if let Ok(target_board_id) = self.find_placement_board(sponsor_id) {
+            if let Some(target) = self.boards.get_mut(&target_board_id) {
+                if let Some(pos) = target.first_open_position() {
+                    target.positions[pos] = Some(cycled_member);
+                    target.last_activity_at = timestamp;
+                    self.member_boards.insert(cycled_member, target_board_id);
+                    return (Some(target_board_id), CycledMemberOutcome::Reentered);
+                }
+            }
+        }
+        self.displaced_members.push(cycled_member);
+        (None, CycledMemberOutcome::Waiting)
+    }
+
     /// Processes cycling when a board fills.
     ///
     /// When a board is full, the root (position 0) cycles out and
@@ -665,37 +692,10 @@ impl BoardPlanEngine {
         self.member_boards.remove(&cycled_member);
 
         // Re-enter the cycled member, or let them finish.
-        let re_entry_board = if self.config.re_entry_enabled {
-            let sponsor_id = self
-                .sponsor_map
-                .get(&cycled_member)
-                .copied()
-                .unwrap_or(cycled_member);
-            match self.find_placement_board(sponsor_id) {
-                Ok(target_board_id) => {
-                    let target = self.boards.get_mut(&target_board_id);
-                    if let Some(target) = target {
-                        if let Some(pos) = target.first_open_position() {
-                            target.positions[pos] = Some(cycled_member);
-                            target.last_activity_at = timestamp;
-                            self.member_boards.insert(cycled_member, target_board_id);
-                            Some(target_board_id)
-                        } else {
-                            self.displaced_members.push(cycled_member);
-                            None
-                        }
-                    } else {
-                        self.displaced_members.push(cycled_member);
-                        None
-                    }
-                }
-                Err(_) => {
-                    self.displaced_members.push(cycled_member);
-                    None
-                }
-            }
+        let (re_entry_board, cycled_member_outcome) = if self.config.re_entry_enabled {
+            self.re_enter(cycled_member, timestamp)
         } else {
-            None
+            (None, CycledMemberOutcome::Finished)
         };
 
         // Emit cycle event.
@@ -704,6 +704,7 @@ impl BoardPlanEngine {
             cycled_member,
             new_boards: new_board_ids.clone(),
             re_entry_board,
+            cycled_member_outcome,
         });
 
         // Cascade: check if the re-entry board is now full.
@@ -2546,6 +2547,41 @@ mod tests {
     }
 
     #[test]
+    fn a_cycle_with_reentry_reports_reentered() {
+        let mut engine = BoardPlanEngine::new(2, 2, test_config(), 1000).unwrap();
+        let (_, last) = fill_2x2_board(&mut engine);
+        let event = &last.cycle_events[0];
+
+        assert_eq!(event.cycled_member_outcome, CycledMemberOutcome::Reentered);
+        assert!(event.re_entry_board.is_some());
+    }
+
+    #[test]
+    fn a_cycle_without_reentry_reports_finished() {
+        let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
+        let (_, last) = fill_2x2_board(&mut engine);
+        let event = &last.cycle_events[0];
+
+        assert_eq!(event.cycled_member_outcome, CycledMemberOutcome::Finished);
+        assert_eq!(event.re_entry_board, None);
+    }
+
+    #[test]
+    fn a_reentry_with_no_room_reports_waiting() {
+        // Calls re_enter directly, on an engine with no open seat.
+        let (mut engine, _) = engine_from_rows(
+            test_config(),
+            &[[Some(1), Some(2), Some(3)]],
+            &[(1, 1), (2, 1), (3, 1), (9, 1)],
+        );
+
+        let (board, outcome) = engine.re_enter(test_uuid(9), 10);
+
+        assert_eq!((board, outcome), (None, CycledMemberOutcome::Waiting));
+        assert_eq!(engine.displaced_members, vec![test_uuid(9)]);
+    }
+
+    #[test]
     fn cycle_without_reentry_finishes_member() {
         let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
         let (members, _) = fill_2x2_board(&mut engine);
@@ -3199,6 +3235,10 @@ mod tests {
                 .first()
                 .map(|e| (e.board_id, e.cycled_member)),
             Some((full, test_uuid(1)))
+        );
+        assert_eq!(
+            result.cycle_events[0].cycled_member_outcome,
+            CycledMemberOutcome::Finished
         );
         assert_eq!(engine.get_member_board(test_uuid(1)), None);
         assert!(!engine.displaced_members().contains(&test_uuid(1)));

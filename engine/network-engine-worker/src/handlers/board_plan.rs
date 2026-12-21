@@ -590,4 +590,22 @@ mod tests {
         );
         assert!(resp.ok);
     }
+
+    #[test]
+    fn calculate_refuses_an_event_without_an_outcome() {
+        let request: Request = serde_json::from_str(
+            r#"{"id":"bp-2","op":"board_calculate_commissions","params":{"structure":"BoardTest","cycle_events":[{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-000000000001","new_boards":[],"re_entry_board":null}],"period_cycle_counts":{}}}"#,
+        )
+        .unwrap();
+
+        let resp = handle_board_calculate_commissions(&state_with_base_currency("USD"), &request);
+
+        let err = resp.error.expect("expected an error response");
+        assert_eq!(err.code, "INVALID_PARAMS");
+        assert!(
+            err.message.contains("cycled_member_outcome"),
+            "{}",
+            err.message
+        );
+    }
 }

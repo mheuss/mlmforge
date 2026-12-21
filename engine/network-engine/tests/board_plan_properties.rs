@@ -2,7 +2,9 @@ mod common;
 
 use common::uuid_from_index;
 use network_engine::board_plan::board::total_positions;
-use network_engine::board_plan::{BoardPlanEngine, BoardPlanError, CycleEvent};
+use network_engine::board_plan::{
+    BoardPlanEngine, BoardPlanError, CycleEvent, CycledMemberOutcome,
+};
 use network_engine::commission::calculate_board_commissions;
 use network_engine::config::board_plan::{BoardPlanConfig, ReEntryPosition};
 use network_engine::d;
@@ -264,7 +266,13 @@ proptest! {
             match engine.add_member(user, s, 1000 + i as i64) {
                 Ok(result) => {
                     added.push(user);
-                    cycled.extend(result.cycle_events.iter().map(|e| e.cycled_member));
+                    cycled.extend(
+                        result
+                            .cycle_events
+                            .iter()
+                            .filter(|e| e.cycled_member_outcome == CycledMemberOutcome::Finished)
+                            .map(|e| e.cycled_member),
+                    );
                 }
                 Err(_) => break,
             }
@@ -320,6 +328,7 @@ proptest! {
                 cycled_member: member,
                 new_boards: vec![],
                 re_entry_board: None,
+                cycled_member_outcome: CycledMemberOutcome::Finished,
             })
             .collect();
 

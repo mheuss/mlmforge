@@ -442,6 +442,7 @@ func TestContractBoardPlan_CycleOnFill(t *testing.T) {
 
 	// With re-entry enabled, cycled member re-enters a board.
 	assert.NotNil(t, cycleEvent.ReEntryBoard, "cycled member should re-enter with re_entry_enabled")
+	assert.Equal(t, CycledMemberReentered, cycleEvent.CycledMemberOutcome)
 
 	// Verify board list grew. The original board is gone (consumed by
 	// the cycle), and new split boards exist plus the re-entry board.

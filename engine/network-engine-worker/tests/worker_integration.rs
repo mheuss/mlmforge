@@ -3118,6 +3118,7 @@ fn a_promotion_through_expand_streams_restores_placement_and_pay() {
             .map(|v| v.as_u64().unwrap())
             .collect();
         let earned_id = earned[0];
+        let owned_total = 1 + earned.len() as u32;
 
         let demote = common::send_receive(
             &mut worker,
@@ -3127,26 +3128,23 @@ fn a_promotion_through_expand_streams_restores_placement_and_pay() {
             ),
         );
         let demoted: serde_json::Value = serde_json::from_str(&demote).unwrap();
-        let frozen = demoted["result"]["frozen"].as_array().unwrap().len();
-        assert_eq!(
-            frozen,
-            usize::from(value == "freeze_owner"),
-            "{value}: {demote}"
-        );
+        let mut frozen: Vec<u64> = demoted["result"]["frozen"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        frozen.sort_unstable();
+        assert_eq!(frozen.is_empty(), value == "no_effect", "{value}: {demote}");
 
-        let promoted = expand(&mut worker, 2, 2001);
+        let promoted = expand(&mut worker, owned_total, 2001);
         let unfrozen: Vec<u64> = promoted["result"]["unfrozen"]
             .as_array()
             .expect("unfrozen is always present")
             .iter()
             .map(|v| v.as_u64().unwrap())
             .collect();
-        let expected: Vec<u64> = if value == "freeze_owner" {
-            vec![earned_id]
-        } else {
-            vec![]
-        };
-        assert_eq!(unfrozen, expected, "{value}: {promoted}");
+        assert_eq!(unfrozen, frozen, "{value}: {promoted}");
         assert_eq!(
             promoted["result"]["new_stream_ids"],
             serde_json::json!([]),

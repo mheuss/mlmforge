@@ -2701,7 +2701,7 @@ func TestEngineClient_StreamlineExpandFreeze(t *testing.T) {
 		UserID: user1, TotalAllowed: 3, Timestamp: 2001,
 	})
 	require.NoError(t, err)
-	assert.Len(t, promoted.Unfrozen, 2)
+	assert.Equal(t, []uint32{2, 3}, promoted.Unfrozen)
 	assert.Empty(t, promoted.NewStreamIDs)
 }
 

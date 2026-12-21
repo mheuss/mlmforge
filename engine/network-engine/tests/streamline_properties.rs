@@ -645,7 +645,10 @@ fn each_source_pays_each_upline_once_from_one_stream() {
     for round_robin in [false, true] {
         for choice in [false, true] {
             for freeze in [FreezeOnDemotion::FreezeOwner, FreezeOnDemotion::NoEffect] {
-                for _ in 0..128 {
+                for run in 0..128 {
+                    let case = format!(
+                        "round_robin={round_robin} choice={choice} freeze={freeze:?} run={run}"
+                    );
                     let sequence = ops().new_tree(&mut runner).unwrap().current();
                     let mut engine =
                         StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
@@ -670,7 +673,7 @@ fn each_source_pays_each_upline_once_from_one_stream() {
                     let result = calculate_streamline(
                         &engine, &plan, &structure, &snapshots, &volume, &identity,
                     )
-                    .expect("calculation should not fail");
+                    .unwrap_or_else(|e| panic!("{case}: calculation failed: {e}"));
 
                     let owners: HashSet<_> =
                         engine.list_streams().iter().map(|s| s.owner_id).collect();
@@ -689,14 +692,18 @@ fn each_source_pays_each_upline_once_from_one_stream() {
                                     .find(|w| Some(w.index) == e.walk)
                                     .expect("an earning names a walk in the result")
                                     .stream_id
+                                    .expect("a streamline walk names its stream")
                             })
                             .collect();
-                        assert!(streams.len() <= 1, "{source} paid from streams {streams:?}");
+                        assert!(
+                            streams.len() <= 1,
+                            "{case}: {source} paid from streams {streams:?}"
+                        );
                         let earners: HashSet<_> = earnings.iter().map(|e| e.earner_id).collect();
                         assert_eq!(
                             earners.len(),
                             earnings.len(),
-                            "{source} paid an upline twice"
+                            "{case}: {source} paid an upline twice"
                         );
 
                         let below_top = engine

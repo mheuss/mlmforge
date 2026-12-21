@@ -2695,6 +2695,26 @@ func TestEngineClient_StreamlineExpandFreeze(t *testing.T) {
 	stream2, err := client.StreamlineGetStream(ctx, structure, 2)
 	require.NoError(t, err)
 	assert.True(t, stream2.Frozen)
+
+	// Promote back to 3.
+	promoted, err := client.StreamlineExpandStreams(ctx, structure, StreamlineExpandRequest{
+		UserID: user1, TotalAllowed: 3, Timestamp: 2001,
+	})
+	require.NoError(t, err)
+	assert.Len(t, promoted.Unfrozen, 2)
+	assert.Empty(t, promoted.NewStreamIDs)
+}
+
+func TestStreamlineExpandResultRequiresUnfrozen(t *testing.T) {
+	var ok StreamlineExpandResultDTO
+	require.NoError(t, json.Unmarshal([]byte(`{"new_stream_ids":[3],"unfrozen":[]}`), &ok))
+	require.NotNil(t, ok.Unfrozen)
+	assert.Empty(t, ok.Unfrozen)
+
+	for _, raw := range []string{`{"new_stream_ids":[3]}`, `{"new_stream_ids":[3],"unfrozen":null}`} {
+		var got StreamlineExpandResultDTO
+		assert.Error(t, json.Unmarshal([]byte(raw), &got), "%s should be refused", raw)
+	}
 }
 
 func TestEngineClient_StreamlineRemoveMember(t *testing.T) {

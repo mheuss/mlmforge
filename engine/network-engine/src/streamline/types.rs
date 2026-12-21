@@ -20,6 +20,8 @@ pub struct AddMemberResult {
 pub struct ExpansionResult {
     /// IDs of newly created streams.
     pub new_stream_ids: Vec<u32>,
+    /// IDs of streams this expansion unfroze.
+    pub unfrozen: Vec<u32>,
 }
 
 /// Result of freezing/unfreezing streams.

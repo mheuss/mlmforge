@@ -3079,6 +3079,101 @@ fn create_streamline_named(worker: &mut std::process::Child, name: &str) {
     );
 }
 
+fn create_streamline_freezing(worker: &mut std::process::Child, value: &str) {
+    let resp = common::send_receive(
+        worker,
+        &format!(
+            r#"{{"id":"sl-create","op":"create_streamline","params":{{"structure":"{}","assignment_mode":"sponsor_stream","enrollment_stream_choice":true,"freeze_on_demotion":"{}","timestamp":1000}}}}"#,
+            SL_STRUCTURE, value
+        ),
+    );
+    assert!(
+        resp.contains(r#""ok":true"#),
+        "create_streamline failed: {resp}"
+    );
+}
+
+/// A demotion and then a promotion restore placement and pay, under each value.
+#[test]
+fn a_promotion_through_expand_streams_restores_placement_and_pay() {
+    for value in ["freeze_owner", "no_effect"] {
+        let mut worker = common::spawn_worker();
+        load_streamline_test_plan(&mut worker);
+        create_streamline_freezing(&mut worker, value);
+        sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
+        let expand = |worker: &mut std::process::Child, total: u32, ts: i64| {
+            let resp = common::send_receive(
+                worker,
+                &format!(
+                    r#"{{"id":"sl-exp","op":"streamline_expand_streams","params":{{"structure":"{}","user_id":"{}","total_allowed":{},"timestamp":{}}}}}"#,
+                    SL_STRUCTURE, SL_USER1, total, ts
+                ),
+            );
+            serde_json::from_str::<serde_json::Value>(&resp).expect(&resp)
+        };
+        let earned: Vec<u64> = expand(&mut worker, 2, 1002)["result"]["new_stream_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        let earned_id = earned[0];
+
+        let demote = common::send_receive(
+            &mut worker,
+            &format!(
+                r#"{{"id":"sl-dem","op":"streamline_update_allowance","params":{{"structure":"{}","user_id":"{}","total_allowed":1,"timestamp":2000}}}}"#,
+                SL_STRUCTURE, SL_USER1
+            ),
+        );
+        let demoted: serde_json::Value = serde_json::from_str(&demote).unwrap();
+        let frozen = demoted["result"]["frozen"].as_array().unwrap().len();
+        assert_eq!(
+            frozen,
+            usize::from(value == "freeze_owner"),
+            "{value}: {demote}"
+        );
+
+        let promoted = expand(&mut worker, 2, 2001);
+        let unfrozen: Vec<u64> = promoted["result"]["unfrozen"]
+            .as_array()
+            .expect("unfrozen is always present")
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        let expected: Vec<u64> = if value == "freeze_owner" {
+            vec![earned_id]
+        } else {
+            vec![]
+        };
+        assert_eq!(unfrozen, expected, "{value}: {promoted}");
+        assert_eq!(
+            promoted["result"]["new_stream_ids"],
+            serde_json::json!([]),
+            "{value}"
+        );
+
+        let placed = common::send_receive(
+            &mut worker,
+            &format!(
+                r#"{{"id":"sl-m2","op":"streamline_add_member","params":{{"structure":"{}","user_id":"{}","sponsor_id":"{}","timestamp":2002,"stream_id_override":{}}}}}"#,
+                SL_STRUCTURE, SL_USER2, SL_USER1, earned_id
+            ),
+        );
+        assert!(placed.contains(r#""ok":true"#), "{value}: {placed}");
+
+        let paid: serde_json::Value =
+            serde_json::from_str(&calculate_streamline_for(&mut worker, SL_USER2, 100.0)).unwrap();
+        assert_eq!(
+            paid["result"]["earnings"][0]["earner_id"], SL_USER1,
+            "{value}: {paid}"
+        );
+
+        drop(worker.stdin.take());
+        worker.wait().unwrap();
+    }
+}
+
 fn create_streamline(worker: &mut std::process::Child) {
     create_streamline_named(worker, SL_STRUCTURE);
 }

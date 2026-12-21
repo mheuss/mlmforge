@@ -40,6 +40,7 @@ func TestWireTypesNarrowMirrors(t *testing.T) {
 		{"StreamlineAddMemberResultDTO.StreamID", reflect.TypeFor[StreamlineAddMemberResultDTO](), "StreamID", "uint32"},
 		{"StreamlineExpandRequest.TotalAllowed", reflect.TypeFor[StreamlineExpandRequest](), "TotalAllowed", "uint32"},
 		{"StreamlineExpandResultDTO.NewStreamIDs", reflect.TypeFor[StreamlineExpandResultDTO](), "NewStreamIDs", "[]uint32"},
+		{"StreamlineExpandResultDTO.Unfrozen", reflect.TypeFor[StreamlineExpandResultDTO](), "Unfrozen", "[]uint32"},
 		{"StreamlineUpdateAllowanceRequest.TotalAllowed", reflect.TypeFor[StreamlineUpdateAllowanceRequest](), "TotalAllowed", "uint32"},
 		{"StreamlineFreezeResultDTO.Frozen", reflect.TypeFor[StreamlineFreezeResultDTO](), "Frozen", "[]uint32"},
 		{"StreamlineFreezeResultDTO.Unfrozen", reflect.TypeFor[StreamlineFreezeResultDTO](), "Unfrozen", "[]uint32"},

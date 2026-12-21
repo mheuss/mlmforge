@@ -811,10 +811,7 @@ impl StreamlineEngine {
         })
     }
 
-    /// Expands a user's stream count to match their rank allowance.
-    ///
-    /// Go computes the total allowed count from rank config and passes
-    /// it here. The engine is rank-agnostic.
+    /// Raises a user's stream allowance on promotion.
     pub fn expand_streams(
         &mut self,
         user_id: Uuid,
@@ -825,27 +822,10 @@ impl StreamlineEngine {
             return Err(StreamlineError::MemberNotFound(user_id));
         }
 
-        let current_count = self
-            .stream_owners
-            .get(&user_id)
-            .map(|v| v.len() as u32)
-            .unwrap_or(0);
-
-        if total_allowed <= current_count {
-            return Ok(ExpansionResult {
-                new_stream_ids: Vec::new(),
-            });
-        }
-
-        let to_create = total_allowed - current_count;
-        let mut new_ids = Vec::with_capacity(to_create as usize);
-        for _ in 0..to_create {
-            let id = self.create_stream(user_id, timestamp);
-            new_ids.push(id);
-        }
-
+        let (unfrozen, new_stream_ids) = self.raise_allowance(user_id, total_allowed, timestamp);
         Ok(ExpansionResult {
-            new_stream_ids: new_ids,
+            new_stream_ids,
+            unfrozen,
         })
     }
 
@@ -2886,6 +2866,26 @@ mod tests {
         engine.create_stream(test_uuid(1), 1000);
         engine.create_stream(test_uuid(1), 1000);
         engine
+    }
+
+    #[test]
+    fn expand_streams_unfreezes_oldest_first_before_creating() {
+        let mut engine = owner_of_three(default_config());
+        engine
+            .update_stream_allowance(test_uuid(1), 1, 2000)
+            .unwrap();
+
+        let same = engine.expand_streams(test_uuid(1), 3, 2001).unwrap();
+        assert_eq!(same.unfrozen, vec![2, 3]);
+        assert!(same.new_stream_ids.is_empty());
+
+        engine
+            .update_stream_allowance(test_uuid(1), 1, 2002)
+            .unwrap();
+        let more = engine.expand_streams(test_uuid(1), 4, 2003).unwrap();
+        assert_eq!(more.unfrozen, vec![2, 3]);
+        assert_eq!(more.new_stream_ids.len(), 1);
+        assert!(engine.all_streams().all(|s| !s.frozen));
     }
 
     #[test]

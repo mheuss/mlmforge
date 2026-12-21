@@ -3,6 +3,7 @@ package networkengine
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/mlmforge/mlmforge/internal/dec"
 )
@@ -335,6 +336,21 @@ type StreamlineExpandRequest struct {
 // StreamlineExpandResultDTO is the result of stream expansion.
 type StreamlineExpandResultDTO struct {
 	NewStreamIDs []uint32 `json:"new_stream_ids"`
+	Unfrozen     []uint32 `json:"unfrozen"`
+}
+
+// UnmarshalJSON refuses a result whose unfrozen list is absent or null.
+func (r *StreamlineExpandResultDTO) UnmarshalJSON(data []byte) error {
+	type plain StreamlineExpandResultDTO
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	if p.Unfrozen == nil {
+		return fmt.Errorf("streamline_expand_streams result has unfrozen absent or null: %s", data)
+	}
+	*r = StreamlineExpandResultDTO(p)
+	return nil
 }
 
 // StreamlineUpdateAllowanceRequest is the input for freeze/unfreeze.

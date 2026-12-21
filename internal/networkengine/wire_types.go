@@ -3,6 +3,7 @@ package networkengine
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/mlmforge/mlmforge/internal/dec"
 )
@@ -209,13 +210,37 @@ type BoardAddMemberResultDTO struct {
 	CycleEvents *[]CycleEventDTO `json:"cycle_events"`
 }
 
+// CycledMemberOutcome is what happened to the member a board cycle moved out of the top position.
+type CycledMemberOutcome string
+
+const (
+	CycledMemberReentered CycledMemberOutcome = "reentered"
+	CycledMemberWaiting   CycledMemberOutcome = "waiting"
+	CycledMemberFinished  CycledMemberOutcome = "finished"
+)
+
+// UnmarshalJSON refuses any value other than the declared outcomes.
+func (o *CycledMemberOutcome) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return fmt.Errorf("cycled_member_outcome: %w", err)
+	}
+	switch v := CycledMemberOutcome(s); v {
+	case CycledMemberReentered, CycledMemberWaiting, CycledMemberFinished:
+		*o = v
+		return nil
+	}
+	return fmt.Errorf("cycled_member_outcome is %s; expected reentered, waiting or finished", b)
+}
+
 // CycleEventDTO is the wire format for a board cycle event.
 // Matches the Rust CycleEvent struct.
 type CycleEventDTO struct {
-	BoardID      string   `json:"board_id"`
-	CycledMember string   `json:"cycled_member"`
-	NewBoards    []string `json:"new_boards"`
-	ReEntryBoard *string  `json:"re_entry_board"`
+	BoardID             string              `json:"board_id"`
+	CycledMember        string              `json:"cycled_member"`
+	NewBoards           []string            `json:"new_boards"`
+	ReEntryBoard        *string             `json:"re_entry_board"`
+	CycledMemberOutcome CycledMemberOutcome `json:"cycled_member_outcome"`
 }
 
 // BoardRemoveMemberResultDTO is the wire format for removing a member from a board.

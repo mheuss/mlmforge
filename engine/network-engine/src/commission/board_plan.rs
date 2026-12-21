@@ -65,6 +65,7 @@ mod tests {
     use std::num::NonZeroU32;
 
     use super::*;
+    use crate::board_plan::types::CycledMemberOutcome;
 
     fn test_uuid(n: u8) -> Uuid {
         Uuid::from_bytes([n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
@@ -88,6 +89,7 @@ mod tests {
             cycled_member: member,
             new_boards: vec![],
             re_entry_board: None,
+            cycled_member_outcome: CycledMemberOutcome::Finished,
         }
     }
 
@@ -97,6 +99,7 @@ mod tests {
             cycled_member: test_uuid(1),
             new_boards: vec![],
             re_entry_board: None,
+            cycled_member_outcome: CycledMemberOutcome::Finished,
         }
     }
 

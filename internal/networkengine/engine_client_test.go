@@ -2209,7 +2209,8 @@ func TestEngineClient_BoardAddMember_MockResponse(t *testing.T) {
 				"board_id":"board-001",
 				"cycled_member":"00000000-0000-0000-0000-000000000001",
 				"new_boards":["board-002"],
-				"re_entry_board":"board-003"
+				"re_entry_board":"board-003",
+				"cycled_member_outcome":"reentered"
 			}]
 		}`),
 	}
@@ -2218,7 +2219,7 @@ func TestEngineClient_BoardAddMember_MockResponse(t *testing.T) {
 	result, err := client.BoardAddMember(context.Background(), "BoardTest",
 		"00000000-0000-0000-0000-000000000001",
 		"00000000-0000-0000-0000-000000000002",
-		1000)
+		nil, 1000)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -2232,6 +2233,7 @@ func TestEngineClient_BoardAddMember_MockResponse(t *testing.T) {
 	assert.Equal(t, []string{"board-002"}, events[0].NewBoards)
 	require.NotNil(t, events[0].ReEntryBoard)
 	assert.Equal(t, "board-003", *events[0].ReEntryBoard)
+	assert.Equal(t, CycledMemberReentered, events[0].CycledMemberOutcome)
 }
 
 func TestEngineClient_BoardRemoveMember_MockResponse(t *testing.T) {
@@ -2265,7 +2267,8 @@ func TestEngineClient_BoardCompressInactive_MockResponse(t *testing.T) {
 				"board_id":"board-001",
 				"cycled_member":"00000000-0000-0000-0000-000000000002",
 				"new_boards":["board-002"],
-				"re_entry_board":null
+				"re_entry_board":null,
+				"cycled_member_outcome":"finished"
 			}]
 		}`),
 	}
@@ -2285,6 +2288,7 @@ func TestEngineClient_BoardCompressInactive_MockResponse(t *testing.T) {
 	require.Len(t, events, 1)
 	assert.Equal(t, "00000000-0000-0000-0000-000000000002", events[0].CycledMember)
 	assert.Nil(t, events[0].ReEntryBoard)
+	assert.Equal(t, CycledMemberFinished, events[0].CycledMemberOutcome)
 }
 
 func TestEngineClient_BoardDetectStalled_MockResponse(t *testing.T) {
@@ -2346,7 +2350,7 @@ func TestEngineClient_BoardOps_RejectMissingCycleEvents(t *testing.T) {
 			response: `{"board_id":"board-001","position":0}`,
 			call: func(c *EngineClient) error {
 				_, err := c.BoardAddMember(context.Background(), "BoardTest",
-					"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 1000)
+					"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", nil, 1000)
 				return err
 			},
 		},
@@ -2487,10 +2491,11 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 		StructureName: "BoardTest",
 		CycleEvents: []CycleEventDTO{
 			{
-				BoardID:      "board-001",
-				CycledMember: "00000000-0000-0000-0000-000000000001",
-				NewBoards:    []string{"board-002"},
-				ReEntryBoard: nil,
+				BoardID:             "board-001",
+				CycledMember:        "00000000-0000-0000-0000-000000000001",
+				NewBoards:           []string{"board-002"},
+				ReEntryBoard:        nil,
+				CycledMemberOutcome: CycledMemberFinished,
 			},
 		},
 		PeriodCycleCounts: map[string]uint32{
@@ -2511,7 +2516,8 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 			"board_id": "board-001",
 			"cycled_member": "00000000-0000-0000-0000-000000000001",
 			"new_boards": ["board-002"],
-			"re_entry_board": null
+			"re_entry_board": null,
+			"cycled_member_outcome": "finished"
 		}],
 		"period_cycle_counts": {"00000000-0000-0000-0000-000000000001": 2}
 	}`, string(mock.lastParams))
@@ -2976,4 +2982,118 @@ func TestEngineClient_EvaluateRanks_OmitsEmptyHistory(t *testing.T) {
 		"distributors": {},
 		"volume_sources": []
 	}`, string(mock.lastParams))
+}
+
+func TestEngineClient_BoardOps_RejectABadCycledMemberOutcome(t *testing.T) {
+	event := func(outcome string) string {
+		return `{"board_id":"board-001","cycled_member":"00000000-0000-0000-0000-000000000001","new_boards":[],"re_entry_board":null` + outcome + `}`
+	}
+	outcomes := map[string]string{
+		"missing": "",
+		"empty":   `,"cycled_member_outcome":""`,
+		"unknown": `,"cycled_member_outcome":"promoted"`,
+		"null":    `,"cycled_member_outcome":null`,
+	}
+	ops := []struct {
+		name string
+		body func(events string) string
+		call func(*EngineClient) error
+	}{
+		{
+			name: "board_add_member",
+			body: func(e string) string { return `{"board_id":"board-001","position":0,"cycle_events":[` + e + `]}` },
+			call: func(c *EngineClient) error {
+				_, err := c.BoardAddMember(context.Background(), "BoardTest",
+					"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", nil, 1000)
+				return err
+			},
+		},
+		{
+			name: "board_remove_member",
+			body: func(e string) string { return `{"compacted":[],"cycle_events":[` + e + `]}` },
+			call: func(c *EngineClient) error {
+				_, err := c.BoardRemoveMember(context.Background(), "BoardTest",
+					"00000000-0000-0000-0000-000000000001", 2000)
+				return err
+			},
+		},
+		{
+			name: "board_compress_inactive",
+			body: func(e string) string { return `{"compressed":[],"cycle_events":[` + e + `]}` },
+			call: func(c *EngineClient) error {
+				_, err := c.BoardCompressInactive(context.Background(), "BoardTest",
+					[]string{"00000000-0000-0000-0000-000000000001"}, 3000)
+				return err
+			},
+		},
+		{
+			name: "board_dissolve",
+			body: func(e string) string {
+				return `{"dissolved_board_id":"board-001","displaced_members":[],"cycle_events":[` + e + `]}`
+			},
+			call: func(c *EngineClient) error {
+				_, err := c.BoardDissolve(context.Background(), "BoardTest", "board-001", 4000)
+				return err
+			},
+		},
+	}
+	for _, op := range ops {
+		for name, outcome := range outcomes {
+			t.Run(op.name+"/"+name, func(t *testing.T) {
+				mock := &mockTransport{response: json.RawMessage(op.body(event(outcome)))}
+				client := newEngineClientWithTransport(mock)
+
+				err := op.call(client)
+
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "cycled_member_outcome")
+			})
+		}
+	}
+}
+
+func TestCycleEventDTO_DecodesEveryOutcome(t *testing.T) {
+	for _, want := range []CycledMemberOutcome{CycledMemberReentered, CycledMemberWaiting, CycledMemberFinished} {
+		t.Run(string(want), func(t *testing.T) {
+			body := `{"compacted":[],"cycle_events":[{"board_id":"board-001","cycled_member":"00000000-0000-0000-0000-000000000001","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"` + string(want) + `"}]}`
+			client := newEngineClientWithTransport(&mockTransport{response: json.RawMessage(body)})
+
+			result, err := client.BoardRemoveMember(context.Background(), "BoardTest",
+				"00000000-0000-0000-0000-000000000001", 2000)
+
+			require.NoError(t, err)
+			assert.Equal(t, want, (*result.CycleEvents)[0].CycledMemberOutcome)
+		})
+	}
+}
+
+func TestCycledMemberOutcome_RefusalStatesTheWireValue(t *testing.T) {
+	var o CycledMemberOutcome
+
+	err := json.Unmarshal([]byte(`null`), &o)
+
+	require.Error(t, err)
+	assert.Equal(t, "cycled_member_outcome is null; expected reentered, waiting or finished", err.Error())
+}
+
+func TestEngineClient_BoardAddMember_SendsUplineOnlyWhenSet(t *testing.T) {
+	response := json.RawMessage(`{"board_id":"board-001","position":0,"cycle_events":[]}`)
+	for name, tc := range map[string]struct {
+		upline []string
+		want   string
+	}{
+		"nil":   {upline: nil, want: `{"structure":"BoardTest","user_id":"u","sponsor_id":"s","timestamp":1}`},
+		"empty": {upline: []string{}, want: `{"structure":"BoardTest","user_id":"u","sponsor_id":"s","timestamp":1}`},
+		"set":   {upline: []string{"a", "b"}, want: `{"structure":"BoardTest","user_id":"u","sponsor_id":"s","upline":["a","b"],"timestamp":1}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &mockTransport{response: response}
+			client := newEngineClientWithTransport(mock)
+
+			_, err := client.BoardAddMember(context.Background(), "BoardTest", "u", "s", tc.upline, 1)
+
+			require.NoError(t, err)
+			assert.JSONEq(t, tc.want, string(mock.lastParams))
+		})
+	}
 }

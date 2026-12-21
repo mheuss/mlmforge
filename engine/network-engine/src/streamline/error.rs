@@ -21,7 +21,7 @@ pub enum StreamlineError {
     #[error("stream not found: {0}")]
     StreamNotFound(u32),
 
-    #[error("stream {0} is frozen and cannot accept new members")]
+    #[error("stream {0} is frozen against its owner")]
     StreamFrozen(u32),
 
     #[error("sponsor {0} does not sit in stream {1}")]

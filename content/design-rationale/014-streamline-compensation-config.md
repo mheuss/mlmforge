@@ -77,7 +77,7 @@ When a distributor is demoted and has more streams than their new rank allows, t
 | Behavior | What happens |
 |----------|-------------|
 | Existing positions remain | No tree restructuring. Nobody moves. |
-| No new enrollments | Frozen streams do not accept new recruits. |
+| No new enrollments | A frozen stream's owner cannot recruit into it. Other members can. |
 | Commission eligibility lost | The distributor does not earn on frozen streams. |
 | Reversible | If the rank is regained, streams unfreeze immediately. |
 
@@ -89,8 +89,8 @@ How new recruits are assigned to a sponsor's streams.
 
 | Option | Values | What it controls |
 |--------|--------|-----------------|
-| **Assignment mode** | `sponsor_stream` or `round_robin` | Default assignment strategy. Sponsor stream: the recruit joins the first unfrozen stream the sponsor sits in, starting with the stream the sponsor joined. Round robin: the recruit joins the unfrozen stream the sponsor sits in that has the fewest members. |
-| **Per-enrollment choice** | boolean | Whether the sponsor can name any unfrozen stream they sit in for a specific enrollment. The assignment mode is the fallback when no choice is made. |
+| **Assignment mode** | `sponsor_stream` or `round_robin` | Default assignment strategy. Sponsor stream: the recruit joins the first stream the sponsor sits in that does not withhold them, starting with the stream the sponsor joined. Round robin: the recruit joins the stream with the fewest members, among the streams the sponsor sits in that do not withhold them. |
+| **Per-enrollment choice** | boolean | Whether the sponsor can name any stream they sit in that does not withhold them for a specific enrollment. The assignment mode is the fallback when no choice is made. |
 
 Per-enrollment choice gives sponsors control over which streams to grow. A sponsor with 5 streams might want to focus new recruits into streams 2 and 3 to build momentum, while leaving stream 1 (which is already deep) alone.
 
@@ -112,7 +112,7 @@ Three decisions are each made in one function, so a plan setting can choose anot
 
 | Decision | Built | Other options |
 |---|---|---|
-| Which streams a recruit may join | The unfrozen streams the sponsor sits in | Owned streams first under round robin. The sponsor's newest earned stream under sponsor stream. Round robin without the joined stream. A per-member target stream |
+| Which streams a recruit may join | The streams the sponsor sits in that do not withhold them | Owned streams first under round robin. The sponsor's newest earned stream under sponsor stream. Round robin without the joined stream. A per-member target stream |
 | What happens to an owner's streams when the owner leaves | No owner, or deleted if empty | Transfer to the new top member. Transfer to the leaver's own sponsor |
 | How active legs are counted | Per person, across streams | Per stream |
 

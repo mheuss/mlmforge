@@ -126,7 +126,7 @@ a name, such as `POSITION_REQUIRED`. The engine's refusals arrive inside
 | Code | Meaning |
 |------|---------|
 | `STREAM_NOT_FOUND` | Named stream does not exist in the structure |
-| `STREAM_FROZEN` | Stream is frozen after a rank demotion and cannot take placements |
+| `STREAM_FROZEN` | The sponsor owns the named stream, and a demotion froze it |
 | `STREAM_CHOICE_NOT_ALLOWED` | Caller supplied a stream but the config does not permit enrollment stream choice |
 | `SPONSOR_NOT_IN_STREAM` | Sponsor does not sit in the stream they named |
 | `NO_STREAMS_AVAILABLE` | No stream can take the placement |

@@ -2727,33 +2727,35 @@ mod tests {
 
     #[test]
     fn a_round_robin_owner_skips_their_frozen_stream() {
-        let mut engine = StreamlineEngine::new(round_robin_config(), 1000);
+        let config = StreamlineConfig {
+            assignment_mode: StreamAssignmentMode::RoundRobin,
+            ..choice_config()
+        };
+        let mut engine = StreamlineEngine::new(config, 1000);
         engine
             .add_member(test_uuid(1), test_uuid(99), 1000, None)
             .unwrap();
         engine.expand_streams(test_uuid(1), 3, 1001).unwrap();
+        for (n, stream) in [(2, 1), (3, 1), (4, 2)] {
+            engine
+                .add_member(test_uuid(n), test_uuid(1), 1000 + n as i64, Some(stream))
+                .unwrap();
+        }
         engine
-            .add_member(test_uuid(2), test_uuid(1), 1002, None)
+            .update_stream_allowance(test_uuid(1), 2, 2000)
             .unwrap();
-        engine
-            .add_member(test_uuid(3), test_uuid(1), 1003, None)
-            .unwrap();
-        engine
-            .update_stream_allowance(test_uuid(1), 1, 2000)
-            .unwrap();
-        assert!(engine.get_stream(3).unwrap().frozen);
-        let sizes: Vec<(u32, usize)> = engine
+        let state: Vec<(u32, usize, bool)> = engine
             .list_streams()
             .iter()
-            .map(|stream| (stream.id, stream.member_count))
+            .map(|stream| (stream.id, stream.member_count, stream.frozen))
             .collect();
-        assert_eq!(sizes, vec![(1, 2), (2, 2), (3, 1)]);
+        assert_eq!(state, vec![(1, 3, false), (2, 2, false), (3, 1, true)]);
 
         let result = engine
-            .add_member(test_uuid(4), test_uuid(1), 2001, None)
+            .add_member(test_uuid(5), test_uuid(1), 2001, None)
             .unwrap();
 
-        assert_eq!((result.stream_id, result.position), (1, 2));
+        assert_eq!((result.stream_id, result.position), (2, 2));
     }
 
     #[test]

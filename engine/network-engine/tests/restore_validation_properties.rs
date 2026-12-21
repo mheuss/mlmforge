@@ -338,8 +338,10 @@ fn streamline_generator_reaches_every_restore_shape() {
         mut ownerless,
         mut two_owned,
         mut removal_after_expand,
+        mut frozen_owner_left,
+        mut multi_seat_removed,
         mut cases,
-    ) = (0, 0, 0, 0, 0, 0);
+    ) = (0, 0, 0, 0, 0, 0, 0, 0);
     for round_robin in [false, true] {
         for choice in [false, true] {
             for freeze in [FreezeOnDemotion::FreezeOwner, FreezeOnDemotion::NoEffect] {
@@ -349,13 +351,23 @@ fn streamline_generator_reaches_every_restore_shape() {
                     let mut engine =
                         StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
                     let (mut live, mut next) = (Vec::new(), 0);
-                    let (mut saw, mut expanded) = ([false; 5], false);
+                    let (mut saw, mut expanded) = ([false; 7], false);
                     for op in sequence {
-                        let (kind, _, _, c) = op;
+                        let (kind, a, _, c) = op;
                         let adds = live.is_empty() || kind <= 5;
                         let removes = !adds && kind == 6;
                         let expands = !adds && kind != 6 && c % 2 == 0;
                         let before = engine.stream_count();
+                        let frozen_before: Vec<u32> = engine
+                            .list_streams()
+                            .iter()
+                            .filter(|s| s.frozen && s.member_count > 1)
+                            .map(|s| s.id)
+                            .collect();
+                        let removed_held_two_seats = removes
+                            && engine
+                                .get_member_streams(live[a % live.len()])
+                                .is_some_and(|ids| ids.len() >= 2);
                         streamline_step(&mut engine, &mut live, &mut next, op);
                         // Counts an expand that created a stream. An expand that only unfroze is not counted.
                         if expands && engine.stream_count() > before {
@@ -364,7 +376,12 @@ fn streamline_generator_reaches_every_restore_shape() {
                         if removes && expanded {
                             saw[3] = true;
                         }
+                        saw[6] |= removed_held_two_seats;
                         let streams = engine.list_streams();
+                        // A frozen stream with recruits whose owner just left.
+                        saw[5] |= streams
+                            .iter()
+                            .any(|s| frozen_before.contains(&s.id) && s.owner_id.is_nil());
                         saw[0] |= streams.iter().any(|s| s.frozen);
                         saw[4] |= streams.iter().any(|s| s.frozen && s.member_count > 1);
                         saw[1] |= streams
@@ -387,12 +404,14 @@ fn streamline_generator_reaches_every_restore_shape() {
                     ownerless += usize::from(saw[1]);
                     two_owned += usize::from(saw[2]);
                     removal_after_expand += usize::from(saw[3]);
+                    frozen_owner_left += usize::from(saw[5]);
+                    multi_seat_removed += usize::from(saw[6]);
                 }
             }
         }
     }
     eprintln!(
-        "restore reach over {cases} cases: frozen {frozen}, frozen with recruits {frozen_with_recruits}, ownerless {ownerless}, two or more owned {two_owned}, removal after expand {removal_after_expand}"
+        "restore reach over {cases} cases: frozen {frozen}, frozen with recruits {frozen_with_recruits}, ownerless {ownerless}, two or more owned {two_owned}, removal after expand {removal_after_expand}, frozen owner left {frozen_owner_left}, multi-seat member removed {multi_seat_removed}"
     );
     for (name, count) in [
         ("frozen", frozen),
@@ -400,6 +419,8 @@ fn streamline_generator_reaches_every_restore_shape() {
         ("ownerless", ownerless),
         ("two or more owned", two_owned),
         ("removal after expand", removal_after_expand),
+        ("frozen owner left", frozen_owner_left),
+        ("multi-seat member removed", multi_seat_removed),
     ] {
         assert!(count > 0, "the generator never reached a {name} state");
     }

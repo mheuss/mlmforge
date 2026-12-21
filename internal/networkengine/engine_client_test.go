@@ -2219,7 +2219,7 @@ func TestEngineClient_BoardAddMember_MockResponse(t *testing.T) {
 	result, err := client.BoardAddMember(context.Background(), "BoardTest",
 		"00000000-0000-0000-0000-000000000001",
 		"00000000-0000-0000-0000-000000000002",
-		1000)
+		nil, 1000)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -2350,7 +2350,7 @@ func TestEngineClient_BoardOps_RejectMissingCycleEvents(t *testing.T) {
 			response: `{"board_id":"board-001","position":0}`,
 			call: func(c *EngineClient) error {
 				_, err := c.BoardAddMember(context.Background(), "BoardTest",
-					"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 1000)
+					"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", nil, 1000)
 				return err
 			},
 		},
@@ -3004,7 +3004,7 @@ func TestEngineClient_BoardOps_RejectABadCycledMemberOutcome(t *testing.T) {
 			body: func(e string) string { return `{"board_id":"board-001","position":0,"cycle_events":[` + e + `]}` },
 			call: func(c *EngineClient) error {
 				_, err := c.BoardAddMember(context.Background(), "BoardTest",
-					"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", 1000)
+					"00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", nil, 1000)
 				return err
 			},
 		},
@@ -3074,4 +3074,26 @@ func TestCycledMemberOutcome_RefusalStatesTheWireValue(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, "cycled_member_outcome is null; expected reentered, waiting or finished", err.Error())
+}
+
+func TestEngineClient_BoardAddMember_SendsUplineOnlyWhenSet(t *testing.T) {
+	response := json.RawMessage(`{"board_id":"board-001","position":0,"cycle_events":[]}`)
+	for name, tc := range map[string]struct {
+		upline []string
+		want   string
+	}{
+		"nil":   {upline: nil, want: `{"structure":"BoardTest","user_id":"u","sponsor_id":"s","timestamp":1}`},
+		"empty": {upline: []string{}, want: `{"structure":"BoardTest","user_id":"u","sponsor_id":"s","timestamp":1}`},
+		"set":   {upline: []string{"a", "b"}, want: `{"structure":"BoardTest","user_id":"u","sponsor_id":"s","upline":["a","b"],"timestamp":1}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &mockTransport{response: response}
+			client := newEngineClientWithTransport(mock)
+
+			_, err := client.BoardAddMember(context.Background(), "BoardTest", "u", "s", tc.upline, 1)
+
+			require.NoError(t, err)
+			assert.JSONEq(t, tc.want, string(mock.lastParams))
+		})
+	}
 }

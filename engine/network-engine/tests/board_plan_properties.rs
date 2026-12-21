@@ -50,7 +50,7 @@ fn build_engine(
     for i in 1..=member_count {
         let user = uuid_from_index(i);
         let s = if i == 1 { sponsor } else { uuid_from_index(1) };
-        match engine.add_member(user, s, 1000 + i as i64) {
+        match engine.add_member(user, s, &[], 1000 + i as i64) {
             Ok(_) => members.push(user),
             Err(_) => break,
         }
@@ -232,7 +232,7 @@ proptest! {
         for i in 1..=member_count {
             let user = uuid_from_index(i);
             let s = if i == 1 { sponsor } else { uuid_from_index(1) };
-            match engine.add_member(user, s, 1000 + i as i64) {
+            match engine.add_member(user, s, &[], 1000 + i as i64) {
                 Ok(result) => {
                     // Each individual add_member should produce at most
                     // max_cascade_depth cycle events.
@@ -271,7 +271,7 @@ proptest! {
         for i in 1..=member_count {
             let user = uuid_from_index(i);
             let s = if i == 1 { uuid_from_index(0) } else { uuid_from_index(1) };
-            match engine.add_member(user, s, 1000 + i as i64) {
+            match engine.add_member(user, s, &[], 1000 + i as i64) {
                 Ok(result) => {
                     added.push(user);
                     cycled.extend(
@@ -450,7 +450,7 @@ fn cycled_members_sponsor_was_dissolved_falls_back_to_bottom() {
     for i in 1..=6 {
         let user = uuid_from_index(i);
         let s = if i == 1 { sponsor } else { uuid_from_index(1) };
-        match engine.add_member(user, s, 1000 + i as i64) {
+        match engine.add_member(user, s, &[], 1000 + i as i64) {
             Ok(result) => all_cycle_events.extend(result.cycle_events),
             Err(_) => break,
         }
@@ -470,7 +470,7 @@ fn cycled_members_sponsor_was_dissolved_falls_back_to_bottom() {
     for i in 100..106 {
         let user = uuid_from_index(i);
         // The displaced members from dissolution should get re-placed.
-        match engine.add_member(user, uuid_from_index(1), 9000 + i as i64) {
+        match engine.add_member(user, uuid_from_index(1), &[], 9000 + i as i64) {
             Ok(_) => {}
             Err(BoardPlanError::NoBoardsAvailable) => {
                 break;
@@ -510,7 +510,7 @@ fn deep_cascade_from_rapid_adds_respects_bound() {
     for i in 1..=50 {
         let user = uuid_from_index(i);
         let s = if i == 1 { sponsor } else { uuid_from_index(1) };
-        match engine.add_member(user, s, 1000 + i as i64) {
+        match engine.add_member(user, s, &[], 1000 + i as i64) {
             Ok(result) => {
                 if result.cycle_events.len() > max_events_per_add {
                     max_events_per_add = result.cycle_events.len();

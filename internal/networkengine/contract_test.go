@@ -379,14 +379,14 @@ func TestContractBoardPlan_CreateAndAddMembers(t *testing.T) {
 	// Add first member.
 	member1 := "00000000-0000-0000-0000-000000000001"
 	sponsor := "00000000-0000-0000-0000-000000000099"
-	result1, err := client.BoardAddMember(ctx, structure, member1, sponsor, 1000)
+	result1, err := client.BoardAddMember(ctx, structure, member1, sponsor, nil, 1000)
 	require.NoError(t, err)
 	assert.Equal(t, 0, result1.Position, "first member should get position 0")
 	assert.Empty(t, *result1.CycleEvents, "no cycling on first add")
 
 	// Add second member.
 	member2 := "00000000-0000-0000-0000-000000000002"
-	result2, err := client.BoardAddMember(ctx, structure, member2, member1, 2000)
+	result2, err := client.BoardAddMember(ctx, structure, member2, member1, nil, 2000)
 	require.NoError(t, err)
 	assert.Equal(t, 1, result2.Position, "second member should get position 1")
 	assert.Empty(t, *result2.CycleEvents, "no cycling on second add")
@@ -422,13 +422,13 @@ func TestContractBoardPlan_CycleOnFill(t *testing.T) {
 	sponsor := "00000000-0000-0000-0000-000000000099"
 
 	// Add members 1 and 2. No cycling yet.
-	_, err = client.BoardAddMember(ctx, structure, member1, sponsor, 1000)
+	_, err = client.BoardAddMember(ctx, structure, member1, sponsor, nil, 1000)
 	require.NoError(t, err)
-	_, err = client.BoardAddMember(ctx, structure, member2, member1, 2000)
+	_, err = client.BoardAddMember(ctx, structure, member2, member1, nil, 2000)
 	require.NoError(t, err)
 
 	// Member 3 fills the board. This should trigger a cycle.
-	result, err := client.BoardAddMember(ctx, structure, member3, member1, 3000)
+	result, err := client.BoardAddMember(ctx, structure, member3, member1, nil, 3000)
 	require.NoError(t, err)
 
 	require.NotEmpty(t, *result.CycleEvents, "filling the board should produce cycle events")
@@ -465,7 +465,7 @@ func TestContractBoardPlan_SnapshotRoundTrip(t *testing.T) {
 
 	member1 := "00000000-0000-0000-0000-000000000001"
 	sponsor := "00000000-0000-0000-0000-000000000099"
-	_, err = client.BoardAddMember(ctx, structure, member1, sponsor, 1000)
+	_, err = client.BoardAddMember(ctx, structure, member1, sponsor, nil, 1000)
 	require.NoError(t, err)
 
 	// Take snapshot.
@@ -881,4 +881,37 @@ func compareJSON(path string, exp, act any) error {
 		}
 		return nil
 	}
+}
+
+func TestContractBoardPlan_JoinClimbsTheUpline(t *testing.T) {
+	client, err := NewEngineClient(context.Background(), findWorkerBinary(t))
+	require.NoError(t, err)
+	defer func() { _ = client.Stop() }()
+
+	ctx := context.Background()
+	const structure = "climb_test"
+	config := json.RawMessage(`{"cycle_commission":500.0,"re_entry_enabled":true,"re_entry_position":"sponsor_board","max_cycles_per_period":4,"max_cascade_depth":10,"stall_threshold_periods":3,"inactive_compression":false}`)
+	require.NoError(t, client.CreateBoardPlan(ctx, structure, 2, 1, config))
+
+	a := "00000000-0000-0000-0000-000000000001"
+	b := "00000000-0000-0000-0000-000000000002"
+	c := "00000000-0000-0000-0000-000000000003"
+	s := "00000000-0000-0000-0000-000000000050"
+	x := "00000000-0000-0000-0000-000000000009"
+	_, err = client.BoardAddMember(ctx, structure, a, a, nil, 1)
+	require.NoError(t, err)
+	_, err = client.BoardAddMember(ctx, structure, b, a, nil, 2)
+	require.NoError(t, err)
+	_, err = client.BoardAddMember(ctx, structure, c, a, nil, 3)
+	require.NoError(t, err)
+	aBoard, err := client.BoardGetMember(ctx, structure, a)
+	require.NoError(t, err)
+	cBoard, err := client.BoardGetMember(ctx, structure, c)
+	require.NoError(t, err)
+	require.NotEqual(t, aBoard.BoardID, cBoard.BoardID)
+
+	joined, err := client.BoardAddMember(ctx, structure, x, s, []string{c}, 4)
+	require.NoError(t, err)
+
+	assert.Equal(t, cBoard.BoardID, joined.BoardID)
 }

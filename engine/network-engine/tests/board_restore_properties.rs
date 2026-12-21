@@ -105,7 +105,7 @@ fn board_step(engine: &mut BoardPlanEngine, next: &mut usize, op: Op) -> bool {
             } else {
                 present[b % present.len()]
             };
-            engine.add_member(id, sponsor, timestamp).is_ok()
+            engine.add_member(id, sponsor, &[], timestamp).is_ok()
         }
         2 => {
             !removable.is_empty()
@@ -145,7 +145,7 @@ proptest! {
     ) {
         let config = board_config(cascade, re_entry, sponsor_board);
         let mut engine = BoardPlanEngine::new(width, height, config, 0).unwrap();
-        engine.add_member(anchor(), anchor(), 0).unwrap();
+        engine.add_member(anchor(), anchor(), &[], 0).unwrap();
         let mut next = 0;
         for op in ops {
             let full_before = full_boards(&engine);
@@ -193,7 +193,7 @@ proptest! {
                 0,
             )
             .unwrap();
-            engine.add_member(anchor(), anchor(), 0).unwrap();
+            engine.add_member(anchor(), anchor(), &[], 0).unwrap();
             let mut next = 0;
             let mut layouts = Vec::new();
             for op in &ops {

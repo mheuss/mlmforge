@@ -404,6 +404,10 @@ With re-entry off, a member who cycles out finishes. They leave the boards and d
 
 Each `CycleEvent` names what happened to the cycled member in `cycled_member_outcome`. `reentered` means they took a seat on `re_entry_board`. `waiting` means they went to the displaced pool. `finished` means re-entry is off and they left. `re_entry_board` is set only for `reentered`. No cycle produces `waiting` today, because a split always leaves open seats on its new boards. The branch is kept for re-entry rules that can find no room, and its test calls the re-entry helper directly. `board_calculate_commissions` requires the field on every event it is given. In Go, `CycleEventDTO` rejects an unknown value, and the client's four board methods that return cycle events reject a missing one.
 
+`add_member` takes the member, their `sponsor_id`, an `upline` and a timestamp. `upline` lists the people above `sponsor_id`, nearest first. The caller sends only people still in the company. In `sponsor_board` mode the engine looks for the first of `[sponsor_id, upline...]` who holds a seat. It uses that person's board when it has room. Otherwise, or when nobody holds a seat, it uses the oldest board with room. In `bottom` mode it always uses the oldest board with room. The engine records `sponsor_id` as the sponsor. A member who names themselves as `sponsor_id` has no sponsor.
+
+`add_member` refuses, before it changes anything and in every mode: a nil `sponsor_id`, a self-sponsored join with a non-empty `upline`, and an `upline` entry that is nil, the joining member, `sponsor_id`, or a repeat. The worker maps each to `INVALID_PARAMS`. Re-entry still looks only at the cycled member's recorded sponsor. MLM-1304 holds that difference.
+
 All tree-layer types (including BoardPlanEngine) must remain serde-serializable. See design-rationale 023.
 
 ## Timestamps

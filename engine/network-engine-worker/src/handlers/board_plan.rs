@@ -80,6 +80,32 @@ fn find_board_plan_structure<'a>(
     })
 }
 
+/// Reads the optional `upline` param as a list of UUIDs.
+fn parse_upline(params: &serde_json::Value, request_id: &str) -> Result<Vec<Uuid>, Response> {
+    let refuse =
+        |message: String| Response::error(request_id.to_string(), "INVALID_PARAMS", message);
+    match params.get("upline") {
+        None | Some(serde_json::Value::Null) => Ok(Vec::new()),
+        Some(serde_json::Value::Array(entries)) => entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                entry
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        refuse(format!(
+                            "upline entry {index} is not a UUID string: {entry}"
+                        ))
+                    })
+            })
+            .collect(),
+        Some(other) => Err(refuse(format!(
+            "upline must be an array of UUID strings, got {other}"
+        ))),
+    }
+}
+
 /// Maps a `BoardPlanError` to a `Response` with an appropriate error code.
 fn board_plan_error_to_response(
     request_id: &str,
@@ -94,6 +120,9 @@ fn board_plan_error_to_response(
         }
         network_engine::board_plan::BoardPlanError::BoardNotFound(_) => "BOARD_NOT_FOUND",
         network_engine::board_plan::BoardPlanError::MemberNotFound(_) => "MEMBER_NOT_FOUND",
+        network_engine::board_plan::BoardPlanError::NilSponsor(_)
+        | network_engine::board_plan::BoardPlanError::UplineWithoutSponsor { .. }
+        | network_engine::board_plan::BoardPlanError::InvalidUpline { .. } => "INVALID_PARAMS",
         network_engine::board_plan::BoardPlanError::NoBoardsAvailable => "NO_BOARDS_AVAILABLE",
         network_engine::board_plan::BoardPlanError::BoardFull { .. } => "BOARD_FULL",
         network_engine::board_plan::BoardPlanError::InvalidDimensions { .. } => {
@@ -165,6 +194,10 @@ pub(crate) fn handle_board_add_member(state: &mut WorkerState, request: &Request
         Ok(id) => id,
         Err(resp) => return resp,
     };
+    let upline = match parse_upline(&params, &request.id) {
+        Ok(u) => u,
+        Err(resp) => return resp,
+    };
     let timestamp = match params.get("timestamp").and_then(|v| v.as_i64()) {
         Some(ts) => ts,
         None => {
@@ -181,7 +214,7 @@ pub(crate) fn handle_board_add_member(state: &mut WorkerState, request: &Request
         Err(resp) => return resp,
     };
 
-    match engine.add_member(user_id, sponsor_id, timestamp) {
+    match engine.add_member(user_id, sponsor_id, &upline, timestamp) {
         Ok(result) => Response::success(request.id.clone(), &result),
         Err(e) => board_plan_error_to_response(&request.id, e),
     }

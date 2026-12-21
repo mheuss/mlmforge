@@ -77,6 +77,7 @@ pub fn calculate_matrix(
         rate_table: &structure.level_commission.rate_table,
         pass_up: None,
         dynamic_thresholds: None,
+        withheld_earner: None,
     };
 
     let mut walks = Vec::new();

@@ -63,6 +63,7 @@ pub fn calculate_unilevel(
         rate_table: &structure.level_commission.rate_table,
         pass_up: pass_up_context.as_ref(),
         dynamic_thresholds: None,
+        withheld_earner: None,
     };
 
     let mut walks = Vec::new();

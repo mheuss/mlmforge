@@ -180,6 +180,7 @@ pub fn calculate_streamline(
             rate_table: &rate_table,
             pass_up: None,
             dynamic_thresholds: Some(&thresholds),
+            withheld_earner: None,
         };
 
         // Convert filtered refs to owned slice for the walk.

@@ -68,20 +68,28 @@ Example:
 | Platinum | 6 | 7 |
 | Diamond | 20 | 21 |
 
-Each stream operates independently. New enrollments can be directed into any of the sponsor's active streams. Each stream walks independently for commission calculation.
+Each stream operates independently. New enrollments can be directed into any stream the sponsor sits in that does not withhold the sponsor. Each stream walks independently for commission calculation.
 
 ### Stream Freeze on Demotion
 
-When a distributor is demoted and has more streams than their new rank allows, the excess streams are frozen.
+`freeze_on_demotion` decides what a demotion does to the owner's streams beyond their new allowance. It takes one of two named values.
+
+| Value | What a demotion does |
+|---|---|
+| `freeze_owner` | Freezes the owner's excess streams, newest first. |
+| `no_effect` | Nothing. The owner keeps earning in every stream they own. |
+
+A frozen stream means the owner is withheld from earning and recruiting in it. Everyone else in it keeps earning and recruiting. This is the one definition of frozen.
 
 | Behavior | What happens |
-|----------|-------------|
-| Existing positions remain | No tree restructuring. Nobody moves. |
-| No new enrollments | A frozen stream's owner cannot recruit into it. Other members can. |
-| Commission eligibility lost | The distributor does not earn on frozen streams. |
-| Reversible | If the rank is regained, streams unfreeze immediately. |
+|---|---|
+| Existing positions remain | Nobody moves. |
+| The owner cannot recruit there | Placement refuses the owner. Any other member can place a recruit there. |
+| The owner earns nothing there | The walk records the owner as a forfeited step. An owner below the level's rank threshold is compressed, as in any stream. |
+| Reversible | A promotion unfreezes the owner's frozen streams oldest first, before it creates new ones. |
+| Cleared on exit | When the owner leaves, the stream has no owner and is not frozen. |
 
-No data is ever destroyed by rank fluctuation. This is the safest approach and avoids the operational danger of destructive tree modifications on every rank change.
+No allowance change deletes a stream or removes a member.
 
 ### Stream Assignment
 
@@ -89,14 +97,14 @@ How new recruits are assigned to a sponsor's streams.
 
 | Option | Values | What it controls |
 |--------|--------|-----------------|
-| **Assignment mode** | `sponsor_stream` or `round_robin` | Default assignment strategy. Sponsor stream: the recruit joins the first stream the sponsor sits in that does not withhold them, starting with the stream the sponsor joined. Round robin: the recruit joins the stream with the fewest members, among the streams the sponsor sits in that do not withhold them. |
-| **Per-enrollment choice** | boolean | Whether the sponsor can name any stream they sit in that does not withhold them for a specific enrollment. The assignment mode is the fallback when no choice is made. |
+| **Assignment mode** | `sponsor_stream` or `round_robin` | Default assignment strategy. Sponsor stream: the recruit joins the first stream the sponsor sits in that does not withhold the sponsor, starting with the stream the sponsor joined. Round robin: the recruit joins the stream with the fewest members, among the streams the sponsor sits in that do not withhold the sponsor. |
+| **Per-enrollment choice** | boolean | Whether the sponsor can name any stream they sit in that does not withhold the sponsor for a specific enrollment. The assignment mode is the fallback when no choice is made. |
 
 Per-enrollment choice gives sponsors control over which streams to grow. A sponsor with 5 streams might want to focus new recruits into streams 2 and 3 to build momentum, while leaving stream 1 (which is already deep) alone.
 
 ### Owner Exit
 
-When an owner leaves, each stream they owned that still has members continues with no owner. Nobody changes stream. The remaining members close up as in any removal. A stream with no owner counts toward nobody's allowance, so no demotion freezes or destroys it. A stream the owner's exit leaves empty is deleted. A stream with no owner is also deleted when a later removal leaves it empty.
+When an owner leaves, each stream they owned that still has members continues with no owner. Nobody changes stream. The remaining members close up as in any removal. A stream with no owner counts toward nobody's allowance, so no demotion freezes it. A frozen stream whose owner leaves is no longer frozen. A stream the owner's exit leaves empty is deleted. A stream with no owner is also deleted when a later removal leaves it empty.
 
 ### True Sponsors
 
@@ -112,7 +120,7 @@ Three decisions are each made in one function, so a plan setting can choose anot
 
 | Decision | Built | Other options |
 |---|---|---|
-| Which streams a recruit may join | The streams the sponsor sits in that do not withhold them | Owned streams first under round robin. The sponsor's newest earned stream under sponsor stream. Round robin without the joined stream. A per-member target stream |
+| Which streams a recruit may join | The streams the sponsor sits in that do not withhold the sponsor | Owned streams first under round robin. The sponsor's newest earned stream under sponsor stream. Round robin without the joined stream. A per-member target stream |
 | What happens to an owner's streams when the owner leaves | No owner, or deleted if empty | Transfer to the new top member. Transfer to the leaver's own sponsor |
 | How active legs are counted | Per person, across streams | Per stream |
 
@@ -156,11 +164,11 @@ Most streamline plans use dynamic compression. Uncompressed mode is the exceptio
 
 ## Implementation Status
 
-Implemented in HEU-9. StreamlineEngine manages multiple streams per structure using width-1 UnilevelTrees. Dynamic compression walk extends the shared walk in walk.rs with per-level rank thresholds. Stream freeze/unfreeze on rank change is supported. All three placement modes implemented (sponsor_stream, round_robin, explicit choice). Monoline is validated as a zero-config streamline variant. Chain compaction handles mid-chain member removal. MLM-1265 seated owners at the top of each stream they earn, added true sponsors, and counted active legs per person.
+Implemented in HEU-9. StreamlineEngine manages multiple streams per structure using width-1 UnilevelTrees. Dynamic compression walk extends the shared walk in walk.rs with per-level rank thresholds. Stream freeze/unfreeze on rank change is supported. All three placement modes implemented (sponsor_stream, round_robin, explicit choice). Monoline is validated as a zero-config streamline variant. Chain compaction handles mid-chain member removal. MLM-1265 seated owners at the top of each stream they earn, added true sponsors, and counted active legs per person. MLM-1264 made freezing withhold only the owner, named the setting's values, and removed the destroy path.
 
 ## What This Enables
 
 - A complete streamline plan configurable through per-level rank thresholds, stream expansion per rank, assignment modes, and demotion freeze behavior.
 - Monoline plans are a zero-code configuration of the same streamline engine.
-- Stream freeze on demotion prevents destructive tree changes while maintaining correct commission behavior.
+- Stream freeze on demotion withholds only the owner. No rank change moves or removes a member.
 - Per-enrollment stream choice gives sponsors meaningful control over their earning structure.

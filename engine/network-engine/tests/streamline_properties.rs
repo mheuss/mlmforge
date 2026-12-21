@@ -66,12 +66,12 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------------
-// Property 2: Frozen streams reject placement
+// Property 2: Frozen streams reject their owner's placement
 // ---------------------------------------------------------------------------
 
 proptest! {
     #[test]
-    fn frozen_streams_reject_placement(member_count in 1_usize..10) {
+    fn frozen_streams_reject_their_owners_placement(member_count in 1_usize..10) {
         let choice_config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: true,
@@ -95,7 +95,7 @@ proptest! {
             .count();
         prop_assert_eq!(frozen_count, 2, "expected 2 frozen streams after freeze to 1");
 
-        // Attempting to place in any frozen stream should fail.
+        // The owner's placement in each frozen stream should fail.
         let new_user = uuid_from_index(100);
         for sid in 2..=3_u32 {
             if let Some(stream) = engine.get_stream(sid) {
@@ -103,7 +103,7 @@ proptest! {
                     let result = engine.add_member(
                         new_user, uuid_from_index(1), 3000, Some(sid),
                     );
-                    prop_assert!(result.is_err(), "placement in frozen stream {} should fail", sid);
+                    prop_assert!(result.is_err(), "the owner's placement in frozen stream {} should fail", sid);
                 }
             }
         }

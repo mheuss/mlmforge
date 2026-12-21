@@ -24,7 +24,7 @@ pub struct Stream {
     pub tree: UnilevelTree,
     /// The user who owns this stream (earned via rank).
     pub owner_id: Uuid,
-    /// Whether this stream is frozen due to rank demotion.
+    /// Whether the owner is withheld from earning and recruiting in this stream.
     pub frozen: bool,
     /// When this stream was created.
     pub created_at: i64,
@@ -2822,7 +2822,7 @@ mod tests {
     }
 
     #[test]
-    fn reject_frozen_stream_override() {
+    fn reject_an_owners_override_into_their_frozen_stream() {
         let mut engine = StreamlineEngine::new(choice_config(), 1000);
         engine
             .add_member(test_uuid(1), test_uuid(99), 1000, None)
@@ -3173,7 +3173,7 @@ mod tests {
     }
 
     #[test]
-    fn frozen_stream_rejects_placement() {
+    fn a_frozen_stream_rejects_its_owners_placement() {
         let mut engine = StreamlineEngine::new(choice_config(), 1000);
         engine
             .add_member(test_uuid(1), test_uuid(99), 1000, None)

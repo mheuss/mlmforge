@@ -2036,7 +2036,7 @@ mod tests {
         serde_json::to_value(&engine).unwrap()
     }
 
-    /// Two active streams, 1 -> 2 as stream 1 and 3 -> 4 as stream 2.
+    /// Two streams, neither frozen: 1 -> 2 as stream 1 and 3 -> 4 as stream 2.
     fn two_stream_snapshot() -> String {
         let mut first = one_stream_snapshot(1, 2);
         let second = one_stream_snapshot(3, 4);

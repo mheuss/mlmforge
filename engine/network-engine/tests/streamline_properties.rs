@@ -54,7 +54,7 @@ proptest! {
         }
 
         // Every tree member's user_streams entry includes this stream.
-        for stream in engine.active_streams() {
+        for stream in engine.all_streams() {
             for uid in stream.tree.user_ids() {
                 let member_streams = engine.get_member_streams(uid);
                 assert!(member_streams.is_some_and(|ids| ids.contains(&stream.id)),
@@ -124,12 +124,12 @@ proptest! {
         let user = uuid_from_index(1);
 
         engine.expand_streams(user, initial_expand, 2000).expect("expansion should succeed");
-        let active_before = engine.active_streams().count() as u32;
+        let active_before = engine.unfrozen_streams().count() as u32;
         prop_assert_eq!(active_before, initial_expand);
 
         let target = freeze_to.min(initial_expand);
         let _ = engine.update_stream_allowance(user, target, 2000).expect("allowance update should succeed");
-        let active_after = engine.active_streams().count() as u32;
+        let active_after = engine.unfrozen_streams().count() as u32;
         prop_assert_eq!(active_after, target);
     }
 }
@@ -575,7 +575,7 @@ proptest! {
         // nothing. Rejecting those makes every counted case one where the
         // orders genuinely disagree, rather than trusting the aggregate.
         let emission_order = |e: &StreamlineEngine| -> Vec<u32> {
-            e.active_streams().map(|s| s.id).collect()
+            e.unfrozen_streams().map(|s| s.id).collect()
         };
         prop_assume!(emission_order(&engine_a) != emission_order(&engine_b));
 

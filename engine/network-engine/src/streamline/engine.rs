@@ -494,10 +494,13 @@ impl StreamlineEngine {
         self.streams.get(&stream_id)
     }
 
-    /// Returns an iterator over active (unfrozen) streams.
-    ///
-    /// A frozen stream is omitted entirely rather than yielded empty.
-    pub fn active_streams(&self) -> impl Iterator<Item = &Stream> {
+    /// Returns every stream, frozen or not.
+    pub fn all_streams(&self) -> impl Iterator<Item = &Stream> {
+        self.streams.values()
+    }
+
+    /// Returns the streams that are not frozen.
+    pub fn unfrozen_streams(&self) -> impl Iterator<Item = &Stream> {
         self.streams.values().filter(|s| !s.frozen)
     }
 
@@ -3614,7 +3617,7 @@ mod tests {
             stream.frozen = true;
         }
         assert!(engine.stream_count() > 0);
-        assert_eq!(engine.active_streams().count(), 0);
+        assert_eq!(engine.unfrozen_streams().count(), 0);
 
         let mut ids: Vec<Uuid> = engine.member_ids().collect();
         ids.sort();

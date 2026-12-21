@@ -157,7 +157,7 @@ pub fn calculate_streamline(
         });
 
     // Visit streams in id order so a failed calculation names the same operands every run.
-    let mut streams: Vec<_> = engine.active_streams().collect();
+    let mut streams: Vec<_> = engine.unfrozen_streams().collect();
     streams.sort_unstable_by_key(|stream| stream.id);
     for stream in streams {
         // Filter volume to sources that are members of this stream.

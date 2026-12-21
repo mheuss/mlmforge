@@ -2054,4 +2054,74 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_member_in_a_joined_and_an_earned_stream_pays_their_upline_once() {
+        let config = StreamlineConfig {
+            assignment_mode: StreamAssignmentMode::SponsorStream,
+            enrollment_stream_choice: true,
+            freeze_on_demotion: true,
+        };
+        let mut engine = StreamlineEngine::new(config, 1000);
+        let (a, b, c) = (test_uuid(1), test_uuid(2), test_uuid(3));
+        engine.add_member(a, test_uuid(99), 1000, None).unwrap();
+        let joined = engine.add_member(b, a, 1001, None).unwrap().stream_id;
+        let earned = engine.expand_streams(b, 1, 1002).unwrap().new_stream_ids[0];
+        engine.add_member(c, b, 1003, Some(earned)).unwrap();
+
+        let structure = make_structure(
+            vec![
+                level(1, "associate", d!(0.10)),
+                level(2, "associate", d!(0.05)),
+            ],
+            5,
+        );
+        let plan = test_helpers::build_test_plan(
+            test_helpers::default_eligibility(),
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        let snapshots: HashMap<Uuid, DistributorSnapshot> = [a, b, c]
+            .into_iter()
+            .map(|id| (id, test_helpers::eligible_snapshot()))
+            .collect();
+        let run = |source: Uuid| {
+            calculate_streamline(
+                &engine,
+                &plan,
+                &structure,
+                &snapshots,
+                &[VolumeSource {
+                    source_id: source,
+                    cv_amount: d!(100.0),
+                }],
+                &crate::test_support::test_plan_identity(),
+            )
+            .unwrap()
+        };
+        let paid = |result: &CommissionCalculationResult| -> Vec<(Uuid, u8, Dec, Option<u32>)> {
+            result
+                .earnings
+                .iter()
+                .map(|e| {
+                    let walk = result
+                        .walks
+                        .iter()
+                        .find(|w| Some(w.index) == e.walk)
+                        .expect("an earning names a walk in the result");
+                    (e.earner_id, e.level, e.dollar_amount, walk.stream_id)
+                })
+                .collect()
+        };
+
+        let b_buys = run(b);
+        assert_eq!(paid(&b_buys), vec![(a, 1, d!(10.0), Some(joined))]);
+        for walk in &b_buys.walks {
+            let expected_steps = usize::from(walk.stream_id == Some(joined));
+            assert_eq!(walk.steps.len(), expected_steps, "walk {walk:?}");
+        }
+
+        let c_buys = run(c);
+        assert_eq!(paid(&c_buys), vec![(b, 1, d!(10.0), Some(earned))]);
+    }
 }

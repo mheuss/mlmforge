@@ -2926,18 +2926,23 @@ mod tests {
                 .unwrap();
             assert_eq!(demoted.frozen, frozen_after_demotion, "{value:?} demotion");
 
-            let restored: StreamlineEngine =
+            let mut engine: StreamlineEngine =
                 serde_json::from_value(serde_json::to_value(&engine).unwrap()).unwrap();
-            assert_eq!(restored.validate_restored(), Ok(()), "{value:?} round trip");
+            assert_eq!(engine.validate_restored(), Ok(()), "{value:?} round trip");
 
             let promoted = engine.expand_streams(test_uuid(1), 3, 2001).unwrap();
             let mut unfrozen = frozen_after_demotion.clone();
             unfrozen.sort_unstable();
             assert_eq!(promoted.unfrozen, unfrozen, "{value:?} promotion");
+            assert!(promoted.new_stream_ids.is_empty(), "{value:?} promotion");
 
-            engine
+            let demoted_again = engine
                 .update_stream_allowance(test_uuid(1), 1, 2002)
                 .unwrap();
+            assert_eq!(
+                demoted_again.frozen, frozen_after_demotion,
+                "{value:?} second demotion"
+            );
             engine.remove_member(test_uuid(1), 2003).unwrap();
             assert!(engine.all_streams().all(|s| !s.frozen), "{value:?} exit");
             assert_eq!(engine.validate_restored(), Ok(()), "{value:?} after exit");

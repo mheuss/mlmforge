@@ -3318,7 +3318,7 @@ fn calculate_streamline_rejects_volume_with_no_stream() {
     worker.wait().unwrap();
 }
 
-/// Two streams, stream 1 active and stream 2 frozen. `SL_USER2` sits under
+/// Two streams, stream 1 unfrozen and stream 2 frozen. `SL_USER2` sits under
 /// `SL_USER1` in stream 1 and at the top of stream 2, which `SL_USER2` owns.
 ///
 /// Hand-edited from a captured snapshot.

@@ -16,7 +16,7 @@ use super::types::{
 };
 use super::{finalize, walk, walk_order};
 
-/// Calculate streamline commissions across all active streams.
+/// Calculate streamline commissions across every stream.
 ///
 /// Rejects an invalid dynamic-compression config, a snapshot naming a rank the
 /// plan does not define, a snapshot whose personal_volume is negative, and a
@@ -865,7 +865,7 @@ mod tests {
     }
 
     #[test]
-    fn frozen_stream_skipped() {
+    fn a_frozen_stream_the_source_is_not_in_leaves_its_pay_alone() {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
@@ -917,7 +917,7 @@ mod tests {
         )
         .unwrap()
         .earnings;
-        // Only stream 1 is active. Node 1 earns from node 2's volume.
+        // Node 1 earns from node 2's volume in stream 1.
         assert_eq!(earnings.len(), 1);
         assert_eq!(earnings[0].earner_id, test_uuid(1));
     }

@@ -2210,6 +2210,7 @@ mod tests {
         let me = test_uuid(9);
         let s = test_uuid(50);
         let a = test_uuid(51);
+        let b = test_uuid(52);
         let cases: Vec<(Uuid, Vec<Uuid>, BoardPlanError)> = vec![
             (nil, vec![], BoardPlanError::NilSponsor(me)),
             (
@@ -2258,6 +2259,16 @@ mod tests {
                     index: 1,
                     entry: a,
                     fault: UplineFault::Repeat { first_index: 0 },
+                },
+            ),
+            (
+                s,
+                vec![b, a, a],
+                BoardPlanError::InvalidUpline {
+                    user_id: me,
+                    index: 2,
+                    entry: a,
+                    fault: UplineFault::Repeat { first_index: 1 },
                 },
             ),
         ];

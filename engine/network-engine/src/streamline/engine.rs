@@ -2726,6 +2726,57 @@ mod tests {
     }
 
     #[test]
+    fn a_round_robin_owner_skips_their_frozen_stream() {
+        let mut engine = StreamlineEngine::new(round_robin_config(), 1000);
+        engine
+            .add_member(test_uuid(1), test_uuid(99), 1000, None)
+            .unwrap();
+        engine.expand_streams(test_uuid(1), 3, 1001).unwrap();
+        engine
+            .add_member(test_uuid(2), test_uuid(1), 1002, None)
+            .unwrap();
+        engine
+            .add_member(test_uuid(3), test_uuid(1), 1003, None)
+            .unwrap();
+        engine
+            .update_stream_allowance(test_uuid(1), 1, 2000)
+            .unwrap();
+        assert!(engine.get_stream(3).unwrap().frozen);
+        let sizes: Vec<(u32, usize)> = engine
+            .list_streams()
+            .iter()
+            .map(|stream| (stream.id, stream.member_count))
+            .collect();
+        assert_eq!(sizes, vec![(1, 2), (2, 2), (3, 1)]);
+
+        let result = engine
+            .add_member(test_uuid(4), test_uuid(1), 2001, None)
+            .unwrap();
+
+        assert_eq!((result.stream_id, result.position), (1, 2));
+    }
+
+    #[test]
+    fn a_sponsor_stream_owner_skips_their_frozen_first_seat() {
+        let mut engine = StreamlineEngine::new(default_config(), 1000);
+        engine
+            .add_member(test_uuid(1), test_uuid(99), 1000, None)
+            .unwrap();
+        engine.expand_streams(test_uuid(1), 2, 999).unwrap();
+        engine
+            .update_stream_allowance(test_uuid(1), 1, 2000)
+            .unwrap();
+        assert!(engine.get_stream(1).unwrap().frozen);
+        assert!(!engine.get_stream(2).unwrap().frozen);
+
+        let result = engine
+            .add_member(test_uuid(2), test_uuid(1), 2001, None)
+            .unwrap();
+
+        assert_eq!((result.stream_id, result.position), (2, 1));
+    }
+
+    #[test]
     fn a_frozen_streams_owner_is_refused_with_and_without_an_override() {
         let mut engine = member_two_seated_in_stream_two(StreamAssignmentMode::SponsorStream);
         engine

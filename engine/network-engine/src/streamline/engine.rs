@@ -901,7 +901,7 @@ impl StreamlineEngine {
         if !self.stream_owners.contains_key(&user_id) {
             return Err(StreamlineError::NoOwnedStreams(user_id));
         }
-        let counted = self.streams_counted_toward_allowance(user_id);
+        let counted = self.seats_counted_toward_allowance(user_id);
         let mut result = FreezeResult {
             frozen: Vec::new(),
             unfrozen: Vec::new(),
@@ -970,11 +970,14 @@ impl StreamlineEngine {
             .collect()
     }
 
-    /// How many of the owner's streams count toward their allowance.
-    fn streams_counted_toward_allowance(&self, owner: Uuid) -> u32 {
-        self.owned_streams_oldest_first(owner)
-            .iter()
-            .filter(|&&(_, frozen)| !frozen)
+    /// How many of the member's seats count toward their allowance.
+    fn seats_counted_toward_allowance(&self, user_id: Uuid) -> u32 {
+        self.user_streams
+            .get(&user_id)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.streams.get(id))
+            .filter(|stream| !stream.withholds(user_id))
             .count() as u32
     }
 
@@ -985,7 +988,7 @@ impl StreamlineEngine {
         total_allowed: u32,
         timestamp: i64,
     ) -> (Vec<u32>, Vec<u32>) {
-        let counted = self.streams_counted_toward_allowance(owner);
+        let counted = self.seats_counted_toward_allowance(owner);
         let mut remaining = total_allowed.saturating_sub(counted);
         let mut unfrozen = Vec::new();
         for (id, frozen) in self.owned_streams_oldest_first(owner) {
@@ -2471,7 +2474,7 @@ mod tests {
         engine.add_member(s, test_uuid(99), 1000, None).unwrap();
         engine.add_member(a, s, 1001, None).unwrap();
         let earned = *engine
-            .expand_streams(a, 1, 1002)
+            .expand_streams(a, 2, 1002)
             .unwrap()
             .new_stream_ids
             .first()
@@ -2492,7 +2495,7 @@ mod tests {
     fn an_owners_stream_left_empty_by_their_exit_is_deleted() {
         let mut engine = chain_of(&[(2, 1)]);
         let earned = *engine
-            .expand_streams(test_uuid(2), 1, 1010)
+            .expand_streams(test_uuid(2), 2, 1010)
             .unwrap()
             .new_stream_ids
             .first()
@@ -2531,7 +2534,7 @@ mod tests {
     }
 
     #[test]
-    fn an_ownerless_stream_counts_toward_nobodys_allowance() {
+    fn update_stream_allowance_refuses_a_member_who_owns_no_stream() {
         let mut engine = chain_of(&[(2, 1)]);
         engine.remove_member(test_uuid(1), 1010).unwrap();
 
@@ -2772,7 +2775,7 @@ mod tests {
         engine
             .add_member(test_uuid(2), test_uuid(1), 1001, None)
             .unwrap();
-        engine.expand_streams(test_uuid(2), 1, 1002).unwrap();
+        engine.expand_streams(test_uuid(2), 2, 1002).unwrap();
 
         for n in 3..=4u128 {
             let result = engine
@@ -2803,7 +2806,7 @@ mod tests {
         engine
             .add_member(test_uuid(2), test_uuid(1), 1001, None)
             .unwrap();
-        engine.expand_streams(test_uuid(2), 2, 1002).unwrap();
+        engine.expand_streams(test_uuid(2), 3, 1002).unwrap();
 
         let placed: Vec<u32> = (3..=5u128)
             .map(|n| {
@@ -3163,11 +3166,11 @@ mod tests {
             ("frozen with no owner", |e| {
                 e.config.enrollment_stream_choice = true;
                 let left = *e
-                    .expand_streams(test_uuid(5), 1, 1010)
+                    .expand_streams(test_uuid(5), 2, 1010)
                     .unwrap()
                     .new_stream_ids
                     .first()
-                    .expect("expanding to one owned stream creates one");
+                    .expect("the expansion creates a stream");
                 e.add_member(test_uuid(6), test_uuid(5), 1011, Some(left))
                     .unwrap();
                 e.remove_member(test_uuid(5), 1012).unwrap();
@@ -3321,13 +3324,125 @@ mod tests {
         assert!(engine.all_streams().all(|s| !s.frozen));
     }
 
+    /// How many of a member's seats do not withhold them.
+    fn open_seats(engine: &StreamlineEngine, user_id: Uuid) -> usize {
+        engine
+            .get_member_info(user_id)
+            .unwrap()
+            .streams
+            .iter()
+            .filter(|seat| {
+                let owner = engine.get_stream(seat.stream_id).unwrap().owner_id;
+                !(seat.frozen && owner == user_id)
+            })
+            .count()
+    }
+
     #[test]
-    fn streams_counted_toward_allowance_are_the_unfrozen_owned_streams() {
+    fn seats_counted_toward_allowance_are_those_that_do_not_withhold_the_member() {
         let mut engine = owner_of_three(default_config());
-        assert_eq!(engine.streams_counted_toward_allowance(test_uuid(1)), 3);
-        engine.streams.get_mut(&3).unwrap().frozen = true;
-        assert_eq!(engine.streams_counted_toward_allowance(test_uuid(1)), 2);
-        assert_eq!(engine.streams_counted_toward_allowance(test_uuid(2)), 0);
+        engine
+            .add_member(test_uuid(2), test_uuid(1), 1001, None)
+            .unwrap();
+        assert_eq!(engine.seats_counted_toward_allowance(test_uuid(1)), 3);
+        assert_eq!(engine.seats_counted_toward_allowance(test_uuid(2)), 1);
+
+        engine.streams.get_mut(&1).unwrap().frozen = true;
+
+        assert_eq!(engine.seats_counted_toward_allowance(test_uuid(1)), 2);
+        assert_eq!(engine.seats_counted_toward_allowance(test_uuid(2)), 1);
+        assert_eq!(engine.seats_counted_toward_allowance(test_uuid(3)), 0);
+    }
+
+    #[test]
+    fn a_starter_and_a_joiner_with_the_same_allowance_hold_the_same_seats() {
+        for (config, after_lowering) in [(default_config(), 1), (no_effect_config(), 3)] {
+            let mut engine = StreamlineEngine::new(config, 1000);
+            let (starter, joiner) = (test_uuid(1), test_uuid(2));
+            engine
+                .add_member(starter, test_uuid(99), 1000, None)
+                .unwrap();
+            engine.add_member(joiner, starter, 1001, None).unwrap();
+
+            for user in [starter, joiner] {
+                let result = engine.expand_streams(user, 2, 1002).unwrap();
+                assert_eq!(result.new_stream_ids.len(), 1, "{user} raised to 2");
+                assert_eq!(open_seats(&engine, user), 2, "{user} raised to 2");
+
+                let result = engine.update_stream_allowance(user, 3, 1003).unwrap();
+                assert_eq!(result.created.len(), 1, "{user} raised to 3");
+                assert_eq!(open_seats(&engine, user), 3, "{user} raised to 3");
+
+                engine.update_stream_allowance(user, 1, 1004).unwrap();
+                assert_eq!(
+                    open_seats(&engine, user),
+                    after_lowering,
+                    "{user} lowered to 1"
+                );
+
+                let result = engine.expand_streams(user, 3, 1005).unwrap();
+                assert!(result.new_stream_ids.is_empty(), "{user} raised back to 3");
+                assert_eq!(open_seats(&engine, user), 3, "{user} raised back to 3");
+            }
+            assert_eq!(engine.validate_restored(), Ok(()));
+        }
+    }
+
+    #[test]
+    fn a_joined_seat_still_counts_after_the_streams_owner_leaves() {
+        let mut engine = chain_of(&[(2, 1)]);
+        let joiner = test_uuid(2);
+        engine.expand_streams(joiner, 2, 1010).unwrap();
+
+        engine.remove_member(test_uuid(1), 1011).unwrap();
+
+        assert!(engine.get_stream(1).unwrap().owner_id.is_nil());
+        assert_eq!(engine.seats_counted_toward_allowance(joiner), 2);
+        let expanded = engine.expand_streams(joiner, 2, 1012).unwrap();
+        assert!(expanded.new_stream_ids.is_empty() && expanded.unfrozen.is_empty());
+        let updated = engine.update_stream_allowance(joiner, 2, 1013).unwrap();
+        assert!(
+            updated.frozen.is_empty() && updated.unfrozen.is_empty() && updated.created.is_empty()
+        );
+        assert_eq!(engine.get_member_streams(joiner), Some(&vec![1, 2]));
+    }
+
+    #[test]
+    fn only_an_update_applies_the_freeze_setting_to_a_member_over_their_allowance() {
+        for (config, frozen) in [(default_config(), vec![3]), (no_effect_config(), vec![])] {
+            let mut engine = StreamlineEngine::new(config, 1000);
+            let joiner = test_uuid(2);
+            engine
+                .add_member(test_uuid(1), test_uuid(99), 1000, None)
+                .unwrap();
+            engine.add_member(joiner, test_uuid(1), 1001, None).unwrap();
+            engine.create_stream(joiner, 1002);
+            engine.create_stream(joiner, 1003);
+            assert_eq!(engine.validate_restored(), Ok(()));
+
+            let expanded = engine.expand_streams(joiner, 2, 1004).unwrap();
+            assert!(expanded.new_stream_ids.is_empty() && expanded.unfrozen.is_empty());
+            assert_eq!(open_seats(&engine, joiner), 3);
+
+            let updated = engine.update_stream_allowance(joiner, 2, 1005).unwrap();
+            assert_eq!(updated.frozen, frozen);
+            assert!(updated.unfrozen.is_empty() && updated.created.is_empty());
+            assert_eq!(engine.get_member_streams(joiner), Some(&vec![1, 2, 3]));
+        }
+    }
+
+    #[test]
+    fn an_allowance_of_zero_freezes_owned_streams_and_leaves_the_joined_seat() {
+        let mut engine = chain_of(&[(2, 1)]);
+        engine.expand_streams(test_uuid(2), 2, 1010).unwrap();
+
+        let result = engine
+            .update_stream_allowance(test_uuid(2), 0, 1011)
+            .unwrap();
+
+        assert_eq!(result.frozen, vec![2]);
+        assert!(!engine.get_stream(1).unwrap().frozen);
+        assert_eq!(open_seats(&engine, test_uuid(2)), 1);
     }
 
     #[test]
@@ -3571,7 +3686,7 @@ mod tests {
     #[test]
     fn a_compaction_keeps_a_members_seat_order() {
         let mut engine = chain_of(&[(2, 1), (3, 1)]);
-        engine.expand_streams(test_uuid(3), 1, 1010).unwrap();
+        engine.expand_streams(test_uuid(3), 2, 1010).unwrap();
 
         engine.remove_member(test_uuid(2), 1011).unwrap();
 
@@ -3792,7 +3907,7 @@ mod tests {
         engine.add_member(s, test_uuid(99), 1000, None).unwrap();
         engine.add_member(a, s, 1001, None).unwrap();
         let earned = *engine
-            .expand_streams(a, 1, 1002)
+            .expand_streams(a, 2, 1002)
             .unwrap()
             .new_stream_ids
             .first()

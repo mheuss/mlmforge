@@ -25,10 +25,14 @@ type treeWriter interface {
 // writerFor builds the writer a write command drives.
 type writerFor func(deps *treeDeps) treeWriter
 
-// timeFlag reads an RFC 3339 time flag. An empty value returns the zero time.
-func timeFlag(name, value string) (time.Time, error) {
-	if value == "" {
+// timeFlag reads value, given to cmd's flag name, as an RFC 3339 time. A flag
+// that was not given returns the zero time.
+func timeFlag(cmd *cobra.Command, name, value string) (time.Time, error) {
+	if !cmd.Flags().Changed(name) {
 		return time.Time{}, nil
+	}
+	if value == "" {
+		return time.Time{}, fmt.Errorf("--%s was given an empty value", name)
 	}
 	t, err := time.Parse(time.RFC3339, value)
 	if err != nil {
@@ -146,7 +150,7 @@ func newTreeAddRootCmd(resolve flagResolver, open depsOpener, writer writerFor) 
 		// usage after the error line.
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			at, err := timeFlag("enrolled-at", enrolledAt)
+			at, err := timeFlag(cmd, "enrolled-at", enrolledAt)
 			if err != nil {
 				return err
 			}
@@ -204,7 +208,7 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 			if cmd.Flags().Changed("position") && parentID == "" {
 				return errors.New("--position was given with no --parent-id")
 			}
-			at, err := timeFlag("enrolled-at", enrolledAt)
+			at, err := timeFlag(cmd, "enrolled-at", enrolledAt)
 			if err != nil {
 				return err
 			}

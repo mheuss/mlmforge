@@ -143,6 +143,7 @@ func TestTreeWriteCmds_LeaveAnAbsentEnrollmentTimeToTheWriter(t *testing.T) {
 func TestTreeWriteCmds_RefuseAnEnrollmentTimeTheyCannotRecord(t *testing.T) {
 	for _, command := range []string{"add-root", "place"} {
 		for value, want := range map[string]string{
+			"":                     "--enrolled-at was given an empty value",
 			"yesterday":            `--enrolled-at "yesterday" is not an RFC 3339 time`,
 			"0001-01-01T00:00:00Z": `--enrolled-at "0001-01-01T00:00:00Z" is the zero time`,
 		} {

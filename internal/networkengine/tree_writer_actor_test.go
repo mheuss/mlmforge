@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -270,6 +271,51 @@ func TestTreeWriter_AnUnnamedEnrollmentTimeIsTheWritersClock(t *testing.T) {
 			require.NoError(t, writeErr(w.Place(context.Background(), r)))
 
 			assert.Equal(t, want, lastPayload[NodePlacedPayload](t, env).EnrolledAt)
+		})
+	}
+}
+
+// replayedTree replays events into a fresh engine and returns the tree it holds.
+func replayedTree(t *testing.T, events platform.EventStore, shape treeShape, to int64) *fakeEngineTree {
+	t.Helper()
+	engine := newFakeWriterEngine()
+	require.NoError(t, engine.CreateMatrixTree(context.Background(), writerTree, shape.width, shape.spillover))
+	_, err := replayStream(context.Background(), events, engine, writerTree, shape, 1, to)
+	require.NoError(t, err)
+	return engine.trees[writerTree]
+}
+
+func TestReplayStream_TheTreeDoesNotDependOnTheMetadata(t *testing.T) {
+	env := newWriterEnv()
+	tankSAndX(t, env)
+	mustPlace(t, env, writerChild, intPtr(0))
+	w, _ := env.writer()
+	require.NoError(t, writeErr(w.PlaceFromTank(context.Background(), fromTank(fromTankS, "", nil))))
+	mustDrop(t, env, fromTankX)
+	stream := TreeStreamName(writerTree)
+	stored := streamEvents(t, env.events, stream)
+	for _, ev := range stored {
+		require.NotNil(t, ev.Metadata, "metadata at version %d", ev.Version)
+	}
+	shape, err := readTreeShape(stream, stored[0])
+	require.NoError(t, err)
+	want := replayedTree(t, env.events, shape, int64(len(stored)))
+	require.Contains(t, want.nodes, fromTankS)
+
+	for name, metadata := range map[string]json.RawMessage{
+		"none":             nil,
+		"another actor":    json.RawMessage(`{"actor_type":"service","actor_id":"` + writerOther + `","reason":"another reason"}`),
+		"not an object":    json.RawMessage(`"text"`),
+		"a removal's keys": json.RawMessage(`{"tree_id":"x","user_id":"y","steps":[],"rejected_event_id":"z"}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			copied := platform.NewMemoryEventStore()
+			for i, ev := range stored {
+				require.NoError(t, copied.Append(context.Background(), stream, int64(i),
+					[]platform.NewEvent{{ID: ev.ID, Type: ev.Type, Payload: ev.Payload, Metadata: metadata}}))
+			}
+
+			assert.Equal(t, want, replayedTree(t, copied, shape, int64(len(stored))))
 		})
 	}
 }

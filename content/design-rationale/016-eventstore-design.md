@@ -98,7 +98,7 @@ The project is committed to PostgreSQL (see ADR-005 in DEVELOPMENT.md). There is
 
 The in-memory implementation uses a mutex-protected map and slice. It provides the same behavioral guarantees as PostgreSQL: atomic multi-event appends, version-based concurrency, category matching via first-hyphen extraction.
 
-Every behaviour test for the store runs through one body that both implementations share. The PostgreSQL run needs a test container. Outside CI it skips when no container starts. In CI a failed start fails the run.
+Tests of behavior both stores share run through one body. The PostgreSQL run needs a test container. Outside CI it skips when no container starts. In CI a failed start fails the run.
 
 ## What We Considered
 

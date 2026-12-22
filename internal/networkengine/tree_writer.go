@@ -29,6 +29,8 @@ type AddRootRequest struct {
 	MatrixWidth     *int
 	MatrixSpillover *string
 	EnrolledAt      time.Time
+	Actor           Actor
+	Reason          string // optional
 }
 
 // PlaceRequest asks for a node. Position is nil for a unilevel tree. A matrix
@@ -41,6 +43,8 @@ type PlaceRequest struct {
 	SponsorID  string
 	Position   *int
 	EnrolledAt time.Time
+	Actor      Actor
+	Reason     string // optional
 }
 
 // RemoveRequest asks for a node's removal. PruningMode names how the removal
@@ -50,6 +54,8 @@ type RemoveRequest struct {
 	UserID      string
 	RemovedAt   time.Time
 	PruningMode PruningMode
+	Actor       Actor
+	Reason      string
 }
 
 // MoveRequest asks for a member, with its downline, to move under a new
@@ -60,6 +66,8 @@ type MoveRequest struct {
 	ParentID string
 	Position *int
 	MovedAt  time.Time
+	Actor    Actor
+	Reason   string
 }
 
 // CaughtUpEvent names a redelivered last event.

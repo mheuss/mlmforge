@@ -47,7 +47,7 @@ func strayWriteAtTheInterval(t *testing.T, it *writerIntegration, tree, root str
 	}}
 
 	stray, err := NewTreeWriter(events, it.store, it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Place(ctx, PlaceRequest{TreeID: tree, UserID: testUserUUID(snapshotInterval), ParentID: root, SponsorID: root,
+		Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: testUserUUID(snapshotInterval), ParentID: root, SponsorID: root,
 			EnrolledAt: writeTime.Add(snapshotInterval * time.Second)})
 
 	require.NoError(t, err)
@@ -194,7 +194,7 @@ func TestTreeWriter_ALoadRestoresAStoredSnapshotAndReplaysTheRest(t *testing.T) 
 	tree, root := testTreeUUID(2975), testUserUUID(1)
 	it.addUnilevelRoot(t, tree, root)
 	place := func(user string) {
-		res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: user, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
+		res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)
 		assert.Empty(t, res.Warnings, "placing %s", user)
@@ -237,7 +237,7 @@ func TestTreeWriter_ASnapshotBuildTheEngineRefusesIsDroppedAndReplayedInFull(t *
 	tree, root := testTreeUUID(2976), testUserUUID(1)
 	it.addUnilevelRoot(t, tree, root)
 	place := func(user string) {
-		res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: user, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
+		res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)
 	}

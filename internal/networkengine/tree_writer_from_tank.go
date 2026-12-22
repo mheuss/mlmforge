@@ -15,6 +15,8 @@ type PlaceFromTankRequest struct {
 	UserID   string
 	ParentID string
 	Position *int
+	Actor    Actor
+	Reason   string // optional
 }
 
 // PlaceFromTank appends a tree.node_placed for a user in the holding tank, with

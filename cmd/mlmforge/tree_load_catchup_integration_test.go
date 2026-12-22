@@ -137,7 +137,8 @@ func TestTreeLoad_RedeliversARemovalWhoseStoreWriteFailed(t *testing.T) {
 	w := networkengine.NewTreeWriter(platform.NewPostgresEventStore(pool), failing, networkengine.NewMemorySnapshotStore(),
 		engine, networkengine.NewPostgresTreeLocker(pgContainer.DSN))
 	res, err := w.Remove(t.Context(), networkengine.RemoveRequest{TreeID: tree, UserID: b,
-		RemovedAt: time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)})
+		RemovedAt: time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC),
+		Actor:     adminActor(testAdmin, networkengine.PermissionTreeRemove), Reason: testReason})
 	require.NoError(t, err)
 	require.Error(t, res.ProjectionErr)
 	require.Equal(t, 1, failing.removals, "the store double's failing call was never reached")
@@ -314,7 +315,8 @@ func TestTreePlace_ExitsZeroWhenTheInsertCommitsAndReportsAnError(t *testing.T) 
 		committedInsertStore{TreeStore: networkengine.NewPostgresTreeStore(pool)},
 		networkengine.NewMemorySnapshotStore(), engine, networkengine.NewPostgresTreeLocker(pgContainer.DSN))
 	res, err := w.Place(t.Context(), networkengine.PlaceRequest{TreeID: tree, UserID: child, ParentID: root,
-		SponsorID: root, EnrolledAt: time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)})
+		SponsorID: root, EnrolledAt: time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC),
+		Actor: adminActor(testAdmin, networkengine.PermissionTreePlace), Reason: testReason})
 	var stdout, stderr bytes.Buffer
 
 	cliErr := reportWrite(t.Context(), &stdout, &stderr, res, err)

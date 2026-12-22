@@ -108,7 +108,7 @@ func TestRunArgs_MapsAWritesOutcomeToItsExitCode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var warn bytes.Buffer
 			root := rootOver(t, &recordingWriter{result: tc.result, err: tc.err}, &warn)
-			args := append(append([]string{"tree"}, tc.args...), "--db-url", "postgres://x", "--worker", workerStub(t))
+			args := append(append([]string{"tree"}, asAdmin(tc.args)...), "--db-url", "postgres://x", "--worker", workerStub(t))
 
 			got := runArgs(root, args)
 

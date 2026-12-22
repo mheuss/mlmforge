@@ -12,7 +12,7 @@ import (
 
 // spillRequest asks for user, sponsored by sponsor, with no parent and no position.
 func spillRequest(user, sponsor string) PlaceRequest {
-	return PlaceRequest{TreeID: writerTree, UserID: user, SponsorID: sponsor, EnrolledAt: writeTime}
+	return PlaceRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, SponsorID: sponsor, EnrolledAt: writeTime}
 }
 
 // lastPlaced decodes the last event of writerTree's stream as a node_placed.

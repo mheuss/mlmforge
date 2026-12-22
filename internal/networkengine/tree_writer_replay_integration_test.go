@@ -16,9 +16,9 @@ func TestTreeWriter_LoadRebuildsEachTreeTypeFromItsStream(t *testing.T) {
 		root      AddRootRequest
 		positions []*int
 	}{
-		{"unilevel", AddRootRequest{TreeType: treeTypeUnilevel}, []*int{nil, nil}},
-		{"binary", AddRootRequest{TreeType: treeTypeBinary}, []*int{&zero, &one}},
-		{"matrix", AddRootRequest{TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover}, []*int{&two, &zero}},
+		{"unilevel", AddRootRequest{Actor: testActor, Reason: testReason, TreeType: treeTypeUnilevel}, []*int{nil, nil}},
+		{"binary", AddRootRequest{Actor: testActor, Reason: testReason, TreeType: treeTypeBinary}, []*int{&zero, &one}},
+		{"matrix", AddRootRequest{Actor: testActor, Reason: testReason, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover}, []*int{&two, &zero}},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -31,7 +31,7 @@ func TestTreeWriter_LoadRebuildsEachTreeTypeFromItsStream(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, res.ProjectionErr)
 			for j, pos := range tc.positions {
-				res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: testUserUUID(2 + j),
+				res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: testUserUUID(2 + j),
 					ParentID: root, SponsorID: root, Position: pos, EnrolledAt: writeTime})
 				require.NoError(t, err)
 				require.NoError(t, res.ProjectionErr)
@@ -66,7 +66,7 @@ func TestTreeWriter_LoadRefusesAStoreMissingARowTheStreamPlaced(t *testing.T) {
 	tree, root := testTreeUUID(2980), testUserUUID(1)
 	it.addUnilevelRoot(t, tree, root)
 	for j := range 2 {
-		res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: testUserUUID(2 + j),
+		res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: testUserUUID(2 + j),
 			ParentID: root, SponsorID: root, EnrolledAt: writeTime})
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)

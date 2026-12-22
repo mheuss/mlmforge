@@ -13,6 +13,8 @@ type TankDropRequest struct {
 	TreeID    string
 	UserID    string
 	DroppedAt time.Time
+	Actor     Actor
+	Reason    string
 }
 
 // DropFromTank appends a tree.tank_entry_dropped for a user with an active

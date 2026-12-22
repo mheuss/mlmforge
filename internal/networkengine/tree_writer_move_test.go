@@ -10,7 +10,7 @@ import (
 
 // moveRequest moves user under parent in writerTree.
 func moveRequest(user, parent string, position *int) MoveRequest {
-	return MoveRequest{TreeID: writerTree, UserID: user, ParentID: parent, Position: position, MovedAt: writeTime}
+	return MoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, ParentID: parent, Position: position, MovedAt: writeTime}
 }
 
 // placeUnder places user under parent, sponsored by parent, through a writer of its own.
@@ -152,6 +152,7 @@ func TestTreeWriterMove_TheEngineRefusesToMoveTheRoot(t *testing.T) {
 			env := newWriterEnv()
 			w, _ := env.writer()
 			res, err := w.AddRoot(context.Background(), AddRootRequest{
+				Actor: testActor, Reason: testReason,
 				TreeID: writerTree, UserID: writerRoot, SponsorID: sponsor, TreeType: treeTypeUnilevel, EnrolledAt: writeTime,
 			})
 			require.NoError(t, err)

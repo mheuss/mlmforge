@@ -15,7 +15,7 @@ import (
 // writeTime plus after.
 func placeUnilevel(t *testing.T, w *TreeWriter, tree, user, parent, sponsor string, after time.Duration) {
 	t.Helper()
-	res, err := w.Place(context.Background(), PlaceRequest{TreeID: tree, UserID: user, ParentID: parent,
+	res, err := w.Place(context.Background(), PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: parent,
 		SponsorID: sponsor, EnrolledAt: writeTime.Add(after)})
 	require.NoError(t, err, "placing %s", user)
 	require.NoError(t, res.ProjectionErr, "projecting %s", user)
@@ -26,7 +26,7 @@ func placeUnilevel(t *testing.T, w *TreeWriter, tree, user, parent, sponsor stri
 // removeUnilevel removes user from tree through w, at writeTime plus after.
 func removeUnilevel(t *testing.T, w *TreeWriter, tree, user string, after time.Duration) WriteResult {
 	t.Helper()
-	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: tree, UserID: user, RemovedAt: writeTime.Add(after)})
+	res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, RemovedAt: writeTime.Add(after)})
 	require.NoError(t, err, "removing %s", user)
 	require.NoError(t, res.ProjectionErr, "projecting the removal of %s", user)
 	require.NoError(t, res.ReleaseErr, "unlocking after removing %s", user)

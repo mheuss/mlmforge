@@ -48,7 +48,7 @@ func writeLayout(t *testing.T, env *writerEnv, layout []subtreePlacement) {
 	for _, p := range layout {
 		slot := p.slot
 		w, _ := env.writer()
-		res, err := w.Place(context.Background(), PlaceRequest{TreeID: writerTree, UserID: p.user, ParentID: p.parent,
+		res, err := w.Place(context.Background(), PlaceRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: p.user, ParentID: p.parent,
 			SponsorID: p.sponsor, Position: &slot, EnrolledAt: writeTime.Add(time.Duration(p.enrolledAt) * time.Second)})
 		require.NoError(t, err, "placing %s", p.user)
 		require.NoError(t, res.ProjectionErr, "projecting %s", p.user)
@@ -62,7 +62,7 @@ func TestTreeWriterRemove_TombstonesEveryUserAHoldingTankRemovalTanks(t *testing
 	writeLayout(t, env, tankSubtreeLayout)
 	w, _ := env.writer()
 
-	res, err := w.Remove(ctx, RemoveRequest{TreeID: writerTree, UserID: tankX, RemovedAt: writeTime,
+	res, err := w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: tankX, RemovedAt: writeTime,
 		PruningMode: PruningHoldingTank})
 
 	require.NoError(t, err)
@@ -105,7 +105,7 @@ func TestTreeWriterRemove_MovesEveryRowAPromotionRelocates(t *testing.T) {
 	}
 	w, _ := env.writer()
 
-	res, err := w.Remove(ctx, RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
+	res, err := w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
 		PruningMode: PruningPromoteEarliest})
 
 	require.NoError(t, err)

@@ -196,6 +196,7 @@ func replayRefusedPlacement(e *TreeReplayError, last platform.Event) bool {
 type RejectRequest struct {
 	TreeID  string
 	EventID string
+	Actor   Actor
 	Reason  string
 }
 

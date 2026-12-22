@@ -50,7 +50,7 @@ func (it *writerIntegration) binaryWriter(t *testing.T) (*TreeWriter, *EngineCli
 func (it *writerIntegration) binaryAddRoot(t *testing.T, tree, root string) {
 	t.Helper()
 	w, _ := it.binaryWriter(t)
-	res, err := w.AddRoot(context.Background(), AddRootRequest{TreeID: tree, UserID: root, SponsorID: root,
+	res, err := w.AddRoot(context.Background(), AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: root, SponsorID: root,
 		TreeType: treeTypeBinary, EnrolledAt: binaryEnrolledAt(root)})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
@@ -65,7 +65,7 @@ func (it *writerIntegration) binaryPlace(t *testing.T, tree string, places ...bi
 		var w *TreeWriter
 		w, last = it.binaryWriter(t)
 		slot := p.slot
-		res, err := w.Place(context.Background(), PlaceRequest{TreeID: tree, UserID: p.user, ParentID: p.parent,
+		res, err := w.Place(context.Background(), PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: p.user, ParentID: p.parent,
 			SponsorID: p.sponsor, Position: &slot, EnrolledAt: binaryEnrolledAt(p.user)})
 		require.NoError(t, err, "placing %s", p.user)
 		require.NoError(t, res.ProjectionErr, "placing %s", p.user)
@@ -78,7 +78,7 @@ func (it *writerIntegration) binaryPlace(t *testing.T, tree string, places ...bi
 func (it *writerIntegration) binaryRemove(t *testing.T, tree, user string) *EngineClient {
 	t.Helper()
 	w, last := it.binaryWriter(t)
-	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: tree, UserID: user, RemovedAt: binaryRemovedAt})
+	res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, RemovedAt: binaryRemovedAt})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	return last

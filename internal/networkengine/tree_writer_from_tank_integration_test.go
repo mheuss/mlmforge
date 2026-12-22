@@ -19,7 +19,7 @@ func (it *writerIntegration) matrixFromTank(t *testing.T, engine TreeRebuilder, 
 	t.Helper()
 	ctx := context.Background()
 	res, err := it.matrixWriterOver(engine, NewMemorySnapshotStore()).PlaceFromTank(ctx,
-		PlaceFromTankRequest{TreeID: tree, UserID: user, ParentID: parent, Position: slot})
+		PlaceFromTankRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: parent, Position: slot})
 	require.NoError(t, err, "placing %s from the tank", user)
 	require.NoError(t, res.ProjectionErr, "projecting %s", user)
 	require.NoError(t, res.ReleaseErr, "unlocking after %s", user)
@@ -145,7 +145,7 @@ func TestTreeWriter_AUserWhoseSponsorLeftComesBackFromTheTankWithALiveSponsor(t 
 	ctx := context.Background()
 	tree := testTreeUUID(11771)
 	w := func(engine TreeRebuilder) *TreeWriter { return it.matrixWriterOver(engine, NewMemorySnapshotStore()) }
-	res, err := w(it.engine(t)).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: matrixRoot, SponsorID: matrixRoot,
+	res, err := w(it.engine(t)).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixRoot, SponsorID: matrixRoot,
 		TreeType: treeTypeMatrix, MatrixWidth: &matrixWidth, MatrixSpillover: &matrixSpillover, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
@@ -155,7 +155,7 @@ func TestTreeWriter_AUserWhoseSponsorLeftComesBackFromTheTankWithALiveSponsor(t 
 		{user: sequenceS, parent: matrixRoot, sponsor: matrixRoot, slot: 0, after: time.Hour},
 		{user: sequenceX, parent: sequenceS, sponsor: sequenceS, slot: 0, after: 2 * time.Hour},
 	} {
-		res, err := w(it.engine(t)).Place(ctx, PlaceRequest{TreeID: tree, UserID: p.user, ParentID: p.parent, SponsorID: p.sponsor,
+		res, err := w(it.engine(t)).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: p.user, ParentID: p.parent, SponsorID: p.sponsor,
 			Position: intPtr(p.slot), EnrolledAt: writeTime.Add(p.after)})
 		require.NoError(t, err, "placing %s", p.user)
 		require.NoError(t, res.ProjectionErr, "projecting %s", p.user)
@@ -164,7 +164,7 @@ func TestTreeWriter_AUserWhoseSponsorLeftComesBackFromTheTankWithALiveSponsor(t 
 	}
 	remove := func(engine TreeRebuilder, user string, mode PruningMode, version int64) {
 		t.Helper()
-		res, err := w(engine).Remove(ctx, RemoveRequest{TreeID: tree, UserID: user, RemovedAt: matrixRemovedAt, PruningMode: mode})
+		res, err := w(engine).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, RemovedAt: matrixRemovedAt, PruningMode: mode})
 		require.NoError(t, err, "removing %s", user)
 		require.NoError(t, res.ProjectionErr, "projecting the removal of %s", user)
 		require.NoError(t, res.ReleaseErr, "unlocking after removing %s", user)
@@ -179,7 +179,7 @@ func TestTreeWriter_AUserWhoseSponsorLeftComesBackFromTheTankWithALiveSponsor(t 
 	x := it.matrixFromTank(t, it.engine(t), tree, sequenceX, "", nil, 7)
 	assert.Equal(t, matrixRoot, x.SponsorID, "sponsor of X")
 	beforeX := it.engine(t)
-	res, err = w(beforeX).Place(ctx, PlaceRequest{TreeID: tree, UserID: sequenceY, SponsorID: sequenceX,
+	res, err = w(beforeX).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: sequenceY, SponsorID: sequenceX,
 		EnrolledAt: writeTime.Add(3 * time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)

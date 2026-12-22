@@ -72,7 +72,7 @@ func appendRejection(t *testing.T, env *writerEnv, stuck platform.Event) platfor
 // load error.
 func pendingMessage(rejection, stuck platform.Event, projected int64) string {
 	return fmt.Sprintf("stream %s ends with rejection %s at version %d of event %s, and tree %s has projected version %d; "+
-		"nothing was appended. Run mlmforge tree reject-event --tree-id %s --event-id %s --reason <text> again to project it",
+		"nothing was appended. Run mlmforge tree reject-event --tree-id %s --event-id %s --admin-id <uuid> --reason <text> again to project it",
 		TreeStreamName(writerTree), rejection.ID, rejection.Version, stuck.ID, writerTree, projected, writerTree, stuck.ID)
 }
 
@@ -80,7 +80,7 @@ func pendingMessage(rejection, stuck platform.Event, projected int64) string {
 // tree with no projection row, with no load error.
 func pendingNoRowMessage(rejection, stuck platform.Event) string {
 	return fmt.Sprintf("stream %s ends with rejection %s at version %d of event %s, and tree %s has no projection row; "+
-		"nothing was appended. Run mlmforge tree reject-event --tree-id %s --event-id %s --reason <text> again to project it",
+		"nothing was appended. Run mlmforge tree reject-event --tree-id %s --event-id %s --admin-id <uuid> --reason <text> again to project it",
 		TreeStreamName(writerTree), rejection.ID, rejection.Version, stuck.ID, writerTree, writerTree, stuck.ID)
 }
 
@@ -449,7 +449,7 @@ func TestTreeWriterCheckRejectionTarget_ReportsWhatTheReadReturned(t *testing.T)
 
 // rejectRequest asks to reject eventID in writerTree.
 func rejectRequest(eventID string) RejectRequest {
-	return RejectRequest{TreeID: writerTree, EventID: eventID, Reason: "sponsor never enrolled"}
+	return RejectRequest{Actor: testActor, TreeID: writerTree, EventID: eventID, Reason: "sponsor never enrolled"}
 }
 
 // rejectionIn decodes the last event of writerTree's stream as a rejection.
@@ -522,7 +522,7 @@ func TestTreeWriterReject_RejectsARootTheEngineRefuses(t *testing.T) {
 	trigger, engine := env.writer()
 	engine.failAdd[writerRoot] = refusal
 	second := testUserUUID(5)
-	addSecond := AddRootRequest{TreeID: writerTree, UserID: second, SponsorID: second, TreeType: treeTypeUnilevel, EnrolledAt: writeTime}
+	addSecond := AddRootRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: second, SponsorID: second, TreeType: treeTypeUnilevel, EnrolledAt: writeTime}
 	_, err := trigger.AddRoot(context.Background(), addSecond)
 	var failed *CatchUpFailedError
 	require.ErrorAs(t, err, &failed, "the trigger write did not return a CatchUpFailedError")
@@ -558,6 +558,7 @@ func TestReject_RemovalLeavesUserActive(t *testing.T) {
 	placed := mustPlace(t, env, writerChild, nil)
 	under, _ := env.writer()
 	grandchild, err := under.Place(context.Background(), PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: writerTree, UserID: writerOther, ParentID: writerChild, SponsorID: writerChild, EnrolledAt: writeTime,
 	})
 	require.NoError(t, err)
@@ -578,6 +579,7 @@ func TestReject_RemovalLeavesUserActive(t *testing.T) {
 
 	next, _ := env.writer()
 	_, err = next.Place(context.Background(), PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: writerTree, UserID: testUserUUID(4), ParentID: writerChild, SponsorID: writerChild, EnrolledAt: writeTime,
 	})
 	require.NoError(t, err)
@@ -729,6 +731,7 @@ func TestTreeWriterReject_StoresATrimmedReasonAndCanonicalIDs(t *testing.T) {
 	w, _ := env.writer()
 
 	res, err := w.Reject(context.Background(), RejectRequest{
+		Actor:  testActor,
 		TreeID: strings.ToUpper(writerTree), EventID: strings.ToUpper(stuck.ID), Reason: "  sponsor never enrolled \n",
 	})
 
@@ -748,11 +751,11 @@ func TestTreeWriterReject_RefusesBeforeTheLock(t *testing.T) {
 		req  RejectRequest
 		want string
 	}{
-		{"a tree ID that is not a UUID", RejectRequest{TreeID: "tree-9", EventID: event, Reason: "r"}, `tree_id "tree-9" is not a UUID`},
-		{"an event ID that is not a UUID", RejectRequest{TreeID: writerTree, EventID: "e-9", Reason: "r"}, `event_id "e-9" is not a UUID`},
-		{"a whitespace reason", RejectRequest{TreeID: writerTree, EventID: event, Reason: " \t "},
+		{"a tree ID that is not a UUID", RejectRequest{Actor: testActor, TreeID: "tree-9", EventID: event, Reason: "r"}, `tree_id "tree-9" is not a UUID`},
+		{"an event ID that is not a UUID", RejectRequest{Actor: testActor, TreeID: writerTree, EventID: "e-9", Reason: "r"}, `event_id "e-9" is not a UUID`},
+		{"a whitespace reason", RejectRequest{Actor: testActor, TreeID: writerTree, EventID: event, Reason: " \t "},
 			"reject event " + event + " in tree " + writerTree + ": the reason is empty after trimming whitespace; nothing was appended"},
-		{"an empty stream", RejectRequest{TreeID: writerTree, EventID: event, Reason: "r"},
+		{"an empty stream", RejectRequest{Actor: testActor, TreeID: writerTree, EventID: event, Reason: "r"},
 			"reject event " + event + " in tree " + writerTree + ": stream " + TreeStreamName(writerTree) + " has no events"},
 	}
 	for _, c := range cases {
@@ -1249,7 +1252,7 @@ func TestTreeWriterReject_ClearsANilUserRowTheStoreAlreadyHolds(t *testing.T) {
 	}, stuck.Version))
 	w, _ := env.writer()
 
-	res, err := w.Reject(context.Background(), RejectRequest{TreeID: writerTree, EventID: stuck.ID, Reason: "nil user id"})
+	res, err := w.Reject(context.Background(), RejectRequest{Actor: testActor, TreeID: writerTree, EventID: stuck.ID, Reason: "nil user id"})
 
 	require.NoError(t, err)
 	require.Equal(t, RejectOutcomeRejected, res.Outcome, "the retry returned %v", res.RetryErr)
@@ -1271,7 +1274,7 @@ func TestTreeWriterReject_ClearsANilSponsorRowTheStoreAlreadyHolds(t *testing.T)
 	}, stuck.Version))
 	w, _ := env.writer()
 
-	res, err := w.Reject(context.Background(), RejectRequest{TreeID: writerTree, EventID: stuck.ID, Reason: "nil sponsor id"})
+	res, err := w.Reject(context.Background(), RejectRequest{Actor: testActor, TreeID: writerTree, EventID: stuck.ID, Reason: "nil sponsor id"})
 
 	require.NoError(t, err)
 	require.Equal(t, RejectOutcomeRejected, res.Outcome, "the retry returned %v", res.RetryErr)

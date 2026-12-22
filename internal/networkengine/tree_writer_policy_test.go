@@ -53,7 +53,7 @@ func readWritten(t *testing.T, events platform.EventStore, store TreeStore) writ
 }
 
 func removeChild() RemoveRequest {
-	return RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime}
+	return RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime}
 }
 
 func TestTreeWriter_ASwappedRemovalPlannerDecidesTheEvent(t *testing.T) {
@@ -273,7 +273,7 @@ func TestTreeWriter_AStepAPolicyPlannedWrongIsRefusedAndAppendsNothing(t *testin
 	ctx := context.Background()
 	it.addUnilevelRoot(t, writerTree, writerRoot)
 	for _, p := range []struct{ user, sponsor string }{{writerChild, writerRoot}, {writerOther, writerChild}} {
-		res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: writerTree, UserID: p.user, ParentID: writerRoot,
+		res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: p.user, ParentID: writerRoot,
 			SponsorID: p.sponsor, EnrolledAt: writeTime})
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)

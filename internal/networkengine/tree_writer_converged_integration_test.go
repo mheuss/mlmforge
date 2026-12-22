@@ -44,7 +44,7 @@ func TestTreeWriter_ARemovalWhoseReplyWasLostKeepsWhatAnotherWriterProjected(t *
 	}}
 	engine := &lostReplyEngine{TreeRebuilder: it.engine(t)}
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), engine, NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
 
 	require.NoError(t, firstErr)
 	require.NoError(t, loadErr)
@@ -78,7 +78,7 @@ func TestTreeWriter_ARemovalMismatchReachesTheWriteResultAsItsType(t *testing.T)
 
 	store := &mismatchRemovalStore{TreeStore: it.store}
 	res, err := NewTreeWriter(it.events, store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
 
 	require.NoError(t, err)
 	var mismatch *RemovalMismatchError
@@ -111,11 +111,12 @@ func TestTreeWriter_AForeignRemovalOfAUserNeverHeldIsRefusedAndRejectEventClears
 	tree, root, a, z, x, y := testTreeUUID(331), testUserUUID(1), testUserUUID(2), testUserUUID(9), testUserUUID(7), testUserUUID(8)
 	it.addUnilevelRoot(t, tree, root)
 	placedA, err := it.writer(t).Place(ctx, PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: a, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, placedA.ProjectionErr)
 	foreign := appendForeign(t, it, tree, EventTypeNodesChanged, removalIn(tree, treeTypeUnilevel, z))
-	placeX := PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(3 * time.Hour)}
+	placeX := PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(3 * time.Hour)}
 
 	_, refusedErr := it.writer(t).Place(ctx, placeX)
 
@@ -127,7 +128,7 @@ func TestTreeWriter_AForeignRemovalOfAUserNeverHeldIsRefusedAndRejectEventClears
 	require.NoError(t, err)
 	assert.Equal(t, foreign.Version, last.Version, "the refused write appended an event")
 
-	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: foreign.ID, Reason: "removes a user the tree never held"})
+	rejected, err := it.writer(t).Reject(ctx, RejectRequest{Actor: testActor, TreeID: tree, EventID: foreign.ID, Reason: "removes a user the tree never held"})
 	require.NoError(t, err)
 	assert.Equal(t, RejectOutcomeRejected, rejected.Outcome)
 	requireStepRefusal(t, rejected.RetryErr, "USER_NOT_FOUND")
@@ -137,6 +138,7 @@ func TestTreeWriter_AForeignRemovalOfAUserNeverHeldIsRefusedAndRejectEventClears
 	require.NoError(t, err)
 	require.NoError(t, placedX.ProjectionErr)
 	placedY, err := it.writer(t).Place(ctx, PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: y, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(4 * time.Hour)})
 	require.NoError(t, err, "the place of Y after the rejection returned an error")
 	require.NoError(t, placedY.ProjectionErr)
@@ -148,14 +150,14 @@ func TestTreeWriter_ARemovalOfAUserWhosePlacementWasRejectedIsRefused(t *testing
 	ctx := context.Background()
 	tree, root, b, ghost, y := testTreeUUID(332), testUserUUID(1), testUserUUID(3), testUserUUID(9), testUserUUID(8)
 	width, spillover := 2, "breadth_first"
-	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: root, SponsorID: root,
+	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: root, SponsorID: root,
 		TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, added.ProjectionErr)
 	stuck := appendForeign(t, it, tree, EventTypeNodePlaced, NodePlacedPayload{
 		TreeID: tree, UserID: b, ParentID: root, SponsorID: ghost, Position: intPtr(0), TreeType: treeTypeMatrix,
 		EnrolledAt: writeTime.Add(time.Hour)})
-	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: stuck.ID, Reason: "sponsor never enrolled"})
+	rejected, err := it.writer(t).Reject(ctx, RejectRequest{Actor: testActor, TreeID: tree, EventID: stuck.ID, Reason: "sponsor never enrolled"})
 	require.NoError(t, err)
 	require.Equal(t, RejectOutcomeRejected, rejected.Outcome, "the retry returned %v", rejected.RetryErr)
 	requireStepRefusal(t, rejected.RetryErr, "SPONSOR_NOT_FOUND")
@@ -163,14 +165,14 @@ func TestTreeWriter_ARemovalOfAUserWhosePlacementWasRejectedIsRefused(t *testing
 	require.NoError(t, err)
 	require.Nil(t, row)
 
-	removeRes, removeErr := it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: b,
+	removeRes, removeErr := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b,
 		RemovedAt: writeTime.Add(2 * time.Hour), PruningMode: PruningPromoteEarliest})
 	require.Error(t, removeErr, "Remove of %s returned no error", b)
 	assert.Equal(t, engineCodeUserNotFound, engineCodeOf(removeErr), "%v", removeErr)
 	assert.Empty(t, removeRes.EventID)
 
 	foreign := appendForeign(t, it, tree, EventTypeNodesChanged, removalIn(tree, treeTypeMatrix, b))
-	placeY := PlaceRequest{TreeID: tree, UserID: y, ParentID: root, SponsorID: root, Position: intPtr(0),
+	placeY := PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: y, ParentID: root, SponsorID: root, Position: intPtr(0),
 		EnrolledAt: writeTime.Add(3 * time.Hour)}
 	_, refusedErr := it.writer(t).Place(ctx, placeY)
 	var caught *CatchUpFailedError
@@ -178,7 +180,7 @@ func TestTreeWriter_ARemovalOfAUserWhosePlacementWasRejectedIsRefused(t *testing
 	assert.Equal(t, foreign.ID, caught.EventID)
 	requireStepRefusal(t, refusedErr, "USER_NOT_FOUND")
 
-	cleared, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: foreign.ID, Reason: "removes a user whose placement was rejected"})
+	cleared, err := it.writer(t).Reject(ctx, RejectRequest{Actor: testActor, TreeID: tree, EventID: foreign.ID, Reason: "removes a user whose placement was rejected"})
 	require.NoError(t, err)
 	assert.Equal(t, RejectOutcomeRejected, cleared.Outcome)
 	requireStepRefusal(t, cleared.RetryErr, "USER_NOT_FOUND")
@@ -196,7 +198,7 @@ func TestTreeWriter_ANilUserPlacementAnotherWriteDeliveredIsClearedByRejectEvent
 	stuck := appendForeign(t, it, tree, EventTypeNodePlaced, NodePlacedPayload{
 		TreeID: tree, UserID: nilUser, ParentID: root, SponsorID: root, TreeType: treeTypeUnilevel,
 		EnrolledAt: writeTime.Add(time.Hour)})
-	placeX := PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(2 * time.Hour)}
+	placeX := PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(2 * time.Hour)}
 	_, refusedErr := it.writer(t).Place(ctx, placeX)
 	var caught *CatchUpFailedError
 	require.ErrorAs(t, refusedErr, &caught)
@@ -206,7 +208,7 @@ func TestTreeWriter_ANilUserPlacementAnotherWriteDeliveredIsClearedByRejectEvent
 	require.NoError(t, err)
 	assert.Nil(t, stored, "expected no row for the nil user, found one")
 
-	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: stuck.ID, Reason: "nil user id"})
+	rejected, err := it.writer(t).Reject(ctx, RejectRequest{Actor: testActor, TreeID: tree, EventID: stuck.ID, Reason: "nil user id"})
 
 	require.NoError(t, err)
 	require.Equal(t, RejectOutcomeRejected, rejected.Outcome, "the retry returned %v", rejected.RetryErr)

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,8 +123,36 @@ type cmdOutput struct {
 	stderr bytes.Buffer
 }
 
-// runTreeCmd executes one tree subcommand.
+// testAdmin is the admin the command tests act as, and testReason the reason they give.
+const (
+	testAdmin  = "0000000a-0000-0000-0000-000000000001"
+	testReason = "command test"
+)
+
+// asAdmin returns args with each of --admin-id and --reason that its tree
+// subcommand takes and args leaves out.
+func asAdmin(args []string) []string {
+	cmd, _, err := newTreeCmd().Find(args[:1])
+	if err != nil {
+		return args
+	}
+	out := slices.Clone(args)
+	for _, f := range [][2]string{{"admin-id", testAdmin}, {"reason", testReason}} {
+		if cmd.Flags().Lookup(f[0]) != nil && !slices.Contains(args, "--"+f[0]) {
+			out = append(out, "--"+f[0], f[1])
+		}
+	}
+	return out
+}
+
+// runTreeCmd executes one tree subcommand as testAdmin.
 func runTreeCmd(t *testing.T, args ...string) (*cmdOutput, error) {
+	t.Helper()
+	return runTreeCmdAsTyped(t, asAdmin(args)...)
+}
+
+// runTreeCmdAsTyped executes one tree subcommand with only the flags args names.
+func runTreeCmdAsTyped(t *testing.T, args ...string) (*cmdOutput, error) {
 	t.Helper()
 	cmd := newTreeCmd()
 	out := &cmdOutput{}

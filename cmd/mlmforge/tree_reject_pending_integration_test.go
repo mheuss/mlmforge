@@ -26,7 +26,7 @@ func requirePendingRefusal(t *testing.T, events platform.EventStore, store netwo
 	projected int64, conn, write []string) {
 	t.Helper()
 	requireProjectedVersion(t, store, tree, projected)
-	want := "Run mlmforge tree reject-event --tree-id " + tree + " --event-id " + stuckID + " --reason <text> again to project it"
+	want := "Run mlmforge tree reject-event --tree-id " + tree + " --event-id " + stuckID + " --admin-id <uuid> --reason <text> again to project it"
 	before := readTreeStream(t, events, tree)
 	var pending *networkengine.RejectionPendingError
 

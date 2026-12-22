@@ -218,17 +218,17 @@ func TestTreeWriter_AHoldingTankRemovalIsTankedInTheStore(t *testing.T) {
 	writer := func(engine TreeRebuilder) *TreeWriter {
 		return NewTreeWriter(it.events, it.store, NewMemorySnapshotStore(), engine, NewPostgresTreeLocker(it.dsn))
 	}
-	res, err := writer(it.engine(t)).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: root, SponsorID: root,
+	res, err := writer(it.engine(t)).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: root, SponsorID: root,
 		TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	for i, p := range []struct{ user, parent string }{{a, root}, {b, a}, {c, a}} {
-		res, err := writer(it.engine(t)).Place(ctx, PlaceRequest{TreeID: tree, UserID: p.user, ParentID: p.parent,
+		res, err := writer(it.engine(t)).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: p.user, ParentID: p.parent,
 			SponsorID: p.parent, Position: intPtr(i % 2), EnrolledAt: writeTime.Add(time.Duration(i+1) * time.Hour)})
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)
 	}
-	res, err = writer(it.engine(t)).Remove(ctx, RemoveRequest{TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: PruningHoldingTank})
+	res, err = writer(it.engine(t)).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: PruningHoldingTank})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 
@@ -301,7 +301,7 @@ func TestTreeWriter_AMatrixRemovalWhoseProjectionFailedConvergesOnTheNextWrite(t
 			tree := testTreeUUID(5831 + i)
 			root, a, b, c, d := testUserUUID(1), testUserUUID(2), testUserUUID(3), testUserUUID(4), testUserUUID(5)
 			width, spillover := 2, "breadth_first"
-			res, err := it.writer(t).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: root, SponsorID: root,
+			res, err := it.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: root, SponsorID: root,
 				TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: writeTime})
 			require.NoError(t, err)
 			require.NoError(t, res.ProjectionErr)
@@ -310,7 +310,7 @@ func TestTreeWriter_AMatrixRemovalWhoseProjectionFailedConvergesOnTheNextWrite(t
 				position     int
 				after        time.Duration
 			}{{a, root, 0, time.Hour}, {b, a, 0, 2 * time.Hour}, {c, a, 1, 3 * time.Hour}} {
-				res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: p.user, ParentID: p.parent,
+				res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: p.user, ParentID: p.parent,
 					SponsorID: p.parent, Position: intPtr(p.position), EnrolledAt: writeTime.Add(p.after)})
 				require.NoError(t, err)
 				require.NoError(t, res.ProjectionErr)
@@ -321,7 +321,7 @@ func TestTreeWriter_AMatrixRemovalWhoseProjectionFailedConvergesOnTheNextWrite(t
 
 			failing := &failOnceRemovalStore{TreeStore: it.store}
 			removal, err := NewTreeWriter(it.events, failing, it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn)).
-				Remove(ctx, RemoveRequest{TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: tc.mode})
+				Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: tc.mode})
 			require.NoError(t, err)
 			require.ErrorContains(t, removal.ProjectionErr, "failOnceRemovalStore: first ProjectChange refused")
 			version, _, err := it.store.ProjectedVersion(ctx, tree)
@@ -330,7 +330,7 @@ func TestTreeWriter_AMatrixRemovalWhoseProjectionFailedConvergesOnTheNextWrite(t
 
 			engine := &matrixRestoreCounter{TreeRebuilder: it.engine(t)}
 			next, err := NewTreeWriter(it.events, it.store, it.snapshots, engine, NewPostgresTreeLocker(it.dsn)).
-				Place(ctx, PlaceRequest{TreeID: tree, UserID: d, ParentID: root, SponsorID: root,
+				Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: d, ParentID: root, SponsorID: root,
 					Position: intPtr(1), EnrolledAt: writeTime.Add(4 * time.Hour)})
 
 			require.NoError(t, err)
@@ -445,19 +445,19 @@ func TestTreeWriter_RefusesToPlaceAUserInTheHoldingTank(t *testing.T) {
 	ctx := context.Background()
 	tree, root, a, b := testTreeUUID(5841), testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	width, spillover := 2, "breadth_first"
-	res, err := it.writer(t).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: root, SponsorID: root,
+	res, err := it.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: root, SponsorID: root,
 		TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
-	res, err = it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: a, ParentID: root, SponsorID: root,
+	res, err = it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, ParentID: root, SponsorID: root,
 		Position: intPtr(0), EnrolledAt: writeTime.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
-	res, err = it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: PruningHoldingTank})
+	res, err = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: PruningHoldingTank})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 
-	_, err = it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: a, ParentID: root, SponsorID: root,
+	_, err = it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, ParentID: root, SponsorID: root,
 		Position: intPtr(1), EnrolledAt: writeTime.Add(2 * time.Hour)})
 
 	requireRefusal(t, err, policyCodeUserInHoldingTank)
@@ -465,7 +465,7 @@ func TestTreeWriter_RefusesToPlaceAUserInTheHoldingTank(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, stored, 3)
 
-	res, err = it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: b, ParentID: root, SponsorID: root,
+	res, err = it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, ParentID: root, SponsorID: root,
 		Position: intPtr(1), EnrolledAt: writeTime.Add(3 * time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)

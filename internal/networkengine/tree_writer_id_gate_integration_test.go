@@ -44,7 +44,7 @@ func TestTreeWriterReject_ClearsAForeignEventWhoseIDIsNotCanonical(t *testing.T)
 			root, x := testUserUUID(1), testUserUUID(7)
 			it.addUnilevelRoot(t, c.tree, root)
 			foreign := appendForeign(t, it, c.tree, c.eventType, c.payload(c.tree, root))
-			placeX := PlaceRequest{TreeID: c.tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(2 * time.Hour)}
+			placeX := PlaceRequest{Actor: testActor, Reason: testReason, TreeID: c.tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(2 * time.Hour)}
 
 			_, refusedErr := it.writer(t).Place(ctx, placeX)
 
@@ -56,7 +56,7 @@ func TestTreeWriterReject_ClearsAForeignEventWhoseIDIsNotCanonical(t *testing.T)
 			require.NoError(t, err)
 			assert.Equal(t, foreign.Version-1, projected)
 
-			rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: c.tree, EventID: foreign.ID, Reason: "id is not a canonical UUID"})
+			rejected, err := it.writer(t).Reject(ctx, RejectRequest{Actor: testActor, TreeID: c.tree, EventID: foreign.ID, Reason: "id is not a canonical UUID"})
 
 			require.NoError(t, err)
 			require.Equal(t, RejectOutcomeRejected, rejected.Outcome, "the retry returned %v", rejected.RetryErr)
@@ -82,7 +82,7 @@ func TestTreeWriterReject_ClearsAForeignFirstRootWhoseUserIsNotCanonical(t *test
 	foreign, err := it.events.ReadLastEvent(ctx, stream)
 	require.NoError(t, err)
 	require.NotNil(t, foreign)
-	addRoot := AddRootRequest{TreeID: tree, UserID: root, SponsorID: root, TreeType: treeTypeUnilevel, EnrolledAt: writeTime}
+	addRoot := AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: root, SponsorID: root, TreeType: treeTypeUnilevel, EnrolledAt: writeTime}
 
 	_, refusedErr := it.writer(t).AddRoot(ctx, addRoot)
 
@@ -94,7 +94,7 @@ func TestTreeWriterReject_ClearsAForeignFirstRootWhoseUserIsNotCanonical(t *test
 	require.NoError(t, err)
 	assert.False(t, found, "the refused root left a projection row")
 
-	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: foreign.ID, Reason: "user_id is not a canonical UUID"})
+	rejected, err := it.writer(t).Reject(ctx, RejectRequest{Actor: testActor, TreeID: tree, EventID: foreign.ID, Reason: "user_id is not a canonical UUID"})
 
 	require.NoError(t, err)
 	require.Equal(t, RejectOutcomeRejected, rejected.Outcome, "the retry returned %v", rejected.RetryErr)

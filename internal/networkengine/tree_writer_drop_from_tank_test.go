@@ -14,7 +14,7 @@ import (
 
 // dropRequest asks to drop user from writerTree's holding tank at writeTime.
 func dropRequest(user string) TankDropRequest {
-	return TankDropRequest{TreeID: writerTree, UserID: user, DroppedAt: writeTime}
+	return TankDropRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, DroppedAt: writeTime}
 }
 
 // mustDrop drops user from writerTree's holding tank through a writer.
@@ -193,9 +193,9 @@ func TestTreeWriterDropFromTank_RefusesABadRequestBeforeTheLock(t *testing.T) {
 	}{
 		"a tree with no stream": {req: dropRequest(fromTankS),
 			want: "drop " + fromTankS + " from the holding tank of tree " + writerTree + ": stream " + TreeStreamName(writerTree) + " has no events"},
-		"a zero dropped_at": {root: true, req: TankDropRequest{TreeID: writerTree, UserID: fromTankS},
+		"a zero dropped_at": {root: true, req: TankDropRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: fromTankS},
 			want: "tank_entry_dropped for " + fromTankS + " in tree " + writerTree + " has a zero dropped_at"},
-		"a user_id that is not a UUID": {root: true, req: TankDropRequest{TreeID: writerTree, UserID: "u", DroppedAt: writeTime},
+		"a user_id that is not a UUID": {root: true, req: TankDropRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: "u", DroppedAt: writeTime},
 			want: `user_id "u" is not a UUID`},
 	}
 	for name, tc := range cases {

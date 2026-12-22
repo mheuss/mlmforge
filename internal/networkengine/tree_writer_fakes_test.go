@@ -418,6 +418,7 @@ func (e *writerEnv) writer(opts ...TreeWriterOption) (*TreeWriter, *fakeWriterEn
 func mustAddRoot(t *testing.T, env *writerEnv, treeType string) {
 	t.Helper()
 	req := AddRootRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: writerTree, UserID: writerRoot, SponsorID: writerRoot,
 		TreeType: treeType, EnrolledAt: writeTime,
 	}
@@ -549,6 +550,7 @@ func mustPlace(t *testing.T, env *writerEnv, user string, position *int) WriteRe
 	t.Helper()
 	w, _ := env.writer()
 	res, err := w.Place(context.Background(), PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: writerTree, UserID: user, ParentID: writerRoot, SponsorID: writerRoot,
 		Position: position, EnrolledAt: writeTime,
 	})
@@ -1675,3 +1677,10 @@ func TestFakeWriterEngine_RefusesARootOnAnAbsentStructure(t *testing.T) {
 	require.Equal(t, "STRUCTURE_NOT_FOUND", engineCodeOf(workerErr), "the worker's answer")
 	assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr))
 }
+
+// testReason is the reason the writer tests give.
+const testReason = "writer test"
+
+// testActor is the admin the writer tests act as.
+var testActor = Actor{Type: ActorTypeAdmin, ID: testUserUUID(900), Permission: PermissionTreePlace,
+	RequestID: testNodeUUID(900)}

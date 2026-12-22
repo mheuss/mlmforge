@@ -18,7 +18,7 @@ type rejectedPlacementEnv struct {
 
 func (e rejectedPlacementEnv) place(t *testing.T, user, parent, sponsor string, slot int) {
 	t.Helper()
-	res, err := e.writer(t).Place(context.Background(), PlaceRequest{TreeID: writerTree, UserID: user, ParentID: parent,
+	res, err := e.writer(t).Place(context.Background(), PlaceRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, ParentID: parent,
 		SponsorID: sponsor, Position: &slot, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
@@ -26,7 +26,7 @@ func (e rejectedPlacementEnv) place(t *testing.T, user, parent, sponsor string, 
 
 func (e rejectedPlacementEnv) tank(t *testing.T, user string) {
 	t.Helper()
-	res, err := e.writer(t).Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: user, RemovedAt: writeTime,
+	res, err := e.writer(t).Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, RemovedAt: writeTime,
 		PruningMode: PruningHoldingTank})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
@@ -66,7 +66,7 @@ func runRejectedPlacementSuite(t *testing.T, newEnv func(t *testing.T) rejectedP
 		t.Helper()
 		env := newEnv(t)
 		width, spillover := 3, "breadth_first"
-		res, err := env.writer(t).AddRoot(ctx, AddRootRequest{TreeID: writerTree, UserID: writerRoot, SponsorID: writerRoot,
+		res, err := env.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerRoot, SponsorID: writerRoot,
 			TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: writeTime})
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)
@@ -112,7 +112,7 @@ func runRejectedPlacementSuite(t *testing.T, newEnv func(t *testing.T) rejectedP
 		again, err := env.store.GetNodeIncludingRemoved(ctx, writerTree, writerChild)
 		require.NoError(t, err)
 		assert.Equal(t, row, again)
-		_, err = env.writer(t).Place(ctx, PlaceRequest{TreeID: writerTree, UserID: writerChild, ParentID: writerRoot,
+		_, err = env.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild, ParentID: writerRoot,
 			SponsorID: writerRoot, Position: intPtr(2), EnrolledAt: writeTime})
 		requireRefusal(t, err, policyCodeUserInHoldingTank)
 	})
@@ -122,7 +122,7 @@ func runRejectedRemovalTest(t *testing.T, env rejectedPlacementEnv) {
 	t.Helper()
 	ctx := context.Background()
 	width, spillover := 3, "breadth_first"
-	res, err := env.writer(t).AddRoot(ctx, AddRootRequest{TreeID: writerTree, UserID: writerRoot, SponsorID: writerRoot,
+	res, err := env.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerRoot, SponsorID: writerRoot,
 		TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)

@@ -62,7 +62,7 @@ func TestTreeWriter_ObservesTheStoreBehindAfterAStoreFailure(t *testing.T) {
 	mustPlace(t, env, writerChild, nil)
 	w := NewTreeWriter(env.events, failingRemovalStore{TreeStore: env.store}, env.snapshots, newFakeWriterEngine(), env.locker)
 
-	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+	res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
 
 	require.NoError(t, err)
 	require.Error(t, res.ProjectionErr)
@@ -78,7 +78,7 @@ func TestTreeWriter_ReportsAnObservationThatFailed(t *testing.T) {
 	store := &readCountingStore{TreeStore: failingRemovalStore{TreeStore: env.store}, versionErr: cause, versionErrFrom: 1}
 	w := NewTreeWriter(env.events, store, env.snapshots, newFakeWriterEngine(), env.locker)
 
-	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+	res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
 
 	require.NoError(t, err)
 	require.Error(t, res.ProjectionErr)

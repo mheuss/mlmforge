@@ -303,10 +303,10 @@ func TestReplayStream_TheTreeDoesNotDependOnTheMetadata(t *testing.T) {
 	require.Contains(t, want.nodes, fromTankS)
 
 	for name, metadata := range map[string]json.RawMessage{
-		"none":             nil,
-		"another actor":    json.RawMessage(`{"actor_type":"service","actor_id":"` + writerOther + `","reason":"another reason"}`),
-		"not an object":    json.RawMessage(`"text"`),
-		"a removal's keys": json.RawMessage(`{"tree_id":"x","user_id":"y","steps":[],"rejected_event_id":"z"}`),
+		"none":          nil,
+		"another actor": json.RawMessage(`{"actor_type":"service","actor_id":"` + writerOther + `","reason":"another reason"}`),
+		"not an object": json.RawMessage(`"text"`),
+		"payload keys":  json.RawMessage(`{"tree_id":"x","user_id":"y","steps":[],"rejected_event_id":"z"}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			copied := platform.NewMemoryEventStore()

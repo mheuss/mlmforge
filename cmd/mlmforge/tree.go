@@ -58,7 +58,7 @@ func newTreeCmdWith(open depsOpener, loader loadWriterFor, writer writerFor) *co
 		return target, path, nil
 	}
 
-	// resolveDB reads the database flag alone.
+	// resolveDB resolves the database and leaves the worker path empty.
 	resolveDB := func() (dbTarget, string, error) {
 		target, err := resolveDBURL(*dbURL)
 		return target, "", err

@@ -19,7 +19,7 @@ func newTreeShowPersonCmd(resolve flagResolver, open depsOpener) *cobra.Command 
 		Short: "Show where one person sits in a tree",
 		Long: "Shows one person's parent, slot, sponsor and enrollment date, and the people directly below them. " +
 			"A person in the holding tank is shown as waiting, with their sponsor and the time they entered. " +
-			"Slots count from 0. A unilevel tree has none.\n\n" +
+			"Slots count from 0. A root and a person in a unilevel tree have none.\n\n" +
 			"It reads the stored tree and prints the tree version it read. " +
 			"When the saved events end at another version, it prints a note that says so.\n\n" +
 			"It writes nothing and starts no engine worker, so it needs no --worker. " +

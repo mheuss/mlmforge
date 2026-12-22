@@ -2,12 +2,12 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/mlmforge/mlmforge/internal/networkengine"
+	"github.com/mlmforge/mlmforge/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -64,23 +64,31 @@ func TestPrintPersonPlace_ReturnsAFailedWrite(t *testing.T) {
 	assert.ErrorIs(t, printPersonPlace(brokenOut{broken}, networkengine.PersonPlace{}), broken)
 }
 
-func TestTreeShowPersonCmd_NeedsNoWorker(t *testing.T) {
+func TestTreeShowPerson_ReachesTheDatabaseWithNoWorkerSet(t *testing.T) {
 	t.Setenv(workerPathEnv, "")
-	opened := errors.New("opener called")
-	workerPath := "unset"
-	cmd := newTreeShowPersonCmd(
-		func() (dbTarget, string, error) { return dbTarget{url: "postgres://x"}, "", nil },
-		func(_ context.Context, _, path string) (*treeDeps, error) {
-			workerPath = path
-			return nil, opened
-		})
-	cmd.SetOut(&bytes.Buffer{})
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"--tree-id", testTreeID(1), "--user-id", testUserID(1)})
+	testutil.IsolatePgxEnv(t)
 
-	require.ErrorIs(t, cmd.ExecuteContext(t.Context()), opened)
+	_, _, err := executeRootCaptured("tree", "show-person", "--db-url", "postgres://user@localhost:1/db",
+		"--tree-id", testTreeID(1), "--user-id", testUserID(1))
 
-	assert.Empty(t, workerPath, "worker path the opener was given")
+	require.ErrorContains(t, err, "reach database")
+}
+
+func TestOpenTreeReadDeps_RecordsTimeoutsAndClosesThePool(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	t.Setenv("PGOPTIONS", "")
+	t.Setenv(statementTimeoutEnv, "7s")
+	deps, err := openTreeReadDeps(t.Context(), pgContainer.DSN, "")
+	require.NoError(t, err)
+	got, _ := deps.timeouts.describe("statement_timeout")
+	assert.Equal(t, "statement_timeout is 7s (set by: "+statementTimeoutEnv+")", got)
+
+	require.NoError(t, deps.release())
+
+	_, err = deps.store.ReadPerson(t.Context(), testTreeID(1), testUserID(1))
+	assert.ErrorContains(t, err, "closed pool")
 }
 
 func TestTreeShowPersonCmd_HelpStatesItsExitCodes(t *testing.T) {

@@ -1050,6 +1050,22 @@ A `TreeWriter` write builds the tree in its engine before it catches up. With no
 
 The store records one version per tree, the stream version its rows reflect, in `tree_projections` (migration 000009). `ProjectInsert`, `ProjectChange` and `ProjectRejection` check it in the same transaction as their row writes. An event below it is refused with `ProjectionRefusedError` and writes nothing. An event at it runs the existing redelivery logic, which writes nothing for an event the store already holds. A move stamps no tombstone. The store treats a move as held when every relocated user's active row already sits at its target parent, slot and depth. It then writes no node or tank rows. Otherwise it projects the move. Both stores apply the same rule. A removal at the projected version can find that its tombstone matches no active row. It then writes nothing if the rows its event stamped in the tree are exactly its removed users (HEU-935). The users its event entered in the holding tank must also be exactly the users it sends there. Any other set of stamped rows, or none, is an error. So is any other set of tank entries. Both stores return that error as `RemovalMismatchError`. They return the same type when the tombstone matched some of the removed users but not all (HEU-1049). `TreeStore` declares no write that skips the check (HEU-864). Trees created before migration 000009 have no projection row, and the writer refuses them once their stream passes version 1. `ProjectChange` and `ProjectRejection` read the tombstone time with `clock_timestamp()` after taking the projection lock. A write that waited on the lock is not stamped with its transaction's start time (HEU-866).
 
+### Who asked, and why
+
+Every request that appends carries an `Actor`: type, ID, verified, permission and request ID. The caller sets all five. The writer stores them in the event's `Metadata`, with the reason when one is given (MLM-1311).
+
+**Do not read `Metadata` in replay or projection.**
+
+A tree must rebuild the same with its metadata and without it. An event appended before MLM-1311 has none. `TestReplayStream_TheTreeDoesNotDependOnTheMetadata` and `TestTreeWriter_ATreeLoadsTheSameWithItsMetadataAndWithout` check it.
+
+- The writer refuses an actor with no type or no permission. The ID and the request ID must each be a UUID other than the nil one. It checks before it reads any store.
+- The writer does not check that the permission matches the change, or that the ID belongs to an admin. The CLI records every actor as unverified.
+- A removal, a move and a drop from the holding tank need a reason. A root and a placement need one when the request names an enrollment time.
+- A reason must be valid UTF-8 with no NUL byte. A rejection's reason passes the same check.
+- A rejection keeps its reason in its payload.
+- The writer reads its own clock for the time of a removal, a move or a drop. It reads it under the lock, after catch-up. No request can name that time.
+- With no `--enrolled-at`, `add-root` and `place` read the time before they wait for the tree lock. Two placements close together can record times out of stream order. A typed `--enrolled-at` can do the same. The tree's shape does not depend on these times. Pass-up commissions do: they rank a sponsor's recruits by `enrolled_at`, in whole seconds. Recruits in the same second rank by user ID.
+
 ### Before the append
 
 - Version 1 of a tree's stream records the tree type. For a matrix it also records the width and spillover. Every later write reads the shape from there. A version 1 that is not a complete `root_added` refuses the write.

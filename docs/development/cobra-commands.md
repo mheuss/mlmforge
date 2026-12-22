@@ -74,6 +74,6 @@ step was not observed to finish.
    - It exits 3 when it appended or found a pending rejection, projection returned an error, and the store was not then observed at or past the rejection's version. This holds whichever run appended the rejection.
    - It exits 1 on any other failure. That includes a refusal that appended nothing, and an append whose outcome it could not confirm.
 
-   A rerun that finds a rejection already in the stream still requires `--reason`. It does not record the reason.
+   A rerun that finds a rejection already in the stream still requires `--admin-id` and `--reason`. It records neither.
 
 The same rule gives 1 when a write command cannot confirm its append. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

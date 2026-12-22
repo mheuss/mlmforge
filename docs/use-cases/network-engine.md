@@ -47,6 +47,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-041: Placing a user back from the holding tank](#uc-net-041-placing-a-user-back-from-the-holding-tank)
 - [UC-NET-042: Moving a member with no placement policy](#uc-net-042-moving-a-member-with-no-placement-policy)
 - [UC-NET-043: Dropping a user from the holding tank](#uc-net-043-dropping-a-user-from-the-holding-tank)
+- [UC-NET-044: Recording which admin changed a tree, and why](#uc-net-044-recording-which-admin-changed-a-tree-and-why)
 
 ---
 
@@ -1037,7 +1038,7 @@ if err != nil && treeLoadRetryable(err) {
 ```go
 w := networkengine.NewTreeWriter(events, store, snapshots, engine, networkengine.NewPostgresTreeLocker(dbURL))
 res, err := w.Place(ctx, networkengine.PlaceRequest{
-    TreeID: tree, UserID: user, ParentID: parent, SponsorID: sponsor, Position: &slot, EnrolledAt: at,
+    TreeID: tree, UserID: user, ParentID: parent, SponsorID: sponsor, Position: &slot, EnrolledAt: at, Actor: actor, Reason: reason,
 })
 if res.ReleaseErr != nil {
     // report it, on the error path too
@@ -1144,7 +1145,7 @@ if err != nil {
 **Usage:**
 ```go
 w := networkengine.NewTreeWriter(events, store, snapshots, engine, networkengine.NewPostgresTreeLocker(dbURL))
-res, err := w.Reject(ctx, networkengine.RejectRequest{TreeID: tree, EventID: stuck, Reason: "sponsor never enrolled"})
+res, err := w.Reject(ctx, networkengine.RejectRequest{TreeID: tree, EventID: stuck, Actor: actor, Reason: "sponsor never enrolled"})
 if res.ReleaseErr != nil {
     // Report it, on the error path too.
 }
@@ -1441,7 +1442,7 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 
 **Usage:**
 ```go
-res, err := writer.PlaceFromTank(ctx, networkengine.PlaceFromTankRequest{TreeID: tree, UserID: user})
+res, err := writer.PlaceFromTank(ctx, networkengine.PlaceFromTankRequest{TreeID: tree, UserID: user, Actor: actor})
 var refusal *networkengine.PolicyRefusal
 if errors.As(err, &refusal) {
 	return refusal // NO_SURVIVING_SPONSOR, USER_NOT_IN_HOLDING_TANK, POSITION_REQUIRED
@@ -1472,7 +1473,7 @@ if res.ProjectionErr != nil {
 
 **Usage:**
 ```go
-res, err := writer.Move(ctx, networkengine.MoveRequest{TreeID: tree, UserID: member, ParentID: newParent, Position: &slot, MovedAt: time.Now().UTC()})
+res, err := writer.Move(ctx, networkengine.MoveRequest{TreeID: tree, UserID: member, ParentID: newParent, Position: &slot, Actor: actor, Reason: reason})
 if err != nil {
 	return err // a refusal appends nothing. After an AppendOutcomeUnknownError the event may have landed.
 }
@@ -1499,7 +1500,7 @@ if res.ProjectionErr != nil {
 
 **Usage:**
 ```go
-res, err := writer.DropFromTank(ctx, networkengine.TankDropRequest{TreeID: tree, UserID: user, DroppedAt: at})
+res, err := writer.DropFromTank(ctx, networkengine.TankDropRequest{TreeID: tree, UserID: user, Actor: actor, Reason: reason})
 var refusal *networkengine.PolicyRefusal
 if errors.As(err, &refusal) {
 	return refusal // USER_NOT_IN_HOLDING_TANK
@@ -1519,3 +1520,38 @@ if res.ProjectionErr != nil {
 - A drop that projected cannot be rejected. Place the user again with `tree place` instead.
 - `tree reject-event` can reject a drop whose entry was already gone when the projection ran.
 - Related: UC-NET-041.
+
+### UC-NET-044: Recording which admin changed a tree, and why
+
+**Added:** Unreleased (MLM-1311)
+**Files:** `internal/networkengine/tree_actor.go`, `internal/networkengine/tree_writer.go`, `cmd/mlmforge/treeactor.go`
+
+**Problem:** An operator needs to know which admin made a tree change, and why.
+
+**Solution:** Each `TreeWriter` request takes an `Actor`, which the caller fills in full. The writer stores it in the event's `Metadata`, with the reason when one is given. It refuses an incomplete actor before it reads any store.
+
+**Usage:**
+```go
+actor := networkengine.Actor{
+	Type:       networkengine.ActorTypeAdmin,
+	ID:         adminID,
+	Verified:   false, // true only when the caller has checked who the admin is
+	Permission: networkengine.PermissionTreeRemove,
+	RequestID:  requestID, // one UUID per request
+}
+res, err := writer.Remove(ctx, networkengine.RemoveRequest{TreeID: tree, UserID: user, Actor: actor, Reason: reason})
+if err != nil {
+	return err // an incomplete actor or a blank reason appends nothing
+}
+if res.ProjectionErr != nil {
+	return res.ProjectionErr // appended, not observed projected
+}
+```
+
+**Notes:**
+- A removal, a move and a drop need a reason. A placement and a root need one only when the request names `EnrolledAt`.
+- A zero `EnrolledAt` records the writer's current time.
+- `Reject` stores its reason in the payload, not in the metadata.
+- The writer does not check that `Permission` matches the change. The caller owns that.
+- An event appended before MLM-1311 has null metadata.
+- Related: UC-NET-027.

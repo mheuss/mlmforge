@@ -2,7 +2,9 @@ mod common;
 
 use std::collections::HashSet;
 
-use common::streamline_ops::{Op, fresh_id, ops, streamline_config, streamline_step};
+use common::streamline_ops::{
+    Op, fresh_id, ops, removal_target, streamline_config, streamline_step,
+};
 use network_engine::config::streamline::FreezeOnDemotion;
 use network_engine::streamline::engine::StreamlineEngine;
 use network_engine::tree::binary::BinaryTree;
@@ -353,7 +355,7 @@ fn streamline_generator_reaches_every_restore_shape() {
                     let (mut live, mut next) = (Vec::new(), 0);
                     let (mut saw, mut expanded) = ([false; 7], false);
                     for op in sequence {
-                        let (kind, a, _, c) = op;
+                        let (kind, a, b, c) = op;
                         let adds = live.is_empty() || kind <= 5;
                         let removes = !adds && kind == 6;
                         let expands = !adds && kind != 6 && c % 2 == 0;
@@ -366,7 +368,7 @@ fn streamline_generator_reaches_every_restore_shape() {
                             .collect();
                         let removed_held_two_seats = removes
                             && engine
-                                .get_member_streams(live[a % live.len()])
+                                .get_member_streams(removal_target(&engine, &live, a, b))
                                 .is_some_and(|ids| ids.len() >= 2);
                         streamline_step(&mut engine, &mut live, &mut next, op);
                         // Counts an expand that created a stream. An expand that only unfroze is not counted.
@@ -424,4 +426,9 @@ fn streamline_generator_reaches_every_restore_shape() {
     ] {
         assert!(count > 0, "the generator never reached a {name} state");
     }
+    // Each restore property run should expect at least 10 of these.
+    assert!(
+        frozen_owner_left * 256 >= 10 * cases,
+        "frozen owner left in {frozen_owner_left} of {cases} cases, under 10 per 256"
+    );
 }

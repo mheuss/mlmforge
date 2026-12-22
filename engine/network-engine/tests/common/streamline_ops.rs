@@ -20,6 +20,22 @@ pub fn fresh_id(next: &mut usize) -> Uuid {
     uuid_from_index(*next)
 }
 
+/// The member a removal op takes out, preferring the owner of a frozen stream with recruits.
+pub fn removal_target(engine: &StreamlineEngine, live: &[Uuid], a: usize, b: usize) -> Uuid {
+    if b % 2 == 0 {
+        let mut frozen: Vec<_> = engine
+            .list_streams()
+            .into_iter()
+            .filter(|s| s.frozen && s.member_count > 1 && live.contains(&s.owner_id))
+            .collect();
+        frozen.sort_by_key(|s| s.id);
+        if !frozen.is_empty() {
+            return frozen[a % frozen.len()].owner_id;
+        }
+    }
+    live[a % live.len()]
+}
+
 pub fn streamline_step(
     engine: &mut StreamlineEngine,
     live: &mut Vec<Uuid>,
@@ -67,6 +83,7 @@ pub fn streamline_step(
     let target = live[a % live.len()];
     match kind {
         6 => {
+            let target = removal_target(engine, live, a, b);
             if let Err(e) = engine.remove_member(target, timestamp) {
                 panic!("removing {target} returned an error: {e}");
             }
@@ -78,6 +95,23 @@ pub fn streamline_step(
             }
         }
         _ => {
+            // Aim at an owner so a demotion can freeze something.
+            let target = if c % 4 == 1 {
+                let mut owners: Vec<Uuid> = engine
+                    .list_streams()
+                    .iter()
+                    .map(|stream| stream.owner_id)
+                    .filter(|owner| live.contains(owner))
+                    .collect();
+                owners.sort_unstable();
+                owners.dedup();
+                owners
+                    .get(a % owners.len().max(1))
+                    .copied()
+                    .unwrap_or(target)
+            } else {
+                target
+            };
             let total = (b % 5) as u32;
             let owns_a_stream = engine
                 .list_streams()

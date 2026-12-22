@@ -3170,6 +3170,30 @@ mod tests {
     }
 
     #[test]
+    fn validate_restored_names_the_lowest_owner_with_an_unsorted_list() {
+        for _ in 0..64 {
+            let mut engine = owner_of_three(default_config());
+            engine
+                .add_member(test_uuid(2), test_uuid(1), 1001, None)
+                .unwrap();
+            let first = engine.create_stream(test_uuid(2), 1002);
+            let second = engine.create_stream(test_uuid(2), 1003);
+            engine.stream_owners.insert(test_uuid(1), vec![3, 2, 1]);
+            engine
+                .stream_owners
+                .insert(test_uuid(2), vec![second, first]);
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::StreamOwnersNotAscending {
+                    user_id: test_uuid(1),
+                    stream_ids: vec![3, 2, 1],
+                })
+            );
+        }
+    }
+
+    #[test]
     fn expand_streams_unfreezes_oldest_first_before_creating() {
         let mut engine = owner_of_three(default_config());
         engine

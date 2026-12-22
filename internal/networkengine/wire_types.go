@@ -339,12 +339,15 @@ type StreamlineExpandResultDTO struct {
 	Unfrozen     []uint32 `json:"unfrozen"`
 }
 
-// UnmarshalJSON refuses a result whose unfrozen list is absent or null.
+// UnmarshalJSON refuses a result whose new_stream_ids or unfrozen list is absent or null.
 func (r *StreamlineExpandResultDTO) UnmarshalJSON(data []byte) error {
 	type plain StreamlineExpandResultDTO
 	var p plain
 	if err := json.Unmarshal(data, &p); err != nil {
 		return err
+	}
+	if p.NewStreamIDs == nil {
+		return fmt.Errorf("streamline_expand_streams result has new_stream_ids absent or null: %s", data)
 	}
 	if p.Unfrozen == nil {
 		return fmt.Errorf("streamline_expand_streams result has unfrozen absent or null: %s", data)

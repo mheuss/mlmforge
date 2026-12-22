@@ -2675,15 +2675,24 @@ func TestEngineClient_StreamlineExpandFreeze(t *testing.T) {
 	assert.Empty(t, promoted.NewStreamIDs)
 }
 
-func TestStreamlineExpandResultRequiresUnfrozen(t *testing.T) {
+func TestStreamlineExpandResultRequiresBothLists(t *testing.T) {
 	var ok StreamlineExpandResultDTO
-	require.NoError(t, json.Unmarshal([]byte(`{"new_stream_ids":[3],"unfrozen":[]}`), &ok))
+	require.NoError(t, json.Unmarshal([]byte(`{"new_stream_ids":[],"unfrozen":[]}`), &ok))
+	require.NotNil(t, ok.NewStreamIDs)
 	require.NotNil(t, ok.Unfrozen)
+	assert.Empty(t, ok.NewStreamIDs)
 	assert.Empty(t, ok.Unfrozen)
 
-	for _, raw := range []string{`{"new_stream_ids":[3]}`, `{"new_stream_ids":[3],"unfrozen":null}`} {
+	for raw, field := range map[string]string{
+		`{"new_stream_ids":[3]}`:                 "unfrozen",
+		`{"new_stream_ids":[3],"unfrozen":null}`: "unfrozen",
+		`{"unfrozen":[2]}`:                       "new_stream_ids",
+		`{"new_stream_ids":null,"unfrozen":[2]}`: "new_stream_ids",
+	} {
 		var got StreamlineExpandResultDTO
-		assert.Error(t, json.Unmarshal([]byte(raw), &got), "%s should be refused", raw)
+		err := json.Unmarshal([]byte(raw), &got)
+		require.Error(t, err, "%s should be refused", raw)
+		assert.Contains(t, err.Error(), "has "+field+" absent or null", raw)
 	}
 }
 

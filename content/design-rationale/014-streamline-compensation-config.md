@@ -171,7 +171,7 @@ Most streamline plans use dynamic compression. Uncompressed mode is the exceptio
 
 ## Implementation Status
 
-Implemented in HEU-9. StreamlineEngine manages multiple streams per structure using width-1 UnilevelTrees. Dynamic compression walk extends the shared walk in walk.rs with per-level rank thresholds. Stream freeze/unfreeze on rank change is supported. All three placement modes implemented (sponsor_stream, round_robin, explicit choice). Monoline is validated as a zero-config streamline variant. Chain compaction handles mid-chain member removal. MLM-1265 seated owners at the top of each stream they earn, added true sponsors, and counted active legs per person. MLM-1264 made freezing withhold only the owner, named the setting's values, and removed the destroy path.
+Implemented in HEU-9. StreamlineEngine manages multiple streams per structure using width-1 UnilevelTrees. Dynamic compression walk extends the shared walk in walk.rs with per-level rank thresholds. Stream freeze/unfreeze on rank change is supported. All three placement modes implemented (sponsor_stream, round_robin, explicit choice). Monoline is validated as a zero-config streamline variant. Chain compaction handles mid-chain member removal. MLM-1265 seated owners at the top of each stream they earn, added true sponsors, and counted active legs per person. MLM-1264 made freezing withhold only the owner, named the setting's values, and removed the destroy path. MLM-1305 counts the stream a member joined toward their allowance.
 
 ## What This Enables
 

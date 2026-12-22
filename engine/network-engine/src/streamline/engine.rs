@@ -2536,13 +2536,14 @@ mod tests {
     #[test]
     fn update_stream_allowance_refuses_a_member_who_owns_no_stream() {
         let mut engine = chain_of(&[(2, 1)]);
-        engine.remove_member(test_uuid(1), 1010).unwrap();
+        let refused = Err(StreamlineError::NoOwnedStreams(test_uuid(2)));
 
-        let err = engine
-            .update_stream_allowance(test_uuid(2), 1, 1011)
-            .unwrap_err();
+        let with_owner = engine.update_stream_allowance(test_uuid(2), 2, 1010);
+        assert_eq!(with_owner.map(|_| ()), refused);
 
-        assert_eq!(err, StreamlineError::NoOwnedStreams(test_uuid(2)));
+        engine.remove_member(test_uuid(1), 1011).unwrap();
+        let after_owner_left = engine.update_stream_allowance(test_uuid(2), 2, 1012);
+        assert_eq!(after_owner_left.map(|_| ()), refused);
     }
 
     #[test]

@@ -1524,7 +1524,7 @@ if res.ProjectionErr != nil {
 ### UC-NET-044: Recording which admin changed a tree, and why
 
 **Added:** Unreleased (MLM-1311)
-**Files:** `internal/networkengine/tree_actor.go`, `internal/networkengine/tree_writer.go`, `cmd/mlmforge/treeactor.go`
+**Files:** `internal/networkengine/tree_actor.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_writer_drop_from_tank.go`, `internal/networkengine/tree_writer_reject.go`, `cmd/mlmforge/treeactor.go`
 
 **Problem:** An operator needs to know which admin made a tree change, and why.
 
@@ -1549,7 +1549,7 @@ if res.ProjectionErr != nil {
 ```
 
 **Notes:**
-- A removal, a move and a drop need a reason. A placement and a root need one only when the request names `EnrolledAt`.
+- A removal, a move, a drop and a rejection need a reason. A placement and a root need one only when the request names `EnrolledAt`.
 - A zero `EnrolledAt` records the writer's current time.
 - `Reject` stores its reason in the payload, not in the metadata.
 - The writer does not check that `Permission` matches the change. The caller owns that.

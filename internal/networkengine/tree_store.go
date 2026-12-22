@@ -31,6 +31,20 @@ type TreeNodeRow struct {
 	RejectedByEventID *string
 }
 
+// PersonRows is what the store holds about one user in one tree.
+type PersonRows struct {
+	Version  int64         // the tree's projected version, 0 when it has no projection row
+	Node     *TreeNodeRow  // the user's active row
+	Children []TreeNodeRow // active rows directly below the user, by slot, then enrollment time, then user ID
+	Tank     *TankWait     // the user's active holding-tank entry
+}
+
+// TankWait is one user's active holding-tank entry.
+type TankWait struct {
+	SponsorID *string // nil when the entry records none
+	EnteredAt time.Time
+}
+
 // tankRow represents a row in the holding_tank table.
 type tankRow struct {
 	treeID             string
@@ -124,6 +138,10 @@ type TreeStore interface {
 	// read together, with the rows ordered as GetByTreeDepthOrdered orders them.
 	// found is false when the tree has no projection row.
 	ProjectedRows(ctx context.Context, treeID string) (version int64, found bool, rows []TreeNodeRow, err error)
+
+	// ReadPerson returns what the store holds about one user in a tree, read
+	// together with the tree's projected version.
+	ReadPerson(ctx context.Context, treeID, userID string) (PersonRows, error)
 
 	// ProjectInsert inserts the row that the event at eventVersion projects,
 	// closes the user's active holding-tank entry, and records eventVersion as

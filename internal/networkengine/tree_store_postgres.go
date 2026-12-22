@@ -17,7 +17,7 @@ var _ TreeStore = (*PostgresTreeStore)(nil)
 // PostgresTreeStore is a TreeStore backed by PostgreSQL.
 type PostgresTreeStore struct {
 	pool *pgxpool.Pool
-	// afterVersionRead runs between ProjectedRows' two reads when set.
+	// afterVersionRead runs between readTree's version read and its other reads when set.
 	afterVersionRead func()
 	// removalChunk caps the rows one removal statement writes.
 	removalChunk int
@@ -79,6 +79,7 @@ const treeNodeSelectColumns = `id, tree_id, user_id, parent_id, sponsor_id, posi
 
 const getNodeSQL = `SELECT ` + treeNodeSelectColumns + ` FROM tree_nodes WHERE tree_id = $1 AND user_id = $2 AND removed_at IS NULL`
 const getChildrenSQL = `SELECT ` + treeNodeSelectColumns + ` FROM tree_nodes WHERE tree_id = $1 AND parent_id = $2 AND removed_at IS NULL`
+const getChildrenOrderedSQL = getChildrenSQL + ` ORDER BY position ASC NULLS LAST, enrolled_at ASC, user_id ASC`
 const getByTreeSQL = `SELECT ` + treeNodeSelectColumns + ` FROM tree_nodes WHERE tree_id = $1 AND removed_at IS NULL`
 const getByTreeDepthOrderedSQL = getByTreeSQL + ` ORDER BY depth ASC, enrolled_at ASC`
 
@@ -217,39 +218,83 @@ func (s *PostgresTreeStore) ProjectedVersion(ctx context.Context, treeID string)
 	return version, true, nil
 }
 
-func (s *PostgresTreeStore) ProjectedRows(ctx context.Context, treeID string) (int64, bool, []TreeNodeRow, error) {
-	// One snapshot for both reads. A projection committing between two
+// readTree returns the tree's projected version and runs read, in one read-only
+// snapshot.
+func (s *PostgresTreeStore) readTree(ctx context.Context, treeID string, read func(tx pgx.Tx) error) (version int64, found bool, err error) {
+	// One snapshot for every read. A projection committing between two
 	// separate reads would pair an old version with newer rows.
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return 0, false, nil, err
+		return 0, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var version int64
-	found := true
+	found = true
 	err = tx.QueryRow(ctx, `SELECT projected_version FROM tree_projections WHERE tree_id = $1`, treeID).Scan(&version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		found = false
 	} else if err != nil {
-		return 0, false, nil, err
+		return 0, false, err
 	}
 	if s.afterVersionRead != nil {
 		s.afterVersionRead()
 	}
-	rows, err := tx.Query(ctx, getByTreeDepthOrderedSQL, treeID)
-	if err != nil {
-		return 0, false, nil, err
-	}
-	nodes, err := scanTreeNodes(rows)
-	rows.Close()
-	if err != nil {
-		return 0, false, nil, err
+	if err := read(tx); err != nil {
+		return 0, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
+		return 0, false, err
+	}
+	return version, found, nil
+}
+
+// queryTreeNodes runs one tree_nodes query in tx and scans every row.
+func queryTreeNodes(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]TreeNodeRow, error) {
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanTreeNodes(rows)
+}
+
+func (s *PostgresTreeStore) ProjectedRows(ctx context.Context, treeID string) (int64, bool, []TreeNodeRow, error) {
+	var nodes []TreeNodeRow
+	version, found, err := s.readTree(ctx, treeID, func(tx pgx.Tx) (err error) {
+		nodes, err = queryTreeNodes(ctx, tx, getByTreeDepthOrderedSQL, treeID)
+		return err
+	})
+	if err != nil {
 		return 0, false, nil, err
 	}
 	return version, found, nodes, nil
+}
+
+const tankWaitSQL = `SELECT sponsor_id::text, entered_at FROM holding_tank WHERE tree_id = $1 AND user_id = $2 AND left_at IS NULL`
+
+func (s *PostgresTreeStore) ReadPerson(ctx context.Context, treeID, userID string) (PersonRows, error) {
+	var p PersonRows
+	version, _, err := s.readTree(ctx, treeID, func(tx pgx.Tx) (err error) {
+		if p.Node, err = scanTreeNode(tx.QueryRow(ctx, getNodeSQL, treeID, userID)); err != nil {
+			return err
+		}
+		if p.Children, err = queryTreeNodes(ctx, tx, getChildrenOrderedSQL, treeID, userID); err != nil {
+			return err
+		}
+		var wait TankWait
+		err = tx.QueryRow(ctx, tankWaitSQL, treeID, userID).Scan(&wait.SponsorID, &wait.EnteredAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		wait.EnteredAt = wait.EnteredAt.UTC()
+		p.Tank = &wait
+		return err
+	})
+	if err != nil {
+		return PersonRows{}, err
+	}
+	p.Version = version
+	return p, nil
 }
 
 func (s *PostgresTreeStore) ProjectInsert(ctx context.Context, node TreeNodeRow, eventVersion int64) error {

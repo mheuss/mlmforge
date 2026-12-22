@@ -2941,12 +2941,13 @@ mod tests {
         engine.remove_member(test_uuid(1), 1011).unwrap();
 
         let stream = engine.get_stream(1).unwrap();
-        assert!(stream.owner_id.is_nil() && !stream.frozen);
+        assert!(stream.owner_id.is_nil(), "owner {}", stream.owner_id);
+        assert!(!stream.frozen, "stream 1 is still frozen");
+        assert_eq!(engine.validate_restored(), Ok(()));
         let placed = engine
             .add_member(test_uuid(3), test_uuid(2), 1012, None)
             .unwrap();
         assert_eq!(placed.stream_id, 1);
-        assert_eq!(engine.validate_restored(), Ok(()));
     }
 
     #[test]
@@ -2957,6 +2958,10 @@ mod tests {
             .unwrap();
 
         engine.remove_member(test_uuid(1), 1011).unwrap();
+        assert!(
+            engine.get_stream(1).is_none(),
+            "stream 1 outlived its sole owner"
+        );
         let placed = engine
             .add_member(test_uuid(2), test_uuid(99), 1012, None)
             .unwrap();
@@ -2978,9 +2983,10 @@ mod tests {
                 ..choice_config()
             };
             let mut engine = owner_of_three(config);
-            engine
+            let placed = engine
                 .add_member(test_uuid(2), test_uuid(1), 1001, Some(3))
                 .unwrap();
+            assert_eq!(placed.stream_id, 3, "{value:?} placement");
 
             let demoted = engine
                 .update_stream_allowance(test_uuid(1), 1, 2000)
@@ -3004,6 +3010,13 @@ mod tests {
                 demoted_again.frozen, frozen_after_demotion,
                 "{value:?} second demotion"
             );
+            let mut frozen_before_exit: Vec<u32> = engine
+                .all_streams()
+                .filter(|s| s.frozen)
+                .map(|s| s.id)
+                .collect();
+            frozen_before_exit.sort_unstable();
+            assert_eq!(frozen_before_exit, unfrozen, "{value:?} before exit");
             engine.remove_member(test_uuid(1), 2003).unwrap();
             assert!(engine.all_streams().all(|s| !s.frozen), "{value:?} exit");
             assert_eq!(engine.validate_restored(), Ok(()), "{value:?} after exit");
@@ -3066,6 +3079,83 @@ mod tests {
     }
 
     #[test]
+    fn validate_restored_names_the_lowest_owner_with_an_unsorted_list() {
+        for _ in 0..64 {
+            let mut engine = owner_of_three(default_config());
+            engine
+                .add_member(test_uuid(2), test_uuid(1), 1001, None)
+                .unwrap();
+            let first = engine.create_stream(test_uuid(2), 1002);
+            let second = engine.create_stream(test_uuid(2), 1003);
+            engine.stream_owners.insert(test_uuid(1), vec![3, 2, 1]);
+            engine
+                .stream_owners
+                .insert(test_uuid(2), vec![second, first]);
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::StreamOwnersNotAscending {
+                    user_id: test_uuid(1),
+                    stream_ids: vec![3, 2, 1],
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn a_join_order_cycle_is_named_before_any_newer_fault() {
+        type Inject = fn(&mut StreamlineEngine);
+        let faults: [(&str, Inject); 5] = [
+            ("user_streams", |e| {
+                e.user_streams.get_mut(&test_uuid(3)).unwrap().reverse();
+            }),
+            ("stream_owners", |e| {
+                e.stream_owners.get_mut(&test_uuid(3)).unwrap().reverse();
+            }),
+            ("below-the-top seat", |_| {}),
+            ("frozen under no_effect", |e| {
+                e.config.freeze_on_demotion = FreezeOnDemotion::NoEffect;
+                e.streams.get_mut(&3).unwrap().frozen = true;
+            }),
+            ("frozen with no owner", |e| {
+                e.add_member(test_uuid(5), test_uuid(1), 1004, None)
+                    .unwrap();
+                let left = e
+                    .expand_streams(test_uuid(5), 1, 1005)
+                    .unwrap()
+                    .new_stream_ids[0];
+                e.add_member(test_uuid(6), test_uuid(5), 1006, Some(left))
+                    .unwrap();
+                e.remove_member(test_uuid(5), 1007).unwrap();
+                e.streams.get_mut(&left).unwrap().frozen = true;
+            }),
+        ];
+        for (name, inject) in faults {
+            let mut engine = StreamlineEngine::new(choice_config(), 1000);
+            engine
+                .add_member(test_uuid(1), test_uuid(99), 1000, None)
+                .unwrap();
+            engine
+                .add_member(test_uuid(2), test_uuid(1), 1001, None)
+                .unwrap();
+            engine
+                .add_member(test_uuid(3), test_uuid(2), 1002, None)
+                .unwrap();
+            engine.expand_streams(test_uuid(3), 3, 1003).unwrap();
+            seat_below(&mut engine, 2, 1, 3);
+            inject(&mut engine);
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::JoinOrderCycle {
+                    user_id: test_uuid(1),
+                }),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn validate_restored_refuses_a_below_top_seat_that_is_not_first() {
         let mut engine = seeded_streamline();
         let owned = engine.create_stream(test_uuid(2), 1001);
@@ -3092,6 +3182,7 @@ mod tests {
             let joined = engine.create_stream(test_uuid(1), 1003);
             seat_below(&mut engine, joined, 2, 1);
             seat_below(&mut engine, joined, 3, 2);
+            assert_eq!(engine.user_streams[&test_uuid(3)], vec![owned_3, joined]);
 
             assert_eq!(
                 engine.validate_restored(),
@@ -3101,7 +3192,6 @@ mod tests {
                     first_stream_id: owned_2,
                 })
             );
-            assert_eq!(engine.user_streams[&test_uuid(3)], vec![owned_3, joined]);
         }
     }
 
@@ -3169,30 +3259,6 @@ mod tests {
             engine.validate_restored(),
             Err(SnapshotConsistencyError::FrozenOwnerlessStream { stream_id: 1 })
         );
-    }
-
-    #[test]
-    fn validate_restored_names_the_lowest_owner_with_an_unsorted_list() {
-        for _ in 0..64 {
-            let mut engine = owner_of_three(default_config());
-            engine
-                .add_member(test_uuid(2), test_uuid(1), 1001, None)
-                .unwrap();
-            let first = engine.create_stream(test_uuid(2), 1002);
-            let second = engine.create_stream(test_uuid(2), 1003);
-            engine.stream_owners.insert(test_uuid(1), vec![3, 2, 1]);
-            engine
-                .stream_owners
-                .insert(test_uuid(2), vec![second, first]);
-
-            assert_eq!(
-                engine.validate_restored(),
-                Err(SnapshotConsistencyError::StreamOwnersNotAscending {
-                    user_id: test_uuid(1),
-                    stream_ids: vec![3, 2, 1],
-                })
-            );
-        }
     }
 
     #[test]

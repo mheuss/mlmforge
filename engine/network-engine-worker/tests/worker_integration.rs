@@ -3119,7 +3119,7 @@ fn a_promotion_through_expand_streams_restores_placement_and_pay() {
             "{value}"
         );
 
-        let target = frozen.first().copied().unwrap_or(earned[0]);
+        let target = frozen.first().copied().unwrap_or_else(|| earned[0]);
         let placed = common::send_receive(
             &mut worker,
             &format!(
@@ -5076,7 +5076,7 @@ fn evaluate_ranks_refuses_a_held_streamline_as_unsupported() {
         "id": "sl", "op": "create_streamline",
         "params": {
             "structure": "Test", "assignment_mode": "sponsor_stream",
-            "freeze_on_demotion":"no_effect", "timestamp": 1000
+            "freeze_on_demotion": "no_effect", "timestamp": 1000
         }
     }));
     assert_eq!(parsed["ok"], false, "got: {}", parsed);
@@ -5154,7 +5154,7 @@ fn navigation_on_a_streamline_names_its_type() {
             "id": "sl", "op": "create_streamline",
             "params": {
                 "structure": "Held", "assignment_mode": "sponsor_stream",
-                "freeze_on_demotion":"no_effect", "timestamp": 1000
+                "freeze_on_demotion": "no_effect", "timestamp": 1000
             }
         }),
         "operation not supported for streamline structures",
@@ -7627,15 +7627,19 @@ fn an_owners_exit_unfreezes_their_stream_across_a_restore() {
 
     let data = take_snapshot_data(&mut worker, SL_STRUCTURE);
     restore_expecting_success(&mut worker, "SLEXIT", "streamline", data);
-    let listed = query(
-        &mut worker,
-        r#"{"id":"l","op":"streamline_list_streams","params":{"structure":"SLEXIT"}}"#,
-    );
-    assert_eq!(listed[0]["frozen"], false, "{listed}");
-    assert_eq!(
-        listed[0]["owner_id"], "00000000-0000-0000-0000-000000000000",
-        "{listed}"
-    );
+    for structure in [SL_STRUCTURE, "SLEXIT"] {
+        let listed = query(
+            &mut worker,
+            &format!(
+                r#"{{"id":"l","op":"streamline_list_streams","params":{{"structure":"{structure}"}}}}"#
+            ),
+        );
+        assert_eq!(listed[0]["frozen"], false, "{structure}: {listed}");
+        assert_eq!(
+            listed[0]["owner_id"], "00000000-0000-0000-0000-000000000000",
+            "{structure}: {listed}"
+        );
+    }
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -8160,8 +8164,8 @@ fn streamline_enrols_again_after_its_last_member_left() {
         assert!(resp.contains(r#""ok":true"#), "{} failed: {}", id, resp);
         if id == "u" {
             assert!(
-                !resp.contains("destroyed"),
-                "the allowance result should carry no destroyed list: {resp}"
+                resp.contains(r#""result":{"frozen":[],"unfrozen":[],"created":[]}"#),
+                "expected empty frozen, unfrozen and created lists: {resp}"
             );
         }
     }

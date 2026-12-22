@@ -565,8 +565,15 @@ proptest! {
                 .expect("calculation should not fail")
         };
 
-        let engine_a = build_multi_stream_engine(stream_count);
-        let engine_b = build_multi_stream_engine(stream_count);
+        let with_newest_frozen = || {
+            let mut engine = build_multi_stream_engine(stream_count);
+            engine
+                .update_stream_allowance(uuid_from_index(1), stream_count - 1, 3000)
+                .expect("a demotion by one should succeed");
+            engine
+        };
+        let engine_a = with_newest_frozen();
+        let engine_b = with_newest_frozen();
 
         // Two separately built maps provably get different RandomState keys,
         // because RandomState::new bumps a thread-local counter. Different keys
@@ -576,7 +583,7 @@ proptest! {
         // nothing. Rejecting those makes every counted case one where the
         // orders genuinely disagree, rather than trusting the aggregate.
         let emission_order = |e: &StreamlineEngine| -> Vec<u32> {
-            e.unfrozen_streams().map(|s| s.id).collect()
+            e.all_streams().map(|s| s.id).collect()
         };
         prop_assume!(emission_order(&engine_a) != emission_order(&engine_b));
 
@@ -588,6 +595,10 @@ proptest! {
         prop_assert!(a.walks.len() >= 2, "need walks from at least two streams, got {}", a.walks.len());
         let streams_seen: HashSet<_> = a.walks.iter().map(|w| w.stream_id).collect();
         prop_assert!(streams_seen.len() >= 2, "all walks came from one stream, so ordering is untested");
+        prop_assert!(
+            streams_seen.contains(&Some(stream_count)),
+            "the frozen stream {} was not walked", stream_count
+        );
 
         prop_assert_eq!(walk_order_fingerprint(&a.walks), walk_order_fingerprint(&b.walks));
         // The whole result, not just the walks: earnings and plan identity are

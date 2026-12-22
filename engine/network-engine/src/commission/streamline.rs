@@ -2160,7 +2160,12 @@ mod tests {
         let (a, b, c) = (test_uuid(1), test_uuid(2), test_uuid(3));
         engine.add_member(a, test_uuid(99), 1000, None).unwrap();
         let joined = engine.add_member(b, a, 1001, None).unwrap().stream_id;
-        let earned = engine.expand_streams(b, 1, 1002).unwrap().new_stream_ids[0];
+        let earned = *engine
+            .expand_streams(b, 1, 1002)
+            .unwrap()
+            .new_stream_ids
+            .first()
+            .expect("expanding to one owned stream creates one");
         engine.add_member(c, b, 1003, Some(earned)).unwrap();
 
         let structure = make_structure(
@@ -2210,6 +2215,7 @@ mod tests {
 
         let b_buys = run(b);
         assert_eq!(paid(&b_buys), vec![(a, 1, d!(10.0), Some(joined))]);
+        assert_eq!(b_buys.walks.len(), 2, "{:?}", b_buys.walks);
         for walk in &b_buys.walks {
             let expected_steps = usize::from(walk.stream_id == Some(joined));
             assert_eq!(walk.steps.len(), expected_steps, "walk {walk:?}");

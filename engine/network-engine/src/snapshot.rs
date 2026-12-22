@@ -408,6 +408,12 @@ pub enum SnapshotConsistencyError {
         first_stream_id: u32,
     },
 
+    #[error("stream {stream_id} is frozen; freeze_on_demotion is no_effect")]
+    FrozenStreamUnderNoEffect { stream_id: u32 },
+
+    #[error("stream {stream_id} is frozen and has no owner")]
+    FrozenOwnerlessStream { stream_id: u32 },
+
     #[error("stream_owners lists no streams for {user_id}")]
     StreamOwnersEntryEmpty { user_id: Uuid },
 

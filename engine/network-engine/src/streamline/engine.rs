@@ -494,6 +494,26 @@ impl StreamlineEngine {
                 first_stream_id: self.user_streams[&user_id][0],
             });
         }
+        if self.config.freeze_on_demotion == FreezeOnDemotion::NoEffect {
+            if let Some(stream_id) = self
+                .streams
+                .values()
+                .filter(|s| s.frozen)
+                .map(|s| s.id)
+                .min()
+            {
+                return Err(SnapshotConsistencyError::FrozenStreamUnderNoEffect { stream_id });
+            }
+        }
+        if let Some(stream_id) = self
+            .streams
+            .values()
+            .filter(|s| s.frozen && s.owner_id.is_nil())
+            .map(|s| s.id)
+            .min()
+        {
+            return Err(SnapshotConsistencyError::FrozenOwnerlessStream { stream_id });
+        }
 
         Ok(())
     }
@@ -3081,6 +3101,72 @@ mod tests {
             );
             assert_eq!(engine.user_streams[&test_uuid(3)], vec![owned_3, joined]);
         }
+    }
+
+    #[test]
+    fn validate_restored_refuses_a_frozen_stream_under_no_effect() {
+        let mut engine = owner_of_three(no_effect_config());
+        engine.streams.get_mut(&2).unwrap().frozen = true;
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::FrozenStreamUnderNoEffect { stream_id: 2 })
+        );
+
+        let mut freezing = owner_of_three(default_config());
+        freezing.streams.get_mut(&2).unwrap().frozen = true;
+        assert_eq!(freezing.validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_frozen_stream_under_no_effect() {
+        for _ in 0..64 {
+            let mut engine = owner_of_three(no_effect_config());
+            engine.streams.get_mut(&3).unwrap().frozen = true;
+            engine.streams.get_mut(&2).unwrap().frozen = true;
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::FrozenStreamUnderNoEffect { stream_id: 2 })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_frozen_ownerless_stream() {
+        for _ in 0..64 {
+            let mut engine = StreamlineEngine::new(choice_config(), 1000);
+            engine
+                .add_member(test_uuid(1), test_uuid(99), 1000, None)
+                .unwrap();
+            let earned = engine.create_stream(test_uuid(1), 1001);
+            engine
+                .add_member(test_uuid(2), test_uuid(1), 1002, None)
+                .unwrap();
+            engine
+                .add_member(test_uuid(3), test_uuid(1), 1003, Some(earned))
+                .unwrap();
+            engine.remove_member(test_uuid(1), 1010).unwrap();
+            engine.streams.get_mut(&earned).unwrap().frozen = true;
+            engine.streams.get_mut(&1).unwrap().frozen = true;
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::FrozenOwnerlessStream { stream_id: 1 })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_refuses_a_frozen_stream_with_no_owner() {
+        let mut engine = chain_of(&[(2, 1)]);
+        engine.remove_member(test_uuid(1), 1010).unwrap();
+        engine.streams.get_mut(&1).unwrap().frozen = true;
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::FrozenOwnerlessStream { stream_id: 1 })
+        );
     }
 
     #[test]

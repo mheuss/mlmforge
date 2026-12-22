@@ -3105,7 +3105,7 @@ mod tests {
     #[test]
     fn a_join_order_cycle_is_named_before_any_newer_fault() {
         type Inject = fn(&mut StreamlineEngine);
-        let faults: [(&str, Inject); 5] = [
+        let faults: [(&str, Inject); 3] = [
             ("user_streams", |e| {
                 e.user_streams.get_mut(&test_uuid(3)).unwrap().reverse();
             }),
@@ -3113,22 +3113,6 @@ mod tests {
                 e.stream_owners.get_mut(&test_uuid(3)).unwrap().reverse();
             }),
             ("below-the-top seat", |_| {}),
-            ("frozen under no_effect", |e| {
-                e.config.freeze_on_demotion = FreezeOnDemotion::NoEffect;
-                e.streams.get_mut(&3).unwrap().frozen = true;
-            }),
-            ("frozen with no owner", |e| {
-                e.add_member(test_uuid(5), test_uuid(1), 1004, None)
-                    .unwrap();
-                let left = e
-                    .expand_streams(test_uuid(5), 1, 1005)
-                    .unwrap()
-                    .new_stream_ids[0];
-                e.add_member(test_uuid(6), test_uuid(5), 1006, Some(left))
-                    .unwrap();
-                e.remove_member(test_uuid(5), 1007).unwrap();
-                e.streams.get_mut(&left).unwrap().frozen = true;
-            }),
         ];
         for (name, inject) in faults {
             let mut engine = StreamlineEngine::new(choice_config(), 1000);
@@ -3149,6 +3133,50 @@ mod tests {
                 engine.validate_restored(),
                 Err(SnapshotConsistencyError::JoinOrderCycle {
                     user_id: test_uuid(1),
+                }),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_true_sponsor_fault_is_named_before_a_frozen_stream_fault() {
+        type Inject = fn(&mut StreamlineEngine) -> SnapshotConsistencyError;
+        let faults: [(&str, Inject); 2] = [
+            ("frozen under no_effect", |e| {
+                e.config.freeze_on_demotion = FreezeOnDemotion::NoEffect;
+                e.streams.get_mut(&1).unwrap().frozen = true;
+                SnapshotConsistencyError::FrozenStreamUnderNoEffect { stream_id: 1 }
+            }),
+            ("frozen with no owner", |e| {
+                e.config.enrollment_stream_choice = true;
+                let left = *e
+                    .expand_streams(test_uuid(5), 1, 1010)
+                    .unwrap()
+                    .new_stream_ids
+                    .first()
+                    .expect("expanding to one owned stream creates one");
+                e.add_member(test_uuid(6), test_uuid(5), 1011, Some(left))
+                    .unwrap();
+                e.remove_member(test_uuid(5), 1012).unwrap();
+                e.streams.get_mut(&left).unwrap().frozen = true;
+                SnapshotConsistencyError::FrozenOwnerlessStream { stream_id: left }
+            }),
+        ];
+        for (name, inject) in faults {
+            let mut engine = chain_of(&[(2, 1), (3, 1), (4, 1), (5, 1)]);
+            let newer = inject(&mut engine);
+            assert_eq!(engine.validate_restored(), Err(newer), "{name} alone");
+
+            engine.true_sponsors.insert(test_uuid(2), test_uuid(4));
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::TrueSponsorBelowMember {
+                    user_id: test_uuid(2),
+                    sponsor_id: test_uuid(4),
+                    stream_id: 1,
+                    depth: 1,
+                    sponsor_depth: 3,
                 }),
                 "{name}"
             );

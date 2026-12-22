@@ -168,6 +168,7 @@ func TestWriteCommands_AnnotateATimedOutProjection(t *testing.T) {
 	requireNamesEveryTreeLeaf(t, slices.Collect(maps.Keys(commands)), map[string]string{
 		"load":         "load appends no event, so it returns no write result to annotate",
 		"reject-event": "reject-event returns a RejectResult, not a WriteResult",
+		"show-person":  "show-person appends no event, so it returns no write result to annotate",
 	})
 	for name, args := range commands {
 		t.Run(name, func(t *testing.T) {

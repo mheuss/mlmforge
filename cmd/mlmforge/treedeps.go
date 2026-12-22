@@ -27,7 +27,7 @@ type depsOpener func(ctx context.Context, dbURL, workerPath string) (*treeDeps, 
 // poolCloser is narrowed to the one method releaseDeps calls.
 type poolCloser interface{ Close() }
 
-// reachablePool is narrowed to the two methods startEngine calls.
+// reachablePool is narrowed to the two methods reachDatabase calls.
 type reachablePool interface {
 	poolCloser
 	Ping(ctx context.Context) error
@@ -46,12 +46,20 @@ func releaseDeps(engine engineStopper, pool poolCloser) error {
 	return nil
 }
 
+// reachDatabase pings the database, closing pool if that fails.
+func reachDatabase(ctx context.Context, dbURL string, pool reachablePool) error {
+	if err := platform.TimeConnect(ctx, dbURL, func() error { return pool.Ping(ctx) }); err != nil {
+		pool.Close()
+		return fmt.Errorf("reach database: %w", err)
+	}
+	return nil
+}
+
 // startEngine reaches the database and then starts the worker, releasing pool
 // if either fails.
 func startEngine(ctx context.Context, dbURL, workerPath string, pool reachablePool) (*networkengine.EngineClient, error) {
-	if err := platform.TimeConnect(ctx, dbURL, func() error { return pool.Ping(ctx) }); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("reach database: %w", err)
+	if err := reachDatabase(ctx, dbURL, pool); err != nil {
+		return nil, err
 	}
 	engine, err := networkengine.NewEngineClient(ctx, workerPath)
 	if err != nil {
@@ -83,6 +91,25 @@ func openTreeDeps(ctx context.Context, dbURL, workerPath string) (*treeDeps, err
 		locker:    unrecordedLocker{networkengine.NewPostgresTreeLocker(dbURL)},
 		timeouts:  rec,
 		release:   func() error { return releaseDeps(engine, pool) },
+	}, nil
+}
+
+// openTreeReadDeps opens a pool for a command that only reads. It starts no
+// worker and ignores the worker path.
+func openTreeReadDeps(ctx context.Context, dbURL, _ string) (*treeDeps, error) {
+	rec := &timeoutRecord{}
+	pool, err := openTreePool(ctx, dbURL, rec)
+	if err != nil {
+		return nil, err
+	}
+	if err := reachDatabase(ctx, dbURL, pool); err != nil {
+		return nil, err
+	}
+	return &treeDeps{
+		events:   platform.NewPostgresEventStore(pool),
+		store:    networkengine.NewPostgresTreeStore(pool),
+		timeouts: rec,
+		release:  func() error { pool.Close(); return nil },
 	}, nil
 }
 

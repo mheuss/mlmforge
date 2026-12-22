@@ -58,6 +58,12 @@ func newTreeCmdWith(open depsOpener, loader loadWriterFor, writer writerFor) *co
 		return target, path, nil
 	}
 
+	// resolveDB reads the database flag alone.
+	resolveDB := func() (dbTarget, string, error) {
+		target, err := resolveDBURL(*dbURL)
+		return target, "", err
+	}
+
 	treeCmd.AddCommand(
 		newTreeLoadCmd(resolve, open, loader),
 		newTreeAddRootCmd(resolve, open, writer),
@@ -67,6 +73,7 @@ func newTreeCmdWith(open depsOpener, loader loadWriterFor, writer writerFor) *co
 		newTreeRemoveCmd(resolve, open, writer),
 		newTreeMoveCmd(resolve, open, writer),
 		newTreeRejectEventCmd(resolve, open, writer),
+		newTreeShowPersonCmd(resolveDB, openTreeReadDeps),
 	)
 	return treeCmd
 }

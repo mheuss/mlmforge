@@ -8181,6 +8181,81 @@ fn streamline_enrols_again_after_its_last_member_left() {
 }
 
 #[test]
+fn streamline_refuses_an_allowance_above_the_limit() {
+    let mut worker = common::spawn_worker();
+    create_streamline(&mut worker);
+    sl_add_member(&mut worker, "sl-add-1", SL_USER1, ROOT, 1001);
+    let before = take_snapshot_data(&mut worker, SL_STRUCTURE);
+
+    let four_hundred_digits = "9".repeat(400);
+    for op in ["streamline_expand_streams", "streamline_update_allowance"] {
+        for sent in [
+            "65537",
+            "4294967295",
+            "4294967296",
+            "18446744073709551616",
+            four_hundred_digits.as_str(),
+        ] {
+            let resp = common::send_receive(
+                &mut worker,
+                &format!(
+                    r#"{{"id":"over","op":"{op}","params":{{"structure":"{SL_STRUCTURE}","user_id":"{SL_USER1}","total_allowed":{sent},"timestamp":1002}}}}"#
+                ),
+            );
+            let parsed: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
+            assert_eq!(parsed["error"]["code"], "INVALID_PARAMS", "{op}: {resp}");
+            assert_eq!(
+                parsed["error"]["message"],
+                format!("total_allowed is {sent}; the limit is 65536"),
+                "{op}"
+            );
+        }
+    }
+
+    assert_eq!(take_snapshot_data(&mut worker, SL_STRUCTURE), before);
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn a_restored_streamline_out_of_stream_ids_refuses_a_raise() {
+    let mut worker = common::spawn_worker();
+    create_streamline(&mut worker);
+    sl_add_member(&mut worker, "sl-add-1", SL_USER1, ROOT, 1001);
+    let mut data = take_snapshot_data(&mut worker, SL_STRUCTURE);
+    data["next_stream_id"] = serde_json::json!(u32::MAX - 1);
+    let resp = common::send_receive(
+        &mut worker,
+        &format!(
+            r#"{{"id":"r","op":"restore_snapshot","params":{{"structure":"NearEnd","format":2,"tree_type":"streamline","data":{data}}}}}"#
+        ),
+    );
+    assert!(resp.contains(r#""ok":true"#), "restore failed: {resp}");
+
+    for op in ["streamline_expand_streams", "streamline_update_allowance"] {
+        let resp = common::send_receive(
+            &mut worker,
+            &format!(
+                r#"{{"id":"end","op":"{op}","params":{{"structure":"NearEnd","user_id":"{SL_USER1}","total_allowed":2,"timestamp":1002}}}}"#
+            ),
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
+        assert_eq!(
+            parsed["error"]["code"], "STREAM_IDS_EXHAUSTED",
+            "{op}: {resp}"
+        );
+        assert_eq!(
+            parsed["error"]["message"], "the request needs 1 new stream ids; 0 are left",
+            "{op}"
+        );
+    }
+
+    assert_eq!(take_snapshot_data(&mut worker, "NearEnd"), data);
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
 fn streamline_refuses_a_named_stream_the_sponsor_does_not_sit_in() {
     let mut worker = common::spawn_worker();
     for req in [

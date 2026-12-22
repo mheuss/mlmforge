@@ -11,7 +11,7 @@
 
 ## local
 - start: not yet implemented (no HTTP server; engine runs as subprocess via Go test harness)
-- test (Go): `go test ./...`
+- test (Go): `go test -timeout 20m ./...`
 - test (Rust): `cargo test`
 - lint (Go): `scripts/lint-go.sh`
 - lint (Rust): `cargo clippy --all-targets --workspace -- -D warnings`

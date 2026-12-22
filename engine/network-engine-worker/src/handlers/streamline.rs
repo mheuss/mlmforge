@@ -5,7 +5,7 @@ use network_engine::config::streamline::{FreezeOnDemotion, StreamAssignmentMode}
 use network_engine::config::{CompensationPlan, StreamlineStructureConfig, StructureConfig};
 use network_engine::serde_helpers::null_as_empty;
 use network_engine::streamline::StreamlineEngine;
-use network_engine::streamline::engine::StreamlineConfig;
+use network_engine::streamline::engine::{MAX_STREAM_ALLOWANCE, StreamlineConfig};
 use uuid::Uuid;
 
 use super::common::{
@@ -76,8 +76,32 @@ fn streamline_error_to_response(
         StreamlineError::StreamChoiceNotAllowed => "STREAM_CHOICE_NOT_ALLOWED",
         StreamlineError::TreeError(_) => "TREE_ERROR",
         StreamlineError::NilUserId => "NIL_USER_ID",
+        StreamlineError::AllowanceAboveLimit { .. } => "INVALID_PARAMS",
+        StreamlineError::StreamIdsExhausted { .. } => "STREAM_IDS_EXHAUSTED",
     };
     Response::error(request_id.to_string(), code, e.to_string())
+}
+
+/// Reads the required `total_allowed` param.
+fn parse_total_allowed(params: &serde_json::Value, request_id: &str) -> Result<u32, Response> {
+    // Digits that do not fit a u32 are a number above the limit.
+    if let Some(serde_json::Value::Number(sent)) = params.get("total_allowed") {
+        let digits = sent.to_string();
+        if digits.bytes().all(|b| b.is_ascii_digit()) && digits.parse::<u32>().is_err() {
+            return Err(Response::error(
+                request_id.to_string(),
+                "INVALID_PARAMS",
+                format!("total_allowed is {digits}; the limit is {MAX_STREAM_ALLOWANCE}"),
+            ));
+        }
+    }
+    parse_u32_param(params, "total_allowed", request_id)?.ok_or_else(|| {
+        Response::error(
+            request_id.to_string(),
+            "MISSING_PARAM",
+            "missing total_allowed",
+        )
+    })
 }
 
 // --- Streamline handlers ---
@@ -237,11 +261,8 @@ pub(crate) fn handle_streamline_expand_streams(
         Ok(id) => id,
         Err(resp) => return resp,
     };
-    let total_allowed = match parse_u32_param(&params, "total_allowed", &request.id) {
-        Ok(Some(v)) => v,
-        Ok(None) => {
-            return Response::error(request.id.clone(), "MISSING_PARAM", "missing total_allowed");
-        }
+    let total_allowed = match parse_total_allowed(&params, &request.id) {
+        Ok(v) => v,
         Err(resp) => return resp,
     };
     let timestamp = match params.get("timestamp").and_then(|v| v.as_i64()) {
@@ -282,11 +303,8 @@ pub(crate) fn handle_streamline_update_allowance(
         Ok(id) => id,
         Err(resp) => return resp,
     };
-    let total_allowed = match parse_u32_param(&params, "total_allowed", &request.id) {
-        Ok(Some(v)) => v,
-        Ok(None) => {
-            return Response::error(request.id.clone(), "MISSING_PARAM", "missing total_allowed");
-        }
+    let total_allowed = match parse_total_allowed(&params, &request.id) {
+        Ok(v) => v,
         Err(resp) => return resp,
     };
     let timestamp = match params.get("timestamp").and_then(|v| v.as_i64()) {

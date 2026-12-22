@@ -44,7 +44,7 @@ func TestTreeWriter_ARemovalWhoseReplyWasLostKeepsWhatAnotherWriterProjected(t *
 	}}
 	engine := &lostReplyEngine{TreeRebuilder: it.engine(t)}
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), engine, NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 
 	require.NoError(t, firstErr)
 	require.NoError(t, loadErr)
@@ -78,7 +78,7 @@ func TestTreeWriter_ARemovalMismatchReachesTheWriteResultAsItsType(t *testing.T)
 
 	store := &mismatchRemovalStore{TreeStore: it.store}
 	res, err := NewTreeWriter(it.events, store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 
 	require.NoError(t, err)
 	var mismatch *RemovalMismatchError
@@ -166,7 +166,7 @@ func TestTreeWriter_ARemovalOfAUserWhosePlacementWasRejectedIsRefused(t *testing
 	require.Nil(t, row)
 
 	removeRes, removeErr := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b,
-		RemovedAt: writeTime.Add(2 * time.Hour), PruningMode: PruningPromoteEarliest})
+		PruningMode: PruningPromoteEarliest})
 	require.Error(t, removeErr, "Remove of %s returned no error", b)
 	assert.Equal(t, engineCodeUserNotFound, engineCodeOf(removeErr), "%v", removeErr)
 	assert.Empty(t, removeRes.EventID)

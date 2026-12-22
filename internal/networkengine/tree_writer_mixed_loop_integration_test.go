@@ -86,7 +86,7 @@ func TestTreeWriter_AMixedParentAndSponsorLoopLoadsAndTakesWrites(t *testing.T) 
 			}
 			removing := it.engine(t)
 			res, err = it.matrixWriterOver(removing, it.snapshots).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: u[2],
-				RemovedAt: matrixRemovedAt, PruningMode: PruningPromoteEarliest})
+				PruningMode: PruningPromoteEarliest})
 			requireWritten(res, err, 8)
 			want := mixedLoopAfterRemoval()
 			matrixRequireState(t, removing, tree, want, "removing")
@@ -115,7 +115,7 @@ func TestTreeWriter_AMixedParentAndSponsorLoopLoadsAndTakesWrites(t *testing.T) 
 
 			removing, counter, built = worker()
 			res, err = it.matrixWriterOver(counter, it.snapshots).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: u[7],
-				RemovedAt: matrixRemovedAt.Add(2 * time.Hour), PruningMode: PruningPromoteEarliest})
+				PruningMode: PruningPromoteEarliest})
 			requireWritten(res, err, 10)
 			built("removal")
 			delete(want.Nodes, u[7])

@@ -161,13 +161,22 @@ type TankEntryDroppedPayload struct {
 	DroppedAt time.Time `json:"dropped_at"`
 }
 
-// checkTankEntryDroppedShape refuses a tank_entry_dropped whose tree_id or
-// user_id is not a canonical, non-nil UUID, or whose dropped_at is zero.
-func checkTankEntryDroppedShape(p TankEntryDroppedPayload) error {
+// checkTankEntryDroppedIDs refuses a tank_entry_dropped whose tree_id or
+// user_id is not a canonical, non-nil UUID.
+func checkTankEntryDroppedIDs(p TankEntryDroppedPayload) error {
 	for _, f := range []struct{ name, value string }{{"tree_id", p.TreeID}, {"user_id", p.UserID}} {
 		if err := checkCanonicalID("tank_entry_dropped", p.TreeID, f.name, f.value, false); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkTankEntryDroppedShape refuses a tank_entry_dropped whose tree_id or
+// user_id is not a canonical, non-nil UUID, or whose dropped_at is zero.
+func checkTankEntryDroppedShape(p TankEntryDroppedPayload) error {
+	if err := checkTankEntryDroppedIDs(p); err != nil {
+		return err
 	}
 	if p.DroppedAt.IsZero() {
 		return fmt.Errorf("tank_entry_dropped for %s in tree %s has a zero dropped_at", p.UserID, p.TreeID)

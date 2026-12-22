@@ -15,7 +15,7 @@ func TestTreeWriter_ASecondWriterOverOneEngineStopsAtTreeExists(t *testing.T) {
 		run     func(w *TreeWriter, pendingID string) error
 	}{
 		{name: "remove", run: func(w *TreeWriter, _ string) error {
-			_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+			_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild})
 			return err
 		}},
 		{name: "load", pending: true, run: func(w *TreeWriter, _ string) error {

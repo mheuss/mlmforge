@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// dropRequest asks to drop user from writerTree's holding tank at writeTime.
+// dropRequest asks to drop user from writerTree's holding tank.
 func dropRequest(user string) TankDropRequest {
-	return TankDropRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, DroppedAt: writeTime}
+	return TankDropRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user}
 }
 
 // mustDrop drops user from writerTree's holding tank through a writer.
@@ -99,7 +99,7 @@ func TestTreeWriterDropFromTank_DropsAnActiveEntry(t *testing.T) {
 	tankSAndX(t, env)
 	nodes := deepNodes(env.store.nodes)
 	recruit := tankRowsOf(t, env.store, writerTree, fromTankX)
-	w, engine := env.writer()
+	w, engine := env.writer(withClock(at(writeTime)))
 
 	res, err := w.DropFromTank(ctx, dropRequest(fromTankS))
 
@@ -193,9 +193,7 @@ func TestTreeWriterDropFromTank_RefusesABadRequestBeforeTheLock(t *testing.T) {
 	}{
 		"a tree with no stream": {req: dropRequest(fromTankS),
 			want: "drop " + fromTankS + " from the holding tank of tree " + writerTree + ": stream " + TreeStreamName(writerTree) + " has no events"},
-		"a zero dropped_at": {root: true, req: TankDropRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: fromTankS},
-			want: "tank_entry_dropped for " + fromTankS + " in tree " + writerTree + " has a zero dropped_at"},
-		"a user_id that is not a UUID": {root: true, req: TankDropRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: "u", DroppedAt: writeTime},
+		"a user_id that is not a UUID": {root: true, req: TankDropRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: "u"},
 			want: `user_id "u" is not a UUID`},
 	}
 	for name, tc := range cases {

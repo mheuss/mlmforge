@@ -46,7 +46,7 @@ func TestTreeWriter_RefusesANilIDBeforeTheLock(t *testing.T) {
 			return err
 		}, "node_placed in tree " + writerTree + " has the nil UUID as sponsor_id"},
 		{"a removal whose user is nil", true, func(ctx context.Context, w *TreeWriter) error {
-			_, err := w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: nilID, RemovedAt: writeTime})
+			_, err := w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: nilID})
 			return err
 		}, "a removal in tree " + writerTree + " has the nil UUID as user_id"},
 	}

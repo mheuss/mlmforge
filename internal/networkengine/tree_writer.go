@@ -52,7 +52,6 @@ type PlaceRequest struct {
 type RemoveRequest struct {
 	TreeID      string
 	UserID      string
-	RemovedAt   time.Time
 	PruningMode PruningMode
 	Actor       Actor
 	Reason      string
@@ -65,7 +64,6 @@ type MoveRequest struct {
 	UserID   string
 	ParentID string
 	Position *int
-	MovedAt  time.Time
 	Actor    Actor
 	Reason   string
 }
@@ -127,6 +125,7 @@ type TreeWriter struct {
 	consumer  *TreeEventConsumer
 	policy    func(treeShape, SponsorHistory, TakenSlots) Policy
 	lockWait  time.Duration
+	now       func() time.Time
 }
 
 // TreeWriterOption configures a TreeWriter.
@@ -160,6 +159,7 @@ func NewTreeWriter(events platform.EventStore, store TreeStore, snapshots Snapsh
 		consumer:  NewTreeEventConsumer(store, engine),
 		policy:    resolvePolicy,
 		lockWait:  defaultTreeLockWait,
+		now:       time.Now,
 	}
 	for _, opt := range opts {
 		opt(w)
@@ -473,7 +473,7 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 		treeID: treeID,
 		shape:  shape,
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
-			return w.planRemoval(ctx, tree, shape, userID.String(), mode, r.RemovedAt, meta)
+			return w.planRemoval(ctx, tree, shape, userID.String(), mode, meta)
 		},
 	})
 }
@@ -481,7 +481,7 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 // planRemoval returns the event that removes user from the loaded tree, and
 // the check that it would apply.
 func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeShape, user string, mode RemovalMode,
-	at time.Time, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
+	meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	refused := func(err error) error {
 		return fmt.Errorf("plan the removal of %s from tree %s: %w; nothing was appended", user, tree, err)
 	}
@@ -495,7 +495,7 @@ func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeSha
 		return platform.NewEvent{}, nil, refused(err)
 	}
 	payload := NodesChangedPayload{
-		Schema: nodesChangedSchema, TreeID: tree, TreeType: shape.treeType, ChangedAt: at, Steps: steps,
+		Schema: nodesChangedSchema, TreeID: tree, TreeType: shape.treeType, ChangedAt: w.now().UTC(), Steps: steps,
 		Reason: ChangeReason{Kind: changeReasonRemove, UserID: user, Mode: mode}, Policy: policy.Name,
 	}
 	if err := checkNodesChangedShape(payload, shape.treeType); err != nil {
@@ -538,7 +538,7 @@ func (w *TreeWriter) Move(ctx context.Context, r MoveRequest) (WriteResult, erro
 		treeID: treeID,
 		shape:  shape,
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
-			return w.planMove(ctx, tree, shape, user, parent, r.Position, r.MovedAt, meta)
+			return w.planMove(ctx, tree, shape, user, parent, r.Position, meta)
 		},
 	})
 }
@@ -546,13 +546,13 @@ func (w *TreeWriter) Move(ctx context.Context, r MoveRequest) (WriteResult, erro
 // planMove returns the event that moves user under parent in the loaded tree,
 // and the check that it would apply.
 func (w *TreeWriter) planMove(ctx context.Context, tree string, shape treeShape, user, parent string, position *int,
-	at time.Time, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
+	meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	refused := func(err error) error {
 		return fmt.Errorf("plan the move of %s in tree %s: %w; nothing was appended", user, tree, err)
 	}
 	steps := NewChangeSet().Move(user, parent, position).Steps()
 	payload := NodesChangedPayload{
-		Schema: nodesChangedSchema, TreeID: tree, TreeType: shape.treeType, ChangedAt: at, Steps: steps,
+		Schema: nodesChangedSchema, TreeID: tree, TreeType: shape.treeType, ChangedAt: w.now().UTC(), Steps: steps,
 		Reason: ChangeReason{Kind: changeReasonOperatorMove, UserID: user}, Policy: policyNameOperator,
 	}
 	if err := checkNodesChangedShape(payload, shape.treeType); err != nil {

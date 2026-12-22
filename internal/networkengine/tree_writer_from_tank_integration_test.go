@@ -164,7 +164,7 @@ func TestTreeWriter_AUserWhoseSponsorLeftComesBackFromTheTankWithALiveSponsor(t 
 	}
 	remove := func(engine TreeRebuilder, user string, mode PruningMode, version int64) {
 		t.Helper()
-		res, err := w(engine).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, RemovedAt: matrixRemovedAt, PruningMode: mode})
+		res, err := w(engine).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, PruningMode: mode})
 		require.NoError(t, err, "removing %s", user)
 		require.NoError(t, res.ProjectionErr, "projecting the removal of %s", user)
 		require.NoError(t, res.ReleaseErr, "unlocking after removing %s", user)

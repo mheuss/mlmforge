@@ -597,8 +597,7 @@ func TestTreePersistence_RemovedSponsorStillReloads(t *testing.T) {
 	require.Equal(t, recruiterID, *stored.SponsorID,
 		"the stored edge under test must exist before the removal")
 
-	removed, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: recruiterID,
-		RemovedAt: writeTime.Add(3 * time.Hour)})
+	removed, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: recruiterID})
 	require.NoError(t, err)
 	require.NoError(t, removed.ProjectionErr)
 

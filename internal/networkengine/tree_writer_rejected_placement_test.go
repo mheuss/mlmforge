@@ -26,7 +26,7 @@ func (e rejectedPlacementEnv) place(t *testing.T, user, parent, sponsor string, 
 
 func (e rejectedPlacementEnv) tank(t *testing.T, user string) {
 	t.Helper()
-	res, err := e.writer(t).Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, RemovedAt: writeTime,
+	res, err := e.writer(t).Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user,
 		PruningMode: PruningHoldingTank})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)

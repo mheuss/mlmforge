@@ -228,7 +228,7 @@ func TestTreeWriter_AHoldingTankRemovalIsTankedInTheStore(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)
 	}
-	res, err = writer(it.engine(t)).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: PruningHoldingTank})
+	res, err = writer(it.engine(t)).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, PruningMode: PruningHoldingTank})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 
@@ -321,7 +321,7 @@ func TestTreeWriter_AMatrixRemovalWhoseProjectionFailedConvergesOnTheNextWrite(t
 
 			failing := &failOnceRemovalStore{TreeStore: it.store}
 			removal, err := NewTreeWriter(it.events, failing, it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn)).
-				Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: tc.mode})
+				Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, PruningMode: tc.mode})
 			require.NoError(t, err)
 			require.ErrorContains(t, removal.ProjectionErr, "failOnceRemovalStore: first ProjectChange refused")
 			version, _, err := it.store.ProjectedVersion(ctx, tree)
@@ -453,7 +453,7 @@ func TestTreeWriter_RefusesToPlaceAUserInTheHoldingTank(t *testing.T) {
 		Position: intPtr(0), EnrolledAt: writeTime.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
-	res, err = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, RemovedAt: writeTime, PruningMode: PruningHoldingTank})
+	res, err = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, PruningMode: PruningHoldingTank})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -133,6 +134,60 @@ func TestTreeWriter_ARequestWithNoActorReachesNoStoreLockOrEngine(t *testing.T) 
 
 			require.EqualError(t, err, "the request has no actor_type")
 			assert.Empty(t, engine.calls, "engine calls")
+		})
+	}
+}
+
+// lastPayload decodes the payload of the last event in writerTree's stream.
+func lastPayload[T any](t *testing.T, env *writerEnv) T {
+	t.Helper()
+	events := streamEvents(t, env.events, TreeStreamName(writerTree))
+	require.NotEmpty(t, events)
+	var p T
+	require.NoError(t, json.Unmarshal(events[len(events)-1].Payload, &p))
+	return p
+}
+
+// eastern is a zone that is not UTC.
+var eastern = time.FixedZone("UTC-5", -5*60*60)
+
+// tickingLocker moves the clock to after when it grants a lock.
+type tickingLocker struct {
+	TreeLocker
+	clock *time.Time
+	after time.Time
+}
+
+func (l tickingLocker) Lock(ctx context.Context, treeID uuid.UUID) (func() error, error) {
+	unlock, err := l.TreeLocker.Lock(ctx, treeID)
+	*l.clock = l.after
+	return unlock, err
+}
+
+func TestTreeWriter_ItsClockUnderTheLockTimesARemovalAMoveAndADrop(t *testing.T) {
+	granted := time.Date(2026, 12, 22, 14, 30, 0, 0, time.UTC)
+	for name, recorded := range map[string]func(t *testing.T, env *writerEnv) time.Time{
+		"remove": func(t *testing.T, env *writerEnv) time.Time {
+			return lastPayload[NodesChangedPayload](t, env).ChangedAt
+		},
+		"move": func(t *testing.T, env *writerEnv) time.Time {
+			return lastPayload[NodesChangedPayload](t, env).ChangedAt
+		},
+		"drop from tank": func(t *testing.T, env *writerEnv) time.Time {
+			return lastPayload[TankEntryDroppedPayload](t, env).DroppedAt
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			call := treeWrites[name](t, env)
+			clock := granted.Add(-time.Minute)
+			w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(),
+				tickingLocker{TreeLocker: env.locker, clock: &clock, after: granted.In(eastern)},
+				withClock(func() time.Time { return clock }))
+
+			require.NoError(t, call(w, testActor, testReason))
+
+			assert.Equal(t, granted, recorded(t, env))
 		})
 	}
 }

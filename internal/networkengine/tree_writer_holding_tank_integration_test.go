@@ -24,7 +24,8 @@ func tankedPlacement(t *testing.T, it *writerIntegration, tree, root, a string) 
 		Position: intPtr(0), EnrolledAt: writeTime.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, placed.ProjectionErr)
-	removed, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, RemovedAt: writeTime,
+	removed, err := NewTreeWriter(it.events, it.store, it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn),
+		withClock(at(writeTime))).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a,
 		PruningMode: PruningHoldingTank})
 	require.NoError(t, err)
 	require.NoError(t, removed.ProjectionErr)

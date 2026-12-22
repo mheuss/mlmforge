@@ -23,7 +23,7 @@ func TestTreeWriter_AUnilevelAttachRemovalRestartsAsTheSameTree(t *testing.T) {
 	placeUnilevel(t, it.writer(t), tree, b, x, root, 4*time.Hour)
 	placeUnilevel(t, it.writer(t), tree, c, a, x, 5*time.Hour)
 	writing := it.engine(t)
-	removeUnilevel(t, it.unilevelWriterOver(writing), tree, x, 6*time.Hour)
+	removeUnilevel(t, it.unilevelWriterOver(writing), tree, x)
 	it.requireNoStoredSnapshot(t, tree)
 
 	reloaded := it.engine(t)
@@ -84,7 +84,7 @@ func TestTreeWriter_AMatrixRemovalWithNoModeAttachesAndRestartsAsTheSameTree(t *
 	it.matrixBuild(t, tree)
 	writing := it.engine(t)
 	res, err := it.matrixWriterOver(writing, it.snapshots).Remove(context.Background(),
-		RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixC, RemovedAt: matrixRemovedAt})
+		RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixC})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	require.NoError(t, res.ReleaseErr)
@@ -111,7 +111,7 @@ func TestTreeWriter_AMatrixRemovalThatDoesNotFitAppendsNothing(t *testing.T) {
 	tree := testTreeUUID(12434)
 	it.matrixBuild(t, tree)
 
-	_, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixA, RemovedAt: matrixRemovedAt})
+	_, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixA})
 
 	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit,
 		"cannot remove "+matrixA+": 2 children ("+matrixB+" in slot 0, "+matrixC+" in slot 1) need a slot under "+matrixRoot+

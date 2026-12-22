@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// writeTime is the enrollment and removal time the writer tests use.
+// writeTime is the enrollment time the writer tests use.
 var writeTime = time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 
 // Identifiers the writer unit tests share.
@@ -1684,3 +1684,13 @@ const testReason = "writer test"
 // testActor is the admin the writer tests act as.
 var testActor = Actor{Type: ActorTypeAdmin, ID: testUserUUID(900), Permission: PermissionTreePlace,
 	RequestID: testNodeUUID(900)}
+
+// withClock makes a writer read the time from now.
+func withClock(now func() time.Time) TreeWriterOption {
+	return func(w *TreeWriter) { w.now = now }
+}
+
+// at returns a clock that always reads t.
+func at(t time.Time) func() time.Time {
+	return func() time.Time { return t }
+}

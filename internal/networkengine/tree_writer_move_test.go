@@ -10,7 +10,7 @@ import (
 
 // moveRequest moves user under parent in writerTree.
 func moveRequest(user, parent string, position *int) MoveRequest {
-	return MoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, ParentID: parent, Position: position, MovedAt: writeTime}
+	return MoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, ParentID: parent, Position: position}
 }
 
 // placeUnder places user under parent, sponsored by parent, through a writer of its own.
@@ -31,7 +31,7 @@ func TestTreeWriterMove_MovesAUnilevelMemberAndItsDownline(t *testing.T) {
 	mustPlace(t, env, writerOther, nil)
 	grand := testUserUUID(4)
 	placeUnder(t, env, grand, writerOther, nil)
-	w, engine := env.writer()
+	w, engine := env.writer(withClock(at(writeTime)))
 
 	res, err := w.Move(context.Background(), moveRequest(writerOther, writerChild, nil))
 

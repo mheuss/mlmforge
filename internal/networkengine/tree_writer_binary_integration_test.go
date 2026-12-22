@@ -37,9 +37,6 @@ func binaryEnrolledAt(user string) time.Time {
 	return writeTime.Add(time.Duration(n) * time.Hour)
 }
 
-// binaryRemovedAt must fall after every user's enrollment.
-var binaryRemovedAt = writeTime.Add(24 * time.Hour)
-
 // binaryWriter returns a writer over a fresh worker, and that worker.
 func (it *writerIntegration) binaryWriter(t *testing.T) (*TreeWriter, *EngineClient) {
 	t.Helper()
@@ -78,7 +75,7 @@ func (it *writerIntegration) binaryPlace(t *testing.T, tree string, places ...bi
 func (it *writerIntegration) binaryRemove(t *testing.T, tree, user string) *EngineClient {
 	t.Helper()
 	w, last := it.binaryWriter(t)
-	res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, RemovedAt: binaryRemovedAt})
+	res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	return last

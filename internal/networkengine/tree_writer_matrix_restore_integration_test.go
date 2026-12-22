@@ -71,8 +71,6 @@ var matrixFixture = []matrixPlacement{
 // matrixFixture.
 const matrixFixtureVersion = 7
 
-var matrixRemovedAt = writeTime.Add(7 * time.Hour)
-
 // matrixWriterOver builds a TreeWriter over engine and snapshots, with the
 // Postgres event store, tree store and lock.
 func (it *writerIntegration) matrixWriterOver(engine TreeRebuilder, snapshots SnapshotStore) *TreeWriter {
@@ -112,7 +110,7 @@ func (it *writerIntegration) matrixRemove(t *testing.T, engine TreeRebuilder, sn
 	mode PruningMode) {
 	t.Helper()
 	res, err := it.matrixWriterOver(engine, snapshots).Remove(context.Background(),
-		RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixA, RemovedAt: matrixRemovedAt, PruningMode: mode})
+		RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixA, PruningMode: mode})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	require.NoError(t, res.ReleaseErr)

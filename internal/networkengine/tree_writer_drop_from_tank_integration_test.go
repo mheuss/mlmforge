@@ -12,9 +12,8 @@ import (
 )
 
 var (
-	matrixDroppedAt = writeTime.Add(8 * time.Hour)
-	dropOrphan      = testUserUUID(1007)
-	dropGhost       = testUserUUID(1008)
+	dropOrphan = testUserUUID(1007)
+	dropGhost  = testUserUUID(1008)
 )
 
 // matrixDrop drops user from tree's holding tank through a writer over engine,
@@ -23,7 +22,7 @@ func (it *writerIntegration) matrixDrop(t *testing.T, engine TreeRebuilder, tree
 	t.Helper()
 	ctx := context.Background()
 	res, err := it.matrixWriterOver(engine, NewMemorySnapshotStore()).DropFromTank(ctx,
-		TankDropRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, DroppedAt: matrixDroppedAt})
+		TankDropRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user})
 	require.NoError(t, err, "dropping %s", user)
 	require.NoError(t, res.ProjectionErr, "projecting the drop of %s", user)
 	require.NoError(t, res.ReleaseErr, "unlocking after dropping %s", user)

@@ -280,14 +280,14 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 }
 
 func newTreeDropFromTankCmd(resolve flagResolver, open depsOpener, writer writerFor) *cobra.Command {
-	var treeID, userID, droppedAt, adminID, reason string
+	var treeID, userID, adminID, reason string
 
 	cmd := &cobra.Command{
 		Use:   "drop-from-tank",
 		Short: "Append a drop of a user from the holding tank and try to project it",
 		Long: "Opens a database pool, starts the engine worker, appends one tree.tank_entry_dropped event for a user in the tree's holding tank, tries to project it, and exits. " +
 			"--admin-id names the admin who asks for the change. The event records that ID as unverified. " +
-			"--reason is required and the event records it. " +
+			"--reason is required and the event records it. The event records the current time, and no flag sets another. " +
 			"Projecting it closes the user's active tank entry. It changes no tree node and no other user's tank entry. " +
 			"A user with no active tank entry is refused with USER_NOT_IN_HOLDING_TANK. " +
 			"The tree must be a matrix. " +
@@ -297,11 +297,7 @@ func newTreeDropFromTankCmd(resolve flagResolver, open depsOpener, writer writer
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			at, err := timeFlag("dropped-at", droppedAt, time.Now())
-			if err != nil {
-				return err
-			}
-			req := networkengine.TankDropRequest{TreeID: treeID, UserID: userID, DroppedAt: at,
+			req := networkengine.TankDropRequest{TreeID: treeID, UserID: userID,
 				Actor: adminActor(adminID, networkengine.PermissionTreeDropFromTank), Reason: reason}
 			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
 				res, err := writer(deps).DropFromTank(ctx, req)
@@ -311,7 +307,6 @@ func newTreeDropFromTankCmd(resolve flagResolver, open depsOpener, writer writer
 	}
 	cmd.Flags().StringVar(&treeID, "tree-id", "", "Tree to write (UUID)")
 	cmd.Flags().StringVar(&userID, "user-id", "", "User in the holding tank to drop (UUID)")
-	cmd.Flags().StringVar(&droppedAt, "dropped-at", "", "Drop time recorded in the event, RFC 3339 (default now, in UTC)")
 	addAdminFlag(cmd, &adminID)
 	cmd.Flags().StringVar(&reason, "reason", "", "Why the user is dropped")
 	for _, name := range []string{"tree-id", "user-id", "reason"} {
@@ -321,14 +316,14 @@ func newTreeDropFromTankCmd(resolve flagResolver, open depsOpener, writer writer
 }
 
 func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *cobra.Command {
-	var treeID, userID, removedAt, pruningMode, adminID, reason string
+	var treeID, userID, pruningMode, adminID, reason string
 
 	cmd := &cobra.Command{
 		Use:   "remove",
 		Short: "Append a node's removal and try to project it",
 		Long: "Opens a database pool, starts the engine worker, appends one tree.nodes_changed event, tries to project it, and exits. " +
 			"--admin-id names the admin who asks for the change. The event records that ID as unverified. " +
-			"--reason is required and the event records it. " +
+			"--reason is required and the event records it. The event records the current time, and no flag sets another. " +
 			"--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent. " +
 			"An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot. " +
 			"To make room, move children elsewhere with `mlmforge tree move` first. " +
@@ -340,11 +335,7 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			at, err := timeFlag("removed-at", removedAt, time.Now())
-			if err != nil {
-				return err
-			}
-			req := networkengine.RemoveRequest{TreeID: treeID, UserID: userID, RemovedAt: at,
+			req := networkengine.RemoveRequest{TreeID: treeID, UserID: userID,
 				PruningMode: networkengine.PruningMode(pruningMode),
 				Actor:       adminActor(adminID, networkengine.PermissionTreeRemove), Reason: reason}
 			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
@@ -355,7 +346,6 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 	}
 	cmd.Flags().StringVar(&treeID, "tree-id", "", "Tree to write (UUID)")
 	cmd.Flags().StringVar(&userID, "user-id", "", "User to remove (UUID)")
-	cmd.Flags().StringVar(&removedAt, "removed-at", "", "Removal time recorded in the event, RFC 3339 (default now, in UTC)")
 	cmd.Flags().StringVar(&pruningMode, "pruning-mode", "",
 		"Removal mode: attach, the default, or for a matrix tree promote_earliest or holding_tank")
 	addAdminFlag(cmd, &adminID)
@@ -367,7 +357,7 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 }
 
 func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *cobra.Command {
-	var treeID, userID, parentID, movedAt, adminID, reason string
+	var treeID, userID, parentID, adminID, reason string
 	var position int
 
 	cmd := &cobra.Command{
@@ -375,7 +365,7 @@ func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *co
 		Short: "Append a member's move and try to project it",
 		Long: "Opens a database pool, starts the engine worker, appends one tree.nodes_changed event that moves --user-id under --parent-id, tries to project it, and exits. " +
 			"--admin-id names the admin who asks for the change. The event records that ID as unverified. " +
-			"--reason is required and the event records it. " +
+			"--reason is required and the event records it. The event records the current time, and no flag sets another. " +
 			"The member's downline moves with it. The member's sponsor does not change. " +
 			"A unilevel tree takes no --position. The member goes after the new parent's existing children. " +
 			"Binary and matrix trees need --position. Slots count from 0. A matrix move takes the named slot and no spillover. " +
@@ -385,11 +375,7 @@ func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *co
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			at, err := timeFlag("moved-at", movedAt, time.Now())
-			if err != nil {
-				return err
-			}
-			req := networkengine.MoveRequest{TreeID: treeID, UserID: userID, ParentID: parentID, MovedAt: at,
+			req := networkengine.MoveRequest{TreeID: treeID, UserID: userID, ParentID: parentID,
 				Actor: adminActor(adminID, networkengine.PermissionTreeMove), Reason: reason}
 			if cmd.Flags().Changed("position") {
 				req.Position = &position
@@ -404,7 +390,6 @@ func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *co
 	cmd.Flags().StringVar(&userID, "user-id", "", "User to move (UUID)")
 	cmd.Flags().StringVar(&parentID, "parent-id", "", "New parent (UUID)")
 	cmd.Flags().IntVar(&position, "position", 0, "Slot under the new parent (matrix and binary trees only)")
-	cmd.Flags().StringVar(&movedAt, "moved-at", "", "Move time recorded in the event, RFC 3339 (default now, in UTC)")
 	addAdminFlag(cmd, &adminID)
 	cmd.Flags().StringVar(&reason, "reason", "", "Why the user is moved")
 	for _, name := range []string{"tree-id", "user-id", "parent-id", "reason"} {

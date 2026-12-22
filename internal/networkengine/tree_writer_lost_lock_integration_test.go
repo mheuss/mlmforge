@@ -90,10 +90,10 @@ func TestTreeWriter_ARemovalProjectedAfterItsLockWasLostLeavesNoStaleSponsor(t *
 	var second WriteResult
 	var secondErr error
 	events := &lockKillingEvents{EventStore: it.events, t: t, pool: it.pool, meanwhile: func() {
-		second, secondErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, RemovedAt: writeTime.Add(5 * time.Hour)})
+		second, secondErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a})
 	}}
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 
 	require.NoError(t, firstErr)
 	require.NoError(t, secondErr)
@@ -157,7 +157,7 @@ func TestTreeWriter_ACatchUpBehindALateProjectionOfTheSameEventConvergesAndAppen
 	events := &lockKillingEvents{EventStore: it.events, t: t, pool: it.pool, meanwhile: func() {
 		w2 := NewTreeWriter(it.events, it.store, NewMemorySnapshotStore(), parked, NewPostgresTreeLocker(it.dsn))
 		go func() {
-			res, err := w2.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, RemovedAt: writeTime.Add(5 * time.Hour)})
+			res, err := w2.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a})
 			second <- outcome{res, err}
 		}()
 		select {
@@ -169,7 +169,7 @@ func TestTreeWriter_ACatchUpBehindALateProjectionOfTheSameEventConvergesAndAppen
 		}
 	}}
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 	require.NoError(t, firstErr)
 	parked.open()
 	got := receive(t, second, 30*time.Second)
@@ -208,7 +208,7 @@ func TestTreeWriter_APlacementProjectedAfterItsLockWasLostIsRefused(t *testing.T
 	var second WriteResult
 	var secondErr error
 	events := &lockKillingEvents{EventStore: it.events, t: t, pool: it.pool, meanwhile: func() {
-		second, secondErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x, RemovedAt: writeTime.Add(2 * time.Hour)})
+		second, secondErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x})
 	}}
 	lateEngine := it.engine(t)
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), lateEngine, NewPostgresTreeLocker(it.dsn)).
@@ -250,10 +250,10 @@ func TestTreeWriter_ALateRemovalLeavesAUserPlacedAgainActive(t *testing.T) {
 		replaced, replacedErr = it.writer(t).Place(ctx, PlaceRequest{
 			Actor: testActor, Reason: testReason,
 			TreeID: tree, UserID: b, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(5 * time.Hour)})
-		removedA, removedAErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, RemovedAt: writeTime.Add(6 * time.Hour)})
+		removedA, removedAErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a})
 	}}
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 
 	require.NoError(t, firstErr)
 	require.NoError(t, replacedErr)
@@ -312,7 +312,7 @@ func TestTreeWriter_ARemovalAfterALockLostBeforeItsAppendMovesEveryRecruit(t *te
 			TreeID: tree, UserID: e, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(6 * time.Hour)})
 	}}
 	first, firstErr := NewTreeWriter(it.events, store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, RemovedAt: writeTime.Add(7 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 
 	require.NoError(t, placedDErr)
 	require.NoError(t, placedEErr)
@@ -357,7 +357,7 @@ func TestTreeWriter_APlacementAfterALockLostBeforeItsAppendLeavesTheTreeWritable
 	var removedB, placedE WriteResult
 	var removedBErr, placedEErr error
 	store := &lockKillingLoadStore{TreeStore: it.store, t: t, pool: it.pool, meanwhile: func() {
-		removedB, removedBErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, RemovedAt: writeTime.Add(5 * time.Hour)})
+		removedB, removedBErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 		placedE, placedEErr = it.writer(t).Place(ctx, PlaceRequest{
 			Actor: testActor, Reason: testReason,
 			TreeID: tree, UserID: e, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(6 * time.Hour)})
@@ -401,7 +401,7 @@ func TestTreeWriter_ARemovalProjectedAtTheVersionAnotherWriterReachedConverges(t
 		load, loadErr = it.writer(t).Load(ctx, LoadRequest{TreeID: tree, TreeType: treeTypeUnilevel})
 	}}
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 
 	require.NoError(t, firstErr)
 	require.NoError(t, loadErr)
@@ -503,7 +503,7 @@ func (it *writerIntegration) raceTheReplayedInsertGuard(t *testing.T, tree, root
 	events := &lockKillingEvents{EventStore: it.events, t: t, pool: it.pool, meanwhile: func() {
 		started = true
 		go func() {
-			res, err := second.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x, RemovedAt: writeTime.Add(2 * time.Hour)})
+			res, err := second.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x})
 			done <- outcome{res, err}
 		}()
 		select {

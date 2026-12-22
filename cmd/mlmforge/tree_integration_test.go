@@ -344,8 +344,7 @@ func TestTreeWrite_AddRootPlaceRemoveThenLoad(t *testing.T) {
 	require.NoError(t, err, out.stderr.String())
 	require.Equal(t, "loaded tree "+tree+" (2 nodes)\n", out.stdout.String())
 
-	out, err = runTreeCmd(t, append([]string{"remove", "--user-id", child,
-		"--removed-at", "2026-09-23T14:00:00Z"}, conn...)...)
+	out, err = runTreeCmd(t, append([]string{"remove", "--user-id", child}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
 	require.Regexp(t, `^appended event `+eventIDPattern+
 		` at version 3 to stream `+stream+`; projected\n$`, out.stdout.String())
@@ -503,8 +502,9 @@ func TestTreeDropFromTank_DropsATankedUserOnceThenLoads(t *testing.T) {
 	out, err = runTreeCmd(t, append([]string{"remove", "--user-id", child, "--pruning-mode", "holding_tank"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
 
-	out, err = runTreeCmd(t, append([]string{"drop-from-tank", "--user-id", child,
-		"--dropped-at", "2026-12-15T10:00:00Z"}, conn...)...)
+	before := time.Now().UTC()
+	out, err = runTreeCmd(t, append([]string{"drop-from-tank", "--user-id", child}, conn...)...)
+	after := time.Now().UTC()
 
 	require.NoError(t, err, out.stderr.String())
 	require.Regexp(t, `^appended event `+eventIDPattern+` at version 4 to stream `+stream+`; projected\n$`, out.stdout.String())
@@ -526,8 +526,8 @@ func TestTreeDropFromTank_DropsATankedUserOnceThenLoads(t *testing.T) {
 	require.Equal(t, networkengine.EventTypeTankEntryDropped, stored[3].Type)
 	var dropped networkengine.TankEntryDroppedPayload
 	require.NoError(t, json.Unmarshal(stored[3].Payload, &dropped))
-	require.Equal(t, networkengine.TankEntryDroppedPayload{TreeID: tree, UserID: child,
-		DroppedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)}, dropped)
+	require.Equal(t, networkengine.TankEntryDroppedPayload{TreeID: tree, UserID: child, DroppedAt: dropped.DroppedAt}, dropped)
+	require.WithinRange(t, dropped.DroppedAt, before, after)
 
 	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "matrix"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())

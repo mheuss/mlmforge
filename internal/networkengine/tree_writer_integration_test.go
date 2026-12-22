@@ -205,7 +205,7 @@ func TestTreeWriter_RootPlacementAndRemoval(t *testing.T) {
 	require.NotNil(t, row)
 	assert.Equal(t, 1, row.Depth)
 
-	removed, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: child, RemovedAt: writeTime.Add(2 * time.Hour)})
+	removed, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: child})
 	require.NoError(t, err)
 	require.NoError(t, removed.ProjectionErr)
 	assert.Equal(t, int64(3), removed.Version)
@@ -378,7 +378,7 @@ func TestTreeWriter_RefusesToRemoveOrReplaceTheRoot(t *testing.T) {
 	tree, first, second := testTreeUUID(308), testUserUUID(1), testUserUUID(2)
 	it.addUnilevelRoot(t, tree, first)
 
-	_, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: first, RemovedAt: writeTime.Add(time.Hour)})
+	_, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: first})
 	requireRefusal(t, err, policyCodeCannotRemoveRoot)
 	_, err = it.writer(t).AddRoot(ctx, AddRootRequest{
 		Actor: testActor, Reason: testReason,

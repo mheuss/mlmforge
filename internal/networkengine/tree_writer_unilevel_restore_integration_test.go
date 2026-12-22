@@ -23,10 +23,10 @@ func placeUnilevel(t *testing.T, w *TreeWriter, tree, user, parent, sponsor stri
 	assert.Empty(t, res.Warnings, "warnings placing %s", user)
 }
 
-// removeUnilevel removes user from tree through w, at writeTime plus after.
-func removeUnilevel(t *testing.T, w *TreeWriter, tree, user string, after time.Duration) WriteResult {
+// removeUnilevel removes user from tree through w.
+func removeUnilevel(t *testing.T, w *TreeWriter, tree, user string) WriteResult {
 	t.Helper()
-	res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, RemovedAt: writeTime.Add(after)})
+	res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user})
 	require.NoError(t, err, "removing %s", user)
 	require.NoError(t, res.ProjectionErr, "projecting the removal of %s", user)
 	require.NoError(t, res.ReleaseErr, "unlocking after removing %s", user)
@@ -106,7 +106,7 @@ func TestTreeWriter_AUnilevelRemovalReloadsAsTheSameTree(t *testing.T) {
 	placeUnilevel(t, it.writer(t), tree, b, s, a, 3*time.Hour)
 	placeUnilevel(t, it.writer(t), tree, c, b, a, 4*time.Hour)
 	writing := it.engine(t)
-	removeUnilevel(t, it.unilevelWriterOver(writing), tree, a, 5*time.Hour)
+	removeUnilevel(t, it.unilevelWriterOver(writing), tree, a)
 	it.requireNoStoredSnapshot(t, tree)
 
 	reloaded := it.engine(t)
@@ -131,7 +131,7 @@ func TestTreeWriter_AUnilevelSnapshotLoadWithRemovalsReloadsAsTheSameTree(t *tes
 	placeUnilevel(t, it.writer(t), tree, a, root, root, time.Hour)
 	placeUnilevel(t, it.writer(t), tree, b, root, a, 2*time.Hour)
 	placeUnilevel(t, it.writer(t), tree, x, root, root, 3*time.Hour)
-	before := removeUnilevel(t, it.writer(t), tree, a, 4*time.Hour)
+	before := removeUnilevel(t, it.writer(t), tree, a)
 	require.Equal(t, int64(5), before.Version)
 
 	seeding := it.engine(t)
@@ -145,7 +145,7 @@ func TestTreeWriter_AUnilevelSnapshotLoadWithRemovalsReloadsAsTheSameTree(t *tes
 	base := it.engine(t)
 	writing := &restoreCountingEngine{TreeRebuilder: base}
 	after := removeUnilevel(t, NewTreeWriter(it.events, it.store, NewMemorySnapshotStore(), writing, NewPostgresTreeLocker(it.dsn)),
-		tree, x, 7*time.Hour)
+		tree, x)
 	require.Equal(t, int64(8), after.Version)
 	require.Zero(t, writing.restores, "restores by the writing worker")
 	require.Equal(t, 1, writing.creates, "creates by the writing worker")

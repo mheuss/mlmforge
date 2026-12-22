@@ -167,7 +167,7 @@ func TestTreeWriter_AWedgeHoldingTankRemovalMatchesTheEngine(t *testing.T) {
 	engine := it.engine(t)
 
 	res, err := NewTreeWriter(it.events, it.store, it.snapshots, engine, NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree.id, UserID: measureUser(1), RemovedAt: writeTime, PruningMode: PruningHoldingTank})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree.id, UserID: measureUser(1), PruningMode: PruningHoldingTank})
 
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
@@ -194,7 +194,7 @@ func TestTreeWriter_ALargeRemovalProjectsUnderAStatementTimeoutInChunks(t *testi
 
 	removals := removalOnlyStore{TreeStore: it.store, removals: timeoutStore(t, timeout, wedgeChunk)}
 	res, err := NewTreeWriter(it.events, removals, it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree.id, UserID: measureUser(1), RemovedAt: writeTime, PruningMode: PruningPromoteEarliest})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree.id, UserID: measureUser(1), PruningMode: PruningPromoteEarliest})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	version, _, err := it.store.ProjectedVersion(ctx, tree.id)
@@ -204,7 +204,7 @@ func TestTreeWriter_ALargeRemovalProjectsUnderAStatementTimeoutInChunks(t *testi
 	next := it.engine(t)
 	leaf := leafUnderNodeTwo(t, matrixShape{width: 2}, wedgeNodes)
 	res, err = NewTreeWriter(it.events, it.store, it.snapshots, next, NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree.id, UserID: measureUser(leaf), RemovedAt: writeTime, PruningMode: PruningPromoteEarliest})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree.id, UserID: measureUser(leaf), PruningMode: PruningPromoteEarliest})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	requireRowsMatchEngine(t, it.store, next, tree.id)
@@ -215,7 +215,7 @@ func TestTreeWriter_ALargeRemovalProjectsUnderAStatementTimeoutInChunks(t *testi
 		removals := removalOnlyStore{TreeStore: it.store, removals: timeoutStore(t, timeout, len(outcome.relocated)+1)}
 
 		res, err := NewTreeWriter(it.events, removals, it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn)).
-			Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree.id, UserID: measureUser(1), RemovedAt: writeTime, PruningMode: PruningPromoteEarliest})
+			Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree.id, UserID: measureUser(1), PruningMode: PruningPromoteEarliest})
 
 		require.NoError(t, err)
 		var pgErr *pgconn.PgError

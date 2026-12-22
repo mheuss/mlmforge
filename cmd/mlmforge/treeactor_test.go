@@ -90,3 +90,16 @@ func TestTreeWriteCmds_TheHelpSaysTheAdminIsUnverified(t *testing.T) {
 		assert.Equal(t, "Admin who asks for the change (UUID). Recorded as given, and not verified", flag.Usage)
 	}
 }
+
+func TestTreeWriteCmds_NoFlagSetsTheTimeOfARemovalMoveOrDrop(t *testing.T) {
+	for _, c := range newTreeCmd().Commands() {
+		for _, name := range []string{"removed-at", "moved-at", "dropped-at"} {
+			assert.Nil(t, c.Flags().Lookup(name), "%s --%s", c.Name(), name)
+		}
+	}
+	for _, command := range []string{"remove", "move", "drop-from-tank"} {
+		c, _, err := newTreeCmd().Find([]string{command})
+		require.NoError(t, err)
+		assert.Contains(t, c.Long, "The event records the current time, and no flag sets another.", "%s help", command)
+	}
+}

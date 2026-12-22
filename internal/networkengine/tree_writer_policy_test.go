@@ -53,7 +53,7 @@ func readWritten(t *testing.T, events platform.EventStore, store TreeStore) writ
 }
 
 func removeChild() RemoveRequest {
-	return RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime}
+	return RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild}
 }
 
 func TestTreeWriter_ASwappedRemovalPlannerDecidesTheEvent(t *testing.T) {
@@ -313,11 +313,9 @@ func TestTreeWriter_ARemovalWithNoTimeAppendsNothing(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	mustPlace(t, env, writerChild, nil)
-	w, _ := env.writer()
-	req := removeChild()
-	req.RemovedAt = time.Time{}
+	w, _ := env.writer(withClock(at(time.Time{})))
 
-	_, err := w.Remove(context.Background(), req)
+	_, err := w.Remove(context.Background(), removeChild())
 
 	require.ErrorContains(t, err, "has no changed_at")
 	assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 2)

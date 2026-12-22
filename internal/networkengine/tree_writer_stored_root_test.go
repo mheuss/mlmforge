@@ -22,7 +22,7 @@ func storedRootWrite(t *testing.T, w *TreeWriter, op, rootEventID string) error 
 	case "place":
 		_, err = w.Place(ctx, placeRequest(writerChild, nil))
 	case "remove":
-		_, err = w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+		_, err = w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild})
 	case "reject":
 		_, err = w.Reject(ctx, RejectRequest{Actor: testActor, TreeID: writerTree, EventID: rootEventID, Reason: "bad root"})
 	default:

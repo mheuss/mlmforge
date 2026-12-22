@@ -90,7 +90,7 @@ func TestTreeWriter_ALoadAfterARefusedRootRemovalKeepsTheRoot(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	w, _ := env.writer()
-	_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerRoot, RemovedAt: writeTime})
+	_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerRoot})
 	requireRefusal(t, err, policyCodeCannotRemoveRoot)
 
 	w, _ = env.writer()

@@ -62,7 +62,7 @@ func TestTreeWriterRemove_TombstonesEveryUserAHoldingTankRemovalTanks(t *testing
 	writeLayout(t, env, tankSubtreeLayout)
 	w, _ := env.writer()
 
-	res, err := w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: tankX, RemovedAt: writeTime,
+	res, err := w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: tankX,
 		PruningMode: PruningHoldingTank})
 
 	require.NoError(t, err)
@@ -105,7 +105,7 @@ func TestTreeWriterRemove_MovesEveryRowAPromotionRelocates(t *testing.T) {
 	}
 	w, _ := env.writer()
 
-	res, err := w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime,
+	res, err := w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild,
 		PruningMode: PruningPromoteEarliest})
 
 	require.NoError(t, err)

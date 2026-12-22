@@ -1,0 +1,67 @@
+{
+    "description": "streamline_update_allowance for a demotion. The member joined another owner's stream and owns two more. The joined seat counts toward the allowance. Lowering it to 1 freezes both owned streams, newest first.",
+    "setup": [
+        {
+            "id": "s-1",
+            "op": "create_streamline",
+            "params": {
+                "structure": "StreamTest",
+                "assignment_mode": "sponsor_stream",
+                "freeze_on_demotion": "freeze_owner",
+                "timestamp": 1000
+            }
+        },
+        {
+            "id": "s-2",
+            "op": "streamline_add_member",
+            "params": {
+                "structure": "StreamTest",
+                "user_id": "00000000-0000-0000-0000-000000000001",
+                "sponsor_id": "00000000-0000-0000-0000-000000000009",
+                "timestamp": 1000
+            }
+        },
+        {
+            "id": "s-3",
+            "op": "streamline_add_member",
+            "params": {
+                "structure": "StreamTest",
+                "user_id": "00000000-0000-0000-0000-000000000002",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "timestamp": 2000
+            }
+        },
+        {
+            "id": "s-4",
+            "op": "streamline_expand_streams",
+            "params": {
+                "structure": "StreamTest",
+                "user_id": "00000000-0000-0000-0000-000000000002",
+                "total_allowed": 3,
+                "timestamp": 3000
+            }
+        }
+    ],
+    "request": {
+        "id": "sl-allowance",
+        "op": "streamline_update_allowance",
+        "params": {
+            "structure": "StreamTest",
+            "user_id": "00000000-0000-0000-0000-000000000002",
+            "total_allowed": 1,
+            "timestamp": 4000
+        }
+    },
+    "expected_response": {
+        "id": "sl-allowance",
+        "ok": true,
+        "result": {
+            "frozen": [
+                3,
+                2
+            ],
+            "unfrozen": [],
+            "created": []
+        }
+    }
+}

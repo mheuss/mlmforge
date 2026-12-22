@@ -1,0 +1,78 @@
+{
+    "description": "streamline_expand_streams for a member who joined another owner's stream and owns two frozen streams. The joined seat counts toward the allowance. Raising it to 4 unfreezes both streams, oldest first, and creates one.",
+    "setup": [
+        {
+            "id": "s-1",
+            "op": "create_streamline",
+            "params": {
+                "structure": "StreamTest",
+                "assignment_mode": "sponsor_stream",
+                "freeze_on_demotion": "freeze_owner",
+                "timestamp": 1000
+            }
+        },
+        {
+            "id": "s-2",
+            "op": "streamline_add_member",
+            "params": {
+                "structure": "StreamTest",
+                "user_id": "00000000-0000-0000-0000-000000000001",
+                "sponsor_id": "00000000-0000-0000-0000-000000000009",
+                "timestamp": 1000
+            }
+        },
+        {
+            "id": "s-3",
+            "op": "streamline_add_member",
+            "params": {
+                "structure": "StreamTest",
+                "user_id": "00000000-0000-0000-0000-000000000002",
+                "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                "timestamp": 2000
+            }
+        },
+        {
+            "id": "s-4",
+            "op": "streamline_expand_streams",
+            "params": {
+                "structure": "StreamTest",
+                "user_id": "00000000-0000-0000-0000-000000000002",
+                "total_allowed": 3,
+                "timestamp": 3000
+            }
+        },
+        {
+            "id": "s-5",
+            "op": "streamline_update_allowance",
+            "params": {
+                "structure": "StreamTest",
+                "user_id": "00000000-0000-0000-0000-000000000002",
+                "total_allowed": 1,
+                "timestamp": 4000
+            }
+        }
+    ],
+    "request": {
+        "id": "sl-expand",
+        "op": "streamline_expand_streams",
+        "params": {
+            "structure": "StreamTest",
+            "user_id": "00000000-0000-0000-0000-000000000002",
+            "total_allowed": 4,
+            "timestamp": 5000
+        }
+    },
+    "expected_response": {
+        "id": "sl-expand",
+        "ok": true,
+        "result": {
+            "new_stream_ids": [
+                4
+            ],
+            "unfrozen": [
+                2,
+                3
+            ]
+        }
+    }
+}

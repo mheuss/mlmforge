@@ -8,7 +8,7 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// parseRequestID parses one identifier the writer was given.
+// parseRequestID parses value as a UUID. Its error names field and quotes value.
 func parseRequestID(field, value string) (uuid.UUID, error) {
 	id, err := uuid.Parse(value)
 	if err != nil {

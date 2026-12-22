@@ -456,6 +456,32 @@ impl StreamlineEngine {
             return Err(SnapshotConsistencyError::JoinOrderCycle { user_id });
         }
 
+        let descends = |ids: &Vec<u32>| ids.windows(2).any(|pair| pair[0] >= pair[1]);
+        if let Some(user_id) = self
+            .user_streams
+            .iter()
+            .filter(|(_, ids)| descends(ids))
+            .map(|(user, _)| *user)
+            .min()
+        {
+            return Err(SnapshotConsistencyError::UserStreamsNotAscending {
+                user_id,
+                stream_ids: self.user_streams[&user_id].clone(),
+            });
+        }
+        if let Some(user_id) = self
+            .stream_owners
+            .iter()
+            .filter(|(_, ids)| descends(ids))
+            .map(|(user, _)| *user)
+            .min()
+        {
+            return Err(SnapshotConsistencyError::StreamOwnersNotAscending {
+                user_id,
+                stream_ids: self.stream_owners[&user_id].clone(),
+            });
+        }
+
         Ok(())
     }
     /// Creates a new engine with one empty initial stream.
@@ -2946,6 +2972,61 @@ mod tests {
             engine.remove_member(test_uuid(1), 2003).unwrap();
             assert!(engine.all_streams().all(|s| !s.frozen), "{value:?} exit");
             assert_eq!(engine.validate_restored(), Ok(()), "{value:?} after exit");
+        }
+    }
+
+    #[test]
+    fn validate_restored_refuses_user_streams_that_do_not_ascend() {
+        for list in [vec![2, 1, 3], vec![1, 2, 2, 3]] {
+            let mut engine = owner_of_three(default_config());
+            engine.user_streams.insert(test_uuid(1), list.clone());
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::UserStreamsNotAscending {
+                    user_id: test_uuid(1),
+                    stream_ids: list.clone(),
+                }),
+                "{list:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_user_with_an_unsorted_list() {
+        for _ in 0..64 {
+            let mut engine = owner_of_three(default_config());
+            engine
+                .add_member(test_uuid(2), test_uuid(1), 1001, None)
+                .unwrap();
+            let earned = engine.create_stream(test_uuid(2), 1002);
+            engine.user_streams.insert(test_uuid(1), vec![3, 2, 1]);
+            engine.user_streams.insert(test_uuid(2), vec![earned, 1]);
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::UserStreamsNotAscending {
+                    user_id: test_uuid(1),
+                    stream_ids: vec![3, 2, 1],
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn validate_restored_refuses_stream_owners_that_do_not_ascend() {
+        for list in [vec![3, 2, 1], vec![1, 2, 2, 3]] {
+            let mut engine = owner_of_three(default_config());
+            engine.stream_owners.insert(test_uuid(1), list.clone());
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::StreamOwnersNotAscending {
+                    user_id: test_uuid(1),
+                    stream_ids: list.clone(),
+                }),
+                "{list:?}"
+            );
         }
     }
 

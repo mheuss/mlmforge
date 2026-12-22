@@ -393,6 +393,12 @@ pub enum SnapshotConsistencyError {
     #[error("{user_id} is on or below a cycle in stream parent links and true_sponsors")]
     JoinOrderCycle { user_id: Uuid },
 
+    #[error("user_streams lists {stream_ids:?} for {user_id}; the list does not strictly ascend")]
+    UserStreamsNotAscending { user_id: Uuid, stream_ids: Vec<u32> },
+
+    #[error("stream_owners lists {stream_ids:?} for {user_id}; the list does not strictly ascend")]
+    StreamOwnersNotAscending { user_id: Uuid, stream_ids: Vec<u32> },
+
     #[error("stream_owners lists no streams for {user_id}")]
     StreamOwnersEntryEmpty { user_id: Uuid },
 

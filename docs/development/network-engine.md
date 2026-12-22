@@ -663,8 +663,8 @@ Do not `touch` the binary itself. That clears the guard without rebuilding, whic
 The suite spans two toolchains. A single "did it pass" answer needs both. `;` does not give you one:
 
 ```bash
-go test ./... ; (cd engine && cargo test)     # reports only cargo's status
-go test ./... && (cd engine && cargo test)    # reports the first failure
+go test -timeout 20m ./... ; (cd engine && cargo test)     # reports only cargo's status
+go test -timeout 20m ./... && (cd engine && cargo test)    # reports the first failure
 ```
 
 Both halves carry their own `cd`, because there is no `Cargo.toml` at the

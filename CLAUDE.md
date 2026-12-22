@@ -222,13 +222,13 @@ and paste from the repo root as written.
 | Build (Go) | `go build ./...` |
 | Build (Rust) | `cargo build` |
 | Run | Not yet implemented (no HTTP server) |
-| Test (Go) | `go test ./...` |
+| Test (Go) | `go test -timeout 20m ./...` |
 | Test (Rust) | `cargo test` |
 | Format (Go) | `gofmt -w .` |
 | Format (Rust) | `cargo fmt` |
 | Lint (Go) | `scripts/lint-go.sh` |
 | Lint (Rust) | `cargo clippy --all-targets --workspace -- -D warnings` |
-| All tests | `go test ./... && (cd engine && cargo test)` |
+| All tests | `go test -timeout 20m ./... && (cd engine && cargo test)` |
 | All format | `gofmt -w . && (cd engine && cargo fmt)` |
 | All lint | `scripts/lint-go.sh && (cd engine && cargo clippy --all-targets --workspace -- -D warnings)` |
 | Check Go version pins | `scripts/check-go-pins.sh` |
@@ -290,9 +290,10 @@ without linting anything.
   - **The parser does not read negations.** A sentence saying an issue is *not*
     being closed still contains the word `close` beside `MLM-NNN`, and closes it.
     Do not write a negated closing word next to an identifier. Reword it.
-  - To link without closing, use `ref`, `refs`, `references`, `part of`,
-    `contributes to`, `toward` or `towards`. For a pure relation with no status
-    change, `relates to` or `related to`.
+  - To mention a ticket, write its bare identifier in the PR body. Do not put
+    `ref`, `refs` or `references` before it. Those words attach the PR to the
+    ticket, and an attached ticket can change status when the PR opens or
+    merges.
   - To suppress linking entirely, put `skip MLM-NNN` or `ignore MLM-NNN` in the
     PR body.
   - Whether a linked issue moves, and to which status, depends on the team's

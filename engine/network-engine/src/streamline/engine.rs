@@ -375,9 +375,10 @@ impl StreamlineEngine {
             }
         }
         let doubled = below_top
-            .into_iter()
+            .iter()
             .filter(|(_, ids)| ids.len() > 1)
-            .min_by_key(|(user_id, _)| *user_id);
+            .min_by_key(|(user_id, _)| **user_id)
+            .map(|(user_id, ids)| (*user_id, ids.clone()));
         if let Some((user_id, mut ids)) = doubled {
             ids.sort_unstable();
             return Err(SnapshotConsistencyError::MemberBelowTopInTwoStreams {
@@ -479,6 +480,18 @@ impl StreamlineEngine {
             return Err(SnapshotConsistencyError::StreamOwnersNotAscending {
                 user_id,
                 stream_ids: self.stream_owners[&user_id].clone(),
+            });
+        }
+        if let Some((user_id, stream_id)) = below_top
+            .iter()
+            .filter_map(|(user, ids)| ids.first().map(|id| (*user, *id)))
+            .filter(|(user, id)| self.user_streams[user].first() != Some(id))
+            .min_by_key(|(user, _)| *user)
+        {
+            return Err(SnapshotConsistencyError::BelowTopSeatNotFirst {
+                user_id,
+                stream_id,
+                first_stream_id: self.user_streams[&user_id][0],
             });
         }
 
@@ -3027,6 +3040,46 @@ mod tests {
                 }),
                 "{list:?}"
             );
+        }
+    }
+
+    #[test]
+    fn validate_restored_refuses_a_below_top_seat_that_is_not_first() {
+        let mut engine = seeded_streamline();
+        let owned = engine.create_stream(test_uuid(2), 1001);
+        let joined = engine.create_stream(test_uuid(1), 1002);
+        seat_below(&mut engine, joined, 2, 1);
+        assert_eq!(engine.user_streams[&test_uuid(2)], vec![owned, joined]);
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::BelowTopSeatNotFirst {
+                user_id: test_uuid(2),
+                stream_id: joined,
+                first_stream_id: owned,
+            })
+        );
+    }
+
+    #[test]
+    fn validate_restored_names_the_lowest_member_with_a_misplaced_seat() {
+        for _ in 0..64 {
+            let mut engine = seeded_streamline();
+            let owned_2 = engine.create_stream(test_uuid(2), 1001);
+            let owned_3 = engine.create_stream(test_uuid(3), 1002);
+            let joined = engine.create_stream(test_uuid(1), 1003);
+            seat_below(&mut engine, joined, 2, 1);
+            seat_below(&mut engine, joined, 3, 2);
+
+            assert_eq!(
+                engine.validate_restored(),
+                Err(SnapshotConsistencyError::BelowTopSeatNotFirst {
+                    user_id: test_uuid(2),
+                    stream_id: joined,
+                    first_stream_id: owned_2,
+                })
+            );
+            assert_eq!(engine.user_streams[&test_uuid(3)], vec![owned_3, joined]);
         }
     }
 

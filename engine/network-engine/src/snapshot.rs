@@ -399,6 +399,15 @@ pub enum SnapshotConsistencyError {
     #[error("stream_owners lists {stream_ids:?} for {user_id}; the list does not strictly ascend")]
     StreamOwnersNotAscending { user_id: Uuid, stream_ids: Vec<u32> },
 
+    #[error(
+        "{user_id} sits below the top of stream {stream_id}; their user_streams list starts with stream {first_stream_id}"
+    )]
+    BelowTopSeatNotFirst {
+        user_id: Uuid,
+        stream_id: u32,
+        first_stream_id: u32,
+    },
+
     #[error("stream_owners lists no streams for {user_id}")]
     StreamOwnersEntryEmpty { user_id: Uuid },
 

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2094 (Rust), 2102 (Go)
+**Test count:** 2094 (Rust), 2109 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -128,6 +128,8 @@
 - `restore_snapshot` refuses a streamline snapshot with a `user_streams` or `stream_owners` list that does not strictly ascend. It refuses one with a below-the-top seat that is not first in its member's `user_streams` list. It refuses a frozen stream when `freeze_on_demotion` is `no_effect`. It refuses a frozen stream with no owner. Each answers `INCONSISTENT_SNAPSHOT`. The reviews found no operation in the current engine that builds these shapes. The engine before MLM-1264 could leave a stream frozen with no owner. A snapshot from that engine is already refused, because it carries a boolean `freeze_on_demotion`. A `restore_snapshot` that succeeded can now fail. The protocol number is frozen at 33. (MLM-1301)
 - With board plan re-entry off, a member who cycles out finishes and stays off the boards. They used to wait in the displaced pool, and a later join seated them again. A finished member can still join again when `board_add_member` names them. `board_remove_member` on a finished member answers `MEMBER_NOT_FOUND`. `board_compress_inactive` leaves a member out of `compressed` when the drain that starts the call finishes them. Each event in `cycle_events` carries a new `cycled_member_outcome`. Its values are `reentered`, `waiting` and `finished`. `board_calculate_commissions` refuses an event without it with `INVALID_PARAMS`. The Go client refuses a board response whose cycle event has a missing or unknown outcome. A request that succeeded can now fail. The protocol number is frozen at 33. The Version allocation table of the hub contract `contracts/ndjson-engine-protocol.md` records this change. (MLM-1269)
 - `board_add_member` accepts a sponsor who is neither on a board nor waiting for one. Only the first join on a structure used to allow that. Later joins answered `SPONSOR_NOT_FOUND`. No board operation answers that now. It takes an optional `upline`, which lists the people above the sponsor, nearest first. In `sponsor_board` mode, the engine finds the first of the sponsor and the upline who holds a seat. The new member joins that person's board when it has room. Otherwise they join the oldest board with room. The sponsor on record is always `sponsor_id`. A nil `sponsor_id` is refused with `INVALID_PARAMS`. So is a malformed `upline`, or a non-empty one from a member who names themselves as sponsor. The Go client's `BoardAddMember` takes the upline as a new parameter. A request that succeeded can now fail. The protocol number is frozen at 33. The Version allocation table of the hub contract `contracts/ndjson-engine-protocol.md` records this change. (MLM-1268)
+- The plain Go test run has a 20-minute limit per package, in the CI Go job and in the documented commands. Go's default is 10 minutes. (MLM-1318)
+- Shared contract fixtures pin the full results of `streamline_expand_streams` and `streamline_update_allowance`. (MLM-1308)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

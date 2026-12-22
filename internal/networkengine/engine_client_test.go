@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1664,7 +1665,7 @@ func TestEngineClient_CalculateStreamline(t *testing.T) {
 
 	// 1. Create the streamline and build a 2-member sponsor chain:
 	//    member1 is the stream root, member2 sits one level below it.
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, true, 1000)
+	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
 	require.NoError(t, err)
 
 	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
@@ -1721,7 +1722,7 @@ func TestEngineClient_CalculateStreamline(t *testing.T) {
 // change is precisely a wire-shape change, so the gap is worth closing here.
 func TestEngineClient_CalculateStreamline_MockParams(t *testing.T) {
 	mock := &mockTransport{
-		response: json.RawMessage(`{"earnings":[{"earner_id":"00000000-0000-0000-0000-000000000001","source_id":"00000000-0000-0000-0000-000000000002","level":1,"rate":0.10,"cv_amount":100.0,"dollar_amount":10.0}],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:0000000000000000000000000000000000000000000000000000000000000000"},"frozen_stream_skips":[]}`),
+		response: json.RawMessage(`{"earnings":[{"earner_id":"00000000-0000-0000-0000-000000000001","source_id":"00000000-0000-0000-0000-000000000002","level":1,"rate":0.10,"cv_amount":100.0,"dollar_amount":10.0}],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}`),
 	}
 	client := newEngineClientWithTransport(mock)
 
@@ -1769,44 +1770,14 @@ func TestEngineClient_CalculateStreamline_MockParams(t *testing.T) {
 	assert.NotContains(t, string(mock.lastParams), `"structure_config"`)
 }
 
-func TestCalculateStreamlineDecodesFrozenStreamSkips(t *testing.T) {
-	raw := []byte(`{"earnings":[],"walks":[],"plan":{"name":"p","version":2,"hash":"sha256:x"},"frozen_stream_skips":[{"volume_index":0,"source_id":"00000000-0000-0000-0000-000000000011","cv_amount":100,"stream_id":2}]}`)
-
-	var got StreamlineCalculationResultDTO
-	require.NoError(t, json.Unmarshal(raw, &got))
-
-	require.Len(t, got.FrozenStreamSkips, 1)
-	assert.Equal(t, 0, got.FrozenStreamSkips[0].VolumeIndex)
-	assert.Equal(t, "00000000-0000-0000-0000-000000000011", got.FrozenStreamSkips[0].SourceID)
-	assert.Equal(t, "100", got.FrozenStreamSkips[0].CVAmount.String())
-	assert.Equal(t, uint32(2), got.FrozenStreamSkips[0].StreamID)
-}
-
-func TestCalculateStreamlineDecodesEmptySkips(t *testing.T) {
-	raw := []byte(`{"earnings":[],"walks":[],"plan":{"name":"p","version":2,"hash":"sha256:x"},"frozen_stream_skips":[]}`)
-
-	var got StreamlineCalculationResultDTO
-	require.NoError(t, json.Unmarshal(raw, &got))
-
-	// NotNil before Empty. An absent key and a null both leave the slice nil,
-	// and assert.Empty passes on nil, so Empty alone cannot tell "present and
-	// empty" from "not there at all" - which is the distinction this field
-	// exists to carry.
-	require.NotNil(t, got.FrozenStreamSkips)
-	assert.Empty(t, got.FrozenStreamSkips)
-}
-
-// Reaches the field through the client, so it pins the wiring and not only the
-// decoded shape.
-func TestCalculateStreamlineReturnsStreamlineDTO(t *testing.T) {
-	raw := `{"earnings":[],"walks":[],"plan":{"name":"p","version":2,"hash":"sha256:x"},"frozen_stream_skips":[{"volume_index":0,"source_id":"00000000-0000-0000-0000-000000000011","cv_amount":100,"stream_id":2}]}`
+// Reaches the result through the client, so it pins the wiring.
+func TestCalculateStreamlineReturnsTheSharedResult(t *testing.T) {
+	raw := `{"earnings":[],"walks":[],"plan":{"name":"p","version":2,"hash":"sha256:x"}}`
 	client := newEngineClientWithTransport(&mockTransport{response: json.RawMessage(raw)})
 
 	got, err := client.CalculateStreamline(context.Background(), CalculateStreamlineRequest{})
 	require.NoError(t, err)
-
-	require.Len(t, got.FrozenStreamSkips, 1)
-	assert.Equal(t, uint32(2), got.FrozenStreamSkips[0].StreamID)
+	assert.Equal(t, "p", got.Plan.Name)
 }
 
 // --- Binary pairing commission calculation tests (mock) ---
@@ -2622,7 +2593,7 @@ func TestEngineClient_StreamlineLifecycle(t *testing.T) {
 	user3 := "00000000-0000-0000-0000-000000000013"
 
 	// Create streamline.
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, true, 1000)
+	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
 	require.NoError(t, err)
 
 	// Add 3 members.
@@ -2674,7 +2645,7 @@ func TestEngineClient_StreamlineExpandFreeze(t *testing.T) {
 	structure := "TestStreamline"
 	user1 := "00000000-0000-0000-0000-000000000011"
 
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, true, 1000)
+	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
 	require.NoError(t, err)
 
 	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
@@ -2700,6 +2671,35 @@ func TestEngineClient_StreamlineExpandFreeze(t *testing.T) {
 	stream2, err := client.StreamlineGetStream(ctx, structure, 2)
 	require.NoError(t, err)
 	assert.True(t, stream2.Frozen)
+
+	// Promote back to 3.
+	promoted, err := client.StreamlineExpandStreams(ctx, structure, StreamlineExpandRequest{
+		UserID: user1, TotalAllowed: 3, Timestamp: 2001,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []uint32{2, 3}, promoted.Unfrozen)
+	assert.Empty(t, promoted.NewStreamIDs)
+}
+
+func TestStreamlineExpandResultRequiresBothLists(t *testing.T) {
+	var ok StreamlineExpandResultDTO
+	require.NoError(t, json.Unmarshal([]byte(`{"new_stream_ids":[],"unfrozen":[]}`), &ok))
+	require.NotNil(t, ok.NewStreamIDs)
+	require.NotNil(t, ok.Unfrozen)
+	assert.Empty(t, ok.NewStreamIDs)
+	assert.Empty(t, ok.Unfrozen)
+
+	for raw, field := range map[string]string{
+		`{"new_stream_ids":[3]}`:                 "unfrozen",
+		`{"new_stream_ids":[3],"unfrozen":null}`: "unfrozen",
+		`{"unfrozen":[2]}`:                       "new_stream_ids",
+		`{"new_stream_ids":null,"unfrozen":[2]}`: "new_stream_ids",
+	} {
+		var got StreamlineExpandResultDTO
+		err := json.Unmarshal([]byte(raw), &got)
+		require.Error(t, err, "%s should be refused", raw)
+		assert.Contains(t, err.Error(), "has "+field+" absent or null", raw)
+	}
 }
 
 func TestEngineClient_StreamlineRemoveMember(t *testing.T) {
@@ -2712,7 +2712,7 @@ func TestEngineClient_StreamlineRemoveMember(t *testing.T) {
 	user1 := "00000000-0000-0000-0000-000000000011"
 	user2 := "00000000-0000-0000-0000-000000000012"
 
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, true, 1000)
+	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
 	require.NoError(t, err)
 
 	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
@@ -2745,7 +2745,7 @@ func TestEngineClient_StreamlineSnapshotRoundTrip(t *testing.T) {
 	structure := "TestStreamline"
 	user1 := "00000000-0000-0000-0000-000000000011"
 
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, true, 1000)
+	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
 	require.NoError(t, err)
 
 	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{

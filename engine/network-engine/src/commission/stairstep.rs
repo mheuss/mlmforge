@@ -704,6 +704,7 @@ pub fn calculate_stairstep(
         rate_table: &structure.level_commission.rate_table,
         pass_up: None,
         dynamic_thresholds: None,
+        withheld_earner: None,
     };
 
     // Walk 1: level commissions, stopping at breakaway boundaries.

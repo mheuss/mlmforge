@@ -547,6 +547,53 @@ func TestSchemaRequiresAdditionalPerRank(t *testing.T) {
 	assert.True(t, found, "expected a schema_violation for missing additional_per_rank, got %+v", errs)
 }
 
+// TestSchemaFreezeOnDemotionTakesNamedValues verifies the schema accepts the
+// two named values and refuses a boolean.
+func TestSchemaFreezeOnDemotionTakesNamedValues(t *testing.T) {
+	p, err := NewPipeline(schemaPath(t))
+	require.NoError(t, err)
+	base := readFixture(t, "valid/streamline-plan.yaml")
+	require.Empty(t, p.validateSchema(base), "base fixture should validate cleanly")
+
+	noEffect := replaceInYAML(t, base, "freeze_on_demotion: freeze_owner", "freeze_on_demotion: no_effect")
+	assert.Empty(t, p.validateSchema(noEffect), "no_effect should pass the schema gate")
+
+	unknown := replaceInYAML(t, base, "freeze_on_demotion: freeze_owner", "freeze_on_demotion: freeze")
+	unknownErrs := p.validateSchema(unknown)
+	require.NotEmpty(t, unknownErrs, "an unknown value should fail the schema gate")
+	var unknownMessages []string
+	for _, e := range unknownErrs {
+		if strings.HasSuffix(e.Path, "/freeze_on_demotion") {
+			unknownMessages = append(unknownMessages, e.Message)
+		}
+	}
+	assert.Equal(t, []string{`freeze_on_demotion is "freeze"; it takes "freeze_owner" or "no_effect"`}, unknownMessages, "%+v", unknownErrs)
+
+	boolean := replaceInYAML(t, base, "freeze_on_demotion: freeze_owner", "freeze_on_demotion: true")
+	errs := p.validateSchema(boolean)
+	require.NotEmpty(t, errs, "a boolean freeze_on_demotion should fail the schema gate")
+	found, named := false, false
+	for _, e := range errs {
+		if e.Code == "schema_violation" {
+			found = true
+			assert.Equal(t, SeverityError, e.Severity)
+		}
+		if strings.HasSuffix(e.Path, "/freeze_on_demotion") {
+			assert.Equal(t, `freeze_on_demotion is JSON type boolean; it takes "freeze_owner" or "no_effect"`, e.Message)
+			named = true
+		}
+	}
+	assert.True(t, found, "expected a schema_violation for a boolean, got %+v", errs)
+	assert.True(t, named, "expected an error at freeze_on_demotion, got %+v", errs)
+
+	rank := replaceInYAML(t, base, "Team Lead: 1", "freeze_on_demotion: x")
+	rankErrs := p.validateSchema(rank)
+	require.NotEmpty(t, rankErrs, "a string rank count should fail the schema gate")
+	for _, e := range rankErrs {
+		assert.NotContains(t, e.Message, `it takes "freeze_owner"`, "a rank key is not the setting: %+v", e)
+	}
+}
+
 func TestSchemaRejectsLegQualityBadPredicate(t *testing.T) {
 	p, err := NewPipeline(schemaPath(t))
 	require.NoError(t, err)

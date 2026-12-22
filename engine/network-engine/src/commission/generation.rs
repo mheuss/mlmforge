@@ -323,6 +323,7 @@ pub fn calculate_generation(
             rate_table: &lc.rate_table,
             pass_up: None,
             dynamic_thresholds: None,
+            withheld_earner: None,
         };
 
         let level_earnings = walk::walk_level_commissions(

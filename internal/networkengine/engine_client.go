@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/mlmforge/mlmforge/internal/config"
 )
 
 // expectedProtocolVersion is the NDJSON wire semantics this client is built
@@ -758,7 +760,7 @@ func (c *EngineClient) CalculateBoardCommissions(ctx context.Context, req Calcul
 // --- Streamline methods ---
 
 // CreateStreamline creates a streamline structure in the engine.
-func (c *EngineClient) CreateStreamline(ctx context.Context, structure string, assignmentMode string, enrollmentStreamChoice bool, freezeOnDemotion bool, timestamp int64) error {
+func (c *EngineClient) CreateStreamline(ctx context.Context, structure string, assignmentMode string, enrollmentStreamChoice bool, freezeOnDemotion config.FreezeOnDemotion, timestamp int64) error {
 	_, err := c.call(ctx, "create_streamline", map[string]any{
 		"structure":                structure,
 		"assignment_mode":          assignmentMode,
@@ -862,8 +864,8 @@ func (c *EngineClient) StreamlineGetStream(ctx context.Context, structure string
 // CalculateStreamline runs streamline commission calculation.
 // Requires LoadPlan first: the plan and structure config come from worker state,
 // not the request (HEU-583). Without a loaded plan the worker returns NO_PLAN.
-func (c *EngineClient) CalculateStreamline(ctx context.Context, req CalculateStreamlineRequest) (StreamlineCalculationResultDTO, error) {
-	return callInto[StreamlineCalculationResultDTO](c, ctx, "calculate_streamline", req)
+func (c *EngineClient) CalculateStreamline(ctx context.Context, req CalculateStreamlineRequest) (CommissionCalculationResultDTO, error) {
+	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_streamline", req)
 }
 
 // TakeSnapshot serializes a structure's state for persistence.

@@ -162,7 +162,7 @@ One logical assertion per test. Build small trees by hand. Test names follow `me
 
 A test named for a behavior can pass through the exact regression it describes. Both of HEU-611's cases were found by deleting the code the test was supposed to protect and watching it stay green.
 
-`mixed_active_and_frozen_returns_earnings_and_a_skip` asserted `!earnings.is_empty()` and that the skip list held one entry. Unfilter `active_streams()` so frozen streams get walked and the response comes back with **two** earnings and **still exactly one** skip: both assertions pass, and the property the test is named for is broken. It only bites once it asserts the walk count.
+Before MLM-1264, `calculate_streamline` skipped frozen streams and reported each skip in a skip list. `mixed_active_and_frozen_returns_earnings_and_a_skip` asserted `!earnings.is_empty()` and that the skip list held one entry. Removing the unfrozen filter made the walk cover frozen streams. The response came back with two earnings and still exactly one skip. Both assertions passed, and the property the test was named for was broken. MLM-1264 removed the skip list. A frozen stream is now walked, and its owner is withheld from earning.
 
 The general shape: asserting a result is non-empty proves something ran, not that the right thing ran. On a partial result, assert what is *absent* — how many walks, which stream ids, which earners — because a regression that does too much leaves every non-emptiness check green.
 
@@ -495,7 +495,7 @@ it produces.
 | `calculate_matrix` | same | a no-op |
 | `calculate_stairstep` | `for source in volume` | a no-op |
 | `calculate_generation` SameRank | rank-outer over `unique_ranks`, sorted by ordinal first, then `for source in volume` | a no-op |
-| `calculate_streamline` | active streams sorted by stream id (HEU-969) | a no-op |
+| `calculate_streamline` | every stream sorted by stream id (HEU-969) | a no-op |
 
 So a "two runs produce identical indexes" property written against any
 calculator cannot fail. Deleting the sort outright leaves it green. The sort's
@@ -910,21 +910,19 @@ did.
 - Volume naming a source held by no stream returns `SourceNotInTree`. Before, the
   per-stream filter dropped it before any walk ran and the call reported success
   with empty earnings.
-- The snapshot half is narrower than it looks. A source in an active stream with
-  no snapshot already errored, because the filter keys on tree membership and the
-  walk validated whatever survived it. What is new is `SourceNotInSnapshot` for a
-  source no *active* stream holds, which no walk ever reached.
+- The snapshot half was narrower than it looked. At the time only unfrozen
+  streams were walked. A source in one of them with no snapshot already errored.
+  The filter keyed on tree membership, and the walk validated whatever survived
+  it. What was new was `SourceNotInSnapshot` for a source no *unfrozen*
+  stream held, which no walk ever reached.
 - The checks run in a pre-loop over the whole `volume` slice, ahead of the stream
   walks, because streamline has no single tree to hand `validate_source` — it has
   one tree per stream. That is why the CV/tree/snapshot order is written out a
   second time rather than delegated.
-- A source held only by a *frozen* stream is deliberately not an error. Freezing
-  is a business state and paying nothing is the right answer, so the source is
-  accepted and earns nothing. What keeps that from being a silent zero is
-  `frozen_stream_skips` on the *worker's* `calculate_streamline` response, not on
-  `CommissionCalculationResult`: one record per (volume entry, frozen stream)
-  pair, always present, ordered by volume index then stream id. A direct Rust
-  caller of the engine function still gets the bare result.
+- A source held only by a *frozen* stream is deliberately not an error. Since
+  MLM-1264 a frozen stream is walked like any other. Its owner is withheld from
+  earning. The other members above the source are paid. The skip list that
+  used to report such a source left the wire with MLM-1264.
 
 Same blast radius as the generation narrowing: nothing calls `CalculateStreamline`
 outside tests today.
@@ -1384,6 +1382,10 @@ both. One join order fits every stream parent link and every true sponsor. No
 owner appears only as a new engine's lone, unfrozen stream 1. A stream's bottom
 has no children (MLM-1265, MLM-1296). No member has two children in one stream,
 so every stream is a chain and a smaller depth means an ancestor (MLM-1294).
+Each `user_streams` and `stream_owners` list strictly ascends. A member's
+below-the-top seat is the first entry in their `user_streams` list. When
+`freeze_on_demotion` is `no_effect`, no stream is frozen. No frozen stream lacks
+an owner (MLM-1301).
 
 This gap is recorded rather than fixed.
 
@@ -1670,6 +1672,7 @@ The engine enables serde_json's `arbitrary_precision` feature, so it can read nu
 - A bare number where an internally tagged enum is expected reports ``missing field `type` ``. Before the feature was on, the message named the enum (HEU-988).
 - serde_json re-spells `1e15` as `1e+15` before `AuthoredDec` sees the text. A refusal then quotes `1e+15`, which the caller never wrote (HEU-985).
 - Since serde_json 1.0.157, a bare `-0` where a map is expected is reported as `number`, not as integer `0`. Inside a buffered field, such as an internally tagged enum, it is refused rather than read as 0 (MLM-1245).
+- A hand-written visitor that calls `deserialize_any` gets a non-integer number through `visit_map`, not `visit_f64`. An integer too wide for u64 or i64 arrives the same way. Without a `visit_map`, the refusal reads `invalid type: map`. That names a type the caller never sent (MLM-1264).
 
 Assert the text you observe.
 
@@ -1695,3 +1698,7 @@ When a change-set result has to cover nodes the set placed, collect them as the 
 `TREE_UNUSABLE` was first enforced in the shared tree lookups. The board plan and streamline helpers read `state.trees` themselves, so their ops answered as if the tree were healthy (MLM-1249). Each of those helpers now refuses first too.
 
 When you add a refusal that applies to every op on a structure, list every `state.trees` read in `handlers/`, not only the shared lookups. Then add a test that sends each op to a structure in that state.
+
+## Prove A Newer Restore Check Runs After An Older One
+
+Build a snapshot with one older fault and one newer fault. Assert the older error. First assert the newer fault alone gives its own error. Building an older fault can bring a newer one with it. In MLM-1301's first ordering test, the join-order cycle also put a below-the-top seat out of order. That newer refusal hid the two frozen-stream cases. They now pair with a true-sponsor fault instead. Each case asserts its newer fault alone first.

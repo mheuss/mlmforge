@@ -393,6 +393,27 @@ pub enum SnapshotConsistencyError {
     #[error("{user_id} is on or below a cycle in stream parent links and true_sponsors")]
     JoinOrderCycle { user_id: Uuid },
 
+    #[error("user_streams lists {stream_ids:?} for {user_id}; the list does not strictly ascend")]
+    UserStreamsNotAscending { user_id: Uuid, stream_ids: Vec<u32> },
+
+    #[error("stream_owners lists {stream_ids:?} for {user_id}; the list does not strictly ascend")]
+    StreamOwnersNotAscending { user_id: Uuid, stream_ids: Vec<u32> },
+
+    #[error(
+        "{user_id} sits below the top of stream {stream_id}; their user_streams list starts with stream {first_stream_id}"
+    )]
+    BelowTopSeatNotFirst {
+        user_id: Uuid,
+        stream_id: u32,
+        first_stream_id: u32,
+    },
+
+    #[error("stream {stream_id} is frozen; freeze_on_demotion is no_effect")]
+    FrozenStreamUnderNoEffect { stream_id: u32 },
+
+    #[error("stream {stream_id} is frozen and has no owner")]
+    FrozenOwnerlessStream { stream_id: u32 },
+
     #[error("stream_owners lists no streams for {user_id}")]
     StreamOwnersEntryEmpty { user_id: Uuid },
 

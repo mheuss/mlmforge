@@ -96,6 +96,16 @@ func leafMessage(ve *jsonschema.ValidationError) string {
 	if _, isNot := ve.ErrorKind.(*kind.Not); isNot && strings.HasSuffix(ve.SchemaURL, "#/$defs/StructureQualification") {
 		return "max_group_volume_per_leg and max_group_volume_per_leg_fraction must not both be above 0"
 	}
+	// The library's type message omits the accepted names, and its enum message omits the value sent.
+	if strings.HasSuffix(ve.SchemaURL, "#/$defs/StreamConfig/properties/freeze_on_demotion") {
+		const accepted = `it takes "freeze_owner" or "no_effect"`
+		switch k := ve.ErrorKind.(type) {
+		case *kind.Type:
+			return fmt.Sprintf("freeze_on_demotion is JSON type %s; %s", k.Got, accepted)
+		case *kind.Enum:
+			return fmt.Sprintf("freeze_on_demotion is %q; %s", fmt.Sprint(k.Got), accepted)
+		}
+	}
 	return ve.Error()
 }
 

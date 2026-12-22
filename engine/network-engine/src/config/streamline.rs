@@ -77,10 +77,7 @@ pub struct StreamlineLevel {
 
 /// Multi-stream configuration for streamline plans.
 ///
-/// Higher ranks earn additional streams, each an independent
-/// commission chain. On rank demotion, excess streams either freeze or
-/// are destroyed. `freeze_on_demotion` picks which. Frozen streams lose
-/// commission eligibility but retain positions.
+/// Higher ranks earn additional streams, each an independent commission chain.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StreamConfig {
     /// Rank name to number of additional streams unlocked at that rank.
@@ -108,11 +105,8 @@ pub struct StreamConfig {
     #[serde(rename = "per_enrollment_choice")]
     pub enrollment_stream_choice: bool,
 
-    /// When true, excess streams freeze on rank demotion.
-    ///
-    /// Frozen streams retain positions but lose commission eligibility.
-    /// When false, excess streams are destroyed on demotion.
-    pub freeze_on_demotion: bool,
+    /// What a demotion does to the owner's excess streams.
+    pub freeze_on_demotion: FreezeOnDemotion,
 }
 
 /// How new enrollees are assigned to a sponsor's streams.
@@ -134,6 +128,57 @@ pub enum StreamAssignmentMode {
     ///
     /// Balances stream sizes automatically. Reduces manual management.
     RoundRobin,
+}
+
+/// What a demotion does to the owner's streams beyond their new allowance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FreezeOnDemotion {
+    /// The owner is withheld from earning and recruiting in each excess stream.
+    #[default]
+    FreezeOwner,
+    /// A demotion changes nothing in the owner's streams.
+    NoEffect,
+}
+
+impl<'de> Deserialize<'de> for FreezeOnDemotion {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Named;
+        impl<'de> serde::de::Visitor<'de> for Named {
+            type Value = FreezeOnDemotion;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str(r#"freeze_on_demotion as "freeze_owner" or "no_effect""#)
+            }
+
+            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                match value {
+                    "freeze_owner" => Ok(FreezeOnDemotion::FreezeOwner),
+                    "no_effect" => Ok(FreezeOnDemotion::NoEffect),
+                    other => Err(E::custom(format!(
+                        r#"freeze_on_demotion is {other:?}; it takes "freeze_owner" or "no_effect""#
+                    ))),
+                }
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, value: bool) -> Result<Self::Value, E> {
+                Err(E::custom(format!(
+                    r#"freeze_on_demotion is the boolean {value}; it takes "freeze_owner" or "no_effect""#
+                )))
+            }
+
+            // A JSON object lands here, and so does a non-integer number under arbitrary_precision.
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                _map: A,
+            ) -> Result<Self::Value, A::Error> {
+                Err(serde::de::Error::custom(
+                    r#"freeze_on_demotion is not a string; it takes "freeze_owner" or "no_effect""#,
+                ))
+            }
+        }
+        deserializer.deserialize_any(Named)
+    }
 }
 
 #[cfg(test)]
@@ -161,7 +206,7 @@ mod tests {
                 },
                 "assignment_mode": "round_robin",
                 "per_enrollment_choice": true,
-                "freeze_on_demotion": true
+                "freeze_on_demotion": "freeze_owner"
             }
         }"#;
         let config: StreamlineCommissionConfig = serde_json::from_str(json).unwrap();
@@ -185,7 +230,7 @@ mod tests {
             StreamAssignmentMode::RoundRobin
         ));
         assert!(stream_cfg.enrollment_stream_choice);
-        assert!(stream_cfg.freeze_on_demotion);
+        assert_eq!(stream_cfg.freeze_on_demotion, FreezeOnDemotion::FreezeOwner);
     }
 
     #[test]
@@ -212,7 +257,7 @@ mod tests {
             },
             "assignment_mode": "sponsor_stream",
             "per_enrollment_choice": false,
-            "freeze_on_demotion": false
+            "freeze_on_demotion": "no_effect"
         }"#;
         let config: StreamConfig = serde_json::from_str(json).unwrap();
         assert_eq!(config.additional_streams.len(), 4);
@@ -225,7 +270,7 @@ mod tests {
             StreamAssignmentMode::SponsorStream
         ));
         assert!(!config.enrollment_stream_choice);
-        assert!(!config.freeze_on_demotion);
+        assert_eq!(config.freeze_on_demotion, FreezeOnDemotion::NoEffect);
     }
 
     #[test]
@@ -261,5 +306,98 @@ mod tests {
         assert_eq!(config.levels[1].min_rank, "bronze");
         assert_d!(config.levels[1].percent, 0.05);
         assert!(config.stream_config.is_none());
+    }
+
+    #[test]
+    fn freeze_on_demotion_reads_its_named_values() {
+        let owner: FreezeOnDemotion = serde_json::from_str(r#""freeze_owner""#).unwrap();
+        let none: FreezeOnDemotion = serde_json::from_str(r#""no_effect""#).unwrap();
+        assert_eq!(owner, FreezeOnDemotion::FreezeOwner);
+        assert_eq!(none, FreezeOnDemotion::NoEffect);
+        assert_eq!(FreezeOnDemotion::default(), FreezeOnDemotion::FreezeOwner);
+    }
+
+    #[test]
+    fn freeze_on_demotion_refuses_a_bool() {
+        for value in [true, false] {
+            let err = serde_json::from_str::<FreezeOnDemotion>(&value.to_string())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.starts_with(&format!(
+                    r#"freeze_on_demotion is the boolean {value}; it takes "freeze_owner" or "no_effect""#
+                )),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_loaded_plan_names_a_bool_freeze_on_demotion() {
+        let json = r#"{
+            "config": {
+                "name": "S",
+                "streamline_commission": {
+                    "volume_to_dollar_multiplier": 1.0,
+                    "commissionable_depth": 1,
+                    "dynamic_compression": [{ "level": 1, "min_rank": "member", "percent": 0.1 }],
+                    "streams": {
+                        "additional_per_rank": {},
+                        "assignment_mode": "sponsor_stream",
+                        "per_enrollment_choice": false,
+                        "freeze_on_demotion": true
+                    }
+                }
+            },
+            "type": "streamline"
+        }"#;
+        let err = serde_json::from_str::<crate::config::StructureConfig>(json)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains(
+                r#"freeze_on_demotion is the boolean true; it takes "freeze_owner" or "no_effect""#
+            ),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn freeze_on_demotion_names_a_number_as_not_a_name() {
+        let err = serde_json::from_str::<FreezeOnDemotion>("3")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains(r#"expected freeze_on_demotion as "freeze_owner" or "no_effect""#),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn freeze_on_demotion_names_a_decimal_as_not_a_string() {
+        for text in ["1.5", "{}"] {
+            let err = serde_json::from_str::<FreezeOnDemotion>(text)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.starts_with(
+                    r#"freeze_on_demotion is not a string; it takes "freeze_owner" or "no_effect""#
+                ),
+                "{text}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn freeze_on_demotion_names_an_unknown_value() {
+        let err = serde_json::from_str::<FreezeOnDemotion>(r#""freeze""#)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.starts_with(
+                r#"freeze_on_demotion is "freeze"; it takes "freeze_owner" or "no_effect""#
+            ),
+            "{err}"
+        );
     }
 }

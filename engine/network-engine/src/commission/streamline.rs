@@ -16,18 +16,13 @@ use super::types::{
 };
 use super::{finalize, walk, walk_order};
 
-/// Calculate streamline commissions across all active streams.
+/// Calculate streamline commissions across every stream.
 ///
 /// Rejects an invalid dynamic-compression config, a snapshot naming a rank the
 /// plan does not define, a snapshot whose personal_volume is negative, and a
 /// stream member with no snapshot, frozen streams included. Also rejects volume
 /// it cannot pay: a source with a negative CV amount, or a source held by no
-/// stream. A source held only by a frozen stream is accepted and earns nothing.
-/// Fails when an exact result cannot be held.
-///
-/// Each unfrozen stream is walked independently. Dynamic compression
-/// thresholds gate per-level qualification by rank ordinal. Monoline
-/// behavior falls out naturally when all thresholds are zero.
+/// stream. Fails when an exact result cannot be held.
 pub fn calculate_streamline(
     engine: &StreamlineEngine,
     plan: &CompensationPlan,
@@ -157,7 +152,7 @@ pub fn calculate_streamline(
         });
 
     // Visit streams in id order so a failed calculation names the same operands every run.
-    let mut streams: Vec<_> = engine.active_streams().collect();
+    let mut streams: Vec<_> = engine.all_streams().collect();
     streams.sort_unstable_by_key(|stream| stream.id);
     for stream in streams {
         // Filter volume to sources that are members of this stream.
@@ -180,6 +175,7 @@ pub fn calculate_streamline(
             rate_table: &rate_table,
             pass_up: None,
             dynamic_thresholds: Some(&thresholds),
+            withheld_earner: stream.frozen.then_some(stream.owner_id),
         };
 
         // Convert filtered refs to owned slice for the walk.
@@ -238,9 +234,10 @@ pub(crate) fn active_leg_counts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commission::StepOutcome;
     use crate::commission::test_helpers;
     use crate::config::streamline::{
-        StreamAssignmentMode, StreamlineCommissionConfig, StreamlineLevel,
+        FreezeOnDemotion, StreamAssignmentMode, StreamlineCommissionConfig, StreamlineLevel,
     };
     use crate::streamline::engine::StreamlineConfig;
     use crate::{assert_d, d};
@@ -265,7 +262,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         for i in 1..=n_members {
@@ -299,7 +296,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -615,7 +612,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: true,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -769,7 +766,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: true,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -863,11 +860,11 @@ mod tests {
     }
 
     #[test]
-    fn frozen_stream_skipped() {
+    fn a_frozen_stream_the_source_is_not_in_leaves_its_pay_alone() {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -915,7 +912,7 @@ mod tests {
         )
         .unwrap()
         .earnings;
-        // Only stream 1 is active. Node 1 earns from node 2's volume.
+        // Node 1 earns from node 2's volume in stream 1.
         assert_eq!(earnings.len(), 1);
         assert_eq!(earnings[0].earner_id, test_uuid(1));
     }
@@ -974,7 +971,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -1744,7 +1741,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: false,
+            freeze_on_demotion: FreezeOnDemotion::NoEffect,
         };
         let mut fresh = StreamlineEngine::new(config.clone(), 1000);
         fresh
@@ -1758,9 +1755,7 @@ mod tests {
         rebuilt
             .add_member(test_uuid(1), test_uuid(99), 1001, None)
             .unwrap();
-        rebuilt
-            .update_stream_allowance(test_uuid(1), 0, 1001)
-            .unwrap();
+        rebuilt.remove_member(test_uuid(1), 1001).unwrap();
         rebuilt
             .add_member(test_uuid(2), test_uuid(1), 1002, None)
             .unwrap();
@@ -1804,12 +1799,109 @@ mod tests {
         );
     }
 
-    /// A frozen-only source is valid input, not a caller mistake.
-    ///
-    /// Narrowing the membership check to active streams would turn this into an
-    /// error. HEU-611 rules that out.
+    /// Member 1 owns stream 1 with 2 below them and 3 below 2, and stream 1 is frozen.
+    fn frozen_chain_of_three() -> StreamlineEngine {
+        let mut engine = make_engine(2);
+        engine
+            .add_member(test_uuid(3), test_uuid(2), 1003, None)
+            .unwrap();
+        engine
+            .update_stream_allowance(test_uuid(1), 0, 2000)
+            .unwrap();
+        assert!(engine.get_stream(1).unwrap().frozen);
+        engine
+    }
+
+    fn frozen_walk(owner_rank: &str) -> CommissionCalculationResult {
+        let engine = frozen_chain_of_three();
+        let structure = make_structure(
+            vec![level(1, "associate", d!(0.10)), level(2, "gold", d!(0.05))],
+            5,
+        );
+        let mut plan = test_helpers::build_test_plan(
+            test_helpers::default_eligibility(),
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        plan.ranks = vec![rank_def("associate", 1), rank_def("gold", 2)];
+        let mut snapshots: HashMap<Uuid, DistributorSnapshot> = (1..=3)
+            .map(|i| (test_uuid(i), test_helpers::eligible_snapshot()))
+            .collect();
+        snapshots.get_mut(&test_uuid(1)).unwrap().rank = owner_rank.to_string();
+        calculate_streamline(
+            &engine,
+            &plan,
+            &structure,
+            &snapshots,
+            &[VolumeSource {
+                source_id: test_uuid(3),
+                cv_amount: d!(100.0),
+            }],
+            &crate::test_support::test_plan_identity(),
+        )
+        .unwrap()
+    }
+
     #[test]
-    fn frozen_only_source_with_snapshot_returns_ok_with_no_earnings() {
+    fn a_frozen_stream_pays_its_non_owner_members() {
+        let result = frozen_walk("gold");
+        let earners: Vec<(Uuid, u8)> = result
+            .earnings
+            .iter()
+            .map(|e| (e.earner_id, e.level))
+            .collect();
+        assert_eq!(earners, vec![(test_uuid(2), 1)]);
+    }
+
+    #[test]
+    fn a_frozen_owner_who_clears_compression_is_forfeited() {
+        let result = frozen_walk("gold");
+        let steps: Vec<(Uuid, StepOutcome)> = result.walks[0]
+            .steps
+            .iter()
+            .map(|s| (s.node_id, s.outcome))
+            .collect();
+        assert_eq!(
+            steps,
+            vec![
+                (test_uuid(2), StepOutcome::Paid),
+                (test_uuid(1), StepOutcome::Forfeited)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_frozen_owner_below_rank_is_compressed_and_not_forfeited() {
+        let result = frozen_walk("associate");
+        let nodes: Vec<Uuid> = result.walks[0].steps.iter().map(|s| s.node_id).collect();
+        assert_eq!(nodes, vec![test_uuid(2)]);
+    }
+
+    /// A frozen owner still earns in a stream someone else owns.
+    #[test]
+    fn a_frozen_owner_is_paid_in_a_stream_they_do_not_own() {
+        let (mut engine, plan, structure, _) = validation_fixture();
+        let owned = engine
+            .expand_streams(test_uuid(2), 1, 1010)
+            .unwrap()
+            .new_stream_ids;
+        assert_eq!(owned.len(), 1);
+        engine
+            .update_stream_allowance(test_uuid(2), 0, 2000)
+            .unwrap();
+        let stream = engine.get_stream(owned[0]).unwrap();
+        assert!(stream.frozen, "member 2's own stream should be frozen");
+        assert_eq!(stream.owner_id, test_uuid(2));
+
+        assert_eq!(
+            earners_of(&engine, &plan, &structure, &[3], &[]),
+            vec![(test_uuid(2), test_uuid(3), 1)]
+        );
+    }
+
+    /// A source in a frozen stream pays the members above it, except the owner.
+    #[test]
+    fn a_frozen_streams_source_pays_its_non_owner_upline() {
         let (mut engine, plan, structure, snapshots) = validation_fixture();
         engine
             .update_stream_allowance(test_uuid(1), 0, 2000)
@@ -1829,11 +1921,8 @@ mod tests {
         )
         .expect("expected ok from a frozen-only source");
 
-        assert!(
-            result.earnings.is_empty(),
-            "a frozen stream pays nothing, got: {:?}",
-            result.earnings
-        );
+        let earners: Vec<Uuid> = result.earnings.iter().map(|e| e.earner_id).collect();
+        assert_eq!(earners, vec![test_uuid(2)]);
     }
 
     /// Pins that streamline refuses a member with no snapshot that sits upline
@@ -1930,7 +2019,7 @@ mod tests {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: false,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
         engine
@@ -1942,7 +2031,7 @@ mod tests {
         serde_json::to_value(&engine).unwrap()
     }
 
-    /// Two active streams, 1 -> 2 as stream 1 and 3 -> 4 as stream 2.
+    /// Two streams, neither frozen: 1 -> 2 as stream 1 and 3 -> 4 as stream 2.
     fn two_stream_snapshot() -> String {
         let mut first = one_stream_snapshot(1, 2);
         let second = one_stream_snapshot(3, 4);
@@ -2053,5 +2142,86 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_member_in_a_joined_and_an_earned_stream_pays_their_upline_once() {
+        let config = StreamlineConfig {
+            assignment_mode: StreamAssignmentMode::SponsorStream,
+            enrollment_stream_choice: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
+        };
+        let mut engine = StreamlineEngine::new(config, 1000);
+        let (a, b, c) = (test_uuid(1), test_uuid(2), test_uuid(3));
+        engine.add_member(a, test_uuid(99), 1000, None).unwrap();
+        let joined = engine.add_member(b, a, 1001, None).unwrap().stream_id;
+        let earned = *engine
+            .expand_streams(b, 1, 1002)
+            .unwrap()
+            .new_stream_ids
+            .first()
+            .expect("expanding to one owned stream creates one");
+        engine.add_member(c, b, 1003, Some(earned)).unwrap();
+
+        let structure = make_structure(
+            vec![
+                level(1, "associate", d!(0.10)),
+                level(2, "associate", d!(0.05)),
+            ],
+            5,
+        );
+        let plan = test_helpers::build_test_plan(
+            test_helpers::default_eligibility(),
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        let snapshots: HashMap<Uuid, DistributorSnapshot> = [a, b, c]
+            .into_iter()
+            .map(|id| (id, test_helpers::eligible_snapshot()))
+            .collect();
+        let run = |source: Uuid| {
+            calculate_streamline(
+                &engine,
+                &plan,
+                &structure,
+                &snapshots,
+                &[VolumeSource {
+                    source_id: source,
+                    cv_amount: d!(100.0),
+                }],
+                &crate::test_support::test_plan_identity(),
+            )
+            .unwrap()
+        };
+        let paid = |result: &CommissionCalculationResult| -> Vec<(Uuid, u8, Dec, Option<u32>)> {
+            result
+                .earnings
+                .iter()
+                .map(|e| {
+                    let walk = result
+                        .walks
+                        .iter()
+                        .find(|w| Some(w.index) == e.walk)
+                        .expect("an earning names a walk in the result");
+                    (e.earner_id, e.level, e.dollar_amount, walk.stream_id)
+                })
+                .collect()
+        };
+
+        let b_buys = run(b);
+        assert_eq!(paid(&b_buys), vec![(a, 1, d!(10.0), Some(joined))]);
+        let walked: Vec<Option<u32>> = b_buys.walks.iter().map(|w| w.stream_id).collect();
+        assert_eq!(walked.len(), 2, "{walked:?}");
+        assert!(
+            walked.contains(&Some(joined)) && walked.contains(&Some(earned)),
+            "{walked:?}"
+        );
+        for walk in &b_buys.walks {
+            let expected_steps = usize::from(walk.stream_id == Some(joined));
+            assert_eq!(walk.steps.len(), expected_steps, "walk {walk:?}");
+        }
+
+        let c_buys = run(c);
+        assert_eq!(paid(&c_buys), vec![(b, 1, d!(10.0), Some(earned))]);
     }
 }

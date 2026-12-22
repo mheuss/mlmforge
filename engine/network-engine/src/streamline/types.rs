@@ -20,9 +20,11 @@ pub struct AddMemberResult {
 pub struct ExpansionResult {
     /// IDs of newly created streams.
     pub new_stream_ids: Vec<u32>,
+    /// IDs of streams this expansion unfroze.
+    pub unfrozen: Vec<u32>,
 }
 
-/// Result of freezing/unfreezing streams.
+/// Result of applying a rank change to an owner's stream allowance.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FreezeResult {
     /// Streams that were frozen.
@@ -31,8 +33,6 @@ pub struct FreezeResult {
     pub unfrozen: Vec<u32>,
     /// Streams that were newly created.
     pub created: Vec<u32>,
-    /// Streams that were destroyed (when freeze_on_demotion is false).
-    pub destroyed: Vec<u32>,
 }
 
 /// Result of removing a member.
@@ -48,6 +48,7 @@ pub struct StreamSummary {
     pub id: u32,
     pub owner_id: Uuid,
     pub member_count: usize,
+    /// Whether the owner is withheld from earning and recruiting in this stream.
     pub frozen: bool,
     pub created_at: i64,
 }
@@ -57,6 +58,7 @@ pub struct StreamSummary {
 pub struct StreamPosition {
     pub stream_id: u32,
     pub position: usize,
+    /// Whether the stream's owner is withheld from earning and recruiting in it.
     pub frozen: bool,
 }
 

@@ -78,6 +78,8 @@ pub(crate) struct LevelWalkConfig<'a> {
     /// Index = level-1 (0-based), value = minimum rank ordinal.
     /// Used by streamline. None for all other calculators.
     pub dynamic_thresholds: Option<&'a [u16]>,
+    /// A node the walk records as forfeited instead of paying.
+    pub withheld_earner: Option<Uuid>,
 }
 
 // ---------------------------------------------------------------------------
@@ -622,6 +624,17 @@ pub(crate) fn walk_level_commissions<T: TreeNavigator>(
                 if should_compress {
                     continue; // skip without consuming level
                 }
+            }
+
+            if config.withheld_earner == Some(node.user_id) {
+                steps.push(WalkStep {
+                    node_id: node.user_id,
+                    outcome: StepOutcome::Forfeited,
+                    consumed: true,
+                    earner_rank: Some(snapshot.rank.clone()),
+                });
+                level = level.saturating_add(1);
+                continue;
             }
 
             // Not compressed. Check if eligible.
@@ -1501,6 +1514,7 @@ mod tests {
             rate_table,
             pass_up: None,
             dynamic_thresholds: None,
+            withheld_earner: None,
         }
     }
 
@@ -1986,6 +2000,7 @@ mod tests {
             rate_table: &rate_table,
             pass_up: None,
             dynamic_thresholds: None,
+            withheld_earner: None,
         };
 
         let volume = vec![VolumeSource {
@@ -2033,6 +2048,7 @@ mod tests {
             rate_table: &rate_table,
             pass_up: None,
             dynamic_thresholds: None,
+            withheld_earner: None,
         };
 
         let volume = vec![VolumeSource {
@@ -2081,6 +2097,7 @@ mod tests {
             rate_table: &rate_table,
             pass_up: None,
             dynamic_thresholds: None,
+            withheld_earner: None,
         };
 
         let volume = vec![VolumeSource {
@@ -2473,6 +2490,7 @@ mod tests {
             rate_table,
             pass_up: None,
             dynamic_thresholds: Some(thresholds),
+            withheld_earner: None,
         }
     }
 
@@ -2645,6 +2663,7 @@ mod tests {
             rate_table: &rate_table,
             pass_up: None,
             dynamic_thresholds: None,
+            withheld_earner: None,
         };
 
         // Volume at node 2 (bottom). Walk goes upline: 1, 0.

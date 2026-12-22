@@ -1,7 +1,7 @@
 mod common;
 
 use common::{cents, uuid_from_index, walk_order_fingerprint};
-use network_engine::config::streamline::StreamAssignmentMode;
+use network_engine::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
 use network_engine::d;
 use network_engine::decimal::Dec;
 use network_engine::streamline::engine::{StreamlineConfig, StreamlineEngine};
@@ -12,7 +12,7 @@ fn default_config() -> StreamlineConfig {
     StreamlineConfig {
         assignment_mode: StreamAssignmentMode::SponsorStream,
         enrollment_stream_choice: false,
-        freeze_on_demotion: true,
+        freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
     }
 }
 
@@ -54,7 +54,7 @@ proptest! {
         }
 
         // Every tree member's user_streams entry includes this stream.
-        for stream in engine.active_streams() {
+        for stream in engine.all_streams() {
             for uid in stream.tree.user_ids() {
                 let member_streams = engine.get_member_streams(uid);
                 assert!(member_streams.is_some_and(|ids| ids.contains(&stream.id)),
@@ -66,16 +66,16 @@ proptest! {
 }
 
 // ---------------------------------------------------------------------------
-// Property 2: Frozen streams reject placement
+// Property 2: Frozen streams reject their owner's placement
 // ---------------------------------------------------------------------------
 
 proptest! {
     #[test]
-    fn frozen_streams_reject_placement(member_count in 1_usize..10) {
+    fn frozen_streams_reject_their_owners_placement(member_count in 1_usize..10) {
         let choice_config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
             enrollment_stream_choice: true,
-            freeze_on_demotion: true,
+            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(choice_config, 1000);
         for i in 1..=member_count {
@@ -95,7 +95,7 @@ proptest! {
             .count();
         prop_assert_eq!(frozen_count, 2, "expected 2 frozen streams after freeze to 1");
 
-        // Attempting to place in any frozen stream should fail.
+        // The owner's placement in each frozen stream should fail.
         let new_user = uuid_from_index(100);
         for sid in 2..=3_u32 {
             if let Some(stream) = engine.get_stream(sid) {
@@ -103,7 +103,7 @@ proptest! {
                     let result = engine.add_member(
                         new_user, uuid_from_index(1), 3000, Some(sid),
                     );
-                    prop_assert!(result.is_err(), "placement in frozen stream {} should fail", sid);
+                    prop_assert!(result.is_err(), "the owner's placement in frozen stream {} should fail", sid);
                 }
             }
         }
@@ -124,13 +124,14 @@ proptest! {
         let user = uuid_from_index(1);
 
         engine.expand_streams(user, initial_expand, 2000).expect("expansion should succeed");
-        let active_before = engine.active_streams().count() as u32;
-        prop_assert_eq!(active_before, initial_expand);
+        let unfrozen_before = engine.unfrozen_streams().count() as u32;
+        prop_assert_eq!(unfrozen_before, initial_expand);
 
         let target = freeze_to.min(initial_expand);
         let _ = engine.update_stream_allowance(user, target, 2000).expect("allowance update should succeed");
-        let active_after = engine.active_streams().count() as u32;
-        prop_assert_eq!(active_after, target);
+        let unfrozen_after = engine.unfrozen_streams().count() as u32;
+        prop_assert_eq!(unfrozen_after, target);
+        prop_assert_eq!(engine.validate_restored(), Ok(()));
     }
 }
 
@@ -564,8 +565,16 @@ proptest! {
                 .expect("calculation should not fail")
         };
 
-        let engine_a = build_multi_stream_engine(stream_count);
-        let engine_b = build_multi_stream_engine(stream_count);
+        let with_newest_frozen = || {
+            let mut engine = build_multi_stream_engine(stream_count);
+            let demoted = engine
+                .update_stream_allowance(uuid_from_index(1), stream_count - 1, 3000)
+                .expect("a demotion by one should succeed");
+            assert_eq!(demoted.frozen, vec![stream_count], "the newest stream should freeze");
+            engine
+        };
+        let engine_a = with_newest_frozen();
+        let engine_b = with_newest_frozen();
 
         // Two separately built maps provably get different RandomState keys,
         // because RandomState::new bumps a thread-local counter. Different keys
@@ -575,7 +584,7 @@ proptest! {
         // nothing. Rejecting those makes every counted case one where the
         // orders genuinely disagree, rather than trusting the aggregate.
         let emission_order = |e: &StreamlineEngine| -> Vec<u32> {
-            e.active_streams().map(|s| s.id).collect()
+            e.all_streams().map(|s| s.id).collect()
         };
         prop_assume!(emission_order(&engine_a) != emission_order(&engine_b));
 
@@ -587,10 +596,152 @@ proptest! {
         prop_assert!(a.walks.len() >= 2, "need walks from at least two streams, got {}", a.walks.len());
         let streams_seen: HashSet<_> = a.walks.iter().map(|w| w.stream_id).collect();
         prop_assert!(streams_seen.len() >= 2, "all walks came from one stream, so ordering is untested");
+        prop_assert!(
+            streams_seen.contains(&Some(stream_count)),
+            "the frozen stream {} was not walked", stream_count
+        );
 
         prop_assert_eq!(walk_order_fingerprint(&a.walks), walk_order_fingerprint(&b.walks));
         // The whole result, not just the walks: earnings and plan identity are
         // part of what must not move.
         prop_assert_eq!(a, b);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Property 9: a purchase pays each upline once, from one stream
+// ---------------------------------------------------------------------------
+
+#[test]
+fn each_source_pays_each_upline_once_from_one_stream() {
+    use common::streamline_ops::{ops, streamline_config, streamline_step};
+    use network_engine::commission::calculate_streamline;
+    use network_engine::commission::types::{DistributorSnapshot, VolumeSource};
+    use network_engine::config::StreamlineStructureConfig;
+    use network_engine::config::streamline::{StreamlineCommissionConfig, StreamlineLevel};
+    use proptest::strategy::ValueTree;
+    use proptest::test_runner::TestRunner;
+    use std::collections::HashMap;
+
+    let structure = StreamlineStructureConfig {
+        name: "Test".to_string(),
+        streamline_commission: StreamlineCommissionConfig {
+            volume_to_dollar_multiplier: Some(d!(1.0)),
+            max_depth: 5,
+            levels: (1..=5)
+                .map(|level| StreamlineLevel {
+                    level,
+                    min_rank: "member".to_string(),
+                    percent: d!(0.05),
+                })
+                .collect(),
+            stream_config: None,
+        },
+    };
+    let plan = common::build_base_plan(
+        common::permissive_eligibility(),
+        network_engine::config::StructureConfig::Streamline(structure.clone()),
+        "Test",
+    );
+    let identity = network_engine::test_support::test_plan_identity();
+    let snapshot = DistributorSnapshot {
+        rank: "member".to_string(),
+        personal_volume: d!(150.0),
+        status: "active".to_string(),
+        has_order_in_period: true,
+    };
+
+    let mut runner = TestRunner::deterministic();
+    let mut reached = 0usize;
+    let mut cases = 0usize;
+    for round_robin in [false, true] {
+        for choice in [false, true] {
+            for freeze in [FreezeOnDemotion::FreezeOwner, FreezeOnDemotion::NoEffect] {
+                for run in 0..128 {
+                    let case = format!(
+                        "round_robin={round_robin} choice={choice} freeze={freeze:?} run={run}"
+                    );
+                    let sequence = ops()
+                        .new_tree(&mut runner)
+                        .unwrap_or_else(|e| panic!("{case}: no sequence generated: {e}"))
+                        .current();
+                    let mut engine =
+                        StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
+                    let (mut live, mut next) = (Vec::new(), 0);
+                    for op in sequence {
+                        streamline_step(&mut engine, &mut live, &mut next, op);
+                    }
+                    let members: Vec<_> = engine.member_ids().collect();
+                    if members.is_empty() {
+                        continue;
+                    }
+                    cases += 1;
+                    let snapshots: HashMap<_, _> =
+                        members.iter().map(|m| (*m, snapshot.clone())).collect();
+                    let volume: Vec<VolumeSource> = members
+                        .iter()
+                        .map(|m| VolumeSource {
+                            source_id: *m,
+                            cv_amount: d!(100.0),
+                        })
+                        .collect();
+                    let result = calculate_streamline(
+                        &engine, &plan, &structure, &snapshots, &volume, &identity,
+                    )
+                    .unwrap_or_else(|e| panic!("{case}: calculation failed: {e}"));
+
+                    let owners: HashSet<_> =
+                        engine.list_streams().iter().map(|s| s.owner_id).collect();
+                    for source in &members {
+                        let earnings: Vec<_> = result
+                            .earnings
+                            .iter()
+                            .filter(|e| e.source_id == *source)
+                            .collect();
+                        let streams: HashSet<_> = earnings
+                            .iter()
+                            .map(|e| {
+                                result
+                                    .walks
+                                    .iter()
+                                    .find(|w| Some(w.index) == e.walk)
+                                    .unwrap_or_else(|| {
+                                        panic!("{case}: an earning names no walk in the result")
+                                    })
+                                    .stream_id
+                                    .unwrap_or_else(|| panic!("{case}: a walk names no stream"))
+                            })
+                            .collect();
+                        assert!(
+                            streams.len() <= 1,
+                            "{case}: {source} paid from streams {streams:?}"
+                        );
+                        let earners: HashSet<_> = earnings.iter().map(|e| e.earner_id).collect();
+                        assert_eq!(
+                            earners.len(),
+                            earnings.len(),
+                            "{case}: {source} paid an upline twice"
+                        );
+
+                        let below_top = engine
+                            .get_member_info(*source)
+                            .unwrap_or_else(|e| panic!("{case}: no member info for {source}: {e}"))
+                            .streams
+                            .iter()
+                            .any(|seat| seat.position > 0);
+                        if below_top && owners.contains(source) && !earnings.is_empty() {
+                            reached += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    eprintln!(
+        "pays-once reach: {reached} sources below the top that also own a stream and paid, over {cases} cases"
+    );
+    assert!(
+        reached > 0,
+        "the generator never built the shape this test exists for"
+    );
 }

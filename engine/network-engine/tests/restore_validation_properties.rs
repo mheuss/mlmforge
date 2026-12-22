@@ -2,10 +2,11 @@ mod common;
 
 use std::collections::HashSet;
 
-use common::uuid_from_index;
-use network_engine::config::streamline::StreamAssignmentMode;
-use network_engine::streamline::StreamlineError;
-use network_engine::streamline::engine::{StreamlineConfig, StreamlineEngine};
+use common::streamline_ops::{
+    Op, fresh_id, ops, removal_target, streamline_config, streamline_step,
+};
+use network_engine::config::streamline::FreezeOnDemotion;
+use network_engine::streamline::engine::StreamlineEngine;
 use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::change::{ChangeError, ChangeSets, Step, StepRefusal};
 use network_engine::tree::error::TreeError;
@@ -15,18 +16,6 @@ use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
-
-/// One random operation: a kind and three random picks.
-type Op = (u8, usize, usize, usize);
-
-fn ops() -> impl Strategy<Value = Vec<Op>> {
-    prop::collection::vec((0u8..8, 0usize..64, 0usize..64, 0usize..8), 1..80)
-}
-
-fn fresh_id(next: &mut usize) -> Uuid {
-    *next += 1;
-    uuid_from_index(*next)
-}
 
 /// The steps that remove `user`: its subtree when `whole`, else `user` alone.
 fn removal<T: ChangeSets>(tree: &T, root: Uuid, user: Uuid, whole: bool) -> Vec<Step> {
@@ -153,89 +142,6 @@ fn matrix_step(tree: &mut MatrixTree, live: &mut Vec<Uuid>, next: &mut usize, op
     } else {
         let target = live[a % live.len()];
         remove_step(tree, live, target, c % 2 == 1);
-    }
-}
-
-fn streamline_step(engine: &mut StreamlineEngine, live: &mut Vec<Uuid>, next: &mut usize, op: Op) {
-    let (kind, a, b, c) = op;
-    let timestamp = 1000 + *next as i64;
-    if live.is_empty() || kind <= 5 {
-        let id = fresh_id(next);
-        let mut streams = engine.list_streams();
-        streams.sort_by_key(|stream| (stream.created_at, stream.id));
-        let owners: Vec<Uuid> = streams
-            .iter()
-            .map(|stream| stream.owner_id)
-            .filter(|owner| live.contains(owner))
-            .collect();
-        let sponsor = if live.is_empty() {
-            uuid_from_index(0)
-        } else if b % 2 == 0 && !owners.is_empty() {
-            owners[b / 2 % owners.len()]
-        } else {
-            live[b % live.len()]
-        };
-        let stream_override = if c % 3 == 0 {
-            Some((c / 3) as u32 + 1)
-        } else {
-            None
-        };
-        match engine.add_member(id, sponsor, timestamp, stream_override) {
-            Ok(_) => live.push(id),
-            Err(
-                StreamlineError::StreamChoiceNotAllowed
-                | StreamlineError::StreamNotFound(_)
-                | StreamlineError::StreamFrozen(_)
-                | StreamlineError::SponsorNotInStream(_, _)
-                | StreamlineError::NoStreamsAvailable,
-            ) => {}
-            Err(e) => panic!(
-                "adding {id} sponsored by {sponsor} with stream override {stream_override:?} returned an error: {e}"
-            ),
-        }
-        return;
-    }
-    let target = live[a % live.len()];
-    match kind {
-        6 => {
-            if let Err(e) = engine.remove_member(target, timestamp) {
-                panic!("removing {target} returned an error: {e}");
-            }
-        }
-        _ if c % 2 == 0 => {
-            let total = (c / 2) as u32 + 1;
-            if let Err(e) = engine.expand_streams(target, total, timestamp) {
-                panic!("expanding {target} to {total} streams returned an error: {e}");
-            }
-        }
-        _ => {
-            let total = (b % 5) as u32;
-            let owns_a_stream = engine
-                .list_streams()
-                .iter()
-                .any(|stream| stream.owner_id == target);
-            match engine.update_stream_allowance(target, total, timestamp) {
-                Ok(_) => {}
-                Err(StreamlineError::NoOwnedStreams(owner))
-                    if owner == target && !owns_a_stream => {}
-                Err(e) => {
-                    panic!("setting {target}'s stream allowance to {total} returned an error: {e}")
-                }
-            }
-        }
-    }
-    live.retain(|u| engine.contains_member(*u));
-}
-
-fn streamline_config(round_robin: bool, choice: bool, freeze: bool) -> StreamlineConfig {
-    StreamlineConfig {
-        assignment_mode: if round_robin {
-            StreamAssignmentMode::RoundRobin
-        } else {
-            StreamAssignmentMode::SponsorStream
-        },
-        enrollment_stream_choice: choice,
-        freeze_on_demotion: freeze,
     }
 }
 
@@ -382,7 +288,7 @@ proptest! {
     fn streamline_mutators_leave_a_restorable_engine(
         round_robin in any::<bool>(),
         choice in any::<bool>(),
-        freeze in any::<bool>(),
+        freeze in prop_oneof![Just(FreezeOnDemotion::FreezeOwner), Just(FreezeOnDemotion::NoEffect)],
         ops in ops(),
     ) {
         let mut engine = StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
@@ -411,11 +317,117 @@ proptest! {
     fn streamline_restored_engine_tracks_the_original(
         round_robin in any::<bool>(),
         choice in any::<bool>(),
-        freeze in any::<bool>(),
+        freeze in prop_oneof![Just(FreezeOnDemotion::FreezeOwner), Just(FreezeOnDemotion::NoEffect)],
         ops in ops(),
         split in 0usize..80,
     ) {
         let engine = StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
         assert_restored_twin_tracks_original(engine, &ops, split, streamline_step)?;
     }
+}
+
+/// How many generated streamline sequences reached each shape that restore has to check.
+#[test]
+fn streamline_generator_reaches_every_restore_shape() {
+    use proptest::strategy::ValueTree;
+    use proptest::test_runner::TestRunner;
+    use std::collections::HashMap;
+
+    let mut runner = TestRunner::deterministic();
+    let (
+        mut frozen,
+        mut frozen_with_recruits,
+        mut ownerless,
+        mut two_owned,
+        mut removal_after_expand,
+        mut frozen_owner_left,
+        mut multi_seat_removed,
+        mut cases,
+    ) = (0, 0, 0, 0, 0, 0, 0, 0);
+    for round_robin in [false, true] {
+        for choice in [false, true] {
+            for freeze in [FreezeOnDemotion::FreezeOwner, FreezeOnDemotion::NoEffect] {
+                for _ in 0..256 {
+                    cases += 1;
+                    let sequence = ops().new_tree(&mut runner).unwrap().current();
+                    let mut engine =
+                        StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
+                    let (mut live, mut next) = (Vec::new(), 0);
+                    let (mut saw, mut expanded) = ([false; 7], false);
+                    for op in sequence {
+                        let (kind, a, b, c) = op;
+                        let adds = live.is_empty() || kind <= 5;
+                        let removes = !adds && kind == 6;
+                        let expands = !adds && kind != 6 && c % 2 == 0;
+                        let before = engine.stream_count();
+                        let frozen_before: Vec<u32> = engine
+                            .list_streams()
+                            .iter()
+                            .filter(|s| s.frozen && s.member_count > 1)
+                            .map(|s| s.id)
+                            .collect();
+                        let removed_held_two_seats = removes
+                            && engine
+                                .get_member_streams(removal_target(&engine, &live, a, b))
+                                .is_some_and(|ids| ids.len() >= 2);
+                        streamline_step(&mut engine, &mut live, &mut next, op);
+                        // Counts an expand that created a stream. An expand that only unfroze is not counted.
+                        if expands && engine.stream_count() > before {
+                            expanded = true;
+                        }
+                        if removes && expanded {
+                            saw[3] = true;
+                        }
+                        saw[6] |= removed_held_two_seats;
+                        let streams = engine.list_streams();
+                        // A frozen stream with recruits whose owner just left.
+                        saw[5] |= streams
+                            .iter()
+                            .any(|s| frozen_before.contains(&s.id) && s.owner_id.is_nil());
+                        saw[0] |= streams.iter().any(|s| s.frozen);
+                        saw[4] |= streams.iter().any(|s| s.frozen && s.member_count > 1);
+                        saw[1] |= streams
+                            .iter()
+                            .any(|s| s.owner_id.is_nil() && s.member_count > 0);
+                        let mut owned: HashMap<_, usize> = HashMap::new();
+                        for s in streams.iter().filter(|s| !s.owner_id.is_nil()) {
+                            *owned.entry(s.owner_id).or_default() += 1;
+                        }
+                        saw[2] |= owned.values().any(|&n| n >= 2);
+                        if freeze == FreezeOnDemotion::NoEffect {
+                            assert!(
+                                !streams.iter().any(|s| s.frozen),
+                                "no_effect froze a stream"
+                            );
+                        }
+                    }
+                    frozen += usize::from(saw[0]);
+                    frozen_with_recruits += usize::from(saw[4]);
+                    ownerless += usize::from(saw[1]);
+                    two_owned += usize::from(saw[2]);
+                    removal_after_expand += usize::from(saw[3]);
+                    frozen_owner_left += usize::from(saw[5]);
+                    multi_seat_removed += usize::from(saw[6]);
+                }
+            }
+        }
+    }
+    eprintln!(
+        "restore reach over {cases} cases: frozen {frozen}, frozen with recruits {frozen_with_recruits}, ownerless {ownerless}, two or more owned {two_owned}, removal after expand {removal_after_expand}, frozen owner left {frozen_owner_left}, multi-seat member removed {multi_seat_removed}"
+    );
+    for (name, count) in [
+        ("frozen", frozen),
+        ("frozen with recruits", frozen_with_recruits),
+        ("ownerless", ownerless),
+        ("two or more owned", two_owned),
+        ("removal after expand", removal_after_expand),
+        ("frozen owner left", frozen_owner_left),
+        ("multi-seat member removed", multi_seat_removed),
+    ] {
+        assert!(count > 0, "the generator never reached a {name} state");
+    }
+    assert!(
+        frozen_owner_left * 256 >= 10 * cases,
+        "frozen owner left in {frozen_owner_left} of {cases} cases, under 10 per 256"
+    );
 }

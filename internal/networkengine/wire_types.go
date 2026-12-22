@@ -360,6 +360,24 @@ type StreamlineExpandRequest struct {
 // StreamlineExpandResultDTO is the result of stream expansion.
 type StreamlineExpandResultDTO struct {
 	NewStreamIDs []uint32 `json:"new_stream_ids"`
+	Unfrozen     []uint32 `json:"unfrozen"`
+}
+
+// UnmarshalJSON refuses a result whose new_stream_ids or unfrozen list is absent or null.
+func (r *StreamlineExpandResultDTO) UnmarshalJSON(data []byte) error {
+	type plain StreamlineExpandResultDTO
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	if p.NewStreamIDs == nil {
+		return fmt.Errorf("streamline_expand_streams result has new_stream_ids absent or null: %s", data)
+	}
+	if p.Unfrozen == nil {
+		return fmt.Errorf("streamline_expand_streams result has unfrozen absent or null: %s", data)
+	}
+	*r = StreamlineExpandResultDTO(p)
+	return nil
 }
 
 // StreamlineUpdateAllowanceRequest is the input for freeze/unfreeze.
@@ -371,10 +389,9 @@ type StreamlineUpdateAllowanceRequest struct {
 
 // StreamlineFreezeResultDTO is the result of updating stream allowance.
 type StreamlineFreezeResultDTO struct {
-	Frozen    []uint32 `json:"frozen"`
-	Unfrozen  []uint32 `json:"unfrozen"`
-	Created   []uint32 `json:"created"`
-	Destroyed []uint32 `json:"destroyed"`
+	Frozen   []uint32 `json:"frozen"`
+	Unfrozen []uint32 `json:"unfrozen"`
+	Created  []uint32 `json:"created"`
 }
 
 // StreamlineRemoveMemberResultDTO is the result of removing a member.
@@ -468,21 +485,4 @@ type EvaluatedRankDTO struct {
 // Mirrors the Rust EvaluationResult struct.
 type EvaluationResultDTO struct {
 	Ranks map[string]EvaluatedRankDTO `json:"ranks"`
-}
-
-// StreamlineCalculationResultDTO is what calculate_streamline returns. It is
-// the generic result plus the streamline-only skip list.
-type StreamlineCalculationResultDTO struct {
-	CommissionCalculationResultDTO
-	FrozenStreamSkips []FrozenStreamSkipDTO `json:"frozen_stream_skips"`
-}
-
-// FrozenStreamSkipDTO is one (volume entry, frozen stream) pair whose volume
-// contributed nothing. A record is scoped to the pair. It does not mean the
-// volume entry earned nothing overall.
-type FrozenStreamSkipDTO struct {
-	VolumeIndex int        `json:"volume_index"`
-	SourceID    string     `json:"source_id"`
-	CVAmount    dec.Amount `json:"cv_amount"`
-	StreamID    uint32     `json:"stream_id"`
 }

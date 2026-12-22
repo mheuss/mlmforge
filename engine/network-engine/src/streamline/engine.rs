@@ -457,11 +457,11 @@ impl StreamlineEngine {
             return Err(SnapshotConsistencyError::JoinOrderCycle { user_id });
         }
 
-        let descends = |ids: &Vec<u32>| ids.windows(2).any(|pair| pair[0] >= pair[1]);
+        let not_strictly_ascending = |ids: &Vec<u32>| ids.windows(2).any(|pair| pair[0] >= pair[1]);
         if let Some(user_id) = self
             .user_streams
             .iter()
-            .filter(|(_, ids)| descends(ids))
+            .filter(|(_, ids)| not_strictly_ascending(ids))
             .map(|(user, _)| *user)
             .min()
         {
@@ -473,7 +473,7 @@ impl StreamlineEngine {
         if let Some(user_id) = self
             .stream_owners
             .iter()
-            .filter(|(_, ids)| descends(ids))
+            .filter(|(_, ids)| not_strictly_ascending(ids))
             .map(|(user, _)| *user)
             .min()
         {
@@ -482,16 +482,19 @@ impl StreamlineEngine {
                 stream_ids: self.stream_owners[&user_id].clone(),
             });
         }
-        if let Some((user_id, stream_id)) = below_top
+        if let Some((user_id, stream_id, first_stream_id)) = below_top
             .iter()
-            .filter_map(|(user, ids)| ids.first().map(|id| (*user, *id)))
-            .filter(|(user, id)| self.user_streams[user].first() != Some(id))
-            .min_by_key(|(user, _)| *user)
+            .filter_map(|(user, ids)| {
+                let seat = *ids.first()?;
+                let first = *self.user_streams[user].first()?;
+                (first != seat).then_some((*user, seat, first))
+            })
+            .min_by_key(|(user, _, _)| *user)
         {
             return Err(SnapshotConsistencyError::BelowTopSeatNotFirst {
                 user_id,
                 stream_id,
-                first_stream_id: self.user_streams[&user_id][0],
+                first_stream_id,
             });
         }
         if self.config.freeze_on_demotion == FreezeOnDemotion::NoEffect {
@@ -975,8 +978,7 @@ impl StreamlineEngine {
             .count() as u32
     }
 
-    /// Unfreezes the owner's frozen streams oldest first, then creates streams, until
-    /// `total_allowed` count toward their allowance. Returns the unfrozen and created ids.
+    /// Raises the owner's allowance to `total_allowed`, returning the unfrozen and created ids.
     fn raise_allowance(
         &mut self,
         owner: Uuid,

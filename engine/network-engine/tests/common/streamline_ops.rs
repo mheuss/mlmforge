@@ -11,10 +11,12 @@ use super::uuid_from_index;
 /// One random operation: a kind and three random picks.
 pub type Op = (u8, usize, usize, usize);
 
+/// A random sequence of streamline operations.
 pub fn ops() -> impl Strategy<Value = Vec<Op>> {
     prop::collection::vec((0u8..8, 0usize..64, 0usize..64, 0usize..8), 1..80)
 }
 
+/// A member id this sequence has not used yet.
 pub fn fresh_id(next: &mut usize) -> Uuid {
     *next += 1;
     uuid_from_index(*next)
@@ -36,6 +38,7 @@ pub fn removal_target(engine: &StreamlineEngine, live: &[Uuid], a: usize, b: usi
     live[a % live.len()]
 }
 
+/// Applies one operation to the engine and to its list of live members.
 pub fn streamline_step(
     engine: &mut StreamlineEngine,
     live: &mut Vec<Uuid>,
@@ -130,6 +133,7 @@ pub fn streamline_step(
     live.retain(|u| engine.contains_member(*u));
 }
 
+/// A streamline config from the three generated settings.
 pub fn streamline_config(
     round_robin: bool,
     choice: bool,

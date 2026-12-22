@@ -33,6 +33,9 @@ func (w *TreeWriter) DropFromTank(ctx context.Context, r TankDropRequest) (Write
 	}
 	tree, user := treeID.String(), userID.String()
 	stream := TreeStreamName(tree)
+	if _, err := requiredReason(fmt.Sprintf("drop %s from the holding tank of tree %s", user, tree), r.Reason); err != nil {
+		return WriteResult{}, err
+	}
 	shape, found, err := w.readShape(ctx, stream)
 	if err != nil {
 		return WriteResult{}, err

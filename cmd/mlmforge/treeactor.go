@@ -8,7 +8,7 @@ import (
 
 // addAdminFlag adds the required --admin-id flag to cmd.
 func addAdminFlag(cmd *cobra.Command, adminID *string) {
-	cmd.Flags().StringVar(adminID, "admin-id", "", "Admin who asks for the change (UUID). Recorded as given, and not verified")
+	cmd.Flags().StringVar(adminID, "admin-id", "", "Admin who asks for the change (UUID). Recorded as unverified")
 	_ = cmd.MarkFlagRequired("admin-id")
 }
 

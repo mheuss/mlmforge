@@ -28,7 +28,7 @@ type AddRootRequest struct {
 	TreeType        string
 	MatrixWidth     *int
 	MatrixSpillover *string
-	EnrolledAt      time.Time
+	EnrolledAt      time.Time // zero means the writer's current time; a named time needs a Reason
 	Actor           Actor
 	Reason          string // optional
 }
@@ -42,7 +42,7 @@ type PlaceRequest struct {
 	ParentID   string
 	SponsorID  string
 	Position   *int
-	EnrolledAt time.Time
+	EnrolledAt time.Time // zero means the writer's current time; a named time needs a Reason
 	Actor      Actor
 	Reason     string // optional
 }
@@ -187,7 +187,11 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 	}
 	tree := treeID.String()
 	stream := TreeStreamName(tree)
-	base := RootAddedPayload{TreeID: tree, UserID: userID.String(), SponsorID: sponsorID.String(), EnrolledAt: r.EnrolledAt}
+	at, err := w.enrollmentTime(fmt.Sprintf("add root %s to tree %s", userID, tree), r.EnrolledAt, r.Reason)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	base := RootAddedPayload{TreeID: tree, UserID: userID.String(), SponsorID: sponsorID.String(), EnrolledAt: at}
 	if err := checkRootAddedIDs(base); err != nil {
 		return WriteResult{}, err
 	}
@@ -266,6 +270,10 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	}
 	tree := treeID.String()
 	stream := TreeStreamName(tree)
+	at, err := w.enrollmentTime(fmt.Sprintf("place %s in tree %s", userID, tree), r.EnrolledAt, r.Reason)
+	if err != nil {
+		return WriteResult{}, err
+	}
 
 	shape, found, err := w.readShape(ctx, stream)
 	if err != nil {
@@ -278,7 +286,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 		return WriteResult{}, err
 	}
 	if r.ParentID == "" {
-		return w.placeBySpillover(ctx, treeID, shape, userID.String(), sponsorID.String(), r.EnrolledAt, meta)
+		return w.placeBySpillover(ctx, treeID, shape, userID.String(), sponsorID.String(), at, meta)
 	}
 	payload := NodePlacedPayload{
 		TreeID:     tree,
@@ -287,7 +295,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 		SponsorID:  sponsorID.String(),
 		Position:   r.Position,
 		TreeType:   shape.treeType,
-		EnrolledAt: r.EnrolledAt,
+		EnrolledAt: at,
 	}
 	if err := checkNodePlacedIDs(payload); err != nil {
 		return WriteResult{}, err
@@ -450,6 +458,9 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 	}
 	tree := treeID.String()
 	stream := TreeStreamName(tree)
+	if _, err := requiredReason(fmt.Sprintf("remove %s from tree %s", userID, tree), r.Reason); err != nil {
+		return WriteResult{}, err
+	}
 
 	shape, found, err := w.readShape(ctx, stream)
 	if err != nil {
@@ -525,6 +536,9 @@ func (w *TreeWriter) Move(ctx context.Context, r MoveRequest) (WriteResult, erro
 	}
 	tree, user, parent := treeID.String(), userID.String(), parentID.String()
 	stream := TreeStreamName(tree)
+	if _, err := requiredReason(fmt.Sprintf("move %s in tree %s", user, tree), r.Reason); err != nil {
+		return WriteResult{}, err
+	}
 
 	shape, found, err := w.readShape(ctx, stream)
 	if err != nil {

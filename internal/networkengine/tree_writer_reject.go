@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
@@ -246,10 +245,13 @@ func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result Reject
 	tree := treeID.String()
 	stream := TreeStreamName(tree)
 	result.Stream = stream
-	reason := strings.TrimSpace(r.Reason)
-	if reason == "" {
-		return result, fmt.Errorf("reject event %s in tree %s: the reason is empty after trimming whitespace; nothing was appended",
-			eventID, tree)
+	reason, err := requiredReason(fmt.Sprintf("reject event %s in tree %s", eventID, tree), r.Reason)
+	if err != nil {
+		return result, err
+	}
+	// Encoding the payload would replace invalid UTF-8 and report no error.
+	if problem := platform.TextProblem(reason); problem != "" {
+		return result, fmt.Errorf("reject event %s in tree %s: the reason %s; nothing was appended", eventID, tree, problem)
 	}
 	shape, found, err := w.readShape(ctx, stream)
 	if err != nil {

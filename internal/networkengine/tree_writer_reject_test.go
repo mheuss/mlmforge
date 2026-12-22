@@ -833,7 +833,7 @@ func TestTreeWriterReject_AFailedAppendLeavesTheOutcomeEmpty(t *testing.T) {
 	assert.Len(t, streamEvents(t, env.events, stream), 2)
 }
 
-func TestTreeWriterReject_AReasonTheStoreRefusesIsReportedAsNotAppended(t *testing.T) {
+func TestTreeWriterReject_AnAppendTheStoreRefusesIsReportedAsNotAppended(t *testing.T) {
 	env, scripted := scriptedEnv(t)
 	stuck := appendDirect(t, env.events, EventTypeNodePlaced, absentSponsorPlacement())
 	trigger, _ := env.writer()
@@ -841,12 +841,11 @@ func TestTreeWriterReject_AReasonTheStoreRefusesIsReportedAsNotAppended(t *testi
 	var failed *CatchUpFailedError
 	require.ErrorAs(t, err, &failed)
 	stream := TreeStreamName(writerTree)
+	scripted.appendErr = fmt.Errorf("%w: refused by the test", platform.ErrInvalidEvent)
 	scripted.readAtErr, scripted.readAsVersion = errors.New("read timed out"), 3
 	w, _ := env.writer()
-	req := rejectRequest(stuck.ID)
-	req.Reason = "sponsor\x00never enrolled"
 
-	res, err := w.Reject(context.Background(), req)
+	res, err := w.Reject(context.Background(), rejectRequest(stuck.ID))
 
 	require.ErrorIs(t, err, platform.ErrInvalidEvent)
 	var unknown *AppendOutcomeUnknownError
@@ -855,6 +854,48 @@ func TestTreeWriterReject_AReasonTheStoreRefusesIsReportedAsNotAppended(t *testi
 	assert.Empty(t, res.Outcome)
 	assert.Empty(t, res.EventID)
 	assert.Len(t, streamEvents(t, env.events, stream), 2)
+}
+
+func TestTreeWriterReject_RefusesAReasonItCannotStoreUnchanged(t *testing.T) {
+	for name, tc := range map[string]struct{ reason, problem string }{
+		"invalid UTF-8": {"caf\xe9", "is not valid UTF-8"},
+		"a NUL byte":    {"sponsor\x00never enrolled", "holds a NUL byte"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			engine := newFakeWriterEngine()
+			// Any call to one of these stores panics.
+			w := NewTreeWriter(struct{ platform.EventStore }{}, struct{ TreeStore }{}, struct{ SnapshotStore }{},
+				engine, refusingLocker{t})
+			req := rejectRequest(writerOther)
+			req.Reason = tc.reason
+
+			_, err := w.Reject(context.Background(), req)
+
+			require.EqualError(t, err, "reject event "+writerOther+" in tree "+writerTree+": the reason "+tc.problem+"; nothing was appended")
+			assert.Empty(t, engine.calls, "engine calls")
+		})
+	}
+}
+
+func TestTreeWriterReject_StoresANonASCIIReasonUnchanged(t *testing.T) {
+	// The last reason holds U+FFFD, which is valid UTF-8.
+	for _, reason := range []string{"café", "caf\ufffd"} {
+		t.Run(reason, func(t *testing.T) {
+			env := newWriterEnv()
+			stuck := stuckPlacement(t, env)
+			w, _ := env.writer()
+			req := rejectRequest(stuck.ID)
+			req.Reason = reason
+
+			res, err := w.Reject(context.Background(), req)
+
+			require.NoError(t, err)
+			require.NoError(t, res.ProjectionErr)
+			_, payload := rejectionIn(t, env)
+			assert.Equal(t, reason, payload.Reason)
+			mustPlace(t, env, writerOther, nil)
+		})
+	}
 }
 
 // secondLastEventRead replaces the answer to the second ReadLastEvent.

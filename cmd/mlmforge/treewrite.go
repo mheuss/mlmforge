@@ -25,14 +25,17 @@ type treeWriter interface {
 // writerFor builds the writer a write command drives.
 type writerFor func(deps *treeDeps) treeWriter
 
-// timeFlag reads an RFC 3339 time flag, defaulting to now in UTC.
-func timeFlag(name, value string, now time.Time) (time.Time, error) {
+// timeFlag reads an RFC 3339 time flag. An empty value returns the zero time.
+func timeFlag(name, value string) (time.Time, error) {
 	if value == "" {
-		return now.UTC(), nil
+		return time.Time{}, nil
 	}
 	t, err := time.Parse(time.RFC3339, value)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("--%s %q is not an RFC 3339 time: %w", name, value, err)
+	}
+	if t.IsZero() {
+		return time.Time{}, fmt.Errorf("--%s %q is the zero time", name, value)
 	}
 	return t.UTC(), nil
 }
@@ -133,6 +136,7 @@ func newTreeAddRootCmd(resolve flagResolver, open depsOpener, writer writerFor) 
 		Short: "Append a tree's root_added event and try to project it",
 		Long: "Opens a database pool, starts the engine worker, appends one tree.root_added event, tries to project it, and exits. " +
 			"--admin-id names the admin who asks for the change. The event records that ID as unverified. " +
+			"With no --enrolled-at, the event records the current time as the enrollment time. A typed --enrolled-at needs a --reason. " +
 			"The tree type and matrix flags shape the tree when its stream is empty. After that the stream's first event decides the shape, " +
 			"and a type or matrix flag that differs from it is refused. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
@@ -142,7 +146,7 @@ func newTreeAddRootCmd(resolve flagResolver, open depsOpener, writer writerFor) 
 		// usage after the error line.
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			at, err := timeFlag("enrolled-at", enrolledAt, time.Now())
+			at, err := timeFlag("enrolled-at", enrolledAt)
 			if err != nil {
 				return err
 			}
@@ -168,9 +172,9 @@ func newTreeAddRootCmd(resolve flagResolver, open depsOpener, writer writerFor) 
 	cmd.Flags().StringVar(&treeType, "tree-type", "", "unilevel, binary or matrix")
 	cmd.Flags().IntVar(&width, "matrix-width", 0, "Matrix width (matrix trees only)")
 	cmd.Flags().StringVar(&spillover, "matrix-spillover", "", "Matrix spillover rule (matrix trees only)")
-	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrolment time, RFC 3339 (default now, in UTC)")
+	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrollment time, RFC 3339 (default now, in UTC). Needs --reason")
 	addAdminFlag(cmd, &adminID)
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the change is made")
+	cmd.Flags().StringVar(&reason, "reason", "", "Why the change is made. The event records it. Required with --enrolled-at")
 	for _, name := range []string{"tree-id", "user-id", "sponsor-id", "tree-type"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
@@ -186,6 +190,7 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 		Short: "Append a placement and try to project it",
 		Long: "Opens a database pool, starts the engine worker, appends one tree.node_placed event, tries to project it, and exits. " +
 			"--admin-id names the admin who asks for the change. The event records that ID as unverified. " +
+			"With no --enrolled-at, the event records the current time as the enrollment time. A typed --enrolled-at needs a --reason. " +
 			"Unilevel trees take --parent-id and no --position. Binary trees need both. A matrix tree takes both or neither. Slots count from 0. " +
 			"With neither, the user takes the first open slot below --sponsor-id, searched breadth-first. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
@@ -199,7 +204,7 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 			if cmd.Flags().Changed("position") && parentID == "" {
 				return errors.New("--position was given with no --parent-id")
 			}
-			at, err := timeFlag("enrolled-at", enrolledAt, time.Now())
+			at, err := timeFlag("enrolled-at", enrolledAt)
 			if err != nil {
 				return err
 			}
@@ -221,9 +226,9 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 	cmd.Flags().StringVar(&parentID, "parent-id", "", "Parent to place under (UUID). Leave out both --parent-id and --position to let a matrix tree choose the slot")
 	cmd.Flags().StringVar(&sponsorID, "sponsor-id", "", "Sponsor (UUID)")
 	cmd.Flags().IntVar(&position, "position", 0, "Slot under the parent (matrix and binary trees only)")
-	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrolment time, RFC 3339 (default now, in UTC)")
+	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrollment time, RFC 3339 (default now, in UTC). Needs --reason")
 	addAdminFlag(cmd, &adminID)
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the change is made")
+	cmd.Flags().StringVar(&reason, "reason", "", "Why the change is made. The event records it. Required with --enrolled-at")
 	for _, name := range []string{"tree-id", "user-id", "sponsor-id"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
@@ -272,7 +277,7 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 	cmd.Flags().StringVar(&parentID, "parent-id", "", "Parent to place under (UUID). Leave out both --parent-id and --position to let the tree choose the slot")
 	cmd.Flags().IntVar(&position, "position", 0, "Slot under the parent")
 	addAdminFlag(cmd, &adminID)
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the change is made")
+	cmd.Flags().StringVar(&reason, "reason", "", "Why the change is made. The event records it")
 	for _, name := range []string{"tree-id", "user-id"} {
 		_ = cmd.MarkFlagRequired(name)
 	}

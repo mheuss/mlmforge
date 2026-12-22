@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -24,7 +25,7 @@ const (
 )
 
 // Actor says who asks for a tree change, under which permission, and in which
-// request. The caller sets every field.
+// request.
 type Actor struct {
 	Type       string
 	ID         string
@@ -43,8 +44,8 @@ type treeEventMetadata struct {
 	Reason        string `json:"reason,omitempty"`
 }
 
-// newTreeEventMetadata encodes actor and reason as event metadata, and refuses
-// an incomplete actor.
+// newTreeEventMetadata encodes actor and reason as event metadata. It refuses a
+// missing field, a malformed ID, and text it cannot store unchanged.
 func newTreeEventMetadata(actor Actor, reason string) (json.RawMessage, error) {
 	if strings.TrimSpace(actor.Type) == "" {
 		return nil, fmt.Errorf("the request has no actor_type")
@@ -87,4 +88,26 @@ func parseActorUUID(field, value string) (string, error) {
 		return "", fmt.Errorf("%s is the nil UUID", field)
 	}
 	return id.String(), nil
+}
+
+// requiredReason returns reason trimmed, and refuses a blank one for action.
+func requiredReason(action, reason string) (string, error) {
+	trimmed := strings.TrimSpace(reason)
+	if trimmed == "" {
+		return "", fmt.Errorf("%s: the reason is empty after trimming whitespace; nothing was appended", action)
+	}
+	return trimmed, nil
+}
+
+// enrollmentTime returns named, or the writer's current time when named is
+// zero. It refuses a named time with a blank reason.
+func (w *TreeWriter) enrollmentTime(action string, named time.Time, reason string) (time.Time, error) {
+	if named.IsZero() {
+		return w.now().UTC(), nil
+	}
+	if strings.TrimSpace(reason) == "" {
+		return time.Time{}, fmt.Errorf("%s: the request names enrollment time %s and gives no reason; nothing was appended",
+			action, named.Format(time.RFC3339Nano))
+	}
+	return named, nil
 }

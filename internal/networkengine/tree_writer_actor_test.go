@@ -191,3 +191,93 @@ func TestTreeWriter_ItsClockUnderTheLockTimesARemovalAMoveAndADrop(t *testing.T)
 		})
 	}
 }
+
+func TestTreeWriter_ARemovalMoveDropOrRejectionWithNoReasonAppendsNothing(t *testing.T) {
+	subject := map[string]string{
+		"remove":         "remove " + writerChild + " from tree " + writerTree,
+		"move":           "move " + writerOther + " in tree " + writerTree,
+		"drop from tank": "drop " + fromTankS + " from the holding tank of tree " + writerTree,
+		"reject":         "reject event ",
+	}
+	for name, want := range subject {
+		for _, reason := range []string{"", " \t\n"} {
+			t.Run(fmt.Sprintf("%s with %q", name, reason), func(t *testing.T) {
+				env := newWriterEnv()
+				call := treeWrites[name](t, env)
+				before := readWritten(t, env.events, env.store)
+				w, engine := env.writer()
+
+				err := call(w, testActor, reason)
+
+				require.ErrorContains(t, err, want)
+				require.ErrorContains(t, err, ": the reason is empty after trimming whitespace; nothing was appended")
+				assert.Equal(t, before, readWritten(t, env.events, env.store))
+				assert.Empty(t, engine.calls, "engine calls")
+			})
+		}
+	}
+}
+
+func TestTreeWriter_APlacementFromTheTankNeedsNoReason(t *testing.T) {
+	env := newWriterEnv()
+	call := treeWrites["place from tank"](t, env)
+	w, _ := env.writer()
+
+	require.NoError(t, call(w, testActor, ""))
+}
+
+func TestTreeWriter_ANamedEnrollmentTimeWithNoReasonAppendsNothing(t *testing.T) {
+	for name, want := range map[string]string{
+		"add root":           "add root " + writerRoot + " to tree " + writerTree,
+		"place":              "place " + writerChild + " in tree " + writerTree,
+		"place by spillover": "place " + writerChild + " in tree " + writerTree,
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			call := treeWrites[name](t, env)
+			before := readWritten(t, env.events, env.store)
+			w, engine := env.writer()
+
+			err := call(w, testActor, " ")
+
+			require.EqualError(t, err, want+": the request names enrollment time 2026-09-23T12:00:00Z and gives no reason; nothing was appended")
+			assert.Equal(t, before, readWritten(t, env.events, env.store))
+			assert.Empty(t, engine.calls, "engine calls")
+		})
+	}
+}
+
+func TestTreeWriter_AnUnnamedEnrollmentTimeIsTheWritersClock(t *testing.T) {
+	now := time.Date(2026, 12, 22, 9, 30, 0, 0, eastern)
+	want := time.Date(2026, 12, 22, 14, 30, 0, 0, time.UTC)
+
+	t.Run("add root", func(t *testing.T) {
+		env := newWriterEnv()
+		w, _ := env.writer(withClock(at(now)))
+		r := unilevelRootRequest()
+		r.EnrolledAt, r.Reason = time.Time{}, ""
+
+		require.NoError(t, writeErr(w.AddRoot(context.Background(), r)))
+
+		assert.Equal(t, want, lastPayload[RootAddedPayload](t, env).EnrolledAt)
+	})
+	for name, tc := range map[string]struct {
+		treeType string
+		request  PlaceRequest
+	}{
+		"place":              {treeTypeUnilevel, placeRequest(writerChild, nil)},
+		"place by spillover": {treeTypeMatrix, spillRequest(writerChild, writerRoot)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, tc.treeType)
+			w, _ := env.writer(withClock(at(now)))
+			r := tc.request
+			r.EnrolledAt, r.Reason = time.Time{}, ""
+
+			require.NoError(t, writeErr(w.Place(context.Background(), r)))
+
+			assert.Equal(t, want, lastPayload[NodePlacedPayload](t, env).EnrolledAt)
+		})
+	}
+}

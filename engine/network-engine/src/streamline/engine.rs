@@ -2069,10 +2069,12 @@ mod tests {
         engine
             .add_member(test_uuid(2), test_uuid(1), 1001, None)
             .unwrap();
-        let earned = engine
+        let earned = *engine
             .expand_streams(test_uuid(2), 2, 1002)
             .unwrap()
-            .new_stream_ids[0];
+            .new_stream_ids
+            .first()
+            .expect("the expansion creates a stream");
         engine
             .add_member(test_uuid(3), test_uuid(2), 1003, Some(earned))
             .unwrap();
@@ -2468,7 +2470,12 @@ mod tests {
         let (s, a, b) = (test_uuid(1), test_uuid(2), test_uuid(3));
         engine.add_member(s, test_uuid(99), 1000, None).unwrap();
         engine.add_member(a, s, 1001, None).unwrap();
-        let earned = engine.expand_streams(a, 1, 1002).unwrap().new_stream_ids[0];
+        let earned = *engine
+            .expand_streams(a, 1, 1002)
+            .unwrap()
+            .new_stream_ids
+            .first()
+            .expect("the expansion creates a stream");
         engine.add_member(b, a, 1003, Some(earned)).unwrap();
 
         engine.remove_member(a, 1004).unwrap();
@@ -2484,10 +2491,12 @@ mod tests {
     #[test]
     fn an_owners_stream_left_empty_by_their_exit_is_deleted() {
         let mut engine = chain_of(&[(2, 1)]);
-        let earned = engine
+        let earned = *engine
             .expand_streams(test_uuid(2), 1, 1010)
             .unwrap()
-            .new_stream_ids[0];
+            .new_stream_ids
+            .first()
+            .expect("the expansion creates a stream");
 
         engine.remove_member(test_uuid(2), 1011).unwrap();
 
@@ -3783,7 +3792,12 @@ mod tests {
         );
         engine.add_member(s, test_uuid(99), 1000, None).unwrap();
         engine.add_member(a, s, 1001, None).unwrap();
-        let earned = engine.expand_streams(a, 1, 1002).unwrap().new_stream_ids[0];
+        let earned = *engine
+            .expand_streams(a, 1, 1002)
+            .unwrap()
+            .new_stream_ids
+            .first()
+            .expect("the expansion creates a stream");
         engine.add_member(b, a, 1003, Some(earned)).unwrap();
         engine.add_member(c, a, 1004, Some(earned)).unwrap();
         engine.add_member(d, a, 1005, None).unwrap();

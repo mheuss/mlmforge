@@ -1657,6 +1657,7 @@ The engine enables serde_json's `arbitrary_precision` feature, so it can read nu
 - A bare number where an internally tagged enum is expected reports ``missing field `type` ``. Before the feature was on, the message named the enum (HEU-988).
 - serde_json re-spells `1e15` as `1e+15` before `AuthoredDec` sees the text. A refusal then quotes `1e+15`, which the caller never wrote (HEU-985).
 - Since serde_json 1.0.157, a bare `-0` where a map is expected is reported as `number`, not as integer `0`. Inside a buffered field, such as an internally tagged enum, it is refused rather than read as 0 (MLM-1245).
+- A hand-written visitor that calls `deserialize_any` gets a non-integer number through `visit_map`, not `visit_f64`. An integer too wide for u64 or i64 arrives the same way. Without a `visit_map`, the refusal reads `invalid type: map`. That names a type the caller never sent (MLM-1264).
 
 Assert the text you observe.
 
@@ -1682,3 +1683,7 @@ When a change-set result has to cover nodes the set placed, collect them as the 
 `TREE_UNUSABLE` was first enforced in the shared tree lookups. The board plan and streamline helpers read `state.trees` themselves, so their ops answered as if the tree were healthy (MLM-1249). Each of those helpers now refuses first too.
 
 When you add a refusal that applies to every op on a structure, list every `state.trees` read in `handlers/`, not only the shared lookups. Then add a test that sends each op to a structure in that state.
+
+## Prove A Newer Restore Check Runs After An Older One
+
+Build a snapshot with one older fault and one newer fault. Assert the older error. First assert the newer fault alone gives its own error. Building an older fault can bring a newer one with it. In MLM-1301's first ordering test, the join-order cycle also put a below-the-top seat out of order. That newer refusal hid the two frozen-stream cases. They now pair with a true-sponsor fault instead. Each case asserts its newer fault alone first.

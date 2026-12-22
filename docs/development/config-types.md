@@ -225,3 +225,8 @@ all, carrying a raw `&`. A jsonb round trip would produce that shape. (HEU-641)
 So a `not` that requires two fields, each with `exclusiveMinimum: 0`, also matches when one field is `"abc"` or `null` and the other is above 0. The plan then gets a second error that reports a rule it did not break, beside the real type error.
 
 Put `"type": "number"` beside each keyword inside the `not`. Then the `not` matches only when both values are numbers above 0. (HEU-960)
+
+## Schema Message Overrides And `oneOf` Errors
+
+- Key a `leafMessage` override on the schema location. An override that matches the instance path's last token also fires for a user-chosen map key with the same name. A rank named `freeze_on_demotion` under `additional_per_rank` is one. Match `ve.SchemaURL` with `strings.HasSuffix` on `#/$defs/<Def>/properties/<field>` (MLM-1264).
+- A field inside a `oneOf` with null reports a second error at its parent. A test should find its error by path, not assume the plan gets one error (MLM-1264).

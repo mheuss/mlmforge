@@ -1524,7 +1524,7 @@ if res.ProjectionErr != nil {
 ### UC-NET-045: Showing where one person sits in a tree
 
 **Added:** Unreleased (MLM-1316)
-**Files:** `internal/networkengine/person_lookup.go`, `internal/networkengine/tree_store.go`, `cmd/mlmforge/treeshowperson.go`
+**Files:** `internal/networkengine/person_lookup.go`, `internal/networkengine/tree_store_postgres.go`, `cmd/mlmforge/treeshowperson.go`
 
 **Problem:** An admin has to see a person's parent, slot and sponsor before changing the tree.
 
@@ -1541,8 +1541,8 @@ if errors.As(err, &noTree) || errors.As(err, &noPerson) {
 if err != nil {
 	return err
 }
-if place.Versions.Behind() {
-	warn(place.Versions.Note()) // the stored tree is older than its saved events
+if note := place.Versions.Note(); note != "" {
+	warn(note)
 }
 if place.Waiting != nil {
 	return showWaiting(place.Waiting)

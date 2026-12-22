@@ -1033,7 +1033,7 @@ Each write holds a per-tree Postgres advisory lock from before the load until pr
 - The lock needs a direct Postgres session. Behind a pooler in transaction mode, the lock and the unlock can run on different server sessions. Then the lock excludes nothing.
 - The writer does not re-check the lock while it holds it. If the server ends the lock's session mid-write, another writer can take the lock. The first writer learns of it only at unlock, as `ReleaseErr`.
 - A test that simulates a lost lock ends the lock's backend with `pg_terminate_backend(pid, timeout)`. The one-argument form returns once the signal is sent, not once the backend has exited. The waiting form returns false if the backend outlives the timeout.
-- In the two HEU-784 removal tests, a store write that left a sponsor naming a removed user made the next write refuse to load the tree, and it appended nothing. That holds while every command reads the tree's rows fresh and preflights them, as the CLI does today.
+- In the two HEU-784 removal tests, a store write that left a sponsor naming a removed user made the next write refuse to load the tree, and it appended nothing. That holds while every write command reads the tree's rows fresh and preflights them, as the CLI does today.
 - The wait is bounded, 30 seconds by default. The timeout names the tree and the wait. It does not say another process holds the lock, because the writer cannot see that.
 - The timeout is a `TreeLockWaitError` wrapping the locker's own error. That error is often `context.DeadlineExceeded`. Match `TreeLockWaitError` with `errors.As` before testing for a context error. Otherwise a lock timeout reads as the caller's own deadline.
 - The lock is cheap because a CLI invocation lasts seconds. A long-lived service that holds a connection for every tree operation re-examines it rather than inheriting it.
@@ -1143,7 +1143,7 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 `LookUpPerson` reads one person's place with no tree lock and no engine (MLM-1316). `mlmforge tree show-person` prints what it returns.
 
 - `PostgresTreeStore.ReadPerson` reads the tree's projected version, the person's row, their children and their holding-tank entry in one `REPEATABLE READ` snapshot. So the version matches the rows.
-- The stream's last version is a separate read, made second. A write landing between the two makes the answer say the tree is behind. The caller looks again. In the other order, that write would hide that the rows are out of date.
+- The stream's last version is a separate read, made second. A write landing between the two makes the answer say the tree is behind. Run the lookup again to read the newer rows. In the other order, an event saved between the two reads and not yet stored would go unseen.
 - A lookup reports a tree that is behind. It redelivers nothing and changes nothing.
 - A tree exists when its stream has an event or the store has a version for it. A tree with no projection row reads as version 0.
 - A waiting person's sponsor is the one their tank entry records. `tree place-from-tank` picks a sponsor who is still in the tree, so it can place them under someone else.

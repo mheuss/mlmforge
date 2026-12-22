@@ -1138,6 +1138,16 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 - The writer test fakes never marshal, so a unit test over them cannot show this. HEU-297's snapshot restore hit it: a stored snapshot whose bytes were not JSON failed every load of the tree with no fallback.
 - Validate the bytes with `json.Valid` before the call when they come from storage. The load treats a snapshot that fails the check as unusable and deletes it.
 
+## Looking Up One Person
+
+`LookUpPerson` reads one person's place with no tree lock and no engine (MLM-1316). `mlmforge tree show-person` prints what it returns.
+
+- `TreeStore.ReadPerson` reads the tree's projected version, the person's row, their children and their holding-tank entry in one `REPEATABLE READ` snapshot. So the version matches the rows.
+- The stream's last version is a separate read, made second. A write landing between the two makes the answer say the tree is behind. The caller looks again. In the other order, that write would hide that the rows are out of date.
+- A lookup reports a tree that is behind. It redelivers nothing and changes nothing.
+- A tree exists when its stream has an event or the store has a version for it. A tree with no projection row reads as version 0.
+- A waiting person's sponsor is the one their tank entry records. `tree place-from-tank` picks a sponsor who is still in the tree, so it can place them under someone else.
+
 ## Worker Shutdown
 
 Three things about closing a worker that are not obvious from the code, all

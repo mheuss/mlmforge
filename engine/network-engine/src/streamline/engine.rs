@@ -15,6 +15,9 @@ use super::types::{
     StreamSummary,
 };
 
+/// The most seats one allowance can ask for.
+pub const MAX_STREAM_ALLOWANCE: u32 = 65_536;
+
 /// A single stream in the streamline structure.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Stream {
@@ -162,9 +165,7 @@ impl StreamlineEngine {
                 });
             }
         }
-        // Past every live key is not enough. create_stream assigns the cursor
-        // and then increments it, so the last id is one the engine can hand
-        // out but not advance beyond.
+        // Past every live key is not enough. A cursor at u32::MAX leaves no id to allocate.
         if self.next_stream_id == u32::MAX {
             return Err(SnapshotConsistencyError::StreamIdCursorExhausted {
                 next_stream_id: self.next_stream_id,
@@ -864,7 +865,10 @@ impl StreamlineEngine {
                 1
             }
             // Stream 1 is gone. Allocate a new id rather than recreate it.
-            None => self.create_stream(user_id, timestamp),
+            None => {
+                self.require_stream_ids(1)?;
+                self.create_stream(user_id, timestamp)
+            }
         };
 
         Ok(AddMemberResult {
@@ -880,11 +884,12 @@ impl StreamlineEngine {
         total_allowed: u32,
         timestamp: i64,
     ) -> Result<ExpansionResult, StreamlineError> {
+        require_allowance_within_limit(total_allowed)?;
         if !self.user_streams.contains_key(&user_id) && !self.stream_owners.contains_key(&user_id) {
             return Err(StreamlineError::MemberNotFound(user_id));
         }
 
-        let (unfrozen, new_stream_ids) = self.raise_allowance(user_id, total_allowed, timestamp);
+        let (unfrozen, new_stream_ids) = self.raise_allowance(user_id, total_allowed, timestamp)?;
         Ok(ExpansionResult {
             new_stream_ids,
             unfrozen,
@@ -898,10 +903,11 @@ impl StreamlineEngine {
         total_allowed: u32,
         timestamp: i64,
     ) -> Result<FreezeResult, StreamlineError> {
+        require_allowance_within_limit(total_allowed)?;
         if !self.stream_owners.contains_key(&user_id) {
             return Err(StreamlineError::NoOwnedStreams(user_id));
         }
-        let counted = self.streams_counted_toward_allowance(user_id);
+        let counted = self.seats_counted_toward_allowance(user_id);
         let mut result = FreezeResult {
             frozen: Vec::new(),
             unfrozen: Vec::new(),
@@ -926,7 +932,7 @@ impl StreamlineEngine {
                 }
             }
         } else if total_allowed > counted {
-            let (unfrozen, created) = self.raise_allowance(user_id, total_allowed, timestamp);
+            let (unfrozen, created) = self.raise_allowance(user_id, total_allowed, timestamp)?;
             result.unfrozen = unfrozen;
             result.created = created;
         }
@@ -970,11 +976,14 @@ impl StreamlineEngine {
             .collect()
     }
 
-    /// How many of the owner's streams count toward their allowance.
-    fn streams_counted_toward_allowance(&self, owner: Uuid) -> u32 {
-        self.owned_streams_oldest_first(owner)
-            .iter()
-            .filter(|&&(_, frozen)| !frozen)
+    /// How many of the member's seats count toward their allowance.
+    fn seats_counted_toward_allowance(&self, user_id: Uuid) -> u32 {
+        self.user_streams
+            .get(&user_id)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.streams.get(id))
+            .filter(|stream| !stream.withholds(user_id))
             .count() as u32
     }
 
@@ -984,26 +993,37 @@ impl StreamlineEngine {
         owner: Uuid,
         total_allowed: u32,
         timestamp: i64,
-    ) -> (Vec<u32>, Vec<u32>) {
-        let counted = self.streams_counted_toward_allowance(owner);
-        let mut remaining = total_allowed.saturating_sub(counted);
-        let mut unfrozen = Vec::new();
-        for (id, frozen) in self.owned_streams_oldest_first(owner) {
-            if remaining == 0 {
-                break;
-            }
-            if frozen {
-                if let Some(stream) = self.streams.get_mut(&id) {
-                    stream.frozen = false;
-                    unfrozen.push(id);
-                    remaining -= 1;
-                }
+    ) -> Result<(Vec<u32>, Vec<u32>), StreamlineError> {
+        let missing = total_allowed.saturating_sub(self.seats_counted_toward_allowance(owner));
+        let unfrozen: Vec<u32> = self
+            .owned_streams_oldest_first(owner)
+            .into_iter()
+            .filter(|&(_, frozen)| frozen)
+            .map(|(id, _)| id)
+            .take(missing as usize)
+            .collect();
+        let to_create = missing - unfrozen.len() as u32;
+        // Refuse before the first change, so a refused raise leaves the engine as it was.
+        self.require_stream_ids(to_create)?;
+
+        for id in &unfrozen {
+            if let Some(stream) = self.streams.get_mut(id) {
+                stream.frozen = false;
             }
         }
-        let created = (0..remaining)
+        let created = (0..to_create)
             .map(|_| self.create_stream(owner, timestamp))
             .collect();
-        (unfrozen, created)
+        Ok((unfrozen, created))
+    }
+
+    /// Refuses when fewer than `needed` stream ids are left.
+    fn require_stream_ids(&self, needed: u32) -> Result<(), StreamlineError> {
+        let left = (u32::MAX - 1).saturating_sub(self.next_stream_id);
+        if needed > left {
+            return Err(StreamlineError::StreamIdsExhausted { needed, left });
+        }
+        Ok(())
     }
 
     /// Rolls the true-sponsor record up past the members in `gone`.
@@ -1199,6 +1219,17 @@ impl StreamlineEngine {
     }
 }
 
+/// Refuses an allowance above the limit.
+fn require_allowance_within_limit(total_allowed: u32) -> Result<(), StreamlineError> {
+    if total_allowed > MAX_STREAM_ALLOWANCE {
+        return Err(StreamlineError::AllowanceAboveLimit {
+            total_allowed,
+            limit: MAX_STREAM_ALLOWANCE,
+        });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1291,8 +1322,6 @@ mod tests {
 
     #[test]
     fn validate_restored_rejects_a_cursor_with_no_room_to_advance() {
-        // create_stream assigns the cursor and then increments it, so this
-        // value overflows on the next allocation.
         let mut engine = seeded_streamline();
         engine.next_stream_id = u32::MAX;
 
@@ -2471,7 +2500,7 @@ mod tests {
         engine.add_member(s, test_uuid(99), 1000, None).unwrap();
         engine.add_member(a, s, 1001, None).unwrap();
         let earned = *engine
-            .expand_streams(a, 1, 1002)
+            .expand_streams(a, 2, 1002)
             .unwrap()
             .new_stream_ids
             .first()
@@ -2492,7 +2521,7 @@ mod tests {
     fn an_owners_stream_left_empty_by_their_exit_is_deleted() {
         let mut engine = chain_of(&[(2, 1)]);
         let earned = *engine
-            .expand_streams(test_uuid(2), 1, 1010)
+            .expand_streams(test_uuid(2), 2, 1010)
             .unwrap()
             .new_stream_ids
             .first()
@@ -2531,15 +2560,16 @@ mod tests {
     }
 
     #[test]
-    fn an_ownerless_stream_counts_toward_nobodys_allowance() {
+    fn update_stream_allowance_refuses_a_member_who_owns_no_stream() {
         let mut engine = chain_of(&[(2, 1)]);
-        engine.remove_member(test_uuid(1), 1010).unwrap();
+        let refused = Err(StreamlineError::NoOwnedStreams(test_uuid(2)));
 
-        let err = engine
-            .update_stream_allowance(test_uuid(2), 1, 1011)
-            .unwrap_err();
+        let with_owner = engine.update_stream_allowance(test_uuid(2), 2, 1010);
+        assert_eq!(with_owner.map(|_| ()), refused);
 
-        assert_eq!(err, StreamlineError::NoOwnedStreams(test_uuid(2)));
+        engine.remove_member(test_uuid(1), 1011).unwrap();
+        let after_owner_left = engine.update_stream_allowance(test_uuid(2), 2, 1012);
+        assert_eq!(after_owner_left.map(|_| ()), refused);
     }
 
     #[test]
@@ -2772,7 +2802,7 @@ mod tests {
         engine
             .add_member(test_uuid(2), test_uuid(1), 1001, None)
             .unwrap();
-        engine.expand_streams(test_uuid(2), 1, 1002).unwrap();
+        engine.expand_streams(test_uuid(2), 2, 1002).unwrap();
 
         for n in 3..=4u128 {
             let result = engine
@@ -2803,7 +2833,7 @@ mod tests {
         engine
             .add_member(test_uuid(2), test_uuid(1), 1001, None)
             .unwrap();
-        engine.expand_streams(test_uuid(2), 2, 1002).unwrap();
+        engine.expand_streams(test_uuid(2), 3, 1002).unwrap();
 
         let placed: Vec<u32> = (3..=5u128)
             .map(|n| {
@@ -3163,11 +3193,11 @@ mod tests {
             ("frozen with no owner", |e| {
                 e.config.enrollment_stream_choice = true;
                 let left = *e
-                    .expand_streams(test_uuid(5), 1, 1010)
+                    .expand_streams(test_uuid(5), 2, 1010)
                     .unwrap()
                     .new_stream_ids
                     .first()
-                    .expect("expanding to one owned stream creates one");
+                    .expect("the expansion creates a stream");
                 e.add_member(test_uuid(6), test_uuid(5), 1011, Some(left))
                     .unwrap();
                 e.remove_member(test_uuid(5), 1012).unwrap();
@@ -3321,13 +3351,246 @@ mod tests {
         assert!(engine.all_streams().all(|s| !s.frozen));
     }
 
+    /// How many of a member's seats do not withhold them.
+    fn open_seats(engine: &StreamlineEngine, user_id: Uuid) -> usize {
+        engine
+            .get_member_info(user_id)
+            .unwrap()
+            .streams
+            .iter()
+            .filter(|seat| {
+                let owner = engine.get_stream(seat.stream_id).unwrap().owner_id;
+                !(seat.frozen && owner == user_id)
+            })
+            .count()
+    }
+
     #[test]
-    fn streams_counted_toward_allowance_are_the_unfrozen_owned_streams() {
+    fn seats_counted_toward_allowance_are_those_that_do_not_withhold_the_member() {
         let mut engine = owner_of_three(default_config());
-        assert_eq!(engine.streams_counted_toward_allowance(test_uuid(1)), 3);
-        engine.streams.get_mut(&3).unwrap().frozen = true;
-        assert_eq!(engine.streams_counted_toward_allowance(test_uuid(1)), 2);
-        assert_eq!(engine.streams_counted_toward_allowance(test_uuid(2)), 0);
+        engine
+            .add_member(test_uuid(2), test_uuid(1), 1001, None)
+            .unwrap();
+        assert_eq!(engine.seats_counted_toward_allowance(test_uuid(1)), 3);
+        assert_eq!(engine.seats_counted_toward_allowance(test_uuid(2)), 1);
+
+        engine.streams.get_mut(&1).unwrap().frozen = true;
+
+        assert_eq!(engine.seats_counted_toward_allowance(test_uuid(1)), 2);
+        assert_eq!(engine.seats_counted_toward_allowance(test_uuid(2)), 1);
+        assert_eq!(engine.seats_counted_toward_allowance(test_uuid(3)), 0);
+    }
+
+    #[test]
+    fn a_starter_and_a_joiner_with_the_same_allowance_hold_the_same_seats() {
+        for (config, after_lowering) in [(default_config(), 1), (no_effect_config(), 3)] {
+            let mut engine = StreamlineEngine::new(config, 1000);
+            let (starter, joiner) = (test_uuid(1), test_uuid(2));
+            engine
+                .add_member(starter, test_uuid(99), 1000, None)
+                .unwrap();
+            engine.add_member(joiner, starter, 1001, None).unwrap();
+
+            for user in [starter, joiner] {
+                let result = engine.expand_streams(user, 2, 1002).unwrap();
+                assert_eq!(result.new_stream_ids.len(), 1, "{user} raised to 2");
+                assert_eq!(open_seats(&engine, user), 2, "{user} raised to 2");
+
+                let result = engine.update_stream_allowance(user, 3, 1003).unwrap();
+                assert_eq!(result.created.len(), 1, "{user} raised to 3");
+                assert_eq!(open_seats(&engine, user), 3, "{user} raised to 3");
+
+                engine.update_stream_allowance(user, 1, 1004).unwrap();
+                assert_eq!(
+                    open_seats(&engine, user),
+                    after_lowering,
+                    "{user} lowered to 1"
+                );
+
+                let result = engine.expand_streams(user, 3, 1005).unwrap();
+                assert!(result.new_stream_ids.is_empty(), "{user} raised back to 3");
+                assert_eq!(open_seats(&engine, user), 3, "{user} raised back to 3");
+            }
+            assert_eq!(engine.validate_restored(), Ok(()));
+        }
+    }
+
+    #[test]
+    fn a_joined_seat_still_counts_after_the_streams_owner_leaves() {
+        let mut engine = chain_of(&[(2, 1)]);
+        let joiner = test_uuid(2);
+        engine.expand_streams(joiner, 2, 1010).unwrap();
+
+        engine.remove_member(test_uuid(1), 1011).unwrap();
+
+        assert!(engine.get_stream(1).unwrap().owner_id.is_nil());
+        assert_eq!(engine.seats_counted_toward_allowance(joiner), 2);
+        let expanded = engine.expand_streams(joiner, 2, 1012).unwrap();
+        assert!(expanded.new_stream_ids.is_empty() && expanded.unfrozen.is_empty());
+        let updated = engine.update_stream_allowance(joiner, 2, 1013).unwrap();
+        assert!(
+            updated.frozen.is_empty() && updated.unfrozen.is_empty() && updated.created.is_empty()
+        );
+        assert_eq!(engine.get_member_streams(joiner), Some(&vec![1, 2]));
+    }
+
+    #[test]
+    fn only_an_update_applies_the_freeze_setting_to_a_member_over_their_allowance() {
+        for (config, frozen) in [(default_config(), vec![3]), (no_effect_config(), vec![])] {
+            let mut engine = StreamlineEngine::new(config, 1000);
+            let joiner = test_uuid(2);
+            engine
+                .add_member(test_uuid(1), test_uuid(99), 1000, None)
+                .unwrap();
+            engine.add_member(joiner, test_uuid(1), 1001, None).unwrap();
+            engine.create_stream(joiner, 1002);
+            engine.create_stream(joiner, 1003);
+            assert_eq!(engine.validate_restored(), Ok(()));
+
+            let expanded = engine.expand_streams(joiner, 2, 1004).unwrap();
+            assert!(expanded.new_stream_ids.is_empty() && expanded.unfrozen.is_empty());
+            assert_eq!(open_seats(&engine, joiner), 3);
+
+            let updated = engine.update_stream_allowance(joiner, 2, 1005).unwrap();
+            assert_eq!(updated.frozen, frozen);
+            assert!(updated.unfrozen.is_empty() && updated.created.is_empty());
+            assert_eq!(engine.get_member_streams(joiner), Some(&vec![1, 2, 3]));
+        }
+    }
+
+    #[test]
+    fn an_allowance_of_zero_freezes_owned_streams_and_leaves_the_joined_seat() {
+        let mut engine = chain_of(&[(2, 1)]);
+        engine.expand_streams(test_uuid(2), 2, 1010).unwrap();
+
+        let result = engine
+            .update_stream_allowance(test_uuid(2), 0, 1011)
+            .unwrap();
+
+        assert_eq!(result.frozen, vec![2]);
+        assert!(!engine.get_stream(1).unwrap().frozen);
+        assert_eq!(open_seats(&engine, test_uuid(2)), 1);
+    }
+
+    #[test]
+    fn an_allowance_at_the_limit_is_granted_by_both_operations() {
+        let mut expanded = seeded_streamline();
+        let result = expanded
+            .expand_streams(test_uuid(1), MAX_STREAM_ALLOWANCE, 1001)
+            .unwrap();
+        assert_eq!(
+            result.new_stream_ids.len(),
+            MAX_STREAM_ALLOWANCE as usize - 1
+        );
+
+        let mut updated = seeded_streamline();
+        let result = updated
+            .update_stream_allowance(test_uuid(1), MAX_STREAM_ALLOWANCE, 1001)
+            .unwrap();
+        assert_eq!(result.created.len(), MAX_STREAM_ALLOWANCE as usize - 1);
+        assert_eq!(updated.stream_count(), MAX_STREAM_ALLOWANCE as usize);
+    }
+
+    #[test]
+    fn an_allowance_above_the_limit_is_refused_and_changes_nothing() {
+        for total_allowed in [MAX_STREAM_ALLOWANCE + 1, u32::MAX] {
+            let mut engine = owner_of_three(default_config());
+            engine
+                .update_stream_allowance(test_uuid(1), 1, 1001)
+                .unwrap();
+            let before = serde_json::to_value(&engine).unwrap();
+            let refusal = StreamlineError::AllowanceAboveLimit {
+                total_allowed,
+                limit: MAX_STREAM_ALLOWANCE,
+            };
+
+            assert_eq!(
+                engine
+                    .expand_streams(test_uuid(1), total_allowed, 1002)
+                    .unwrap_err(),
+                refusal
+            );
+            assert_eq!(
+                engine
+                    .update_stream_allowance(test_uuid(1), total_allowed, 1002)
+                    .unwrap_err(),
+                refusal
+            );
+            assert_eq!(serde_json::to_value(&engine).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn a_raise_that_needs_more_ids_than_are_left_is_refused_and_changes_nothing() {
+        let mut engine = owner_of_three(default_config());
+        engine
+            .update_stream_allowance(test_uuid(1), 1, 1001)
+            .unwrap();
+        engine.next_stream_id = u32::MAX - 3;
+        let before = serde_json::to_value(&engine).unwrap();
+        let refusal = StreamlineError::StreamIdsExhausted { needed: 3, left: 2 };
+
+        assert_eq!(
+            engine.expand_streams(test_uuid(1), 6, 1002).unwrap_err(),
+            refusal
+        );
+        assert_eq!(
+            engine
+                .update_stream_allowance(test_uuid(1), 6, 1002)
+                .unwrap_err(),
+            refusal
+        );
+        assert_eq!(serde_json::to_value(&engine).unwrap(), before);
+
+        let result = engine.expand_streams(test_uuid(1), 5, 1003).unwrap();
+        assert_eq!(result.unfrozen, vec![2, 3]);
+        assert_eq!(result.new_stream_ids, vec![u32::MAX - 3, u32::MAX - 2]);
+
+        // The last id is held back so the engine can restore its own snapshot.
+        assert_eq!(engine.next_stream_id, u32::MAX - 1);
+        assert_eq!(engine.validate_restored(), Ok(()));
+        engine.next_stream_id = u32::MAX;
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::StreamIdCursorExhausted {
+                next_stream_id: u32::MAX,
+            })
+        );
+    }
+
+    #[test]
+    fn a_raise_that_only_unfreezes_needs_no_stream_ids() {
+        let mut engine = owner_of_three(default_config());
+        engine
+            .update_stream_allowance(test_uuid(1), 1, 1001)
+            .unwrap();
+        engine.next_stream_id = u32::MAX - 1;
+
+        let result = engine
+            .update_stream_allowance(test_uuid(1), 3, 1002)
+            .unwrap();
+
+        assert_eq!(result.unfrozen, vec![2, 3]);
+        assert!(result.created.is_empty());
+    }
+
+    #[test]
+    fn a_first_member_who_needs_a_new_stream_is_refused_when_no_ids_are_left() {
+        let mut engine = seeded_streamline();
+        engine.remove_member(test_uuid(1), 1001).unwrap();
+        assert!(engine.get_stream(1).is_none());
+        engine.next_stream_id = u32::MAX - 1;
+        let before = serde_json::to_value(&engine).unwrap();
+
+        let err = engine
+            .add_member(test_uuid(2), test_uuid(99), 1002, None)
+            .unwrap_err();
+
+        assert_eq!(
+            err,
+            StreamlineError::StreamIdsExhausted { needed: 1, left: 0 }
+        );
+        assert_eq!(serde_json::to_value(&engine).unwrap(), before);
     }
 
     #[test]
@@ -3571,7 +3834,7 @@ mod tests {
     #[test]
     fn a_compaction_keeps_a_members_seat_order() {
         let mut engine = chain_of(&[(2, 1), (3, 1)]);
-        engine.expand_streams(test_uuid(3), 1, 1010).unwrap();
+        engine.expand_streams(test_uuid(3), 2, 1010).unwrap();
 
         engine.remove_member(test_uuid(2), 1011).unwrap();
 
@@ -3792,7 +4055,7 @@ mod tests {
         engine.add_member(s, test_uuid(99), 1000, None).unwrap();
         engine.add_member(a, s, 1001, None).unwrap();
         let earned = *engine
-            .expand_streams(a, 1, 1002)
+            .expand_streams(a, 2, 1002)
             .unwrap()
             .new_stream_ids
             .first()

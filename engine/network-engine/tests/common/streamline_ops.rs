@@ -92,7 +92,7 @@ pub fn streamline_step(
             }
         }
         _ if c % 2 == 0 => {
-            let total = (c / 2) as u32 + 1;
+            let total = (c / 2) as u32 + 2;
             if let Err(e) = engine.expand_streams(target, total, timestamp) {
                 panic!("expanding {target} to {total} streams returned an error: {e}");
             }

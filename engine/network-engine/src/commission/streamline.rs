@@ -1882,7 +1882,7 @@ mod tests {
     fn a_frozen_owner_is_paid_in_a_stream_they_do_not_own() {
         let (mut engine, plan, structure, _) = validation_fixture();
         let owned = engine
-            .expand_streams(test_uuid(2), 1, 1010)
+            .expand_streams(test_uuid(2), 2, 1010)
             .unwrap()
             .new_stream_ids;
         assert_eq!(owned.len(), 1);
@@ -2156,11 +2156,11 @@ mod tests {
         engine.add_member(a, test_uuid(99), 1000, None).unwrap();
         let joined = engine.add_member(b, a, 1001, None).unwrap().stream_id;
         let earned = *engine
-            .expand_streams(b, 1, 1002)
+            .expand_streams(b, 2, 1002)
             .unwrap()
             .new_stream_ids
             .first()
-            .expect("expanding to one owned stream creates one");
+            .expect("the expansion creates a stream");
         engine.add_member(c, b, 1003, Some(earned)).unwrap();
 
         let structure = make_structure(

@@ -131,6 +131,7 @@ a name, such as `POSITION_REQUIRED`. The engine's refusals arrive inside
 | `SPONSOR_NOT_IN_STREAM` | Sponsor does not sit in the stream they named |
 | `NO_STREAMS_AVAILABLE` | No stream can take the placement |
 | `NO_OWNED_STREAMS` | The user whose stream allowance is being updated owns no stream |
+| `STREAM_IDS_EXHAUSTED` | The request needs more new stream IDs than the structure has left. The message gives both numbers |
 | `TREE_ERROR` | A `TreeError` surfaced from inside a stream's underlying `UnilevelTree` |
 | `STREAMLINE_ERROR` | Fallback for a streamline condition with no dedicated code |
 
@@ -160,7 +161,7 @@ was.
 | Code | Meaning |
 |------|---------|
 | `INVALID_REQUEST` | Request JSON itself is malformed |
-| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step is accepted and dropped today. So is any `position` on a `place_root` step. MLM-1281 will refuse both with `INVALID_PARAMS`. A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207) |
+| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step is accepted and dropped today. So is any `position` on a `place_root` step. MLM-1281 will refuse both with `INVALID_PARAMS`. A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207). So does a streamline `total_allowed` above 65,536 (MLM-1306) |
 | `MISSING_PARAM` | A required parameter is absent |
 | `INVALID_UUID` | A user ID is not a valid UUID |
 | `UNKNOWN_OP` | Unrecognized operation name |

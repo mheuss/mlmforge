@@ -133,6 +133,34 @@ proptest! {
         prop_assert_eq!(unfrozen_after, target);
         prop_assert_eq!(engine.validate_restored(), Ok(()));
     }
+
+    #[test]
+    fn a_joiners_seat_count_matches_allowance(
+        initial_expand in 2_u32..6,
+        freeze_to in 1_u32..6,
+        raise_to in 1_u32..6,
+        owner_leaves in any::<bool>(),
+    ) {
+        let mut engine = build_engine(2);
+        let joiner = uuid_from_index(2);
+        let unfrozen_seats = |engine: &StreamlineEngine| {
+            let info = engine.get_member_info(joiner).expect("the joiner holds a seat");
+            info.streams.iter().filter(|seat| !seat.frozen).count() as u32
+        };
+
+        engine.expand_streams(joiner, initial_expand, 2000).expect("expansion should succeed");
+        prop_assert_eq!(unfrozen_seats(&engine), initial_expand);
+
+        if owner_leaves {
+            engine.remove_member(uuid_from_index(1), 2001).expect("removal should succeed");
+        }
+        engine.update_stream_allowance(joiner, freeze_to, 2002).expect("allowance update should succeed");
+        prop_assert_eq!(unfrozen_seats(&engine), freeze_to);
+
+        engine.expand_streams(joiner, raise_to, 2003).expect("expansion should succeed");
+        prop_assert_eq!(unfrozen_seats(&engine), freeze_to.max(raise_to));
+        prop_assert_eq!(engine.validate_restored(), Ok(()));
+    }
 }
 
 // ---------------------------------------------------------------------------

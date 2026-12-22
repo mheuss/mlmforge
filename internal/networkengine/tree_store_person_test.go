@@ -199,7 +199,7 @@ func TestPostgresTreeStore_ReadPersonIgnoresAWriteBetweenItsReads(t *testing.T) 
 	store.afterVersionRead = nil
 	after, err := store.ReadPerson(ctx, tree, child)
 	require.NoError(t, err)
-	assert.Equal(t, int64(4), after.Version, "the version after both writes")
+	assert.Equal(t, int64(4), after.Version, "the version after the other store's removal")
 	assert.Nil(t, after.Node)
 	assert.NotNil(t, after.Tank)
 }

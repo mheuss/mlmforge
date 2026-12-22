@@ -85,6 +85,10 @@ type EventStore interface {
 
 // DeliverySource reads saved events by their global position.
 type DeliverySource interface {
+	// SafePosition returns a global position that no later append can land at
+	// or below. It returns 0 for an empty store.
+	SafePosition(ctx context.Context) (int64, error)
+
 	// ReadRange returns events in any of categories, above position after and
 	// at or below position upTo, in global insertion order. A stream's category
 	// is the text before its first hyphen. With no categories it returns no events.

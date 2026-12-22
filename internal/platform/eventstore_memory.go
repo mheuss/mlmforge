@@ -427,6 +427,16 @@ func (m *MemoryEventStore) ReadCategory(ctx context.Context, category string, af
 	return result, nil
 }
 
+// SafePosition returns the highest global position.
+func (m *MemoryEventStore) SafePosition(ctx context.Context) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return int64(len(m.global)), nil
+}
+
 // ReadRange returns events in any of categories, in a range of global positions.
 // Pass limit=0 to read all matching events.
 func (m *MemoryEventStore) ReadRange(ctx context.Context, categories []string, after, upTo, limit int64) ([]Event, error) {

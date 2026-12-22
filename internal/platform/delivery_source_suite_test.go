@@ -39,6 +39,23 @@ func positionsOf(events []Event) []int64 {
 func testDeliverySource(t *testing.T, newStore func(t *testing.T) deliverySourceStore) {
 	ctx := context.Background()
 
+	t.Run("an empty store's safe position is 0", func(t *testing.T) {
+		got, err := newStore(t).SafePosition(ctx)
+
+		require.NoError(t, err)
+		assert.Equal(t, int64(0), got)
+	})
+
+	t.Run("the safe position is the last event's, whatever its category", func(t *testing.T) {
+		s := newStore(t)
+		appendTestEvents(t, s, "tree-1", "order-1", "tree-1")
+
+		got, err := s.SafePosition(ctx)
+
+		require.NoError(t, err)
+		assert.Equal(t, int64(3), got)
+	})
+
 	ranges := []struct {
 		name        string
 		categories  []string
@@ -107,12 +124,14 @@ func testDeliverySource(t *testing.T, newStore func(t *testing.T) deliverySource
 		})
 	}
 
-	t.Run("a cancelled context ends the read", func(t *testing.T) {
+	t.Run("a cancelled context ends both reads", func(t *testing.T) {
 		s := newStore(t)
 		cancelled, cancel := context.WithCancel(ctx)
 		cancel()
 
-		_, err := s.ReadRange(cancelled, []string{"tree"}, 0, 1, 0)
+		_, err := s.SafePosition(cancelled)
+		require.ErrorIs(t, err, context.Canceled)
+		_, err = s.ReadRange(cancelled, []string{"tree"}, 0, 1, 0)
 		require.ErrorIs(t, err, context.Canceled)
 		_, err = s.ReadRange(cancelled, []string{"tr\x00ee"}, 0, 1, 0)
 		require.ErrorContains(t, err, "eventstore: category")

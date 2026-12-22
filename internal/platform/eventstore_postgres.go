@@ -22,10 +22,15 @@ const readCategorySQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE spl
 const readCategoryLimitSQL = readCategorySQL + ` LIMIT $3`
 const readRangeSQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE split_part(stream, '-', 1) = ANY($1) AND global_position > $2 AND global_position <= $3 ORDER BY global_position`
 const readRangeLimitSQL = readRangeSQL + ` LIMIT $4`
+const highestPositionSQL = `SELECT COALESCE(MAX(global_position), 0) FROM events`
 const streamVersionSQL = `SELECT COALESCE(MAX(version), 0) FROM events WHERE stream = $1`
 
 // streamVersionReadTimeout bounds the version read after a lost insert.
 const streamVersionReadTimeout = 5 * time.Second
+
+// appendLockTimeout limits an exclusive wait for the append lock, and idle time
+// while holding it, as Postgres setting text.
+const appendLockTimeout = "2s"
 
 // Compile-time check: PostgresEventStore implements EventStore.
 var _ EventStore = (*PostgresEventStore)(nil)
@@ -228,6 +233,42 @@ func (s *PostgresEventStore) ReadCategory(ctx context.Context, category string, 
 	defer rows.Close()
 
 	return scanEvents(rows)
+}
+
+// SafePosition returns the highest global position once every open append has finished.
+func (s *PostgresEventStore) SafePosition(ctx context.Context) (int64, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if err := lockOutAppends(ctx, tx); err != nil {
+		return 0, err
+	}
+	// Its own statement. Read in the lock's statement, the snapshot would
+	// predate the wait and miss an append that finished during it.
+	var position int64
+	if err := tx.QueryRow(ctx, highestPositionSQL).Scan(&position); err != nil {
+		return 0, fmt.Errorf("read the highest position: %w", err)
+	}
+	return position, tx.Commit(ctx)
+}
+
+// lockOutAppends takes the append lock exclusively until tx ends.
+func lockOutAppends(ctx context.Context, tx pgx.Tx) error {
+	// Without the idle limit, a client that stalls after the lock is granted
+	// keeps it until its connection dies.
+	_, err := tx.Exec(ctx,
+		`SELECT set_config('lock_timeout', $1, true), set_config('idle_in_transaction_session_timeout', $1, true)`,
+		appendLockTimeout)
+	if err != nil {
+		return fmt.Errorf("limit the wait for the append lock to %s: %w", appendLockTimeout, err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, 0)`, AppendLockNamespace); err != nil {
+		return fmt.Errorf("take the append lock with lock_timeout %s: %w", appendLockTimeout, err)
+	}
+	return nil
 }
 
 // ReadRange returns events in any of categories, in a range of global positions.

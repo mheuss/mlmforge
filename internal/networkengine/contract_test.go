@@ -558,8 +558,9 @@ func TestStreamlineFrozenFixtureDecodesTheForfeitedOwner(t *testing.T) {
 	assert.Equal(t, "Contract Test Plan", result.Plan.Name, "plan did not decode in %s", path)
 }
 
-// TestStreamlineAllowanceFixturesDecodeIntoTheResultDTOs checks that the Go result
-// types decode every field the shared fixtures pin.
+// TestStreamlineAllowanceFixturesDecodeIntoTheResultDTOs checks that the
+// StreamlineExpandResultDTO and StreamlineFreezeResultDTO tags match the names in
+// the shared fixtures.
 func TestStreamlineAllowanceFixturesDecodeIntoTheResultDTOs(t *testing.T) {
 	decode := func(t *testing.T, name string, into any) {
 		t.Helper()

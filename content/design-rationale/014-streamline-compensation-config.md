@@ -75,6 +75,8 @@ An allowance change creates, freezes and unfreezes owned streams only. That has 
 - Under `freeze_owner`, an allowance of 0 freezes every stream a member owns. It leaves the seat they joined. The total above starts at 1, so no rank gives 0.
 - `streamline_update_allowance` refuses a member who owns no stream with `NO_OWNED_STREAMS`. Their first raise goes through `streamline_expand_streams`.
 
+The engine refuses an allowance above 65,536. This is a safety limit, not a plan rule. It keeps one request from creating streams without end.
+
 Each stream operates independently. New enrollments can be directed into any stream the sponsor sits in that does not withhold the sponsor. Each stream walks independently for commission calculation.
 
 ### Stream Freeze on Demotion
@@ -171,7 +173,7 @@ Most streamline plans use dynamic compression. Uncompressed mode is the exceptio
 
 ## Implementation Status
 
-Implemented in HEU-9. StreamlineEngine manages multiple streams per structure using width-1 UnilevelTrees. Dynamic compression walk extends the shared walk in walk.rs with per-level rank thresholds. Stream freeze/unfreeze on rank change is supported. All three placement modes implemented (sponsor_stream, round_robin, explicit choice). Monoline is validated as a zero-config streamline variant. Chain compaction handles mid-chain member removal. MLM-1265 seated owners at the top of each stream they earn, added true sponsors, and counted active legs per person. MLM-1264 made freezing withhold only the owner, named the setting's values, and removed the destroy path. MLM-1305 counts the stream a member joined toward their allowance.
+Implemented in HEU-9. StreamlineEngine manages multiple streams per structure using width-1 UnilevelTrees. Dynamic compression walk extends the shared walk in walk.rs with per-level rank thresholds. Stream freeze/unfreeze on rank change is supported. All three placement modes implemented (sponsor_stream, round_robin, explicit choice). Monoline is validated as a zero-config streamline variant. Chain compaction handles mid-chain member removal. MLM-1265 seated owners at the top of each stream they earn, added true sponsors, and counted active legs per person. MLM-1264 made freezing withhold only the owner, named the setting's values, and removed the destroy path. MLM-1305 counts the stream a member joined toward their allowance. MLM-1306 limits one allowance to 65,536 seats.
 
 ## What This Enables
 

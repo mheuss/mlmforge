@@ -15,6 +15,9 @@ use super::types::{
     StreamSummary,
 };
 
+/// The most seats one allowance can ask for.
+pub const MAX_STREAM_ALLOWANCE: u32 = 65_536;
+
 /// A single stream in the streamline structure.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Stream {
@@ -162,9 +165,7 @@ impl StreamlineEngine {
                 });
             }
         }
-        // Past every live key is not enough. create_stream assigns the cursor
-        // and then increments it, so the last id is one the engine can hand
-        // out but not advance beyond.
+        // Past every live key is not enough. A cursor at u32::MAX leaves no id to allocate.
         if self.next_stream_id == u32::MAX {
             return Err(SnapshotConsistencyError::StreamIdCursorExhausted {
                 next_stream_id: self.next_stream_id,
@@ -864,7 +865,10 @@ impl StreamlineEngine {
                 1
             }
             // Stream 1 is gone. Allocate a new id rather than recreate it.
-            None => self.create_stream(user_id, timestamp),
+            None => {
+                self.require_stream_ids(1)?;
+                self.create_stream(user_id, timestamp)
+            }
         };
 
         Ok(AddMemberResult {
@@ -880,11 +884,12 @@ impl StreamlineEngine {
         total_allowed: u32,
         timestamp: i64,
     ) -> Result<ExpansionResult, StreamlineError> {
+        require_allowance_within_limit(total_allowed)?;
         if !self.user_streams.contains_key(&user_id) && !self.stream_owners.contains_key(&user_id) {
             return Err(StreamlineError::MemberNotFound(user_id));
         }
 
-        let (unfrozen, new_stream_ids) = self.raise_allowance(user_id, total_allowed, timestamp);
+        let (unfrozen, new_stream_ids) = self.raise_allowance(user_id, total_allowed, timestamp)?;
         Ok(ExpansionResult {
             new_stream_ids,
             unfrozen,
@@ -898,6 +903,7 @@ impl StreamlineEngine {
         total_allowed: u32,
         timestamp: i64,
     ) -> Result<FreezeResult, StreamlineError> {
+        require_allowance_within_limit(total_allowed)?;
         if !self.stream_owners.contains_key(&user_id) {
             return Err(StreamlineError::NoOwnedStreams(user_id));
         }
@@ -926,7 +932,7 @@ impl StreamlineEngine {
                 }
             }
         } else if total_allowed > counted {
-            let (unfrozen, created) = self.raise_allowance(user_id, total_allowed, timestamp);
+            let (unfrozen, created) = self.raise_allowance(user_id, total_allowed, timestamp)?;
             result.unfrozen = unfrozen;
             result.created = created;
         }
@@ -987,26 +993,37 @@ impl StreamlineEngine {
         owner: Uuid,
         total_allowed: u32,
         timestamp: i64,
-    ) -> (Vec<u32>, Vec<u32>) {
-        let counted = self.seats_counted_toward_allowance(owner);
-        let mut remaining = total_allowed.saturating_sub(counted);
-        let mut unfrozen = Vec::new();
-        for (id, frozen) in self.owned_streams_oldest_first(owner) {
-            if remaining == 0 {
-                break;
-            }
-            if frozen {
-                if let Some(stream) = self.streams.get_mut(&id) {
-                    stream.frozen = false;
-                    unfrozen.push(id);
-                    remaining -= 1;
-                }
+    ) -> Result<(Vec<u32>, Vec<u32>), StreamlineError> {
+        let missing = total_allowed.saturating_sub(self.seats_counted_toward_allowance(owner));
+        let unfrozen: Vec<u32> = self
+            .owned_streams_oldest_first(owner)
+            .into_iter()
+            .filter(|&(_, frozen)| frozen)
+            .map(|(id, _)| id)
+            .take(missing as usize)
+            .collect();
+        let to_create = missing - unfrozen.len() as u32;
+        // Refuse before the first change, so a refused raise leaves the engine as it was.
+        self.require_stream_ids(to_create)?;
+
+        for id in &unfrozen {
+            if let Some(stream) = self.streams.get_mut(id) {
+                stream.frozen = false;
             }
         }
-        let created = (0..remaining)
+        let created = (0..to_create)
             .map(|_| self.create_stream(owner, timestamp))
             .collect();
-        (unfrozen, created)
+        Ok((unfrozen, created))
+    }
+
+    /// Refuses when fewer than `needed` stream ids are left.
+    fn require_stream_ids(&self, needed: u32) -> Result<(), StreamlineError> {
+        let left = (u32::MAX - 1).saturating_sub(self.next_stream_id);
+        if needed > left {
+            return Err(StreamlineError::StreamIdsExhausted { needed, left });
+        }
+        Ok(())
     }
 
     /// Rolls the true-sponsor record up past the members in `gone`.
@@ -1202,6 +1219,17 @@ impl StreamlineEngine {
     }
 }
 
+/// Refuses an allowance above the limit.
+fn require_allowance_within_limit(total_allowed: u32) -> Result<(), StreamlineError> {
+    if total_allowed > MAX_STREAM_ALLOWANCE {
+        return Err(StreamlineError::AllowanceAboveLimit {
+            total_allowed,
+            limit: MAX_STREAM_ALLOWANCE,
+        });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1294,8 +1322,6 @@ mod tests {
 
     #[test]
     fn validate_restored_rejects_a_cursor_with_no_room_to_advance() {
-        // create_stream assigns the cursor and then increments it, so this
-        // value overflows on the next allocation.
         let mut engine = seeded_streamline();
         engine.next_stream_id = u32::MAX;
 
@@ -3444,6 +3470,127 @@ mod tests {
         assert_eq!(result.frozen, vec![2]);
         assert!(!engine.get_stream(1).unwrap().frozen);
         assert_eq!(open_seats(&engine, test_uuid(2)), 1);
+    }
+
+    #[test]
+    fn an_allowance_at_the_limit_is_granted_by_both_operations() {
+        let mut expanded = seeded_streamline();
+        let result = expanded
+            .expand_streams(test_uuid(1), MAX_STREAM_ALLOWANCE, 1001)
+            .unwrap();
+        assert_eq!(
+            result.new_stream_ids.len(),
+            MAX_STREAM_ALLOWANCE as usize - 1
+        );
+
+        let mut updated = seeded_streamline();
+        let result = updated
+            .update_stream_allowance(test_uuid(1), MAX_STREAM_ALLOWANCE, 1001)
+            .unwrap();
+        assert_eq!(result.created.len(), MAX_STREAM_ALLOWANCE as usize - 1);
+        assert_eq!(updated.stream_count(), MAX_STREAM_ALLOWANCE as usize);
+    }
+
+    #[test]
+    fn an_allowance_above_the_limit_is_refused_and_changes_nothing() {
+        for total_allowed in [MAX_STREAM_ALLOWANCE + 1, u32::MAX] {
+            let mut engine = owner_of_three(default_config());
+            engine
+                .update_stream_allowance(test_uuid(1), 1, 1001)
+                .unwrap();
+            let before = serde_json::to_value(&engine).unwrap();
+            let refusal = StreamlineError::AllowanceAboveLimit {
+                total_allowed,
+                limit: MAX_STREAM_ALLOWANCE,
+            };
+
+            assert_eq!(
+                engine
+                    .expand_streams(test_uuid(1), total_allowed, 1002)
+                    .unwrap_err(),
+                refusal
+            );
+            assert_eq!(
+                engine
+                    .update_stream_allowance(test_uuid(1), total_allowed, 1002)
+                    .unwrap_err(),
+                refusal
+            );
+            assert_eq!(serde_json::to_value(&engine).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn a_raise_that_needs_more_ids_than_are_left_is_refused_and_changes_nothing() {
+        let mut engine = owner_of_three(default_config());
+        engine
+            .update_stream_allowance(test_uuid(1), 1, 1001)
+            .unwrap();
+        engine.next_stream_id = u32::MAX - 3;
+        let before = serde_json::to_value(&engine).unwrap();
+        let refusal = StreamlineError::StreamIdsExhausted { needed: 3, left: 2 };
+
+        assert_eq!(
+            engine.expand_streams(test_uuid(1), 6, 1002).unwrap_err(),
+            refusal
+        );
+        assert_eq!(
+            engine
+                .update_stream_allowance(test_uuid(1), 6, 1002)
+                .unwrap_err(),
+            refusal
+        );
+        assert_eq!(serde_json::to_value(&engine).unwrap(), before);
+
+        let result = engine.expand_streams(test_uuid(1), 5, 1003).unwrap();
+        assert_eq!(result.unfrozen, vec![2, 3]);
+        assert_eq!(result.new_stream_ids, vec![u32::MAX - 3, u32::MAX - 2]);
+
+        // The last id is held back so the engine can restore its own snapshot.
+        assert_eq!(engine.next_stream_id, u32::MAX - 1);
+        assert_eq!(engine.validate_restored(), Ok(()));
+        engine.next_stream_id = u32::MAX;
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::StreamIdCursorExhausted {
+                next_stream_id: u32::MAX,
+            })
+        );
+    }
+
+    #[test]
+    fn a_raise_that_only_unfreezes_needs_no_stream_ids() {
+        let mut engine = owner_of_three(default_config());
+        engine
+            .update_stream_allowance(test_uuid(1), 1, 1001)
+            .unwrap();
+        engine.next_stream_id = u32::MAX - 1;
+
+        let result = engine
+            .update_stream_allowance(test_uuid(1), 3, 1002)
+            .unwrap();
+
+        assert_eq!(result.unfrozen, vec![2, 3]);
+        assert!(result.created.is_empty());
+    }
+
+    #[test]
+    fn a_first_member_who_needs_a_new_stream_is_refused_when_no_ids_are_left() {
+        let mut engine = seeded_streamline();
+        engine.remove_member(test_uuid(1), 1001).unwrap();
+        assert!(engine.get_stream(1).is_none());
+        engine.next_stream_id = u32::MAX - 1;
+        let before = serde_json::to_value(&engine).unwrap();
+
+        let err = engine
+            .add_member(test_uuid(2), test_uuid(99), 1002, None)
+            .unwrap_err();
+
+        assert_eq!(
+            err,
+            StreamlineError::StreamIdsExhausted { needed: 1, left: 0 }
+        );
+        assert_eq!(serde_json::to_value(&engine).unwrap(), before);
     }
 
     #[test]

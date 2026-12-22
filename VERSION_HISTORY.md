@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2087 (Rust), 2102 (Go)
+**Test count:** 2094 (Rust), 2102 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -171,6 +171,7 @@
 - A tree whose parent and sponsor links form a loop together can be loaded and changed. A `promote_earliest` removal can leave a matrix tree in that shape. Every later load or write of the tree used to be refused as a cycle. (MLM-1277)
 - A streamline owner sits at the top of each stream they earn. Their recruits join below them and pay them. A second recruit into an earned stream used to fail with `TREE_ERROR`, and the owner earned nothing from it. A recruit joins a stream the sponsor sits in, unless that stream is frozen against the sponsor as its owner. A named stream must be one the sponsor sits in. `SPONSOR_NOT_IN_STREAM` replaces `SPONSOR_NOT_OWNER`. The engine keeps one true sponsor per person. Active legs count per person across streams. A leaving owner's streams keep their members and lose their owner. A stream left empty with no owner is deleted. `restore_snapshot` refuses a streamline snapshot without `true_sponsors` with `INVALID_PARAMS`. It refuses new inconsistent states with `INCONSISTENT_SNAPSHOT`. The protocol number is frozen at 33. (MLM-1265, MLM-1296, MLM-1294)
 - Raising two streamline members to the same allowance gives them the same number of seats, unless one already holds more. The stream a member joined now counts toward their allowance. The count used to cover owned streams only. A member who joined a stream got one seat more than the member who started it. A joined seat still counts after that stream's owner leaves. For a member who joined a stream, `streamline_expand_streams` and `streamline_update_allowance` can create or unfreeze one stream fewer for the same `total_allowed`. `streamline_update_allowance` can freeze one more. A member who already holds more seats keeps them for now. Under `freeze_owner`, their next `streamline_update_allowance` freezes the excess. Under `no_effect`, they keep every seat. The protocol number is frozen at 33. (MLM-1305)
+- `streamline_expand_streams` and `streamline_update_allowance` refuse a `total_allowed` above 65,536 with `INVALID_PARAMS`. A total of 65,537 gets the message `total_allowed is 65537; the limit is 65536`. A total near the `u32` limit used to loop for a very long time, or run past the last stream ID. An operation that needs more new stream IDs than the structure has left is refused with a new code, `STREAM_IDS_EXHAUSTED`. That covers both operations, and a `streamline_add_member` that must create a stream. A refused request changes nothing. A request that succeeded can now fail. The protocol number is frozen at 33. (MLM-1306)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

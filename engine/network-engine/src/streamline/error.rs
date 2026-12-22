@@ -41,4 +41,10 @@ pub enum StreamlineError {
 
     #[error("user id is the nil UUID")]
     NilUserId,
+
+    #[error("total_allowed is {total_allowed}; the limit is {limit}")]
+    AllowanceAboveLimit { total_allowed: u32, limit: u32 },
+
+    #[error("the request needs {needed} new stream ids; {left} are left")]
+    StreamIdsExhausted { needed: u32, left: u32 },
 }

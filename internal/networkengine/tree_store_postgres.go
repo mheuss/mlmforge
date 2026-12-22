@@ -286,9 +286,12 @@ func (s *PostgresTreeStore) ReadPerson(ctx context.Context, treeID, userID strin
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
+		if err != nil {
+			return err
+		}
 		wait.EnteredAt = wait.EnteredAt.UTC()
 		p.Tank = &wait
-		return err
+		return nil
 	})
 	if err != nil {
 		return PersonRows{}, err

@@ -34,9 +34,9 @@ type TreeNodeRow struct {
 // PersonRows is what the store holds about one user in one tree.
 type PersonRows struct {
 	Version  int64         // the tree's projected version, 0 when it has no projection row
-	Node     *TreeNodeRow  // the user's active row
+	Node     *TreeNodeRow  // the user's active row, nil when they have none
 	Children []TreeNodeRow // active rows directly below the user, by slot, then enrollment time, then user ID
-	Tank     *TankWait     // the user's active holding-tank entry
+	Tank     *TankWait     // the user's active holding-tank entry, nil when they have none
 }
 
 // TankWait is one user's active holding-tank entry.

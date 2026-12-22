@@ -27,6 +27,7 @@ func runReadPersonSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
 		for i, slot := range []int{2, 0, 1} {
 			row := makeUUIDNode(testNodeUUID(2+i), tree, testUserUUID(2+i), 1, ptr(root), ptr(root), intPtr(slot))
+			row.EnrolledAt = row.EnrolledAt.Add(-time.Duration(slot) * time.Hour) // the lowest slot enrolled last
 			require.NoError(t, s.ProjectInsert(ctx, row, int64(2+i)))
 		}
 
@@ -58,7 +59,9 @@ func runReadPersonSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 	t.Run("a child with no slot comes after one with a slot", func(t *testing.T) {
 		s := newStore(t)
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
-		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(2), tree, testUserUUID(2), 1, ptr(root), ptr(root), nil), 2))
+		unslotted := makeUUIDNode(testNodeUUID(2), tree, testUserUUID(2), 1, ptr(root), ptr(root), nil)
+		unslotted.EnrolledAt = unslotted.EnrolledAt.Add(-time.Hour)
+		require.NoError(t, s.ProjectInsert(ctx, unslotted, 2))
 		require.NoError(t, s.ProjectInsert(ctx, makeUUIDNode(testNodeUUID(3), tree, testUserUUID(3), 1, ptr(root), ptr(root), intPtr(0)), 3))
 
 		assert.Equal(t, []string{testUserUUID(3), testUserUUID(2)}, nodeUserIDs(read(t, s, tree, root).Children))

@@ -579,12 +579,19 @@ func TestSchemaFreezeOnDemotionTakesNamedValues(t *testing.T) {
 			assert.Equal(t, SeverityError, e.Severity)
 		}
 		if strings.HasSuffix(e.Path, "/freeze_on_demotion") {
-			assert.Equal(t, `freeze_on_demotion is a boolean; it takes "freeze_owner" or "no_effect"`, e.Message)
+			assert.Equal(t, `freeze_on_demotion is JSON type boolean; it takes "freeze_owner" or "no_effect"`, e.Message)
 			named = true
 		}
 	}
 	assert.True(t, found, "expected a schema_violation for a boolean, got %+v", errs)
 	assert.True(t, named, "expected an error at freeze_on_demotion, got %+v", errs)
+
+	rank := replaceInYAML(t, base, "Team Lead: 1", "freeze_on_demotion: x")
+	rankErrs := p.validateSchema(rank)
+	require.NotEmpty(t, rankErrs, "a string rank count should fail the schema gate")
+	for _, e := range rankErrs {
+		assert.NotContains(t, e.Message, `it takes "freeze_owner"`, "a rank key is not the setting: %+v", e)
+	}
 }
 
 func TestSchemaRejectsLegQualityBadPredicate(t *testing.T) {

@@ -144,7 +144,7 @@ pub enum FreezeOnDemotion {
 impl<'de> Deserialize<'de> for FreezeOnDemotion {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct Named;
-        impl serde::de::Visitor<'_> for Named {
+        impl<'de> serde::de::Visitor<'de> for Named {
             type Value = FreezeOnDemotion;
 
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -156,7 +156,7 @@ impl<'de> Deserialize<'de> for FreezeOnDemotion {
                     "freeze_owner" => Ok(FreezeOnDemotion::FreezeOwner),
                     "no_effect" => Ok(FreezeOnDemotion::NoEffect),
                     other => Err(E::custom(format!(
-                        r#"freeze_on_demotion is "{other}"; it takes "freeze_owner" or "no_effect""#
+                        r#"freeze_on_demotion is {other:?}; it takes "freeze_owner" or "no_effect""#
                     ))),
                 }
             }
@@ -165,6 +165,16 @@ impl<'de> Deserialize<'de> for FreezeOnDemotion {
                 Err(E::custom(format!(
                     r#"freeze_on_demotion is the boolean {value}; it takes "freeze_owner" or "no_effect""#
                 )))
+            }
+
+            // A JSON object lands here, and so does a non-integer number under arbitrary_precision.
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                _map: A,
+            ) -> Result<Self::Value, A::Error> {
+                Err(serde::de::Error::custom(
+                    r#"freeze_on_demotion is not a string; it takes "freeze_owner" or "no_effect""#,
+                ))
             }
         }
         deserializer.deserialize_any(Named)
@@ -318,6 +328,62 @@ mod tests {
                     r#"freeze_on_demotion is the boolean {value}; it takes "freeze_owner" or "no_effect""#
                 )),
                 "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_loaded_plan_names_a_bool_freeze_on_demotion() {
+        let json = r#"{
+            "config": {
+                "name": "S",
+                "streamline_commission": {
+                    "volume_to_dollar_multiplier": 1.0,
+                    "commissionable_depth": 1,
+                    "dynamic_compression": [{ "level": 1, "min_rank": "member", "percent": 0.1 }],
+                    "streams": {
+                        "additional_per_rank": {},
+                        "assignment_mode": "sponsor_stream",
+                        "per_enrollment_choice": false,
+                        "freeze_on_demotion": true
+                    }
+                }
+            },
+            "type": "streamline"
+        }"#;
+        let err = serde_json::from_str::<crate::config::StructureConfig>(json)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains(
+                r#"freeze_on_demotion is the boolean true; it takes "freeze_owner" or "no_effect""#
+            ),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn freeze_on_demotion_names_a_number_as_not_a_name() {
+        let err = serde_json::from_str::<FreezeOnDemotion>("3")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains(r#"expected freeze_on_demotion as "freeze_owner" or "no_effect""#),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn freeze_on_demotion_names_a_decimal_as_not_a_string() {
+        for text in ["1.5", "{}"] {
+            let err = serde_json::from_str::<FreezeOnDemotion>(text)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.starts_with(
+                    r#"freeze_on_demotion is not a string; it takes "freeze_owner" or "no_effect""#
+                ),
+                "{text}: {err}"
             );
         }
     }

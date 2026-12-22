@@ -158,7 +158,7 @@ func TestTreeWriteCmds_RefuseAnEnrollmentTimeTheyCannotRecord(t *testing.T) {
 	}
 }
 
-func TestTreeWriteCmds_ARequestTheWriterRefusesExitsOneAndAppendsNothing(t *testing.T) {
+func TestTreeWriteCmds_ARefusedRequestExitsOneAndAppendsNothing(t *testing.T) {
 	tree, user := testTreeID(1312), testUserID(1)
 	ids := []string{"--tree-id", tree, "--user-id", user}
 	commands := map[string][]string{

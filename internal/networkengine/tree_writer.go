@@ -30,7 +30,7 @@ type AddRootRequest struct {
 	MatrixSpillover *string
 	EnrolledAt      time.Time // zero means the writer's current time; a named time needs a Reason
 	Actor           Actor
-	Reason          string // optional
+	Reason          string // required with EnrolledAt
 }
 
 // PlaceRequest asks for a node. Position is nil for a unilevel tree. A matrix
@@ -44,7 +44,7 @@ type PlaceRequest struct {
 	Position   *int
 	EnrolledAt time.Time // zero means the writer's current time; a named time needs a Reason
 	Actor      Actor
-	Reason     string // optional
+	Reason     string // required with EnrolledAt
 }
 
 // RemoveRequest asks for a node's removal. PruningMode names how the removal

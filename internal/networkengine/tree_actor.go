@@ -45,7 +45,7 @@ type treeEventMetadata struct {
 }
 
 // newTreeEventMetadata encodes actor and reason as event metadata. It refuses a
-// missing field, a malformed ID, and text it cannot store unchanged.
+// missing actor field, a malformed ID, and text it cannot store unchanged.
 func newTreeEventMetadata(actor Actor, reason string) (json.RawMessage, error) {
 	if strings.TrimSpace(actor.Type) == "" {
 		return nil, fmt.Errorf("the request has no actor_type")

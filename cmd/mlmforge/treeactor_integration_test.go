@@ -70,7 +70,10 @@ func TestTreeWriteCmds_EveryStoredEventNamesTheAdminThePermissionTheRequestAndTh
 	last, err := events.ReadLastEvent(t.Context(), networkengine.TreeStreamName(tree))
 	require.NoError(t, err)
 	require.Equal(t, networkengine.EventTypeEventRejected, last.Type)
-	requireRecordedAs(t, *last, "tree.reject_event", "")
+	require.NotContains(t, requests, requireRecordedAs(t, *last, "tree.reject_event", ""), "request IDs")
+	var rejected networkengine.EventRejectedPayload
+	require.NoError(t, json.Unmarshal(last.Payload, &rejected))
+	require.Equal(t, "sponsor never enrolled", rejected.Reason)
 
 	out, err = runTreeCmdAsTyped(t, "load", "--tree-type", "matrix", "--db-url", pgContainer.DSN, "--worker", worker, "--tree-id", tree)
 	require.NoError(t, err, out.stderr.String())

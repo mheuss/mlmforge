@@ -86,7 +86,8 @@ type EventStore interface {
 // DeliverySource reads saved events by their global position.
 type DeliverySource interface {
 	// ReadRange returns events in any of categories, above position after and
-	// at or below position upTo, in global insertion order.
+	// at or below position upTo, in global insertion order. A stream's category
+	// is the text before its first hyphen. With no categories it returns no events.
 	// Pass limit=0 to read all matching events.
 	ReadRange(ctx context.Context, categories []string, after, upTo, limit int64) ([]Event, error)
 }

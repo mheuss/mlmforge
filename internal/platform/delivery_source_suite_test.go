@@ -21,7 +21,7 @@ func appendTestEvents(t *testing.T, s EventStore, streams ...string) {
 	t.Helper()
 	for _, stream := range streams {
 		require.NoError(t, s.Append(context.Background(), stream, -1, []NewEvent{{
-			ID: uuid.NewString(), Type: "Happened", Payload: json.RawMessage(`{"n":1}`),
+			ID: uuid.NewString(), Type: "Happened", Payload: json.RawMessage(`{"n":1}`), Metadata: json.RawMessage(`{"m":1}`),
 		}}))
 	}
 }
@@ -51,6 +51,7 @@ func testDeliverySource(t *testing.T, newStore func(t *testing.T) deliverySource
 		{"the up-to position is kept", []string{"tree", "refusal"}, 0, 4, 0, []int64{1, 3, 4}},
 		{"a limit keeps the lowest positions", []string{"tree", "refusal"}, 0, 5, 2, []int64{1, 3}},
 		{"a category named twice returns each event once", []string{"tree", "tree"}, 0, 5, 0, []int64{1, 4, 5}},
+		{"a negative limit keeps every event", []string{"tree", "refusal"}, 0, 5, -1, []int64{1, 3, 4, 5}},
 		{"one position", []string{"tree"}, 3, 4, 1, []int64{4}},
 		{"an empty range", []string{"tree"}, 5, 5, 0, []int64{}},
 		{"a category with no events", []string{"cart"}, 0, 5, 0, []int64{}},
@@ -80,19 +81,21 @@ func testDeliverySource(t *testing.T, newStore func(t *testing.T) deliverySource
 		assert.Equal(t, want, got)
 	})
 
-	t.Run("changing a returned payload leaves the stored event alone", func(t *testing.T) {
+	t.Run("changing a returned payload and metadata leaves the stored event alone", func(t *testing.T) {
 		s := newStore(t)
 		appendTestEvents(t, s, "tree-1")
 		first, err := s.ReadRange(ctx, []string{"tree"}, 0, 1, 0)
 		require.NoError(t, err)
 		require.Len(t, first, 1)
 		first[0].Payload[1] = 'X'
+		first[0].Metadata[1] = 'X'
 
 		second, err := s.ReadRange(ctx, []string{"tree"}, 0, 1, 0)
 
 		require.NoError(t, err)
 		require.Len(t, second, 1)
 		assert.JSONEq(t, `{"n":1}`, string(second[0].Payload))
+		assert.JSONEq(t, `{"m":1}`, string(second[0].Metadata))
 	})
 
 	for _, tc := range unstorableNames() {
@@ -111,6 +114,9 @@ func testDeliverySource(t *testing.T, newStore func(t *testing.T) deliverySource
 
 		_, err := s.ReadRange(cancelled, []string{"tree"}, 0, 1, 0)
 		require.ErrorIs(t, err, context.Canceled)
+		_, err = s.ReadRange(cancelled, []string{"tr\x00ee"}, 0, 1, 0)
+		require.ErrorContains(t, err, "eventstore: category")
+		require.NotErrorIs(t, err, context.Canceled)
 	})
 }
 

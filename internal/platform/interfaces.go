@@ -82,3 +82,11 @@ type EventStore interface {
 	// Pass limit=0 to read all matching events.
 	ReadCategory(ctx context.Context, category string, afterPosition int64, limit int64) ([]Event, error)
 }
+
+// DeliverySource reads saved events by their global position.
+type DeliverySource interface {
+	// ReadRange returns events in any of categories, above position after and
+	// at or below position upTo, in global insertion order.
+	// Pass limit=0 to read all matching events.
+	ReadRange(ctx context.Context, categories []string, after, upTo, limit int64) ([]Event, error)
+}

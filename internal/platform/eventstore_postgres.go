@@ -20,6 +20,8 @@ const readStreamLimitSQL = readStreamSQL + ` LIMIT $3`
 const readLastEventSQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE stream = $1 ORDER BY version DESC LIMIT 1`
 const readCategorySQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE split_part(stream, '-', 1) = $1 AND global_position > $2 ORDER BY global_position`
 const readCategoryLimitSQL = readCategorySQL + ` LIMIT $3`
+const readRangeSQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE split_part(stream, '-', 1) = ANY($1) AND global_position > $2 AND global_position <= $3 ORDER BY global_position`
+const readRangeLimitSQL = readRangeSQL + ` LIMIT $4`
 const streamVersionSQL = `SELECT COALESCE(MAX(version), 0) FROM events WHERE stream = $1`
 
 // streamVersionReadTimeout bounds the version read after a lost insert.
@@ -27,6 +29,9 @@ const streamVersionReadTimeout = 5 * time.Second
 
 // Compile-time check: PostgresEventStore implements EventStore.
 var _ EventStore = (*PostgresEventStore)(nil)
+
+// Compile-time check: PostgresEventStore implements DeliverySource.
+var _ DeliverySource = (*PostgresEventStore)(nil)
 
 // PostgresEventStore is an EventStore backed by PostgreSQL.
 // Events are stored in a single table with JSONB payloads.
@@ -216,6 +221,31 @@ func (s *PostgresEventStore) ReadCategory(ctx context.Context, category string, 
 		rows, err = s.pool.Query(ctx, readCategoryLimitSQL, category, afterPosition, limit)
 	} else {
 		rows, err = s.pool.Query(ctx, readCategorySQL, category, afterPosition)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	return scanEvents(rows)
+}
+
+// ReadRange returns events in any of categories, in a range of global positions.
+// Pass limit=0 to read all matching events.
+func (s *PostgresEventStore) ReadRange(ctx context.Context, categories []string, after, upTo, limit int64) ([]Event, error) {
+	for _, category := range categories {
+		if err := validateCategory(category); err != nil {
+			return nil, err
+		}
+	}
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if limit > 0 {
+		rows, err = s.pool.Query(ctx, readRangeLimitSQL, categories, after, upTo, limit)
+	} else {
+		rows, err = s.pool.Query(ctx, readRangeSQL, categories, after, upTo)
 	}
 	if err != nil {
 		return nil, err

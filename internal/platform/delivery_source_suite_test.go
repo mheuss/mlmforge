@@ -1,0 +1,123 @@
+package platform
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// deliverySourceStore is a store that appends events and reads them for delivery.
+type deliverySourceStore interface {
+	EventStore
+	DeliverySource
+}
+
+// appendTestEvents appends one event to each named stream, in order.
+func appendTestEvents(t *testing.T, s EventStore, streams ...string) {
+	t.Helper()
+	for _, stream := range streams {
+		require.NoError(t, s.Append(context.Background(), stream, -1, []NewEvent{{
+			ID: uuid.NewString(), Type: "Happened", Payload: json.RawMessage(`{"n":1}`),
+		}}))
+	}
+}
+
+// positionsOf returns each event's global position.
+func positionsOf(events []Event) []int64 {
+	positions := []int64{}
+	for _, e := range events {
+		positions = append(positions, e.GlobalPosition)
+	}
+	return positions
+}
+
+// testDeliverySource runs the DeliverySource contract against the stores newStore returns.
+func testDeliverySource(t *testing.T, newStore func(t *testing.T) deliverySourceStore) {
+	ctx := context.Background()
+
+	ranges := []struct {
+		name        string
+		categories  []string
+		after, upTo int64
+		limit       int64
+		want        []int64
+	}{
+		{"two categories come back in position order", []string{"refusal", "tree"}, 0, 5, 0, []int64{1, 3, 4, 5}},
+		{"the after position is left out", []string{"tree", "refusal"}, 1, 5, 0, []int64{3, 4, 5}},
+		{"the up-to position is kept", []string{"tree", "refusal"}, 0, 4, 0, []int64{1, 3, 4}},
+		{"a limit keeps the lowest positions", []string{"tree", "refusal"}, 0, 5, 2, []int64{1, 3}},
+		{"a category named twice returns each event once", []string{"tree", "tree"}, 0, 5, 0, []int64{1, 4, 5}},
+		{"one position", []string{"tree"}, 3, 4, 1, []int64{4}},
+		{"an empty range", []string{"tree"}, 5, 5, 0, []int64{}},
+		{"a category with no events", []string{"cart"}, 0, 5, 0, []int64{}},
+		{"no categories", nil, 0, 5, 0, []int64{}},
+	}
+	for _, tc := range ranges {
+		t.Run("ReadRange: "+tc.name, func(t *testing.T) {
+			s := newStore(t)
+			appendTestEvents(t, s, "tree-1", "order-1", "refusal-1", "tree-2", "tree-1")
+
+			got, err := s.ReadRange(ctx, tc.categories, tc.after, tc.upTo, tc.limit)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, positionsOf(got))
+		})
+	}
+
+	t.Run("ReadRange returns the event ReadStream returns", func(t *testing.T) {
+		s := newStore(t)
+		appendTestEvents(t, s, "tree-1")
+		want, err := s.ReadStream(ctx, "tree-1", 1, 0)
+		require.NoError(t, err)
+
+		got, err := s.ReadRange(ctx, []string{"tree"}, 0, 1, 0)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, got)
+	})
+
+	t.Run("changing a returned payload leaves the stored event alone", func(t *testing.T) {
+		s := newStore(t)
+		appendTestEvents(t, s, "tree-1")
+		first, err := s.ReadRange(ctx, []string{"tree"}, 0, 1, 0)
+		require.NoError(t, err)
+		require.Len(t, first, 1)
+		first[0].Payload[1] = 'X'
+
+		second, err := s.ReadRange(ctx, []string{"tree"}, 0, 1, 0)
+
+		require.NoError(t, err)
+		require.Len(t, second, 1)
+		assert.JSONEq(t, `{"n":1}`, string(second[0].Payload))
+	})
+
+	for _, tc := range unstorableNames() {
+		t.Run("ReadRange refuses a second category holding "+tc.name, func(t *testing.T) {
+			_, err := newStore(t).ReadRange(ctx, []string{"tree", tc.category}, 0, 1, 0)
+
+			require.ErrorContains(t, err, "eventstore: category")
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+
+	t.Run("a cancelled context ends the read", func(t *testing.T) {
+		s := newStore(t)
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+
+		_, err := s.ReadRange(cancelled, []string{"tree"}, 0, 1, 0)
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestMemoryEventStore_DeliverySource(t *testing.T) {
+	testDeliverySource(t, func(*testing.T) deliverySourceStore { return NewMemoryEventStore() })
+}
+
+func TestPostgresEventStore_DeliverySource(t *testing.T) {
+	testDeliverySource(t, func(t *testing.T) deliverySourceStore { return newTestPostgresStore(t) })
+}

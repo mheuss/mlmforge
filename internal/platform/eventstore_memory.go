@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -261,6 +262,9 @@ func unicodeEscapeAt(raw []byte, i int) (rune, bool) {
 // Compile-time check: MemoryEventStore implements EventStore.
 var _ EventStore = (*MemoryEventStore)(nil)
 
+// Compile-time check: MemoryEventStore implements DeliverySource.
+var _ DeliverySource = (*MemoryEventStore)(nil)
+
 // MemoryEventStore is an in-memory EventStore for testing. Not persistent.
 type MemoryEventStore struct {
 	mu      sync.RWMutex
@@ -418,6 +422,33 @@ func (m *MemoryEventStore) ReadCategory(ctx context.Context, category string, af
 	}
 	if limit > 0 && int64(len(result)) > limit {
 		result = result[:limit]
+	}
+	cloneEventBytes(result)
+	return result, nil
+}
+
+// ReadRange returns events in any of categories, in a range of global positions.
+// Pass limit=0 to read all matching events.
+func (m *MemoryEventStore) ReadRange(ctx context.Context, categories []string, after, upTo, limit int64) ([]Event, error) {
+	for _, category := range categories {
+		if err := validateCategory(category); err != nil {
+			return nil, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var result []Event
+	for _, e := range m.global {
+		if limit > 0 && int64(len(result)) == limit {
+			break
+		}
+		if e.GlobalPosition > after && e.GlobalPosition <= upTo && slices.Contains(categories, categoryOf(e.Stream)) {
+			result = append(result, e)
+		}
 	}
 	cloneEventBytes(result)
 	return result, nil

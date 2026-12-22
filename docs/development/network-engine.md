@@ -1367,6 +1367,10 @@ both. One join order fits every stream parent link and every true sponsor. No
 owner appears only as a new engine's lone, unfrozen stream 1. A stream's bottom
 has no children (MLM-1265, MLM-1296). No member has two children in one stream,
 so every stream is a chain and a smaller depth means an ancestor (MLM-1294).
+Each `user_streams` and `stream_owners` list strictly ascends. A member's
+below-the-top seat is the first entry in their `user_streams` list. When
+`freeze_on_demotion` is `no_effect`, no stream is frozen. No frozen stream lacks
+an owner (MLM-1301).
 
 This gap is recorded rather than fixed.
 

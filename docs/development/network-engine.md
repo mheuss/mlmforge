@@ -162,7 +162,7 @@ One logical assertion per test. Build small trees by hand. Test names follow `me
 
 A test named for a behavior can pass through the exact regression it describes. Both of HEU-611's cases were found by deleting the code the test was supposed to protect and watching it stay green.
 
-Before MLM-1264, `calculate_streamline` skipped frozen streams and reported each skip in a skip list. `mixed_active_and_frozen_returns_earnings_and_a_skip` asserted `!earnings.is_empty()` and that the skip list held one entry. Unfiltering `unfrozen_streams()` so frozen streams got walked returned **two** earnings and **still exactly one** skip: both assertions passed, and the property the test was named for was broken. MLM-1264 removed the skip list. A frozen stream is now walked, and its owner is withheld from earning.
+Before MLM-1264, `calculate_streamline` skipped frozen streams and reported each skip in a skip list. `mixed_active_and_frozen_returns_earnings_and_a_skip` asserted `!earnings.is_empty()` and that the skip list held one entry. Unfiltering `unfrozen_streams()` made the walk cover frozen streams. The response came back with two earnings and still exactly one skip. Both assertions passed, and the property the test was named for was broken. MLM-1264 removed the skip list. A frozen stream is now walked, and its owner is withheld from earning.
 
 The general shape: asserting a result is non-empty proves something ran, not that the right thing ran. On a partial result, assert what is *absent* — how many walks, which stream ids, which earners — because a regression that does too much leaves every non-emptiness check green.
 
@@ -896,9 +896,9 @@ did.
   per-stream filter dropped it before any walk ran and the call reported success
   with empty earnings.
 - The snapshot half was narrower than it looked. At the time only unfrozen
-  streams were walked. A source in one of them with no snapshot already errored,
-  because the filter keyed on tree membership and the walk validated whatever
-  survived it. What was new was `SourceNotInSnapshot` for a source no *unfrozen*
+  streams were walked. A source in one of them with no snapshot already errored.
+  The filter keyed on tree membership, and the walk validated whatever survived
+  it. What was new was `SourceNotInSnapshot` for a source no *unfrozen*
   stream held, which no walk ever reached.
 - The checks run in a pre-loop over the whole `volume` slice, ahead of the stream
   walks, because streamline has no single tree to hand `validate_source` — it has
@@ -906,7 +906,7 @@ did.
   second time rather than delegated.
 - A source held only by a *frozen* stream is deliberately not an error. Since
   MLM-1264 a frozen stream is walked like any other. Its owner is withheld from
-  earning, and the other members above the source are paid. The skip list that
+  earning. The other members above the source are paid. The skip list that
   used to report such a source left the wire with MLM-1264.
 
 Same blast radius as the generation narrowing: nothing calls `CalculateStreamline`

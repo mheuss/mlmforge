@@ -3323,7 +3323,6 @@ mod tests {
 
     #[test]
     fn streams_counted_toward_allowance_are_the_unfrozen_owned_streams() {
-        // MLM-1305 owns which streams count toward an allowance.
         let mut engine = owner_of_three(default_config());
         assert_eq!(engine.streams_counted_toward_allowance(test_uuid(1)), 3);
         engine.streams.get_mut(&3).unwrap().frozen = true;

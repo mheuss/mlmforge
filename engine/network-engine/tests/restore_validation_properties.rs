@@ -426,7 +426,6 @@ fn streamline_generator_reaches_every_restore_shape() {
     ] {
         assert!(count > 0, "the generator never reached a {name} state");
     }
-    // Each restore property run should expect at least 10 of these.
     assert!(
         frozen_owner_left * 256 >= 10 * cases,
         "frozen owner left in {frozen_owner_left} of {cases} cases, under 10 per 256"

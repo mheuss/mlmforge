@@ -23,11 +23,6 @@ use super::{finalize, walk, walk_order};
 /// stream member with no snapshot, frozen streams included. Also rejects volume
 /// it cannot pay: a source with a negative CV amount, or a source held by no
 /// stream. Fails when an exact result cannot be held.
-///
-/// Each stream is walked independently. A frozen stream's owner is withheld
-/// from earning, and its other members are paid as in any stream. Dynamic
-/// compression thresholds gate per-level qualification by rank ordinal.
-/// Monoline behavior falls out naturally when all thresholds are zero.
 pub fn calculate_streamline(
     engine: &StreamlineEngine,
     plan: &CompensationPlan,

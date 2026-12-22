@@ -3295,11 +3295,7 @@ fn calculate_streamline_carries_no_skip_list() {
     worker.wait().unwrap();
 }
 
-/// Volume naming a source no stream holds fails on the wire.
-///
-/// The unit tests pin the error the calculation returns. This one adds what
-/// they cannot observe: that the worker surfaces it as `CALCULATION_ERROR`
-/// rather than swallowing it into an empty success.
+/// Volume naming a source no stream holds fails on the wire as `CALCULATION_ERROR`.
 #[test]
 fn calculate_streamline_rejects_volume_with_no_stream() {
     let mut worker = common::spawn_worker();
@@ -3339,8 +3335,6 @@ fn calculate_streamline_rejects_volume_with_no_stream() {
 
 /// Two streams, stream 1 unfrozen and stream 2 frozen. `SL_USER2` sits under
 /// `SL_USER1` in stream 1 and at the top of stream 2, which `SL_USER2` owns.
-///
-/// Hand-edited from a captured snapshot.
 const SL_MIXED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner"},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":false,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[1,2]}}"#;
 
 // --- Board plan commission integration tests ---

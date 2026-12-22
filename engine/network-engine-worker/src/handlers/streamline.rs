@@ -426,9 +426,8 @@ pub(crate) fn handle_calculate_streamline(state: &WorkerState, request: &Request
     //
     // - The engine's *stream* config (assignment_mode, freeze_on_demotion) still
     //   comes from create_streamline's request params and is never cross-checked
-    //   against the plan's `streams` block. That is payout-relevant, since
-    //   freeze_on_demotion decides whether a demotion withholds an owner in
-    //   their excess streams. No divergence is reachable today because `streams` is
+    //   against the plan's `streams` block. No divergence is reachable today
+    //   because `streams` is
     //   dead config, read nowhere outside tests (HEU-558 decides its semantics,
     //   which would make it live). The door itself is HEU-598, open question 1.
     // - require_plan returns whatever plan was loaded last, so a load_plan that

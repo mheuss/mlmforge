@@ -558,6 +558,47 @@ func TestStreamlineFrozenFixtureDecodesTheForfeitedOwner(t *testing.T) {
 	assert.Equal(t, "Contract Test Plan", result.Plan.Name, "plan did not decode in %s", path)
 }
 
+// TestStreamlineAllowanceFixturesDecodeIntoTheResultDTOs checks that the Go result
+// types decode every field the shared fixtures pin.
+func TestStreamlineAllowanceFixturesDecodeIntoTheResultDTOs(t *testing.T) {
+	decode := func(t *testing.T, name string, into any) {
+		t.Helper()
+		path := filepath.Join(contractFixtureDir, name)
+		data, err := os.ReadFile(path)
+		require.NoError(t, err, "failed to read %s", path)
+
+		var fixture struct {
+			ExpectedResponse struct {
+				Result json.RawMessage `json:"result"`
+			} `json:"expected_response"`
+		}
+		require.NoError(t, json.Unmarshal(data, &fixture), "failed to parse %s", path)
+		require.NoError(t, json.Unmarshal(fixture.ExpectedResponse.Result, into),
+			"failed to decode the result in %s: %s", path, fixture.ExpectedResponse.Result)
+	}
+
+	t.Run("streamline_expand_streams", func(t *testing.T) {
+		var got StreamlineExpandResultDTO
+		decode(t, "streamline_expand_streams.json", &got)
+		require.Equal(t, StreamlineExpandResultDTO{
+			NewStreamIDs: []uint32{4},
+			Unfrozen:     []uint32{2, 3},
+		}, got)
+	})
+
+	t.Run("streamline_update_allowance", func(t *testing.T) {
+		var got StreamlineFreezeResultDTO
+		decode(t, "streamline_update_allowance.json", &got)
+		// The empty lists are non-nil on purpose. A field whose tag does not
+		// match decodes to nil, and Equal tells the two apart.
+		require.Equal(t, StreamlineFreezeResultDTO{
+			Frozen:   []uint32{3, 2},
+			Unfrozen: []uint32{},
+			Created:  []uint32{},
+		}, got)
+	})
+}
+
 func TestCheckExpectedError(t *testing.T) {
 	raw := func(m map[string]string) map[string]json.RawMessage {
 		out := make(map[string]json.RawMessage, len(m))

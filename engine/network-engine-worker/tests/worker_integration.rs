@@ -8163,9 +8163,11 @@ fn streamline_enrols_again_after_its_last_member_left() {
         let resp = common::send_receive(&mut worker, req);
         assert!(resp.contains(r#""ok":true"#), "{} failed: {}", id, resp);
         if id == "u" {
-            assert!(
-                resp.contains(r#""result":{"frozen":[],"unfrozen":[],"created":[]}"#),
-                "expected empty frozen, unfrozen and created lists: {resp}"
+            let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+            assert_eq!(
+                parsed["result"],
+                serde_json::json!({ "frozen": [], "unfrozen": [], "created": [] }),
+                "{resp}"
             );
         }
     }

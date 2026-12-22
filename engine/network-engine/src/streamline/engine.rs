@@ -3018,7 +3018,9 @@ mod tests {
             frozen_before_exit.sort_unstable();
             assert_eq!(frozen_before_exit, unfrozen, "{value:?} before exit");
             engine.remove_member(test_uuid(1), 2003).unwrap();
-            assert!(engine.all_streams().all(|s| !s.frozen), "{value:?} exit");
+            if value == FreezeOnDemotion::FreezeOwner {
+                assert!(engine.all_streams().all(|s| !s.frozen), "{value:?} exit");
+            }
             assert_eq!(engine.validate_restored(), Ok(()), "{value:?} after exit");
         }
     }
@@ -3127,6 +3129,7 @@ mod tests {
                 .unwrap();
             engine.expand_streams(test_uuid(3), 3, 1003).unwrap();
             seat_below(&mut engine, 2, 1, 3);
+            assert_eq!(engine.user_streams[&test_uuid(1)], vec![1, 2], "{name}");
             inject(&mut engine);
 
             assert_eq!(

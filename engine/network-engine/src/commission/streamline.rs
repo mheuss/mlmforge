@@ -2215,7 +2215,12 @@ mod tests {
 
         let b_buys = run(b);
         assert_eq!(paid(&b_buys), vec![(a, 1, d!(10.0), Some(joined))]);
-        assert_eq!(b_buys.walks.len(), 2, "{:?}", b_buys.walks);
+        let walked: Vec<Option<u32>> = b_buys.walks.iter().map(|w| w.stream_id).collect();
+        assert_eq!(walked.len(), 2, "{walked:?}");
+        assert!(
+            walked.contains(&Some(joined)) && walked.contains(&Some(earned)),
+            "{walked:?}"
+        );
         for walk in &b_buys.walks {
             let expected_steps = usize::from(walk.stream_id == Some(joined));
             assert_eq!(walk.steps.len(), expected_steps, "walk {walk:?}");

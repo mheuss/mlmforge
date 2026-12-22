@@ -567,9 +567,10 @@ proptest! {
 
         let with_newest_frozen = || {
             let mut engine = build_multi_stream_engine(stream_count);
-            engine
+            let demoted = engine
                 .update_stream_allowance(uuid_from_index(1), stream_count - 1, 3000)
                 .expect("a demotion by one should succeed");
+            assert_eq!(demoted.frozen, vec![stream_count], "the newest stream should freeze");
             engine
         };
         let engine_a = with_newest_frozen();

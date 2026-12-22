@@ -43,8 +43,8 @@ type PersonPlace struct {
 
 // TreePlace is a person's place in the tree and the people directly below it.
 type TreePlace struct {
-	ParentID   *string // nil for the root
-	Slot       *int    // nil for the root, and in a tree type with no slots
+	ParentID   *string // nil when the row records none
+	Slot       *int    // nil when the row records none
 	SponsorID  *string // nil when the row records none
 	EnrolledAt time.Time
 	Below      []PersonBelow
@@ -53,7 +53,7 @@ type TreePlace struct {
 // PersonBelow is one person directly below another.
 type PersonBelow struct {
 	UserID string
-	Slot   *int // nil in a tree type with no slots
+	Slot   *int // nil when the row records none
 }
 
 // TreeNotFoundError reports a tree with no saved events and no stored version.
@@ -66,7 +66,7 @@ func (e *TreeNotFoundError) Error() string {
 }
 
 // PersonNotInTreeError reports a person with no place in a tree and no
-// holding-tank entry.
+// active holding-tank entry.
 type PersonNotInTreeError struct {
 	TreeID   string
 	UserID   string
@@ -74,7 +74,7 @@ type PersonNotInTreeError struct {
 }
 
 func (e *PersonNotInTreeError) Error() string {
-	msg := fmt.Sprintf("person %s is not in tree %s: no place and no holding-tank entry at tree version %d",
+	msg := fmt.Sprintf("person %s is not in tree %s: no place and no active holding-tank entry at tree version %d",
 		e.UserID, e.TreeID, e.Versions.Stored)
 	if note := e.Versions.Note(); note != "" {
 		msg += "; " + note

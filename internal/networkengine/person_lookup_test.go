@@ -113,7 +113,7 @@ func TestLookUpPerson_TellsAMissingTreeFromAMissingPerson(t *testing.T) {
 
 	var noPerson *PersonNotInTreeError
 	require.ErrorAs(t, err, &noPerson)
-	assert.EqualError(t, err, "person "+absent+" is not in tree "+tree+": no place and no holding-tank entry at tree version 1")
+	assert.EqualError(t, err, "person "+absent+" is not in tree "+tree+": no place and no active holding-tank entry at tree version 1")
 }
 
 func TestLookUpPerson_AMissingPersonInATreeThatIsBehindSaysSo(t *testing.T) {
@@ -124,7 +124,7 @@ func TestLookUpPerson_AMissingPersonInATreeThatIsBehindSaysSo(t *testing.T) {
 
 	_, err := e.lookUp(t, tree, unprojected)
 
-	assert.EqualError(t, err, "person "+unprojected+" is not in tree "+tree+": no place and no holding-tank entry at tree version 1; "+
+	assert.EqualError(t, err, "person "+unprojected+" is not in tree "+tree+": no place and no active holding-tank entry at tree version 1; "+
 		"the stored tree is behind: it is at version 1, and its saved events end at version 2")
 }
 
@@ -141,7 +141,35 @@ func TestLookUpPerson_ATreeWithNoStoredVersionMayBeBehind(t *testing.T) {
 	assert.Equal(t, note, p.Versions.Note())
 
 	_, err = e.lookUp(t, tree, absent)
-	assert.EqualError(t, err, "person "+absent+" is not in tree "+tree+": no place and no holding-tank entry at tree version 0; "+note)
+	assert.EqualError(t, err, "person "+absent+" is not in tree "+tree+": no place and no active holding-tank entry at tree version 0; "+note)
+}
+
+func TestLookUpPerson_ATreeWithStoredRowsAndNoSavedEventsExists(t *testing.T) {
+	e := newLookupEnv()
+	tree, root := testTreeUUID(1), testUserUUID(1)
+	require.NoError(t, e.store.ProjectInsert(t.Context(), makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil), 1))
+
+	p, err := e.lookUp(t, tree, root)
+	require.NoError(t, err)
+	assert.NotNil(t, p.Placed)
+	assert.Equal(t, TreeVersions{Stored: 1}, p.Versions)
+
+	_, err = e.lookUp(t, tree, testUserUUID(9))
+	var noPerson *PersonNotInTreeError
+	assert.ErrorAs(t, err, &noPerson)
+}
+
+func TestLookUpPerson_GivesTheEnrollmentTimeInUTC(t *testing.T) {
+	e := newLookupEnv()
+	tree, root := testTreeUUID(1), testUserUUID(1)
+	row := makeUUIDNode(testNodeUUID(1), tree, root, 0, nil, ptr(root), nil)
+	row.EnrolledAt = time.Date(2026, 9, 21, 23, 0, 0, 0, time.FixedZone("", -5*60*60))
+	require.NoError(t, e.store.ProjectInsert(t.Context(), row, 1))
+
+	p, err := e.lookUp(t, tree, root)
+
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2026, 9, 22, 4, 0, 0, 0, time.UTC), p.Placed.EnrolledAt)
 }
 
 func TestTreeVersions_NoteNamesBothVersionsWhenTheyDiffer(t *testing.T) {

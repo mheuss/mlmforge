@@ -3989,6 +3989,12 @@ fn create_streamline_refuses_a_bool_freeze_on_demotion() {
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
         "a bool freeze_on_demotion should be refused, got: {resp}"
     );
+    assert!(
+        resp.contains(
+            r#"freeze_on_demotion is the boolean true; it takes \"freeze_owner\" or \"no_effect\""#
+        ),
+        "{resp}"
+    );
     drop(worker.stdin.take());
     worker.wait().unwrap();
 }
@@ -4023,6 +4029,12 @@ fn restore_snapshot_refuses_a_bool_freeze_on_demotion() {
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
         "a bool in the snapshot config should be refused, got: {resp}"
+    );
+    assert!(
+        resp.contains(
+            r#"freeze_on_demotion is the boolean true; it takes \"freeze_owner\" or \"no_effect\""#
+        ),
+        "{resp}"
     );
     drop(worker.stdin.take());
     worker.wait().unwrap();

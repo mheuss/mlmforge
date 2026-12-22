@@ -131,7 +131,7 @@ pub enum StreamAssignmentMode {
 }
 
 /// What a demotion does to the owner's streams beyond their new allowance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FreezeOnDemotion {
     /// The owner is withheld from earning and recruiting in each excess stream.
@@ -139,6 +139,36 @@ pub enum FreezeOnDemotion {
     FreezeOwner,
     /// A demotion changes nothing in the owner's streams.
     NoEffect,
+}
+
+impl<'de> Deserialize<'de> for FreezeOnDemotion {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Named;
+        impl serde::de::Visitor<'_> for Named {
+            type Value = FreezeOnDemotion;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str(r#"freeze_on_demotion as "freeze_owner" or "no_effect""#)
+            }
+
+            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                match value {
+                    "freeze_owner" => Ok(FreezeOnDemotion::FreezeOwner),
+                    "no_effect" => Ok(FreezeOnDemotion::NoEffect),
+                    other => Err(E::custom(format!(
+                        r#"freeze_on_demotion is "{other}"; it takes "freeze_owner" or "no_effect""#
+                    ))),
+                }
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, value: bool) -> Result<Self::Value, E> {
+                Err(E::custom(format!(
+                    r#"freeze_on_demotion is the boolean {value}; it takes "freeze_owner" or "no_effect""#
+                )))
+            }
+        }
+        deserializer.deserialize_any(Named)
+    }
 }
 
 #[cfg(test)]
@@ -279,7 +309,29 @@ mod tests {
 
     #[test]
     fn freeze_on_demotion_refuses_a_bool() {
-        assert!(serde_json::from_str::<FreezeOnDemotion>("true").is_err());
-        assert!(serde_json::from_str::<FreezeOnDemotion>("false").is_err());
+        for value in [true, false] {
+            let err = serde_json::from_str::<FreezeOnDemotion>(&value.to_string())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.starts_with(&format!(
+                    r#"freeze_on_demotion is the boolean {value}; it takes "freeze_owner" or "no_effect""#
+                )),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn freeze_on_demotion_names_an_unknown_value() {
+        let err = serde_json::from_str::<FreezeOnDemotion>(r#""freeze""#)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.starts_with(
+                r#"freeze_on_demotion is "freeze"; it takes "freeze_owner" or "no_effect""#
+            ),
+            "{err}"
+        );
     }
 }

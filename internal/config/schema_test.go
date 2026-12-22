@@ -559,19 +559,32 @@ func TestSchemaFreezeOnDemotionTakesNamedValues(t *testing.T) {
 	assert.Empty(t, p.validateSchema(noEffect), "no_effect should pass the schema gate")
 
 	unknown := replaceInYAML(t, base, "freeze_on_demotion: freeze_owner", "freeze_on_demotion: freeze")
-	require.NotEmpty(t, p.validateSchema(unknown), "an unknown value should fail the schema gate")
+	unknownErrs := p.validateSchema(unknown)
+	require.NotEmpty(t, unknownErrs, "an unknown value should fail the schema gate")
+	var unknownMessages []string
+	for _, e := range unknownErrs {
+		if strings.HasSuffix(e.Path, "/freeze_on_demotion") {
+			unknownMessages = append(unknownMessages, e.Message)
+		}
+	}
+	assert.Equal(t, []string{`freeze_on_demotion is "freeze"; it takes "freeze_owner" or "no_effect"`}, unknownMessages, "%+v", unknownErrs)
 
 	boolean := replaceInYAML(t, base, "freeze_on_demotion: freeze_owner", "freeze_on_demotion: true")
 	errs := p.validateSchema(boolean)
 	require.NotEmpty(t, errs, "a boolean freeze_on_demotion should fail the schema gate")
-	found := false
+	found, named := false, false
 	for _, e := range errs {
 		if e.Code == "schema_violation" {
 			found = true
 			assert.Equal(t, SeverityError, e.Severity)
 		}
+		if strings.HasSuffix(e.Path, "/freeze_on_demotion") {
+			assert.Equal(t, `freeze_on_demotion is a boolean; it takes "freeze_owner" or "no_effect"`, e.Message)
+			named = true
+		}
 	}
 	assert.True(t, found, "expected a schema_violation for a boolean, got %+v", errs)
+	assert.True(t, named, "expected an error at freeze_on_demotion, got %+v", errs)
 }
 
 func TestSchemaRejectsLegQualityBadPredicate(t *testing.T) {

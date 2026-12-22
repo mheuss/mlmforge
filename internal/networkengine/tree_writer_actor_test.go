@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -125,10 +124,7 @@ func TestTreeWriter_ARequestWithNoActorReachesNoStoreLockOrEngine(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			env := newWriterEnv()
 			call := setup(t, env)
-			engine := newFakeWriterEngine()
-			// Any call to one of these stores panics.
-			w := NewTreeWriter(struct{ platform.EventStore }{}, struct{ TreeStore }{}, struct{ SnapshotStore }{},
-				engine, refusingLocker{t})
+			w, engine := isolatedWriter(t)
 
 			err := call(w, Actor{}, testReason)
 
@@ -192,7 +188,7 @@ func TestTreeWriter_ItsClockUnderTheLockTimesARemovalAMoveAndADrop(t *testing.T)
 	}
 }
 
-func TestTreeWriter_ARemovalMoveDropOrRejectionWithNoReasonAppendsNothing(t *testing.T) {
+func TestTreeWriter_ARemovalMoveDropOrRejectionWithNoReasonReachesNoStoreLockOrEngine(t *testing.T) {
 	subject := map[string]string{
 		"remove":         "remove " + writerChild + " from tree " + writerTree,
 		"move":           "move " + writerOther + " in tree " + writerTree,
@@ -204,14 +200,12 @@ func TestTreeWriter_ARemovalMoveDropOrRejectionWithNoReasonAppendsNothing(t *tes
 			t.Run(fmt.Sprintf("%s with %q", name, reason), func(t *testing.T) {
 				env := newWriterEnv()
 				call := treeWrites[name](t, env)
-				before := readWritten(t, env.events, env.store)
-				w, engine := env.writer()
+				w, engine := isolatedWriter(t)
 
 				err := call(w, testActor, reason)
 
 				require.ErrorContains(t, err, want)
 				require.ErrorContains(t, err, ": the reason is empty after trimming whitespace; nothing was appended")
-				assert.Equal(t, before, readWritten(t, env.events, env.store))
 				assert.Empty(t, engine.calls, "engine calls")
 			})
 		}
@@ -226,7 +220,7 @@ func TestTreeWriter_APlacementFromTheTankNeedsNoReason(t *testing.T) {
 	require.NoError(t, call(w, testActor, ""))
 }
 
-func TestTreeWriter_ANamedEnrollmentTimeWithNoReasonAppendsNothing(t *testing.T) {
+func TestTreeWriter_ANamedEnrollmentTimeWithNoReasonReachesNoStoreLockOrEngine(t *testing.T) {
 	for name, want := range map[string]string{
 		"add root":           "add root " + writerRoot + " to tree " + writerTree,
 		"place":              "place " + writerChild + " in tree " + writerTree,
@@ -235,13 +229,11 @@ func TestTreeWriter_ANamedEnrollmentTimeWithNoReasonAppendsNothing(t *testing.T)
 		t.Run(name, func(t *testing.T) {
 			env := newWriterEnv()
 			call := treeWrites[name](t, env)
-			before := readWritten(t, env.events, env.store)
-			w, engine := env.writer()
+			w, engine := isolatedWriter(t)
 
 			err := call(w, testActor, " ")
 
 			require.EqualError(t, err, want+": the request names enrollment time 2026-09-23T12:00:00Z and gives no reason; nothing was appended")
-			assert.Equal(t, before, readWritten(t, env.events, env.store))
 			assert.Empty(t, engine.calls, "engine calls")
 		})
 	}

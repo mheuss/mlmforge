@@ -862,10 +862,7 @@ func TestTreeWriterReject_RefusesAReasonItCannotStoreUnchanged(t *testing.T) {
 		"a NUL byte":    {"sponsor\x00never enrolled", "holds a NUL byte"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			engine := newFakeWriterEngine()
-			// Any call to one of these stores panics.
-			w := NewTreeWriter(struct{ platform.EventStore }{}, struct{ TreeStore }{}, struct{ SnapshotStore }{},
-				engine, refusingLocker{t})
+			w, engine := isolatedWriter(t)
 			req := rejectRequest(writerOther)
 			req.Reason = tc.reason
 

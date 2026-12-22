@@ -414,6 +414,14 @@ func (e *writerEnv) writer(opts ...TreeWriterOption) (*TreeWriter, *fakeWriterEn
 	return NewTreeWriter(e.events, e.store, e.snapshots, engine, e.locker, opts...), engine
 }
 
+// isolatedWriter builds a TreeWriter whose stores panic on any call, and whose
+// locker fails t when it is asked for a lock.
+func isolatedWriter(t *testing.T) (*TreeWriter, *fakeWriterEngine) {
+	engine := newFakeWriterEngine()
+	return NewTreeWriter(struct{ platform.EventStore }{}, struct{ TreeStore }{}, struct{ SnapshotStore }{},
+		engine, refusingLocker{t}), engine
+}
+
 // mustAddRoot adds writerRoot as the root of writerTree through a writer.
 func mustAddRoot(t *testing.T, env *writerEnv, treeType string) {
 	t.Helper()

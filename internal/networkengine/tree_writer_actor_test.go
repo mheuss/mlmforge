@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -18,7 +19,7 @@ type treeCall func(w *TreeWriter, actor Actor, reason string) error
 // writeErr returns a write's error or its projection error.
 func writeErr(res WriteResult, err error) error { return errors.Join(err, res.ProjectionErr) }
 
-// treeWrites holds setups for writes to writerTree's stream.
+// treeWrites holds a setup for each write under test, by name.
 var treeWrites = map[string]func(t *testing.T, env *writerEnv) treeCall{
 	"add root": func(*testing.T, *writerEnv) treeCall {
 		return func(w *TreeWriter, actor Actor, reason string) error {
@@ -91,28 +92,30 @@ var treeWrites = map[string]func(t *testing.T, env *writerEnv) treeCall{
 
 func TestTreeWriter_EveryAppendRecordsItsActorAndReason(t *testing.T) {
 	for name, setup := range treeWrites {
-		t.Run(name, func(t *testing.T) {
-			env := newWriterEnv()
-			call := setup(t, env)
-			before := len(streamEvents(t, env.events, TreeStreamName(writerTree)))
-			actor := Actor{Type: ActorTypeAdmin, ID: uuid.NewString(), Verified: true, Permission: "tree." + name, RequestID: uuid.NewString()}
-			w, _ := env.writer()
+		for _, verified := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, verified %t", name, verified), func(t *testing.T) {
+				env := newWriterEnv()
+				call := setup(t, env)
+				before := len(streamEvents(t, env.events, TreeStreamName(writerTree)))
+				actor := Actor{Type: ActorTypeAdmin, ID: uuid.NewString(), Verified: verified, Permission: "tree." + name, RequestID: uuid.NewString()}
+				w, _ := env.writer()
 
-			require.NoError(t, call(w, actor, " because "))
+				require.NoError(t, call(w, actor, " because "))
 
-			events := streamEvents(t, env.events, TreeStreamName(writerTree))
-			require.Len(t, events, before+1)
-			want := treeEventMetadata{ActorType: ActorTypeAdmin, ActorID: actor.ID, ActorVerified: true, Permission: actor.Permission,
-				RequestID: actor.RequestID, Reason: "because"}
-			if name == "reject" {
-				want.Reason = ""
-				_, payload := rejectionIn(t, env)
-				assert.Equal(t, "because", payload.Reason)
-			}
-			var got treeEventMetadata
-			require.NoError(t, json.Unmarshal(events[before].Metadata, &got))
-			assert.Equal(t, want, got)
-		})
+				events := streamEvents(t, env.events, TreeStreamName(writerTree))
+				require.Len(t, events, before+1)
+				want := treeEventMetadata{ActorType: ActorTypeAdmin, ActorID: actor.ID, ActorVerified: verified, Permission: actor.Permission,
+					RequestID: actor.RequestID, Reason: "because"}
+				if name == "reject" {
+					want.Reason = ""
+					_, payload := rejectionIn(t, env)
+					assert.Equal(t, "because", payload.Reason)
+				}
+				var got treeEventMetadata
+				require.NoError(t, json.Unmarshal(events[before].Metadata, &got))
+				assert.Equal(t, want, got)
+			})
+		}
 	}
 }
 

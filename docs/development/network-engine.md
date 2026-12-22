@@ -1062,9 +1062,9 @@ A tree must rebuild the same with its metadata and without it. An event appended
 - The writer does not check that the permission matches the change, or that the ID belongs to an admin. The CLI records every actor as unverified.
 - A removal, a move and a drop from the holding tank need a reason. A root and a placement need one when the request names an enrollment time.
 - A reason must be valid UTF-8 with no NUL byte. A rejection's reason passes the same check.
-- A rejection keeps its reason in its payload.
+- A rejection keeps its reason in its payload, not in the metadata.
 - The writer reads its own clock for the time of a removal, a move or a drop. It reads it under the lock, after catch-up. No request can name that time.
-- With no `--enrolled-at`, `add-root` and `place` read the time before they wait for the tree lock. Two placements close together can record times out of stream order. A typed `--enrolled-at` can do the same. The tree's shape does not depend on these times. Pass-up commissions do: they rank a sponsor's recruits by `enrolled_at`, in whole seconds. Recruits in the same second rank by user ID.
+- With no `--enrolled-at`, `add-root` and `place` read the time before they wait for the tree lock. Two placements close together can record times out of stream order. A typed `--enrolled-at` can do the same. Two rules depend on these times, in whole seconds. A matrix `promote_earliest` removal promotes the child with the earliest `enrolled_at`, and a tie keeps the lowest slot. Pass-up commissions rank a sponsor's recruits by `enrolled_at`, and a tie ranks by user ID.
 
 ### Before the append
 

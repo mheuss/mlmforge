@@ -74,10 +74,10 @@ func TestPostgresAppend_QueuedBehindAWaitingRunSucceeds(t *testing.T) {
 	onEachIsolation(t, func(t *testing.T, base *pgxpool.Pool, isolation string) {
 		finish := holdAppend(t, base, isolation, "tree-a")
 		runPool, runApp := isolationPool(t, isolation)
+		queuedPool, queuedApp := isolationPool(t, isolation)
+
 		run := startSafePosition(t, runPool)
 		waitForAppLockWaiters(t, base, runApp, 1)
-
-		queuedPool, queuedApp := isolationPool(t, isolation)
 		queued := startAppend(t, queuedPool, "tree-a", 1)
 		waitForAppLockWaiters(t, base, queuedApp, 1)
 		finish()
@@ -94,11 +94,11 @@ func TestPostgresSafePosition_StopsWaitingAtItsLimitAndLetsQueuedAppendsThrough(
 	base := pgContainer.NewPool(t)
 	finish := holdAppend(t, base, "read committed", "tree-a")
 	runPool, runApp := isolationPool(t, "read committed")
+	queuedPool, queuedApp := isolationPool(t, "read committed")
 
 	start := time.Now()
 	run := startSafePosition(t, runPool)
 	waitForAppLockWaiters(t, base, runApp, 1)
-	queuedPool, queuedApp := isolationPool(t, "read committed")
 	queued := startAppend(t, queuedPool, "tree-b", 0)
 	waitForAppLockWaiters(t, base, queuedApp, 1)
 

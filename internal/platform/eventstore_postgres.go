@@ -252,7 +252,10 @@ func (s *PostgresEventStore) SafePosition(ctx context.Context) (int64, error) {
 	if err := tx.QueryRow(ctx, highestPositionSQL).Scan(&position); err != nil {
 		return 0, fmt.Errorf("read the highest position: %w", err)
 	}
-	return position, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit after reading the highest position: %w", err)
+	}
+	return position, nil
 }
 
 // lockOutAppends takes the append lock exclusively until tx ends.

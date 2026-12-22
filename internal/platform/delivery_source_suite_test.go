@@ -133,7 +133,14 @@ func testDeliverySource(t *testing.T, newStore func(t *testing.T) deliverySource
 		require.ErrorIs(t, err, context.Canceled)
 		_, err = s.ReadRange(cancelled, []string{"tree"}, 0, 1, 0)
 		require.ErrorIs(t, err, context.Canceled)
-		_, err = s.ReadRange(cancelled, []string{"tr\x00ee"}, 0, 1, 0)
+	})
+
+	t.Run("an invalid category is reported ahead of a cancelled context", func(t *testing.T) {
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+
+		_, err := newStore(t).ReadRange(cancelled, []string{"tr\x00ee"}, 0, 1, 0)
+
 		require.ErrorContains(t, err, "eventstore: category")
 		require.NotErrorIs(t, err, context.Canceled)
 	})

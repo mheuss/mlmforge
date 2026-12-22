@@ -12,8 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// eventsInsert matches SQL that inserts into the events table. It cannot see
-// SQL assembled from parts, or a write that is not an INSERT, such as COPY.
+// eventsInsert matches SQL that inserts into the events table, unqualified or
+// in the public schema. It cannot see SQL assembled from parts, or a write that
+// is not an INSERT, such as COPY.
 var eventsInsert = regexp.MustCompile(`(?i)\binsert\s+into\s+(?:[\\"]*public[\\"]*\s*\.\s*)?[\\"]*events\b`)
 
 func TestEventsInsert_MatchesOnlyTheEventsTable(t *testing.T) {

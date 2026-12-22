@@ -291,9 +291,20 @@ func TestReplayStream_TheTreeDoesNotDependOnTheMetadata(t *testing.T) {
 	mustPlace(t, env, writerChild, intPtr(0))
 	w, _ := env.writer()
 	require.NoError(t, writeErr(w.PlaceFromTank(context.Background(), fromTank(fromTankS, "", nil))))
-	mustDrop(t, env, fromTankX)
+	drop := mustDrop(t, env, fromTankX)
 	stream := TreeStreamName(writerTree)
+	refused := absentSponsorPlacement()
+	refused.UserID, refused.TreeType, refused.Position = testUserUUID(4), treeTypeMatrix, intPtr(2)
+	payload, err := json.Marshal(refused)
+	require.NoError(t, err)
+	stuck := platform.NewEvent{ID: uuid.NewString(), Type: EventTypeNodePlaced, Payload: payload, Metadata: json.RawMessage(`{}`)}
+	require.NoError(t, env.events.Append(context.Background(), stream, drop.Version, []platform.NewEvent{stuck}))
+	w, _ = env.writer()
+	rejected, err := w.Reject(context.Background(), rejectRequest(stuck.ID))
+	require.NoError(t, err)
+	require.NoError(t, rejected.ProjectionErr)
 	stored := streamEvents(t, env.events, stream)
+	require.Equal(t, EventTypeEventRejected, stored[len(stored)-1].Type)
 	for _, ev := range stored {
 		require.NotNil(t, ev.Metadata, "metadata at version %d", ev.Version)
 	}

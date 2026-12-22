@@ -7,8 +7,8 @@ const (
 	TreeLockNamespace int32 = 0x74726565
 	// MigrateLockNamespace spells "migr" in ASCII.
 	MigrateLockNamespace int32 = 0x6d696772
-	// AppendLockNamespace spells "appd" in ASCII. A transaction that inserts into
-	// events without holding this lock shared can have its event skipped by delivery.
+	// AppendLockNamespace spells "appd" in ASCII. Take it shared before inserting
+	// into events, so that an exclusive holder knows no insert is open.
 	AppendLockNamespace int32 = 0x61707064
 )
 

@@ -39,8 +39,8 @@ func TestEventsInsert_MatchesOnlyTheEventsTable(t *testing.T) {
 	}
 }
 
-// An insert that does not hold the shared append lock can have its event
-// skipped by delivery, with no error anywhere.
+// An insert into events must hold the shared append lock. Keeping every insert
+// in one file keeps that easy to check.
 func TestOnlyTheEventStoreInsertsIntoEvents(t *testing.T) {
 	root := filepath.Dir(FindMigrationsDir(t))
 	var inserts []string

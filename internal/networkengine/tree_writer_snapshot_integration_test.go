@@ -23,7 +23,7 @@ func (it *writerIntegration) seedPlacements(t *testing.T, tree, root string, fro
 		user := testUserUUID(int(v))
 		p := NodePlacedPayload{TreeID: tree, UserID: user, ParentID: root, SponsorID: root,
 			TreeType: treeTypeUnilevel, EnrolledAt: writeTime.Add(time.Duration(v) * time.Second)}
-		ev, err := newTreeEvent(EventTypeNodePlaced, p)
+		ev, err := newTreeEvent(EventTypeNodePlaced, p, nil)
 		require.NoError(t, err)
 		require.NoError(t, it.events.Append(ctx, stream, v-1, []platform.NewEvent{ev}))
 		parent := root
@@ -104,7 +104,7 @@ func TestTreeWriterSnapshot_AStraySnapshotOfARejectedEventIsDeletedAtLoad(t *tes
 	rejected := read[0]
 	rejection, err := newTreeEvent(EventTypeEventRejected, EventRejectedPayload{TreeID: tree,
 		RejectedEventID: rejected.ID, RejectedVersion: rejected.Version, RejectedType: rejected.Type,
-		Reason: "appended by the test"})
+		Reason: "appended by the test"}, nil)
 	require.NoError(t, err)
 	require.NoError(t, it.events.Append(ctx, stream, snapshotInterval, []platform.NewEvent{rejection}))
 	require.NoError(t, it.store.ProjectRejection(ctx, tree, rejected.ID, testNodeUUID(90), snapshotInterval+1))

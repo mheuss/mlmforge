@@ -96,7 +96,7 @@ func appendForeign(t *testing.T, it *writerIntegration, tree, eventType string, 
 	last, err := it.events.ReadLastEvent(ctx, stream)
 	require.NoError(t, err)
 	require.NotNil(t, last, "stream %s is empty", stream)
-	ev, err := newTreeEvent(eventType, payload)
+	ev, err := newTreeEvent(eventType, payload, nil)
 	require.NoError(t, err)
 	require.NoError(t, it.events.Append(ctx, stream, last.Version, []platform.NewEvent{ev}))
 	stored, err := it.events.ReadStream(ctx, stream, last.Version+1, 1)

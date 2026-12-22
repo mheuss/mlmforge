@@ -169,6 +169,10 @@ func NewTreeWriter(events platform.EventStore, store TreeStore, snapshots Snapsh
 
 // AddRoot appends a tree.root_added event and projects it.
 func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult, error) {
+	meta, err := newTreeEventMetadata(r.Actor, r.Reason)
+	if err != nil {
+		return WriteResult{}, err
+	}
 	treeID, err := parseRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
@@ -214,7 +218,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 				width, spillover := shape.width, shape.spillover
 				payload.MatrixWidth, payload.MatrixSpillover = &width, &spillover
 			}
-			event, err := newTreeEvent(EventTypeRootAdded, payload)
+			event, err := newTreeEvent(EventTypeRootAdded, payload, meta)
 			return event, w.checkChange(tree, rootSteps(payload)), err
 		},
 	}
@@ -238,6 +242,10 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 
 // Place appends a tree.node_placed event and projects it.
 func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, error) {
+	meta, err := newTreeEventMetadata(r.Actor, r.Reason)
+	if err != nil {
+		return WriteResult{}, err
+	}
 	treeID, err := parseRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
@@ -270,7 +278,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 		return WriteResult{}, err
 	}
 	if r.ParentID == "" {
-		return w.placeBySpillover(ctx, treeID, shape, userID.String(), sponsorID.String(), r.EnrolledAt)
+		return w.placeBySpillover(ctx, treeID, shape, userID.String(), sponsorID.String(), r.EnrolledAt, meta)
 	}
 	payload := NodePlacedPayload{
 		TreeID:     tree,
@@ -292,7 +300,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 		treeID: treeID,
 		shape:  shape,
 		build: func(treeShape) (platform.NewEvent, writeCheck, error) {
-			event, err := newTreeEvent(EventTypeNodePlaced, payload)
+			event, err := newTreeEvent(EventTypeNodePlaced, payload, meta)
 			fits := w.checkChange(tree, placedSteps(payload))
 			return event, func(ctx context.Context) error {
 				if err := w.refuseTanked(ctx, tree, payload.UserID); err != nil {
@@ -307,7 +315,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 // placeBySpillover appends a tree.node_placed at the slot the tree's policy
 // chooses below sponsor, and projects it.
 func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, shape treeShape, user, sponsor string,
-	at time.Time) (WriteResult, error) {
+	at time.Time, meta json.RawMessage) (WriteResult, error) {
 	tree := treeID.String()
 	for _, f := range []struct{ name, value string }{{"user_id", user}, {"sponsor_id", sponsor}} {
 		if err := checkCanonicalID("node_placed", tree, f.name, f.value, false); err != nil {
@@ -318,7 +326,7 @@ func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, sha
 		treeID: treeID,
 		shape:  shape,
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
-			return w.planSpillover(ctx, tree, shape, user, sponsor, at)
+			return w.planSpillover(ctx, tree, shape, user, sponsor, at, meta)
 		},
 	})
 }
@@ -326,7 +334,7 @@ func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, sha
 // planSpillover returns the event that places user at the slot the policy
 // chooses below sponsor in the loaded tree, and the check that it would apply.
 func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeShape, user, sponsor string,
-	at time.Time) (platform.NewEvent, writeCheck, error) {
+	at time.Time, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	if err := w.refuseTanked(ctx, tree, user); err != nil {
 		return platform.NewEvent{}, nil, err
 	}
@@ -345,7 +353,7 @@ func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeS
 	if err := checkNodePlacedShape(payload); err != nil {
 		return platform.NewEvent{}, nil, refused(err)
 	}
-	event, err := newTreeEvent(EventTypeNodePlaced, payload)
+	event, err := newTreeEvent(EventTypeNodePlaced, payload, meta)
 	return event, w.checkChange(tree, placedSteps(payload)), err
 }
 
@@ -428,6 +436,10 @@ func checkPlaceRequest(treeType, tree, user, parent string, position *int) error
 // Remove plans a removal, appends it as a tree.nodes_changed event and
 // projects it.
 func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, error) {
+	meta, err := newTreeEventMetadata(r.Actor, r.Reason)
+	if err != nil {
+		return WriteResult{}, err
+	}
 	treeID, err := parseRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
@@ -461,7 +473,7 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 		treeID: treeID,
 		shape:  shape,
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
-			return w.planRemoval(ctx, tree, shape, userID.String(), mode, r.RemovedAt)
+			return w.planRemoval(ctx, tree, shape, userID.String(), mode, r.RemovedAt, meta)
 		},
 	})
 }
@@ -469,7 +481,7 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 // planRemoval returns the event that removes user from the loaded tree, and
 // the check that it would apply.
 func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeShape, user string, mode RemovalMode,
-	at time.Time) (platform.NewEvent, writeCheck, error) {
+	at time.Time, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	refused := func(err error) error {
 		return fmt.Errorf("plan the removal of %s from tree %s: %w; nothing was appended", user, tree, err)
 	}
@@ -489,12 +501,16 @@ func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeSha
 	if err := checkNodesChangedShape(payload, shape.treeType); err != nil {
 		return platform.NewEvent{}, nil, refused(err)
 	}
-	event, err := newTreeEvent(EventTypeNodesChanged, payload)
+	event, err := newTreeEvent(EventTypeNodesChanged, payload, meta)
 	return event, w.checkChange(tree, steps), err
 }
 
 // Move appends one operator move as a tree.nodes_changed event and projects it.
 func (w *TreeWriter) Move(ctx context.Context, r MoveRequest) (WriteResult, error) {
+	meta, err := newTreeEventMetadata(r.Actor, r.Reason)
+	if err != nil {
+		return WriteResult{}, err
+	}
 	treeID, err := parseRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
@@ -522,7 +538,7 @@ func (w *TreeWriter) Move(ctx context.Context, r MoveRequest) (WriteResult, erro
 		treeID: treeID,
 		shape:  shape,
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
-			return w.planMove(ctx, tree, shape, user, parent, r.Position, r.MovedAt)
+			return w.planMove(ctx, tree, shape, user, parent, r.Position, r.MovedAt, meta)
 		},
 	})
 }
@@ -530,7 +546,7 @@ func (w *TreeWriter) Move(ctx context.Context, r MoveRequest) (WriteResult, erro
 // planMove returns the event that moves user under parent in the loaded tree,
 // and the check that it would apply.
 func (w *TreeWriter) planMove(ctx context.Context, tree string, shape treeShape, user, parent string, position *int,
-	at time.Time) (platform.NewEvent, writeCheck, error) {
+	at time.Time, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	refused := func(err error) error {
 		return fmt.Errorf("plan the move of %s in tree %s: %w; nothing was appended", user, tree, err)
 	}
@@ -554,7 +570,7 @@ func (w *TreeWriter) planMove(ctx context.Context, tree string, shape treeShape,
 			return platform.NewEvent{}, nil, refused(fmt.Errorf("%s is already in slot %d under %s", user, *position, parent))
 		}
 	}
-	event, err := newTreeEvent(EventTypeNodesChanged, payload)
+	event, err := newTreeEvent(EventTypeNodesChanged, payload, meta)
 	return event, w.checkChange(tree, steps), err
 }
 
@@ -1388,10 +1404,10 @@ func (w *TreeWriter) project(ctx context.Context, stream string, shape treeShape
 }
 
 // newTreeEvent builds an event with a new ID.
-func newTreeEvent(eventType string, payload any) (platform.NewEvent, error) {
+func newTreeEvent(eventType string, payload any, meta json.RawMessage) (platform.NewEvent, error) {
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return platform.NewEvent{}, fmt.Errorf("marshal %s payload: %w", eventType, err)
 	}
-	return platform.NewEvent{ID: uuid.NewString(), Type: eventType, Payload: data}, nil
+	return platform.NewEvent{ID: uuid.NewString(), Type: eventType, Payload: data, Metadata: meta}, nil
 }

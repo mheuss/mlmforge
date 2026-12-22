@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -22,6 +23,10 @@ type PlaceFromTankRequest struct {
 // PlaceFromTank appends a tree.node_placed for a user in the holding tank, with
 // the sponsor the tree's policy chooses, and projects it.
 func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) (WriteResult, error) {
+	meta, err := newTreeEventMetadata(r.Actor, r.Reason)
+	if err != nil {
+		return WriteResult{}, err
+	}
 	treeID, err := parseRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
@@ -73,7 +78,7 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 		treeID: treeID,
 		shape:  shape,
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
-			return w.planFromTank(ctx, tree, shape, user, parent, r.Position)
+			return w.planFromTank(ctx, tree, shape, user, parent, r.Position, meta)
 		},
 	})
 }
@@ -81,7 +86,7 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 // planFromTank returns the event that places user from the holding tank of the
 // loaded tree, and the check that it would apply.
 func (w *TreeWriter) planFromTank(ctx context.Context, tree string, shape treeShape, user, parent string,
-	position *int) (platform.NewEvent, writeCheck, error) {
+	position *int, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	refused := func(err error) error {
 		return fmt.Errorf("plan the placement of %s from the holding tank of tree %s: %w; nothing was appended",
 			user, tree, err)
@@ -112,7 +117,7 @@ func (w *TreeWriter) planFromTank(ctx context.Context, tree string, shape treeSh
 	if err := checkNodePlacedShape(payload); err != nil {
 		return platform.NewEvent{}, nil, refused(err)
 	}
-	event, err := newTreeEvent(EventTypeNodePlaced, payload)
+	event, err := newTreeEvent(EventTypeNodePlaced, payload, meta)
 	return event, w.checkChange(tree, placedSteps(payload)), err
 }
 

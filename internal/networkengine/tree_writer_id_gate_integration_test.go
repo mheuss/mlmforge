@@ -76,7 +76,7 @@ func TestTreeWriterReject_ClearsAForeignFirstRootWhoseUserIsNotCanonical(t *test
 	tree, root := testTreeUUID(9335), testUserUUID(1)
 	stream := TreeStreamName(tree)
 	ev, err := newTreeEvent(EventTypeRootAdded, RootAddedPayload{TreeID: tree, UserID: "nope", SponsorID: root,
-		TreeType: treeTypeUnilevel, EnrolledAt: writeTime})
+		TreeType: treeTypeUnilevel, EnrolledAt: writeTime}, nil)
 	require.NoError(t, err)
 	require.NoError(t, it.events.Append(ctx, stream, 0, []platform.NewEvent{ev}))
 	foreign, err := it.events.ReadLastEvent(ctx, stream)

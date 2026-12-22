@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -20,6 +21,10 @@ type TankDropRequest struct {
 // DropFromTank appends a tree.tank_entry_dropped for a user with an active
 // holding-tank entry, and projects it.
 func (w *TreeWriter) DropFromTank(ctx context.Context, r TankDropRequest) (WriteResult, error) {
+	meta, err := newTreeEventMetadata(r.Actor, r.Reason)
+	if err != nil {
+		return WriteResult{}, err
+	}
 	treeID, err := parseRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
@@ -50,14 +55,14 @@ func (w *TreeWriter) DropFromTank(ctx context.Context, r TankDropRequest) (Write
 		treeID: treeID,
 		shape:  shape,
 		plan: func(ctx context.Context, _ treeShape) (platform.NewEvent, writeCheck, error) {
-			return w.planDrop(ctx, payload)
+			return w.planDrop(ctx, payload, meta)
 		},
 	})
 }
 
 // planDrop returns the event that drops payload's user from the holding tank,
 // and a check that always passes.
-func (w *TreeWriter) planDrop(ctx context.Context, payload TankEntryDroppedPayload) (platform.NewEvent, writeCheck, error) {
+func (w *TreeWriter) planDrop(ctx context.Context, payload TankEntryDroppedPayload, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	refused := func(err error) error {
 		return fmt.Errorf("plan the drop of %s from the holding tank of tree %s: %w; nothing was appended",
 			payload.UserID, payload.TreeID, err)
@@ -70,6 +75,6 @@ func (w *TreeWriter) planDrop(ctx context.Context, payload TankEntryDroppedPaylo
 		return platform.NewEvent{}, nil, refused(&PolicyRefusal{Code: policyCodeUserNotInHoldingTank,
 			Message: fmt.Sprintf("user %s has no active holding-tank entry", payload.UserID)})
 	}
-	event, err := newTreeEvent(EventTypeTankEntryDropped, payload)
+	event, err := newTreeEvent(EventTypeTankEntryDropped, payload, meta)
 	return event, func(context.Context) error { return nil }, err
 }

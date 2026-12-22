@@ -80,6 +80,32 @@ fn find_board_plan_structure<'a>(
     })
 }
 
+/// Reads the optional `upline` param as a list of UUIDs.
+fn parse_upline(params: &serde_json::Value, request_id: &str) -> Result<Vec<Uuid>, Response> {
+    let refuse =
+        |message: String| Response::error(request_id.to_string(), "INVALID_PARAMS", message);
+    match params.get("upline") {
+        None | Some(serde_json::Value::Null) => Ok(Vec::new()),
+        Some(serde_json::Value::Array(entries)) => entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                entry
+                    .as_str()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .ok_or_else(|| {
+                        refuse(format!(
+                            "upline entry {index} is not a UUID string: {entry}"
+                        ))
+                    })
+            })
+            .collect(),
+        Some(other) => Err(refuse(format!(
+            "upline must be an array of UUID strings, got {other}"
+        ))),
+    }
+}
+
 /// Maps a `BoardPlanError` to a `Response` with an appropriate error code.
 fn board_plan_error_to_response(
     request_id: &str,
@@ -92,9 +118,11 @@ fn board_plan_error_to_response(
         network_engine::board_plan::BoardPlanError::MemberAwaitingReassignment(_) => {
             "MEMBER_AWAITING_REASSIGNMENT"
         }
-        network_engine::board_plan::BoardPlanError::SponsorNotFound(_) => "SPONSOR_NOT_FOUND",
         network_engine::board_plan::BoardPlanError::BoardNotFound(_) => "BOARD_NOT_FOUND",
         network_engine::board_plan::BoardPlanError::MemberNotFound(_) => "MEMBER_NOT_FOUND",
+        network_engine::board_plan::BoardPlanError::NilSponsor(_)
+        | network_engine::board_plan::BoardPlanError::UplineWithoutSponsor { .. }
+        | network_engine::board_plan::BoardPlanError::InvalidUpline { .. } => "INVALID_PARAMS",
         network_engine::board_plan::BoardPlanError::NoBoardsAvailable => "NO_BOARDS_AVAILABLE",
         network_engine::board_plan::BoardPlanError::BoardFull { .. } => "BOARD_FULL",
         network_engine::board_plan::BoardPlanError::InvalidDimensions { .. } => {
@@ -148,7 +176,7 @@ pub(crate) fn handle_create_board_plan(state: &mut WorkerState, request: &Reques
 
 /// Adds a member to a board plan structure.
 ///
-/// Params: structure, user_id, sponsor_id, timestamp.
+/// Params: structure, user_id, sponsor_id, optional upline, timestamp.
 pub(crate) fn handle_board_add_member(state: &mut WorkerState, request: &Request) -> Response {
     let params = match parse_params(request) {
         Ok(p) => p,
@@ -164,6 +192,10 @@ pub(crate) fn handle_board_add_member(state: &mut WorkerState, request: &Request
     };
     let sponsor_id = match parse_uuid(&params, "sponsor_id", &request.id) {
         Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    let upline = match parse_upline(&params, &request.id) {
+        Ok(u) => u,
         Err(resp) => return resp,
     };
     let timestamp = match params.get("timestamp").and_then(|v| v.as_i64()) {
@@ -182,7 +214,7 @@ pub(crate) fn handle_board_add_member(state: &mut WorkerState, request: &Request
         Err(resp) => return resp,
     };
 
-    match engine.add_member(user_id, sponsor_id, timestamp) {
+    match engine.add_member(user_id, sponsor_id, &upline, timestamp) {
         Ok(result) => Response::success(request.id.clone(), &result),
         Err(e) => board_plan_error_to_response(&request.id, e),
     }
@@ -590,5 +622,23 @@ mod tests {
             &calculate_request(),
         );
         assert!(resp.ok);
+    }
+
+    #[test]
+    fn calculate_refuses_an_event_without_an_outcome() {
+        let request: Request = serde_json::from_str(
+            r#"{"id":"bp-2","op":"board_calculate_commissions","params":{"structure":"BoardTest","cycle_events":[{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-000000000001","new_boards":[],"re_entry_board":null}],"period_cycle_counts":{}}}"#,
+        )
+        .unwrap();
+
+        let resp = handle_board_calculate_commissions(&state_with_base_currency("USD"), &request);
+
+        let err = resp.error.expect("expected an error response");
+        assert_eq!(err.code, "INVALID_PARAMS");
+        assert!(
+            err.message.contains("cycled_member_outcome"),
+            "{}",
+            err.message
+        );
     }
 }

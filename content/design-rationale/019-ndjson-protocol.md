@@ -84,7 +84,7 @@ which maps every `TreeError` variant, plus a few handler-level checks.
 | `CANNOT_REMOVE_ROOT` | Cannot remove the root node |
 | `TREE_EMPTY` | Operation requires at least one node and the tree has none |
 | `INVALID_WIDTH` | Configured matrix width is not valid |
-| `SPONSOR_NOT_FOUND` | Named sponsor does not exist. Also raised by board and streamline placement |
+| `SPONSOR_NOT_FOUND` | Named sponsor does not exist. Also raised by streamline placement |
 | `UNSUPPORTED_SPILLOVER` | The requested spillover strategy is not implemented for this tree type |
 | `SPONSORLESS_WITH_RECRUITS` | Cannot remove a node whose recruits outlive it when no sponsor of its own does. See [030](030-sponsor-continuity-on-removal.md) |
 | `SPONSOR_CYCLE` | A sponsor chain did not reach an end within the number of slots in the tree |

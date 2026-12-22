@@ -18,6 +18,18 @@ pub struct AddMemberResult {
     pub cycle_events: Vec<CycleEvent>,
 }
 
+/// What happened to the member a cycle moved out of the top position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CycledMemberOutcome {
+    /// Seated on `re_entry_board`.
+    Reentered,
+    /// Queued for a seat.
+    Waiting,
+    /// Left the boards. Re-entry is off.
+    Finished,
+}
+
 /// A single cycle event. Produced when a board cycles and its top
 /// position leaves.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,8 +43,11 @@ pub struct CycleEvent {
     /// New boards created from the split.
     pub new_boards: Vec<Uuid>,
 
-    /// The board the cycled member re-entered, if re-entry is enabled.
+    /// The board the cycled member re-entered, if any.
     pub re_entry_board: Option<Uuid>,
+
+    /// What happened to `cycled_member`.
+    pub cycled_member_outcome: CycledMemberOutcome,
 }
 
 /// Result of removing a member from a board.

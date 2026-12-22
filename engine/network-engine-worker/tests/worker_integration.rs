@@ -3547,7 +3547,7 @@ fn board_calculate_writes_the_same_bytes_in_every_worker() {
     let events = (1..=4)
         .map(|i| {
             format!(
-                r#"{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-00000000000{i}","new_boards":[],"re_entry_board":null}}"#
+                r#"{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-00000000000{i}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}"#
             )
         })
         .collect::<Vec<_>>()
@@ -3782,7 +3782,7 @@ fn board_calculate_ignores_request_scoped_config() {
     let events = (0..4)
         .map(|_| {
             format!(
-                r#"{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null}}"#,
+                r#"{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}"#,
                 ROOT
             )
         })
@@ -3866,7 +3866,7 @@ fn board_calculate_ignores_malformed_request_config() {
     // before changing this.
     let bogus = r#""config":42,"#;
     let request = format!(
-        r#"{{"id":"bp-bogus","op":"board_calculate_commissions","params":{{{}"structure":"{}","cycle_events":[{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null}}],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-bogus","op":"board_calculate_commissions","params":{{{}"structure":"{}","cycle_events":[{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}],"period_cycle_counts":{{}}}}}}"#,
         bogus, BP_STRUCTURE, ROOT
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -8325,4 +8325,139 @@ fn no_profile_in_the_workspace_sets_panic_abort() {
             );
         }
     }
+}
+
+#[test]
+fn board_add_member_treats_absent_null_and_empty_upline_alike() {
+    let mut worker = common::spawn_worker();
+    let config = serde_json::json!({
+        "cycle_commission": 500.0, "re_entry_enabled": true,
+        "re_entry_position": "sponsor_board", "max_cycles_per_period": 4,
+        "max_cascade_depth": 10, "stall_threshold_periods": 3,
+        "inactive_compression": false
+    });
+    let root = "cccccccc-0000-0000-0000-000000000001";
+    let member = "cccccccc-0000-0000-0000-000000000002";
+    let mut positions = Vec::new();
+    for (name, upline) in [
+        ("UpAbsent", None),
+        ("UpNull", Some(serde_json::Value::Null)),
+        ("UpEmpty", Some(serde_json::json!([]))),
+    ] {
+        let create = serde_json::json!({
+            "id": "c", "op": "create_board_plan",
+            "params": { "structure": name, "width": 2, "height": 1, "config": config, "timestamp": 0 }
+        });
+        assert!(common::send_receive(&mut worker, &create.to_string()).contains(r#""ok":true"#));
+        let first = serde_json::json!({
+            "id": "a1", "op": "board_add_member",
+            "params": { "structure": name, "user_id": root, "sponsor_id": root, "timestamp": 1 }
+        });
+        assert!(common::send_receive(&mut worker, &first.to_string()).contains(r#""ok":true"#));
+        let mut params = serde_json::json!({
+            "structure": name, "user_id": member, "sponsor_id": root, "timestamp": 2
+        });
+        if let Some(value) = upline {
+            params["upline"] = value;
+        }
+        let add = serde_json::json!({ "id": "a2", "op": "board_add_member", "params": params });
+        let resp: serde_json::Value =
+            serde_json::from_str(&common::send_receive(&mut worker, &add.to_string())).unwrap();
+        assert_eq!(resp["ok"], true, "{name}: {resp}");
+        positions.push(resp["result"]["position"].clone());
+    }
+    assert_eq!(positions, vec![serde_json::json!(1); 3]);
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn board_add_member_refuses_a_malformed_upline() {
+    let mut worker = common::spawn_worker();
+    let create = serde_json::json!({
+        "id": "c", "op": "create_board_plan",
+        "params": {
+            "structure": "UpBad", "width": 2, "height": 1, "timestamp": 0,
+            "config": {
+                "cycle_commission": 500.0, "re_entry_enabled": true,
+                "re_entry_position": "bottom", "max_cycles_per_period": 4,
+                "max_cascade_depth": 10, "stall_threshold_periods": 3,
+                "inactive_compression": false
+            }
+        }
+    });
+    assert!(common::send_receive(&mut worker, &create.to_string()).contains(r#""ok":true"#));
+    let member = "cccccccc-0000-0000-0000-000000000002";
+    let sponsor = "cccccccc-0000-0000-0000-000000000001";
+    let other = "cccccccc-0000-0000-0000-000000000003";
+    let nil = "00000000-0000-0000-0000-000000000000";
+    for (label, sponsor_id, upline, expected) in [
+        (
+            "not an array",
+            sponsor,
+            serde_json::json!("x"),
+            "upline must be an array",
+        ),
+        (
+            "not a uuid",
+            sponsor,
+            serde_json::json!(["x"]),
+            "upline entry 0",
+        ),
+        (
+            "nil entry",
+            sponsor,
+            serde_json::json!([nil]),
+            "the nil UUID",
+        ),
+        (
+            "joining member",
+            sponsor,
+            serde_json::json!([member]),
+            "the joining member",
+        ),
+        (
+            "sponsor in upline",
+            sponsor,
+            serde_json::json!([sponsor]),
+            "the sponsor_id",
+        ),
+        (
+            "repeat",
+            sponsor,
+            serde_json::json!([other, other]),
+            "which also appears at entry 0",
+        ),
+        (
+            "nil sponsor",
+            nil,
+            serde_json::json!([]),
+            "names the nil UUID as sponsor_id",
+        ),
+        (
+            "self with upline",
+            member,
+            serde_json::json!([other]),
+            "names themselves as sponsor_id",
+        ),
+    ] {
+        let add = serde_json::json!({
+            "id": "a", "op": "board_add_member",
+            "params": { "structure": "UpBad", "user_id": member, "sponsor_id": sponsor_id, "upline": upline, "timestamp": 1 }
+        });
+        let resp: serde_json::Value =
+            serde_json::from_str(&common::send_receive(&mut worker, &add.to_string())).unwrap();
+        assert_eq!(resp["error"]["code"], "INVALID_PARAMS", "{label}: {resp}");
+        assert!(
+            resp["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(expected),
+            "{label}: {resp}"
+        );
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
 }

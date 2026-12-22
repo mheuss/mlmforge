@@ -9,8 +9,10 @@ use crate::config::board_plan::{BoardPlanConfig, ReEntryPosition};
 use crate::snapshot::{MAX_RESTORED_BOARD_SEQ, SnapshotConsistencyError};
 
 use super::board::{self, Board};
-use super::error::BoardPlanError;
-use super::types::{AddMemberResult, BoardSummary, CycleEvent, RemoveMemberResult};
+use super::error::{BoardPlanError, UplineFault};
+use super::types::{
+    AddMemberResult, BoardSummary, CycleEvent, CycledMemberOutcome, RemoveMemberResult,
+};
 
 /// Manages all boards for a single board plan structure.
 ///
@@ -37,7 +39,7 @@ pub struct BoardPlanEngine {
     /// Maps each member to their sponsor.
     sponsor_map: HashMap<Uuid, Uuid>,
 
-    /// Members displaced by dissolution who need reassignment.
+    /// Members waiting for a seat.
     displaced_members: Vec<Uuid>,
 
     /// The `seq` the next new board receives.
@@ -374,16 +376,11 @@ impl BoardPlanEngine {
     }
 
     /// Adds a member to a board.
-    ///
-    /// Validates the member is neither placed nor awaiting reassignment, and
-    /// that the sponsor exists.
-    /// First member is bootstrapped automatically. Displaced members are
-    /// placed before the new member. Placement board depends on the
-    /// configured `re_entry_position`.
     pub fn add_member(
         &mut self,
         user_id: Uuid,
         sponsor_id: Uuid,
+        upline: &[Uuid],
         timestamp: i64,
     ) -> Result<AddMemberResult, BoardPlanError> {
         // Validate: member not already on a board, and not waiting for one.
@@ -395,16 +392,8 @@ impl BoardPlanEngine {
         if self.displaced_members.contains(&user_id) {
             return Err(BoardPlanError::MemberAwaitingReassignment(user_id));
         }
+        Self::check_join(user_id, sponsor_id, upline)?;
 
-        // The first member's sponsor is not enrolled, so only later adds
-        // check it.
-        let bootstrap = self.member_boards.is_empty() && self.sponsor_map.is_empty();
-        if !bootstrap
-            && !self.member_boards.contains_key(&sponsor_id)
-            && !self.displaced_members.contains(&sponsor_id)
-        {
-            return Err(BoardPlanError::SponsorNotFound(sponsor_id));
-        }
         if self.boards.is_empty() {
             return Err(BoardPlanError::NoBoardsAvailable);
         }
@@ -417,7 +406,10 @@ impl BoardPlanEngine {
         self.place_displaced_members(timestamp, &mut cycle_events);
 
         // Find the board to place this member on.
-        let board_id = self.find_placement_board(sponsor_id)?;
+        let candidates: Vec<Uuid> = std::iter::once(sponsor_id)
+            .chain(upline.iter().copied())
+            .collect();
+        let board_id = self.find_placement_board(&candidates)?;
 
         // Place member at first open slot.
         let board = self
@@ -445,27 +437,55 @@ impl BoardPlanEngine {
         })
     }
 
-    /// Finds the board to place a member on based on config.
-    ///
-    /// With `Bottom` mode, returns the oldest board with an opening.
-    /// With `SponsorBoard` mode, tries the sponsor's current board
-    /// first. Falls back to the oldest board if the sponsor's board
-    /// is full or the sponsor has no board.
-    fn find_placement_board(&self, sponsor_id: Uuid) -> Result<Uuid, BoardPlanError> {
-        match self.config.re_entry_position {
-            ReEntryPosition::Bottom => self.oldest_board_with_opening(),
-            ReEntryPosition::SponsorBoard => {
-                if let Some(&sponsor_board_id) = self.member_boards.get(&sponsor_id) {
-                    if let Some(board) = self.boards.get(&sponsor_board_id) {
-                        if board.first_open_position().is_some() {
-                            return Ok(sponsor_board_id);
-                        }
-                    }
-                }
-                // Fall back to oldest board with opening.
-                self.oldest_board_with_opening()
+    /// Refuses a join whose sponsor or upline cannot describe a real sponsor line.
+    fn check_join(user_id: Uuid, sponsor_id: Uuid, upline: &[Uuid]) -> Result<(), BoardPlanError> {
+        if sponsor_id.is_nil() {
+            return Err(BoardPlanError::NilSponsor(user_id));
+        }
+        if sponsor_id == user_id && !upline.is_empty() {
+            return Err(BoardPlanError::UplineWithoutSponsor {
+                user_id,
+                entries: upline.len(),
+            });
+        }
+        let mut first_seen: HashMap<Uuid, usize> = HashMap::with_capacity(upline.len());
+        for (index, &entry) in upline.iter().enumerate() {
+            let fault = if entry.is_nil() {
+                Some(UplineFault::Nil)
+            } else if entry == user_id {
+                Some(UplineFault::JoiningMember)
+            } else if entry == sponsor_id {
+                Some(UplineFault::Sponsor)
+            } else {
+                first_seen
+                    .get(&entry)
+                    .map(|&first_index| UplineFault::Repeat { first_index })
+            };
+            first_seen.entry(entry).or_insert(index);
+            if let Some(fault) = fault {
+                return Err(BoardPlanError::InvalidUpline {
+                    user_id,
+                    index,
+                    entry,
+                    fault,
+                });
             }
         }
+        Ok(())
+    }
+
+    /// Picks the board for a member from the people who could anchor their seat.
+    fn find_placement_board(&self, candidates: &[Uuid]) -> Result<Uuid, BoardPlanError> {
+        if self.config.re_entry_position == ReEntryPosition::SponsorBoard {
+            let anchor_board = candidates
+                .iter()
+                .find_map(|c| self.member_boards.get(c))
+                .and_then(|board_id| self.boards.get(board_id));
+            if let Some(board) = anchor_board.filter(|b| b.first_open_position().is_some()) {
+                return Ok(board.id);
+            }
+        }
+        self.oldest_board_with_opening()
     }
 
     /// Returns the id of the oldest board that has at least one open
@@ -633,16 +653,37 @@ impl BoardPlanEngine {
         moved
     }
 
+    /// Seats a cycled member again, or queues them when no board has room.
+    fn re_enter(
+        &mut self,
+        cycled_member: Uuid,
+        timestamp: i64,
+    ) -> (Option<Uuid>, CycledMemberOutcome) {
+        let sponsor_id = self
+            .sponsor_map
+            .get(&cycled_member)
+            .copied()
+            .unwrap_or(cycled_member);
+        if let Ok(target_board_id) = self.find_placement_board(&[sponsor_id]) {
+            if let Some(target) = self.boards.get_mut(&target_board_id) {
+                if let Some(pos) = target.first_open_position() {
+                    target.positions[pos] = Some(cycled_member);
+                    target.last_activity_at = timestamp;
+                    self.member_boards.insert(cycled_member, target_board_id);
+                    return (Some(target_board_id), CycledMemberOutcome::Reentered);
+                }
+            }
+        }
+        self.displaced_members.push(cycled_member);
+        (None, CycledMemberOutcome::Waiting)
+    }
+
     /// Processes cycling when a board fills.
     ///
     /// When a board is full, the root (position 0) cycles out and
     /// earns commission. The board is split into `width` new boards,
     /// one per child subtree of the root. The original board is
     /// removed.
-    ///
-    /// If re-entry is enabled, the cycled member is placed on a
-    /// board with an open slot. If no slot is available, they go to
-    /// displaced_members.
     ///
     /// Recursion is bounded by `max_cascade_depth` from config.
     fn process_cycles(
@@ -678,39 +719,10 @@ impl BoardPlanEngine {
         // Remove cycled member from member_boards.
         self.member_boards.remove(&cycled_member);
 
-        // Handle re-entry or displacement.
-        let re_entry_board = if self.config.re_entry_enabled {
-            let sponsor_id = self
-                .sponsor_map
-                .get(&cycled_member)
-                .copied()
-                .unwrap_or(cycled_member);
-            match self.find_placement_board(sponsor_id) {
-                Ok(target_board_id) => {
-                    let target = self.boards.get_mut(&target_board_id);
-                    if let Some(target) = target {
-                        if let Some(pos) = target.first_open_position() {
-                            target.positions[pos] = Some(cycled_member);
-                            target.last_activity_at = timestamp;
-                            self.member_boards.insert(cycled_member, target_board_id);
-                            Some(target_board_id)
-                        } else {
-                            self.displaced_members.push(cycled_member);
-                            None
-                        }
-                    } else {
-                        self.displaced_members.push(cycled_member);
-                        None
-                    }
-                }
-                Err(_) => {
-                    self.displaced_members.push(cycled_member);
-                    None
-                }
-            }
+        let (re_entry_board, cycled_member_outcome) = if self.config.re_entry_enabled {
+            self.re_enter(cycled_member, timestamp)
         } else {
-            self.displaced_members.push(cycled_member);
-            None
+            (None, CycledMemberOutcome::Finished)
         };
 
         // Emit cycle event.
@@ -719,6 +731,7 @@ impl BoardPlanEngine {
             cycled_member,
             new_boards: new_board_ids.clone(),
             re_entry_board,
+            cycled_member_outcome,
         });
 
         // Cascade: check if the re-entry board is now full.
@@ -907,7 +920,7 @@ mod tests {
     fn seeded_engine() -> (BoardPlanEngine, Uuid) {
         let mut engine = BoardPlanEngine::new(2, 2, test_config(), 0).unwrap();
         let member = Uuid::from_bytes([9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
-        engine.add_member(member, member, 0).unwrap();
+        engine.add_member(member, member, &[], 0).unwrap();
         (engine, member)
     }
 
@@ -924,10 +937,10 @@ mod tests {
         // seeded with one member and needing two more.
         let mut engine = BoardPlanEngine::new(2, 1, test_config(), 0).unwrap();
         let first = Uuid::from_bytes([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
-        engine.add_member(first, first, 1).unwrap();
+        engine.add_member(first, first, &[], 1).unwrap();
         for n in 2..=12u8 {
             let m = Uuid::from_bytes([n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
-            engine.add_member(m, first, n as i64).unwrap();
+            engine.add_member(m, first, &[], n as i64).unwrap();
         }
         assert!(
             engine.boards.len() > 1,
@@ -969,29 +982,33 @@ mod tests {
 
     #[test]
     fn engine_output_holds_the_three_board_invariants_through_displacement() {
-        // Re-entry is off here, so enrollments leave someone displaced. That
-        // is the path that hid a double-seating bug.
+        // The dissolution below leaves members displaced. That is the path
+        // that hid a double-seating bug.
         let mut engine = BoardPlanEngine::new(2, 1, test_config_no_reentry(), 0).unwrap();
         let first = Uuid::from_bytes([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
-        engine.add_member(first, first, 1).unwrap();
+        engine.add_member(first, first, &[], 1).unwrap();
         assert_board_invariants(&engine);
         for n in 2..=12u8 {
             let m = Uuid::from_bytes([n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
-            engine.add_member(m, first, n as i64).unwrap();
+            engine.add_member(m, first, &[], n as i64).unwrap();
             assert_board_invariants(&engine);
         }
         assert!(
-            !engine.displaced_members.is_empty(),
-            "re-entry is off, so twelve enrollments should leave someone displaced"
+            engine.displaced_members.is_empty(),
+            "re-entry is off, so cycled members finish and nobody waits"
         );
 
         let board_id = *engine.boards.keys().next().unwrap();
         engine.dissolve_board(board_id, 200).unwrap();
+        assert!(
+            !engine.displaced_members.is_empty(),
+            "dissolving a board should leave members waiting"
+        );
         assert_board_invariants(&engine);
 
         let displaced = *engine.displaced_members.first().unwrap();
         let sponsor = *engine.member_boards.keys().next().unwrap();
-        let _ = engine.add_member(displaced, sponsor, 300);
+        let _ = engine.add_member(displaced, sponsor, &[], 300);
         assert_board_invariants(&engine);
     }
 
@@ -1043,20 +1060,19 @@ mod tests {
         }
     }
 
-    /// Enrolls until one member is left awaiting reassignment.
+    /// Returns an engine with one member waiting after a dissolution, and that member.
     fn engine_with_a_displaced_member() -> (BoardPlanEngine, Uuid) {
-        let mut engine = BoardPlanEngine::new(2, 1, test_config_no_reentry(), 0).unwrap();
+        let mut engine = BoardPlanEngine::new(2, 1, test_config(), 0).unwrap();
         let first = Uuid::from_bytes([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
-        engine.add_member(first, first, 1).unwrap();
-        for n in 2..=8u8 {
-            let m = Uuid::from_bytes([n, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
-            engine.add_member(m, first, n as i64).unwrap();
-        }
-        let displaced = *engine
-            .displaced_members
-            .first()
-            .expect("eight enrollments with re-entry off leave a displaced member");
-        (engine, displaced)
+        let second = Uuid::from_bytes([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
+        let third = Uuid::from_bytes([3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
+        engine.add_member(first, first, &[], 1).unwrap();
+        engine.add_member(second, first, &[], 2).unwrap();
+        engine.add_member(third, first, &[], 3).unwrap();
+        let board_id = engine.get_member_board(third).unwrap();
+        engine.dissolve_board(board_id, 4).unwrap();
+        assert_eq!(engine.displaced_members, vec![third]);
+        (engine, third)
     }
 
     #[test]
@@ -1067,7 +1083,7 @@ mod tests {
         let sponsor = *engine.member_boards.keys().next().unwrap();
 
         assert_eq!(
-            engine.add_member(displaced, sponsor, 100).unwrap_err(),
+            engine.add_member(displaced, sponsor, &[], 100).unwrap_err(),
             BoardPlanError::MemberAwaitingReassignment(displaced)
         );
     }
@@ -1081,7 +1097,7 @@ mod tests {
         let sponsor = *engine.member_boards.keys().next().unwrap();
         let newcomer = Uuid::from_bytes([0xF1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
 
-        engine.add_member(newcomer, sponsor, 100).unwrap();
+        engine.add_member(newcomer, sponsor, &[], 100).unwrap();
 
         assert!(
             !engine.displaced_members.contains(&displaced),
@@ -1529,8 +1545,12 @@ mod tests {
     #[test]
     fn validate_restored_rejects_an_occupant_above_an_open_position() {
         let mut engine = BoardPlanEngine::new(2, 1, test_config(), 0).unwrap();
-        engine.add_member(test_uuid(1), test_uuid(1), 1).unwrap();
-        engine.add_member(test_uuid(2), test_uuid(1), 2).unwrap();
+        engine
+            .add_member(test_uuid(1), test_uuid(1), &[], 1)
+            .unwrap();
+        engine
+            .add_member(test_uuid(2), test_uuid(1), &[], 2)
+            .unwrap();
         let board_id = *engine.member_boards.get(&test_uuid(1)).unwrap();
         engine.boards.get_mut(&board_id).unwrap().positions =
             vec![None, Some(test_uuid(1)), Some(test_uuid(2))];
@@ -1574,8 +1594,12 @@ mod tests {
     #[test]
     fn validate_restored_accepts_a_full_board() {
         let mut engine = BoardPlanEngine::new(2, 1, test_config(), 0).unwrap();
-        engine.add_member(test_uuid(1), test_uuid(1), 1).unwrap();
-        engine.add_member(test_uuid(2), test_uuid(1), 2).unwrap();
+        engine
+            .add_member(test_uuid(1), test_uuid(1), &[], 1)
+            .unwrap();
+        engine
+            .add_member(test_uuid(2), test_uuid(1), &[], 2)
+            .unwrap();
         let board_id = *engine.member_boards.get(&test_uuid(1)).unwrap();
         engine.boards.get_mut(&board_id).unwrap().positions[2] = Some(test_uuid(3));
         engine.member_boards.insert(test_uuid(3), board_id);
@@ -1914,7 +1938,7 @@ mod tests {
             let first_child = last.cycle_events[0].new_boards[0];
 
             let next = engine
-                .add_member(test_uuid(30), test_uuid(11), 5000)
+                .add_member(test_uuid(30), test_uuid(11), &[], 5000)
                 .unwrap();
 
             assert_eq!(
@@ -1978,7 +2002,7 @@ mod tests {
         let sponsor = test_uuid(1);
         let member = test_uuid(2);
 
-        let result = engine.add_member(member, sponsor, 2000).unwrap();
+        let result = engine.add_member(member, sponsor, &[], 2000).unwrap();
 
         assert_eq!(result.position, 0);
         assert!(result.cycle_events.is_empty());
@@ -1994,33 +2018,35 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // First member bootstraps the sponsor relationship.
-        let r0 = engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
+        let r0 = engine
+            .add_member(test_uuid(10), sponsor, &[], 2000)
+            .unwrap();
         assert_eq!(r0.position, 0);
 
         // Subsequent members use the first member as sponsor since
         // sponsor_map tracks the first member now.
         let r1 = engine
-            .add_member(test_uuid(11), test_uuid(10), 2001)
+            .add_member(test_uuid(11), test_uuid(10), &[], 2001)
             .unwrap();
         assert_eq!(r1.position, 1);
 
         let r2 = engine
-            .add_member(test_uuid(12), test_uuid(10), 2002)
+            .add_member(test_uuid(12), test_uuid(10), &[], 2002)
             .unwrap();
         assert_eq!(r2.position, 2);
 
         let r3 = engine
-            .add_member(test_uuid(13), test_uuid(10), 2003)
+            .add_member(test_uuid(13), test_uuid(10), &[], 2003)
             .unwrap();
         assert_eq!(r3.position, 3);
 
         let r4 = engine
-            .add_member(test_uuid(14), test_uuid(10), 2004)
+            .add_member(test_uuid(14), test_uuid(10), &[], 2004)
             .unwrap();
         assert_eq!(r4.position, 4);
 
         let r5 = engine
-            .add_member(test_uuid(15), test_uuid(10), 2005)
+            .add_member(test_uuid(15), test_uuid(10), &[], 2005)
             .unwrap();
         assert_eq!(r5.position, 5);
 
@@ -2043,8 +2069,8 @@ mod tests {
         let sponsor = test_uuid(1);
         let member = test_uuid(2);
 
-        engine.add_member(member, sponsor, 2000).unwrap();
-        let result = engine.add_member(member, sponsor, 3000);
+        engine.add_member(member, sponsor, &[], 2000).unwrap();
+        let result = engine.add_member(member, sponsor, &[], 3000);
 
         assert!(result.is_err());
         assert!(matches!(
@@ -2054,22 +2080,284 @@ mod tests {
     }
 
     #[test]
-    fn add_member_rejects_unknown_sponsor() {
-        let mut engine = BoardPlanEngine::new(2, 2, test_config(), 1000).unwrap();
-        let sponsor = test_uuid(1);
+    fn a_join_climbs_the_upline_to_a_seated_person() {
+        // X's sponsor S (50) never joined this structure. S's sponsor G (3) holds a seat.
+        let (mut engine, ids) = engine_from_rows(
+            test_config_sponsor_board(),
+            &[[Some(1), None, None], [Some(3), None, None]],
+            &[(1, 1), (3, 3)],
+        );
 
-        // Bootstrap a first member so the engine is no longer empty.
-        engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
+        let result = engine
+            .add_member(test_uuid(9), test_uuid(50), &[test_uuid(3)], 10)
+            .unwrap();
 
-        // Now try to add with an unknown sponsor.
-        let unknown_sponsor = test_uuid(99);
-        let result = engine.add_member(test_uuid(11), unknown_sponsor, 3000);
+        assert_eq!(result.board_id, ids[1]);
+        assert_eq!(engine.sponsor_map.get(&test_uuid(9)), Some(&test_uuid(50)));
+    }
 
-        assert!(result.is_err());
-        assert!(matches!(
-            result.unwrap_err(),
-            BoardPlanError::SponsorNotFound(id) if id == unknown_sponsor
-        ));
+    #[test]
+    fn a_join_climbs_past_unseated_and_finished_people() {
+        let mut engine =
+            BoardPlanEngine::new(2, 2, test_config_sponsor_board_no_reentry(), 1000).unwrap();
+        let (members, _) = fill_2x2_board(&mut engine);
+        let finished = members[0];
+        let seated = members[2];
+        let seated_board = engine.get_member_board(seated).unwrap();
+
+        let result = engine
+            .add_member(test_uuid(40), test_uuid(60), &[finished, seated], 6000)
+            .unwrap();
+
+        assert_eq!(result.board_id, seated_board);
+    }
+
+    #[test]
+    fn a_join_stops_at_the_first_seated_person_even_when_their_board_is_full() {
+        // The add's drain cycles board 0. Member 1 re-enters on member 4's
+        // board, which fills it, and cascade bound 1 leaves it full.
+        let config = BoardPlanConfig {
+            max_cascade_depth: NonZeroU32::new(1).unwrap(),
+            ..test_config_sponsor_board()
+        };
+        let (mut engine, ids) = engine_from_rows(
+            config,
+            &[
+                [Some(1), Some(2), Some(3)],
+                [Some(4), Some(5), None],
+                [Some(7), None, None],
+            ],
+            &[(1, 4), (2, 1), (3, 1), (4, 4), (5, 4), (7, 7)],
+        );
+        engine.boards.get_mut(&ids[2]).unwrap().created_at = 20;
+
+        let result = engine
+            .add_member(
+                test_uuid(9),
+                test_uuid(50),
+                &[test_uuid(5), test_uuid(7)],
+                10,
+            )
+            .unwrap();
+
+        assert!(engine.get_board(ids[1]).unwrap().is_full());
+        assert_eq!(
+            result.board_id,
+            engine.get_member_board(test_uuid(2)).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_join_with_nobody_seated_goes_to_the_oldest_board() {
+        let (mut engine, ids) = engine_from_rows(
+            test_config_sponsor_board(),
+            &[[Some(1), None, None], [Some(3), None, None]],
+            &[(1, 1), (3, 3)],
+        );
+
+        let result = engine
+            .add_member(
+                test_uuid(9),
+                test_uuid(50),
+                &[test_uuid(51), test_uuid(52)],
+                10,
+            )
+            .unwrap();
+
+        assert_eq!(result.board_id, ids[0]);
+    }
+
+    #[test]
+    fn bottom_mode_ignores_the_upline_for_the_seat() {
+        let (mut engine, ids) = engine_from_rows(
+            test_config(),
+            &[[Some(1), None, None], [Some(3), None, None]],
+            &[(1, 1), (3, 3)],
+        );
+
+        let result = engine
+            .add_member(test_uuid(9), test_uuid(50), &[test_uuid(3)], 10)
+            .unwrap();
+
+        assert_eq!(result.board_id, ids[0]);
+    }
+
+    #[test]
+    fn a_self_sponsored_join_with_no_upline_goes_to_the_oldest_board() {
+        let (mut engine, ids) = engine_from_rows(
+            test_config_sponsor_board(),
+            &[[Some(1), None, None], [Some(3), None, None]],
+            &[(1, 1), (3, 3)],
+        );
+
+        let result = engine
+            .add_member(test_uuid(9), test_uuid(9), &[], 10)
+            .unwrap();
+
+        assert_eq!(result.board_id, ids[0]);
+        assert_eq!(engine.sponsor_map.get(&test_uuid(9)), Some(&test_uuid(9)));
+    }
+
+    #[test]
+    fn malformed_joins_are_refused_before_anything_changes() {
+        let nil = Uuid::nil();
+        let me = test_uuid(9);
+        let s = test_uuid(50);
+        let a = test_uuid(51);
+        let b = test_uuid(52);
+        let cases: Vec<(Uuid, Vec<Uuid>, BoardPlanError)> = vec![
+            (nil, vec![], BoardPlanError::NilSponsor(me)),
+            (
+                me,
+                vec![a],
+                BoardPlanError::UplineWithoutSponsor {
+                    user_id: me,
+                    entries: 1,
+                },
+            ),
+            (
+                s,
+                vec![nil],
+                BoardPlanError::InvalidUpline {
+                    user_id: me,
+                    index: 0,
+                    entry: nil,
+                    fault: UplineFault::Nil,
+                },
+            ),
+            (
+                s,
+                vec![a, me],
+                BoardPlanError::InvalidUpline {
+                    user_id: me,
+                    index: 1,
+                    entry: me,
+                    fault: UplineFault::JoiningMember,
+                },
+            ),
+            (
+                s,
+                vec![s],
+                BoardPlanError::InvalidUpline {
+                    user_id: me,
+                    index: 0,
+                    entry: s,
+                    fault: UplineFault::Sponsor,
+                },
+            ),
+            (
+                s,
+                vec![a, a],
+                BoardPlanError::InvalidUpline {
+                    user_id: me,
+                    index: 1,
+                    entry: a,
+                    fault: UplineFault::Repeat { first_index: 0 },
+                },
+            ),
+            (
+                s,
+                vec![b, a, a],
+                BoardPlanError::InvalidUpline {
+                    user_id: me,
+                    index: 2,
+                    entry: a,
+                    fault: UplineFault::Repeat { first_index: 1 },
+                },
+            ),
+        ];
+        for config in [test_config(), test_config_sponsor_board()] {
+            for (sponsor, upline, expected) in &cases {
+                let mut engine = engine_after_five_joins(config.clone());
+                let before = state_of(&engine);
+
+                let err = engine.add_member(me, *sponsor, upline, 10).unwrap_err();
+
+                assert_eq!(&err, expected);
+                assert_eq!(state_of(&engine), before, "{expected:?} changed the engine");
+            }
+        }
+    }
+
+    #[test]
+    fn upline_refusals_state_what_was_seen() {
+        let me = test_uuid(9);
+        let entry = test_uuid(7);
+        for (fault, tail) in [
+            (UplineFault::Nil, "the nil UUID"),
+            (UplineFault::JoiningMember, "the joining member"),
+            (UplineFault::Sponsor, "the sponsor_id"),
+            (
+                UplineFault::Repeat { first_index: 0 },
+                "which also appears at entry 0",
+            ),
+        ] {
+            let err = BoardPlanError::InvalidUpline {
+                user_id: me,
+                index: 2,
+                entry,
+                fault,
+            };
+
+            assert_eq!(
+                err.to_string(),
+                format!("upline entry 2 for member {me} is {entry}, {tail}")
+            );
+        }
+        assert_eq!(
+            BoardPlanError::NilSponsor(me).to_string(),
+            format!("member {me} names the nil UUID as sponsor_id")
+        );
+        assert_eq!(
+            BoardPlanError::UplineWithoutSponsor {
+                user_id: me,
+                entries: 1
+            }
+            .to_string(),
+            format!("member {me} names themselves as sponsor_id but sends an upline of length 1")
+        );
+    }
+
+    #[test]
+    fn reentry_ignores_the_climb() {
+        // Pins the current re-entry rule. See MLM-1304.
+        let (mut engine, ids) = engine_from_rows(
+            test_config_sponsor_board(),
+            &[
+                [Some(1), Some(2), Some(3)],
+                [Some(4), None, None],
+                [Some(6), None, None],
+            ],
+            &[(1, 5), (2, 1), (3, 1), (4, 4), (5, 6), (6, 6)],
+        );
+
+        let result = engine.remove_member(test_uuid(3), 10).unwrap();
+
+        let event = result
+            .cycle_events
+            .iter()
+            .find(|e| e.cycled_member == test_uuid(1))
+            .unwrap();
+        assert_eq!(event.re_entry_board, Some(ids[1]));
+    }
+
+    #[test]
+    fn a_join_whose_sponsor_holds_no_seat_goes_to_the_oldest_board() {
+        for config in [test_config(), test_config_sponsor_board()] {
+            let (mut engine, ids) = engine_from_rows(
+                config,
+                &[[Some(1), None, None], [Some(3), None, None]],
+                &[(1, 1), (3, 3)],
+            );
+
+            let result = engine
+                .add_member(test_uuid(9), test_uuid(50), &[], 10)
+                .unwrap();
+
+            assert_eq!(result.board_id, ids[0]);
+            assert_eq!(result.position, 1);
+            assert_eq!(engine.sponsor_map.get(&test_uuid(9)), Some(&test_uuid(50)));
+        }
     }
 
     #[test]
@@ -2078,13 +2366,15 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // Add sponsor as the first member (bootstrap).
-        let sponsor_result = engine.add_member(sponsor, test_uuid(99), 2000).unwrap();
+        let sponsor_result = engine
+            .add_member(sponsor, test_uuid(99), &[], 2000)
+            .unwrap();
         let sponsor_board = sponsor_result.board_id;
 
         // Add a new member with this sponsor. SponsorBoard mode
         // should place on the sponsor's board.
         let member = test_uuid(2);
-        let result = engine.add_member(member, sponsor, 3000).unwrap();
+        let result = engine.add_member(member, sponsor, &[], 3000).unwrap();
 
         assert_eq!(result.board_id, sponsor_board);
         assert_eq!(result.position, 1);
@@ -2098,7 +2388,9 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // Add sponsor as first member (bootstrap).
-        let sponsor_result = engine.add_member(sponsor, test_uuid(99), 2000).unwrap();
+        let sponsor_result = engine
+            .add_member(sponsor, test_uuid(99), &[], 2000)
+            .unwrap();
         let sponsor_board = sponsor_result.board_id;
 
         // Manually fill the rest of the sponsor's board without
@@ -2125,7 +2417,7 @@ mod tests {
 
         // SponsorBoard mode tries sponsor's board first, but it's
         // full, so it falls back to the oldest board with an opening.
-        assert_eq!(engine.find_placement_board(sponsor), Ok(fallback_id));
+        assert_eq!(engine.find_placement_board(&[sponsor]), Ok(fallback_id));
     }
 
     // --- remove_member tests ---
@@ -2137,13 +2429,15 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // Add 3 members at positions 0, 1, 2.
-        let r0 = engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
+        let r0 = engine
+            .add_member(test_uuid(10), sponsor, &[], 2000)
+            .unwrap();
         let board_id = r0.board_id;
         engine
-            .add_member(test_uuid(11), test_uuid(10), 2001)
+            .add_member(test_uuid(11), test_uuid(10), &[], 2001)
             .unwrap();
         engine
-            .add_member(test_uuid(12), test_uuid(10), 2002)
+            .add_member(test_uuid(12), test_uuid(10), &[], 2002)
             .unwrap();
 
         // Remove member at position 1.
@@ -2198,7 +2492,7 @@ mod tests {
         let sponsor = *engine.member_boards.keys().next().unwrap();
         let newcomer = Uuid::from_bytes([0xF2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF]);
 
-        engine.add_member(newcomer, sponsor, 101).unwrap();
+        engine.add_member(newcomer, sponsor, &[], 101).unwrap();
 
         assert_eq!(engine.get_member_board(displaced), None);
         assert!(!engine.displaced_members().contains(&displaced));
@@ -2234,7 +2528,7 @@ mod tests {
     }
 
     #[test]
-    fn a_removal_takes_a_member_the_drain_displaced_out_of_the_pool() {
+    fn a_removal_of_a_member_the_drain_finished_succeeds() {
         let (mut engine, full, _) = engine_with_two_boards(test_config_no_reentry());
 
         let result = engine.remove_member(test_uuid(1), 10).unwrap();
@@ -2354,12 +2648,14 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // Add 3 members at positions 0, 1, 2.
-        engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
         engine
-            .add_member(test_uuid(11), test_uuid(10), 2001)
+            .add_member(test_uuid(10), sponsor, &[], 2000)
             .unwrap();
         engine
-            .add_member(test_uuid(12), test_uuid(10), 2002)
+            .add_member(test_uuid(11), test_uuid(10), &[], 2001)
+            .unwrap();
+        engine
+            .add_member(test_uuid(12), test_uuid(10), &[], 2002)
             .unwrap();
 
         // Remove the last member (position 2). No gap to compact.
@@ -2383,15 +2679,17 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // Add 4 members at positions 0, 1, 2, 3.
-        engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
         engine
-            .add_member(test_uuid(11), test_uuid(10), 2001)
+            .add_member(test_uuid(10), sponsor, &[], 2000)
             .unwrap();
         engine
-            .add_member(test_uuid(12), test_uuid(10), 2002)
+            .add_member(test_uuid(11), test_uuid(10), &[], 2001)
             .unwrap();
         engine
-            .add_member(test_uuid(13), test_uuid(10), 2003)
+            .add_member(test_uuid(12), test_uuid(10), &[], 2002)
+            .unwrap();
+        engine
+            .add_member(test_uuid(13), test_uuid(10), &[], 2003)
             .unwrap();
 
         let board_id = engine.get_member_board(test_uuid(10)).unwrap();
@@ -2413,6 +2711,34 @@ mod tests {
     }
 
     // --- cycling tests ---
+
+    /// Creates a sponsor-board config with re-entry disabled.
+    fn test_config_sponsor_board_no_reentry() -> BoardPlanConfig {
+        BoardPlanConfig {
+            re_entry_enabled: false,
+            ..test_config_sponsor_board()
+        }
+    }
+
+    /// A 2x1 engine at cascade bound 1 after five joins.
+    fn engine_after_five_joins(config: BoardPlanConfig) -> BoardPlanEngine {
+        let config = BoardPlanConfig {
+            max_cascade_depth: NonZeroU32::new(1).unwrap(),
+            ..config
+        };
+        let mut engine = BoardPlanEngine::new(2, 1, config, 0).unwrap();
+        for (member, sponsor, at) in [(1, 1, 1), (2, 1, 2), (3, 1, 3), (4, 3, 4), (5, 3, 5)] {
+            engine
+                .add_member(test_uuid(member), test_uuid(sponsor), &[], at)
+                .unwrap();
+        }
+        engine
+    }
+
+    /// Snapshot of everything a refused join must leave alone.
+    fn state_of(engine: &BoardPlanEngine) -> serde_json::Value {
+        serde_json::to_value(engine).unwrap()
+    }
 
     /// Creates a config with re-entry disabled.
     fn test_config_no_reentry() -> BoardPlanConfig {
@@ -2439,7 +2765,7 @@ mod tests {
         for i in 0..7u8 {
             let member = test_uuid(10 + i);
             let s = if i == 0 { sponsor } else { test_uuid(10) };
-            let result = engine.add_member(member, s, 2000 + i as i64).unwrap();
+            let result = engine.add_member(member, s, &[], 2000 + i as i64).unwrap();
             members.push(member);
             last_result = Some(result);
         }
@@ -2495,11 +2821,11 @@ mod tests {
         let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
         let (members, _) = fill_2x2_board(&mut engine);
 
-        // After cycling: root (members[0]) is displaced.
         assert!(
-            engine.displaced_members().contains(&members[0]),
-            "root should be displaced when re-entry is disabled"
+            !engine.displaced_members().contains(&members[0]),
+            "the root finishes when re-entry is disabled"
         );
+        assert_eq!(engine.get_member_board(members[0]), None);
 
         // 2 new boards, each with 3 members.
         assert_eq!(engine.board_count(), 2);
@@ -2560,19 +2886,95 @@ mod tests {
     }
 
     #[test]
-    fn cycle_without_reentry_displaces_member() {
+    fn a_cycle_with_reentry_reports_reentered() {
+        let mut engine = BoardPlanEngine::new(2, 2, test_config(), 1000).unwrap();
+        let (_, last) = fill_2x2_board(&mut engine);
+        let event = &last.cycle_events[0];
+
+        assert_eq!(event.cycled_member_outcome, CycledMemberOutcome::Reentered);
+        assert!(event.re_entry_board.is_some());
+    }
+
+    #[test]
+    fn a_cycle_without_reentry_reports_finished() {
+        let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
+        let (_, last) = fill_2x2_board(&mut engine);
+        let event = &last.cycle_events[0];
+
+        assert_eq!(event.cycled_member_outcome, CycledMemberOutcome::Finished);
+        assert_eq!(event.re_entry_board, None);
+    }
+
+    #[test]
+    fn a_reentry_with_no_room_reports_waiting() {
+        // Calls re_enter directly, on an engine with no open seat.
+        let (mut engine, _) = engine_from_rows(
+            test_config(),
+            &[[Some(1), Some(2), Some(3)]],
+            &[(1, 1), (2, 1), (3, 1), (9, 1)],
+        );
+
+        let (board, outcome) = engine.re_enter(test_uuid(9), 10);
+
+        assert_eq!((board, outcome), (None, CycledMemberOutcome::Waiting));
+        assert_eq!(engine.displaced_members, vec![test_uuid(9)]);
+    }
+
+    #[test]
+    fn cycle_without_reentry_finishes_member() {
+        let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
+        let (members, _) = fill_2x2_board(&mut engine);
+        let root = members[0];
+
+        assert_eq!(engine.get_member_board(root), None);
+        assert!(!engine.displaced_members().contains(&root));
+        assert!(engine.sponsor_map.contains_key(&root));
+
+        engine
+            .add_member(test_uuid(30), test_uuid(11), &[], 5000)
+            .unwrap();
+
+        assert_eq!(engine.get_member_board(root), None);
+        assert!(!engine.displaced_members().contains(&root));
+    }
+
+    #[test]
+    fn a_finished_member_rejoins_with_the_new_sponsor() {
+        let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
+        let (members, _) = fill_2x2_board(&mut engine);
+        let root = members[0];
+
+        engine.add_member(root, test_uuid(11), &[], 5000).unwrap();
+
+        assert!(engine.get_member_board(root).is_some());
+        assert_eq!(engine.sponsor_map.get(&root), Some(&test_uuid(11)));
+    }
+
+    #[test]
+    fn a_finished_members_recruit_can_join() {
+        for config in [
+            test_config_no_reentry(),
+            test_config_sponsor_board_no_reentry(),
+        ] {
+            let mut engine = BoardPlanEngine::new(2, 2, config, 1000).unwrap();
+            let (members, _) = fill_2x2_board(&mut engine);
+            assert_eq!(engine.get_member_board(members[0]), None);
+
+            let result = engine.add_member(test_uuid(31), members[0], &[], 5000);
+
+            assert!(result.is_ok(), "{result:?}");
+            assert!(engine.get_member_board(test_uuid(31)).is_some());
+        }
+    }
+
+    #[test]
+    fn remove_member_refuses_a_finished_member() {
         let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
         let (members, _) = fill_2x2_board(&mut engine);
 
-        // Root should be displaced, not on any board.
         assert_eq!(
-            engine.get_member_board(members[0]),
-            None,
-            "cycled root should not be on any board"
-        );
-        assert!(
-            engine.displaced_members().contains(&members[0]),
-            "cycled root should be in displaced_members"
+            engine.remove_member(members[0], 5000).unwrap_err(),
+            BoardPlanError::MemberNotFound(members[0])
         );
     }
 
@@ -2613,7 +3015,7 @@ mod tests {
         let root = test_uuid(10);
 
         // Bootstrap: root's sponsor is `sponsor`.
-        engine.add_member(root, sponsor, 2000).unwrap();
+        engine.add_member(root, sponsor, &[], 2000).unwrap();
         let _root_board = engine.get_member_board(root).unwrap();
 
         // The sponsor was auto-registered in sponsor_map by the
@@ -2630,8 +3032,8 @@ mod tests {
         // cycling.
         let child_a = test_uuid(11);
         let child_b = test_uuid(12);
-        engine.add_member(child_a, root, 3000).unwrap();
-        let result = engine.add_member(child_b, root, 4000).unwrap();
+        engine.add_member(child_a, root, &[], 3000).unwrap();
+        let result = engine.add_member(child_b, root, &[], 4000).unwrap();
 
         // Cycling should have fired.
         assert!(
@@ -2690,7 +3092,7 @@ mod tests {
         for i in 0..20u8 {
             let member = test_uuid(100 + i);
             let s = if i == 0 { sponsor } else { test_uuid(100) };
-            let result = engine.add_member(member, s, 2000 + i as i64).unwrap();
+            let result = engine.add_member(member, s, &[], 2000 + i as i64).unwrap();
             // Each add_member's cycle events should have at most 1
             // depth level due to max_cascade_depth=1.
             assert!(
@@ -2716,11 +3118,21 @@ mod tests {
             ..test_config_sponsor_board()
         };
         let mut engine = BoardPlanEngine::new(2, 1, config, 0).unwrap();
-        engine.add_member(test_uuid(1), test_uuid(1), 1).unwrap();
-        engine.add_member(test_uuid(2), test_uuid(1), 2).unwrap();
-        engine.add_member(test_uuid(3), test_uuid(1), 3).unwrap();
-        engine.add_member(test_uuid(4), test_uuid(3), 4).unwrap();
-        engine.add_member(test_uuid(5), test_uuid(3), 5).unwrap();
+        engine
+            .add_member(test_uuid(1), test_uuid(1), &[], 1)
+            .unwrap();
+        engine
+            .add_member(test_uuid(2), test_uuid(1), &[], 2)
+            .unwrap();
+        engine
+            .add_member(test_uuid(3), test_uuid(1), &[], 3)
+            .unwrap();
+        engine
+            .add_member(test_uuid(4), test_uuid(3), &[], 4)
+            .unwrap();
+        engine
+            .add_member(test_uuid(5), test_uuid(3), &[], 5)
+            .unwrap();
         let pending = engine.get_member_board(test_uuid(2)).unwrap();
         assert!(
             engine.get_board(pending).unwrap().is_full(),
@@ -2783,7 +3195,9 @@ mod tests {
                 &[(1, 1), (2, 1), (3, 1), (4, 4), (5, 4), (6, 4), (7, 7)],
             );
 
-            let result = engine.add_member(test_uuid(8), test_uuid(7), 10).unwrap();
+            let result = engine
+                .add_member(test_uuid(8), test_uuid(7), &[], 10)
+                .unwrap();
 
             let cycled: Vec<Uuid> = result.cycle_events.iter().map(|e| e.board_id).collect();
             assert_eq!(cycled[..2], [ids[0], ids[1]]);
@@ -2804,7 +3218,9 @@ mod tests {
             );
             engine.boards.get_mut(&ids[1]).unwrap().created_at = 1;
 
-            let result = engine.add_member(test_uuid(8), test_uuid(7), 10).unwrap();
+            let result = engine
+                .add_member(test_uuid(8), test_uuid(7), &[], 10)
+                .unwrap();
 
             let cycled: Vec<Uuid> = result.cycle_events.iter().map(|e| e.board_id).collect();
             assert_eq!(cycled[..2], [ids[0], ids[1]]);
@@ -2841,7 +3257,9 @@ mod tests {
             ],
         );
 
-        let result = engine.add_member(test_uuid(12), test_uuid(11), 10).unwrap();
+        let result = engine
+            .add_member(test_uuid(12), test_uuid(11), &[], 10)
+            .unwrap();
 
         let cycled: Vec<Uuid> = result.cycle_events.iter().map(|e| e.board_id).collect();
         assert_eq!(cycled, vec![ids[0], ids[1]]);
@@ -2855,7 +3273,9 @@ mod tests {
     fn a_board_left_full_at_the_bound_cycles_on_the_next_add() {
         let (mut engine, pending) = engine_with_a_pending_full_board();
 
-        let result = engine.add_member(test_uuid(6), test_uuid(4), 6).unwrap();
+        let result = engine
+            .add_member(test_uuid(6), test_uuid(4), &[], 6)
+            .unwrap();
 
         assert_eq!(
             result
@@ -2876,23 +3296,25 @@ mod tests {
         let before = serde_json::to_value(&engine).unwrap();
 
         let err = engine
-            .add_member(test_uuid(6), test_uuid(99), 6)
+            .add_member(test_uuid(2), test_uuid(1), &[], 6)
             .unwrap_err();
 
-        assert_eq!(err, BoardPlanError::SponsorNotFound(test_uuid(99)));
+        assert_eq!(err, BoardPlanError::MemberAlreadyExists(test_uuid(2)));
         assert_eq!(serde_json::to_value(&engine).unwrap(), before);
     }
 
     #[test]
     fn an_add_with_no_board_left_is_refused_before_it_changes_anything() {
         let mut engine = BoardPlanEngine::new(2, 2, test_config(), 0).unwrap();
-        engine.add_member(test_uuid(1), test_uuid(1), 1).unwrap();
+        engine
+            .add_member(test_uuid(1), test_uuid(1), &[], 1)
+            .unwrap();
         let board_id = engine.get_member_board(test_uuid(1)).unwrap();
         engine.dissolve_board(board_id, 2).unwrap();
         let before = serde_json::to_value(&engine).unwrap();
 
         let err = engine
-            .add_member(test_uuid(2), test_uuid(1), 3)
+            .add_member(test_uuid(2), test_uuid(1), &[], 3)
             .unwrap_err();
 
         assert_eq!(err, BoardPlanError::NoBoardsAvailable);
@@ -2901,57 +3323,26 @@ mod tests {
 
     #[test]
     fn displaced_members_placed_before_new_members() {
-        // re_entry_enabled=false: cycled members go to displaced pool.
-        // Use 2x2 (7 positions) so there is plenty of room after cycling.
-        let mut engine = BoardPlanEngine::new(2, 2, test_config_no_reentry(), 1000).unwrap();
-
-        // Fill the 2x2 board to trigger cycling.
-        let (members, result) = fill_2x2_board(&mut engine);
-        let root = members[0];
-
-        // Root should be displaced after cycling.
-        assert!(
-            !result.cycle_events.is_empty(),
-            "filling the board should trigger cycling"
+        let (mut engine, _) = engine_from_rows(
+            test_config(),
+            &[[Some(1), None, None], [Some(3), None, None]],
+            &[(1, 1), (3, 1), (9, 1)],
         );
-        assert!(
-            engine.displaced_members().contains(&root),
-            "root should be in displaced pool after cycling with re-entry disabled"
-        );
+        engine.displaced_members.push(test_uuid(9));
 
-        // Add a new member. The displaced root should be placed first.
-        let new_member = test_uuid(30);
-        engine.add_member(new_member, root, 5000).unwrap();
+        let result = engine
+            .add_member(test_uuid(30), test_uuid(1), &[], 5000)
+            .unwrap();
 
-        // Displaced pool should now be empty.
-        assert!(
-            engine.displaced_members().is_empty(),
-            "displaced pool should be empty after placing displaced members"
-        );
-
-        // The displaced root should be on a board.
-        let root_board = engine.get_member_board(root);
-        assert!(
-            root_board.is_some(),
-            "displaced root should have been placed on a board"
-        );
-
-        // Root was placed before the new member. Since place_displaced_members
-        // runs before placement, root should have gotten an earlier position
-        // or an earlier board than the new member.
-        let new_member_board = engine.get_member_board(new_member);
-        assert!(
-            new_member_board.is_some(),
-            "new member should also be on a board"
-        );
-
-        // Both should be placed. The key guarantee is that displaced
-        // members are drained before the new member is placed, so
-        // the root won't remain in the displaced pool.
-        assert_ne!(
-            engine.get_member_board(root),
-            None,
-            "root should not remain displaced"
+        assert!(engine.displaced_members().is_empty());
+        let split = &result.cycle_events[0].new_boards;
+        assert_eq!(
+            split
+                .iter()
+                .map(|b| engine.get_board(*b).unwrap().members())
+                .collect::<Vec<_>>(),
+            vec![vec![test_uuid(9)], vec![test_uuid(30)]],
+            "the waiting member takes the earlier seat"
         );
     }
 
@@ -2989,7 +3380,9 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // Add a member to update last_activity_at to 2000.
-        engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
+        engine
+            .add_member(test_uuid(10), sponsor, &[], 2000)
+            .unwrap();
 
         // Cutoff at 3000: the board's last_activity_at is 2000, which
         // is before the cutoff.
@@ -3007,7 +3400,9 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // Add a member at timestamp 5000.
-        engine.add_member(test_uuid(10), sponsor, 5000).unwrap();
+        engine
+            .add_member(test_uuid(10), sponsor, &[], 5000)
+            .unwrap();
 
         // Cutoff at 3000: the board's last_activity_at is 5000, which
         // is after the cutoff. No stalled boards.
@@ -3024,12 +3419,14 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // Add 3 members.
-        engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
         engine
-            .add_member(test_uuid(11), test_uuid(10), 2001)
+            .add_member(test_uuid(10), sponsor, &[], 2000)
             .unwrap();
         engine
-            .add_member(test_uuid(12), test_uuid(10), 2002)
+            .add_member(test_uuid(11), test_uuid(10), &[], 2001)
+            .unwrap();
+        engine
+            .add_member(test_uuid(12), test_uuid(10), &[], 2002)
             .unwrap();
 
         let board_id = engine.get_member_board(test_uuid(10)).unwrap();
@@ -3132,15 +3529,17 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // Add 4 members at positions 0, 1, 2, 3.
-        engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
         engine
-            .add_member(test_uuid(11), test_uuid(10), 2001)
+            .add_member(test_uuid(10), sponsor, &[], 2000)
             .unwrap();
         engine
-            .add_member(test_uuid(12), test_uuid(10), 2002)
+            .add_member(test_uuid(11), test_uuid(10), &[], 2001)
             .unwrap();
         engine
-            .add_member(test_uuid(13), test_uuid(10), 2003)
+            .add_member(test_uuid(12), test_uuid(10), &[], 2002)
+            .unwrap();
+        engine
+            .add_member(test_uuid(13), test_uuid(10), &[], 2003)
             .unwrap();
 
         let board_id = engine.get_member_board(test_uuid(10)).unwrap();
@@ -3170,7 +3569,9 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // Add one member so the engine is not empty.
-        engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
+        engine
+            .add_member(test_uuid(10), sponsor, &[], 2000)
+            .unwrap();
 
         // Compress with members that are not on any board.
         let result = engine
@@ -3211,14 +3612,23 @@ mod tests {
     }
 
     #[test]
-    fn compress_names_the_starting_board_of_a_member_the_drain_displaced() {
+    fn compress_skips_a_member_the_drain_finished() {
         let (mut engine, full, _) = engine_with_two_boards(test_config_no_reentry());
 
         let result = engine.compress_inactive(vec![test_uuid(1)], 10).unwrap();
 
-        assert_eq!(result.compressed.len(), 1);
-        assert_eq!(result.compressed[0].user_id, test_uuid(1));
-        assert_eq!(result.compressed[0].board_id, full);
+        assert!(result.compressed.is_empty());
+        assert_eq!(
+            result
+                .cycle_events
+                .first()
+                .map(|e| (e.board_id, e.cycled_member)),
+            Some((full, test_uuid(1)))
+        );
+        assert_eq!(
+            result.cycle_events[0].cycled_member_outcome,
+            CycledMemberOutcome::Finished
+        );
         assert_eq!(engine.get_member_board(test_uuid(1)), None);
         assert!(!engine.displaced_members().contains(&test_uuid(1)));
     }
@@ -3265,10 +3675,10 @@ mod tests {
     fn compress_inactive_takes_a_repeated_member_out_once() {
         let mut engine = BoardPlanEngine::new(2, 2, test_config(), 1000).unwrap();
         engine
-            .add_member(test_uuid(10), test_uuid(1), 2000)
+            .add_member(test_uuid(10), test_uuid(1), &[], 2000)
             .unwrap();
         engine
-            .add_member(test_uuid(11), test_uuid(10), 2001)
+            .add_member(test_uuid(11), test_uuid(10), &[], 2001)
             .unwrap();
 
         let result = engine
@@ -3296,7 +3706,7 @@ mod tests {
         for i in 0..7u8 {
             let user = test_uuid(10 + i);
             let s = if i == 0 { sponsor } else { test_uuid(10) };
-            let result = engine.add_member(user, s, 2000 + i as i64).unwrap();
+            let result = engine.add_member(user, s, &[], 2000 + i as i64).unwrap();
             all_cycle_events.extend(result.cycle_events);
         }
 
@@ -3342,13 +3752,15 @@ mod tests {
         let sponsor = test_uuid(1);
 
         // First member bootstraps the sponsor relationship.
-        engine.add_member(test_uuid(10), sponsor, 2000).unwrap();
+        engine
+            .add_member(test_uuid(10), sponsor, &[], 2000)
+            .unwrap();
         // Subsequent members use the first member as sponsor.
         engine
-            .add_member(test_uuid(11), test_uuid(10), 3000)
+            .add_member(test_uuid(11), test_uuid(10), &[], 3000)
             .unwrap();
         engine
-            .add_member(test_uuid(12), test_uuid(10), 4000)
+            .add_member(test_uuid(12), test_uuid(10), &[], 4000)
             .unwrap();
 
         let json = serde_json::to_string(&engine).unwrap();

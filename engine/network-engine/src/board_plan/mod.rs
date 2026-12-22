@@ -11,5 +11,5 @@ pub mod types;
 
 pub use board::Board;
 pub use engine::BoardPlanEngine;
-pub use error::BoardPlanError;
+pub use error::{BoardPlanError, UplineFault};
 pub use types::*;

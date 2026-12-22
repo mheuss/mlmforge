@@ -2,7 +2,9 @@ mod common;
 
 use common::uuid_from_index;
 use network_engine::board_plan::board::total_positions;
-use network_engine::board_plan::{BoardPlanEngine, BoardPlanError, CycleEvent};
+use network_engine::board_plan::{
+    BoardPlanEngine, BoardPlanError, CycleEvent, CycledMemberOutcome,
+};
 use network_engine::commission::calculate_board_commissions;
 use network_engine::config::board_plan::{BoardPlanConfig, ReEntryPosition};
 use network_engine::d;
@@ -48,7 +50,7 @@ fn build_engine(
     for i in 1..=member_count {
         let user = uuid_from_index(i);
         let s = if i == 1 { sponsor } else { uuid_from_index(1) };
-        match engine.add_member(user, s, 1000 + i as i64) {
+        match engine.add_member(user, s, &[], 1000 + i as i64) {
             Ok(_) => members.push(user),
             Err(_) => break,
         }
@@ -230,7 +232,7 @@ proptest! {
         for i in 1..=member_count {
             let user = uuid_from_index(i);
             let s = if i == 1 { sponsor } else { uuid_from_index(1) };
-            match engine.add_member(user, s, 1000 + i as i64) {
+            match engine.add_member(user, s, &[], 1000 + i as i64) {
                 Ok(result) => {
                     // Each individual add_member should produce at most
                     // max_cascade_depth cycle events.
@@ -240,9 +242,59 @@ proptest! {
                         result.cycle_events.len(),
                         max_cascade
                     );
+                    for event in &result.cycle_events {
+                        prop_assert_eq!(
+                            event.re_entry_board.is_some(),
+                            event.cycled_member_outcome == CycledMemberOutcome::Reentered,
+                            "event {:?}",
+                            event
+                        );
+                    }
                 }
                 Err(_) => break,
             }
+        }
+    }
+
+    /// With re-entry off, every added member is on a board, waiting, or was
+    /// reported finished by a returned event.
+    #[test]
+    fn no_orphans_without_reentry(
+        width in 2u8..4,
+        height in 1u8..3,
+        member_count in 1usize..30,
+    ) {
+        let config = BoardPlanConfig { re_entry_enabled: false, ..prop_config() };
+        let mut engine = BoardPlanEngine::new(width, height, config, 1000).unwrap();
+        let mut added = Vec::new();
+        let mut cycled = HashSet::new();
+        for i in 1..=member_count {
+            let user = uuid_from_index(i);
+            let s = if i == 1 { uuid_from_index(0) } else { uuid_from_index(1) };
+            match engine.add_member(user, s, &[], 1000 + i as i64) {
+                Ok(result) => {
+                    added.push(user);
+                    cycled.extend(
+                        result
+                            .cycle_events
+                            .iter()
+                            .filter(|e| e.cycled_member_outcome == CycledMemberOutcome::Finished)
+                            .map(|e| e.cycled_member),
+                    );
+                }
+                Err(_) => break,
+            }
+        }
+
+        prop_assert!(engine.validate_restored().is_ok());
+        for &uid in &added {
+            let on_board = engine.get_member_board(uid).is_some();
+            let waiting = engine.displaced_members().contains(&uid);
+            prop_assert!(
+                on_board || waiting || cycled.contains(&uid),
+                "member {} is on no board, not waiting, and never reported finished",
+                uid
+            );
         }
     }
 }
@@ -284,6 +336,7 @@ proptest! {
                 cycled_member: member,
                 new_boards: vec![],
                 re_entry_board: None,
+                cycled_member_outcome: CycledMemberOutcome::Finished,
             })
             .collect();
 
@@ -397,7 +450,7 @@ fn cycled_members_sponsor_was_dissolved_falls_back_to_bottom() {
     for i in 1..=6 {
         let user = uuid_from_index(i);
         let s = if i == 1 { sponsor } else { uuid_from_index(1) };
-        match engine.add_member(user, s, 1000 + i as i64) {
+        match engine.add_member(user, s, &[], 1000 + i as i64) {
             Ok(result) => all_cycle_events.extend(result.cycle_events),
             Err(_) => break,
         }
@@ -417,9 +470,9 @@ fn cycled_members_sponsor_was_dissolved_falls_back_to_bottom() {
     for i in 100..106 {
         let user = uuid_from_index(i);
         // The displaced members from dissolution should get re-placed.
-        match engine.add_member(user, uuid_from_index(1), 9000 + i as i64) {
+        match engine.add_member(user, uuid_from_index(1), &[], 9000 + i as i64) {
             Ok(_) => {}
-            Err(BoardPlanError::SponsorNotFound(_)) | Err(BoardPlanError::NoBoardsAvailable) => {
+            Err(BoardPlanError::NoBoardsAvailable) => {
                 break;
             }
             Err(e) => panic!("unexpected error: {}", e),
@@ -457,7 +510,7 @@ fn deep_cascade_from_rapid_adds_respects_bound() {
     for i in 1..=50 {
         let user = uuid_from_index(i);
         let s = if i == 1 { sponsor } else { uuid_from_index(1) };
-        match engine.add_member(user, s, 1000 + i as i64) {
+        match engine.add_member(user, s, &[], 1000 + i as i64) {
             Ok(result) => {
                 if result.cycle_events.len() > max_events_per_add {
                     max_events_per_add = result.cycle_events.len();

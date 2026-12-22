@@ -931,7 +931,7 @@ Decode the field into a pointer, and reject the response when the pointer is nil
 
 **Notes:** This is the mirror of UC-NET-016, which covers removing a *request* field without a red interval. The technique is the one UC-NET-018 uses on `protocol_version`, reached for a different reason: there it separates two failure causes so the message can name the fix, here it separates silence from an answer.
 
-The board ops' `cycle_events` use the same pointer and nil check, at their four decode sites.
+The board ops' `cycle_events` use the same pointer and nil check, at their decode sites. The same sites also refuse an event with no `cycled_member_outcome`.
 
 Each `moved` and `detached_subtrees` entry decodes through a wire struct whose members are pointers too. A missing or null required member is refused with an error naming the field. A `moved` entry needs `user_id`, `parent_id` and `depth`.
 

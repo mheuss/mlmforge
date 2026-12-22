@@ -601,20 +601,37 @@ func (c *EngineClient) CreateBoardPlan(ctx context.Context, structure string, wi
 	return err
 }
 
+// requireCycledMemberOutcomes reports the first cycle event that arrived without an outcome.
+func requireCycledMemberOutcomes(op string, events []CycleEventDTO) error {
+	for i, e := range events {
+		if e.CycledMemberOutcome == "" {
+			return fmt.Errorf("%s: cycle_events[%d] has no \"cycled_member_outcome\"", op, i)
+		}
+	}
+	return nil
+}
+
 // BoardAddMember adds a member to a board plan structure.
-// The engine places the member using BFS into the oldest board with space.
-func (c *EngineClient) BoardAddMember(ctx context.Context, structure, userID, sponsorID string, timestamp int64) (*BoardAddMemberResultDTO, error) {
-	r, err := callInto[BoardAddMemberResultDTO](c, ctx, "board_add_member", map[string]any{
+// upline lists the sponsors above sponsorID, nearest first.
+func (c *EngineClient) BoardAddMember(ctx context.Context, structure, userID, sponsorID string, upline []string, timestamp int64) (*BoardAddMemberResultDTO, error) {
+	params := map[string]any{
 		"structure":  structure,
 		"user_id":    userID,
 		"sponsor_id": sponsorID,
 		"timestamp":  timestamp,
-	})
+	}
+	if len(upline) > 0 {
+		params["upline"] = upline
+	}
+	r, err := callInto[BoardAddMemberResultDTO](c, ctx, "board_add_member", params)
 	if err != nil {
 		return nil, err
 	}
 	if r.CycleEvents == nil {
 		return nil, fmt.Errorf("board_add_member: response has no \"cycle_events\" list (the key is missing or null)")
+	}
+	if err := requireCycledMemberOutcomes("board_add_member", *r.CycleEvents); err != nil {
+		return nil, err
 	}
 	return &r, nil
 }
@@ -633,6 +650,9 @@ func (c *EngineClient) BoardRemoveMember(ctx context.Context, structure, userID 
 	if r.CycleEvents == nil {
 		return nil, fmt.Errorf("board_remove_member: response has no \"cycle_events\" list (the key is missing or null)")
 	}
+	if err := requireCycledMemberOutcomes("board_remove_member", *r.CycleEvents); err != nil {
+		return nil, err
+	}
 	return &r, nil
 }
 
@@ -649,6 +669,9 @@ func (c *EngineClient) BoardCompressInactive(ctx context.Context, structure stri
 	}
 	if r.CycleEvents == nil {
 		return nil, fmt.Errorf("board_compress_inactive: response has no \"cycle_events\" list (the key is missing or null)")
+	}
+	if err := requireCycledMemberOutcomes("board_compress_inactive", *r.CycleEvents); err != nil {
+		return nil, err
 	}
 	return &r, nil
 }
@@ -675,6 +698,9 @@ func (c *EngineClient) BoardDissolve(ctx context.Context, structure, boardID str
 	}
 	if r.CycleEvents == nil {
 		return nil, fmt.Errorf("board_dissolve: response has no \"cycle_events\" list (the key is missing or null)")
+	}
+	if err := requireCycledMemberOutcomes("board_dissolve", *r.CycleEvents); err != nil {
+		return nil, err
 	}
 	return &r, nil
 }

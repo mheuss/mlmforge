@@ -1,0 +1,90 @@
+package networkengine
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/platform"
+)
+
+// ActorTypeAdmin is the actor type of a site admin.
+const ActorTypeAdmin = "admin"
+
+// Permissions a tree change is asked for under.
+const (
+	PermissionTreeAddRoot       = "tree.add_root"
+	PermissionTreePlace         = "tree.place"
+	PermissionTreePlaceFromTank = "tree.place_from_tank"
+	PermissionTreeDropFromTank  = "tree.drop_from_tank"
+	PermissionTreeRemove        = "tree.remove"
+	PermissionTreeMove          = "tree.move"
+	PermissionTreeRejectEvent   = "tree.reject_event"
+)
+
+// Actor says who asks for a tree change, under which permission, and in which
+// request. The caller sets every field.
+type Actor struct {
+	Type       string
+	ID         string
+	Verified   bool
+	Permission string
+	RequestID  string
+}
+
+// treeEventMetadata is the stored form of an Actor and a reason.
+type treeEventMetadata struct {
+	ActorType     string `json:"actor_type"`
+	ActorID       string `json:"actor_id"`
+	ActorVerified bool   `json:"actor_verified"`
+	Permission    string `json:"permission"`
+	RequestID     string `json:"request_id"`
+	Reason        string `json:"reason,omitempty"`
+}
+
+// newTreeEventMetadata encodes actor and reason as event metadata, and refuses
+// an incomplete actor.
+func newTreeEventMetadata(actor Actor, reason string) (json.RawMessage, error) {
+	if strings.TrimSpace(actor.Type) == "" {
+		return nil, fmt.Errorf("the request has no actor_type")
+	}
+	actorID, err := parseActorUUID("actor_id", actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(actor.Permission) == "" {
+		return nil, fmt.Errorf("the request has no permission")
+	}
+	requestID, err := parseActorUUID("request_id", actor.RequestID)
+	if err != nil {
+		return nil, err
+	}
+	reason = strings.TrimSpace(reason)
+	for _, f := range []struct{ name, value string }{
+		{"actor_type", actor.Type}, {"permission", actor.Permission}, {"reason", reason},
+	} {
+		// json.Marshal replaces invalid UTF-8 and reports no error.
+		if problem := platform.TextProblem(f.value); problem != "" {
+			return nil, fmt.Errorf("the request's %s %q %s", f.name, f.value, problem)
+		}
+	}
+	data, err := json.Marshal(treeEventMetadata{ActorType: actor.Type, ActorID: actorID, ActorVerified: actor.Verified,
+		Permission: actor.Permission, RequestID: requestID, Reason: reason})
+	if err != nil {
+		return nil, fmt.Errorf("marshal event metadata: %w", err)
+	}
+	return data, nil
+}
+
+// parseActorUUID returns value in canonical UUID form, and refuses the nil UUID.
+func parseActorUUID(field, value string) (string, error) {
+	id, err := parseRequestID(field, value)
+	if err != nil {
+		return "", err
+	}
+	if id == uuid.Nil {
+		return "", fmt.Errorf("%s is the nil UUID", field)
+	}
+	return id.String(), nil
+}

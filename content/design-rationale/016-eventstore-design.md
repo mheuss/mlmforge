@@ -66,19 +66,21 @@ The 0-means-unlimited convention avoids a separate "read all" method. Callers th
 
 ### Safe Read Position
 
-`global_position` comes from a sequence. Two appends can overlap, and the one with the higher position can commit first. A reader that saved the higher position would never see the lower one.
+`global_position` comes from a sequence. Two appends can overlap. The one with the higher position can commit first. A reader that saved the higher position would never see the lower one.
 
-In Postgres, `Append` takes a shared advisory lock before it inserts, so appends do not wait for each other on it. `DeliverySource.SafePosition` takes the same lock exclusively. That waits for every open append. It then reads the highest position in a statement of its own. No later append can land at or below that number. A reader passes it to `DeliverySource.ReadRange` as `upTo` and never saves a position above it.
+In Postgres, `Append` takes a shared advisory lock before it inserts. Appends do not wait for each other on that lock. `DeliverySource.SafePosition` takes the same lock exclusively. That waits for every open append. It then reads the highest position in a statement of its own. No later append can land at or below that number. A reader passes it to `DeliverySource.ReadRange` as `upTo` and never saves a position above it.
 
 Both transactions run at READ COMMITTED. A snapshot taken before the wait would miss an append that finished during it.
 
-`SafePosition` waits at most 2 seconds for the lock. New appends queue behind it for that long plus one indexed read. The 2 seconds do not limit the read itself. A `SafePosition` client that goes idle for 2 seconds while holding the lock loses it, and shorter pauses add to the wait.
+`SafePosition` waits at most 2 seconds for the lock. New appends queue behind it for that long plus one indexed read. An append whose own `lock_timeout` is shorter can fail while it queues. It saves nothing. The 2 seconds do not limit the read itself. A `SafePosition` client that goes idle for 2 seconds while holding the lock loses it. Shorter pauses add to the wait.
 
-An append whose client stalls holds the shared lock until its connection dies. Until then `SafePosition` fails after its 2 seconds, and each call queues new appends for that long. Do not retry it in a tight loop.
+An append whose client stalls holds the shared lock until its connection dies. Until then `SafePosition` fails after its 2 seconds. Each call queues new appends for that long. Do not retry it in a tight loop.
 
-**Any code that inserts into `events` must take the shared lock.** A binary built before this lock existed does not take it. While one still runs, `SafePosition` can miss its open appends.
+**Any code that inserts into the events table must take the shared lock.**
 
-We considered a transaction ID watermark. Positions can be handed out in a different order from transaction IDs, so a watermark also needs a new column and a two-part position.
+A binary built before this lock existed does not take it. While one still runs, `SafePosition` can miss its open appends.
+
+We considered a transaction ID watermark. The database can hand out positions in a different order from transaction IDs. A watermark therefore also needs a new column and a two-part position.
 
 ### Platform Ownership
 
@@ -94,11 +96,11 @@ The project is committed to PostgreSQL (see ADR-005 in DEVELOPMENT.md). There is
 
 ### Two Implementations
 
-`PostgresEventStore` for production. `MemoryEventStore` for testing. Both satisfy the same `EventStore` interface.
+`PostgresEventStore` for production. `MemoryEventStore` for testing. Both satisfy the `EventStore` and `DeliverySource` interfaces.
 
 The in-memory implementation uses a mutex-protected map and slice. It provides the same behavioral guarantees as PostgreSQL: atomic multi-event appends, version-based concurrency, category matching via first-hyphen extraction.
 
-Tests of behavior both stores share run through one body. The PostgreSQL run needs a test container. Outside CI it skips when no container starts. In CI a failed start fails the run.
+Each test of behavior both stores share is one body that runs against both. The PostgreSQL run needs a test container. Outside CI it skips when no container starts. In CI a failed start fails the run.
 
 ## What We Considered
 

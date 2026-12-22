@@ -12,9 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// eventsInsert matches SQL that inserts into the events table, unqualified or
-// in the public schema. It cannot see SQL assembled from parts, or a write that
-// is not an INSERT, such as COPY.
+// eventsInsert matches an INSERT into events or public.events, even in a comment.
+// It cannot see SQL built from parts, or other kinds of write such as COPY.
 var eventsInsert = regexp.MustCompile(`(?i)\binsert\s+into\s+(?:[\\"]*public[\\"]*\s*\.\s*)?[\\"]*events\b`)
 
 func TestEventsInsert_MatchesOnlyTheEventsTable(t *testing.T) {
@@ -40,8 +39,8 @@ func TestEventsInsert_MatchesOnlyTheEventsTable(t *testing.T) {
 	}
 }
 
-// An insert into events must hold the shared append lock. Keeping every insert
-// in one file keeps that easy to check.
+// TestOnlyTheEventStoreInsertsIntoEvents keeps the inserts that need the append
+// lock in one file.
 func TestOnlyTheEventStoreInsertsIntoEvents(t *testing.T) {
 	root := filepath.Dir(FindMigrationsDir(t))
 	var inserts []string

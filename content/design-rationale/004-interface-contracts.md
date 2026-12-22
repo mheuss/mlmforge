@@ -86,11 +86,11 @@ Consumers do not need Rust tooling. The Rust engine can be replaced or upgraded 
 
 ## Interface Inventory
 
-25 interfaces across 7 provider contexts. Portals is a pure consumer with no interfaces.
+Each context below provides its own interfaces. Portals is a pure consumer with no interfaces.
 
 | Context | Interfaces |
 |---------|-----------|
-| Platform | ConfigStore, AuditWriter, EventStore, JobScheduler, SessionManager |
+| Platform | ConfigStore, AuditWriter, EventStore, DeliverySource, JobScheduler, SessionManager |
 | Identity | UserReader, AddressReader, StatusTransition, AuthProvider |
 | Network Engine | TreeNavigator, VolumeRecorder, CommissionResult, CommissionAdmin, StructurePlacer, PlanConfiguration, EngineTransport |
 | Financial | PaymentProcessor, WalletManager, InvoiceProvider |

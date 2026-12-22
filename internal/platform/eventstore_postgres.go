@@ -28,8 +28,8 @@ const streamVersionSQL = `SELECT COALESCE(MAX(version), 0) FROM events WHERE str
 // streamVersionReadTimeout bounds the version read after a lost insert.
 const streamVersionReadTimeout = 5 * time.Second
 
-// appendLockTimeout limits an exclusive wait for the append lock, and idle time
-// while holding it, as Postgres setting text.
+// appendLockTimeout is Postgres setting text. It limits the exclusive wait for
+// the append lock and the exclusive holder's idle time.
 const appendLockTimeout = "2s"
 
 // Compile-time check: PostgresEventStore implements EventStore.
@@ -93,7 +93,7 @@ func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expe
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// Before the version read, which would be stale after a wait here.
+	// Lock before the version read. A version read first would be stale after the wait.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1, 0)`, AppendLockNamespace); err != nil {
 		return fmt.Errorf("take the shared append lock: %w", err)
 	}

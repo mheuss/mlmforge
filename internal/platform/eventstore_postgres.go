@@ -77,11 +77,16 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 
 // appendOnce runs one append attempt in its own transaction.
 func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expectedVersion int64, events []NewEvent) error {
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Before the version read, which would be stale after a wait here.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1, 0)`, AppendLockNamespace); err != nil {
+		return fmt.Errorf("take the shared append lock: %w", err)
+	}
 
 	// Query current stream version once. Used for concurrency check (when
 	// expectedVersion >= 0) and as the base for version numbering (when < 0).

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -17,7 +18,7 @@ type treeCall func(w *TreeWriter, actor Actor, reason string) error
 // writeErr returns a write's error or its projection error.
 func writeErr(res WriteResult, err error) error { return errors.Join(err, res.ProjectionErr) }
 
-// treeWrites holds one setup per path that appends to writerTree's stream.
+// treeWrites holds setups for writes to writerTree's stream.
 var treeWrites = map[string]func(t *testing.T, env *writerEnv) treeCall{
 	"add root": func(*testing.T, *writerEnv) treeCall {
 		return func(w *TreeWriter, actor Actor, reason string) error {
@@ -94,14 +95,14 @@ func TestTreeWriter_EveryAppendRecordsItsActorAndReason(t *testing.T) {
 			env := newWriterEnv()
 			call := setup(t, env)
 			before := len(streamEvents(t, env.events, TreeStreamName(writerTree)))
-			actor := Actor{Type: ActorTypeAdmin, ID: uuid.NewString(), Permission: "tree." + name, RequestID: uuid.NewString()}
+			actor := Actor{Type: ActorTypeAdmin, ID: uuid.NewString(), Verified: true, Permission: "tree." + name, RequestID: uuid.NewString()}
 			w, _ := env.writer()
 
 			require.NoError(t, call(w, actor, " because "))
 
 			events := streamEvents(t, env.events, TreeStreamName(writerTree))
 			require.Len(t, events, before+1)
-			want := treeEventMetadata{ActorType: ActorTypeAdmin, ActorID: actor.ID, Permission: actor.Permission,
+			want := treeEventMetadata{ActorType: ActorTypeAdmin, ActorID: actor.ID, ActorVerified: true, Permission: actor.Permission,
 				RequestID: actor.RequestID, Reason: "because"}
 			if name == "reject" {
 				want.Reason = ""
@@ -115,18 +116,19 @@ func TestTreeWriter_EveryAppendRecordsItsActorAndReason(t *testing.T) {
 	}
 }
 
-func TestTreeWriter_ARequestWithNoActorAppendsNothing(t *testing.T) {
+func TestTreeWriter_ARequestWithNoActorReachesNoStoreLockOrEngine(t *testing.T) {
 	for name, setup := range treeWrites {
 		t.Run(name, func(t *testing.T) {
 			env := newWriterEnv()
 			call := setup(t, env)
-			before := readWritten(t, env.events, env.store)
-			w, engine := env.writer()
+			engine := newFakeWriterEngine()
+			// Any call to one of these stores panics.
+			w := NewTreeWriter(struct{ platform.EventStore }{}, struct{ TreeStore }{}, struct{ SnapshotStore }{},
+				engine, refusingLocker{t})
 
 			err := call(w, Actor{}, testReason)
 
 			require.EqualError(t, err, "the request has no actor_type")
-			assert.Equal(t, before, readWritten(t, env.events, env.store))
 			assert.Empty(t, engine.calls, "engine calls")
 		})
 	}

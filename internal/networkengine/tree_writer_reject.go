@@ -230,7 +230,7 @@ type RejectResult struct {
 // Reject appends a rejection of the stream's last event, or projects one
 // already there, under the tree's lock.
 func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result RejectResult, err error) {
-	// The reason goes in the payload.
+	// Leave the reason out of the metadata.
 	meta, err := newTreeEventMetadata(r.Actor, "")
 	if err != nil {
 		return result, err

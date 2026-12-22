@@ -42,8 +42,6 @@ func showPerson(t *testing.T, tree, user string) (*cmdOutput, error) {
 	return out, err
 }
 
-// Without this, showPerson's two checks could pass over a session that takes
-// writes, or a worker that leaves no file.
 func TestShowPersonChecks_SeeAWriteAndAWorkerStart(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
@@ -124,6 +122,8 @@ func TestTreeShowPerson_ShowsAPlacedAndAWaitingPersonInAMatrix(t *testing.T) {
 	require.Equal(t, "person: "+below+"\ntree: "+tree+"\ntree version: 5\nstate: waiting in the holding tank\nsponsor: "+b+
 		"\nentered: "+entered.UTC().Format(time.RFC3339)+"\n", out.stdout.String())
 	require.Empty(t, out.stderr.String())
+	_, err = runTreeCmd(t, "show-person", "--db-url", pgContainer.DSN, "--tree-id", tree, "--user-id", below)
+	require.NoError(t, err, "lookup on a session that takes writes")
 	require.Equal(t, events, eventCount(t, pool), "saved events after the lookup")
 }
 
@@ -185,6 +185,8 @@ func TestTreeShowPerson_SaysWhenTheStoredTreeIsBehindAndLeavesItBehind(t *testin
 	require.Contains(t, out.stdout.String(), "tree version: 1\n"+
 		"note: the stored tree is behind: it is at version 1, and its saved events end at version 2\n")
 	require.Contains(t, out.stdout.String(), "directly below: 0\n")
+	_, err = runTreeCmd(t, "show-person", "--db-url", pgContainer.DSN, "--tree-id", tree, "--user-id", root)
+	require.NoError(t, err, "lookup on a session that takes writes")
 	version, _, err := networkengine.NewPostgresTreeStore(pool).ProjectedVersion(t.Context(), tree)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), version, "projected version after the lookup")

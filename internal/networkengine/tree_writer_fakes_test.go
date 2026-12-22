@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// writeTime is the enrollment time the writer tests use.
+// writeTime is a fixed time in UTC.
 var writeTime = time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 
 // Identifiers the writer unit tests share.

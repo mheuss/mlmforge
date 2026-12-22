@@ -115,7 +115,7 @@ func TestTreeCommands_ARefusedConnStringPrintsNoPassword(t *testing.T) {
 	require.Equal(t, 2*len(treeRefusalCommands), selected, "tree cases selected")
 }
 
-// failingOpener fails the test if a tree command opens its dependencies.
+// failingOpener returns an opener that fails the test when called.
 func failingOpener(t *testing.T) depsOpener {
 	return func(context.Context, string, string) (*treeDeps, error) {
 		t.Errorf("the tree command opened its dependencies")
@@ -123,7 +123,7 @@ func failingOpener(t *testing.T) depsOpener {
 	}
 }
 
-// executeTreeCaptured runs one tree command line over open and returns what it printed.
+// executeTreeCaptured builds the tree group with open, runs one command line and returns what it printed.
 func executeTreeCaptured(open depsOpener, args ...string) (stdout, stderr string, err error) {
 	cmd := newTreeCmdWith(open, nil, nil)
 	var out, errOut bytes.Buffer

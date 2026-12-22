@@ -21,7 +21,7 @@ func newTreeShowPersonCmd(resolve flagResolver, open depsOpener) *cobra.Command 
 			"A person in the holding tank is shown as waiting, with their sponsor and the time they entered. " +
 			"Slots count from 0. A unilevel tree has none.\n\n" +
 			"It reads the stored tree and prints the tree version it read. " +
-			"When the saved events end at another version, it prints a note that names both.\n\n" +
+			"When the saved events end at another version, it prints a note that says so.\n\n" +
 			"It writes nothing and starts no engine worker, so it needs no --worker. " +
 			"Exits 0 when it showed the person, including when the stored tree is behind. " +
 			"Exits 1 on any failure, including a tree that does not exist and a person who is not in the tree.",

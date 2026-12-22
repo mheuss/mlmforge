@@ -60,9 +60,25 @@ We considered pessimistic locking (`SELECT FOR UPDATE`). Optimistic concurrency 
 
 Both `ReadStream` and `ReadCategory` accept a `limit int64` parameter. A limit of 0 means "read all matching events." A positive limit caps the result set.
 
-`ReadStream` also takes `fromVersion` (inclusive start position within a stream). `ReadCategory` takes `afterPosition` (exclusive cursor against the global insertion order). Together, these support incremental consumption: read a batch, record the last position, resume from there.
+`ReadStream` also takes `fromVersion` (inclusive start position within a stream). `ReadCategory` takes `afterPosition` (exclusive cursor against the global insertion order). Together, these support incremental consumption: read a batch, record the last position, resume from there. A reader that must not miss an event also needs the limit under [Safe Read Position](#safe-read-position).
 
 The 0-means-unlimited convention avoids a separate "read all" method. Callers that need full replay pass 0. Callers that need bounded reads pass a positive value. The PostgreSQL implementation adds `LIMIT $N` to the query only when the limit is positive.
+
+### Safe Read Position
+
+`global_position` comes from a sequence. Two appends can overlap, and the one with the higher position can commit first. A reader that saved the higher position would never see the lower one.
+
+In Postgres, `Append` takes a shared advisory lock before it inserts, so appends do not wait for each other on it. `DeliverySource.SafePosition` takes the same lock exclusively. That waits for every open append. It then reads the highest position in a statement of its own. No later append can land at or below that number.
+
+Both transactions run at READ COMMITTED. A snapshot taken before the wait would miss an append that finished during it.
+
+`SafePosition` waits at most 2 seconds for the lock. New appends queue behind it for that long plus one indexed read. The 2 seconds do not limit the read itself. A client that goes idle for 2 seconds while holding the lock loses it, and shorter pauses add to the wait.
+
+An append whose client stalls holds the shared lock until its connection dies. Until then `SafePosition` fails after its 2 seconds, and each call queues new appends for that long. Do not retry it in a tight loop.
+
+**Any code that inserts into `events` must take the shared lock.** A binary built before this lock existed does not take it. While one still runs, `SafePosition` can miss its open appends.
+
+We considered a transaction ID watermark. Positions can be handed out in a different order from transaction IDs, so a watermark also needs a new column and a two-part position.
 
 ### Platform Ownership
 

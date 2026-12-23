@@ -1,5 +1,6 @@
 //! Ordered streamline changes applied whole or not at all.
 
+mod checks;
 #[cfg(test)]
 mod fixtures;
 mod journal;
@@ -148,6 +149,9 @@ fn run(
             break;
         }
     }
+    let outcome = outcome.and_then(|()| {
+        checks::final_checks(engine, &j).map_err(StreamChangeError::FinalStateRefused)
+    });
     if outcome.is_err() || effect == Effect::Check {
         j.restore(engine);
     }

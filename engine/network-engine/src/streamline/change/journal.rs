@@ -57,6 +57,20 @@ impl StreamJournal {
         self.opened
     }
 
+    /// Every stream this change set wrote to, in ID order.
+    pub(super) fn touched_streams(&self) -> Vec<u32> {
+        let mut ids: Vec<u32> = self.streams.keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Every person whose seats this change set wrote to, in ID order.
+    pub(super) fn touched_people(&self) -> Vec<Uuid> {
+        let mut ids: Vec<Uuid> = self.user_streams.keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
     /// Records a stream this change set just opened.
     pub(super) fn record_opened(&mut self, stream_id: u32) {
         self.streams.insert(stream_id, None);

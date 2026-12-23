@@ -65,6 +65,33 @@ impl StreamStepRefusal {
     }
 }
 
+/// Why the state after the last step was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum FinalRefusal {
+    #[error("empty stream check: stream {0} holds nobody")]
+    EmptyStream(u32),
+    #[error(
+        "owner on top check: stream {stream_id} is owned by {owner_id}; its top person is {top}"
+    )]
+    OwnerNotOnTop {
+        stream_id: u32,
+        owner_id: Uuid,
+        top: Uuid,
+    },
+    #[error("frozen owner check: stream {0} is frozen and has no owner")]
+    FrozenWithoutOwner(u32),
+    #[error("departed sponsor check: {user_id} holds no seat and is the sponsor of {recruit_id}")]
+    LeaverStillSponsors { user_id: Uuid, recruit_id: Uuid },
+    #[error(
+        "single join check: {user_id} sits below the top of streams {stream_id} and {other_stream_id}"
+    )]
+    BelowTopTwice {
+        user_id: Uuid,
+        stream_id: u32,
+        other_stream_id: u32,
+    },
+}
+
 /// Why a stream change set was refused or left the structure unusable.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum StreamChangeError {
@@ -76,4 +103,6 @@ pub enum StreamChangeError {
         kind: StreamStepKind,
         reason: StreamStepRefusal,
     },
+    #[error("the final state fails the {0}")]
+    FinalStateRefused(FinalRefusal),
 }

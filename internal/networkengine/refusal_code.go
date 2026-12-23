@@ -136,6 +136,16 @@ func stepCodesFor(rules ...string) map[string]RefusalCode {
 	return codes
 }
 
+// absentAs returns err with code when the engine answered that it holds no such
+// user, and err unchanged otherwise.
+func absentAs(code RefusalCode, err error) error {
+	var engine *EngineError
+	if errors.As(err, &engine) && engine.Code == engineCodeUserNotFound {
+		return refusedAs(code, err)
+	}
+	return err
+}
+
 // positionCode returns the code for a position treeType does not take, or ""
 // when it has none.
 func positionCode(treeType string, position *int) RefusalCode {

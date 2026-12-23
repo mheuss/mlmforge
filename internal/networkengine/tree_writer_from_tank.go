@@ -117,7 +117,11 @@ func (w *TreeWriter) planFromTank(ctx context.Context, tree string, shape treeSh
 		codes = stepCodesFor(engineCodeUserNotFound, "POSITION_OCCUPIED", "INVALID_POSITION", "POSITION_REQUIRED",
 			"POSITION_NOT_ALLOWED")
 	} else {
-		if parent, position, err = w.chooseSpillSlot(ctx, tree, shape, p, user, sponsor, enrolledAt); err != nil {
+		view, err := loadTreeView(ctx, w.engine, tree, sponsor, shape.width)
+		if err != nil {
+			return platform.NewEvent{}, nil, refused(err)
+		}
+		if parent, position, err = chooseSpillSlot(view, p, user, sponsor, enrolledAt); err != nil {
 			return platform.NewEvent{}, nil, refused(err)
 		}
 	}

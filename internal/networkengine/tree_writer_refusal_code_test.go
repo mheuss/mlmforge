@@ -221,6 +221,85 @@ func TestTreeWriter_ARefusalTheRequestDidNotCauseCarriesNoCode(t *testing.T) {
 	}
 }
 
+func TestTreeWriter_AnUnreadPersonOrANoOpMoveCarriesItsCode(t *testing.T) {
+	requireCodes(t, map[string]codeCase{
+		"remove someone not in the tree":                {rootOf(treeTypeUnilevel), removeOf(writerChild, ""), "person_not_in_tree"},
+		"move someone not in the tree":                  {rootOf(treeTypeUnilevel), moveOf(writerChild, writerRoot, nil), "person_not_in_tree"},
+		"spill a placed person under an absent sponsor": {rootOf(treeTypeMatrix), placeOf(spillRequest(writerRoot, writerAbsentSponsor)), "sponsor_not_in_tree"},
+		"move to the parent already held":               {chainOf(treeTypeUnilevel), moveOf(writerChild, writerRoot, nil), "already_there"},
+		"move to the slot already held":                 {chainOf(treeTypeBinary), moveOf(writerChild, writerRoot, intPtr(0)), "already_there"},
+	})
+}
+
+// noSubtreeEngine answers every GetSubtree with err.
+type noSubtreeEngine struct {
+	*fakeWriterEngine
+	err error
+}
+
+func (e noSubtreeEngine) GetSubtree(context.Context, string, string) ([]SubtreeNode, error) {
+	return nil, e.err
+}
+
+func TestTreeWriter_ATankSponsorOnlyTheEngineLacksCarriesNoCode(t *testing.T) {
+	env := newWriterEnv()
+	tankSAndX(t, env)
+	engine := noSubtreeEngine{newFakeWriterEngine(), &EngineError{Code: engineCodeUserNotFound, Message: "user x not found in tree"}}
+	w := NewTreeWriter(env.events, env.store, env.snapshots, engine, env.locker)
+
+	err := fromTankOf(fromTank(fromTankS, "", nil))(context.Background(), w)
+
+	require.ErrorIs(t, err, engine.err)
+	require.ErrorContains(t, err, "load tree view of "+writerRoot)
+	requireCode(t, err, "")
+}
+
+// nodeFailingStore fails every GetNode for user with err.
+type nodeFailingStore struct {
+	*MemoryTreeStore
+	user string
+	err  error
+}
+
+func (s nodeFailingStore) GetNode(ctx context.Context, tree, user string) (*TreeNodeRow, error) {
+	if user == s.user {
+		return nil, s.err
+	}
+	return s.MemoryTreeStore.GetNode(ctx, tree, user)
+}
+
+func TestTreeWriter_ASpilloverSponsorTheEngineLacks(t *testing.T) {
+	answer := &EngineError{Code: engineCodeUserNotFound, Message: "user x not found in tree"}
+	readErr := errors.New("read timed out")
+	for name, tc := range map[string]struct {
+		user, sponsor string
+		failRead      bool
+		want          RefusalCode
+	}{
+		"the store lacks them too": {writerRoot, writerAbsentSponsor, false, "sponsor_not_in_tree"},
+		"the store holds them":     {writerChild, writerRoot, false, ""},
+		"the store cannot be read": {writerRoot, writerAbsentSponsor, true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, treeTypeMatrix)
+			var store TreeStore = env.store
+			if tc.failRead {
+				store = nodeFailingStore{env.store, tc.sponsor, readErr}
+			}
+			w := NewTreeWriter(env.events, store, env.snapshots, noSubtreeEngine{newFakeWriterEngine(), answer}, env.locker)
+
+			err := placeOf(spillRequest(tc.user, tc.sponsor))(context.Background(), w)
+
+			require.ErrorIs(t, err, answer)
+			require.NotErrorIs(t, err, readErr)
+			require.EqualError(t, err, "plan the placement of "+tc.user+" in tree "+writerTree+": load tree view of "+tc.sponsor+
+				": "+answer.Error()+"; nothing was appended")
+			requireCode(t, err, tc.want)
+		})
+	}
+}
+
 func TestTreeWriter_ARefusalThatWasNotRecordedKeepsItsCode(t *testing.T) {
 	for name, want := range map[string]RefusalCode{
 		"place with a parent": "sponsor_not_in_tree",

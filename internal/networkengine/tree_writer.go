@@ -367,7 +367,14 @@ func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeS
 	refused := func(err error) error {
 		return fmt.Errorf("plan the placement of %s in tree %s: %w; nothing was appended", user, tree, err)
 	}
-	parent, position, err := w.chooseSpillSlot(ctx, tree, shape, w.policyFor(ctx, tree, shape), user, sponsor, at)
+	view, err := loadTreeView(ctx, w.engine, tree, sponsor, shape.width)
+	if err != nil {
+		if in, readErr := w.membershipOf(ctx, tree).InTree(sponsor); readErr == nil && !in {
+			err = absentAs(RefusalSponsorNotInTree, err)
+		}
+		return platform.NewEvent{}, nil, refused(err)
+	}
+	parent, position, err := chooseSpillSlot(view, w.policyFor(ctx, tree, shape), user, sponsor, at)
 	if err != nil {
 		return platform.NewEvent{}, nil, refused(err)
 	}
@@ -384,13 +391,8 @@ func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeS
 }
 
 // chooseSpillSlot returns the parent and slot p chooses for user below sponsor
-// in the loaded tree.
-func (w *TreeWriter) chooseSpillSlot(ctx context.Context, tree string, shape treeShape, p Policy, user, sponsor string,
-	at time.Time) (string, *int, error) {
-	view, err := loadTreeView(ctx, w.engine, tree, sponsor, shape.width)
-	if err != nil {
-		return "", nil, err
-	}
+// in view.
+func chooseSpillSlot(view TreeView, p Policy, user, sponsor string, at time.Time) (string, *int, error) {
 	steps, err := planPlacement(view, p, user, sponsor, at.Unix())
 	if err != nil {
 		return "", nil, err
@@ -543,7 +545,7 @@ func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeSha
 	}
 	view, err := loadTreeView(ctx, w.engine, tree, user, shape.width)
 	if err != nil {
-		return platform.NewEvent{}, nil, refused(err)
+		return platform.NewEvent{}, nil, refused(absentAs(RefusalPersonNotInTree, err))
 	}
 	policy := w.policyFor(ctx, tree, shape)
 	steps, err := planRemoval(view, policy, user, mode)
@@ -619,14 +621,16 @@ func (w *TreeWriter) planMove(ctx context.Context, tree string, shape treeShape,
 	}
 	view, err := loadTreeView(ctx, w.engine, tree, user, shape.width)
 	if err != nil {
-		return platform.NewEvent{}, nil, refused(err)
+		return platform.NewEvent{}, nil, refused(absentAs(RefusalPersonNotInTree, err))
 	}
 	if node, ok := view.Node(user); ok && node.ParentID == parent {
 		switch {
 		case position == nil:
-			return platform.NewEvent{}, nil, refused(fmt.Errorf("%s is already under %s", user, parent))
+			return platform.NewEvent{}, nil, refusedAs(RefusalAlreadyThere,
+				refused(fmt.Errorf("%s is already under %s", user, parent)))
 		case node.Position != nil && *node.Position == *position:
-			return platform.NewEvent{}, nil, refused(fmt.Errorf("%s is already in slot %d under %s", user, *position, parent))
+			return platform.NewEvent{}, nil, refusedAs(RefusalAlreadyThere,
+				refused(fmt.Errorf("%s is already in slot %d under %s", user, *position, parent)))
 		}
 	}
 	event, err := newTreeEvent(EventTypeNodesChanged, payload, meta)

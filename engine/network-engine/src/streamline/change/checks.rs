@@ -147,13 +147,92 @@ mod tests {
     }
 
     #[test]
-    fn a_person_below_the_top_twice_is_refused() {
-        // The second seat below the top is written by hand.
+    fn the_first_failing_check_names_its_lowest_offender() {
+        let no_owner = |id| set_owner(&[id], None);
+        let owner_not_on_top = |owner, top| FinalRefusal::OwnerNotOnTop {
+            stream_id: 1,
+            owner_id: u(owner),
+            top: u(top),
+        };
+        let leaver_sponsors = |recruit| FinalRefusal::LeaverStillSponsors {
+            user_id: u(1),
+            recruit_id: u(recruit),
+        };
+        let join_4 = || join(4, 1, Some(1));
+        for (steps, refusal) in [
+            (vec![leave(1)], FinalRefusal::EmptyStream(2)),
+            (vec![leave(1), close(&[2])], owner_not_on_top(1, 2)),
+            (
+                vec![set_owner(&[1], Some(2)), no_owner(2)],
+                owner_not_on_top(2, 1),
+            ),
+            (
+                vec![set_owner(&[1], Some(2)), set_owner(&[3], Some(1))],
+                owner_not_on_top(2, 1),
+            ),
+            (
+                vec![freeze(&[1]), leave(1), close(&[2]), no_owner(1)],
+                FinalRefusal::FrozenWithoutOwner(1),
+            ),
+            (
+                vec![join_4(), leave(1), close(&[2]), no_owner(1)],
+                leaver_sponsors(2),
+            ),
+            (
+                vec![join_4(), leave(1), leave(2), close(&[2, 3]), no_owner(1)],
+                leaver_sponsors(4),
+            ),
+        ] {
+            assert_eq!(
+                three_streams().check_stream_change(&steps),
+                Err(StreamChangeError::FinalStateRefused(refusal)),
+                "{steps:?}"
+            );
+        }
+    }
+
+    /// `three_streams` with person 3 also seated below the top of stream 3.
+    fn below_the_top_twice() -> StreamlineEngine {
         let mut engine = three_streams();
         let stream = engine.streams.get_mut(&3).unwrap();
         stream.tree.add_node(u(3), u(2), u(2), 1).unwrap();
         stream.bottom = Some(u(3));
         engine.user_streams.get_mut(&u(3)).unwrap().push(3);
+        engine
+    }
+
+    #[test]
+    fn a_departed_sponsor_is_reported_before_a_second_seat() {
+        let steps = [open(4, 1, 3), leave(1), close(&[2]), set_owner(&[1], None)];
+
+        assert_eq!(
+            below_the_top_twice().check_stream_change(&steps),
+            Err(StreamChangeError::FinalStateRefused(
+                FinalRefusal::LeaverStillSponsors {
+                    user_id: u(1),
+                    recruit_id: u(2),
+                }
+            ))
+        );
+    }
+
+    #[test]
+    fn a_stream_or_person_the_change_set_did_not_touch_is_not_checked() {
+        let mut engine = below_the_top_twice();
+        engine.streams.get_mut(&2).unwrap().owner_id = uuid::Uuid::nil();
+
+        assert_eq!(engine.apply_stream_change(&[open(4, 1, 9)]), Ok(()));
+        assert_eq!(
+            engine.check_stream_change(&[unfreeze(&[2]), freeze(&[2])]),
+            Err(StreamChangeError::FinalStateRefused(
+                FinalRefusal::FrozenWithoutOwner(2)
+            ))
+        );
+    }
+
+    #[test]
+    fn a_person_below_the_top_twice_is_refused() {
+        let mut engine = below_the_top_twice();
         let before = snapshot(&engine);
 
         assert_eq!(

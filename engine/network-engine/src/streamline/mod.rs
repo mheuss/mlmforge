@@ -4,6 +4,7 @@
 //! per structure, supporting rank-based expansion, freeze on demotion, and
 //! multiple placement modes (sponsor_stream, round_robin, explicit choice).
 
+pub mod change;
 pub mod engine;
 pub mod error;
 pub mod reads;

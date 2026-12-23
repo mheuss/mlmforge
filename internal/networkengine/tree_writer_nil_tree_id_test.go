@@ -46,12 +46,6 @@ var nilTreeRequests = map[string]writeOf{
 		_, err := w.Move(ctx, r)
 		return err
 	},
-	"Reject": func(ctx context.Context, w *TreeWriter) error {
-		r := rejectRequest(writerChild)
-		r.TreeID = nilUserID
-		_, err := w.Reject(ctx, r)
-		return err
-	},
 	"HoldingTank": readTankOf(nilUserID, nil),
 }
 
@@ -65,7 +59,7 @@ func appendNilTreeRoot(t *testing.T, env *writerEnv) {
 		[]platform.NewEvent{{ID: uuid.NewString(), Type: EventTypeRootAdded, Payload: data}}))
 }
 
-func TestTreeWriter_EveryTreeRequestRefusesTheNilTreeID(t *testing.T) {
+func TestTreeWriter_RequestsThatRefuseTheNilTreeIDSaveNothing(t *testing.T) {
 	setups := map[string]setupOf{"no such tree": emptyTree, "a saved tree": appendNilTreeRoot}
 	for setup, prepare := range setups {
 		for method, request := range nilTreeRequests {
@@ -90,7 +84,7 @@ func TestTreeWriter_EveryTreeRequestRefusesTheNilTreeID(t *testing.T) {
 }
 
 func TestTreeWriter_EveryExportedMethodHasANilTreeIDDecision(t *testing.T) {
-	allowed := map[string]bool{"Load": true, "RecordedShape": true}
+	allowed := map[string]bool{"Load": true, "RecordedShape": true, "Reject": true}
 	writer := reflect.TypeFor[*TreeWriter]()
 	for i := range writer.NumMethod() {
 		name := writer.Method(i).Name
@@ -116,6 +110,19 @@ func TestTreeWriter_LoadsASavedTreeWithTheNilID(t *testing.T) {
 		require.NoError(t, err, load)
 		assert.Equal(t, writerRoot, pos.UserID, load)
 	}
+}
+
+func TestTreeWriter_RejectFindsNoTreeWhenNoneIsSavedWithTheNilID(t *testing.T) {
+	env := newWriterEnv()
+	w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), refusingLocker{t})
+	request := rejectRequest(writerChild)
+	request.TreeID = nilUserID
+
+	_, err := w.Reject(context.Background(), request)
+
+	requireCode(t, err, "tree_not_found")
+	assert.Empty(t, streamEvents(t, env.events, TreeStreamName(nilUserID)), "the tree's stream")
+	assert.Empty(t, streamEvents(t, env.events, RefusalStreamName(nilUserID)), "the tree's refusals")
 }
 
 func TestTreeWriter_TheHoldingTankReadRefusesTheNilSponsorID(t *testing.T) {

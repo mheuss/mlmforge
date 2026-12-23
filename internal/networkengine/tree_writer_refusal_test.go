@@ -72,6 +72,24 @@ var refusedWrites = map[string]func(t *testing.T, env *writerEnv) refusedWrite{
 				EnrolledAt: row.enrolledAt.UTC(), Operation: "place_from_tank", Code: "NO_SURVIVING_SPONSOR"},
 		}
 	},
+	"place from tank, past a waiting sponsor": func(t *testing.T, env *writerEnv) refusedWrite {
+		mustAddRoot(t, env, treeTypeMatrix)
+		waiting := makeTankRow(writerTree, fromTankS, 1, nil)
+		waiting.sponsorID = ptr(fromTankGhost)
+		require.NoError(t, insertTank(context.Background(), env.store, waiting))
+		row := makeTankRow(writerTree, fromTankZ, 1, nil)
+		row.sponsorID = ptr(fromTankS)
+		require.NoError(t, insertTank(context.Background(), env.store, row))
+		return refusedWrite{
+			run: func(w *TreeWriter, actor Actor) (WriteResult, error) {
+				r := fromTank(fromTankZ, "", nil)
+				r.Actor, r.SkipWaitingSponsor = actor, true
+				return w.PlaceFromTank(context.Background(), r)
+			},
+			want: PlacementRefusedPayload{TreeID: writerTree, UserID: fromTankZ, SponsorID: fromTankS,
+				EnrolledAt: row.enrolledAt.UTC(), Operation: "place_from_tank", Code: "NO_SURVIVING_SPONSOR"},
+		}
+	},
 	"remove": func(t *testing.T, env *writerEnv) refusedWrite {
 		mustAddRoot(t, env, treeTypeBinary)
 		mustPlace(t, env, writerChild, intPtr(0))

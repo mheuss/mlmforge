@@ -2,6 +2,7 @@
 #
 # Minimal valid unilevel plan. One structure, one rank, all optional bonuses null.
 # Use this as a starting template for new plans.
+# Give each structure a new UUID as its id when you copy this file.
 
 name: Starter Unilevel
 version: 2

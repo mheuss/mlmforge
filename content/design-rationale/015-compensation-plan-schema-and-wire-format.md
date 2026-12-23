@@ -54,7 +54,7 @@ The schema and Go have distinct responsibilities. The schema validates structure
 | Types | `payout_lag_days` is integer, `broad_commission_percent` is number |
 | Enums | `length` must be one of `week`, `semi_month`, `month`, `quarter` |
 | Numeric ranges | `payout_lag_days`: 0-60, percentages: 0.0-1.0 |
-| String patterns | `base_currency`: 3 uppercase letters |
+| String patterns | `base_currency`: 3 uppercase letters. A structure's `id`: a lowercase hyphenated UUID, not all zeros |
 | Array constraints | `ranks` minItems 1, `structures` minItems 1 |
 | Conditional required fields | `type: matrix` requires `structure` block, `mode: pairing` requires `pairing` block |
 | Const values | `version: 2` |
@@ -64,6 +64,7 @@ The schema and Go have distinct responsibilities. The schema validates structure
 | Check | Example |
 |-------|---------|
 | Cross-field dependencies | `max_group_volume_per_leg` and `max_group_volume_per_leg_fraction` are not both above 0 |
+| Unique names and IDs | No two structures share a `name` or an `id` |
 | Cross-section references | `qualified_structures` references defined structure names |
 | Cross-section dependencies | `pay_once_only` requires `track_achieved_rank: true` |
 | Referential integrity | `min_rank` references a rank with lower ordinal |
@@ -88,6 +89,17 @@ Five structural differences between the YAML wire format and the Rust types requ
 | Streamline levels | Map: `1: {min_rank, percent}` | `Vec<StreamlineLevel>` | Convert map entries to ordered vector |
 | Binary mode | Flat: `mode` string + sibling config object (`pairing`, `cycle`, `step`) | Externally tagged: `mode: {pairing: {...}}` | Nest the active config under the mode key |
 | Binary placement key | `placement.binary` | `placement.binary_placement` | Rename key to avoid collision with structure type name |
+
+### Structure Identity
+
+Each structure carries a required `id`. It says which structure this is, and `name` says what to call it. References inside the plan use the name, because a person reads and edits the plan.
+
+- A rename keeps the `id`. Every reference to the old name has to change in the same edit. A forgotten rank or placement reference is refused.
+- That check looks only for the name. If a new structure takes the old name in the same edit, a forgotten reference points at the new structure, and nothing reports it.
+- A new version of the plan keeps the `id` of each structure it carries over.
+- A new structure gets a new `id`, even when it reuses an old name.
+
+Nothing fills in a missing `id`. A filled-in value would differ on each load.
 
 ### start_date Handling
 

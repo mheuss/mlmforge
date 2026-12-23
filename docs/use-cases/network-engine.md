@@ -51,6 +51,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-045: Showing where one person sits in a tree](#uc-net-045-showing-where-one-person-sits-in-a-tree)
 - [UC-NET-046: Storing a refused placement or removal](#uc-net-046-storing-a-refused-placement-or-removal)
 - [UC-NET-047: Reading why a tree change was refused](#uc-net-047-reading-why-a-tree-change-was-refused)
+- [UC-NET-048: Telling a renamed plan structure from a new one](#uc-net-048-telling-a-renamed-plan-structure-from-a-new-one)
 
 ---
 
@@ -1672,3 +1673,25 @@ if res.ProjectionErr != nil {
 - No write returns `RefusalPersonJustRemoved` today. It covers placing a person that an earlier step of the same change removed. No write sends such a change.
 - `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored. `WriteResult.Refusal` names a stored one.
 - Related: UC-NET-028, UC-NET-040, UC-NET-046.
+
+### UC-NET-048: Telling a renamed plan structure from a new one
+
+**Added:** Unreleased (MLM-774)
+**Files:** `schemas/compensation-plan.schema.json`, `internal/config/rules.go`, `engine/network-engine/src/config/structure_id.rs`
+
+**Problem:** A plan structure was known only by its name. A rename looked like a new structure, and a new structure with an old name looked like the old one.
+
+**Solution:** Every plan structure carries a required `id`. Go holds it as `config.PlanStructureID` and Rust as `PlanStructureId`. Neither is a plain UUID, so code cannot pass a saved tree's UUID in its place by mistake.
+
+**Usage:**
+```yaml
+structures:
+  - name: Team Bonus   # was "Primary"
+    id: 3f0c6a52-8d1e-4b7a-9c35-6e2f1a4d7b08   # unchanged by the rename
+    type: unilevel
+```
+
+**Notes:**
+- Requests to the worker still find a structure by name.
+- A changed `id` cannot be recognized. The structure then counts as a new one.
+- Related: UC-NET-011.

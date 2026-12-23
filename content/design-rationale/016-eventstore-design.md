@@ -58,9 +58,9 @@ We considered pessimistic locking (`SELECT FOR UPDATE`). Optimistic concurrency 
 
 ### Repeated Event IDs
 
-An event ID can be stored once, across all streams. `Append` refuses a repeated ID with a `DuplicateEventIDError` and stores nothing from that append. The error names the event's place in the append and its ID. It does not say where the ID was first used.
+An event ID can be stored once, across all streams. `Append` refuses a repeated ID with a `DuplicateEventIDError` and stores nothing from that append. The error names the event's place in the append and its ID. It does not say where the ID was first used. The expected version is checked first. A stale one returns `ConcurrencyError`, even when the ID is also taken.
 
-A caller that uses its request ID as the event ID can therefore save the same request twice and store one event. On this error, the caller reads its own stream for the ID. If the ID is not there, another event holds it.
+A caller that uses its request ID as the event ID can therefore save the same request twice and store one event. It passes -1 as the expected version, so the repeat gets this error. On this error, the caller reads its own stream for the ID. If the ID is not there, another event holds it.
 
 ### Pagination
 

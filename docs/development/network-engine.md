@@ -1102,7 +1102,7 @@ The tree's stream version is matched against its projection, and replay reads ev
 
 Otherwise another write can place the person first. The refusal would then land after the placement. `TestTreeWriter_ARefusalIsSavedWhileTheTreeLockIsHeld` checks it.
 
-- `Place` refuses a person in the tank first. A person already in the tree goes to the engine, which refuses them. Only then does it check the sponsor. A person already in the tree therefore never gets a stored refusal.
+- `Place` refuses a person in the tank first. Next it looks for the person in the tree. A person already there skips the sponsor check and goes to the engine, which refuses them. They therefore never get a stored refusal. For anyone else, it checks the sponsor before it asks the engine.
 - The event's ID is the request ID. A second refusal of the same request stores nothing. The first one stands, even when the second has another reason.
 - On any append error, the writer looks for the ID on the tree's refusal stream. Found means stored. Not found, or a failed read, returns `RefusalNotRecordedError`. It wraps the refusal, so `errors.As` to `*PolicyRefusal` still works.
 - `WriteResult.Refusal` names the stored event. It is nil when nothing was stored.

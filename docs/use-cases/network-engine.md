@@ -1621,6 +1621,6 @@ if err != nil {
 - The stored codes are `SPONSOR_NOT_IN_TREE`, `NO_SURVIVING_SPONSOR` and `REMOVAL_DOWNLINE_DOES_NOT_FIT`. `res.Refusal` is nil for any other refusal.
 - Check for `RefusalNotRecordedError` first. It also matches `*PolicyRefusal`.
 - A retry with the same request ID tries the write again. It can succeed. If it is refused again, the first refusal stands.
-- Use one request ID for one request. A second request that reuses it on the same tree reports the first request's refusal as its own.
+- Use one request ID for one request. Suppose a second request reuses it on the same tree and is refused with a stored code. It then reports the first request's refusal as its own.
 - `SponsorID` in the payload is absent when no sponsor is recorded for the person.
 - Related: UC-NET-028, UC-NET-040, UC-NET-041, UC-NET-044.

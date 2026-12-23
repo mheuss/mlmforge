@@ -264,6 +264,7 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer writerFor) *cobra.Command {
 	var treeID, userID, parentID, adminID, reason string
 	var position int
+	var skipWaitingSponsor bool
 
 	cmd := &cobra.Command{
 		Use:   "place-from-tank",
@@ -271,6 +272,9 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 		Long: "Opens a database pool, starts the engine worker, appends one tree.node_placed event for a user in the tree's holding tank, tries to project it, and exits. " +
 			"--admin-id names the admin who asks for the change. The event records that ID as unverified. " +
 			"The user's sponsor is the first sponsor up their recorded sponsor history who is still in the tree. " +
+			"When the climb reaches a sponsor who is waiting in the tank first, it refuses with SPONSOR_IN_HOLDING_TANK and names them. " +
+			"Place that sponsor first, or give --skip-waiting-sponsor. " +
+			"--skip-waiting-sponsor skips every waiting sponsor up the line, not only the direct one. " +
 			"When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank. " +
 			"The user keeps the enrollment time their tank entry holds. " +
 			"The tree must be a matrix. " +
@@ -292,7 +296,8 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 				return errors.New("--position was given with no --parent-id")
 			}
 			req := networkengine.PlaceFromTankRequest{TreeID: treeID, UserID: userID, ParentID: parentID,
-				Actor: adminActor(adminID, networkengine.PermissionTreePlaceFromTank), Reason: reason}
+				SkipWaitingSponsor: skipWaitingSponsor,
+				Actor:              adminActor(adminID, networkengine.PermissionTreePlaceFromTank), Reason: reason}
 			if cmd.Flags().Changed("position") {
 				req.Position = &position
 			}
@@ -306,6 +311,8 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 	cmd.Flags().StringVar(&userID, "user-id", "", "User in the holding tank to place (UUID)")
 	cmd.Flags().StringVar(&parentID, "parent-id", "", "Parent to place under (UUID). Leave out both --parent-id and --position to let the tree choose the slot")
 	cmd.Flags().IntVar(&position, "position", 0, "Slot under the parent")
+	cmd.Flags().BoolVar(&skipWaitingSponsor, "skip-waiting-sponsor", false,
+		"Skip every sponsor up the line who is in the holding tank, not only the direct one")
 	addAdminFlag(cmd, &adminID)
 	addReasonFlag(cmd, &reason, "Why the change is made. The event records it")
 	for _, name := range []string{"tree-id", "user-id"} {

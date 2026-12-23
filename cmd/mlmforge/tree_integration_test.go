@@ -505,6 +505,110 @@ func TestTreePlaceFromTank_PlacesATankedUserBackOnceThenLoads(t *testing.T) {
 	require.Equal(t, "loaded tree "+tree+" (2 nodes)\n", out.stdout.String())
 }
 
+func TestTreePlaceFromTank_AWaitingSponsorIsSkippedOnlyWhenAsked(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	worker := requireWorker(t)
+	root, grand, sponsor, person := testUserID(1), testUserID(2), testUserID(3), testUserID(4)
+	for i, tc := range []struct {
+		name        string
+		setup       [][]string
+		args        []string
+		wantRefusal string
+		wantSponsor string
+	}{
+		{
+			name: "the direct sponsor is waiting",
+			wantRefusal: "[SPONSOR_IN_HOLDING_TANK]: the recorded sponsor of user " + person + " is " + sponsor +
+				", who has an active holding-tank entry, and the request does not skip a waiting sponsor; nothing was appended",
+		},
+		{
+			name:  "the direct sponsor has left and the next one up is waiting",
+			setup: [][]string{{"drop-from-tank", "--user-id", sponsor}},
+			wantRefusal: "[SPONSOR_IN_HOLDING_TANK]: the climb up the recorded sponsors started at user " + person + ", passed " + sponsor +
+				" (not in the tree), and reached sponsor " + grand +
+				", who has an active holding-tank entry, and the request does not skip a waiting sponsor; nothing was appended",
+		},
+		{
+			name:        "two sponsors in a row are waiting and the option is set",
+			args:        []string{"--skip-waiting-sponsor"},
+			wantSponsor: root,
+		},
+		{
+			name:        "the direct sponsor has left, the next one up is waiting and the option is set",
+			setup:       [][]string{{"drop-from-tank", "--user-id", sponsor}},
+			args:        []string{"--skip-waiting-sponsor"},
+			wantSponsor: root,
+		},
+		{
+			name: "the sponsor has left and nobody up the line is waiting",
+			setup: [][]string{
+				{"place-from-tank", "--user-id", grand},
+				{"drop-from-tank", "--user-id", sponsor},
+			},
+			wantSponsor: grand,
+		},
+		{
+			name: "the sponsor was placed first",
+			setup: [][]string{
+				{"place-from-tank", "--user-id", grand},
+				{"place-from-tank", "--user-id", sponsor},
+			},
+			wantSponsor: sponsor,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := pgContainer.NewPool(t)
+			tree := testTreeID(131001 + i)
+			conn := []string{"--db-url", pgContainer.DSN, "--worker", worker, "--tree-id", tree}
+			for _, args := range slices.Concat([][]string{
+				{"add-root", "--user-id", root, "--sponsor-id", root,
+					"--tree-type", "matrix", "--matrix-width", "2", "--matrix-spillover", "breadth_first"},
+				{"place", "--user-id", grand, "--parent-id", root, "--sponsor-id", root, "--position", "0"},
+				{"place", "--user-id", sponsor, "--parent-id", grand, "--sponsor-id", grand, "--position", "0"},
+				{"place", "--user-id", person, "--parent-id", sponsor, "--sponsor-id", sponsor, "--position", "0"},
+				{"remove", "--user-id", grand, "--pruning-mode", "holding_tank"},
+			}, tc.setup) {
+				out, err := runTreeCmd(t, slices.Concat(args, conn)...)
+				require.NoError(t, err, "%s: %s", args[0], out.stderr.String())
+			}
+			store, events := networkengine.NewPostgresTreeStore(pool), platform.NewPostgresEventStore(pool)
+			rowsBefore, err := store.GetByTree(t.Context(), tree)
+			require.NoError(t, err)
+			eventsBefore, err := events.ReadStream(t.Context(), "tree-"+tree, 1, 0)
+			require.NoError(t, err)
+
+			out, err := runTreeCmd(t, slices.Concat([]string{"place-from-tank", "--user-id", person}, tc.args, conn)...)
+
+			held, heldErr := store.InHoldingTank(t.Context(), tree, person)
+			require.NoError(t, heldErr)
+			if tc.wantRefusal != "" {
+				require.Error(t, err)
+				require.Equal(t, 1, exitCode(err))
+				require.Empty(t, out.stdout.String())
+				require.Contains(t, out.stderr.String(), tc.wantRefusal)
+				require.True(t, held, "active holding-tank entry of %s", person)
+				rows, err := store.GetByTree(t.Context(), tree)
+				require.NoError(t, err)
+				require.Equal(t, rowsBefore, rows, "active rows")
+				stored, err := events.ReadStream(t.Context(), "tree-"+tree, 1, 0)
+				require.NoError(t, err)
+				require.Equal(t, eventsBefore, stored, "stream events")
+				return
+			}
+			require.NoError(t, err, out.stderr.String())
+			require.Empty(t, out.stderr.String())
+			require.False(t, held, "active holding-tank entry of %s", person)
+			row, err := store.GetNode(t.Context(), tree, person)
+			require.NoError(t, err)
+			require.NotNil(t, row, "active row of %s", person)
+			require.Equal(t, []any{tc.wantSponsor, tc.wantSponsor, 0}, []any{*row.SponsorID, *row.ParentID, *row.Position},
+				"sponsor, parent and slot of %s", person)
+		})
+	}
+}
+
 func TestTreeDropFromTank_DropsATankedUserOnceThenLoads(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")

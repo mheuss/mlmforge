@@ -226,6 +226,16 @@ func TestTreePlaceFromTankCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 		w.placeFromTank)
 }
 
+func TestTreePlaceFromTankCmd_PassesSkipWaitingSponsorToTheWriter(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u", "--skip-waiting-sponsor")
+
+	require.NoError(t, err)
+	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u", SkipWaitingSponsor: true,
+		Actor: w.placeFromTank.Actor, Reason: testReason}, w.placeFromTank)
+}
+
 func TestTreePlaceFromTankCmd_SendsNeitherParentNorPositionWhenBothAreAbsent(t *testing.T) {
 	w := &recordingWriter{}
 
@@ -269,6 +279,12 @@ func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
 
 	assert.Equal(t, "Append a placement of a user in the holding tank and try to project it", cmd.Short)
 	assert.Contains(t, cmd.Long, "The user's sponsor is the first sponsor up their recorded sponsor history who is still in the tree.")
+	assert.Contains(t, cmd.Long, "When the climb reaches a sponsor who is waiting in the tank first, it refuses with SPONSOR_IN_HOLDING_TANK and names them.")
+	assert.Contains(t, cmd.Long, "--skip-waiting-sponsor skips every waiting sponsor up the line, not only the direct one.")
+	flag := cmd.Flags().Lookup("skip-waiting-sponsor")
+	require.NotNil(t, flag, "flag --skip-waiting-sponsor")
+	assert.Equal(t, "Skip every sponsor up the line who is in the holding tank, not only the direct one", flag.Usage)
+	assert.Equal(t, "false", flag.DefValue)
 	assert.Contains(t, cmd.Long, "When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank.")
 	assert.Contains(t, cmd.Long, "The user keeps the enrollment time their tank entry holds.")
 	assert.Contains(t, cmd.Long, "The tree must be a matrix. Give --parent-id and --position together, or neither. Slots count from 0.")

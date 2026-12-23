@@ -21,7 +21,7 @@ var (
 
 type stubTankSponsors struct{ sponsor string }
 
-func (s stubTankSponsors) ChooseTankSponsor(TreeMembership, SponsorHistory, string) (string, error) {
+func (s stubTankSponsors) ChooseTankSponsor(TreeMembership, TankMembership, SponsorHistory, string, bool) (string, error) {
 	return s.sponsor, nil
 }
 
@@ -116,12 +116,37 @@ func TestTreeWriterPlaceFromTank_WithNeitherParentNorPositionTakesTheFirstOpenSl
 	requireInTank(t, env, fromTankS, false)
 }
 
-func TestTreeWriterPlaceFromTank_ClimbsPastASponsorWhoIsStillInTheTank(t *testing.T) {
+func TestTreeWriterPlaceFromTank_RefusesWhileTheSponsorIsStillInTheTank(t *testing.T) {
+	for name, req := range map[string]PlaceFromTankRequest{
+		"at a slot the policy chooses": fromTank(fromTankX, "", nil),
+		"at a named slot":              fromTank(fromTankX, writerRoot, intPtr(1)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			tankSAndX(t, env)
+			before := readWritten(t, env.events, env.store)
+			w, engine := env.writer()
+
+			_, err := w.PlaceFromTank(context.Background(), req)
+
+			requireRefusal(t, err, policyCodeSponsorInHoldingTank, "the recorded sponsor of user "+fromTankX+" is "+fromTankS+",")
+			assert.ErrorContains(t, err, "nothing was appended")
+			assert.Empty(t, engine.checkedSteps)
+			assert.Equal(t, before, readWritten(t, env.events, env.store))
+			requireInTank(t, env, fromTankX, true)
+			requireInTank(t, env, fromTankS, true)
+		})
+	}
+}
+
+func TestTreeWriterPlaceFromTank_SkipWaitingSponsorClimbsPastASponsorInTheTank(t *testing.T) {
 	env := newWriterEnv()
 	tankSAndX(t, env)
 	w, _ := env.writer()
+	req := fromTank(fromTankX, writerRoot, intPtr(1))
+	req.SkipWaitingSponsor = true
 
-	res, err := w.PlaceFromTank(context.Background(), fromTank(fromTankX, writerRoot, intPtr(1)))
+	res, err := w.PlaceFromTank(context.Background(), req)
 
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)

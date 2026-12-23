@@ -3,12 +3,15 @@ package networkengine
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
-// v1TankSponsors climbs the recorded sponsor history to the first sponsor still in the tree.
+// v1TankSponsors climbs the recorded sponsor history to the first sponsor still
+// in the tree. It refuses at a sponsor in the holding tank unless told to skip them.
 type v1TankSponsors struct{}
 
-func (v1TankSponsors) ChooseTankSponsor(m TreeMembership, h SponsorHistory, userID string) (string, error) {
+func (v1TankSponsors) ChooseTankSponsor(m TreeMembership, t TankMembership, h SponsorHistory, userID string,
+	skipWaiting bool) (string, error) {
 	walked := []string{userID}
 	for cur := userID; ; {
 		sponsor, found, err := h.SponsorOf(cur)
@@ -31,7 +34,28 @@ func (v1TankSponsors) ChooseTankSponsor(m TreeMembership, h SponsorHistory, user
 		if in {
 			return sponsor, nil
 		}
+		if !skipWaiting {
+			waiting, err := t.InTank(sponsor)
+			if err != nil {
+				return "", fmt.Errorf("choose the sponsor of %s: read whether %s is in the holding tank: %w", userID, sponsor, err)
+			}
+			if waiting {
+				return "", refuseWaitingSponsor(walked, sponsor)
+			}
+		}
 		walked = append(walked, sponsor)
 		cur = sponsor
 	}
+}
+
+// refuseWaitingSponsor returns the refusal for a climb that walked the users in
+// walked, the user being placed first, and then reached waiting.
+func refuseWaitingSponsor(walked []string, waiting string) *PolicyRefusal {
+	reached := fmt.Sprintf("the recorded sponsor of user %s is %s", walked[0], waiting)
+	if len(walked) > 1 {
+		reached = fmt.Sprintf("the climb up the recorded sponsors started at user %s, passed %s (not in the tree), and reached sponsor %s",
+			walked[0], strings.Join(walked[1:], ", "), waiting)
+	}
+	return &PolicyRefusal{Code: policyCodeSponsorInHoldingTank, Message: reached +
+		", who has an active holding-tank entry, and the request does not skip a waiting sponsor"}
 }

@@ -140,7 +140,7 @@ func TestEngineClient_GetStreamlineView_NeedsRecruitsOnlyWhenAsked(t *testing.T)
 	require.Nil(t, got.People[0].Recruits)
 
 	_, err = client.GetStreamlineView(context.Background(), "s", nil, true)
-	require.EqualError(t, err, `get_streamline_view: people entry 0 has no "recruits"`)
+	require.EqualError(t, err, `get_streamline_view: people entry 0 has no value for "recruits"`)
 }
 
 func TestEngineClient_GetStreamline_DecodesAState(t *testing.T) {
@@ -196,25 +196,25 @@ func TestEngineClient_StreamlineReads_RefuseAnAbsentKey(t *testing.T) {
 		body, remove, want string
 		call               func(*EngineClient) error
 	}{
-		{viewBody, `"next_stream_id":3,`, `get_streamline_view: response has no "next_stream_id"`, view},
-		{viewBody, `"member_count":2,`, `get_streamline_view: response has no "member_count"`, view},
-		{viewBody, `"user_id":"u1",`, `get_streamline_view: people entry 0 has no "user_id"`, view},
-		{viewBody, `"sponsor_id":null,`, `get_streamline_view: people entry 0 has no "sponsor_id"`, view},
-		{viewBody, `"recruits":["u2"],`, `get_streamline_view: people entry 0 has no "recruits"`, view},
-		{viewBody, `"id":1,`, `get_streamline_view: people entry 0 stream 0 has no "id"`, view},
-		{viewBody, `"owned":true,`, `get_streamline_view: people entry 0 stream 0 has no "owned"`, view},
-		{viewBody, `"frozen":false,`, `get_streamline_view: people entry 0 stream 0 has no "frozen"`, view},
-		{viewBody, `"created_at":5,`, `get_streamline_view: people entry 0 stream 0 has no "created_at"`, view},
-		{viewBody, `,"member_count":2}`, `get_streamline_view: people entry 0 stream 0 has no "member_count"`, view},
-		{stateBody, `"next_stream_id":3,`, `get_streamline: response has no "next_stream_id"`, state},
-		{stateBody, `"id":1,`, `get_streamline: streams entry 0 has no "id"`, state},
-		{stateBody, `"owner_id":null,`, `get_streamline: streams entry 0 has no "owner_id"`, state},
-		{stateBody, `"frozen":false,`, `get_streamline: streams entry 0 has no "frozen"`, state},
-		{stateBody, `"created_at":5,`, `get_streamline: streams entry 0 has no "created_at"`, state},
-		{stateBody, `"user_id":"u2",`, `get_streamline: streams entry 0 person 0 has no "user_id"`, state},
-		{stateBody, `,"enrolled_at":6`, `get_streamline: streams entry 0 person 0 has no "enrolled_at"`, state},
-		{stateBody, `"user_id":"u3",`, `get_streamline: sponsors entry 0 has no "user_id"`, state},
-		{stateBody, `,"sponsor_id":"u4"`, `get_streamline: sponsors entry 0 has no "sponsor_id"`, state},
+		{viewBody, `"next_stream_id":3,`, `get_streamline_view: response has no value for "next_stream_id"`, view},
+		{viewBody, `"member_count":2,`, `get_streamline_view: response has no value for "member_count"`, view},
+		{viewBody, `"user_id":"u1",`, `get_streamline_view: people entry 0 has no value for "user_id"`, view},
+		{viewBody, `"sponsor_id":null,`, `get_streamline_view: people entry 0 has no value for "sponsor_id"`, view},
+		{viewBody, `"recruits":["u2"],`, `get_streamline_view: people entry 0 has no value for "recruits"`, view},
+		{viewBody, `"id":1,`, `get_streamline_view: people entry 0 stream 0 has no value for "id"`, view},
+		{viewBody, `"owned":true,`, `get_streamline_view: people entry 0 stream 0 has no value for "owned"`, view},
+		{viewBody, `"frozen":false,`, `get_streamline_view: people entry 0 stream 0 has no value for "frozen"`, view},
+		{viewBody, `"created_at":5,`, `get_streamline_view: people entry 0 stream 0 has no value for "created_at"`, view},
+		{viewBody, `,"member_count":2}`, `get_streamline_view: people entry 0 stream 0 has no value for "member_count"`, view},
+		{stateBody, `"next_stream_id":3,`, `get_streamline: response has no value for "next_stream_id"`, state},
+		{stateBody, `"id":1,`, `get_streamline: streams entry 0 has no value for "id"`, state},
+		{stateBody, `"owner_id":null,`, `get_streamline: streams entry 0 has no value for "owner_id"`, state},
+		{stateBody, `"frozen":false,`, `get_streamline: streams entry 0 has no value for "frozen"`, state},
+		{stateBody, `"created_at":5,`, `get_streamline: streams entry 0 has no value for "created_at"`, state},
+		{stateBody, `"user_id":"u2",`, `get_streamline: streams entry 0 person 0 has no value for "user_id"`, state},
+		{stateBody, `,"enrolled_at":6`, `get_streamline: streams entry 0 person 0 has no value for "enrolled_at"`, state},
+		{stateBody, `"user_id":"u3",`, `get_streamline: sponsors entry 0 has no value for "user_id"`, state},
+		{stateBody, `,"sponsor_id":"u4"`, `get_streamline: sponsors entry 0 has no value for "sponsor_id"`, state},
 	} {
 		put := ""
 		if strings.HasSuffix(tc.remove, "}") {
@@ -229,16 +229,20 @@ func TestEngineClient_StreamlineReads_RefuseAnAbsentKey(t *testing.T) {
 		body, want string
 		call       func(*EngineClient) error
 	}{
-		{`{"next_stream_id":1,"member_count":0}`, `get_streamline_view: response has no "people"`, view},
+		{`{"next_stream_id":1,"member_count":0}`, `get_streamline_view: response has no value for "people"`, view},
+		{
+			`{"next_stream_id":1,"streams":[],"sponsors":[{"user_id":"u3","sponsor_id":null}]}`,
+			`get_streamline: sponsors entry 0 has no value for "sponsor_id"`, state,
+		},
 		{
 			`{"next_stream_id":1,"member_count":1,"people":[{"user_id":"u1","sponsor_id":null,"recruits":[]}]}`,
-			`get_streamline_view: people entry 0 has no "streams"`, view,
+			`get_streamline_view: people entry 0 has no value for "streams"`, view,
 		},
-		{`{"next_stream_id":1,"sponsors":[]}`, `get_streamline: response has no "streams"`, state},
-		{`{"next_stream_id":1,"streams":[]}`, `get_streamline: response has no "sponsors"`, state},
+		{`{"next_stream_id":1,"sponsors":[]}`, `get_streamline: response has no value for "streams"`, state},
+		{`{"next_stream_id":1,"streams":[]}`, `get_streamline: response has no value for "sponsors"`, state},
 		{
 			`{"next_stream_id":2,"streams":[{"id":1,"owner_id":null,"frozen":false,"created_at":5}],"sponsors":[]}`,
-			`get_streamline: streams entry 0 has no "people"`, state,
+			`get_streamline: streams entry 0 has no value for "people"`, state,
 		},
 	} {
 		err := tc.call(newEngineClientWithTransport(&mockTransport{response: json.RawMessage(tc.body)}))

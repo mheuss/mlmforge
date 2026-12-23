@@ -24,7 +24,7 @@ type StreamStep struct {
 	UserID        string
 	UserIDs       []string
 	SponsorID     *string // nil means no sponsor
-	OwnerID       *string // nil means no owner
+	OwnerID       *string // set_owner: nil means no owner. open_streams needs one.
 	StreamID      uint32
 	StreamIDs     []uint32
 	FirstStreamID uint32
@@ -201,11 +201,11 @@ type wireKey struct {
 	sent bool
 }
 
-// requireKeys refuses the first key that did not arrive.
+// requireKeys refuses the first key that is absent, or null where a value is needed.
 func requireKeys(where string, keys ...wireKey) error {
 	for _, k := range keys {
 		if !k.sent {
-			return fmt.Errorf("%s has no %q", where, k.name)
+			return fmt.Errorf("%s has no value for %q", where, k.name)
 		}
 	}
 	return nil

@@ -13,13 +13,14 @@ import (
 
 // matrixFromTank places user from tree's holding tank through a writer over
 // engine, at parent and slot when given, and returns the node_placed the write
-// appended at version.
+// appended at version. skip climbs past sponsors in the tank.
 func (it *writerIntegration) matrixFromTank(t *testing.T, engine TreeRebuilder, tree, user, parent string, slot *int,
-	version int64) NodePlacedPayload {
+	skip bool, version int64) NodePlacedPayload {
 	t.Helper()
 	ctx := context.Background()
 	res, err := it.matrixWriterOver(engine, NewMemorySnapshotStore()).PlaceFromTank(ctx,
-		PlaceFromTankRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: parent, Position: slot})
+		PlaceFromTankRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: parent, Position: slot,
+			SkipWaitingSponsor: skip})
 	require.NoError(t, err, "placing %s from the tank", user)
 	require.NoError(t, res.ProjectionErr, "projecting %s", user)
 	require.NoError(t, res.ReleaseErr, "unlocking after %s", user)
@@ -98,11 +99,11 @@ func TestTreeWriter_UsersPlacedBackFromTheTankRestartAsTheSameTree(t *testing.T)
 			want := matrixAfterTankReturns()
 			it.matrixRemove(t, it.engine(t), NewMemorySnapshotStore(), tree, PruningHoldingTank)
 
-			a := it.matrixFromTank(t, it.engine(t), tree, matrixA, "", nil, matrixFixtureVersion+2)
-			d := it.matrixFromTank(t, it.engine(t), tree, matrixD, "", nil, matrixFixtureVersion+3)
-			c := it.matrixFromTank(t, it.engine(t), tree, matrixC, matrixA, intPtr(1), matrixFixtureVersion+4)
+			a := it.matrixFromTank(t, it.engine(t), tree, matrixA, "", nil, false, matrixFixtureVersion+2)
+			d := it.matrixFromTank(t, it.engine(t), tree, matrixD, "", nil, true, matrixFixtureVersion+3)
+			c := it.matrixFromTank(t, it.engine(t), tree, matrixC, matrixA, intPtr(1), false, matrixFixtureVersion+4)
 			writing := it.engine(t)
-			e := it.matrixFromTank(t, writing, tree, matrixE, "", nil, matrixFixtureVersion+5)
+			e := it.matrixFromTank(t, writing, tree, matrixE, "", nil, false, matrixFixtureVersion+5)
 
 			assert.Equal(t, matrixRoot, a.SponsorID, "sponsor of A")
 			assert.Equal(t, matrixA, d.SponsorID, "sponsor of D")
@@ -173,10 +174,10 @@ func TestTreeWriter_AUserWhoseSponsorLeftComesBackFromTheTankWithALiveSponsor(t 
 	}
 
 	remove(it.engine(t), sequenceS, PruningHoldingTank, 4)
-	s := it.matrixFromTank(t, it.engine(t), tree, sequenceS, "", nil, 5)
+	s := it.matrixFromTank(t, it.engine(t), tree, sequenceS, "", nil, false, 5)
 	assert.Equal(t, matrixRoot, s.SponsorID, "sponsor of S")
 	remove(it.engine(t), sequenceS, PruningPromoteEarliest, 6)
-	x := it.matrixFromTank(t, it.engine(t), tree, sequenceX, "", nil, 7)
+	x := it.matrixFromTank(t, it.engine(t), tree, sequenceX, "", nil, false, 7)
 	assert.Equal(t, matrixRoot, x.SponsorID, "sponsor of X")
 	beforeX := it.engine(t)
 	res, err = w(beforeX).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: sequenceY, SponsorID: sequenceX,

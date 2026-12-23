@@ -151,6 +151,6 @@ func TestTreeWriterDropFromTank_LeavesTankedRecruitsAndTheirClimbSkipsTheDropped
 	it.matrixDrop(t, it.engine(t), tree, matrixA, matrixFixtureVersion+2)
 
 	assert.Equal(t, before, recruits(), "tank rows of A's recruits C and B")
-	c := it.matrixFromTank(t, it.engine(t), tree, matrixC, "", nil, matrixFixtureVersion+3)
+	c := it.matrixFromTank(t, it.engine(t), tree, matrixC, "", nil, false, matrixFixtureVersion+3)
 	assert.Equal(t, matrixRoot, c.SponsorID, "sponsor of C, which is A's recorded sponsor")
 }

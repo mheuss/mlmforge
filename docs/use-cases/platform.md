@@ -188,7 +188,8 @@ return savePosition(ctx, saved)
 **Notes:**
 - To act on another context's events, use UC-PLATFORM-005. It already does this.
 - Never save a position above `upTo`.
-- Save the position of the last event handled. With a limit, a batch can stop short of `upTo`, and saving `upTo` would skip the rest.
+- Save the position of the last event handled. With a limit, a batch can stop short of `upTo`. Saving `upTo` then would skip the events not yet read.
+- `handle` must accept the same event twice. When it returns an error, the example saves nothing. The next run repeats the events that batch already handled.
 - In Postgres, `SafePosition` waits up to 2 seconds for open saves. New saves queue behind it.
 - Any code that inserts into the events table must take the shared append lock.
 - See "Safe Read Position" in `content/design-rationale/016-eventstore-design.md`.

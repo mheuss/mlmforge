@@ -98,6 +98,9 @@ Each structure carries a required `id`. It says which structure this is, and `na
 - That check looks only for the name. If a new structure takes the old name in the same edit, a forgotten reference points at the new structure, and nothing reports it.
 - A new version of the plan keeps the `id` of each structure it carries over.
 - A new structure gets a new `id`, even when it reuses an old name.
+- A different plan started from a copy gives every structure a new `id`.
+
+Nothing compares IDs between versions of a plan yet. Worker requests, saved results and carried volume still use the structure's name.
 
 Nothing fills in a missing `id`. A filled-in value would differ on each load.
 

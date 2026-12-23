@@ -51,7 +51,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-045: Showing where one person sits in a tree](#uc-net-045-showing-where-one-person-sits-in-a-tree)
 - [UC-NET-046: Storing a refused placement or removal](#uc-net-046-storing-a-refused-placement-or-removal)
 - [UC-NET-047: Reading why a tree change was refused](#uc-net-047-reading-why-a-tree-change-was-refused)
-- [UC-NET-048: Telling a renamed plan structure from a new one](#uc-net-048-telling-a-renamed-plan-structure-from-a-new-one)
+- [UC-NET-048: Giving a plan structure a permanent identity](#uc-net-048-giving-a-plan-structure-a-permanent-identity)
 
 ---
 
@@ -1674,12 +1674,12 @@ if res.ProjectionErr != nil {
 - `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored. `WriteResult.Refusal` names a stored one.
 - Related: UC-NET-028, UC-NET-040, UC-NET-046.
 
-### UC-NET-048: Telling a renamed plan structure from a new one
+### UC-NET-048: Giving a plan structure a permanent identity
 
 **Added:** Unreleased (MLM-774)
 **Files:** `schemas/compensation-plan.schema.json`, `internal/config/rules.go`, `engine/network-engine/src/config/structure_id.rs`
 
-**Problem:** A plan structure was known only by its name. A rename looked like a new structure, and a new structure with an old name looked like the old one.
+**Problem:** A name cannot say whether a plan structure was renamed or replaced. A renamed structure has a new name, and a new structure can reuse an old one.
 
 **Solution:** Every plan structure carries a required `id`. Go holds it as `config.PlanStructureID` and Rust as `PlanStructureId`. Neither is a plain UUID, so code cannot pass a saved tree's UUID in its place by mistake.
 
@@ -1692,5 +1692,5 @@ structures:
 ```
 
 **Notes:**
-- Requests to the worker still find a structure by name.
-- A changed `id` cannot be recognized. The structure then counts as a new one.
+- Nothing compares IDs between versions of a plan yet. Worker requests, saved results and carried volume still use the structure's name.
+- Keep the `id` in a rename and in a new version of the plan. A different plan started from a copy needs a new `id` for every structure.

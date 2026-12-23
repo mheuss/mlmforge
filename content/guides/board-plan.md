@@ -36,7 +36,7 @@ structures:
     # ... unilevel config required
 ```
 
-Each structure has a permanent `id`. Keep it when you rename the structure or write a new version of the plan. Give a new structure a new UUID.
+Each structure has a permanent `id`. Keep it when you rename the structure or write a new version of the plan. Give a new structure a new UUID. When you copy a plan to start a different one, give every structure a new UUID.
 
 ### Dimension Caps
 

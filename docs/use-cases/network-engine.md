@@ -1622,7 +1622,7 @@ if err != nil {
 - Check for `RefusalNotRecordedError` first. It also matches `*PolicyRefusal`.
 - A retry with the same request ID tries the write again. It can succeed. If it is refused again, the first refusal stands.
 - Use one request ID for one request. Suppose a second request reuses it on the same tree and is refused with a stored code. It then reports the first request's refusal as its own.
-- An ID that an event on another stream already holds gives a `RefusalNotRecordedError` that wraps `DuplicateEventIDError`. A retry needs a new request ID.
+- Suppose an event on another stream already holds the request ID, and the write is refused with a stored code. The write then returns a `RefusalNotRecordedError` that wraps `DuplicateEventIDError`. Only a retry with a new request ID can store the refusal.
 - No command lists stored refusals. Read them with `EventStore.ReadStream` on the stream `RefusalStreamName` returns.
 - `SponsorID` in the payload is absent when no sponsor is recorded for the person.
 - Related: UC-NET-028, UC-NET-040, UC-NET-041, UC-NET-044.

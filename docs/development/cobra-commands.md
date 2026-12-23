@@ -72,8 +72,8 @@ is the point to decide how the walk should treat it, not to delete the walk.
 
 Exit 0 and exit 3 both mean it was performed. Exit 0 does not say whether
 everything downstream of the operation succeeded. Exit 3 says one downstream
-step was not observed to finish. Exit 4 means the operation was refused, and the
-refusal was not confirmed as stored.
+step was not observed to finish. Exit 4 means the operation was refused with a
+code that is stored, and the refusal was not confirmed as stored.
 
 1. `mlmforge tree bogus` exits 1. The operation asked for does not exist (HEU-834).
 2. A run can succeed and still fail to release the worker and pool. That run exits 0. The release failure goes to stderr. A write command whose tree lock release failed does the same.

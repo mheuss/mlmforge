@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -80,6 +81,10 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
 			return w.planFromTank(ctx, tree, shape, user, parent, r.Position, meta)
 		},
+		refusal: &refusalRecord{operation: RefusedPlaceFromTank, user: user, requestID: r.Actor.RequestID, meta: meta,
+			enrollment: func(ctx context.Context) (string, time.Time, error) {
+				return w.tankedEnrollment(ctx, tree, user)
+			}},
 	})
 }
 
@@ -88,8 +93,8 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 func (w *TreeWriter) planFromTank(ctx context.Context, tree string, shape treeShape, user, parent string,
 	position *int, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	refused := func(err error) error {
-		return fmt.Errorf("plan the placement of %s from the holding tank of tree %s: %w; nothing was appended",
-			user, tree, err)
+		return fmt.Errorf("plan the placement of %s from the holding tank of tree %s: %w; nothing was appended to stream %s",
+			user, tree, err, TreeStreamName(tree))
 	}
 	enrolledAt, held, err := w.store.TankEnrollment(ctx, tree, user)
 	if err != nil {

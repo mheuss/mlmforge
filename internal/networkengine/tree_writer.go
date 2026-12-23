@@ -91,6 +91,7 @@ type WriteResult struct {
 	CaughtUp      *CaughtUpEvent         // the stream's last event, redelivered and handled without error
 	ProjectionErr error                  // any failure after the append was confirmed
 	Observed      *ProjectionObservation // the projected version, re-read after a projection error
+	Refusal       *RecordedRefusal       // where the write's refusal is stored, when it was recorded
 	Warnings      []string               // what the write observed and carried on past, in order
 	ReleaseErr    error                  // the unlock failed
 }
@@ -292,8 +293,10 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	if err := checkPlaceRequest(shape.treeType, tree, userID.String(), r.ParentID, r.Position); err != nil {
 		return WriteResult{}, err
 	}
+	refusal := &refusalRecord{operation: RefusedPlace, user: userID.String(), requestID: r.Actor.RequestID, meta: meta,
+		enrollment: func(context.Context) (string, time.Time, error) { return sponsorID.String(), at, nil }}
 	if r.ParentID == "" {
-		return w.placeBySpillover(ctx, treeID, shape, userID.String(), sponsorID.String(), at, meta)
+		return w.placeBySpillover(ctx, treeID, shape, userID.String(), sponsorID.String(), at, meta, refusal)
 	}
 	payload := NodePlacedPayload{
 		TreeID:     tree,
@@ -327,13 +330,14 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 				return fits(ctx)
 			}, err
 		},
+		refusal: refusal,
 	})
 }
 
 // placeBySpillover appends a tree.node_placed at the slot the tree's policy
 // chooses below sponsor, and projects it.
 func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, shape treeShape, user, sponsor string,
-	at time.Time, meta json.RawMessage) (WriteResult, error) {
+	at time.Time, meta json.RawMessage, refusal *refusalRecord) (WriteResult, error) {
 	tree := treeID.String()
 	for _, f := range []struct{ name, value string }{{"user_id", user}, {"sponsor_id", sponsor}} {
 		if err := checkCanonicalID("node_placed", tree, f.name, f.value, false); err != nil {
@@ -346,6 +350,7 @@ func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, sha
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
 			return w.planSpillover(ctx, tree, shape, user, sponsor, at, meta)
 		},
+		refusal: refusal,
 	})
 }
 
@@ -516,6 +521,10 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
 			return w.planRemoval(ctx, tree, shape, userID.String(), mode, meta)
 		},
+		refusal: &refusalRecord{operation: RefusedRemove, user: userID.String(), requestID: r.Actor.RequestID, meta: meta,
+			enrollment: func(ctx context.Context) (string, time.Time, error) {
+				return w.placedEnrollment(ctx, tree, userID.String())
+			}},
 	})
 }
 
@@ -524,7 +533,8 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 func (w *TreeWriter) planRemoval(ctx context.Context, tree string, shape treeShape, user string, mode RemovalMode,
 	meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	refused := func(err error) error {
-		return fmt.Errorf("plan the removal of %s from tree %s: %w; nothing was appended", user, tree, err)
+		return fmt.Errorf("plan the removal of %s from tree %s: %w; nothing was appended to stream %s",
+			user, tree, err, TreeStreamName(tree))
 	}
 	view, err := loadTreeView(ctx, w.engine, tree, user, shape.width)
 	if err != nil {
@@ -732,6 +742,9 @@ type writeSpec struct {
 	// underLock, when set, returns the shape the write goes ahead with in place
 	// of shape.
 	underLock func(ctx context.Context) (treeShape, error)
+	// refusal, when set, is what to record when plan or the check refuses the
+	// write with a code that is recorded.
+	refusal *refusalRecord
 }
 
 // write runs the locked part of a write.
@@ -780,10 +793,12 @@ func (w *TreeWriter) write(ctx context.Context, spec writeSpec) (result WriteRes
 	}
 	if spec.plan != nil {
 		if event, check, err = spec.plan(ctx, shape); err != nil {
+			result.Refusal, err = w.recordRefusal(ctx, tree, spec.refusal, err)
 			return result, err
 		}
 	}
 	if err := check(ctx); err != nil {
+		result.Refusal, err = w.recordRefusal(ctx, tree, spec.refusal, err)
 		return result, err
 	}
 	placed, err := placementIn(event)

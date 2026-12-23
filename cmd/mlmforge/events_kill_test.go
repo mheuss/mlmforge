@@ -24,15 +24,16 @@ const (
 	stuckText       = "the subscriber has the event"
 )
 
-// runStuckDelivery runs events deliver with a subscriber that never returns, and returns the exit code.
+// runStuckDelivery runs events deliver with a subscriber that ignores its context, and returns the exit code.
 func runStuckDelivery(dsn string) int {
-	never := func(*pgxpool.Pool) platform.Subscriber {
+	stuck := func(*pgxpool.Pool) platform.Subscriber {
 		return platform.Subscriber{Name: stuckSubscriber, Categories: []string{"tree"}, Handle: func(context.Context, platform.Event) error {
 			fmt.Println(stuckText)
-			select {}
+			time.Sleep(time.Minute) // Ends the process if the test dies first.
+			return nil
 		}}
 	}
-	return runArgs(newEventsCmdWith([]subscriberFor{never}), []string{"deliver", "--db-url", dsn})
+	return runArgs(newEventsCmdWith([]subscriberFor{stuck}), []string{"deliver", "--db-url", dsn})
 }
 
 func TestEventsDeliver_ASecondSignalEndsARunWhoseSubscriberNeverReturns(t *testing.T) {
@@ -69,13 +70,16 @@ func TestEventsDeliver_ASecondSignalEndsARunWhoseSubscriberNeverReturns(t *testi
 			assert.Equal(t, sig, status.Signal())
 			assert.Equal(t, deliveryStoppingText+"\n", stderr.String())
 			accept := answering(stuckSubscriber, func(context.Context, platform.Event) error { return nil })
-			var last string
-			assert.Eventually(t, func() bool {
+			var next string
+			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 				out, err := runEventsCmd(t, []subscriberFor{accept}, "deliver", "--db-url", pgContainer.DSN)
-				last = out.stdout.String()
-				return err == nil && strings.HasPrefix(last, "stuck: 1 new event(s) handled")
-			}, 5*time.Second, 50*time.Millisecond, "the next run did not deliver the event again")
-			assert.Contains(t, last, "stuck: 1 new event(s) handled")
+				require.NoError(t, err)
+				next = out.stdout.String()
+				if !strings.Contains(next, "another session holds this subscriber's lock") {
+					break
+				}
+			}
+			assert.Contains(t, next, "stuck: 1 new event(s) handled", "the next run")
 		})
 	}
 }

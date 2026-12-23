@@ -51,7 +51,7 @@ func awaitText(t *testing.T, b *syncBuffer, text string) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatalf("stderr never held %q; it held %q", text, b.String())
+	t.Fatalf("the output did not hold %q within 5s; it held %q", text, b.String())
 }
 
 // awaitDone returns the error from done, or fails after limit.

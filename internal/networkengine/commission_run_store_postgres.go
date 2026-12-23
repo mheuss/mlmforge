@@ -26,8 +26,7 @@ func NewPostgresCommissionRunStore(pool *pgxpool.Pool) *PostgresCommissionRunSto
 }
 
 // activeRunIndex is the partial unique index from migration 000005. pgx
-// reports it as the constraint name on a uniqueness violation, which is how
-// CreateRun tells "period already has a run" apart from any other error.
+// reports it as the constraint name on a uniqueness violation.
 const activeRunIndex = "commission_runs_active_period_idx"
 
 const runColumns = `id, period_id, plan_hash, status, carry_forward,
@@ -98,7 +97,8 @@ func (s *PostgresCommissionRunStore) CreateRun(ctx context.Context, periodID, pl
 // isActiveRunConflict reports whether err is the partial unique index firing.
 func isActiveRunConflict(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.ConstraintName == activeRunIndex
+	// An index also names itself when it refuses a value that is too large.
+	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == activeRunIndex
 }
 
 func (s *PostgresCommissionRunStore) GetRun(ctx context.Context, runID uuid.UUID) (*CommissionRun, error) {

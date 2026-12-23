@@ -49,14 +49,15 @@ const (
 	activeTankIndex = "idx_holding_tank_tree_user_active"
 )
 
-// conflictError maps a pg error naming one of the indexes above to its sentinel,
-// and returns nil for anything else so the raw error surfaces.
-//
-// Matching on ConstraintName rather than SQLSTATE: 23505 covers every unique
-// violation on the table and cannot tell the indexes apart.
+// uniqueViolation is the SQLSTATE of a duplicate value in a unique index.
+const uniqueViolation = "23505"
+
+// conflictError maps a unique violation of one of the indexes above to its
+// sentinel, and returns nil for anything else so the raw error surfaces.
 func conflictError(err error) error {
 	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) {
+	// An index also names itself when it refuses a value that is too large.
+	if !errors.As(err, &pgErr) || pgErr.Code != uniqueViolation {
 		return nil
 	}
 	switch pgErr.ConstraintName {

@@ -2,12 +2,20 @@ package networkengine
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mlmforge/mlmforge/internal/dec"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The copy source is the bypass path named by docs/development/config-types.md:
@@ -125,5 +133,59 @@ func TestScanCommissionResultsRefusesNonFiniteText(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), `dollar_amount "`+text+`"`) {
 			t.Fatalf("dollar_amount %q: want a refusal naming the text, got %v", text, err)
 		}
+	}
+}
+
+// runInsertCounter is a pgx tracer that counts the CreateRun inserts sent.
+type runInsertCounter struct{ sent int }
+
+func (c *runInsertCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if data.SQL == insertRunSQL {
+		c.sent++
+	}
+	return ctx
+}
+
+func (*runInsertCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestPostgresCreateRun_APeriodIDTooLongForAnIndexIsRefusedAfterOneAttempt(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("postgres container unavailable")
+	}
+	inserts := &runInsertCounter{}
+	cfg := pgContainer.NewPool(t).Config()
+	cfg.ConnConfig.Tracer = inserts
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	require.NoError(t, err)
+	defer pool.Close()
+	// Random, because Postgres compresses a repetitive value to fit the index.
+	raw := make([]byte, 2250)
+	_, err = rand.NewChaCha8([32]byte{}).Read(raw)
+	require.NoError(t, err)
+
+	_, err = NewPostgresCommissionRunStore(pool).CreateRun(context.Background(), base64.RawStdEncoding.EncodeToString(raw), validHash)
+
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	assert.Equal(t, "54000", pgErr.Code, "SQLSTATE of the refusal")
+	assert.Equal(t, 1, inserts.sent, "inserts sent")
+}
+
+func TestIsActiveRunConflict_NeedsTheCodeAndTheIndexName(t *testing.T) {
+	cases := map[string]struct {
+		code, constraint string
+		want             bool
+	}{
+		"a duplicate active period":                {"23505", "commission_runs_active_period_idx", true},
+		"a value too large for the active index":   {"54000", "commission_runs_active_period_idx", false},
+		"a value too large for the id-period key":  {"54000", "commission_runs_id_period_id_key", false},
+		"a duplicate of another key on this table": {"23505", "commission_runs_id_period_id_key", false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := fmt.Errorf("insert: %w", &pgconn.PgError{Code: tc.code, ConstraintName: tc.constraint})
+
+			assert.Equal(t, tc.want, isActiveRunConflict(err))
+		})
 	}
 }

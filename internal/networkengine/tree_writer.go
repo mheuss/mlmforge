@@ -416,8 +416,8 @@ func spilloverSlot(steps []ChangeStep) (string, *int, error) {
 // writeCheck returns why a write would not apply, or nil.
 type writeCheck func(ctx context.Context) error
 
-// checkChange returns a check that steps would apply to tree. codes holds the
-// rules the request itself can break. Any other refused step gets no code.
+// checkChange returns a check that steps would apply to tree. A refused step
+// gets its code from codes.
 func (w *TreeWriter) checkChange(tree string, steps []ChangeStep, codes map[string]RefusalCode) writeCheck {
 	return func(ctx context.Context) error {
 		if err := w.engine.CheckChange(ctx, tree, steps); err != nil {

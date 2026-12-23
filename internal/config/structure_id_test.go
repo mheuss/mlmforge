@@ -191,3 +191,19 @@ func TestTheSharedIDErrorCutsLongNames(t *testing.T) {
 	assert.Equal(t, "structures "+cut+" and "+cut+" have the same `id`, "+firstStructureID+
 		"; each structure needs its own. If one of them is new, give it a new UUID.", errs[0].Message)
 }
+
+func TestEachRepeatOfASharedIDIsReportedAgainstTheFirstStructure(t *testing.T) {
+	plan := minimalPlan()
+	first := plan.Structures[0]
+	second, third := first, first
+	second.Name, third.Name = "Second", "Third"
+	plan.Structures = append(plan.Structures, second, third)
+
+	errs := validateStructureIDs(plan)
+
+	require.Len(t, errs, 2)
+	assert.Equal(t, "/structures/1/id", errs[0].Path)
+	assert.Contains(t, errs[0].Message, `structures "Primary" and "Second" `)
+	assert.Equal(t, "/structures/2/id", errs[1].Path)
+	assert.Contains(t, errs[1].Message, `structures "Primary" and "Third" `)
+}

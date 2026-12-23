@@ -1563,6 +1563,54 @@ mod tests {
     }
 
     #[test]
+    fn streamline_reads_answer_for_a_structure_with_settings() {
+        let mut state = WorkerState::default();
+        let settings = serde_json::json!({
+            "structure": "s", "assignment_mode": "sponsor_stream",
+            "enrollment_stream_choice": false, "freeze_on_demotion": "freeze_owner", "timestamp": 1,
+        });
+        assert_ok(&dispatch(&mut state, &req("create_streamline", settings)));
+        for (user, sponsor) in [(ROOT, MISSING), (A, ROOT)] {
+            let params = serde_json::json!({
+                "structure": "s", "user_id": user, "sponsor_id": sponsor, "timestamp": 2,
+            });
+            assert_ok(&dispatch(&mut state, &req("streamline_add_member", params)));
+        }
+
+        let params =
+            serde_json::json!({"structure": "s", "user_ids": [ROOT], "include_recruits": true});
+        let view = dispatch(&mut state, &req("get_streamline_view", params));
+        assert_ok(&view);
+        assert_eq!(
+            wire(&view)["result"],
+            serde_json::json!({"next_stream_id": 2, "member_count": 2, "people": [
+                {"user_id": ROOT, "sponsor_id": null, "recruits": [A], "streams": [
+                    {"id": 1, "owned": true, "frozen": false, "created_at": 1, "member_count": 2},
+                ]},
+            ]})
+        );
+
+        let whole = dispatch(
+            &mut state,
+            &req("get_streamline", serde_json::json!({"structure": "s"})),
+        );
+        assert_ok(&whole);
+        assert_eq!(
+            wire(&whole)["result"],
+            serde_json::json!({
+                "next_stream_id": 2,
+                "streams": [{"id": 1, "owner_id": ROOT, "frozen": false, "created_at": 1, "people": [
+                    {"user_id": ROOT, "enrolled_at": 2},
+                    {"user_id": A, "enrolled_at": 2},
+                ]}],
+                "sponsors": [
+                    {"user_id": A, "sponsor_id": ROOT},
+                ],
+            })
+        );
+    }
+
+    #[test]
     fn streamline_reads_refuse_a_bad_request() {
         let mut state = WorkerState::default();
         two_person_streamline(&mut state);
@@ -1589,6 +1637,10 @@ mod tests {
             (
                 serde_json::json!({"structure": "s", "user_ids": []}),
                 "missing field `include_recruits`",
+            ),
+            (
+                serde_json::json!({"structure": "s", "user_ids": [], "include_recruits": null}),
+                "include_recruits",
             ),
             (
                 serde_json::json!({"structure": "s", "user_ids": ["x"], "include_recruits": true}),

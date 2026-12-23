@@ -193,8 +193,8 @@ func (d *Deliverer) retry(ctx context.Context, sub Subscriber, p ParkedEvent) (P
 // handle hands e to the subscriber. It returns ParkedResolved when e was
 // handled, or the state and error text to park it with.
 func handle(ctx context.Context, sub Subscriber, e Event) (state ParkedState, text string) {
-	// Without this, one event that panics ends every run before other keys are
-	// served. It also covers a panic in the returned error's own methods.
+	// Set before the call, and in this function, so it also covers a panic in
+	// the returned error's own methods.
 	defer func() {
 		if r := recover(); r != nil {
 			state, text = ParkedFailed, storableText(fmt.Sprintf("the subscriber panicked: %v", r))

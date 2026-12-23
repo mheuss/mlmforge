@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2098 (Rust), 2179 (Go)
+**Test count:** 2098 (Rust), 2199 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -78,6 +78,7 @@
 - Every event a tree command appends records who asked for it. The event's metadata holds the actor type, the admin's ID, `actor_verified`, the permission, a request ID and the reason when one is given. `--admin-id` is required on `tree add-root`, `tree place`, `tree place-from-tank`, `tree drop-from-tank`, `tree remove`, `tree move` and `tree reject-event`. Nothing checks that the ID belongs to an admin. The event therefore records the actor as unverified. `TreeWriter` refuses a request with no actor. `tree reject-event` keeps its reason in its payload, not in the metadata. Replay ignores the metadata. An older event with none still loads. (MLM-1311)
 - `mlmforge tree show-person` and `networkengine.LookUpPerson` show where one person sits in a tree. The answer holds their parent, their slot where they have one, their sponsor, their enrollment date and the people directly below them. A person in the holding tank is shown as waiting, with their sponsor and the time they entered. The answer names the tree version. It is read in the same database snapshot as the person. The answer says so when the saved events end past that version. A tree that does not exist and a person who is not in the tree get different messages. Both exit 1. The command writes nothing and starts no engine worker. (MLM-1316)
 - `mlmforge tree place` and `tree place-from-tank` print the parent and slot of the placement they append. That covers a slot the tree chose. A unilevel tree has no slot, so only the parent is printed. When projection returns an error, the output says that the event records the place. `WriteResult.Placed` holds the parent and slot. (MLM-1283)
+- Three refusals are stored as a `placement.refused` event on the stream `refusal-{tree ID}`: `SPONSOR_NOT_IN_TREE`, `NO_SURVIVING_SPONSOR` and `REMOVAL_DOWNLINE_DOES_NOT_FIT`. The event holds the tree, person, sponsor, enrollment date, operation, code and message. Its metadata names the admin. Its ID is the request ID, so one request leaves at most one refusal. `tree place`, `tree place-from-tank` and `tree remove` name the stored event on stdout and exit 1. They exit 4 when they could not confirm that the refusal was stored. Both event stores refuse a repeated event ID with `DuplicateEventIDError`. (MLM-1312)
 - Platform can find a position that no later event save will land under. It can read the events up to that position across several categories. `DeliverySource` holds both reads. Both event stores answer it. `EventStore` does not change. Each Postgres save now takes a shared advisory lock. Finding the position waits up to 2 seconds for saves in progress. A save that starts during that wait queues behind it. (MLM-1313)
 
 ### Changed
@@ -135,6 +136,7 @@
 - The plain Go test run has a 20-minute limit per package, in the CI Go job and in the documented commands. Go's default is 10 minutes. (MLM-1318)
 - Shared contract fixtures pin the full results of `streamline_expand_streams` and `streamline_update_allowance`. (MLM-1308)
 - `tree remove`, `tree move` and `tree drop-from-tank` need `--reason`. `tree add-root` and `tree place` need it when `--enrolled-at` is given. `TreeWriter` makes the same checks on its requests. Every tree write command refuses a `--reason` that is given and blank. Whitespace around a reason is removed. A refused command exits 1 and appends nothing. (MLM-1311)
+- `TreeWriter.Place` and `tree place` refuse a new member whose sponsor is not in the tree with `SPONSOR_NOT_IN_TREE`. The engine used to refuse it, with `SPONSOR_NOT_FOUND` or `USER_NOT_FOUND`. A placement whose parent and sponsor are both missing now names the sponsor. (MLM-1312)
 - The Rust lockfile moves `rustix` to 1.1.7, which has the fix for RUSTSEC-2026-0486. It moves `pin-project-lite` to 0.2.19, because 0.2.17 was yanked.
 - The Rust engine uses `jiff` for dates in place of `chrono`. `chrono` is unmaintained (RUSTSEC-2026-0543). The engine now accepts a plan's `start_date` only as a padded `YYYY-MM-DD` date. It used to accept forms such as `2026-7-4`. The engine still writes the date as `YYYY-MM-DD`. A signal's `timestamp` is still RFC 3339 in UTC, ending in `Z`. It can now carry any number of fractional digits from 0 to 9. (MLM-1319)
 

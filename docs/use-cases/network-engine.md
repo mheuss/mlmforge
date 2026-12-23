@@ -49,6 +49,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-043: Dropping a user from the holding tank](#uc-net-043-dropping-a-user-from-the-holding-tank)
 - [UC-NET-044: Recording which admin changed a tree, and why](#uc-net-044-recording-which-admin-changed-a-tree-and-why)
 - [UC-NET-045: Showing where one person sits in a tree](#uc-net-045-showing-where-one-person-sits-in-a-tree)
+- [UC-NET-046: Storing a refused placement or removal](#uc-net-046-storing-a-refused-placement-or-removal)
 
 ---
 
@@ -1458,7 +1459,7 @@ if res.ProjectionErr != nil {
 
 **Notes:**
 - The user keeps the `enrolled_at` their tank entry holds.
-- A refusal appends nothing. The user stays in the tank.
+- A refusal appends nothing to the tree's stream. The user stays in the tank. `NO_SURVIVING_SPONSOR` is stored on the refusal stream (UC-NET-046).
 - A history that loops is a plain error, not a `PolicyRefusal`. It names the users walked, in order.
 - `TreeWriter.Place` still refuses a user with an active tank entry, with `USER_IN_HOLDING_TANK`.
 - Related: UC-NET-040.
@@ -1590,3 +1591,36 @@ return showPlace(place.Placed)
 - A person who was removed and is not in the holding tank is not in the tree.
 - `Slot` is nil for a root and in a unilevel tree. Slots count from 0.
 - Related: UC-NET-041, UC-NET-043.
+
+### UC-NET-046: Storing a refused placement or removal
+
+**Added:** Unreleased (MLM-1312)
+**Files:** `internal/networkengine/tree_refusal.go`, `internal/networkengine/tree_writer.go`, `internal/platform/types.go`, `cmd/mlmforge/treewrite.go`
+
+**Problem:** An admin has to be able to find a placement or removal that was refused, after the command that asked for it has ended.
+
+**Solution:** `TreeWriter` stores three refusals as a `placement.refused` event on the stream `RefusalStreamName` returns, before it releases the tree lock. The event's ID is the request ID, so one request leaves at most one refusal. The write still returns the refusal as its error.
+
+**Usage:**
+```go
+res, err := writer.Place(ctx, networkengine.PlaceRequest{TreeID: tree, UserID: user, SponsorID: sponsor, Actor: actor})
+var unrecorded *networkengine.RefusalNotRecordedError
+if errors.As(err, &unrecorded) {
+	return retryLater(actor.RequestID, err) // refused, and the refusal was not confirmed as stored
+}
+var refusal *networkengine.PolicyRefusal
+if errors.As(err, &refusal) && res.Refusal != nil {
+	return showRefusal(refusal, res.Refusal.EventID)
+}
+if err != nil {
+	return err
+}
+```
+
+**Notes:**
+- The stored codes are `SPONSOR_NOT_IN_TREE`, `NO_SURVIVING_SPONSOR` and `REMOVAL_DOWNLINE_DOES_NOT_FIT`. `res.Refusal` is nil for any other refusal.
+- Check for `RefusalNotRecordedError` first. It also matches `*PolicyRefusal`.
+- A retry with the same request ID tries the write again. It can succeed. If it is refused again, the first refusal stands.
+- Use one request ID for one request. A second request that reuses it on the same tree reports the first request's refusal as its own.
+- `SponsorID` in the payload is absent when no sponsor is recorded for the person.
+- Related: UC-NET-028, UC-NET-040, UC-NET-041, UC-NET-044.

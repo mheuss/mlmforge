@@ -86,5 +86,6 @@ step was not observed to finish.
 
    A rerun that finds a rejection already in the stream still requires `--admin-id` and `--reason`. It records neither.
 5. `tree show-person` exits 0 when it showed the person, even when the stored tree is behind its saved events. The operation asked for is the lookup. It ran. Its output says how the two versions differ. It exits 1 when the tree does not exist, when the person is not in the tree, and on any other failure (MLM-1316).
+6. `tree place`, `tree place-from-tank` and `tree remove` store some refusals as events (MLM-1312). The change asked for was not made, so a stored refusal exits 1. Stdout names the event and its stream. When the command cannot confirm that the refusal was stored, it exits 4. Stderr then gives the refusal and what the save returned.
 
 The same rule gives 1 when a write command cannot confirm its append. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

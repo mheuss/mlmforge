@@ -210,7 +210,7 @@ Superseded. None of these tables was built. See the amendment at the end.
 
 **Period binding:** New version activation takes effect at the next period boundary by default. An explicit `activate_immediately` override exists for corrections, requires admin confirmation, and leaves an audit trail.
 
-**Consequences:**
+**Consequences:** The amendment below changes three of these.
 - Adding new config options requires updating the Rust struct and YAML schema, not a database migration
 - Relational shell enables queries like "which plans use binary structures?" without parsing JSONB
 - Plan versioning is a new row with a bumped version number. JSONB configs are immutable snapshots.
@@ -231,7 +231,7 @@ The four tables were never built, and they are not planned. A plan is one docume
 Nothing stores a plan yet. When something does, it stores the whole document. The reasons:
 
 - Active and archived versions are immutable. For one document, that is one rule about one value. For four tables, every write to a structure, rank or bonus row has to follow it.
-- A commission run pins its plan by hash. A plan kept in four tables has to be put back together in a fixed order before it can be hashed. Row order and key order would then decide whether two hashes match.
+- A commission run pins its plan by hash. A plan kept in four tables has to be put back together in a fixed order before it can be hashed. Row order would then decide whether two hashes match.
 - The schema, the wire format, `load_plan` and both validators already take the plan as one value.
 
 Part 1 wanted tables so that a query could ask which plans use a binary structure. Data derived from the documents could answer that later. None has been built.
@@ -242,6 +242,8 @@ Two consequences above no longer hold:
 
 - The relational shell answers queries without parsing JSONB.
 - Admin UI forms map to the relational entities, with detail editing in JSONB.
+
+The trade-off now covers the whole plan. No database constraint checks any part of it, so validation must happen before storage.
 
 Where another consequence says JSONB, read it as the plan document.
 

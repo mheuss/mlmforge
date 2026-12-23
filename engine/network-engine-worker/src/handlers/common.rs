@@ -1,5 +1,5 @@
 use network_engine::commission::PlanIdentity;
-use network_engine::config::CompensationPlan;
+use network_engine::config::{CompensationPlan, PlanStructureId};
 use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::change::{ChangeError, StepRefusal};
 use network_engine::tree::error::TreeError;
@@ -209,24 +209,89 @@ pub(crate) fn parse_params_as<T: serde::de::DeserializeOwned>(
     })
 }
 
+/// A plan's version, read without the rest of the plan.
+#[derive(serde::Deserialize)]
+struct PlanVersion {
+    version: u32,
+}
+
+/// The parts of a plan that say which structure has a bad ID.
+#[derive(serde::Deserialize)]
+struct PlanStructures {
+    structures: Vec<PlanStructure>,
+}
+
+#[derive(serde::Deserialize)]
+struct PlanStructure {
+    config: PlanStructureLabels,
+}
+
+#[derive(serde::Deserialize)]
+struct PlanStructureLabels {
+    #[serde(default)]
+    id: Option<serde_json::Value>,
+    #[serde(default)]
+    name: Option<serde_json::Value>,
+}
+
+/// Describe the first structure whose ID is missing or malformed.
+///
+/// Returns `None` for a plan this cannot read, so the full decode reports it.
+fn structure_id_problem(plan: &str) -> Option<String> {
+    let plan: PlanStructures = serde_json::from_str(plan).ok()?;
+    plan.structures.iter().enumerate().find_map(|(i, s)| {
+        let structure = match &s.config.name {
+            Some(serde_json::Value::String(name)) if !name.is_empty() => {
+                format!("structure {name:?}")
+            }
+            _ => format!("structures[{i}]"),
+        };
+        match &s.config.id {
+            None => Some(format!(
+                "{structure} has no `id`. If an earlier version of this plan has this structure, \
+                 copy its `id`. If the structure is new, give it a new UUID."
+            )),
+            Some(serde_json::Value::String(id)) if PlanStructureId::parse(id).is_some() => None,
+            Some(id) => Some(format!(
+                "{structure} has `id` {id}; it takes {}",
+                PlanStructureId::FORM
+            )),
+        }
+    })
+}
+
 pub(crate) fn handle_load_plan(state: &mut WorkerState, request: &Request) -> Response {
+    // The version comes first. Another version may have another shape, and a
+    // complaint about its shape would hide the real reason it is refused.
+    match parse_params_as::<PlanVersion>(&request.params) {
+        Ok(PlanVersion { version: 2 }) => {}
+        Ok(PlanVersion { version }) => {
+            return Response::error(
+                request.id.clone(),
+                "UNSUPPORTED_PLAN_VERSION",
+                format!("unsupported plan version {version}: this engine supports plan version 2"),
+            );
+        }
+        Err(e) => {
+            return Response::error(
+                request.id.clone(),
+                "INVALID_PLAN",
+                format!("failed to deserialize plan: {e}"),
+            );
+        }
+    }
+    if let Some(problem) = structure_id_problem(request.params.get()) {
+        return Response::error(
+            request.id.clone(),
+            "INVALID_PLAN",
+            format!("plan failed validation: {problem}"),
+        );
+    }
     match parse_params_as::<CompensationPlan>(&request.params) {
         Ok(mut plan) => {
             // The engine is the system of record for money and does not trust
             // that the upstream Go schema pipeline ran (HEU-517). Gate the plan
-            // here before storing it. Version skew gets a dedicated code so a
-            // valid future-version plan stays distinguishable from a malformed
-            // one; every other semantic violation reuses INVALID_PLAN.
-            if plan.version != 2 {
-                return Response::error(
-                    request.id.clone(),
-                    "UNSUPPORTED_PLAN_VERSION",
-                    format!(
-                        "unsupported plan version {}: this engine supports plan version 2",
-                        plan.version
-                    ),
-                );
-            }
+            // here before storing it.
             if let Err(e) = plan.validate() {
                 return Response::error(
                     request.id.clone(),

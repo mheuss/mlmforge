@@ -44,7 +44,7 @@ func TestStepRuleCodes_CoverTheSharedRuleList(t *testing.T) {
 	}
 }
 
-func TestCodeRefusal_GivesEachStepRuleItsCode(t *testing.T) {
+func TestCodeStepRefusal_GivesEachStepRuleItsCode(t *testing.T) {
 	for rule, code := range map[string]RefusalCode{
 		"USER_ALREADY_EXISTS":            "person_already_in_tree",
 		"ROOT_ALREADY_EXISTS":            "root_already_exists",
@@ -68,16 +68,17 @@ func TestCodeRefusal_GivesEachStepRuleItsCode(t *testing.T) {
 			engineErr := stepRefused(rule)
 			plain := fmt.Errorf("check_change returned: %w", engineErr)
 
-			err := codeRefusal(plain)
+			err := codeStepRefusal(plain, stepRuleCodes)
 
 			requireCode(t, err, code)
 			assert.EqualError(t, err, plain.Error())
 			assert.ErrorIs(t, err, engineErr)
+			assert.Same(t, plain, codeStepRefusal(plain, nil), "with no codes")
 		})
 	}
 }
 
-func TestCodeRefusal_GivesEachPolicyCodeItsCode(t *testing.T) {
+func TestCodePolicyRefusal_GivesEachPolicyCodeItsCode(t *testing.T) {
 	for policy, code := range map[string]RefusalCode{
 		"CANNOT_REMOVE_ROOT":            "root_cannot_leave",
 		"REMOVAL_DOWNLINE_DOES_NOT_FIT": "downline_does_not_fit",
@@ -85,7 +86,7 @@ func TestCodeRefusal_GivesEachPolicyCodeItsCode(t *testing.T) {
 		"SPONSOR_NOT_IN_TREE":           "sponsor_not_in_tree",
 		"USER_IN_HOLDING_TANK":          "person_in_tank",
 		"USER_NOT_IN_HOLDING_TANK":      "person_not_in_tank",
-		"POSITION_REQUIRED":             "position_required",
+		"POSITION_REQUIRED":             "",
 		"SPONSOR_IN_HOLDING_TANK":       "sponsor_in_tank",
 		"SPONSORLESS_WITH_RECRUITS":     "",
 		"A_CODE_NO_POLICY_HAS":          "",
@@ -94,7 +95,7 @@ func TestCodeRefusal_GivesEachPolicyCodeItsCode(t *testing.T) {
 			refusal := &PolicyRefusal{Code: policy, Message: "why"}
 			plain := fmt.Errorf("plan: %w", refusal)
 
-			err := codeRefusal(plain)
+			err := codePolicyRefusal(plain)
 
 			requireCode(t, err, code)
 			assert.EqualError(t, err, plain.Error())
@@ -103,7 +104,7 @@ func TestCodeRefusal_GivesEachPolicyCodeItsCode(t *testing.T) {
 	}
 }
 
-func TestCodeRefusal_LeavesAnyOtherErrorAsItWas(t *testing.T) {
+func TestCodeRefusals_LeaveAnyOtherErrorAsItWas(t *testing.T) {
 	stepMessage := func(message string) error {
 		return &EngineError{Code: engineCodeChangeStepRefused, Message: message}
 	}
@@ -121,15 +122,16 @@ func TestCodeRefusal_LeavesAnyOtherErrorAsItWas(t *testing.T) {
 		"an error that is no engine answer": errors.New("connection reset by peer"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.Same(t, plain, codeRefusal(plain))
+			require.Same(t, plain, codeStepRefusal(plain, stepRuleCodes))
+			require.Same(t, plain, codePolicyRefusal(plain))
 		})
 	}
 }
 
-func TestCodeRefusal_KeepsACodeTheErrorAlreadyHas(t *testing.T) {
-	coded := fmt.Errorf("plan: %w", refusedAs(RefusalAlreadyThere, stepRefused("USER_NOT_FOUND")))
+func TestCodePolicyRefusal_KeepsACodeTheErrorAlreadyHas(t *testing.T) {
+	coded := fmt.Errorf("plan: %w", refusedAs(RefusalAlreadyThere, &PolicyRefusal{Code: policyCodeUserInHoldingTank}))
 
-	require.Same(t, coded, codeRefusal(coded))
+	require.Same(t, coded, codePolicyRefusal(coded))
 }
 
 func TestStepRule_ReadsTheSharedFixturesMessage(t *testing.T) {

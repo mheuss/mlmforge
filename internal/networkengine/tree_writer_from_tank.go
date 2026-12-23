@@ -61,7 +61,7 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 			user, tree, stream, shape.treeType)
 	}
 	if err := checkPlaceRequest(shape.treeType, tree, user, parent, r.Position); err != nil {
-		return WriteResult{}, codeRefusal(err)
+		return WriteResult{}, err
 	}
 	if parent != "" {
 		if err := checkNodePlacedShape(NodePlacedPayload{TreeID: tree, UserID: user, ParentID: parent,
@@ -112,7 +112,11 @@ func (w *TreeWriter) planFromTank(ctx context.Context, tree string, shape treeSh
 	if err != nil {
 		return platform.NewEvent{}, nil, refused(err)
 	}
-	if parent == "" {
+	var codes map[string]RefusalCode
+	if parent != "" {
+		codes = stepCodesFor(engineCodeUserNotFound, "POSITION_OCCUPIED", "INVALID_POSITION", "POSITION_REQUIRED",
+			"POSITION_NOT_ALLOWED")
+	} else {
 		if parent, position, err = w.chooseSpillSlot(ctx, tree, shape, p, user, sponsor, enrolledAt); err != nil {
 			return platform.NewEvent{}, nil, refused(err)
 		}
@@ -126,7 +130,7 @@ func (w *TreeWriter) planFromTank(ctx context.Context, tree string, shape treeSh
 		return platform.NewEvent{}, nil, refused(err)
 	}
 	event, err := newTreeEvent(EventTypeNodePlaced, payload, meta)
-	return event, w.checkChange(tree, placedSteps(payload)), err
+	return event, w.checkChange(tree, placedSteps(payload), codes), err
 }
 
 // membershipOf returns the membership of tree, read under ctx.

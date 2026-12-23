@@ -127,9 +127,16 @@ func TestTreeWriter_ARuleOrPolicyRefusalCarriesItsCode(t *testing.T) {
 		"place from tank, a position and no parent":  {tankSAndX, fromTankOf(fromTank(fromTankS, "", intPtr(0))), "invalid_request"},
 		"place someone in the tank":                  {tankSAndX, spill(fromTankS, writerRoot), "person_in_tank"},
 		"spill under an absent sponsor":              {rootOf(treeTypeMatrix), spill(writerChild, writerOther), "sponsor_not_in_tree"},
-		"place from tank, not in it":                 {rootOf(treeTypeMatrix), fromTankOf(fromTank(writerChild, "", nil)), "person_not_in_tank"},
-		"place from tank, no position":               {tankSAndX, fromTankOf(fromTank(fromTankS, writerRoot, nil)), "position_required"},
-		"place from tank, sponsor waits":             {tankSAndX, fromTankOf(fromTank(fromTankX, "", nil)), "sponsor_in_tank"},
+		"spill someone already placed":               {rootOf(treeTypeMatrix), spill(writerRoot, writerRoot), "person_already_in_tree"},
+		"place from tank under an absent parent":     {tankSAndX, fromTankOf(fromTank(fromTankS, writerOther, intPtr(0))), "person_not_in_tree"},
+		"place from tank in a taken slot": {func(t *testing.T, env *writerEnv) {
+			tankSAndX(t, env)
+			mustPlace(t, env, writerChild, intPtr(0))
+		}, fromTankOf(fromTank(fromTankS, writerRoot, intPtr(0))), "position_taken"},
+		"place from tank past the matrix width": {tankSAndX, fromTankOf(fromTank(fromTankS, writerRoot, intPtr(200))), "invalid_position"},
+		"place from tank, not in it":            {rootOf(treeTypeMatrix), fromTankOf(fromTank(writerChild, "", nil)), "person_not_in_tank"},
+		"place from tank, no position":          {tankSAndX, fromTankOf(fromTank(fromTankS, writerRoot, nil)), "position_required"},
+		"place from tank, sponsor waits":        {tankSAndX, fromTankOf(fromTank(fromTankX, "", nil)), "sponsor_in_tank"},
 		"place from tank, no sponsor left": {func(t *testing.T, env *writerEnv) {
 			mustAddRoot(t, env, treeTypeMatrix)
 			row := makeTankRow(writerTree, fromTankZ, 1, nil)
@@ -146,6 +153,72 @@ func TestTreeWriter_ARuleOrPolicyRefusalCarriesItsCode(t *testing.T) {
 		"move under their own downline": {chainOf(treeTypeUnilevel), moveOf(writerChild, writerOther, nil), "target_is_below_person"},
 		"move under an absent parent":   {chainOf(treeTypeUnilevel), moveOf(writerChild, writerRemoved, nil), "person_not_in_tree"},
 	})
+}
+
+func TestTreeWriter_ARefusedValueTheRequestDidNotSupplyCarriesNoCode(t *testing.T) {
+	refuseStep := func(rule string) func(*TreeWriter, *fakeWriterEngine) {
+		return func(_ *TreeWriter, engine *fakeWriterEngine) { engine.checkErr = stepRefused(rule) }
+	}
+	slots := func(s stubSlots) func(*TreeWriter, *fakeWriterEngine) {
+		return func(w *TreeWriter, _ *fakeWriterEngine) {
+			plannedBy(w, func(p *Policy, _ SponsorHistory) { p.Slots = s })
+		}
+	}
+	noSlot := stubSlots{err: &PolicyRefusal{Code: policyCodePositionRequired, Message: "the view has width 0"}}
+	rootAndChild := func(t *testing.T, env *writerEnv) {
+		mustAddRoot(t, env, treeTypeMatrix)
+		mustPlace(t, env, writerChild, intPtr(0))
+	}
+	for name, tc := range map[string]struct {
+		setup setupOf
+		rig   func(*TreeWriter, *fakeWriterEngine)
+		write writeOf
+		cause string
+	}{
+		"place, a stored sponsor the engine lacks": {rootOf(treeTypeUnilevel), refuseStep("SPONSOR_NOT_FOUND"),
+			placeUnderOf(writerChild, writerRoot, writerRoot, nil), "SPONSOR_NOT_FOUND"},
+		"place from tank, a chosen sponsor the engine lacks": {tankSAndX, func(w *TreeWriter, _ *fakeWriterEngine) {
+			plannedBy(w, func(p *Policy, _ SponsorHistory) { p.TankSponsors = stubTankSponsors{sponsor: fromTankGhost} })
+		}, fromTankOf(fromTank(fromTankS, writerRoot, intPtr(2))), "SPONSOR_NOT_FOUND"},
+		"place from tank, someone also in the tree": {func(t *testing.T, env *writerEnv) {
+			rootAndChild(t, env)
+			row := makeTankRow(writerTree, writerChild, 1, nil)
+			row.sponsorID = ptr(writerRoot)
+			require.NoError(t, insertTank(context.Background(), env.store, row))
+		}, func(*TreeWriter, *fakeWriterEngine) {}, fromTankOf(fromTank(writerChild, writerRoot, intPtr(1))), "USER_ALREADY_EXISTS"},
+		"place from tank, a chosen slot that is taken": {tankSAndX, refuseStep("POSITION_OCCUPIED"),
+			fromTankOf(fromTank(fromTankS, "", nil)), "POSITION_OCCUPIED"},
+		"place from tank, no slot chosen": {tankSAndX, slots(noSlot), fromTankOf(fromTank(fromTankS, "", nil)), policyCodePositionRequired},
+		"spill, a chosen slot that is taken": {rootAndChild, slots(stubSlots{parent: writerRoot, position: 0}),
+			placeOf(spillRequest(writerOther, writerRoot)), "POSITION_OCCUPIED"},
+		"spill, no slot chosen": {rootOf(treeTypeMatrix), slots(noSlot), placeOf(spillRequest(writerChild, writerRoot)), policyCodePositionRequired},
+		"remove, a planned sponsor the engine lacks": {chainOf(treeTypeUnilevel), refuseStep("SPONSOR_NOT_FOUND"),
+			removeOf(writerChild, ""), "SPONSOR_NOT_FOUND"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			tc.setup(t, env)
+			before := streamEvents(t, env.events, TreeStreamName(writerTree))
+			w, engine := env.writer()
+			tc.rig(w, engine)
+
+			err := tc.write(context.Background(), w)
+
+			require.Error(t, err)
+			var policy *PolicyRefusal
+			var step *EngineError
+			switch {
+			case errors.As(err, &policy):
+				require.Equal(t, tc.cause, policy.Code)
+			case errors.As(err, &step):
+				require.Equal(t, tc.cause, stepRule(step.Message), "%v", err)
+			default:
+				require.Fail(t, "err holds no refusal", "%v", err)
+			}
+			requireCode(t, err, "")
+			assert.Equal(t, before, streamEvents(t, env.events, TreeStreamName(writerTree)), "the tree's stream")
+		})
+	}
 }
 
 func TestTreeWriter_ARefusalThatWasNotRecordedKeepsItsCode(t *testing.T) {

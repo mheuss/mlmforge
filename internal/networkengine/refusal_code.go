@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"errors"
+	"maps"
 	"regexp"
 )
 
@@ -55,7 +56,6 @@ var policyRefusalCodes = map[string]RefusalCode{
 	policyCodeSponsorNotInTree:          RefusalSponsorNotInTree,
 	policyCodeUserInHoldingTank:         RefusalPersonInTank,
 	policyCodeUserNotInHoldingTank:      RefusalPersonNotInTank,
-	policyCodePositionRequired:          RefusalPositionRequired,
 	policyCodeSponsorInHoldingTank:      RefusalSponsorInTank,
 }
 
@@ -99,25 +99,45 @@ func refusedAs(code RefusalCode, err error) error {
 	return &RefusedError{Code: code, Err: err}
 }
 
-// codeRefusal returns err with the code of the policy refusal or refused step
-// it carries. It returns err unchanged when it finds no code, or has one.
-func codeRefusal(err error) error {
+// codePolicyRefusal returns err with the code of the policy refusal it carries.
+// It returns err unchanged when it finds no code, or has one.
+func codePolicyRefusal(err error) error {
 	var coded *RefusedError
-	if errors.As(err, &coded) {
+	var policy *PolicyRefusal
+	if errors.As(err, &coded) || !errors.As(err, &policy) {
 		return err
 	}
-	var policy *PolicyRefusal
-	if errors.As(err, &policy) {
-		return refusedAs(policyRefusalCodes[policy.Code], err)
-	}
-	var engine *EngineError
-	if errors.As(err, &engine) && engine.Code == engineCodeChangeStepRefused {
-		return refusedAs(stepRuleCodes[stepRule(engine.Message)], err)
-	}
-	return err
+	return refusedAs(policyRefusalCodes[policy.Code], err)
 }
 
-// positionCode returns why treeType takes no such position, or "" when it does.
+// codeStepRefusal returns err with the code that codes gives the rule its
+// refused step broke. It returns err unchanged when codes gives none.
+func codeStepRefusal(err error, codes map[string]RefusalCode) error {
+	var engine *EngineError
+	if !errors.As(err, &engine) || engine.Code != engineCodeChangeStepRefused {
+		return err
+	}
+	return refusedAs(codes[stepRule(engine.Message)], err)
+}
+
+// stepCodesWithout returns stepRuleCodes without rule.
+func stepCodesWithout(rule string) map[string]RefusalCode {
+	codes := maps.Clone(stepRuleCodes)
+	delete(codes, rule)
+	return codes
+}
+
+// stepCodesFor returns the entries of stepRuleCodes for rules.
+func stepCodesFor(rules ...string) map[string]RefusalCode {
+	codes := make(map[string]RefusalCode, len(rules))
+	for _, rule := range rules {
+		codes[rule] = stepRuleCodes[rule]
+	}
+	return codes
+}
+
+// positionCode returns the code for a position treeType does not take, or ""
+// when it has none.
 func positionCode(treeType string, position *int) RefusalCode {
 	top, slotted := topSlots[treeType]
 	switch {

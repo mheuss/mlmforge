@@ -5,8 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/url"
+	"strings"
+	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -65,6 +71,15 @@ func TestEventsDeliver_WithNoSubscriberSaysSoAndWritesNoRow(t *testing.T) {
 	var rows int
 	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM event_subscriptions").Scan(&rows))
 	assert.Equal(t, 0, rows, "event_subscriptions rows")
+}
+
+func TestEventsDeliver_WithNoSubscriberNeedsNoDatabaseURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
+
+	out, err := runEventsCmd(t, nil, "deliver")
+
+	require.NoError(t, err)
+	assert.Equal(t, "No subscriber is registered. Nothing was delivered.\n", out.stdout.String())
 }
 
 func TestEventsDeliver_ReportsWhatEachSubscriberHandled(t *testing.T) {
@@ -162,19 +177,28 @@ func TestEventsDeliver_OneFailedSubscriberDoesNotStopTheNext(t *testing.T) {
 	assert.Contains(t, out.stdout.String(), "second: 1 new event(s) handled")
 }
 
+// signalAndWait returns a Handle that sends sig to this process, then waits for its context to end.
+func signalAndWait(sig syscall.Signal) func(context.Context, platform.Event) error {
+	return func(ctx context.Context, _ platform.Event) error {
+		if err := syscall.Kill(syscall.Getpid(), sig); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Second):
+			return errors.New("the context did not end within 10s of the signal")
+		}
+	}
+}
+
 func TestEventsDeliver_ASignalEndsTheRunAndSavesNothingForTheEventInHand(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) {
+			keepSignalAlive(t, sig)
 			pool, _ := seedEvents(t, "tree-a")
-			wait := answering("cases", func(ctx context.Context, _ platform.Event) error {
-				if err := syscall.Kill(syscall.Getpid(), sig); err != nil {
-					return err
-				}
-				<-ctx.Done()
-				return ctx.Err()
-			})
 
-			_, err := runEventsCmd(t, []subscriberFor{wait}, "deliver", "--db-url", pgContainer.DSN)
+			_, err := runEventsCmd(t, []subscriberFor{answering("cases", signalAndWait(sig))}, "deliver", "--db-url", pgContainer.DSN)
 
 			require.ErrorIs(t, err, context.Canceled)
 			assert.Equal(t, 1, exitCode(err))
@@ -185,6 +209,23 @@ func TestEventsDeliver_ASignalEndsTheRunAndSavesNothingForTheEventInHand(t *test
 			assert.Equal(t, int64(0), parked, "parked rows")
 		})
 	}
+}
+
+func TestEventsDeliver_ASignalNamesTheSubscribersItDidNotRun(t *testing.T) {
+	keepSignalAlive(t, syscall.SIGTERM)
+	seedEvents(t, "tree-a")
+	accept := func(context.Context, platform.Event) error { return nil }
+
+	out, err := runEventsCmd(t, []subscriberFor{
+		answering("first", signalAndWait(syscall.SIGTERM)), answering("second", accept), answering("third", accept),
+	}, "deliver", "--db-url", pgContainer.DSN)
+
+	require.Error(t, err)
+	lines := strings.Split(err.Error(), "\n")
+	require.Len(t, lines, 3)
+	assert.Contains(t, lines[0], "deliver events to first: ")
+	assert.Equal(t, []string{"second was not run: context canceled", "third was not run: context canceled"}, lines[1:])
+	assert.Equal(t, "first: 0 new event(s) handled, 0 parked, 0 parked earlier and handled now. The run did not finish.\n", out.stdout.String())
 }
 
 func TestEventsDeliver_ThePoolUsesTheSessionTimeoutEnvVars(t *testing.T) {
@@ -219,10 +260,83 @@ func TestEventsDeliver_ReportsAConnectTimeout(t *testing.T) {
 	requireNoDriverText(t, err.Error(), "s3cretpw")
 }
 
+// forwardFirstConn returns dsn's URL through a proxy that serves one connection and leaves later ones without an answer.
+func forwardFirstConn(t *testing.T, dsn string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(dsn)
+	require.NoError(t, err)
+	server := u.Host
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	var mu sync.Mutex
+	var conns []net.Conn
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for first := true; ; first = false {
+			client, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, client)
+			mu.Unlock()
+			if !first {
+				continue
+			}
+			upstream, err := net.Dial("tcp", server)
+			if err != nil {
+				_ = client.Close()
+				continue
+			}
+			mu.Lock()
+			conns = append(conns, upstream)
+			mu.Unlock()
+			go func() { _, _ = io.Copy(upstream, client) }()
+			go func() { _, _ = io.Copy(client, upstream) }()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-done
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	})
+	u.Host = ln.Addr().String()
+	return u
+}
+
+func TestEventsDeliver_EachLockConnectionTimeoutNamesItsSource(t *testing.T) {
+	seedEvents(t, "tree-a")
+	testutil.ClearTimeoutEnv(t)
+	u := forwardFirstConn(t, pgContainer.DSN)
+	q := u.Query()
+	q.Set("connect_timeout", "1")
+	u.RawQuery = q.Encode()
+	accept := func(context.Context, platform.Event) error { return nil }
+
+	out, err := runEventsCmd(t, []subscriberFor{answering("first", accept), answering("second", accept)}, "deliver", "--db-url", u.String())
+
+	require.Error(t, err)
+	lines := strings.Split(err.Error(), "\n")
+	require.Len(t, lines, 2)
+	for i, name := range []string{"first", "second"} {
+		text, _ := maskWait(t, lines[i])
+		assert.Equal(t, "deliver events to "+name+": open the subscriber lock connection: the connection to "+u.Host+
+			" did not complete; waited Ns (set by: connect_timeout in the URL)", text)
+	}
+	password, _ := u.User.Password()
+	require.NotEmpty(t, password)
+	requireNoDriverText(t, err.Error()+out.stdout.String()+out.stderr.String(), ":"+password+"@")
+}
+
 func TestPrintDelivery_AReleaseErrorIsAWarningOnStderr(t *testing.T) {
 	out := &cmdOutput{}
 
-	printDelivery(&out.stdout, &out.stderr, platform.DeliveryReport{Subscriber: "cases", ReleaseErr: errors.New("boom")})
+	printDelivery(&out.stdout, &out.stderr, platform.DeliveryReport{Subscriber: "cases", ReleaseErr: errors.New("boom")}, nil)
 
 	assert.Equal(t, "warning: releasing the lock for cases returned: boom\n", out.stderr.String())
 	assert.Equal(t, "cases: 0 new event(s) handled, 0 parked, 0 parked earlier and handled now.\n", out.stdout.String())

@@ -48,9 +48,9 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
 			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
 			"For each subscriber, it waits at most 2 seconds for saves in progress. " +
-			"After that it delivers no new events to that subscriber and exits 1.\n\n" +
-			"Each session in the command's pool gets the same statement_timeout and lock_timeout as the tree commands, " +
-			"from " + statementTimeoutEnv + " and " + lockTimeoutEnv + ".",
+			"After that it delivers no new events to that subscriber, goes on to the next, and exits 1 at the end.\n\n" +
+			"Each session in the command's pool gets its statement_timeout and lock_timeout by the same rules as the tree commands. " +
+			"See mlmforge tree --help.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -64,29 +64,33 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return connectError(deliverEvents(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), target.url, subscribers), target)
+			return deliverEvents(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), target, subscribers)
 		},
 	}
 }
 
 // deliverEvents runs one delivery for each subscriber and prints what each run did.
-func deliverEvents(ctx context.Context, stdout, stderr io.Writer, dbURL string, subscribers []subscriberFor) error {
-	pool, err := openTreePool(ctx, dbURL, nil)
+func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarget, subscribers []subscriberFor) error {
+	pool, err := openTreePool(ctx, target.url, nil)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	if err := platform.TimeConnect(ctx, dbURL, func() error { return pool.Ping(ctx) }); err != nil {
-		return fmt.Errorf("connect to the database: %w", err)
+	if err := platform.TimeConnect(ctx, target.url, func() error { return pool.Ping(ctx) }); err != nil {
+		return connectError(fmt.Errorf("connect to the database: %w", err), target)
 	}
-	deliverer := platform.NewDeliverer(platform.NewPostgresEventStore(pool), pool, dbURL)
+	deliverer := platform.NewDeliverer(platform.NewPostgresEventStore(pool), pool, target.url)
 	var errs []error
 	for _, build := range subscribers {
 		sub := build(pool)
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, fmt.Errorf("%s was not run: %w", sub.Name, err))
+			continue
+		}
 		report, err := deliverer.Run(ctx, sub)
-		printDelivery(stdout, stderr, report)
+		printDelivery(stdout, stderr, report, err)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("deliver events to %s: %w", sub.Name, err))
+			errs = append(errs, connectError(fmt.Errorf("deliver events to %s: %w", sub.Name, err), target))
 		}
 		if failed := countFailed(report.Open); failed > 0 {
 			errs = append(errs, fmt.Errorf("%s has %d parked event(s) in the failed state", sub.Name, failed))
@@ -96,13 +100,17 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, dbURL string, 
 }
 
 // printDelivery prints what one run reported.
-func printDelivery(stdout, stderr io.Writer, report platform.DeliveryReport) {
+func printDelivery(stdout, stderr io.Writer, report platform.DeliveryReport, runErr error) {
 	if report.LockHeld {
 		_, _ = fmt.Fprintf(stdout, "%s: another session holds this subscriber's lock. Nothing was delivered.\n", report.Subscriber)
 		return
 	}
-	_, _ = fmt.Fprintf(stdout, "%s: %d new event(s) handled, %d parked, %d parked earlier and handled now.\n",
+	_, _ = fmt.Fprintf(stdout, "%s: %d new event(s) handled, %d parked, %d parked earlier and handled now.",
 		report.Subscriber, report.Handled, report.Parked, report.Resolved)
+	if runErr != nil {
+		_, _ = fmt.Fprint(stdout, " The run did not finish.")
+	}
+	_, _ = fmt.Fprintln(stdout)
 	for _, p := range report.Open {
 		_, _ = fmt.Fprintf(stdout, "  %s event %s, key %q, position %d", p.State, p.EventID, p.Key, p.Position)
 		if p.LastError != "" {

@@ -16,8 +16,10 @@ type PlaceFromTankRequest struct {
 	UserID   string
 	ParentID string
 	Position *int
-	Actor    Actor
-	Reason   string // optional
+	// SkipWaitingSponsor climbs past every sponsor who is in the holding tank.
+	SkipWaitingSponsor bool
+	Actor              Actor
+	Reason             string // optional
 }
 
 // PlaceFromTank appends a tree.node_placed for a user in the holding tank, with
@@ -78,7 +80,7 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 		treeID: treeID,
 		shape:  shape,
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
-			return w.planFromTank(ctx, tree, shape, user, parent, r.Position, meta)
+			return w.planFromTank(ctx, tree, shape, user, parent, r.Position, r.SkipWaitingSponsor, meta)
 		},
 	})
 }
@@ -86,7 +88,7 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 // planFromTank returns the event that places user from the holding tank of the
 // loaded tree, and the check that it would apply.
 func (w *TreeWriter) planFromTank(ctx context.Context, tree string, shape treeShape, user, parent string,
-	position *int, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
+	position *int, skipWaitingSponsor bool, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	refused := func(err error) error {
 		return fmt.Errorf("plan the placement of %s from the holding tank of tree %s: %w; nothing was appended",
 			user, tree, err)
@@ -100,7 +102,8 @@ func (w *TreeWriter) planFromTank(ctx context.Context, tree string, shape treeSh
 			Message: fmt.Sprintf("user %s has no active holding-tank entry", user)})
 	}
 	p := w.policyFor(ctx, tree, shape)
-	sponsor, err := p.TankSponsors.ChooseTankSponsor(w.membershipOf(ctx, tree), w.historyOf(ctx, tree), user)
+	sponsor, err := p.TankSponsors.ChooseTankSponsor(w.membershipOf(ctx, tree), w.tankOf(ctx, tree), w.historyOf(ctx, tree), user,
+		skipWaitingSponsor)
 	if err != nil {
 		return platform.NewEvent{}, nil, refused(err)
 	}
@@ -126,5 +129,12 @@ func (w *TreeWriter) membershipOf(ctx context.Context, tree string) TreeMembersh
 	return treeMembershipFunc(func(user string) (bool, error) {
 		row, err := w.store.GetNode(ctx, tree, user)
 		return row != nil, err
+	})
+}
+
+// tankOf returns the holding-tank membership of tree, read under ctx.
+func (w *TreeWriter) tankOf(ctx context.Context, tree string) TankMembership {
+	return tankMembershipFunc(func(user string) (bool, error) {
+		return w.store.InHoldingTank(ctx, tree, user)
 	})
 }

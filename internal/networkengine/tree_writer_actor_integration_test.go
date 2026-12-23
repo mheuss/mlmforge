@@ -23,5 +23,5 @@ func TestTreeWriter_ATreeLoadsTheSameWithItsMetadataAndWithout(t *testing.T) {
 
 	it.matrixLoad(t, without, NewMemorySnapshotStore(), tree)
 	requireSameTree(t, with, without, tree, matrixRoot, treeTypeMatrix)
-	it.matrixFromTank(t, it.engine(t), tree, matrixA, "", nil, matrixFixtureVersion+2)
+	it.matrixFromTank(t, it.engine(t), tree, matrixA, "", nil, false, matrixFixtureVersion+2)
 }

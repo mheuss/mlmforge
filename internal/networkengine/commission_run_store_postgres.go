@@ -96,7 +96,6 @@ func (s *PostgresCommissionRunStore) CreateRun(ctx context.Context, periodID, pl
 }
 
 // isActiveRunConflict reports whether err is the partial unique index firing.
-// Matches the ConstraintName pattern used by PostgresEventStore.Append.
 func isActiveRunConflict(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.ConstraintName == activeRunIndex

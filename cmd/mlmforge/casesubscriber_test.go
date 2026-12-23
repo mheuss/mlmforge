@@ -49,7 +49,7 @@ func (p *panicAt) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQ
 
 func (p *panicAt) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
-// TestCaseSubscriber_APanicInTheMiddleOfAChangeReleasesItsConnection panics at each statement of a change in turn.
+// TestCaseSubscriber_APanicInTheMiddleOfAChangeReleasesItsConnection panics in turn at each statement of a change that names a case table.
 func TestCaseSubscriber_APanicInTheMiddleOfAChangeReleasesItsConnection(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
@@ -74,7 +74,7 @@ func TestCaseSubscriber_APanicInTheMiddleOfAChangeReleasesItsConnection(t *testi
 		}()
 
 		require.Eventually(t, func() bool { return pool.Stat().AcquiredConns() == 0 }, 2*time.Second, time.Millisecond,
-			"connections in use after statement %d panicked", n)
+			"connections in use after a change with a panic set at statement %d", n)
 		pool.Close()
 		if recovered == nil {
 			require.NoError(t, err)
@@ -117,6 +117,8 @@ func TestCaseSubscriber_HandleReturnsWhenItsContextEnds(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Handle had not returned 5s after its context ended")
 	}
+	assert.Eventually(t, func() bool { return pool.Stat().AcquiredConns() == 1 }, 5*time.Second, 5*time.Millisecond,
+		"connections in use: want only the one that holds the case")
 }
 
 // fakeNotices answers every event with the same notices and error.

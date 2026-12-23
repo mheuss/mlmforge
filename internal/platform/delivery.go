@@ -64,8 +64,10 @@ type DeliveryReport struct {
 }
 
 // connReleaseWait is how long a run waits for the pool's connections to come
-// back after a call to Handle ends. pgx closes a broken one in the background.
-const connReleaseWait = 2 * time.Second
+// back after a call to Handle ends. It must be longer than pgx takes to give up
+// on closing a released connection. With a shorter wait, a run can report
+// a subscriber that released every connection.
+const connReleaseWait = 20 * time.Second
 
 // UnreleasedConnError reports connections of the run's pool that were still in
 // use after a call to Handle ended.

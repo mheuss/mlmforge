@@ -2,7 +2,11 @@ package platform
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"io"
+	"net"
+	"net/url"
 	"testing"
 	"time"
 
@@ -137,4 +141,81 @@ func TestDeliverer_WaitsForAConnectionThatComesBackLate(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, report.Handled)
+}
+
+// holdingCancels forwards connections to the database at dsn. It holds each
+// cancel request until the sender gives up, and then forwards it. It returns
+// the proxy's DSN and a channel that gets a value for each held request.
+func holdingCancels(t *testing.T, dsn string) (string, <-chan struct{}) {
+	t.Helper()
+	const cancelRequestCode = 80877102
+	u, err := url.Parse(dsn)
+	require.NoError(t, err)
+	backend := u.Host
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	held := make(chan struct{}, 8)
+	forward := func(client net.Conn) {
+		defer func() { _ = client.Close() }()
+		// Every first message starts with its length and a four-byte code.
+		first := make([]byte, 8)
+		if _, err := io.ReadFull(client, first); err != nil {
+			return
+		}
+		if binary.BigEndian.Uint32(first[4:]) == cancelRequestCode {
+			held <- struct{}{}
+			rest, _ := io.ReadAll(client)
+			first = append(first, rest...)
+		}
+		server, err := net.Dial("tcp", backend)
+		if err != nil {
+			return
+		}
+		defer func() { _ = server.Close() }()
+		if _, err := server.Write(first); err != nil {
+			return
+		}
+		go func() {
+			_, _ = io.Copy(server, client)
+			_ = server.(*net.TCPConn).CloseWrite()
+		}()
+		_, _ = io.Copy(client, server)
+	}
+	go func() {
+		for {
+			client, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go forward(client)
+		}
+	}()
+	u.Host = listener.Addr().String()
+	return u.String(), held
+}
+
+// The test calls hand itself, so it uses no table and can run beside other tests.
+func TestDeliverer_AReleasedConnectionPgxIsStillClosingIsNotReported(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	t.Parallel()
+	dsn, held := holdingCancels(t, pgContainer.DSN)
+	pool, err := pgxpool.New(context.Background(), dsn)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	timesOut := Subscriber{Name: testSubscriber, Handle: func(ctx context.Context, _ Event) error {
+		ctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+		_, err := pool.Exec(ctx, "SELECT pg_sleep(60)")
+		return err
+	}}
+
+	state, text, err := NewDeliverer(nil, pool, dsn).hand(context.Background(), timesOut, Event{ID: "e1"})
+
+	require.NoError(t, err)
+	assert.Equal(t, ParkedFailed, state)
+	assert.Contains(t, text, "context deadline exceeded")
+	assert.Len(t, held, 1, "cancel requests the proxy held")
 }

@@ -94,6 +94,6 @@ stored. Only a refusal whose code is one that is stored can exit 4.
    - It exits 0 when no subscriber is registered, and says so.
    - It exits 1 when a subscriber it ran has a parked event in `failed`, when that run stopped early, or on any other error.
    - It exits 1 when a subscriber left a database connection in use. No later subscriber runs.
-   - The first SIGINT or SIGTERM asks the run to stop. A run that stops this way exits 1. A second signal ends the process. A shell then reports 130 or 143.
+   - The first SIGINT or SIGTERM asks the run to stop. A run that stops this way exits 1. A second signal ends the process. A shell then reports 130 or 143. A script's background job can start with SIGINT ignored. A second SIGINT then does nothing, so send SIGTERM twice.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

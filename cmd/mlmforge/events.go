@@ -50,7 +50,8 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
 			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
 			"The first SIGINT or SIGTERM asks the run to stop, and the next run continues from the saved position. " +
-			"A second signal ends the process at once, even when a subscriber has not returned.\n\n" +
+			"A second signal ends the process at once, even when a subscriber has not returned. " +
+			"When a script runs the command in the background, send SIGTERM twice. A second SIGINT can do nothing there.\n\n" +
 			"For each subscriber, it waits at most 2 seconds for saves in progress. " +
 			"If one is still in progress then, it delivers no new events to that subscriber, goes on to the next, and exits 1 at the end.\n\n" +
 			"A subscriber that leaves a database connection in use ends the whole command. " +

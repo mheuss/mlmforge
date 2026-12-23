@@ -53,6 +53,8 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 			"A second signal ends the process at once, even when a subscriber has not returned.\n\n" +
 			"For each subscriber, it waits at most 2 seconds for saves in progress. " +
 			"If one is still in progress then, it delivers no new events to that subscriber, goes on to the next, and exits 1 at the end.\n\n" +
+			"A subscriber that leaves a database connection in use ends the whole command. " +
+			"The error names the subscriber and the event, the event's result is not saved, and the next run delivers the event again.\n\n" +
 			"Each session in the command's pool gets its statement_timeout and lock_timeout by the same rules as the tree commands. " +
 			"See mlmforge tree --help.",
 		Args:         cobra.NoArgs,
@@ -79,7 +81,13 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarge
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	var unreleased *platform.UnreleasedConnError
+	defer func() {
+		// Close waits for every connection to be released.
+		if unreleased == nil {
+			pool.Close()
+		}
+	}()
 	if err := platform.TimeConnect(ctx, target.url, func() error { return pool.Ping(ctx) }); err != nil {
 		return connectError(fmt.Errorf("connect to the database: %w", err), target)
 	}
@@ -100,7 +108,12 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarge
 			errs = append(errs, fmt.Errorf("%s was not run: %w", sub.Name, err))
 			continue
 		}
+		if unreleased != nil {
+			errs = append(errs, fmt.Errorf("%s was not run: an earlier subscriber's run left connections in use", sub.Name))
+			continue
+		}
 		report, err := deliverer.Run(ctx, sub)
+		errors.As(err, &unreleased)
 		printDelivery(stdout, stderr, report, err)
 		if err != nil {
 			errs = append(errs, connectError(fmt.Errorf("deliver events to %s: %w", sub.Name, err), target))

@@ -83,6 +83,52 @@ func TestEventsDeliver_WithNoSubscriberNeedsNoDatabaseURL(t *testing.T) {
 	assert.Equal(t, "No subscriber is registered. Nothing was delivered.\n", out.stdout.String())
 }
 
+func TestEventsDeliver_ASubscriberThatKeepsAConnectionEndsTheCommand(t *testing.T) {
+	for name, ending := range map[string]func() error{
+		"after it returns": func() error { return nil },
+		"after it panics":  func() error { panic("boom") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, ids := seedEvents(t, "tree-a", "tree-b")
+			keeps := func(pool *pgxpool.Pool) platform.Subscriber {
+				return platform.Subscriber{Name: "keeps", Categories: []string{"tree"}, Handle: func(ctx context.Context, _ platform.Event) error {
+					conn, err := pool.Acquire(ctx)
+					if err != nil {
+						return err
+					}
+					t.Cleanup(conn.Release)
+					return ending()
+				}}
+			}
+			accept := func(context.Context, platform.Event) error { return nil }
+			type result struct {
+				out *cmdOutput
+				err error
+			}
+			done := make(chan result, 1)
+			go func() {
+				out, err := runEventsCmd(t, []subscriberFor{keeps, answering("next", accept)}, "deliver", "--db-url", pgContainer.DSN)
+				done <- result{out, err}
+			}()
+			var got result
+			select {
+			case got = <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the command was still running after 10s")
+			}
+
+			require.ErrorContains(t, got.err, `after subscriber "keeps" ended its call for event `+ids[0]+", 1 connection(s) of the run's pool were still in use")
+			require.ErrorContains(t, got.err, "next was not run: an earlier subscriber's run left connections in use")
+			assert.Equal(t, 1, exitCode(got.err))
+			assert.Equal(t, "keeps: 0 new event(s) handled, 0 parked, 0 parked earlier and handled now. The run did not finish.\n", got.out.stdout.String())
+
+			again, err := runEventsCmd(t, []subscriberFor{answering("keeps", accept)}, "deliver", "--db-url", pgContainer.DSN)
+			require.NoError(t, err)
+			assert.Equal(t, "keeps: 2 new event(s) handled, 0 parked, 0 parked earlier and handled now.\n", again.stdout.String())
+		})
+	}
+}
+
 func TestEventsDeliver_ReportsWhatEachSubscriberHandled(t *testing.T) {
 	seedEvents(t, "tree-a", "order-a", "tree-b")
 	accept := func(context.Context, platform.Event) error { return nil }

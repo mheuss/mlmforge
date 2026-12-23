@@ -407,7 +407,7 @@ func TestDeliverer_WithoutTheAppendLockItRetriesParkedEventsAndDeliversNothingNe
 	_, err := d.Run(ctx, (&recorder{respond: func(Event) error { return errors.New("down") }}).subscriber())
 	require.NoError(t, err)
 	appendTestEvents(t, store, "tree-c")
-	finish := holdAppend(t, pool, "read committed", "tree-d")
+	finish := holdAppend(t, pgContainerPool(t), "read committed", "tree-d")
 	r := &recorder{respond: refuseStream("tree-b", errors.New("still down"))}
 
 	report, err := d.Run(ctx, r.subscriber())

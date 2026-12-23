@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// nilTreeRequests holds one request per TreeWriter method that refuses the nil
-// UUID as a tree ID. Each request is otherwise well formed.
+// nilTreeRequests holds requests that name the nil UUID as the tree ID, keyed by
+// method. Each is otherwise well formed.
 var nilTreeRequests = map[string]writeOf{
 	"AddRoot": addRootOf(func(r *AddRootRequest) { r.TreeID = nilUserID }),
 	"Place": func(ctx context.Context, w *TreeWriter) error {

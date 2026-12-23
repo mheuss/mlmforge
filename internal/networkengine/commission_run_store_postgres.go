@@ -97,7 +97,7 @@ func (s *PostgresCommissionRunStore) CreateRun(ctx context.Context, periodID, pl
 // isActiveRunConflict reports whether err is the partial unique index firing.
 func isActiveRunConflict(err error) bool {
 	var pgErr *pgconn.PgError
-	// An index also names itself when it refuses a value that is too large.
+	// An index can also name itself when it refuses a value that is too large.
 	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == activeRunIndex
 }
 

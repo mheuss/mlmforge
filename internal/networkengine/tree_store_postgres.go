@@ -56,7 +56,7 @@ const uniqueViolation = "23505"
 // sentinel, and returns nil for anything else so the raw error surfaces.
 func conflictError(err error) error {
 	var pgErr *pgconn.PgError
-	// An index also names itself when it refuses a value that is too large.
+	// An index can also name itself when it refuses a value that is too large.
 	if !errors.As(err, &pgErr) || pgErr.Code != uniqueViolation {
 		return nil
 	}

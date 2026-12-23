@@ -79,7 +79,7 @@ func (e caseEnv) refuse(t *testing.T, user int) string {
 	return e.lastEvent(t, networkengine.RefusalStreamName(e.tree)).ID
 }
 
-// placeStuck saves and projects a placement of user that stops the tree from loading, and returns its event.
+// placeStuck saves and projects a placement of user under an absent sponsor, and returns its event.
 func (e caseEnv) placeStuck(t *testing.T, user int) platform.Event {
 	t.Helper()
 	slot := 1
@@ -392,7 +392,7 @@ func TestCases_APlacementRejectedAfterDeliveryReopensTheCase(t *testing.T) {
 	assert.Contains(t, show(t, id), " undone, by admin "+testAdmin+" (unverified)")
 }
 
-// sourceThen runs then once, after it works out the notices of the event with the given ID.
+// sourceThen calls its then function once, after noticeSource returns the notices of the event eventID.
 type sourceThen struct {
 	noticeSource
 	eventID string
@@ -436,7 +436,7 @@ func TestCases_ARunThatLostItsLockClosesNoCaseForARejectedPlacement(t *testing.T
 	err = deliverEvents(t.Context(), &out.stdout, &out.stderr, target, []subscriberFor{late})
 
 	require.Error(t, err)
-	require.True(t, overtaken, "a second run finished inside the first")
+	require.True(t, overtaken, "overtaken is false: the callback that runs the second delivery did not reach its end")
 	deliver(t)
 	assert.Equal(t, before, show(t, id))
 }

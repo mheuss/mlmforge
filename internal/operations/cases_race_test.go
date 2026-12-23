@@ -140,16 +140,17 @@ func TestPostgresCases_APlacementAndItsRejectionAtOnceLeaveTheCaseOpen(t *testin
 	placed, rejected := notice(EntryPlaced, 2), undone(3, 2)
 	for name, tc := range map[string]struct {
 		first, second CaseNotice
+		blocker       string
 		history       []CaseEntryKind
 	}{
-		"the placement first": {placed, rejected, []CaseEntryKind{EntryTanked, EntryPlaced, EntryUndone}},
-		"the rejection first": {rejected, placed, []CaseEntryKind{EntryTanked}},
+		"the placement first": {placed, rejected, `SELECT 1 FROM cases FOR UPDATE`, []CaseEntryKind{EntryTanked, EntryPlaced, EntryUndone}},
+		"the rejection first": {rejected, placed, `LOCK TABLE cases IN ACCESS EXCLUSIVE MODE`, []CaseEntryKind{EntryTanked}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, app, plain := newRacingCases(t, "repeatable read")
 			handleAll(t, s, notice(EntryTanked, 1))
 			want := onlyOpen(t, s)
-			blocker := held(t, plain, `LOCK TABLE cases IN ACCESS EXCLUSIVE MODE`)
+			blocker := held(t, plain, tc.blocker)
 			first := start(t, func(ctx context.Context) error { return s.Handle(ctx, tc.first) })
 			waitForLockWaiters(t, plain, app, 1)
 			second := start(t, func(ctx context.Context) error { return s.Handle(ctx, tc.second) })

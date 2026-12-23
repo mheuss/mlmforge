@@ -165,7 +165,7 @@ fn set_owner(
 ) -> Result<(), StreamStepRefusal> {
     let named = distinct("stream_ids", stream_ids)?;
     require_streams(engine, stream_ids)?;
-    // The stream itself stores "no owner" as the nil ID, so nil is not an owner.
+    // A nil owner would read back as no owner.
     if owner_id.is_some_and(|owner| owner.is_nil()) {
         return Err(StreamStepRefusal::NilUserId);
     }

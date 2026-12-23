@@ -1,4 +1,4 @@
-//! Shorthand for stream steps and the structure the change-set tests start from.
+//! Shorthand for building and reading streamlines in tests.
 
 use uuid::Uuid;
 

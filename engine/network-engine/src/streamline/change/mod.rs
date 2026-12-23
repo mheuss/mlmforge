@@ -195,28 +195,28 @@ mod tests {
                 },
             ),
             (
-                json!({"kind": "set_owner", "stream_ids": [1], "owner_id": null}),
+                json!({"kind": "set_owner", "stream_ids": [u32::MAX], "owner_id": null}),
                 StreamStep::SetOwner {
-                    stream_ids: vec![1],
+                    stream_ids: vec![u32::MAX],
                     owner_id: None,
                 },
             ),
             (
-                json!({"kind": "freeze", "stream_ids": [1, 2]}),
+                json!({"kind": "freeze", "stream_ids": [1, u32::MAX]}),
                 StreamStep::Freeze {
-                    stream_ids: vec![1, 2],
+                    stream_ids: vec![1, u32::MAX],
                 },
             ),
             (
-                json!({"kind": "unfreeze", "stream_ids": [2]}),
+                json!({"kind": "unfreeze", "stream_ids": [u32::MAX]}),
                 StreamStep::Unfreeze {
-                    stream_ids: vec![2],
+                    stream_ids: vec![u32::MAX],
                 },
             ),
             (
-                json!({"kind": "close_streams", "stream_ids": [2]}),
+                json!({"kind": "close_streams", "stream_ids": [u32::MAX]}),
                 StreamStep::CloseStreams {
-                    stream_ids: vec![2],
+                    stream_ids: vec![u32::MAX],
                 },
             ),
         ]

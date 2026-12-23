@@ -14,7 +14,7 @@ Use-cases for the Platform bounded context.
 ### UC-PLATFORM-001: Withhold a refused database connection string
 
 **Added:** Unreleased (HEU-867)
-**Files:** `internal/platform/connstring.go` (`ConnStringError`, `PreDriverError`, `keywordKeyError`, `afterPasswordError`, `rawPlusError`, `PgxConnStringError`, `migrateSchemeError`, `migrateDriverParseError`, `migrateConnStringError`), `internal/platform/migrate.go` (`openMigration`), `internal/platform/migrate_session.go` (`dialSession`), `cmd/mlmforge/treedeps.go` (`openTreeDeps`), `internal/networkengine/tree_lock_postgres.go` (`PostgresTreeLocker.Lock`), `cmd/mlmforge/resolve.go` (`resolveDBURL`), `internal/testutil/connstring.go` (`ConnStringCases`, `ResolveRefusedCases`, `ReachesDriverCases`, `RequireNoPasswordWindow`, `RequireNoDriverParseError`)
+**Files:** `internal/platform/connstring.go` (`ConnStringError`, `PreDriverError`, `keywordKeyError`, `afterPasswordError`, `rawPlusError`, `PgxConnStringError`, `migrateSchemeError`, `migrateDriverParseError`, `migrateConnStringError`), `internal/platform/migrate.go` (`openMigration`), `internal/platform/migrate_session.go` (`dialSession`), `cmd/mlmforge/sessiontimeouts.go` (`openTreePool`), `internal/networkengine/tree_lock_postgres.go` (`PostgresTreeLocker.Lock`), `cmd/mlmforge/resolve.go` (`resolveDBURL`), `internal/testutil/connstring.go` (`ConnStringCases`, `ResolveRefusedCases`, `ReachesDriverCases`, `RequireNoPasswordWindow`, `RequireNoDriverParseError`)
 
 **Problem:** A driver that refuses a connection string often quotes it, or part of it, in its error. The password goes with it, to the terminal, to job logs, and to anything that walks the error chain.
 

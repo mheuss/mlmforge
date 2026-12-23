@@ -103,6 +103,7 @@ func TestRunArgs_MapsAWritesOutcomeToItsExitCode(t *testing.T) {
 	requireNamesEveryTreeLeaf(t, slices.Compact(behindCommands), map[string]string{
 		"load":         "load appends no event, so it never exits 3",
 		"reject-event": "reject-event returns a RejectResult, which these WriteResult rows cannot carry",
+		"show-person":  "show-person appends no event, so it never exits 3",
 	})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

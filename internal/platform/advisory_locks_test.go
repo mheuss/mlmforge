@@ -11,6 +11,7 @@ import (
 func TestAdvisoryLockNamespaces_HoldTheirFixedValues(t *testing.T) {
 	assert.Equal(t, int32(1953654117), TreeLockNamespace)
 	assert.Equal(t, int32(1835624306), MigrateLockNamespace)
+	assert.Equal(t, int32(1634758756), AppendLockNamespace)
 }
 
 func TestAdvisoryLocks_TheSameKeyInTwoDatabasesDoesNotConflict(t *testing.T) {
@@ -30,4 +31,5 @@ func TestAdvisoryLockNamespaces_AreDistinct(t *testing.T) {
 	}
 	assert.True(t, seen[TreeLockNamespace])
 	assert.True(t, seen[MigrateLockNamespace])
+	assert.True(t, seen[AppendLockNamespace])
 }

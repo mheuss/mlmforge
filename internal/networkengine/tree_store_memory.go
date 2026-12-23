@@ -1,6 +1,7 @@
 package networkengine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -224,6 +225,49 @@ func (s *MemoryTreeStore) ProjectedRows(ctx context.Context, treeID string) (int
 		return 0, false, nil, err
 	}
 	return version, found, rows, nil
+}
+
+func (s *MemoryTreeStore) ReadPerson(ctx context.Context, treeID, userID string) (PersonRows, error) {
+	treeID, userID = uuidKey(treeID), uuidKey(userID)
+	node, err := s.GetNode(ctx, treeID, userID)
+	if err != nil {
+		return PersonRows{}, err
+	}
+	children, err := s.GetChildren(ctx, treeID, userID)
+	if err != nil {
+		return PersonRows{}, err
+	}
+	if node != nil {
+		detachActiveRow(node)
+	}
+	for i := range children {
+		detachActiveRow(&children[i])
+	}
+	slices.SortFunc(children, compareChildren)
+	p := PersonRows{Version: s.projected[treeID], Node: node, Children: children}
+	for _, row := range s.tank {
+		if row.treeID == treeID && row.userID == userID && row.leftAt == nil {
+			p.Tank = &TankWait{SponsorID: copyPointer(row.sponsorID), EnteredAt: row.enteredAt.UTC()}
+		}
+	}
+	return p, nil
+}
+
+// detachActiveRow gives n its own copies of its parent, sponsor and slot values.
+func detachActiveRow(n *TreeNodeRow) {
+	n.ParentID, n.SponsorID, n.Position = copyPointer(n.ParentID), copyPointer(n.SponsorID), copyPointer(n.Position)
+}
+
+// compareChildren orders siblings by slot, then enrollment time, then user ID.
+// A child with no slot sorts last.
+func compareChildren(a, b TreeNodeRow) int {
+	slot := func(n TreeNodeRow) int {
+		if n.Position == nil {
+			return math.MaxInt
+		}
+		return *n.Position
+	}
+	return cmp.Or(cmp.Compare(slot(a), slot(b)), a.EnrolledAt.Compare(b.EnrolledAt), cmp.Compare(a.UserID, b.UserID))
 }
 
 func (s *MemoryTreeStore) ProjectInsert(ctx context.Context, node TreeNodeRow, eventVersion int64) error {

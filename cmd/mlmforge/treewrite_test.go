@@ -98,7 +98,10 @@ func runWriteCmdAsTyped(t *testing.T, ctx context.Context, w treeWriter, args ..
 
 func TestNewTreeCmd_RegistersTheWriteSubcommands(t *testing.T) {
 	writes := []string{"add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move", "reject-event"}
-	requireNamesEveryTreeLeaf(t, writes, map[string]string{"load": "load appends no event"})
+	requireNamesEveryTreeLeaf(t, writes, map[string]string{
+		"load":        "load appends no event",
+		"show-person": "show-person appends no event",
+	})
 	names := map[string]bool{}
 	for _, c := range newTreeCmd().Commands() {
 		names[c.Name()] = true
@@ -517,6 +520,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 	assert.ElementsMatch(t, covered, named)
 	requireNamesEveryTreeLeaf(t, covered, map[string]string{
 		"reject-event": "reject-event states its own exit codes",
+		"show-person":  "show-person states its own exit codes",
 	})
 }
 
@@ -667,6 +671,7 @@ func TestTreeWriteCmds_RequireTheirFlags(t *testing.T) {
 		"move":            {"--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--admin-id", "a", "--reason", "r"},
 		"reject-event":    {"--tree-id", "t", "--event-id", "e", "--admin-id", "a", "--reason", "r"},
 		"load":            {"--tree-id", "t", "--tree-type", "unilevel"},
+		"show-person":     {"--tree-id", "t", "--user-id", "u"},
 	}
 	requireNamesEveryTreeLeaf(t, slices.Collect(maps.Keys(cases)), nil)
 	for command, flags := range cases {

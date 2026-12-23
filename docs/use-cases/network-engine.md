@@ -48,6 +48,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-042: Moving a member with no placement policy](#uc-net-042-moving-a-member-with-no-placement-policy)
 - [UC-NET-043: Dropping a user from the holding tank](#uc-net-043-dropping-a-user-from-the-holding-tank)
 - [UC-NET-044: Recording which admin changed a tree, and why](#uc-net-044-recording-which-admin-changed-a-tree-and-why)
+- [UC-NET-045: Showing where one person sits in a tree](#uc-net-045-showing-where-one-person-sits-in-a-tree)
 
 ---
 
@@ -1555,3 +1556,37 @@ if res.ProjectionErr != nil {
 - The writer does not check that `Permission` matches the change. The caller owns that.
 - An event appended before MLM-1311 has null metadata.
 - Related: UC-NET-027.
+
+### UC-NET-045: Showing where one person sits in a tree
+
+**Added:** Unreleased (MLM-1316)
+**Files:** `internal/networkengine/person_lookup.go`, `internal/networkengine/tree_store_postgres.go`, `cmd/mlmforge/treeshowperson.go`
+
+**Problem:** An admin has to see a person's parent, slot and sponsor before changing the tree.
+
+**Solution:** `LookUpPerson` reads the person, the people directly below them, their holding-tank entry and the tree version in one snapshot. It then reads the last saved event's version. It takes no lock, starts no engine worker and writes nothing.
+
+**Usage:**
+```go
+place, err := networkengine.LookUpPerson(ctx, events, store, treeID, userID)
+var noTree *networkengine.TreeNotFoundError
+var noPerson *networkengine.PersonNotInTreeError
+if errors.As(err, &noTree) || errors.As(err, &noPerson) {
+	return notFound(err)
+}
+if err != nil {
+	return err
+}
+if note := place.Versions.Note(); note != "" {
+	warn(note)
+}
+if place.Waiting != nil {
+	return showWaiting(place.Waiting)
+}
+return showPlace(place.Placed)
+```
+
+**Notes:**
+- A person who was removed and is not in the holding tank is not in the tree.
+- `Slot` is nil for a root and in a unilevel tree. Slots count from 0.
+- Related: UC-NET-041, UC-NET-043.

@@ -48,6 +48,16 @@ That exit 0 is the intended behaviour. The operation asked for is help. It
 ran. See
 [An exit code says whether the operation asked for was performed](#an-exit-code-says-whether-the-operation-asked-for-was-performed).
 
+## A required flag accepts a blank value
+
+`MarkFlagRequired` makes cobra check that the flag was given, not what it
+holds. `--reason ""` counts as given. So `--reason "$REASON"` passes that check
+when the shell variable is unset.
+
+The command has to refuse the blank value itself. `cmd.Flags().Changed` tells a
+flag given with a blank value from a flag that was left out. `checkReasonFlag`
+and `timeFlag` in `cmd/mlmforge` use it.
+
 ## How the binary holds new commands to this
 
 The `cmd/mlmforge` tests walk the command tree. One walk sends an unknown
@@ -75,5 +85,6 @@ step was not observed to finish.
    - It exits 1 on any other failure. That includes a refusal that appended nothing, and an append whose outcome it could not confirm.
 
    A rerun that finds a rejection already in the stream still requires `--admin-id` and `--reason`. It records neither.
+5. `tree show-person` exits 0 when it showed the person, even when the stored tree is behind its saved events. The operation asked for is the lookup. It ran. Its output says how the two versions differ. It exits 1 when the tree does not exist, when the person is not in the tree, and on any other failure (MLM-1316).
 
 The same rule gives 1 when a write command cannot confirm its append. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

@@ -78,13 +78,16 @@ func TestTreeWriteCmds_SendTheAdminAsAnUnverifiedActorWithTheirPermission(t *tes
 			assert.Len(t, requests, 2, "request IDs of two runs")
 		})
 	}
-	requireNamesEveryTreeLeaf(t, commands, map[string]string{"load": "load appends no event"})
+	requireNamesEveryTreeLeaf(t, commands, map[string]string{
+		"load":        "load appends no event",
+		"show-person": "show-person appends no event",
+	})
 }
 
 func TestTreeWriteCmds_TheHelpSaysTheAdminIsUnverified(t *testing.T) {
 	for _, c := range newTreeCmd().Commands() {
-		if c.Name() == "load" {
-			assert.Nil(t, c.Flags().Lookup("admin-id"), "load --admin-id")
+		if c.Name() == "load" || c.Name() == "show-person" {
+			assert.Nil(t, c.Flags().Lookup("admin-id"), "%s --admin-id", c.Name())
 			continue
 		}
 		assert.Contains(t, c.Long, "--admin-id names the admin", "%s help", c.Name())

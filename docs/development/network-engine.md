@@ -1134,7 +1134,7 @@ A failed load can carry the same engine code as a refusal. A code there would bl
 - A plain `USER_NOT_FOUND` answer gets a code in two places. One is where the writer reads the person to remove or move. The other is where it reads the sponsor of a `Place` with no parent.
 - The replay and the consumer share some ID and shape checks with the writer. Those checks return no code. The writer adds one where it calls them on a request.
 - A spillover sponsor the engine lacks gets a code only when the store lacks them too. If the store holds them, the two disagree, and that is a fault.
-- The writer does not compare the store with the engine before it gives some codes. `Place` gives `person_already_in_tree` when the engine holds the person, even if the store does not. `Remove` and `Move` give `person_not_in_tree` when the engine does not hold the person, and they do not ask the store.
+- That is the only check that compares the store with the engine. If the two disagree, any other code can blame the caller for a fault. For example, `Remove` and `Move` give `person_not_in_tree` when the engine does not hold the person, and they do not ask the store. `Place` gives `sponsor_not_in_tree` when the store holds neither the person nor the sponsor, and it does not ask the engine.
 - `RefusalNotRecordedError` wraps the refusal, so `errors.As` finds the refusal's code through it.
 - A stored `placement.refused` event holds the policy code, not the `RefusalCode`. A `RefusalCode` does not mean the refusal was stored. `WriteResult.Refusal` does.
 

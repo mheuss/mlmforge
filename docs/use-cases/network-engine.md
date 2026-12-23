@@ -1657,7 +1657,7 @@ if res.ProjectionErr != nil {
 
 **Notes:**
 - An error with no code from one of those six methods is not the caller's mistake. After an `AppendOutcomeUnknownError` the event may have landed. After a `TreeLockWaitError` or an append conflict, the request can be tried again.
-- A code does not prove the tree is healthy. The development guide lists what the writer does not check, under "Refusal codes".
+- A code does not prove the tree is healthy. The writer compares the store with the engine for one refusal only. The development guide names it, under "Refusal codes".
 - `Load` and `RecordedShape` never give a code. `HoldingTank` and `Reject` give one only for a malformed request or a tree with no events. Read the error's text there.
 - Do not search the error for an engine code. A failed load can carry the same one.
 - `RefusalPersonNotInTree` can mean the person or the parent. The code does not say which. The error's text holds the missing ID.

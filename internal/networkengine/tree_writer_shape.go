@@ -21,7 +21,7 @@ func parseRequestID(field, value string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// requestID parses the ID a write request gives for field.
+// requestID parses value as the UUID for field.
 func requestID(field, value string) (uuid.UUID, error) {
 	id, err := parseRequestID(field, value)
 	return id, refusedAs(RefusalInvalidRequest, err)

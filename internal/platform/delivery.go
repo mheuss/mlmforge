@@ -6,7 +6,7 @@ type ParkedState string
 const (
 	// ParkedNotReady means Handle returned ErrNotReady.
 	ParkedNotReady ParkedState = "not_ready"
-	// ParkedFailed means Handle returned any other error.
+	// ParkedFailed means the last try failed for any reason but ErrNotReady.
 	ParkedFailed ParkedState = "failed"
 	// ParkedBlocked means an earlier event with the same key is parked. This one was not tried.
 	ParkedBlocked ParkedState = "blocked"

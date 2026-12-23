@@ -161,7 +161,7 @@ func TestDeliverer_ParksAKeyTooLongToIndexWithItsSubscriber(t *testing.T) {
 	// Keep the key random. A repeated one can pass without testing the size limit.
 	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 	random := rand.New(rand.NewPCG(1, 2))
-	key := make([]byte, 2675)
+	key := make([]byte, 2679)
 	for i := range key {
 		key[i] = letters[random.IntN(len(letters))]
 	}

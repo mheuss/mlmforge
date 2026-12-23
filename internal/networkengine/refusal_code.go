@@ -48,7 +48,7 @@ func (e *RefusedError) Error() string { return e.Err.Error() }
 
 func (e *RefusedError) Unwrap() error { return e.Err }
 
-// policyRefusalCodes gives the code for each policy code a request can cause.
+// policyRefusalCodes gives policy codes their refusal codes.
 var policyRefusalCodes = map[string]RefusalCode{
 	policyCodeCannotRemoveRoot:          RefusalRootCannotLeave,
 	policyCodeRemovalDownlineDoesNotFit: RefusalDownlineDoesNotFit,

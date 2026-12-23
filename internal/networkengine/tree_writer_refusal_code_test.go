@@ -155,7 +155,7 @@ func TestTreeWriter_ARuleOrPolicyRefusalCarriesItsCode(t *testing.T) {
 	})
 }
 
-func TestTreeWriter_ARefusedValueTheRequestDidNotSupplyCarriesNoCode(t *testing.T) {
+func TestTreeWriter_ARefusalTheRequestDidNotCauseCarriesNoCode(t *testing.T) {
 	refuseStep := func(rule string) func(*TreeWriter, *fakeWriterEngine) {
 		return func(_ *TreeWriter, engine *fakeWriterEngine) { engine.checkErr = stepRefused(rule) }
 	}

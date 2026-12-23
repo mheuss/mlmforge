@@ -153,6 +153,12 @@ func TestMigrateUpIdempotent(t *testing.T) {
 // appNamedPool returns a pool whose sessions carry a unique application_name, and that name.
 func appNamedPool(t *testing.T, prefix string) (*pgxpool.Pool, string) {
 	t.Helper()
+	return sessionPool(t, prefix, nil)
+}
+
+// sessionPool returns a pool whose sessions start with settings and a unique application_name, and that name.
+func sessionPool(t *testing.T, prefix string, settings map[string]string) (*pgxpool.Pool, string) {
+	t.Helper()
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
@@ -160,6 +166,9 @@ func appNamedPool(t *testing.T, prefix string) (*pgxpool.Pool, string) {
 	cfg, err := pgxpool.ParseConfig(pgContainer.DSN)
 	require.NoError(t, err)
 	cfg.ConnConfig.RuntimeParams["application_name"] = app
+	for name, value := range settings {
+		cfg.ConnConfig.RuntimeParams[name] = value
+	}
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)

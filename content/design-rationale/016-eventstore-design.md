@@ -60,9 +60,27 @@ We considered pessimistic locking (`SELECT FOR UPDATE`). Optimistic concurrency 
 
 Both `ReadStream` and `ReadCategory` accept a `limit int64` parameter. A limit of 0 means "read all matching events." A positive limit caps the result set.
 
-`ReadStream` also takes `fromVersion` (inclusive start position within a stream). `ReadCategory` takes `afterPosition` (exclusive cursor against the global insertion order). Together, these support incremental consumption: read a batch, record the last position, resume from there.
+`ReadStream` also takes `fromVersion` (inclusive start position within a stream). `ReadCategory` takes `afterPosition` (exclusive cursor against the global insertion order). Together, these support incremental consumption: read a batch, record the last position, resume from there. A reader that must not miss an event reads no further than the [safe position](#safe-read-position).
 
 The 0-means-unlimited convention avoids a separate "read all" method. Callers that need full replay pass 0. Callers that need bounded reads pass a positive value. The PostgreSQL implementation adds `LIMIT $N` to the query only when the limit is positive.
+
+### Safe Read Position
+
+`global_position` comes from a sequence. Two appends can overlap. The one with the higher position can commit first. A reader that saved the higher position would never see the lower one.
+
+In Postgres, `Append` takes a shared advisory lock before it inserts. Appends do not wait for each other on that lock. `DeliverySource.SafePosition` takes the same lock exclusively. That waits for every open append. It then reads the highest position in a statement of its own. No later append can land at or below that number. A reader passes it to `DeliverySource.ReadRange` as `upTo` and never saves a position above it.
+
+Both transactions run at READ COMMITTED. A snapshot taken before the wait would miss an append that finished during it.
+
+`SafePosition` waits at most 2 seconds for the lock. New appends queue behind it for that long plus one indexed read. An append whose own `lock_timeout` is shorter can fail while it queues. It saves nothing. The 2 seconds do not limit the read itself. A `SafePosition` client that goes idle for 2 seconds while holding the lock loses it. Shorter pauses add to the wait.
+
+An append whose client stalls holds the shared lock until its connection dies. Until then `SafePosition` fails after its 2 seconds. Each call queues new appends for that long. Do not retry it in a tight loop.
+
+**Any code that inserts into the events table must take the shared lock.**
+
+A binary built before this lock existed does not take it. While one still runs, `SafePosition` can miss its open appends.
+
+We considered a transaction ID watermark. The database can hand out positions in a different order from transaction IDs. A watermark therefore also needs a new column and a two-part position.
 
 ### Platform Ownership
 
@@ -78,11 +96,11 @@ The project is committed to PostgreSQL (see ADR-005 in DEVELOPMENT.md). There is
 
 ### Two Implementations
 
-`PostgresEventStore` for production. `MemoryEventStore` for testing. Both satisfy the same `EventStore` interface.
+`PostgresEventStore` for production. `MemoryEventStore` for testing. Both satisfy the `EventStore` and `DeliverySource` interfaces.
 
 The in-memory implementation uses a mutex-protected map and slice. It provides the same behavioral guarantees as PostgreSQL: atomic multi-event appends, version-based concurrency, category matching via first-hyphen extraction.
 
-Every behaviour test for the store runs through one body that both implementations share. The PostgreSQL run needs a test container. Outside CI it skips when no container starts. In CI a failed start fails the run.
+Each test of behavior both stores share is one body that runs against both. The PostgreSQL run needs a test container. Outside CI it skips when no container starts. In CI a failed start fails the run.
 
 ## What We Considered
 

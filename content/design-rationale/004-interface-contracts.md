@@ -86,11 +86,11 @@ Consumers do not need Rust tooling. The Rust engine can be replaced or upgraded 
 
 ## Interface Inventory
 
-25 interfaces across 7 provider contexts. Portals is a pure consumer with no interfaces.
+Each context below provides its own interfaces. Portals is a pure consumer with no interfaces.
 
 | Context | Interfaces |
 |---------|-----------|
-| Platform | ConfigStore, AuditWriter, EventStore, JobScheduler, SessionManager |
+| Platform | ConfigStore, AuditWriter, EventStore, DeliverySource, JobScheduler, SessionManager |
 | Identity | UserReader, AddressReader, StatusTransition, AuthProvider |
 | Network Engine | TreeNavigator, VolumeRecorder, CommissionResult, CommissionAdmin, StructurePlacer, PlanConfiguration, EngineTransport |
 | Financial | PaymentProcessor, WalletManager, InvoiceProvider |
@@ -105,4 +105,4 @@ Plus 10 domain events: 7 from Commerce (order and autoship lifecycle), 1 from En
 - **Interface stability.** Adding methods is safe. Changing existing signatures requires coordinated updates. This is by design.
 - **Go mocks for testing.** All interfaces are pure Go. Consumers can be tested with standard mocks without running any other context.
 - **Clear extraction path.** Replace a Go interface implementation with a gRPC client stub. Replace the in-process event bus with NATS. Consumer code does not change.
-- **Consistent pagination.** `EventStore` read methods accept a `limit` parameter (0 means no limit) and a cursor parameter (`fromVersion` for streams, `afterPosition` for categories). This pattern supports both full replay and incremental consumption without requiring a separate pagination type.
+- **Consistent pagination.** `EventStore` read methods accept a `limit` parameter (0 means no limit) and a cursor parameter (`fromVersion` for streams, `afterPosition` for categories). This pattern supports both full replay and incremental consumption without requiring a separate pagination type. Design rationale 016 says how far a reader that must not miss an event can read.

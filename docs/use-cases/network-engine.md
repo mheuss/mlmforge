@@ -51,7 +51,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-045: Showing where one person sits in a tree](#uc-net-045-showing-where-one-person-sits-in-a-tree)
 - [UC-NET-046: Storing a refused placement or removal](#uc-net-046-storing-a-refused-placement-or-removal)
 - [UC-NET-047: Reading why a tree change was refused](#uc-net-047-reading-why-a-tree-change-was-refused)
-- [UC-NET-048: Giving a plan structure a permanent identity](#uc-net-048-giving-a-plan-structure-a-permanent-identity)
+- [UC-NET-050: Giving a plan structure a permanent identity](#uc-net-050-giving-a-plan-structure-a-permanent-identity)
 
 ---
 
@@ -1674,7 +1674,7 @@ if res.ProjectionErr != nil {
 - `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored. `WriteResult.Refusal` names a stored one.
 - Related: UC-NET-028, UC-NET-040, UC-NET-046.
 
-### UC-NET-048: Giving a plan structure a permanent identity
+### UC-NET-050: Giving a plan structure a permanent identity
 
 **Added:** Unreleased (MLM-774)
 **Files:** `schemas/compensation-plan.schema.json`, `internal/config/rules.go`, `engine/network-engine/src/config/structure_id.rs`

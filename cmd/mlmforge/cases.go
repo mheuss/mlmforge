@@ -36,11 +36,11 @@ func newCasesListCmd(dbURL *string) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List everyone waiting for a place, oldest first",
+		Short: "List the open cases, oldest first",
 		Long: "Lists the open cases of every tree, oldest first. A person has a case while they wait in a tree's holding tank, " +
 			"or after a request to place them was refused because their sponsor is not in the tree.\n\n" +
-			"Cases are made by mlmforge events deliver, so the list is as old as the last delivery. " +
-			"It prints when that was, or never.\n\n" +
+			"Cases are made by mlmforge events deliver. The list starts with when a delivery last finished, or never. " +
+			"A change saved after that may be missing. So may a change in a tree with parked events, which mlmforge events deliver prints.\n\n" +
 			"It marks a person whose sponsor also has an open case in the same tree. " +
 			"Place the sponsor first, so the person keeps them.\n\n" +
 			"It writes nothing. Exits 0 when it printed the list, including an empty one. Exits 1 on any failure.",
@@ -77,7 +77,8 @@ func newCasesShowCmd(dbURL *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show",
 		Short: "Show one case and its history",
-		Long: "Shows one case, open or closed. It prints what a placement needs: the tree, the person, their sponsor and their enrollment date. " +
+		Long: "Shows one case, open or closed. It prints the tree, the person, their sponsor and their enrollment date. " +
+			"A placement in a unilevel or binary tree also needs a parent, which a case does not hold. " +
 			"Then it prints the case's history, oldest first, with who asked for each change.\n\n" +
 			"An admin is marked as unverified, because no command checks who runs it. " +
 			"An event saved before events recorded who asked prints \"" + notRecorded + "\".\n\n" +

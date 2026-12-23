@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2094 (Rust), 2109 (Go)
+**Test count:** 2094 (Rust), 2149 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -75,6 +75,7 @@
 - A unilevel or binary member who has anyone placed under them can be removed. So can a matrix member when the removal names no mode. Their children move to their placement parent. In binary and matrix only the freed slot counts, so a member with two or more children is refused with `REMOVAL_DOWNLINE_DOES_NOT_FIT`. The refusal names each child's slot, the freed slot, the parent's other free slots and the shortfall. Design rationale 031 records the rule. (MLM-1243)
 - `mlmforge tree move` and `TreeWriter.Move` move a member and its downline under a new parent. The event is a `tree.nodes_changed` with one `move` step, reason kind `operator_move` and policy `operator`. The sponsor does not change. A move that changes neither the parent nor the slot is refused. Unilevel has no slot, so only the parent counts. The engine's existing rules refuse the rest. A removal refused with `REMOVAL_DOWNLINE_DOES_NOT_FIT` can be retried after a move frees the slot. The shape check refuses a `nodes_changed` whose reason kind is neither `remove` nor `operator_move`. No engine or protocol change. (MLM-1255)
 - An operator can drop a user from the matrix holding tank. `TreeWriter.DropFromTank` and `mlmforge tree drop-from-tank` append a `tree.tank_entry_dropped` event. Projecting it closes the user's active tank entry. It changes no tree node and no other user's entry. A user with no active tank entry is refused with `USER_NOT_IN_HOLDING_TANK`. A dropped user can enroll again with `tree place`. `tree reject-event` cannot undo a drop that projected. Place the user again with `tree place`. (MLM-1007)
+- `mlmforge tree show-person` and `networkengine.LookUpPerson` show where one person sits in a tree. The answer holds their parent, their slot where they have one, their sponsor, their enrollment date and the people directly below them. A person in the holding tank is shown as waiting, with their sponsor and the time they entered. The answer names the tree version. It is read in the same database snapshot as the person. The answer says so when the saved events end past that version. A tree that does not exist and a person who is not in the tree get different messages. Both exit 1. The command writes nothing and starts no engine worker. (MLM-1316)
 - Platform can find a position that no later event save will land under. It can read the events up to that position across several categories. `DeliverySource` holds both reads. Both event stores answer it. `EventStore` does not change. Each Postgres save now takes a shared advisory lock. Finding the position waits up to 2 seconds for saves in progress. A save that starts during that wait queues behind it. (MLM-1313)
 
 ### Changed
@@ -131,6 +132,7 @@
 - `board_add_member` accepts a sponsor who is neither on a board nor waiting for one. Only the first join on a structure used to allow that. Later joins answered `SPONSOR_NOT_FOUND`. No board operation answers that now. It takes an optional `upline`, which lists the people above the sponsor, nearest first. In `sponsor_board` mode, the engine finds the first of the sponsor and the upline who holds a seat. The new member joins that person's board when it has room. Otherwise they join the oldest board with room. The sponsor on record is always `sponsor_id`. A nil `sponsor_id` is refused with `INVALID_PARAMS`. So is a malformed `upline`, or a non-empty one from a member who names themselves as sponsor. The Go client's `BoardAddMember` takes the upline as a new parameter. A request that succeeded can now fail. The protocol number is frozen at 33. The Version allocation table of the hub contract `contracts/ndjson-engine-protocol.md` records this change. (MLM-1268)
 - The plain Go test run has a 20-minute limit per package, in the CI Go job and in the documented commands. Go's default is 10 minutes. (MLM-1318)
 - Shared contract fixtures pin the full results of `streamline_expand_streams` and `streamline_update_allowance`. (MLM-1308)
+- The Rust lockfile moves `rustix` to 1.1.7, which has the fix for RUSTSEC-2026-0486. It moves `pin-project-lite` to 0.2.19, because 0.2.17 was yanked.
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

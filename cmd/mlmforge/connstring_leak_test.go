@@ -82,6 +82,7 @@ var treeRefusalCommands = []struct {
 	{"drop-from-tank", []string{"--tree-id", "t9", "--user-id", "u"}},
 	{"move", []string{"--tree-id", "t9", "--user-id", "u", "--parent-id", "p"}},
 	{"reject-event", []string{"--tree-id", "t9", "--event-id", "e9", "--reason", "r"}},
+	{"show-person", []string{"--tree-id", "t9", "--user-id", "u"}},
 }
 
 func TestTreeCommands_ARefusedConnStringPrintsNoPassword(t *testing.T) {
@@ -111,10 +112,10 @@ func TestTreeCommands_ARefusedConnStringPrintsNoPassword(t *testing.T) {
 			})
 		}
 	}
-	require.Equal(t, 16, selected, "tree cases selected")
+	require.Equal(t, 2*len(treeRefusalCommands), selected, "tree cases selected")
 }
 
-// failingOpener fails the test if a tree command opens its dependencies.
+// failingOpener returns an opener that fails the test when called.
 func failingOpener(t *testing.T) depsOpener {
 	return func(context.Context, string, string) (*treeDeps, error) {
 		t.Errorf("the tree command opened its dependencies")
@@ -122,7 +123,7 @@ func failingOpener(t *testing.T) depsOpener {
 	}
 }
 
-// executeTreeCaptured runs one tree command line over open and returns what it printed.
+// executeTreeCaptured builds the tree group with open, runs one command line and returns what it printed.
 func executeTreeCaptured(open depsOpener, args ...string) (stdout, stderr string, err error) {
 	cmd := newTreeCmdWith(open, nil, nil)
 	var out, errOut bytes.Buffer
@@ -187,7 +188,7 @@ func TestTreeCommands_RefuseBeforeTheDriver(t *testing.T) {
 			})
 		}
 	}
-	require.Equal(t, 248, selected, "tree runs")
+	require.Equal(t, 31*len(treeRefusalCommands), selected, "tree runs")
 }
 
 func TestMigrateVersion_AStringThatReachesTheDriverPassesTheCLI(t *testing.T) {

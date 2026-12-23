@@ -509,13 +509,26 @@ func TestDeliverer_AContextThatEndsAfterTheLastEventIsReported(t *testing.T) {
 }
 
 func TestDeliverer_StoresFailureTextPostgresWouldRefuse(t *testing.T) {
-	d, store, pool := newTestDeliverer(t)
-	appendTestEvents(t, store, "tree-a")
+	const text = "a\x00b\xffc"
+	for name, tc := range map[string]struct {
+		respond func(Event) error
+		want    string
+	}{
+		"from an error": {func(Event) error { return errors.New(text) }, "a@1 failed a\uFFFDb\uFFFDc"},
+		"from a panic":  {func(Event) error { panic(text) }, "a@1 failed Handle panicked: a\uFFFDb\uFFFDc\ngoroutine "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, store, pool := newTestDeliverer(t)
+			appendTestEvents(t, store, "tree-a")
 
-	_, err := d.Run(context.Background(), (&recorder{respond: func(Event) error { return errors.New("a\x00b\xffc") }}).subscriber())
+			_, err := d.Run(context.Background(), (&recorder{respond: tc.respond}).subscriber())
 
-	require.NoError(t, err)
-	assert.Equal(t, []string{"a@1 failed a\uFFFDb\uFFFDc"}, parkedRows(t, pool))
+			require.NoError(t, err)
+			rows := parkedRows(t, pool)
+			require.Len(t, rows, 1)
+			assert.True(t, strings.HasPrefix(rows[0], tc.want), "row %q", rows[0])
+		})
+	}
 }
 
 func TestDeliverer_AParkedEventItCannotReadBackIsFailed(t *testing.T) {

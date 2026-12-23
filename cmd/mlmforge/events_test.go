@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -356,6 +357,28 @@ func TestPrintDelivery_AReleaseErrorIsAWarningOnStderr(t *testing.T) {
 
 	assert.Equal(t, "warning: releasing the lock for cases returned: boom\n", out.stderr.String())
 	assert.Equal(t, "cases: 0 new event(s) handled, 0 parked, 0 parked earlier and handled now.\n", out.stdout.String())
+}
+
+func TestPrintDelivery_PrintsTheFirstLineOfAnErrorAndCountsTheRest(t *testing.T) {
+	rest := func(n string) string {
+		return ` "one" (` + n + " more line(s) in table event_deliveries_parked, column last_error, event_id e1)"
+	}
+	for text, want := range map[string]string{
+		"one":               ` "one"`,
+		"one\n":             ` "one"`,
+		"one\ntwo":          rest("1"),
+		"one\ntwo\nthree\n": rest("2"),
+	} {
+		t.Run(fmt.Sprintf("%q", text), func(t *testing.T) {
+			out := &cmdOutput{}
+			open := []platform.ParkedEvent{{EventID: "e1", Key: "a", Position: 1, State: platform.ParkedFailed, LastError: text}}
+
+			printDelivery(&out.stdout, &out.stderr, platform.DeliveryReport{Subscriber: "cases", Open: open}, nil)
+
+			_, line, _ := strings.Cut(out.stdout.String(), "\n")
+			assert.Equal(t, `  failed event e1, key "a", position 1, last error`+want+"\n", line)
+		})
+	}
 }
 
 func TestEventsDeliver_ARefusedConnStringPrintsNoPassword(t *testing.T) {

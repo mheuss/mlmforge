@@ -146,10 +146,11 @@ a name, such as `POSITION_REQUIRED`. The engine's refusals arrive inside
 | `SERIALIZATION_ERROR` | Snapshot could not be serialized |
 | `INCONSISTENT_SNAPSHOT` | Snapshot data deserialized and then disagreed with itself |
 
-**Change sets.** Raised by `apply_change` and `check_change` in
+**Change sets.** Raised for a tree by `apply_change` and `check_change` in
 `handlers/change.rs`, through `change_error_to_response` and
-`unusable_response` in `handlers/common.rs`. A refused set leaves the tree as it
-was.
+`unusable_response` in `handlers/common.rs`. Raised for a streamline by
+`apply_stream_change` and `check_stream_change` in `handlers/stream_change.rs`.
+A refused set leaves the structure as it was.
 
 | Code | Meaning |
 |------|---------|
@@ -163,11 +164,11 @@ was.
 | Code | Meaning |
 |------|---------|
 | `INVALID_REQUEST` | Request JSON itself is malformed |
-| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step is accepted and dropped today. So is any `position` on a `place_root` step. MLM-1281 will refuse both with `INVALID_PARAMS`. A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207). So does a streamline `total_allowed` above 65,536 (MLM-1306) |
+| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step is accepted and dropped today. So is any `position` on a `place_root` step. MLM-1281 will refuse both with `INVALID_PARAMS`. A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207). So does a streamline `total_allowed` above 65,536 (MLM-1306). So does a `create_streamline` that sends some of its settings without the rest (MLM-1234) |
 | `MISSING_PARAM` | A required parameter is absent |
 | `INVALID_UUID` | A user ID is not a valid UUID |
 | `UNKNOWN_OP` | Unrecognized operation name |
-| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type |
+| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type. A streamline made with settings takes no stream change sets, and one made without them takes no other mutation op (MLM-1234) |
 | `INTERNAL_ERROR` | Handler panicked unexpectedly |
 
 The codes grew more specific during implementation. The original design used
@@ -184,11 +185,11 @@ match on specific codes without parsing error message strings.
 
 ### Panic Recovery
 
-The worker's main loop wraps each `dispatch` call in `panic::catch_unwind`. If a handler panics, the worker returns an `INTERNAL_ERROR` response and continues processing the next request. `check_change` and `apply_change` are the exception, described below.
+The worker's main loop wraps each `dispatch` call in `panic::catch_unwind`. If a handler panics, the worker returns an `INTERNAL_ERROR` response and continues processing the next request. `check_change`, `apply_change`, `check_stream_change` and `apply_stream_change` are the exception, described below.
 
 Without this, a panic in any handler would crash the process. The Go side would see EOF on stdout and need to restart the worker. With catch_unwind, one bad request does not break the connection. The Go caller gets a typed error and can decide whether to retry or surface it.
 
-`AssertUnwindSafe` is used because the handler takes `&mut WorkerState`. `check_change` and `apply_change` catch their own panics first. A panic there can leave the tree half-changed. A journal restore that fails leaves it the same way. Either way the worker marks that structure unusable. That call and every later op on it answer `TREE_UNUSABLE` until `drop_structure` removes it. A create under that name answers `TREE_EXISTS`.
+`AssertUnwindSafe` is used because the handler takes `&mut WorkerState`. `check_change`, `apply_change`, `check_stream_change` and `apply_stream_change` catch their own panics first. A panic there can leave the tree half-changed. A journal restore that fails leaves it the same way. Either way the worker marks that structure unusable. That call and every later op on it answer `TREE_UNUSABLE` until `drop_structure` removes it. A create under that name answers `TREE_EXISTS`.
 
 ### Context Cancellation
 

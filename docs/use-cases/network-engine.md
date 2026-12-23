@@ -51,6 +51,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-045: Showing where one person sits in a tree](#uc-net-045-showing-where-one-person-sits-in-a-tree)
 - [UC-NET-046: Storing a refused placement or removal](#uc-net-046-storing-a-refused-placement-or-removal)
 - [UC-NET-047: Reading why a tree change was refused](#uc-net-047-reading-why-a-tree-change-was-refused)
+- [UC-NET-049: Changing a streamline whole or not at all](#uc-net-049-changing-a-streamline-whole-or-not-at-all)
 
 ---
 
@@ -1391,7 +1392,7 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 
 **Notes:**
 - Every op on the existing structure answers `TREE_UNUSABLE`, board plan and streamline ops included. `drop_structure` is the exception. A handler that reads or changes an existing structure refuses an unusable tree before it touches the tree.
-- Every op that creates or restores a structure under that name answers `TREE_EXISTS`. Only `create_tree` and `restore_snapshot` say an unusable tree holds the name.
+- Every op that creates or restores a structure under that name answers `TREE_EXISTS`. `create_tree`, `create_streamline` and `restore_snapshot` say an unusable tree holds the name. `create_board_plan` does not.
 - The process stays up. Only the one structure stops serving calls.
 - A panic does not attempt a restore. The tree is left as the steps left it.
 
@@ -1672,3 +1673,40 @@ if res.ProjectionErr != nil {
 - No write returns `RefusalPersonJustRemoved` today. It covers placing a person that an earlier step of the same change removed. No write sends such a change.
 - `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored. `WriteResult.Refusal` names a stored one.
 - Related: UC-NET-028, UC-NET-040, UC-NET-046.
+
+### UC-NET-049: Changing a streamline whole or not at all
+
+**Added:** Unreleased (MLM-1234)
+**Files:** `internal/networkengine/engine_client_streamline.go`, `engine/network-engine/src/streamline/change/`, `engine/network-engine/src/streamline/reads.rs`, `engine/network-engine-worker/src/handlers/stream_change.rs`
+
+**Problem:** A caller that decides a streamline change has to know that the engine took all of it or none of it.
+
+**Solution:** The caller sends ordered `StreamStep` values. The engine runs them in order and then checks the state they leave. A refusal undoes every earlier step. `CheckStreamChange` gives the same answer as `ApplyStreamChange` and changes nothing.
+
+**Usage:**
+```go
+view, err := engine.GetStreamlineView(ctx, structure, []string{sponsor}, false)
+if err != nil {
+	return err
+}
+steps := []networkengine.StreamStep{{
+	Kind:       networkengine.StreamStepJoin,
+	UserID:     recruit,
+	StreamID:   chooseStream(view), // the caller's own rule
+	SponsorID:  &sponsor,
+	EnrolledAt: enrolledAt,
+}}
+if err := engine.CheckStreamChange(ctx, structure, steps); err != nil {
+	return err // nothing changed
+}
+```
+
+**Notes:**
+- Create the structure with `CreateEmptyStreamline`. A streamline made with settings refuses these calls, and one made without them refuses the older mutation calls.
+- `SponsorID` is the person's true sponsor. Nil means they have none. Their seat does not follow from it.
+- The first person joins through `open_streams`. It seats the owner at the top of each new stream.
+- Before a `leave` step, give the leaver's recruits another sponsor. After it, close the streams the leaver sat in alone and give the others an owner or none.
+- `FirstStreamID` has to be the view's `NextStreamID`. A closed stream's ID is not used again.
+- A `StreamStep` read from JSON has exactly the keys its kind takes, or the read fails.
+- After `TREE_UNUSABLE`, drop the structure and build it again (UC-NET-039).
+- Related: UC-NET-039.

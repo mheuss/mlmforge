@@ -506,21 +506,29 @@ func (r cancellingRemoval) PlanRemoval(v TreeView, user string, mode RemovalMode
 }
 
 func TestTreeWriterRemove_ACallerCancelledAtTheRefusalStillHasItRecorded(t *testing.T) {
-	env := newWriterEnv()
-	refusedWrites["remove"](t, env)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	w, _ := env.writer()
-	plannedBy(w, func(p *Policy, _ SponsorHistory) { p.Removal = cancellingRemoval{inner: p.Removal, cancel: cancel} })
-	r := removeChild()
-	r.Actor = requester()
+	for name, saveErr := range map[string]error{
+		"the save succeeds":        nil,
+		"the save's reply is lost": errors.New("connection reset by peer"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			env.events = &lostSaveEvents{MemoryEventStore: platform.NewMemoryEventStore(), saveErr: saveErr}
+			refusedWrites["remove"](t, env)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			w, _ := env.writer()
+			plannedBy(w, func(p *Policy, _ SponsorHistory) { p.Removal = cancellingRemoval{inner: p.Removal, cancel: cancel} })
+			r := removeChild()
+			r.Actor = requester()
 
-	res, err := w.Remove(ctx, r)
+			res, err := w.Remove(ctx, r)
 
-	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit)
-	require.ErrorIs(t, ctx.Err(), context.Canceled)
-	require.NotNil(t, res.Refusal)
-	assert.Len(t, refusalsIn(t, env.events), 1)
+			requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit)
+			require.ErrorIs(t, ctx.Err(), context.Canceled)
+			require.NotNil(t, res.Refusal)
+			assert.Len(t, refusalsIn(t, env.events), 1)
+		})
+	}
 }
 
 func TestReplayStream_TheTreeIsTheSameWithRefusalsAndWithout(t *testing.T) {

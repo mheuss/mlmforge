@@ -61,8 +61,7 @@ type NewEvent struct {
 	Metadata json.RawMessage // Optional, may be nil
 }
 
-// DuplicateEventIDError is returned by EventStore.Append when an event's ID is
-// already taken, by a stored event or by an earlier event in the same append.
+// DuplicateEventIDError reports an event whose ID another event already has.
 type DuplicateEventIDError struct {
 	Index   int    // the event's place in the append, from 0
 	EventID string // the ID as the caller gave it

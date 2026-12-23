@@ -1132,6 +1132,11 @@ Nobody has measured how many refusals that takes. The fix would be a lookup by e
 | Any other `tree.nodes_changed` or `placement.refused`, and `tree.node_removed` | None |
 | A type the reader does not know | None. The reader returns an error |
 
+Two checks come first for an event on a tree stream:
+
+- If the stored tree has not reached the event, the reader returns an error that wraps `platform.ErrNotReady`.
+- If the next event on the stream rejects it, the reader gives no notice, whatever its type.
+
 **Do not return an empty list for a type the reader does not know.**
 
 That would count the event as handled, and nothing would deliver it again. With an error, the event parks as `failed`. Later events for its tree wait behind it. Each run of `events deliver` tries it again, so it goes through once the reader knows the type.

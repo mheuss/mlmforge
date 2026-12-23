@@ -1679,7 +1679,7 @@ if res.ProjectionErr != nil {
 **Added:** Unreleased (MLM-1314)
 **Files:** `internal/networkengine/notices.go`, `internal/networkengine/tree_store.go` (`TankedBy`)
 
-**Problem:** Another context has to react when a person starts or stops waiting for a place. It must not read tree payloads or tree tables.
+**Problem:** Another context has to react when a person starts or stops waiting for a place, without reading tree payloads or tree tables.
 
 **Solution:** `NoticeReader.Notices` takes one saved event and returns a `Notice` for each person it affects. A removal does not list who it sent to the holding tank, so the reader gets them from the `holding_tank` rows that the event made.
 

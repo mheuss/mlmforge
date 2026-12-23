@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2094 (Rust), 2149 (Go)
+**Test count:** 2098 (Rust), 2150 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -133,6 +133,7 @@
 - The plain Go test run has a 20-minute limit per package, in the CI Go job and in the documented commands. Go's default is 10 minutes. (MLM-1318)
 - Shared contract fixtures pin the full results of `streamline_expand_streams` and `streamline_update_allowance`. (MLM-1308)
 - The Rust lockfile moves `rustix` to 1.1.7, which has the fix for RUSTSEC-2026-0486. It moves `pin-project-lite` to 0.2.19, because 0.2.17 was yanked.
+- The Rust engine uses `jiff` for dates in place of `chrono`, which is unmaintained (RUSTSEC-2026-0543). The engine now accepts a plan's `start_date` only as a padded `YYYY-MM-DD` date. It used to accept forms such as `2026-7-4`. The written form is unchanged. A signal's `timestamp` is still RFC 3339 in UTC, ending in `Z`. It can now carry any number of fractional digits from 0 to 9. (MLM-1319)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

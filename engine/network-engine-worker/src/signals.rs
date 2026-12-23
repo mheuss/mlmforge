@@ -105,7 +105,7 @@ where
             fields: visitor.fields,
             trace_id,
             span_id,
-            timestamp: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true),
+            timestamp: jiff::Timestamp::now().to_string(),
         };
 
         if let Ok(line) = serde_json::to_string(&signal) {
@@ -322,11 +322,11 @@ mod tests {
         let buf = Arc::new(Mutex::new(Vec::new()));
         let subscriber = Registry::default().with(SignalLayer::new(BufWriter(buf.clone())));
 
-        let before = chrono::Utc::now();
+        let before = jiff::Timestamp::now();
         tracing::subscriber::with_default(subscriber, || {
             tracing::warn!("timestamp check");
         });
-        let after = chrono::Utc::now();
+        let after = jiff::Timestamp::now();
 
         let captured = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
         let value: serde_json::Value = serde_json::from_str(captured.trim_end()).unwrap();
@@ -351,7 +351,7 @@ mod tests {
             );
         }
 
-        let parsed: chrono::DateTime<chrono::Utc> = timestamp.parse().unwrap();
+        let parsed: jiff::Timestamp = timestamp.parse().unwrap();
         assert!(
             before <= parsed && parsed <= after,
             "{timestamp} is outside {before} to {after}"

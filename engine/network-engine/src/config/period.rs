@@ -1,7 +1,8 @@
 //! Commission period configuration types.
 
-use chrono::NaiveDate;
-use serde::{Deserialize, Serialize};
+use jiff::civil::Date;
+use serde::de::{Error, Unexpected};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Timing configuration for commission pay periods.
 ///
@@ -18,7 +19,8 @@ pub struct PeriodConfig {
     ///
     /// Every future period is derived from this date. Must be in the
     /// future at creation time. Immutable after the first commission run.
-    pub start_date: NaiveDate,
+    #[serde(deserialize_with = "read_start_date")]
+    pub start_date: Date,
 
     /// Days after a period closes before commissions are payable.
     ///
@@ -26,6 +28,24 @@ pub struct PeriodConfig {
     /// Industry standard is 7-14 days. Values above 30 may draw
     /// regulatory attention. Maximum 60.
     pub payout_lag_days: u8,
+}
+
+/// Reads a `YYYY-MM-DD` date and refuses every other form.
+fn read_start_date<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Date, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    // `Date`'s own parser also takes datetimes and undashed dates.
+    let is_padded_date = text.len() == 10
+        && text.bytes().enumerate().all(|(i, byte)| match i {
+            4 | 7 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        });
+    if !is_padded_date {
+        return Err(Error::invalid_value(
+            Unexpected::Str(&text),
+            &"a date written as YYYY-MM-DD",
+        ));
+    }
+    text.parse().map_err(Error::custom)
 }
 
 /// The length of a commission pay period.
@@ -55,6 +75,7 @@ pub enum PeriodLength {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::civil::date;
 
     #[test]
     fn deserialize_period_config() {
@@ -65,10 +86,7 @@ mod tests {
         }"#;
         let config: PeriodConfig = serde_json::from_str(json).unwrap();
         assert!(matches!(config.length, PeriodLength::Month));
-        assert_eq!(
-            config.start_date,
-            NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()
-        );
+        assert_eq!(config.start_date, date(2026, 3, 1));
         assert_eq!(config.payout_lag_days, 14);
     }
 
@@ -96,7 +114,7 @@ mod tests {
     fn round_trip_period_config() {
         let config = PeriodConfig {
             length: PeriodLength::SemiMonth,
-            start_date: NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
+            start_date: date(2026, 6, 1),
             payout_lag_days: 7,
         };
         let json = serde_json::to_string(&config).unwrap();
@@ -147,5 +165,27 @@ mod tests {
             let result = serde_json::from_str::<PeriodConfig>(&period_json(date));
             assert!(result.is_err(), "accepted {date:?} as {result:?}");
         }
+    }
+
+    #[test]
+    fn start_date_refuses_dates_not_written_as_yyyy_mm_dd() {
+        let accepted: Vec<&str> = [
+            "2026-7-4",
+            "2026-07-4",
+            "26-03-01",
+            " 2026-03-01",
+            "2026-03-01 ",
+            "2026 - 03 - 01",
+            "+2026-03-01",
+            "-2026-03-01",
+            "+002026-03-01",
+            "\u{ff12}026-03-01",
+            "\u{0662}\u{0660}\u{0662}\u{0666}-03-01",
+            "2026-03-\u{0661}",
+        ]
+        .into_iter()
+        .filter(|date| serde_json::from_str::<PeriodConfig>(&period_json(date)).is_ok())
+        .collect();
+        assert!(accepted.is_empty(), "accepted {accepted:?}");
     }
 }

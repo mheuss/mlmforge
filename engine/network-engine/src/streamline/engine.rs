@@ -250,6 +250,10 @@ impl StreamlineEngine {
             return Err(err);
         }
 
+        if self.streams.contains_key(&0) {
+            return Err(SnapshotConsistencyError::StreamIdBelowFirst { stream_id: 0 });
+        }
+
         // Runs after the walk above, which is what establishes that a map key
         // is the stream's own id. create_stream inserts on the cursor with no
         // occupancy check, so a cursor at or below a live key replaces that
@@ -261,6 +265,11 @@ impl StreamlineEngine {
                     highest_stream_id: highest,
                 });
             }
+        }
+        if self.next_stream_id == 0 {
+            return Err(SnapshotConsistencyError::StreamIdCursorBelowFirst {
+                next_stream_id: self.next_stream_id,
+            });
         }
         // Past every live key is not enough. A cursor at u32::MAX leaves no id to allocate.
         if self.next_stream_id == u32::MAX {
@@ -4581,5 +4590,37 @@ mod tests {
             assert_eq!(found, Err(expected));
             assert_eq!(stripped(&engine).validate_restored(), found);
         }
+    }
+
+    #[test]
+    fn both_kinds_refuse_a_next_stream_id_of_zero() {
+        let mut engine = StreamlineEngine::new(default_config(), 1000);
+        engine.streams.clear();
+        engine.next_stream_id = 0;
+
+        let found = [&engine, &stripped(&engine)]
+            .map(|engine| engine.validate_restored().map_err(|err| err.to_string()));
+
+        let expected =
+            Err("the engine will allocate stream 0 next; stream ids start at 1".to_string());
+        assert_eq!(found, [expected.clone(), expected]);
+    }
+
+    #[test]
+    fn both_kinds_refuse_a_stream_with_id_zero() {
+        let mut engine = chain_of(&[(2, 1)]);
+        let mut stream = engine.streams.remove(&1).unwrap();
+        stream.id = 0;
+        engine.streams.insert(0, stream);
+        for ids in engine.user_streams.values_mut() {
+            *ids = vec![0];
+        }
+        engine.stream_owners.insert(test_uuid(1), vec![0]);
+
+        let found = [&engine, &stripped(&engine)]
+            .map(|engine| engine.validate_restored().map_err(|err| err.to_string()));
+
+        let expected = Err("the snapshot holds stream 0; stream ids start at 1".to_string());
+        assert_eq!(found, [expected.clone(), expected]);
     }
 }

@@ -33,7 +33,7 @@ pub struct Stream {
     pub created_at: i64,
     /// The user at the bottom of the chain (for O(1) append).
     /// None when the stream is empty.
-    bottom: Option<Uuid>,
+    pub(super) bottom: Option<Uuid>,
 }
 
 impl Stream {
@@ -67,22 +67,34 @@ pub struct StreamlineConfig {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StreamlineEngine {
     /// All streams keyed by stream ID.
-    streams: HashMap<u32, Stream>,
+    pub(super) streams: HashMap<u32, Stream>,
 
     /// Maps each user to all streams they have a position on.
-    user_streams: HashMap<Uuid, Vec<u32>>,
+    pub(super) user_streams: HashMap<Uuid, Vec<u32>>,
 
     /// Maps each user to the streams they own.
-    stream_owners: HashMap<Uuid, Vec<u32>>,
+    pub(super) stream_owners: HashMap<Uuid, Vec<u32>>,
 
     /// Each person's true sponsor, for people who have one.
-    true_sponsors: HashMap<Uuid, Uuid>,
+    pub(super) true_sponsors: HashMap<Uuid, Uuid>,
 
     /// Next stream ID to allocate.
-    next_stream_id: u32,
+    pub(super) next_stream_id: u32,
 
-    /// Engine configuration.
-    config: StreamlineConfig,
+    /// Placement settings. A structure changed by stream change sets holds none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "settings_object"
+    )]
+    pub(super) config: Option<StreamlineConfig>,
+}
+
+/// Reads a `config` key that is present. Null is refused, so only an absent key means no settings.
+fn settings_object<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<StreamlineConfig>, D::Error> {
+    StreamlineConfig::deserialize(deserializer).map(Some)
 }
 
 impl StreamlineEngine {
@@ -498,7 +510,11 @@ impl StreamlineEngine {
                 first_stream_id,
             });
         }
-        if self.config.freeze_on_demotion == FreezeOnDemotion::NoEffect {
+        if self
+            .config
+            .as_ref()
+            .is_some_and(|config| config.freeze_on_demotion == FreezeOnDemotion::NoEffect)
+        {
             if let Some(stream_id) = self
                 .streams
                 .values()
@@ -543,8 +559,25 @@ impl StreamlineEngine {
             stream_owners: HashMap::new(),
             true_sponsors: HashMap::new(),
             next_stream_id: 2,
-            config,
+            config: Some(config),
         }
+    }
+
+    /// Creates a structure with no streams and no settings.
+    pub fn without_settings() -> Self {
+        Self {
+            streams: HashMap::new(),
+            user_streams: HashMap::new(),
+            stream_owners: HashMap::new(),
+            true_sponsors: HashMap::new(),
+            next_stream_id: 1,
+            config: None,
+        }
+    }
+
+    /// The placement settings, refusing a structure that holds none.
+    fn settings(&self) -> Result<&StreamlineConfig, StreamlineError> {
+        self.config.as_ref().ok_or(StreamlineError::NoSettings)
     }
 
     /// Returns the number of streams.
@@ -601,6 +634,7 @@ impl StreamlineEngine {
         user_id: Uuid,
         _timestamp: i64,
     ) -> Result<RemoveMemberResult, StreamlineError> {
+        self.settings()?;
         let stream_ids = self
             .user_streams
             .remove(&user_id)
@@ -781,6 +815,7 @@ impl StreamlineEngine {
         timestamp: i64,
         stream_id_override: Option<u32>,
     ) -> Result<AddMemberResult, StreamlineError> {
+        self.settings()?;
         if user_id.is_nil() {
             return Err(StreamlineError::NilUserId);
         }
@@ -884,6 +919,7 @@ impl StreamlineEngine {
         total_allowed: u32,
         timestamp: i64,
     ) -> Result<ExpansionResult, StreamlineError> {
+        self.settings()?;
         require_allowance_within_limit(total_allowed)?;
         if !self.user_streams.contains_key(&user_id) && !self.stream_owners.contains_key(&user_id) {
             return Err(StreamlineError::MemberNotFound(user_id));
@@ -903,6 +939,7 @@ impl StreamlineEngine {
         total_allowed: u32,
         timestamp: i64,
     ) -> Result<FreezeResult, StreamlineError> {
+        let freeze_on_demotion = self.settings()?.freeze_on_demotion;
         require_allowance_within_limit(total_allowed)?;
         if !self.stream_owners.contains_key(&user_id) {
             return Err(StreamlineError::NoOwnedStreams(user_id));
@@ -914,7 +951,7 @@ impl StreamlineEngine {
             created: Vec::new(),
         };
         if total_allowed < counted {
-            if self.config.freeze_on_demotion == FreezeOnDemotion::FreezeOwner {
+            if freeze_on_demotion == FreezeOnDemotion::FreezeOwner {
                 let excess = (counted - total_allowed) as usize;
                 let newest_first: Vec<u32> = self
                     .owned_streams_oldest_first(user_id)
@@ -1188,10 +1225,11 @@ impl StreamlineEngine {
         sponsor_id: Uuid,
         stream_id_override: Option<u32>,
     ) -> Result<u32, StreamlineError> {
+        let settings = self.settings()?;
         let candidates = self.placement_candidates(sponsor_id);
 
         if let Some(override_id) = stream_id_override {
-            if !self.config.enrollment_stream_choice {
+            if !settings.enrollment_stream_choice {
                 return Err(StreamlineError::StreamChoiceNotAllowed);
             }
             let stream = self
@@ -1207,7 +1245,7 @@ impl StreamlineEngine {
             return Ok(override_id);
         }
 
-        match self.config.assignment_mode {
+        match settings.assignment_mode {
             StreamAssignmentMode::SponsorStream => candidates.first().copied(),
             // min_by_key keeps the first of equal minimums, so a tie goes to the earlier seat.
             StreamAssignmentMode::RoundRobin => candidates
@@ -3186,12 +3224,12 @@ mod tests {
         type Inject = fn(&mut StreamlineEngine) -> SnapshotConsistencyError;
         let faults: [(&str, Inject); 2] = [
             ("frozen under no_effect", |e| {
-                e.config.freeze_on_demotion = FreezeOnDemotion::NoEffect;
+                e.config.as_mut().unwrap().freeze_on_demotion = FreezeOnDemotion::NoEffect;
                 e.streams.get_mut(&1).unwrap().frozen = true;
                 SnapshotConsistencyError::FrozenStreamUnderNoEffect { stream_id: 1 }
             }),
             ("frozen with no owner", |e| {
-                e.config.enrollment_stream_choice = true;
+                e.config.as_mut().unwrap().enrollment_stream_choice = true;
                 let left = *e
                     .expand_streams(test_uuid(5), 2, 1010)
                     .unwrap()
@@ -4277,5 +4315,63 @@ mod tests {
         let mut ids: Vec<Uuid> = engine.member_ids().collect();
         ids.sort();
         assert_eq!(ids, vec![test_uuid(1), test_uuid(2)]);
+    }
+
+    #[test]
+    fn without_settings_holds_no_streams_and_writes_no_config_key() {
+        let engine = StreamlineEngine::without_settings();
+        let json = serde_json::to_value(&engine).unwrap();
+
+        assert_eq!(engine.stream_count(), 0);
+        assert_eq!(json["next_stream_id"], serde_json::json!(1));
+        assert!(json.get("config").is_none(), "{json}");
+        assert_eq!(engine.validate_restored(), Ok(()));
+
+        let restored: StreamlineEngine = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap(), json);
+    }
+
+    #[test]
+    fn a_null_config_does_not_read_as_no_settings() {
+        let mut json = serde_json::to_value(StreamlineEngine::without_settings()).unwrap();
+        json["config"] = serde_json::Value::Null;
+
+        let read = serde_json::from_value::<StreamlineEngine>(json);
+
+        assert!(read.is_err(), "a null config was read as {read:?}");
+    }
+
+    #[test]
+    fn a_structure_with_settings_still_writes_them() {
+        let json = serde_json::to_value(StreamlineEngine::new(default_config(), 1000)).unwrap();
+
+        assert_eq!(json["config"]["freeze_on_demotion"], "freeze_owner");
+    }
+
+    #[test]
+    fn old_mutations_refuse_a_structure_without_settings_and_change_nothing() {
+        type Op = fn(&mut StreamlineEngine) -> Result<(), StreamlineError>;
+        let ops: [(&str, Op); 4] = [
+            ("add_member", |e| {
+                e.add_member(test_uuid(1), test_uuid(9), 1, None)
+                    .map(|_| ())
+            }),
+            ("remove_member", |e| {
+                e.remove_member(test_uuid(1), 1).map(|_| ())
+            }),
+            ("expand_streams", |e| {
+                e.expand_streams(test_uuid(1), 2, 1).map(|_| ())
+            }),
+            ("update_stream_allowance", |e| {
+                e.update_stream_allowance(test_uuid(1), 2, 1).map(|_| ())
+            }),
+        ];
+        for (name, op) in ops {
+            let mut engine = StreamlineEngine::without_settings();
+            let before = serde_json::to_value(&engine).unwrap();
+
+            assert_eq!(op(&mut engine), Err(StreamlineError::NoSettings), "{name}");
+            assert_eq!(serde_json::to_value(&engine).unwrap(), before, "{name}");
+        }
     }
 }

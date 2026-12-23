@@ -47,4 +47,7 @@ pub enum StreamlineError {
 
     #[error("the request needs {needed} new stream ids; {left} are left")]
     StreamIdsExhausted { needed: u32, left: u32 },
+
+    #[error("this streamline holds no settings; it changes only through stream change sets")]
+    NoSettings,
 }

@@ -78,6 +78,7 @@ fn streamline_error_to_response(
         StreamlineError::NilUserId => "NIL_USER_ID",
         StreamlineError::AllowanceAboveLimit { .. } => "INVALID_PARAMS",
         StreamlineError::StreamIdsExhausted { .. } => "STREAM_IDS_EXHAUSTED",
+        StreamlineError::NoSettings => "UNSUPPORTED_OP",
     };
     Response::error(request_id.to_string(), code, e.to_string())
 }

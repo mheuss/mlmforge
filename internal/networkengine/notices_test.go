@@ -3,6 +3,8 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -183,17 +185,42 @@ func TestNoticeReader_ARejectionOfAnotherEventLeavesTheNoticeInPlace(t *testing.
 	assert.Equal(t, NoticePlaced, got[0].Kind)
 }
 
-// noTankRows is a store that finds nobody any event sent to the tank.
-type noTankRows struct{ TreeStore }
+// stubReads is a store whose reads for notices give what a test sets.
+type stubReads struct {
+	TreeStore
+	beforeVersion func()
+	versionErr    error
+	tanked        []TankedUser
+	tankedErr     error
+}
 
-func (noTankRows) TankedBy(context.Context, string, string) ([]TankedUser, error) { return nil, nil }
+func (s stubReads) ProjectedVersion(ctx context.Context, tree string) (int64, bool, error) {
+	if s.beforeVersion != nil {
+		s.beforeVersion()
+	}
+	if s.versionErr != nil {
+		return 0, false, s.versionErr
+	}
+	return s.TreeStore.ProjectedVersion(ctx, tree)
+}
+
+func (s stubReads) TankedBy(context.Context, string, string) ([]TankedUser, error) {
+	return s.tanked, s.tankedErr
+}
+
+// brokenStream is an event store whose stream reads fail.
+type brokenStream struct{ err error }
+
+func (s brokenStream) ReadStream(context.Context, string, int64, int64) ([]platform.Event, error) {
+	return nil, s.err
+}
 
 func TestNoticeReader_ARemovalIntoTheTankWithNoTankRowsIsAnError(t *testing.T) {
 	tree := noticeTree(t)
 	tree.tank(t, writerChild)
 	removal := lastEvent(t, tree.events, TreeStreamName(writerTree))
 
-	got, err := NewNoticeReader(tree.events, noTankRows{tree.store}).Notices(context.Background(), removal)
+	got, err := NewNoticeReader(tree.events, stubReads{TreeStore: tree.store}).Notices(context.Background(), removal)
 
 	assert.Empty(t, got)
 	require.EqualError(t, err, "work out the notices of event "+removal.ID+" (tree.nodes_changed) in stream tree-"+writerTree+
@@ -215,6 +242,135 @@ func TestNoticeReader_AnEventWithNoMetadataNamesNoActor(t *testing.T) {
 			assert.Empty(t, got[0].Reason)
 		})
 	}
+}
+
+func TestNoticeReader_ARejectionThatLandsBeforeTheVersionReadGivesNoNotice(t *testing.T) {
+	ctx := context.Background()
+	tree := noticeTree(t)
+	tree.tank(t, writerChild)
+	slot := 1
+	placed := appendDirect(t, tree.events, EventTypeNodePlaced, NodePlacedPayload{TreeID: writerTree, UserID: writerChild,
+		ParentID: writerRoot, SponsorID: writerAbsentSponsor, Position: &slot, TreeType: treeTypeMatrix, EnrolledAt: writeTime})
+	store := stubReads{TreeStore: tree.store, beforeVersion: func() {
+		res, err := tree.writer(t).Reject(ctx, rejectRequest(placed.ID))
+		require.NoError(t, err)
+		require.NoError(t, res.ProjectionErr)
+	}}
+
+	got, err := NewNoticeReader(tree.events, store).Notices(ctx, placed)
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestNoticeReader_ARejectionThatSpellsTheEventIDInUppercaseCounts(t *testing.T) {
+	tree := noticeTree(t)
+	placed := lastEvent(t, tree.events, TreeStreamName(writerTree))
+	appendDirect(t, tree.events, EventTypeEventRejected, EventRejectedPayload{TreeID: writerTree,
+		RejectedEventID: strings.ToUpper(placed.ID), RejectedVersion: placed.Version, RejectedType: EventTypeNodePlaced, Reason: "r"})
+
+	assert.Empty(t, noticesOf(t, tree, placed))
+}
+
+func TestNoticeReader_AFailedReadIsAnError(t *testing.T) {
+	tree := noticeTree(t)
+	tree.tank(t, writerChild)
+	removal := lastEvent(t, tree.events, TreeStreamName(writerTree))
+	failure := errors.New("connection reset")
+	for name, reader := range map[string]*NoticeReader{
+		"the stored version": NewNoticeReader(tree.events, stubReads{TreeStore: tree.store, versionErr: failure}),
+		"the next event":     NewNoticeReader(brokenStream{failure}, tree.store),
+		"the tank":           NewNoticeReader(tree.events, stubReads{TreeStore: tree.store, tankedErr: failure}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := reader.Notices(context.Background(), removal)
+
+			require.ErrorIs(t, err, failure)
+			require.NotErrorIs(t, err, platform.ErrNotReady)
+			assert.Empty(t, got)
+		})
+	}
+}
+
+func TestNoticeReader_AnEventThatDoesNotDecodeIsAnError(t *testing.T) {
+	tree := noticeTree(t)
+	last := lastEvent(t, tree.events, TreeStreamName(writerTree))
+	toTank := `{"changed_at":"2026-01-01T00:00:00Z","steps":[{"kind":"detach_subtree","user_id":"u","to_tank":true}]}`
+	store := stubReads{TreeStore: tree.store, tanked: []TankedUser{{UserID: writerChild}}}
+	for eventType, payload := range map[string]string{
+		EventTypeNodePlaced:       `{}`,
+		EventTypeTankEntryDropped: `{}`,
+		EventTypeEventRejected:    `{}`,
+		EventTypeNodesChanged:     toTank,
+		EventTypePlacementRefused: `{"code":"SPONSOR_NOT_IN_TREE"}`,
+	} {
+		for name, change := range map[string]func(e *platform.Event){
+			"payload":  func(e *platform.Event) { e.Payload = []byte(`[]`) },
+			"metadata": func(e *platform.Event) { e.Metadata = []byte(`[]`) },
+		} {
+			t.Run(eventType+" "+name, func(t *testing.T) {
+				e := last
+				e.Type, e.Payload = eventType, []byte(payload)
+				reader := NewNoticeReader(tree.events, store)
+				control, err := reader.Notices(context.Background(), e)
+				require.NoError(t, err)
+				require.Len(t, control, 1, "the control: the event as it was")
+				change(&e)
+
+				got, err := reader.Notices(context.Background(), e)
+
+				require.ErrorContains(t, err, "unmarshal")
+				require.NotErrorIs(t, err, platform.ErrNotReady)
+				assert.Empty(t, got)
+			})
+		}
+	}
+}
+
+func TestNoticeReader_ARejectionThatDoesNotDecodeIsAnError(t *testing.T) {
+	tree := noticeTree(t)
+	placed := lastEvent(t, tree.events, TreeStreamName(writerTree))
+	appendDirect(t, tree.events, EventTypeEventRejected, []int{})
+
+	got, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(), placed)
+
+	require.ErrorContains(t, err, "unmarshal")
+	assert.Empty(t, got)
+}
+
+func TestNoticeReader_ADetachThatSkipsTheTankGivesNoNotice(t *testing.T) {
+	tree := noticeTree(t)
+	e := lastEvent(t, tree.events, TreeStreamName(writerTree))
+	e.Type = EventTypeNodesChanged
+	var err error
+	e.Payload, err = json.Marshal(NodesChangedPayload{TreeID: writerTree, ChangedAt: writeTime,
+		Steps: []ChangeStep{{Kind: StepDetachSubtree, UserID: writerChild, ToTank: ptrTo(false)}}})
+	require.NoError(t, err)
+
+	assert.Empty(t, noticesOf(t, tree, e))
+}
+
+func TestNoticeReader_ATankedPersonWithNoSponsorNamesNone(t *testing.T) {
+	tree := noticeTree(t)
+	tree.tank(t, writerChild)
+	removal := lastEvent(t, tree.events, TreeStreamName(writerTree))
+	store := stubReads{TreeStore: tree.store, tanked: []TankedUser{{UserID: writerChild, EnrolledAt: writeTime}}}
+
+	got, err := NewNoticeReader(tree.events, store).Notices(context.Background(), removal)
+
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Empty(t, got[0].SponsorID)
+}
+
+func TestNoticeCategories_CoverBothStreamsOfATree(t *testing.T) {
+	var want []string
+	for _, stream := range []string{TreeStreamName(writerTree), RefusalStreamName(writerTree)} {
+		category, _, _ := strings.Cut(stream, "-")
+		want = append(want, category)
+	}
+
+	assert.Equal(t, want, NoticeCategories())
 }
 
 // changedAt returns the time a nodes_changed event's payload holds.

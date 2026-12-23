@@ -98,8 +98,11 @@ func (r *NoticeReader) fromRefusal(_ context.Context, e platform.Event) ([]Notic
 		return nil, nil
 	}
 	n, err := newNotice(NoticeRefused, p.TreeID, p.UserID, e)
+	if err != nil {
+		return nil, err
+	}
 	n.SponsorID, n.Code, n.EnrolledAt, n.Since = p.SponsorID, p.Code, p.EnrolledAt, e.Timestamp
-	return []Notice{n}, err
+	return []Notice{n}, nil
 }
 
 func (r *NoticeReader) fromTree(ctx context.Context, e platform.Event) ([]Notice, error) {
@@ -126,23 +129,32 @@ func (r *NoticeReader) fromTree(ctx context.Context, e platform.Event) ([]Notice
 			return nil, fmt.Errorf("unmarshal the payload: %w", err)
 		}
 		n, err := newNotice(NoticePlaced, tree, p.UserID, e)
+		if err != nil {
+			return nil, err
+		}
 		n.SponsorID = p.SponsorID
-		return []Notice{n}, err
+		return []Notice{n}, nil
 	case EventTypeTankEntryDropped:
 		var p TankEntryDroppedPayload
 		if err := json.Unmarshal(e.Payload, &p); err != nil {
 			return nil, fmt.Errorf("unmarshal the payload: %w", err)
 		}
 		n, err := newNotice(NoticeDropped, tree, p.UserID, e)
-		return []Notice{n}, err
+		if err != nil {
+			return nil, err
+		}
+		return []Notice{n}, nil
 	case EventTypeEventRejected:
 		p, err := rejectionPayload(e)
 		if err != nil {
 			return nil, err
 		}
 		n, err := newNotice(NoticeUndone, tree, "", e)
+		if err != nil {
+			return nil, err
+		}
 		n.UndoneEventID, n.Reason = p.RejectedEventID, p.Reason
-		return []Notice{n}, err
+		return []Notice{n}, nil
 	case EventTypeNodesChanged:
 		return r.fromChange(ctx, tree, e)
 	}

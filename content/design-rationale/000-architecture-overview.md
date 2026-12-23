@@ -59,7 +59,8 @@ registers it, so there is no import in either direction. `cmd/mlmforge` uses
 `observability` and `platform` and never constructs an `EngineClient`.
 
 There is no event bus. Domain events are declared as structs and nothing emits
-or consumes them.
+or consumes them. Saved events take another path. `mlmforge events deliver` hands
+them to subscribers, as ADR-028 in `DEVELOPMENT.md` describes.
 
 | Read next | For |
 |-----------|-----|

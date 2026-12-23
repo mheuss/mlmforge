@@ -8,13 +8,15 @@ Use-cases for the Platform bounded context.
 - [UC-PLATFORM-002: Guard a package against float types](#uc-platform-002-guard-a-package-against-float-types)
 - [UC-PLATFORM-003: Read a UUID the way Postgres does](#uc-platform-003-read-a-uuid-the-way-postgres-does)
 - [UC-PLATFORM-004: Refuse text a Postgres TEXT column cannot store](#uc-platform-004-refuse-text-a-postgres-text-column-cannot-store)
+- [UC-PLATFORM-005: React to another context's saved events](#uc-platform-005-react-to-another-contexts-saved-events)
+- [UC-PLATFORM-006: Read saved events without missing one that commits late](#uc-platform-006-read-saved-events-without-missing-one-that-commits-late)
 
 ---
 
 ### UC-PLATFORM-001: Withhold a refused database connection string
 
 **Added:** Unreleased (HEU-867)
-**Files:** `internal/platform/connstring.go` (`ConnStringError`, `PreDriverError`, `keywordKeyError`, `afterPasswordError`, `rawPlusError`, `PgxConnStringError`, `migrateSchemeError`, `migrateDriverParseError`, `migrateConnStringError`), `internal/platform/migrate.go` (`openMigration`), `internal/platform/migrate_session.go` (`dialSession`), `cmd/mlmforge/sessiontimeouts.go` (`openTreePool`), `internal/networkengine/tree_lock_postgres.go` (`PostgresTreeLocker.Lock`), `cmd/mlmforge/resolve.go` (`resolveDBURL`), `internal/testutil/connstring.go` (`ConnStringCases`, `ResolveRefusedCases`, `ReachesDriverCases`, `RequireNoPasswordWindow`, `RequireNoDriverParseError`)
+**Files:** `internal/platform/connstring.go` (`ConnStringError`, `PreDriverError`, `keywordKeyError`, `afterPasswordError`, `rawPlusError`, `PgxConnStringError`, `migrateSchemeError`, `migrateDriverParseError`, `migrateConnStringError`), `internal/platform/migrate.go` (`openMigration`), `internal/platform/migrate_session.go` (`dialSession`), `cmd/mlmforge/sessiontimeouts.go` (`openTreePool`), `internal/networkengine/tree_lock_postgres.go` (`PostgresTreeLocker.Lock`), `internal/platform/delivery_lock.go` (`tryDeliveryLock`), `cmd/mlmforge/resolve.go` (`resolveDBURL`), `internal/testutil/connstring.go` (`ConnStringCases`, `ResolveRefusedCases`, `ReachesDriverCases`, `RequireNoPasswordWindow`, `RequireNoDriverParseError`)
 
 **Problem:** A driver that refuses a connection string often quotes it, or part of it, in its error. The password goes with it, to the terminal, to job logs, and to anything that walks the error chain.
 
@@ -49,7 +51,7 @@ for _, tc := range testutil.ConnStringCases() {
 }
 ```
 
-**Notes:** Run the password-window and chain checks before the full-text check, so a mutation shows each one failing on its own. What each driver does with a refused string, and which test pins it, is in `docs/development/connection-strings.md`. Before `mlmforge migrate` or `mlmforge tree` opens a driver, `resolveDBURL` runs `PreDriverError`. A call site that does not go through `resolveDBURL` is not covered. `PreDriverError` refuses a `postgres://` or `postgresql://` scheme that is not all lowercase. It also refuses a raw `@` after the host part. A raw `/`, `?` or `#` in a password puts the userinfo's closing `@` there. It also refuses a non-URL string whose first keyword key no parameter name can hold, outside a `_pq_.` protocol option. It refuses any query key or `&` after `password`. It refuses a raw `+` in a query password.
+**Notes:** Run the password-window and chain checks before the full-text check, so a mutation shows each one failing on its own. What each driver does with a refused string, and which test pins it, is in `docs/development/connection-strings.md`. Before `mlmforge migrate`, `mlmforge tree` or `mlmforge events` opens a driver, `resolveDBURL` runs `PreDriverError`. A call site that does not go through `resolveDBURL` is not covered. `PreDriverError` refuses a `postgres://` or `postgresql://` scheme that is not all lowercase. It also refuses a raw `@` after the host part. A raw `/`, `?` or `#` in a password puts the userinfo's closing `@` there. It also refuses a non-URL string whose first keyword key no parameter name can hold, outside a `_pq_.` protocol option. It refuses any query key or `&` after `password`. It refuses a raw `+` in a query password.
 
 ---
 
@@ -113,5 +115,83 @@ if problem := platform.TextProblem(name); problem != "" {
 ```
 
 **Notes:** It checks a Go string bound for a `TEXT` column. Raw JSON bound for `jsonb` needs a different check, because a NUL arrives there as a `\u0000` escape rather than a byte. U+FFFD is valid UTF-8, so `TextProblem` accepts it.
+
+---
+
+### UC-PLATFORM-005: React to another context's saved events
+
+**Added:** Unreleased (MLM-1313)
+**Files:** `internal/platform/delivery.go` (`Subscriber`, `Deliverer`, `ErrNotReady`), `cmd/mlmforge/events.go` (`newEventsCmd`)
+
+**Problem:** A context has to act on events another context saved, without missing one and without one bad event stopping the rest.
+
+**Solution:** Write a function that takes the pool and returns a `platform.Subscriber`, as below. In `newEventsCmd`, put it in the `[]subscriberFor` list passed to `newEventsCmdWith`. That argument is `nil` until the first subscriber is added. `Handle` returns nil when the event is handled. It returns `ErrNotReady` when the event cannot be handled yet, and any other error for a fault. Both kinds of error park the event. Later runs retry it before new events.
+
+**Usage:**
+```go
+func caseSubscriber(pool *pgxpool.Pool) platform.Subscriber {
+    return platform.Subscriber{
+        Name:       "operations-cases",
+        Categories: []string{"tree", "refusal"},
+        Handle: func(ctx context.Context, e platform.Event) error {
+            ready, err := caughtUpTo(ctx, pool, e)
+            if err != nil {
+                return fmt.Errorf("check whether the tree has caught up: %w", err)
+            }
+            if !ready {
+                return platform.ErrNotReady
+            }
+            return applyOnce(ctx, pool, e)
+        },
+    }
+}
+```
+
+**Notes:**
+- `Handle` must accept the same event twice.
+- `Handle` must release every connection it takes from the pool, on every path, a panic included. `pgx.BeginFunc` does this for a transaction. ADR-028 says what a leak does to a run.
+- Return `ErrNotReady` only when the event will become ready without a fix. It does not change the exit code. Its text is not saved. Return a failed read as its own error.
+- `Handle` receives every event type in its categories. Return nil for a type it does not use.
+- Order holds within one key. The key is the stream name after its first hyphen. `tree-X` and `refusal-X` share a key. One parked event holds up both. See ADR-028.
+- The name is the saved position. Renaming a subscriber starts it from the first event. A first run also starts there. A category added later starts from the saved position instead.
+
+---
+
+### UC-PLATFORM-006: Read saved events without missing one that commits late
+
+**Added:** Unreleased (MLM-1313)
+**Files:** `internal/platform/interfaces.go` (`DeliverySource`), `internal/platform/eventstore_postgres.go`, `internal/platform/eventstore_memory.go`
+
+**Problem:** Two saves can overlap. The one with the higher position can commit first. A reader that remembers the higher position never sees the lower one.
+
+**Solution:** `SafePosition` returns a position that no later save can land at or below. `ReadRange` reads the events in the given categories up to that position.
+
+**Usage:**
+```go
+upTo, err := source.SafePosition(ctx)
+if err != nil {
+	return err // try again later, not in a tight loop
+}
+events, err := source.ReadRange(ctx, []string{"tree"}, saved, upTo, 100)
+if err != nil {
+	return err
+}
+for _, e := range events {
+	if err := handle(ctx, e); err != nil {
+		return err
+	}
+	saved = e.GlobalPosition
+}
+return savePosition(ctx, saved)
+```
+
+**Notes:**
+- To act on another context's events, use UC-PLATFORM-005. It already does this.
+- Never save a position above `upTo`.
+- Save the position of the last event handled. With a limit, a batch can stop short of `upTo`. Saving `upTo` then would skip the events not yet read.
+- `handle` must accept the same event twice. When it returns an error, the example saves nothing. The next run repeats the events that batch already handled.
+- In Postgres, `SafePosition` waits up to 2 seconds for open saves. New saves queue behind it.
+- Any code that inserts into the events table must take the shared append lock.
+- See "Safe Read Position" in `content/design-rationale/016-eventstore-design.md`.
 
 ---

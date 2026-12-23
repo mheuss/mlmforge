@@ -748,8 +748,8 @@ A dedicated connection built from a pool's URL has to strip them first. Parse th
 
 Read in lib/pq v1.10.9 and pgx v5.9.2. Check again after upgrading either one.
 
-`migrate` reaches Postgres through golang-migrate and lib/pq. The tree commands
-use pgx. One URL can mean different things to each.
+`migrate` reaches Postgres through golang-migrate and lib/pq. The `tree` and
+`events` commands use pgx. One URL can mean different things to each.
 
 - `connect_timeout=0`: lib/pq treats only the exact string `0` as no
   timeout. It reads `00` as a 0-second deadline. pgx treats any value that
@@ -956,3 +956,19 @@ alone.
 
 Validate in Go before any early return. Have the shared suite feed malformed
 input down every return path, not only the main one.
+
+## A btree index refuses an entry over 2704 bytes
+
+MLM-1313, 2026-12-23. Measured on Postgres 16 with its default 8 KB page.
+
+A btree index refuses an entry over 2704 bytes, after compression. An index on
+a `TEXT` column with no length limit can therefore refuse an insert that the
+table itself accepts. MLM-1313 met this with an index on a subscriber, a stream
+key and a position.
+
+A primary key and a unique constraint are indexes too. They carry the same
+limit. `events_stream_version_key` is one. It refuses an event whose stream name
+is too long (MLM-1321).
+
+Index only the columns the query filters on. Test with a long random value. A
+repeated character compresses. It can pass where a random value fails.

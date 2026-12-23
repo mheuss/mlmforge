@@ -2,15 +2,15 @@
 
 What each database driver does with a connection string it cannot use, and where that text can carry the password.
 
-`mlmforge` hands one connection string to three drivers. `migrate` uses golang-migrate, which hands it to lib/pq. `tree` uses pgx. Each one refuses a bad string in its own way, and each has printed part of the password while doing it (HEU-867).
+`mlmforge` hands one connection string to three drivers. `migrate` uses golang-migrate, which hands it to lib/pq. `tree` and `events` use pgx. Each one refuses a bad string in its own way, and each has printed part of the password while doing it (HEU-867).
 
 Every fact below names the library version it was read at, and the test that pins it. A fact no test pins says so. After a driver upgrade, run the pinning tests first. A fact marked "not pinned" has to be re-read in the new source.
 
 ## What `mlmforge` does about it
 
-`internal/platform` defines `ConnStringError`. It names the driver and a stage. For stage `raw-at` it also names a part. It holds nothing from the string and has no `Unwrap`. Every refused string at the three call sites comes back as one.
+`internal/platform` defines `ConnStringError`. It names the driver and a stage. For stage `raw-at` it also names a part. It holds nothing from the string and has no `Unwrap`. Every refused string at the call sites below comes back as one.
 
-Before either command opens a driver, `resolveDBURL` runs `PreDriverError` on the raw string. It runs these checks in this order and returns the first refusal, with driver `mlmforge`. The protection stops at that CLI entry. Callers of the lower layers are not covered.
+Before any of these commands opens a driver, `resolveDBURL` runs `PreDriverError` on the raw string. It runs these checks in this order and returns the first refusal, with driver `mlmforge`. The protection stops at that CLI entry. Callers of the lower layers are not covered.
 
 - Stage `scheme-case`: the string starts with `postgres://` or `postgresql://` only when case is ignored. pgx reads such a string as keyword/value text.
 - Stage `keyword-key`: the string has no exact lowercase `postgres://` or `postgresql://` prefix, and its first keyword key holds an ASCII character outside `A-Z a-z 0-9 _ . $`. pgx would send that key to the server as a parameter name, and the server would print it. Bytes at or above `0x80` pass, because Postgres 16 accepts them in a dotted parameter name. A string with no `=` passes this check, and pgx refuses it at parse instead. Read in pgx source, not pinned. A first key starting with exactly `_pq_.` also passes, because the server takes such a name as a protocol option and connects.
@@ -22,7 +22,7 @@ The `keyword-key` class was measured against a Postgres 16 server on 2026-10-04,
 
 Then each call site does its own mapping.
 
-- pgx, at `openTreePool` and `PostgresTreeLocker.Lock`: `PgxConnStringError` replaces a `*pgconn.ParseConfigError`.
+- pgx, at `openTreePool`, `PostgresTreeLocker.Lock` and `tryDeliveryLock`: `PgxConnStringError` replaces a `*pgconn.ParseConfigError`.
 - golang-migrate, at `openMigration`, in this order:
   1. The environment is checked before the string. If any of the eleven variables lib/pq panics on is set, even to an empty value, `openMigration` returns `UnsupportedEnvError`. It names each variable that is set and never its value (HEU-862). Pinned by `TestMigrateCommands_RefuseAnUnsupportedVariableBeforeOpeningAnything` and `TestMigrateVersion_RefusesTheEnvironmentBeforeOpeningTheSource`. The empty value is pinned by `TestRefuseUnsupportedEnv_AnEmptyValueCounts`, `TestRefuseUnsupportedEnv_NamesEveryVariableSetInListOrder` and `TestMigrateVersion_NamesEveryUnsupportedVariableAndNoValue`.
   2. A string without an exact `postgres://` or `postgresql://` prefix is refused as stage `scheme`.

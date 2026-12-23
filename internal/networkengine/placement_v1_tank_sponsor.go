@@ -49,7 +49,7 @@ func (v1TankSponsors) ChooseTankSponsor(m TreeMembership, t TankMembership, h Sp
 }
 
 // refuseWaitingSponsor returns the refusal for a climb that walked the users in
-// walked and then reached waiting. The first user in walked is the one being placed.
+// walked and then reached waiting.
 func refuseWaitingSponsor(walked []string, waiting string) *PolicyRefusal {
 	reached := fmt.Sprintf("the recorded sponsor of user %s is %s", walked[0], waiting)
 	if len(walked) > 1 {

@@ -247,6 +247,22 @@ func TestTreeWriterPlaceFromTank_AFailedTankReadIsNotARefusal(t *testing.T) {
 	assert.Equal(t, before, readWritten(t, env.events, env.store))
 }
 
+func TestTreeWriterPlaceFromTank_AFailedReadOfTheSponsorsTankEntryIsNotARefusal(t *testing.T) {
+	env := newWriterEnv()
+	tankSAndX(t, env)
+	before := readWritten(t, env.events, env.store)
+	w := NewTreeWriter(env.events, tankReadFailingStore{env.store}, env.snapshots, newFakeWriterEngine(), env.locker)
+
+	_, err := w.PlaceFromTank(context.Background(), fromTank(fromTankX, "", nil))
+
+	require.ErrorIs(t, err, errTankReadFailed)
+	var refusal *PolicyRefusal
+	assert.False(t, errors.As(err, &refusal), "a policy refusal in %v", err)
+	assert.ErrorContains(t, err, "read whether "+fromTankS+" is in the holding tank")
+	assert.ErrorContains(t, err, "nothing was appended")
+	assert.Equal(t, before, readWritten(t, env.events, env.store))
+}
+
 func TestTreeWriterPlaceFromTank_RefusesOneOfParentAndPosition(t *testing.T) {
 	for name, req := range map[string]PlaceFromTankRequest{
 		"a parent and no position": fromTank(fromTankS, writerRoot, nil),

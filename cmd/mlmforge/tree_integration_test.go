@@ -524,6 +524,12 @@ func TestTreePlaceFromTank_AWaitingSponsorIsSkippedOnlyWhenAsked(t *testing.T) {
 				", who has an active holding-tank entry, and the request does not skip a waiting sponsor; nothing was appended",
 		},
 		{
+			name: "the direct sponsor is waiting and the request names a slot",
+			args: []string{"--parent-id", root, "--position", "1"},
+			wantRefusal: "[SPONSOR_IN_HOLDING_TANK]: the recorded sponsor of user " + person + " is " + sponsor +
+				", who has an active holding-tank entry, and the request does not skip a waiting sponsor; nothing was appended",
+		},
+		{
 			name:  "the direct sponsor has left and the next one up is waiting",
 			setup: [][]string{{"drop-from-tank", "--user-id", sponsor}},
 			wantRefusal: "[SPONSOR_IN_HOLDING_TANK]: the climb up the recorded sponsors started at user " + person + ", passed " + sponsor +

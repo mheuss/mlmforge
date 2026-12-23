@@ -1928,10 +1928,8 @@ func TestGenerationMaxGenerations_DefaultOnePasses(t *testing.T) {
 	}
 }
 
-// TestValidatePeriodRequiresStartDate pins HEU-507: start_date is required. Rust
-// requires it (NaiveDate); the Go schema also requires it, but a bypass path
-// (programmatic builder, direct validateBusinessRules) could otherwise reach the
-// engine with a nil start_date. minimalPlan() now sets a valid one.
+// TestValidatePeriodRequiresStartDate pins that a plan with no start_date is
+// refused.
 func TestValidatePeriodRequiresStartDate(t *testing.T) {
 	plan := minimalPlan()
 	plan.Period.StartDate = nil
@@ -1965,17 +1963,8 @@ func TestValidatePeriodAcceptsStartDate(t *testing.T) {
 	require.True(t, found, "an empty start_date should also be rejected")
 }
 
-// TestValidatePeriodRejectsMalformedStartDate pins HEU-507's format half. The
-// schema's "format": "date" is annotation-only under Draft 2020-12 because
-// pipeline.go never calls AssertFormat, so a malformed date clears the schema
-// gate and the presence check, then dies at the Rust NaiveDate boundary with an
-// opaque error. Parse it at the config layer instead.
-//
-// "2026-7-4" is a deliberate divergence. chrono accepts unpadded components;
-// Go's 2006-01-02 layout does not. Strict wins here: the schema declares
-// RFC 3339 full-date, and being stricter than the engine guarantees that
-// anything Go accepts, Rust also accepts. The looser direction would let the
-// opaque failure back in.
+// TestValidatePeriodRejectsMalformedStartDate pins that a start_date is refused
+// unless it is a valid YYYY-MM-DD date.
 func TestValidatePeriodRejectsMalformedStartDate(t *testing.T) {
 	cases := []struct {
 		name  string

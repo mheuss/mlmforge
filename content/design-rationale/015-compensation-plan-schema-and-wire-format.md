@@ -91,7 +91,7 @@ Five structural differences between the YAML wire format and the Rust types requ
 
 ### start_date Handling
 
-The JSON Schema requires `start_date` in `PeriodConfig`. The Rust `PeriodConfig` deserializes it as a required `NaiveDate`. The Go `PeriodConfig` stores it as `*string` (nullable pointer) because Go handles schema validation before the value reaches Rust. If the schema passes, `start_date` is always present by the time translation runs. The nullable Go type is a concession to Go's lack of a non-zero-value string type, not a signal that the field is optional.
+The JSON Schema requires `start_date` in `PeriodConfig`. The Rust `PeriodConfig` deserializes it as a required date and accepts only `YYYY-MM-DD`. The Go `PeriodConfig` stores it as `*string` (nullable pointer) because Go handles schema validation before the value reaches Rust. If the schema passes, `start_date` is always present by the time translation runs. The nullable Go type is a concession to Go's lack of a non-zero-value string type, not a signal that the field is optional.
 
 The YAML format favors human readability. Flat structures, maps with numeric keys. The Rust format favors type safety. Tagged enums, Option types, vectors. Go bridges the gap.
 

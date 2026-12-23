@@ -36,7 +36,7 @@ pub fn build_test_plan(
         structures: vec![structure],
         period: PeriodConfig {
             length: PeriodLength::Month,
-            start_date: chrono::NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+            start_date: jiff::civil::date(2026, 3, 1),
             payout_lag_days: 14,
         },
         volume: VolumeConfig {

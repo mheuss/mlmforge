@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -106,6 +107,35 @@ func TestObserver_HandleSignal(t *testing.T) {
 	assert.Equal(t, "abc", attrs["trace_id"].AsString())
 	require.Contains(t, attrs, "span_id")
 	assert.Equal(t, "def", attrs["span_id"].AsString())
+}
+
+func TestObserver_HandleSignal_TimestampFractionDigits(t *testing.T) {
+	cases := map[string]struct {
+		timestamp string
+		nanos     int
+	}{
+		"0 digits": {"2026-07-03T12:34:56Z", 0},
+		"1 digit":  {"2026-07-03T12:34:56.5Z", 500_000_000},
+		"3 digits": {"2026-07-03T12:34:56.123Z", 123_000_000},
+		"6 digits": {"2026-07-03T12:34:56.123456Z", 123_456_000},
+		"9 digits": {"2026-07-03T12:34:56.123456789Z", 123_456_789},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			exporter := &captureExporter{}
+			lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewSimpleProcessor(exporter)))
+			t.Cleanup(func() { _ = lp.Shutdown(context.Background()) })
+
+			NewObserver(lp).HandleSignal(json.RawMessage(
+				`{"type":"signal","level":"warn","message":"m","timestamp":"` + tc.timestamp + `"}`))
+
+			require.NoError(t, lp.ForceFlush(context.Background()))
+			require.Len(t, exporter.records, 1)
+			want := time.Date(2026, 7, 3, 12, 34, 56, tc.nanos, time.UTC)
+			got := exporter.records[0].Timestamp()
+			assert.True(t, want.Equal(got), "record timestamp: want %s, got %s", want, got)
+		})
+	}
 }
 
 // TestObserver_HandleSignal_FieldTypes covers the deterministic value mapping:

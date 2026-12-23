@@ -745,7 +745,6 @@ mod tests {
         match e {
             TreeError::UserNotFound(_)
             | TreeError::UserAlreadyExists(_)
-            | TreeError::PositionOutOfRange { .. }
             | TreeError::PositionBeyondWidth { .. }
             | TreeError::HasChildren(..)
             | TreeError::RootAlreadyExists
@@ -753,6 +752,7 @@ mod tests {
             | TreeError::SponsorNotFound(_)
             | TreeError::NilUserId => true,
             TreeError::InvalidWidth(_)
+            | TreeError::PositionOutOfRange { .. }
             | TreeError::TreeEmpty
             | TreeError::CannotRemoveRoot
             | TreeError::UnsupportedSpillover

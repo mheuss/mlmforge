@@ -94,7 +94,7 @@ func TestTreePlace_ExitsThreeThenTheNextWriteHeals(t *testing.T) {
 	require.Equal(t, 3, exitCode(err), "stdout: %s stderr: %s", out.stdout.String(), out.stderr.String())
 	placed := appendedEventID(t, out.stdout.String())
 	require.Regexp(t, `^appended event `+placed+
-		` at version 2 to stream tree-`+tree+`; projection returned an error\n$`, out.stdout.String())
+		` at version 2 to stream tree-`+tree+`; projection returned an error\nthe event records this place:\nparent: `+root+`\n$`, out.stdout.String())
 	require.Contains(t, out.stderr.String(),
 		"(the server canceled the statement: lock_timeout is 500ms (set by: "+lockTimeoutEnv+"))")
 	require.Contains(t, out.stderr.String(),
@@ -111,7 +111,7 @@ func TestTreePlace_ExitsThreeThenTheNextWriteHeals(t *testing.T) {
 
 	require.NoError(t, err, out.stderr.String())
 	require.Regexp(t, `^redelivered event `+regexp.QuoteMeta(placed)+` at version 2\nappended event `+eventIDPattern+
-		` at version 3 to stream tree-`+regexp.QuoteMeta(tree)+`; projected\n$`, out.stdout.String())
+		` at version 3 to stream tree-`+regexp.QuoteMeta(tree)+`; projected\nparent: `+root+`\n$`, out.stdout.String())
 	require.Empty(t, out.stderr.String())
 	row, err = store.GetNode(t.Context(), tree, child)
 	require.NoError(t, err)

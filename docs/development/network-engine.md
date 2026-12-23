@@ -1104,6 +1104,7 @@ What `WriteResult` carries:
 
 - `Stream`, set on every path that reaches the lock.
 - `EventID` and `Version`, set once the append is confirmed.
+- `Placed`, the parent and slot an appended `node_placed` records, set once the append is confirmed. It is nil for every other event. The slot is nil in a unilevel tree. `tree place` and `tree place-from-tank` print it (MLM-1283).
 - `CaughtUp`, the redelivered last event.
 - `ProjectionErr`, any failure after the append was confirmed.
 - `Observed`, the projected version read after a projection error, or the read's error.

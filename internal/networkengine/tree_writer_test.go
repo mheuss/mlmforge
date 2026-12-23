@@ -1067,6 +1067,7 @@ func TestTreeWriterAppend_ConfirmsACommitWhoseReplyWasLost(t *testing.T) {
 	require.NoError(t, err, "the read found the event, so it was appended")
 	require.NoError(t, res.ProjectionErr)
 	assert.Equal(t, int64(2), res.Version)
+	assert.Equal(t, &Placement{ParentID: writerRoot}, res.Placed)
 	row, err := env.store.GetNode(context.Background(), writerTree, writerChild)
 	require.NoError(t, err)
 	assert.NotNil(t, row)
@@ -1131,10 +1132,11 @@ func TestTreeWriterAppend_ReportsAnUnknownOutcomeWhenTheReadFails(t *testing.T) 
 	scripted.appendErr, scripted.readErr = appendErr, readErr
 	w, _ := env.writer()
 
-	_, err := w.Place(context.Background(), placeRequest(writerChild, nil))
+	res, err := w.Place(context.Background(), placeRequest(writerChild, nil))
 
 	var unknown *AppendOutcomeUnknownError
 	require.ErrorAs(t, err, &unknown)
+	assert.Nil(t, res.Placed)
 	assert.Equal(t, TreeStreamName(writerTree), unknown.Stream)
 	assert.Equal(t, int64(2), unknown.Version)
 	require.EqualError(t, err, fmt.Sprintf(

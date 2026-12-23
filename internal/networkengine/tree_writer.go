@@ -75,12 +75,19 @@ type CaughtUpEvent struct {
 	Type    string
 }
 
-// WriteResult describes one write. EventID and Version are set once the
+// Placement is where a placement puts a user.
+type Placement struct {
+	ParentID string
+	Slot     *int
+}
+
+// WriteResult describes one write. EventID, Version and Placed are set once the
 // append is confirmed.
 type WriteResult struct {
 	Stream        string
 	EventID       string
 	Version       int64
+	Placed        *Placement             // the place an appended node_placed records
 	CaughtUp      *CaughtUpEvent         // the stream's last event, redelivered and handled without error
 	ProjectionErr error                  // any failure after the append was confirmed
 	Observed      *ProjectionObservation // the projected version, re-read after a projection error
@@ -756,11 +763,15 @@ func (w *TreeWriter) write(ctx context.Context, spec writeSpec) (result WriteRes
 	if err := check(ctx); err != nil {
 		return result, err
 	}
+	placed, err := placementIn(event)
+	if err != nil {
+		return result, fmt.Errorf("%w; nothing was appended", err)
+	}
 	version, err := w.append(ctx, stream, expected, event)
 	if err != nil {
 		return result, err
 	}
-	result.EventID, result.Version = event.ID, version
+	result.EventID, result.Version, result.Placed = event.ID, version, placed
 	result.ProjectionErr = w.project(ctx, stream, shape, event.ID, version)
 	if result.ProjectionErr != nil {
 		result.Observed = w.observe(ctx, tree)
@@ -768,6 +779,19 @@ func (w *TreeWriter) write(ctx context.Context, spec writeSpec) (result WriteRes
 		result.Warnings = append(result.Warnings, w.maybeSnapshot(ctx, tree, shape, version, prep)...)
 	}
 	return result, nil
+}
+
+// placementIn returns the place a node_placed event records, or nil for any
+// other event.
+func placementIn(event platform.NewEvent) (*Placement, error) {
+	if event.Type != EventTypeNodePlaced {
+		return nil, nil
+	}
+	var payload NodePlacedPayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return nil, fmt.Errorf("unmarshal %s payload: %w", event.Type, err)
+	}
+	return &Placement{ParentID: payload.ParentID, Slot: payload.Position}, nil
 }
 
 // Load loads the tree, and brings its store level with its stream when the

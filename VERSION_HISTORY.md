@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2098 (Rust), 2171 (Go)
+**Test count:** 2098 (Rust), 2179 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -77,6 +77,7 @@
 - An operator can drop a user from the matrix holding tank. `TreeWriter.DropFromTank` and `mlmforge tree drop-from-tank` append a `tree.tank_entry_dropped` event. Projecting it closes the user's active tank entry. It changes no tree node and no other user's entry. A user with no active tank entry is refused with `USER_NOT_IN_HOLDING_TANK`. A dropped user can enroll again with `tree place`. `tree reject-event` cannot undo a drop that projected. Place the user again with `tree place`. (MLM-1007)
 - Every event a tree command appends records who asked for it. The event's metadata holds the actor type, the admin's ID, `actor_verified`, the permission, a request ID and the reason when one is given. `--admin-id` is required on `tree add-root`, `tree place`, `tree place-from-tank`, `tree drop-from-tank`, `tree remove`, `tree move` and `tree reject-event`. Nothing checks that the ID belongs to an admin. The event therefore records the actor as unverified. `TreeWriter` refuses a request with no actor. `tree reject-event` keeps its reason in its payload, not in the metadata. Replay ignores the metadata. An older event with none still loads. (MLM-1311)
 - `mlmforge tree show-person` and `networkengine.LookUpPerson` show where one person sits in a tree. The answer holds their parent, their slot where they have one, their sponsor, their enrollment date and the people directly below them. A person in the holding tank is shown as waiting, with their sponsor and the time they entered. The answer names the tree version. It is read in the same database snapshot as the person. The answer says so when the saved events end past that version. A tree that does not exist and a person who is not in the tree get different messages. Both exit 1. The command writes nothing and starts no engine worker. (MLM-1316)
+- `mlmforge tree place` and `tree place-from-tank` print the parent and slot of the placement they append. That covers a slot the tree chose. A unilevel tree has no slot, so only the parent is printed. When projection returns an error, the output says that the event records the place. `WriteResult.Placed` holds the parent and slot. (MLM-1283)
 - Platform can find a position that no later event save will land under. It can read the events up to that position across several categories. `DeliverySource` holds both reads. Both event stores answer it. `EventStore` does not change. Each Postgres save now takes a shared advisory lock. Finding the position waits up to 2 seconds for saves in progress. A save that starts during that wait queues behind it. (MLM-1313)
 
 ### Changed

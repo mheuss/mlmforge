@@ -207,6 +207,7 @@ func TestTreePlaceCmd_HelpNamesAMatrixPlacementWithNeitherFlag(t *testing.T) {
 	assert.Contains(t, cmd.Long, "A matrix tree takes both or neither.")
 	assert.Contains(t, cmd.Long, "Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below --sponsor-id, searched breadth-first.")
+	assert.Contains(t, cmd.Long, "It prints the parent and the slot the event records. A unilevel tree has no slot.")
 	flag := cmd.Flags().Lookup("parent-id")
 	require.NotNil(t, flag)
 	assert.Contains(t, flag.Usage, "Leave out both --parent-id and --position to let a matrix tree choose the slot")
@@ -272,6 +273,7 @@ func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
 	assert.Contains(t, cmd.Long, "The user keeps the enrollment time their tank entry holds.")
 	assert.Contains(t, cmd.Long, "The tree must be a matrix. Give --parent-id and --position together, or neither. Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below their new sponsor, searched breadth-first.")
+	assert.Contains(t, cmd.Long, "It prints the parent and the slot the event records.")
 	assert.Nil(t, cmd.Flags().Lookup("sponsor-id"), "flag --sponsor-id")
 	assert.Nil(t, cmd.Flags().Lookup("enrolled-at"), "flag --enrolled-at")
 }
@@ -385,6 +387,61 @@ func TestTreePlaceCmd_ReportsAProjectionFailureByWhatItObserved(t *testing.T) {
 			assert.Equal(t, tc.stderr, out.stderr.String())
 		})
 	}
+}
+
+func TestTreePlaceCmds_PrintThePlaceTheEventRecords(t *testing.T) {
+	slot := 0
+	for _, command := range []string{"place", "place-from-tank"} {
+		for name, tc := range map[string]struct {
+			slot          *int
+			projectionErr error
+			want          string
+			exit          int
+		}{
+			"with a slot": {
+				slot: &slot,
+				want: "appended event e2 at version 2 to stream tree-t; projected\nparent: p\nslot: 0\n",
+			},
+			"with no slot": {
+				want: "appended event e2 at version 2 to stream tree-t; projected\nparent: p\n",
+			},
+			"after a projection error": {
+				slot: &slot, projectionErr: errors.New("engine apply_change failed after 2 retries"), exit: 3,
+				want: "appended event e2 at version 2 to stream tree-t; projection returned an error\n" +
+					"the event records this place:\nparent: p\nslot: 0\n",
+			},
+		} {
+			t.Run(command+" "+name, func(t *testing.T) {
+				w := &recordingWriter{result: networkengine.WriteResult{
+					Stream: "tree-t", EventID: "e2", Version: 2, ProjectionErr: tc.projectionErr,
+					Placed: &networkengine.Placement{ParentID: "p", Slot: tc.slot},
+				}}
+				args := []string{command, "--tree-id", "t", "--user-id", "u"}
+				if command == "place" {
+					args = append(args, "--sponsor-id", "s")
+				}
+
+				out, err := runWriteCmd(t, w, args...)
+
+				assert.Equal(t, tc.exit, exitCode(err))
+				assert.Equal(t, tc.want, out.stdout.String())
+			})
+		}
+	}
+}
+
+func TestReportWrite_PrintsNoPlaceWhenNoAppendWasConfirmed(t *testing.T) {
+	var out, warn bytes.Buffer
+	unknown := &networkengine.AppendOutcomeUnknownError{
+		Stream: "tree-t", Version: 2, EventID: "e2",
+		AppendErr: errors.New("connection reset"), ReadErr: errors.New("read timed out"),
+	}
+	res := networkengine.WriteResult{Stream: "tree-t", Placed: &networkengine.Placement{ParentID: "p"}}
+
+	err := reportWrite(t.Context(), &out, &warn, res, unknown)
+
+	require.ErrorIs(t, err, unknown)
+	assert.Empty(t, out.String())
 }
 
 func TestTreeAddRootCmd_PromisesARedeliveryWhenTheRootLeftNoProjectionRow(t *testing.T) {

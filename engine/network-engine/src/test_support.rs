@@ -104,7 +104,7 @@ pub fn uuid_from_index(i: usize) -> Uuid {
 /// Deterministic plan structure ID from a test number.
 pub fn plan_structure_id(n: u32) -> PlanStructureId {
     PlanStructureId::parse(&format!("5a000000-0000-4000-8000-{n:012}"))
-        .expect("the text is a canonical UUID")
+        .expect("PlanStructureId::parse refused the id built from the test number")
 }
 
 /// Default "member" snapshot used by property tests.

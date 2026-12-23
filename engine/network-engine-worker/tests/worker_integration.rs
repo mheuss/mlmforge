@@ -819,7 +819,10 @@ fn load_plan_rejects_unsupported_version() {
 /// `TEST_PLAN_JSON` with the structure's `id` entry replaced by `entry`.
 fn plan_with_id_entry(entry: &str) -> String {
     let plan = TEST_PLAN_JSON.replace(r#""id": "5a000000-0000-4000-8000-000000000001","#, entry);
-    assert_ne!(plan, TEST_PLAN_JSON, "the id replacement did not match");
+    assert_ne!(
+        plan, TEST_PLAN_JSON,
+        "replacing the id entry left the plan unchanged"
+    );
     plan
 }
 
@@ -1013,7 +1016,10 @@ fn load_plan_reports_an_unreadable_version_before_a_missing_id() {
     ] {
         let without_id = plan_with_id_entry("");
         let plan = without_id.replace(r#""version": 2,"#, version);
-        assert_ne!(plan, without_id, "the version replacement did not match");
+        assert_ne!(
+            plan, without_id,
+            "replacing the version entry left the plan unchanged"
+        );
         let (code, message) = load_plan_refusal(&plan);
         assert_eq!(code, "INVALID_PLAN");
         assert!(

@@ -1679,9 +1679,9 @@ if res.ProjectionErr != nil {
 **Added:** Unreleased (MLM-774)
 **Files:** `schemas/compensation-plan.schema.json`, `internal/config/rules.go`, `engine/network-engine/src/config/structure_id.rs`
 
-**Problem:** A name cannot say whether a plan structure was renamed or replaced. A renamed structure has a new name, and a new structure can reuse an old one.
+**Problem:** A name cannot say whether a plan structure was renamed or replaced. A renamed structure has a new name. A new structure can reuse an old one.
 
-**Solution:** Every plan structure carries a required `id`. Go holds it as `config.PlanStructureID` and Rust as `PlanStructureId`. Neither is a plain UUID, so code cannot pass a saved tree's UUID in its place by mistake.
+**Solution:** Every plan structure carries a required `id`. Go holds it as `config.PlanStructureID` and Rust as `PlanStructureId`. Neither is a plain UUID. This stops code from passing a saved tree's UUID in its place by mistake.
 
 **Usage:**
 ```yaml

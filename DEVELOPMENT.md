@@ -226,7 +226,7 @@ Superseded. None of these tables was built. See the amendment at the end.
 
 This supersedes part 1 and its table. Parts 2 and 3 stand.
 
-The four tables were never built, and they are not planned. A plan is one document. `schemas/compensation-plan.schema.json` defines it. The Go pipeline checks it as a whole, and in the engine `CompensationPlan::validate` rechecks the rules that affect money. The plan hash covers all of the JSON that Go sends to `load_plan`.
+The four tables were never built. None is planned. A plan is one document. `schemas/compensation-plan.schema.json` defines it. The Go pipeline checks it as a whole. In the engine, `CompensationPlan::validate` rechecks the rules that affect money. The plan hash covers all of the JSON that Go sends to `load_plan`.
 
 Nothing stores a plan yet. When something does, it stores the whole document. The reasons:
 
@@ -238,7 +238,7 @@ A plan's status and its activation and archive dates do not go in the document. 
 
 Part 1 wanted tables so that a query could ask which plans use a binary structure. Data derived from the documents could answer that later. None has been built.
 
-A structure in a document has no primary key. Each one carries its identity in the document instead, as a required `id`. References inside the plan use the structure's name, and the Go rules refuse a name that the plan does not have.
+A structure in a document has no primary key. Each one carries its identity in the document instead, as a required `id`. References inside the plan use the structure's name. The Go rules refuse a name that the plan does not have.
 
 Three consequences above no longer hold:
 
@@ -246,7 +246,7 @@ Three consequences above no longer hold:
 - Admin UI forms map to the relational entities, with detail editing in JSONB.
 - Plan versioning is a new row with a bumped version number. Each version is still its own immutable document. How its number is kept is not decided.
 
-The trade-off now covers the whole plan. No database constraint checks any part of it, so validation must happen before storage.
+The trade-off now covers the whole plan. No database constraint checks any part of it. Validation must therefore happen before storage.
 
 Where another consequence says JSONB, read it as the plan document.
 

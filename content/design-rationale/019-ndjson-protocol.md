@@ -108,7 +108,7 @@ a name, such as `POSITION_REQUIRED`. The engine's refusals arrive inside
 | Code | Meaning |
 |------|---------|
 | `INVALID_PLAN` | Plan failed to deserialize, or failed validation |
-| `UNSUPPORTED_PLAN_VERSION` | Plan `version` is not supported by this engine build. The version is read before the rest of the plan, so a plan of another version gets this code even when its other fields would not load |
+| `UNSUPPORTED_PLAN_VERSION` | Plan `version` is not supported by this engine build. The version is read before the rest of the plan. A plan of another version therefore gets this code even when its other fields would not load |
 | `NO_PLAN` | The operation requires a loaded plan and `load_plan` has not been called |
 
 **Board plan.** Mapped from `BoardPlanError` in `handlers/board_plan.rs`.

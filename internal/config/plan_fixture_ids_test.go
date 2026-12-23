@@ -101,7 +101,7 @@ func TestEveryContractPlanFixtureGivesEachStructureItsOwnID(t *testing.T) {
 			plans++
 		}
 	}
-	require.NotZero(t, plans, "no contract fixture loads a plan")
+	require.NotZero(t, plans, "read no load_plan request from the contract fixtures")
 }
 
 func TestEveryGeneratedPlanFixtureGivesEachStructureItsOwnID(t *testing.T) {

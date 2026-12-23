@@ -25,7 +25,7 @@ type Subscriber struct {
 
 	// Handle returns nil once the event is handled. It must accept the same
 	// event twice, and must return when ctx ends. It must release every
-	// connection it takes on every path, a panic included.
+	// connection it takes before it returns or panics.
 	Handle func(ctx context.Context, e Event) error
 }
 
@@ -81,12 +81,15 @@ type UnreleasedConnError struct {
 
 // Error names the subscriber, the event and what Handle's result was.
 func (e *UnreleasedConnError) Error() string {
-	text := fmt.Sprintf("delivery: %s after subscriber %q ended its call for event %s, %d connection(s) of the run's pool were still in use. The run stopped and did not save the event's result, which was %s",
-		e.Waited, e.Subscriber, e.EventID, e.Count, e.State)
-	if e.Text != "" {
-		text += ": " + e.Text
+	result := "Handle returned nil"
+	if e.State != ParkedResolved {
+		result = string(e.State)
 	}
-	return text
+	if e.Text != "" {
+		result += ": " + e.Text
+	}
+	return fmt.Sprintf("delivery: %s after subscriber %q ended its call for event %s, %d connection(s) of the run's pool were still in use. The run stopped and did not save the call's result: %s",
+		e.Waited, e.Subscriber, e.EventID, e.Count, result)
 }
 
 // Deliverer hands stored events to subscribers.
@@ -232,11 +235,13 @@ func (d *Deliverer) hand(ctx context.Context, sub Subscriber, e Event) (ParkedSt
 	state, text := handle(ctx, sub, e)
 	ended := time.Now()
 	for {
+		// Read before the count, so a pause between the two cannot end the wait early.
+		waited := time.Since(ended)
 		inUse := d.state.pool.Stat().AcquiredConns()
 		if inUse == 0 {
 			return state, text, nil
 		}
-		if waited := time.Since(ended); waited >= d.releaseWait {
+		if waited >= d.releaseWait {
 			return "", "", &UnreleasedConnError{Subscriber: sub.Name, EventID: e.ID, Count: inUse, Waited: waited.Round(time.Millisecond), State: state, Text: text}
 		}
 		time.Sleep(time.Millisecond)

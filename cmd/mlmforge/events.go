@@ -15,7 +15,7 @@ import (
 // deliveryStoppingText is what events deliver prints when the first SIGINT or SIGTERM arrives.
 const deliveryStoppingText = "Stopping. Send the signal again to stop now. The next run delivers the event in hand again."
 
-// subscriberFor builds one subscriber over the command's pool.
+// subscriberFor builds one subscriber over the command's pool. It must not keep a connection.
 type subscriberFor func(pool *pgxpool.Pool) platform.Subscriber
 
 // newEventsCmd builds the events command group with every subscriber this binary delivers to.

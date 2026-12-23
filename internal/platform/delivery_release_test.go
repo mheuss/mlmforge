@@ -41,10 +41,11 @@ func TestDeliverer_ACallThatLeavesAConnectionInUseStopsTheRun(t *testing.T) {
 		then  func() error
 		state ParkedState
 		text  string
+		said  string
 	}{
-		"and returns nil":      {func() error { return nil }, ParkedResolved, ""},
-		"and returns an error": {func() error { return errors.New("boom") }, ParkedFailed, "boom"},
-		"and panics":           {func() error { panic("boom") }, ParkedFailed, "Handle panicked: boom\ngoroutine "},
+		"and returns nil":      {func() error { return nil }, ParkedResolved, "", "the call's result: Handle returned nil"},
+		"and returns an error": {func() error { return errors.New("boom") }, ParkedFailed, "boom", "the call's result: failed: boom"},
+		"and panics":           {func() error { panic("boom") }, ParkedFailed, "Handle panicked: boom\ngoroutine ", "the call's result: failed: Handle panicked: boom\ngoroutine "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, store, pool := newTestDeliverer(t)
@@ -66,7 +67,7 @@ func TestDeliverer_ACallThatLeavesAConnectionInUseStopsTheRun(t *testing.T) {
 			assert.Contains(t, unreleased.Text, tc.text)
 			assert.Contains(t, err.Error(), testSubscriber)
 			assert.Contains(t, err.Error(), leaked.ID)
-			assert.Contains(t, err.Error(), tc.text)
+			assert.Contains(t, err.Error(), tc.said)
 			assert.Equal(t, []string{"tree-a@1", "tree-b@2"}, r.seen)
 			assert.Equal(t, 1, report.Handled)
 			require.NoError(t, report.ReleaseErr)

@@ -65,6 +65,14 @@ func reportWrite(ctx context.Context, out, warn io.Writer, res networkengine.Wri
 	if err == nil {
 		return notCurrent
 	}
+	var unrecorded *networkengine.RefusalNotRecordedError
+	if errors.As(err, &unrecorded) {
+		return &exitCodeError{code: exitRefusalNotRecorded, err: err}
+	}
+	if res.Refusal != nil {
+		_, _ = fmt.Fprintf(out, "recorded the refusal as event %s in stream %s\n", res.Refusal.EventID, res.Refusal.Stream)
+		return err
+	}
 	var unknown *networkengine.AppendOutcomeUnknownError
 	if errors.As(err, &unknown) || ctx.Err() == nil {
 		return err
@@ -216,8 +224,11 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 			"Unilevel trees take --parent-id and no --position. Binary trees need both. A matrix tree takes both or neither. Slots count from 0. " +
 			"With neither, the user takes the first open slot below --sponsor-id, searched breadth-first. " +
 			"It prints the parent and the slot the event records. A unilevel tree has no slot. " +
+			"A user who is not in the tree, under a sponsor who is not in it, is refused with SPONSOR_NOT_IN_TREE. " +
+			"That refusal is recorded as a placement.refused event. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
-			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
+			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. " +
+			"Exits 4 when that refusal was not confirmed as recorded.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -272,13 +283,15 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 			"--admin-id names the admin who asks for the change. The event records that ID as unverified. " +
 			"The user's sponsor is the first sponsor up their recorded sponsor history who is still in the tree. " +
 			"When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank. " +
+			"That refusal is recorded as a placement.refused event. " +
 			"The user keeps the enrollment time their tank entry holds. " +
 			"The tree must be a matrix. " +
 			"Give --parent-id and --position together, or neither. Slots count from 0. " +
 			"With neither, the user takes the first open slot below their new sponsor, searched breadth-first. " +
 			"It prints the parent and the slot the event records. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
-			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
+			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. " +
+			"Exits 4 when that refusal was not confirmed as recorded.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -365,11 +378,13 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 			"--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent. " +
 			"An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot. " +
 			"To make room, move children elsewhere with `mlmforge tree move` first. " +
+			"That refusal is recorded as a placement.refused event. " +
 			"A matrix tree also takes promote_earliest or holding_tank. Any other tree refuses those. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"The exception is a removal whose tombstone matched fewer active rows than the users the event removes. " +
 			"That case exits 3 even when the store was observed current. " +
-			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
+			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. " +
+			"Exits 4 when that refusal was not confirmed as recorded.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {

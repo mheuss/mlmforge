@@ -564,6 +564,15 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 			assert.Contains(t, c.Long, "Exits 3 when the event was appended and the store was not observed current.",
 				"%s help", c.Name())
 			assert.Contains(t, c.Long, "Exits 1 when no append was confirmed.", "%s help", c.Name())
+			recorded := []string{"That refusal is recorded as a placement.refused event.",
+				"Exits 4 when that refusal was not confirmed as recorded."}
+			for _, sentence := range recorded {
+				if slices.Contains([]string{"place", "place-from-tank", "remove"}, c.Name()) {
+					assert.Contains(t, c.Long, sentence, "%s help", c.Name())
+				} else {
+					assert.NotContains(t, c.Long, sentence, "%s help", c.Name())
+				}
+			}
 		case "load":
 			named = append(named, c.Name())
 			assert.NotContains(t, c.Long, "Exits 3", "load never appends")
@@ -678,6 +687,45 @@ func TestTreePlaceCmd_ReportsAnUnknownOutcomeAheadOfItsCancellation(t *testing.T
 	require.ErrorAs(t, err, &unknown)
 	assert.Contains(t, out.stderr.String(), "whether the event was appended is unknown")
 	assert.NotContains(t, out.stderr.String(), "context ended")
+}
+
+func TestTreePlaceCmd_ReportsARefusalByWhetherItWasRecorded(t *testing.T) {
+	refusal := &networkengine.PolicyRefusal{Code: "SPONSOR_NOT_IN_TREE", Message: "sponsor s is not in the tree"}
+	for name, tc := range map[string]struct {
+		result networkengine.WriteResult
+		err    error
+		exit   int
+		stdout string
+	}{
+		"recorded": {
+			result: networkengine.WriteResult{Stream: "tree-t", Refusal: &networkengine.RecordedRefusal{Stream: "refusal-t", EventID: "e9"}},
+			err:    refusal, exit: 1, stdout: "recorded the refusal as event e9 in stream refusal-t\n",
+		},
+		"not recorded": {
+			result: networkengine.WriteResult{Stream: "tree-t"},
+			err: &networkengine.RefusalNotRecordedError{Stream: "refusal-t", EventID: "e9", Refusal: refusal,
+				SaveErr: errors.New("connection reset")},
+			exit: 4,
+		},
+	} {
+		for _, ended := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, context ended %t", name, ended), func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				if ended {
+					cancel()
+				}
+				w := &recordingWriter{result: tc.result, err: tc.err}
+
+				out, err := runWriteCmdContext(t, ctx, w, "place", "--tree-id", "t", "--user-id", "u", "--sponsor-id", "s")
+
+				require.EqualError(t, err, tc.err.Error())
+				assert.Equal(t, tc.exit, exitCode(err))
+				assert.Equal(t, tc.stdout, out.stdout.String())
+				assert.Equal(t, "Error: "+tc.err.Error()+"\n", out.stderr.String())
+			})
+		}
+	}
 }
 
 func TestTreePlaceCmd_ReportsAWriteWhoseContextEnded(t *testing.T) {

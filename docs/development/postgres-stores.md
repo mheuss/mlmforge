@@ -513,6 +513,9 @@ retry at expected version -1. Under SERIALIZABLE, a lost race can come back as
 `40001` instead. Neither path catches it. Reasoned from Postgres's serializable
 checks, not run. MLM-1046, 2026-12-01.
 
+Append also matches `events_id_key`, and returns a `DuplicateEventIDError` for a
+repeated event ID (MLM-1312).
+
 ## A test of an isolation pin needs a pool that defaults to the other level
 
 HEU-1113, 2026-11-25.

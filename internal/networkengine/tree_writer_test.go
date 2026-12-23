@@ -660,13 +660,12 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 		{"place_root", "ROOT_ALREADY_EXISTS", rooted(treeTypeUnilevel), addOtherRoot, "tree already has a root node"},
 		{"place", "USER_ALREADY_EXISTS", placed(treeTypeBinary, writerOther, 1), placeOther,
 			"user " + writerOther + " already exists in tree"},
-		{"place", "USER_NOT_FOUND", rejectedMatrixRoot, placeOther, "user " + writerRoot + " not found in tree"},
+		{"place", "USER_NOT_FOUND", rooted(treeTypeMatrix), placeAt(writerAbsentSponsor, writerRoot, 0),
+			"user " + writerAbsentSponsor + " not found in tree"},
 		{"place", "POSITION_OCCUPIED", placed(treeTypeBinary, writerChild, 0), placeOther,
 			"position 0 already occupied for user " + writerRoot},
 		{"place", "INVALID_POSITION", rooted(treeTypeMatrix), placeAt(writerRoot, writerRoot, 3),
 			"position 3 out of range for user " + writerRoot + " (width 3)"},
-		{"place", "SPONSOR_NOT_FOUND", rooted(treeTypeMatrix), placeAt(writerRoot, writerAbsentSponsor, 0),
-			"sponsor " + writerAbsentSponsor + " not found in tree"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.mutation+" "+tc.code, func(t *testing.T) {

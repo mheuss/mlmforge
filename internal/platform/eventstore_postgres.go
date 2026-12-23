@@ -131,13 +131,18 @@ func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expe
 	}
 
 	br := tx.SendBatch(ctx, batch)
-	for i := range events {
+	for i, ne := range events {
 		_, err := br.Exec()
 		if err != nil {
 			_ = br.Close()
 			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && pgErr.ConstraintName == "events_stream_version_key" {
-				return &streamVersionTakenError{version: startVersion + int64(i) + 1}
+			if errors.As(err, &pgErr) {
+				switch pgErr.ConstraintName {
+				case "events_stream_version_key":
+					return &streamVersionTakenError{version: startVersion + int64(i) + 1}
+				case "events_id_key":
+					return &DuplicateEventIDError{Index: i, EventID: ne.ID}
+				}
 			}
 			return err
 		}

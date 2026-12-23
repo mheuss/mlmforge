@@ -977,7 +977,7 @@ Preflight refuses two kinds of loop.
 
 A loop through both kinds is legal (MLM-1277). A `promote_earliest` removal can move a member above their own sponsor. With 6 above 4, 4 above 5, and 6 sponsored by 5, the links run 6, 5, 4, 6. Preflight once looked for an order that put each member after both their parent and their sponsor. No such order exists for that tree, so it could never be loaded or changed again.
 
-A placement whose sponsor is missing is refused with `CHANGE_STEP_REFUSED`, and the message names the rule `SPONSOR_NOT_FOUND`. A missing parent names `USER_NOT_FOUND`. The parent is checked first, so a placement missing both names the parent. Before HEU-940, unilevel and binary reported a missing sponsor as `USER_NOT_FOUND`, so older logs show that code for this fault.
+The engine refuses a placement whose sponsor is missing with `CHANGE_STEP_REFUSED`. The message names the rule `SPONSOR_NOT_FOUND`. A missing parent names `USER_NOT_FOUND`. The engine checks the parent first. So a placement missing both names the parent. `TreeWriter.Place` checks the sponsor before it asks the engine. It refuses a new member whose sponsor is not in the tree with the policy code `SPONSOR_NOT_IN_TREE` (MLM-1312). Before HEU-940, unilevel and binary reported a missing sponsor as `USER_NOT_FOUND`, so older logs show that code for this fault.
 
 `preflight` keeps only `orderBySponsor`'s error.
 
@@ -1084,6 +1084,39 @@ A tree must rebuild the same with its metadata and without it. An event appended
 - The stream's last event is redelivered through `HandleEvent` when it is one past the projected version. Under the lock it is the only event that can be unprojected. The one exception is the event a pending rejection names. Catch-up accepts `tree.root_added`, `tree.node_placed`, `tree.nodes_changed`, `tree.tank_entry_dropped` and `tree.event_rejected` as the stream's last event. It never redelivers a rejection. A rejection the store has applied sits at the projected version. Catch-up checks its target. A write or `tree load` on a stream ending in a rejection the store is one or two versions behind is refused with `RejectionPendingError`, which names `tree reject-event`. A wider gap is refused with `StreamMovedError`, or `ProjectionMissingError` when the tree has no projection row (HEU-850). A last event of any other type refuses the write before `HandleEvent` is called. `HandleEvent` returns an error for a type it does not know, and projects nothing.
 - `check_change` asks the engine whether the change set would apply. The worker runs the same steps and final-state checks as `apply_change`, then undoes them. The writer does not predict whether the engine will accept the change set. Go's policy and payload checks still refuse some of the same shapes before the engine sees them.
 
+### Refusals that are stored
+
+Three refusals are stored as a `placement.refused` event (MLM-1312). Every other refusal stores nothing.
+
+| Code | Raised by |
+|---|---|
+| `SPONSOR_NOT_IN_TREE` | `Place`, for a new member whose sponsor is not in the tree |
+| `NO_SURVIVING_SPONSOR` | `PlaceFromTank`, when the climb runs out of recorded sponsors |
+| `REMOVAL_DOWNLINE_DOES_NOT_FIT` | `Remove`, for an attach removal whose children do not fit |
+
+**Do not store a refusal on the tree's own stream.**
+
+The tree's stream version is matched against its projection. Replay reads every event on that stream. The refusal goes on `refusal-{tree ID}`. That stream's category is `refusal`.
+
+**Store a refusal before the tree lock is released.**
+
+Otherwise another write can place the person first. The refusal would then land after the placement. `TestTreeWriter_ARefusalIsSavedWhileTheTreeLockIsHeld` checks it.
+
+- `Place` refuses a person in the tank first. Next it looks for the person in the tree. A person already there skips the sponsor check and goes to the engine. The engine refuses them. They therefore never get a stored refusal. For anyone else, it checks the sponsor before it asks the engine.
+- `Place` counts a sponsor who is in the holding tank as not in the tree. It refuses with `SPONSOR_NOT_IN_TREE`. That refusal is stored. Unless the request sets `SkipWaitingSponsor`, `PlaceFromTank` refuses with `SPONSOR_IN_HOLDING_TANK` when it reaches a waiting sponsor before one who is in the tree. That refusal is not stored.
+- The event's ID is the request ID. A second refusal of the same request stores nothing. The first one stands, even when the second has another reason.
+- On any append error, the writer looks for the ID on the tree's refusal stream. Found means stored. Not found, or a failed read, returns `RefusalNotRecordedError`. It wraps the refusal. So `errors.As` to `*PolicyRefusal` still works.
+- `Remove` and `PlaceFromTank` read the person's sponsor and enrollment time before the save. If that read fails, no append is tried. The write returns `RefusalNotRecordedError` with no `EventID`.
+- `WriteResult.Refusal` names the stored event. That can be an event an earlier try of the same request stored. It is nil when no stored refusal was confirmed. After a `RefusalNotRecordedError`, the refusal may still be stored.
+- The save runs on a context detached from the caller's, for at most 5 seconds. A read after a failed save gets another 5. The tree stays locked for both.
+- A process that dies between the refusal and the save loses the refusal. The tree is unchanged.
+
+#### Known limit: a long refusal stream
+
+The read after a failed save loads every event on the tree's refusal stream, while the tree lock is held. A second refusal of one request takes the same path. If the stream is long enough, the read reaches its 5 second limit. The caller then gets `RefusalNotRecordedError`. That error says it is unknown whether the refusal was recorded. The commands exit 4. The refusal may be stored.
+
+Nobody has measured how many refusals that takes. The fix would be a lookup by event ID. That would change `EventStore`.
+
 ### Three outcomes for an append
 
 `Append` can commit and still return an error. On any append error other than a concurrency conflict or a validation refusal, the writer reads the version it tried. The read runs on a context detached from the caller's. What it finds decides the outcome:
@@ -1108,6 +1141,7 @@ What `WriteResult` carries:
 - `CaughtUp`, the redelivered last event.
 - `ProjectionErr`, any failure after the append was confirmed.
 - `Observed`, the projected version read after a projection error, or the read's error.
+- `Refusal`, the stream and event ID of a refusal confirmed as stored.
 - `Warnings`, what the write observed and carried on past, in order: load fallbacks and snapshot outcomes.
 - `ReleaseErr`, set on every path after the lock is taken, including when the write returns an error.
 

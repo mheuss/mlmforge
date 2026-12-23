@@ -656,6 +656,25 @@ impl StreamlineEngine {
         }
     }
 
+    /// Sets or clears one person's true sponsor, and keeps the recruit index in step.
+    pub(super) fn set_true_sponsor(&mut self, user_id: Uuid, sponsor_id: Option<Uuid>) {
+        let prior = match sponsor_id {
+            Some(sponsor) => self.true_sponsors.insert(user_id, sponsor),
+            None => self.true_sponsors.remove(&user_id),
+        };
+        if let Some(prior) = prior {
+            if let Some(held) = self.recruits.get_mut(&prior) {
+                held.remove(&user_id);
+                if held.is_empty() {
+                    self.recruits.remove(&prior);
+                }
+            }
+        }
+        if let Some(sponsor) = sponsor_id {
+            self.recruits.entry(sponsor).or_default().insert(user_id);
+        }
+    }
+
     /// The settings, refusing a structure that holds none.
     fn settings(&self) -> Result<&StreamlineConfig, StreamlineError> {
         self.config.as_ref().ok_or(StreamlineError::NoSettings)

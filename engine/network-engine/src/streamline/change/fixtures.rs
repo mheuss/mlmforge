@@ -1,0 +1,113 @@
+//! Shorthand for stream steps and the structure the change-set tests start from.
+
+use uuid::Uuid;
+
+use super::StreamStep;
+use crate::streamline::engine::{StreamlineEngine, recruits_by_sponsor};
+
+pub(super) fn u(n: u128) -> Uuid {
+    Uuid::from_u128(n)
+}
+
+pub(super) fn open(first_stream_id: u32, count: u32, owner: u128) -> StreamStep {
+    StreamStep::OpenStreams {
+        first_stream_id,
+        count,
+        owner_id: u(owner),
+        created_at: 10 + i64::from(first_stream_id),
+    }
+}
+
+pub(super) fn join(user: u128, stream_id: u32, sponsor: Option<u128>) -> StreamStep {
+    StreamStep::Join {
+        user_id: u(user),
+        stream_id,
+        sponsor_id: sponsor.map(u),
+        enrolled_at: 100 + user as i64,
+    }
+}
+
+pub(super) fn leave(user: u128) -> StreamStep {
+    StreamStep::Leave { user_id: u(user) }
+}
+
+pub(super) fn set_sponsor(users: &[u128], sponsor: Option<u128>) -> StreamStep {
+    StreamStep::SetSponsor {
+        user_ids: users.iter().copied().map(u).collect(),
+        sponsor_id: sponsor.map(u),
+    }
+}
+
+pub(super) fn set_owner(stream_ids: &[u32], owner: Option<u128>) -> StreamStep {
+    StreamStep::SetOwner {
+        stream_ids: stream_ids.to_vec(),
+        owner_id: owner.map(u),
+    }
+}
+
+pub(super) fn freeze(stream_ids: &[u32]) -> StreamStep {
+    StreamStep::Freeze {
+        stream_ids: stream_ids.to_vec(),
+    }
+}
+
+pub(super) fn unfreeze(stream_ids: &[u32]) -> StreamStep {
+    StreamStep::Unfreeze {
+        stream_ids: stream_ids.to_vec(),
+    }
+}
+
+pub(super) fn close(stream_ids: &[u32]) -> StreamStep {
+    StreamStep::CloseStreams {
+        stream_ids: stream_ids.to_vec(),
+    }
+}
+
+/// Stream 1 holds 1, 2, 3 and is owned by 1. Stream 2 is owned by 1 and frozen. Stream 3 is owned by 2.
+pub(super) fn three_streams() -> StreamlineEngine {
+    let mut engine = StreamlineEngine::without_settings();
+    engine
+        .apply_stream_change(&[
+            open(1, 1, 1),
+            join(2, 1, Some(1)),
+            join(3, 1, Some(2)),
+            open(2, 1, 1),
+            open(3, 1, 2),
+            freeze(&[2]),
+        ])
+        .unwrap();
+    engine
+}
+
+/// Each stream as its ID, owner, frozen flag and people from the top down.
+pub(super) fn lines(engine: &StreamlineEngine) -> Vec<(u32, Option<u128>, bool, Vec<u128>)> {
+    engine
+        .state()
+        .streams
+        .iter()
+        .map(|s| {
+            let people = s.people.iter().map(|p| p.user_id.as_u128()).collect();
+            (s.id, s.owner_id.map(|o| o.as_u128()), s.frozen, people)
+        })
+        .collect()
+}
+
+/// Each true sponsor as a recruit and sponsor pair.
+pub(super) fn sponsors(engine: &StreamlineEngine) -> Vec<(u128, u128)> {
+    engine
+        .state()
+        .sponsors
+        .iter()
+        .map(|s| (s.user_id.as_u128(), s.sponsor_id.as_u128()))
+        .collect()
+}
+
+pub(super) fn snapshot(engine: &StreamlineEngine) -> serde_json::Value {
+    serde_json::to_value(engine).unwrap()
+}
+
+/// The structure is sound, and its recruit index matches its sponsor record.
+pub(super) fn assert_sound(engine: &StreamlineEngine) {
+    assert_eq!(engine.validate_restored(), Ok(()));
+    assert_eq!(engine.recruits, recruits_by_sponsor(&engine.true_sponsors));
+}

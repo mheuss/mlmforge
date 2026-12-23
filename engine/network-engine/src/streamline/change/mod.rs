@@ -1,6 +1,14 @@
 //! Ordered streamline changes applied whole or not at all.
 
+#[cfg(test)]
+mod fixtures;
+mod journal;
 pub mod refusal;
+mod steps;
+
+use super::engine::StreamlineEngine;
+use journal::StreamJournal;
+use refusal::StreamChangeError;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
@@ -100,6 +108,50 @@ impl StreamStep {
             StreamStep::CloseStreams { .. } => StreamStepKind::CloseStreams,
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Effect {
+    Apply,
+    Check,
+}
+
+impl StreamlineEngine {
+    /// Applies `steps` whole, or refuses and leaves the structure as it was.
+    pub fn apply_stream_change(&mut self, steps: &[StreamStep]) -> Result<(), StreamChangeError> {
+        run(self, steps, Effect::Apply)
+    }
+
+    /// Answers as `apply_stream_change` would, and leaves the structure as it was.
+    pub fn check_stream_change(&mut self, steps: &[StreamStep]) -> Result<(), StreamChangeError> {
+        run(self, steps, Effect::Check)
+    }
+}
+
+fn run(
+    engine: &mut StreamlineEngine,
+    steps: &[StreamStep],
+    effect: Effect,
+) -> Result<(), StreamChangeError> {
+    if engine.config.is_some() {
+        return Err(StreamChangeError::HoldsSettings);
+    }
+    let mut j = StreamJournal::start(engine);
+    let mut outcome = Ok(());
+    for (index, step) in steps.iter().enumerate() {
+        if let Err(reason) = steps::run_step(engine, &mut j, step) {
+            outcome = Err(StreamChangeError::StepRefused {
+                index,
+                kind: step.kind(),
+                reason,
+            });
+            break;
+        }
+    }
+    if outcome.is_err() || effect == Effect::Check {
+        j.restore(engine);
+    }
+    outcome
 }
 
 #[cfg(test)]

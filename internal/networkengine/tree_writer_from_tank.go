@@ -61,7 +61,7 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 			user, tree, stream, shape.treeType)
 	}
 	if err := checkPlaceRequest(shape.treeType, tree, user, parent, r.Position); err != nil {
-		return WriteResult{}, err
+		return WriteResult{}, codeRefusal(err)
 	}
 	if parent != "" {
 		if err := checkNodePlacedShape(NodePlacedPayload{TreeID: tree, UserID: user, ParentID: parent,

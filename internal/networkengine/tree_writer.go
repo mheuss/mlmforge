@@ -291,7 +291,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 		return WriteResult{}, fmt.Errorf("place %s in tree %s: stream %s has no events", userID, tree, stream)
 	}
 	if err := checkPlaceRequest(shape.treeType, tree, userID.String(), r.ParentID, r.Position); err != nil {
-		return WriteResult{}, err
+		return WriteResult{}, codeRefusal(err)
 	}
 	refusal := &refusalRecord{operation: RefusedPlace, user: userID.String(), requestID: r.Actor.RequestID, meta: meta,
 		enrollment: func(context.Context) (string, time.Time, error) { return sponsorID.String(), at, nil }}
@@ -472,8 +472,12 @@ func checkPlaceRequest(treeType, tree, user, parent string, position *int) error
 	default:
 		return nil
 	}
-	return fmt.Errorf("place %s in tree %s: %w", user, tree,
+	refusal := fmt.Errorf("place %s in tree %s: %w", user, tree,
 		&PolicyRefusal{Code: policyCodePositionRequired, Message: observed})
+	if parent == "" {
+		return refusedAs(RefusalInvalidRequest, refusal)
+	}
+	return refusal
 }
 
 // Remove plans a removal, appends it as a tree.nodes_changed event and
@@ -793,12 +797,12 @@ func (w *TreeWriter) write(ctx context.Context, spec writeSpec) (result WriteRes
 	}
 	if spec.plan != nil {
 		if event, check, err = spec.plan(ctx, shape); err != nil {
-			result.Refusal, err = w.recordRefusal(ctx, tree, spec.refusal, err)
+			result.Refusal, err = w.recordRefusal(ctx, tree, spec.refusal, codeRefusal(err))
 			return result, err
 		}
 	}
 	if err := check(ctx); err != nil {
-		result.Refusal, err = w.recordRefusal(ctx, tree, spec.refusal, err)
+		result.Refusal, err = w.recordRefusal(ctx, tree, spec.refusal, codeRefusal(err))
 		return result, err
 	}
 	placed, err := placementIn(event)

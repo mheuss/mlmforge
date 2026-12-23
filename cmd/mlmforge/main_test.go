@@ -18,6 +18,10 @@ func TestMain(m *testing.M) {
 		os.Exit(runArgs(newRootCmd(), strings.Split(args, "\n")))
 	}
 
+	if dsn := os.Getenv(stuckDeliveryEnv); dsn != "" {
+		os.Exit(runStuckDelivery(dsn))
+	}
+
 	var err error
 	pgContainer, err = testutil.StartPostgres()
 	testutil.RequirePostgresInCI(err)

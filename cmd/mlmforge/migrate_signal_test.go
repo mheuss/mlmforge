@@ -40,12 +40,12 @@ func keepSignalAlive(t *testing.T, sig os.Signal) {
 	t.Cleanup(func() { signal.Stop(ch) })
 }
 
-func TestMigrateSignalContext_TheFirstSignalCancelsAndPrintsOnce(t *testing.T) {
+func TestStopOnSignal_TheFirstSignalCancelsAndPrintsOnce(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) {
 			keepSignalAlive(t, sig)
 			var stderr syncBuffer
-			ctx, stop := migrateSignalContext(context.Background(), &stderr)
+			ctx, stop := stopOnSignal(context.Background(), &stderr, stoppingText)
 			defer stop()
 
 			require.NoError(t, syscall.Kill(syscall.Getpid(), sig))
@@ -62,8 +62,8 @@ func TestMigrateSignalContext_TheFirstSignalCancelsAndPrintsOnce(t *testing.T) {
 	}
 }
 
-func TestMigrateSignalContext_StopEndsItAndCanRunTwice(t *testing.T) {
-	ctx, stop := migrateSignalContext(context.Background(), &syncBuffer{})
+func TestStopOnSignal_StopEndsItAndCanRunTwice(t *testing.T) {
+	ctx, stop := stopOnSignal(context.Background(), &syncBuffer{}, stoppingText)
 
 	stop()
 	stop()

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -23,7 +25,8 @@ type Subscriber struct {
 
 	// Handle returns nil once the event is handled. It must accept the same
 	// event twice, and must return when ctx ends. It must release every
-	// connection it takes on every path, a panic included.
+	// connection it takes before it returns or panics. It must not take one
+	// with AcquireAllIdle or keep one with Hijack.
 	Handle func(ctx context.Context, e Event) error
 }
 
@@ -47,7 +50,7 @@ type ParkedEvent struct {
 	Key       string // The stream name after its first hyphen
 	Position  int64
 	State     ParkedState
-	LastError string // Text of the last failure, or empty
+	LastError string // Text of the last failure, with the stack trace after a panic, or empty
 }
 
 // DeliveryReport is what one run did for one subscriber.
@@ -61,16 +64,47 @@ type DeliveryReport struct {
 	ReleaseErr error         // What releasing the subscriber's lock returned
 }
 
+// connReleaseWait is how long a run waits for connections to be released once
+// a call to Handle ends.
+const connReleaseWait = 2 * time.Second
+
+// UnreleasedConnError reports connections of the run's pool that were not
+// released after a call to Handle ended.
+type UnreleasedConnError struct {
+	Subscriber string
+	EventID    string
+	Count      int           // connections not released at the last look
+	Waited     time.Duration // from the end of the call to the last look
+	State      ParkedState   // the result of the call
+	Text       string        // the error text of that result, or empty
+}
+
+// Error names the subscriber, the event and what Handle's result was.
+func (e *UnreleasedConnError) Error() string {
+	result := "Handle returned nil"
+	if e.State != ParkedResolved {
+		result = string(e.State)
+	}
+	if e.Text != "" {
+		result += ": " + e.Text
+	}
+	return fmt.Sprintf("delivery: %s after subscriber %q ended its call for event %s, %d connection(s) of the run's pool had not been released. The run stopped and did not save the call's result: %s",
+		e.Waited, e.Subscriber, e.EventID, e.Count, result)
+}
+
 // Deliverer hands stored events to subscribers.
 type Deliverer struct {
-	source DeliverySource
-	state  *deliveryState
-	dbURL  string
+	source      DeliverySource
+	state       *deliveryState
+	dbURL       string
+	conns       *connCounter // Nil when the pool's config has no counter
+	releaseWait time.Duration
 }
 
 // NewDeliverer creates a deliverer that reads events from source, saves progress through pool and locks on connections to dbURL.
+// Only a run and its subscriber may use pool while the run is going. Run refuses a pool whose config holds no counter.
 func NewDeliverer(source DeliverySource, pool *pgxpool.Pool, dbURL string) *Deliverer {
-	return &Deliverer{source: source, state: &deliveryState{pool: pool}, dbURL: dbURL}
+	return &Deliverer{source: source, state: &deliveryState{pool: pool}, dbURL: dbURL, conns: connCounterOf(pool), releaseWait: connReleaseWait}
 }
 
 // Run retries the subscriber's parked events, then delivers its new ones.
@@ -78,6 +112,9 @@ func (d *Deliverer) Run(ctx context.Context, sub Subscriber) (report DeliveryRep
 	report.Subscriber = sub.Name
 	if sub.Name == "" || len(sub.Categories) == 0 || sub.Handle == nil {
 		return report, fmt.Errorf("delivery: subscriber %q needs a name, a category and a Handle function", sub.Name)
+	}
+	if d.conns == nil {
+		return report, errors.New("delivery: the run's pool does not count its connections, so nothing was run. Pass its config to CountPoolConns before opening it")
 	}
 	release, granted, err := tryDeliveryLock(ctx, d.dbURL, sub.Name)
 	if err != nil {
@@ -90,7 +127,9 @@ func (d *Deliverer) Run(ctx context.Context, sub Subscriber) (report DeliveryRep
 	defer func() { report.ReleaseErr = release() }()
 
 	err = d.deliver(ctx, sub, &report)
-	if err != nil && ctx.Err() != nil {
+	// The read below needs a connection from the pool.
+	var unreleased *UnreleasedConnError
+	if err != nil && (ctx.Err() != nil || errors.As(err, &unreleased)) {
 		return report, err
 	}
 	open, openErr := d.state.open(ctx, sub.Name)
@@ -121,7 +160,10 @@ func (d *Deliverer) deliver(ctx context.Context, sub Subscriber, report *Deliver
 			return d.state.finish(ctx, sub.Name)
 		}
 		for _, e := range page {
-			parked := deliverNew(ctx, sub, e, stuck)
+			parked, err := d.deliverNew(ctx, sub, e, stuck)
+			if err != nil {
+				return err
+			}
 			if err := d.state.advance(ctx, sub.Name, position, e.GlobalPosition, parked); err != nil {
 				return err
 			}
@@ -137,17 +179,18 @@ func (d *Deliverer) deliver(ctx context.Context, sub Subscriber, report *Deliver
 }
 
 // deliverNew hands e to the subscriber unless its key is stuck. It returns the
-// row to park e in, or nil when e was handled.
-func deliverNew(ctx context.Context, sub Subscriber, e Event, stuck map[string]bool) *ParkedEvent {
+// row to park e in, or nil when e was handled. An error means the run must stop.
+func (d *Deliverer) deliverNew(ctx context.Context, sub Subscriber, e Event, stuck map[string]bool) (*ParkedEvent, error) {
 	parked := &ParkedEvent{EventID: e.ID, Key: orderingKey(e.Stream), Position: e.GlobalPosition, State: ParkedBlocked}
 	if stuck[parked.Key] {
-		return parked
+		return parked, nil
 	}
-	parked.State, parked.LastError = handle(ctx, sub, e)
-	if parked.State == ParkedResolved {
-		return nil
+	var err error
+	parked.State, parked.LastError, err = d.hand(ctx, sub, e)
+	if err != nil || parked.State == ParkedResolved {
+		return nil, err
 	}
-	return parked
+	return parked, nil
 }
 
 // retryParked retries each key's parked events in position order until one is
@@ -187,21 +230,47 @@ func (d *Deliverer) retry(ctx context.Context, sub Subscriber, p ParkedEvent) (P
 	if len(found) == 0 || found[0].ID != p.EventID {
 		return ParkedFailed, fmt.Sprintf("a read of position %d in categories %q did not return event %s", p.Position, sub.Categories, p.EventID), nil
 	}
-	state, text := handle(ctx, sub, found[0])
-	return state, text, nil
+	return d.hand(ctx, sub, found[0])
+}
+
+// hand calls handle, and then waits for every connection of the run's pool to
+// be released. The error is an *UnreleasedConnError when one is not.
+func (d *Deliverer) hand(ctx context.Context, sub Subscriber, e Event) (ParkedState, string, error) {
+	state, text := handle(ctx, sub, e)
+	ended := time.Now()
+	for {
+		// Read before the count, so a pause between the two cannot end the wait early.
+		waited := time.Since(ended)
+		held := d.conns.heldFrom(d.state.pool)
+		if held == 0 {
+			return state, text, nil
+		}
+		if waited >= d.releaseWait {
+			return "", "", &UnreleasedConnError{Subscriber: sub.Name, EventID: e.ID, Count: held, Waited: waited.Round(time.Millisecond), State: state, Text: text}
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // handle hands e to the subscriber. It returns ParkedResolved when e was
 // handled, or the state and error text to park it with.
 func handle(ctx context.Context, sub Subscriber, e Event) (state ParkedState, text string) {
+	returned := false
 	// Set in this function before the call, so it also covers a panic in the
 	// returned error's own methods.
 	defer func() {
-		if r := recover(); r != nil {
-			state, text = ParkedFailed, storableText(fmt.Sprintf("the subscriber panicked: %v", r))
+		r := recover()
+		if r == nil {
+			return
 		}
+		what := "Handle panicked"
+		if returned {
+			what = "Handle returned an error, and reading that error panicked"
+		}
+		state, text = ParkedFailed, storableText(fmt.Sprintf("%s: %v\n%s", what, r, debug.Stack()))
 	}()
 	err := sub.Handle(ctx, e)
+	returned = true
 	switch {
 	case err == nil:
 		return ParkedResolved, ""

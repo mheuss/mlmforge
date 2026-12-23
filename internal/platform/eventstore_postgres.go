@@ -139,7 +139,7 @@ func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expe
 		if err != nil {
 			_ = br.Close()
 			var pgErr *pgconn.PgError
-			// An index also names its constraint when it refuses a value that is too large.
+			// An index can also name its constraint when it refuses a value that is too large.
 			if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
 				switch pgErr.ConstraintName {
 				case "events_stream_version_key":

@@ -23,7 +23,7 @@ func (w *TreeWriter) DropFromTank(ctx context.Context, r TankDropRequest) (Write
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := requestID("tree_id", r.TreeID)
+	treeID, err := nonNilRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}

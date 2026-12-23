@@ -346,3 +346,34 @@ func TestDeliverer_RefusesAPoolThatDoesNotCountItsConnections(t *testing.T) {
 	require.ErrorContains(t, err, "the run's pool does not count its connections")
 	assert.Empty(t, r.seen)
 }
+
+func TestLastDelivery(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	ctx := context.Background()
+	appendTestEvents(t, store, "tree-a")
+
+	at, err := LastDelivery(ctx, pool, testSubscriber)
+	require.NoError(t, err)
+	assert.Nil(t, at, "before the first run")
+
+	d.releaseWait = 20 * time.Millisecond
+	_, err = d.Run(ctx, (&recorder{respond: leaking(t, pool, "tree-a", func() error { return nil })}).subscriber())
+	require.Error(t, err)
+	at, err = LastDelivery(ctx, pool, testSubscriber)
+	require.NoError(t, err)
+	assert.Nil(t, at, "after a run that did not finish")
+
+	fresh := pgContainerPool(t)
+	_, err = NewDeliverer(NewPostgresEventStore(fresh), fresh, pgContainer.DSN).Run(ctx, (&recorder{}).subscriber())
+	require.NoError(t, err)
+	var want time.Time
+	require.NoError(t, fresh.QueryRow(ctx, `SELECT last_finished_at FROM event_subscriptions`).Scan(&want))
+	at, err = LastDelivery(ctx, fresh, testSubscriber)
+	require.NoError(t, err)
+	require.NotNil(t, at)
+	assert.Equal(t, want.UTC(), *at)
+
+	at, err = LastDelivery(ctx, fresh, "another")
+	require.NoError(t, err)
+	assert.Nil(t, at, "for another subscriber")
+}

@@ -125,27 +125,30 @@ if problem := platform.TextProblem(name); problem != "" {
 
 **Problem:** A context has to act on events another context saved, without missing one and without one bad event stopping the rest.
 
-**Solution:** Write a function that takes the pool and returns a `platform.Subscriber`, as below. In `newEventsCmd`, put it in the `[]subscriberFor` list passed to `newEventsCmdWith`. That argument is `nil` until the first subscriber is added. `Handle` returns nil when the event is handled. It returns `ErrNotReady` when the event cannot be handled yet, and any other error for a fault. Both kinds of error park the event. Later runs retry it before new events.
+**Solution:** Write a function that takes the pool and returns a `platform.Subscriber`, as below. In `newEventsCmd`, put it in the `[]subscriberFor` list passed to `newEventsCmdWith`. `newCaseSubscriber` is the one there today. `Handle` returns nil when the event is handled. It returns `ErrNotReady` when the event cannot be handled yet, and any other error for a fault. Both kinds of error park the event. Later runs retry it before new events.
 
 **Usage:**
 ```go
-func caseSubscriber(pool *pgxpool.Pool) platform.Subscriber {
+func newReceiptSubscriber(pool *pgxpool.Pool) platform.Subscriber {
+    receipts := financial.NewReceipts(pool)
     return platform.Subscriber{
-        Name:       "operations-cases",
-        Categories: []string{"tree", "refusal"},
+        Name:       "financial-receipts",
+        Categories: []string{"order"},
         Handle: func(ctx context.Context, e platform.Event) error {
-            ready, err := caughtUpTo(ctx, pool, e)
+            ready, err := receipts.CaughtUpTo(ctx, e)
             if err != nil {
-                return fmt.Errorf("check whether the tree has caught up: %w", err)
+                return fmt.Errorf("check whether receipts have caught up: %w", err)
             }
             if !ready {
                 return platform.ErrNotReady
             }
-            return applyOnce(ctx, pool, e)
+            return receipts.ApplyOnce(ctx, e)
         },
     }
 }
 ```
+
+`Receipts` stands for the code that reacts. It is not in the codebase.
 
 **Notes:**
 - `Handle` must accept the same event twice.
@@ -153,7 +156,7 @@ func caseSubscriber(pool *pgxpool.Pool) platform.Subscriber {
 - Don't share the run's pool with anything but the subscriber. Pass its config to `CountPoolConns` before you open it. The run refuses a pool whose config holds no counter. If you call it after the pool is open, the run reports no leak. The check after each call counts every connection that was taken and not released. A goroutine `Handle` starts must give back its connection before `Handle` ends. The function that builds the subscriber must keep none.
 - A panic in `Handle` parks the event as `failed`. The stack trace is in `event_deliveries_parked.last_error`. The command prints only the first line.
 - Return `ErrNotReady` only when the event will become ready without a fix. It does not change the exit code. Its text is not saved. Return a failed read as its own error.
-- `Handle` receives every event type in its categories. Return nil for a type it does not use.
+- `Handle` receives every event type in its categories. Return nil for a type the subscriber ignores on purpose. Return an error for a type it does not know. The event then parks as `failed`. Later events with its key wait until the subscriber handles that type. Returning nil would count the event as handled. It would be lost. `operations-cases` works this way.
 - Order holds within one key. The key is the stream name after its first hyphen. `tree-X` and `refusal-X` share a key. One parked event holds up both. See ADR-028.
 - The name is the saved position. Renaming a subscriber starts it from the first event. A first run also starts there. A category added later starts from the saved position instead.
 

@@ -1,9 +1,10 @@
 # 001: Bounded Contexts
 
 > **Status: design intent, partly built.** The eight packages exist under
-> `internal/`, but only Platform and Network Engine have implementations.
-> Identity, Financial, Commerce, Engagement, and Operations hold interface and
-> type declarations with no method bodies. Portals is a package comment.
+> `internal/`. Platform and Network Engine have implementations. Operations has
+> one for `CaseManager` only. Identity, Financial, Commerce and Engagement hold
+> interface and type declarations with no method bodies. Portals is a package
+> comment.
 > Per-context PostgreSQL schemas were never created. Every table in
 > `migrations/` lands in `public`. Read the context table as the target
 > decomposition, not as a description of shipped code.
@@ -25,7 +26,7 @@ The system is divided into 8 bounded contexts. Each one owns a distinct slice of
 | **Financial** | Go | Payment processing, wallet management, invoicing |
 | **Commerce** | Go | Product catalog, autoship subscriptions, order events |
 | **Engagement** | Go | Messaging, template token resolution, blacklist enforcement |
-| **Operations** | Go | Customer service ticketing, cross-cutting reports, CMS content |
+| **Operations** | Go | Customer service ticketing, cases of people waiting for a place in a tree, cross-cutting reports, CMS content |
 | **Portals** | Go | Admin panel and distributor back office (pure API consumer) |
 
 Each context has its own Go package (`internal/{context}/`), its own PostgreSQL schema, and its own interfaces. No context reads or writes another context's data directly.

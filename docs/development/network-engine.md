@@ -1119,6 +1119,31 @@ The read after a failed save loads every event on the tree's refusal stream, whi
 
 Nobody has measured how many refusals that takes. The fix would be a lookup by event ID. That would change `EventStore`.
 
+### Notices for other contexts
+
+`NoticeReader` turns one saved event into notices for another context (MLM-1314). ADR-028 says which context owns which part.
+
+| Event | Notice |
+|---|---|
+| `tree.nodes_changed` that sent people to the holding tank | `NoticeTanked`, one for each person |
+| `tree.node_placed`, `tree.root_added` | `NoticePlaced` |
+| `tree.tank_entry_dropped` | `NoticeDropped` |
+| `tree.event_rejected` | `NoticeUndone` |
+| `placement.refused` with `SPONSOR_NOT_IN_TREE` or `NO_SURVIVING_SPONSOR` | `NoticeRefused` |
+| Any other `tree.nodes_changed` or `placement.refused`, and `tree.node_removed` | None |
+| A type the reader does not know | None. The reader returns an error |
+
+Two checks come first for an event on a tree stream:
+
+- If the stored tree has not reached the event, the reader returns an error that wraps `platform.ErrNotReady`.
+- If the next event on the stream rejects it, the reader gives no notice, whatever its type.
+
+**Do not return an empty list for a type the reader does not know.**
+
+That would count the event as handled. Nothing would deliver it again. With an error, the event parks as `failed`. Later events for its tree wait behind it. Each run of `events deliver` tries it again. It goes through once the reader knows the type.
+
+A new `EventType` constant needs a case in the reader. `TestNoticeReader_KnowsEveryEventTypeOfThePackage` fails without one.
+
 ### Refusal codes
 
 `AddRoot`, `Place`, `PlaceFromTank`, `DropFromTank`, `Remove` and `Move` can refuse a request because of what it asks. The error then holds a `*RefusedError` (MLM-1317). Match it with `errors.As`. `Code` names the reason. The text and the wrapped error are the same as without the code. An error with no code from these methods is not a mistake in the request, with one exception. The event store refuses metadata over 32 MiB, such as a very long reason, and that error has no code. An error with no code can be a fault, a lock wait, an append conflict or a writer used twice. `HoldingTank` and `Reject` give a code only for a malformed request or a tree with no events.

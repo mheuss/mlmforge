@@ -91,9 +91,10 @@ stored. Only a refusal whose code is one that is stored can exit 4.
 7. `events deliver` hands saved events to each subscriber (MLM-1313).
    - It exits 0 when each subscriber was skipped, or was run to its end with no parked event in `failed`.
    - It skips a subscriber whose lock another run holds. That does not change the exit code.
-   - It exits 0 when no subscriber is registered, and says so.
    - It exits 1 when a subscriber it ran has a parked event in `failed`, when that run stopped early, or on any other error.
    - It exits 1 when a subscriber did not release a database connection. No later subscriber runs.
    - The first SIGINT or SIGTERM prints a stopping notice on stderr and asks the run to stop. A run that stops this way exits 1. A signal sent after the notice ends the process. A shell then reports 130 or 143. A second signal sent before the notice can be lost. A script's background job can start with SIGINT ignored. A second SIGINT then does nothing. Send SIGTERM, wait for the notice, and send SIGTERM again.
+8. `cases list` and `cases show` exit 0 when they printed what was asked for (MLM-1314). An empty list exits 0. `cases show` exits 1 when the case does not exist.
+9. `cases withdraw` exits 0 when it closed the case (MLM-1314). It exits 0 even when it then fails to print the result. A closed output pipe is different. SIGPIPE can end the command after the case has closed. A shell then reports 141. Check with `cases show`. It exits 1 when the case is a `tank` case or is already closed. It also exits 1 on any other failure.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

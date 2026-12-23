@@ -16,10 +16,10 @@ func TestTreeWriter_PostgresRefusalsAreSavedOnceUnderTheLockAndLeaveTheTreeAlone
 	it.matrixBuild(t, tree)
 	without, with := it.engine(t), it.engine(t)
 	it.matrixLoad(t, without, NewMemorySnapshotStore(), tree)
-	before := streamEvents(t, it.events, TreeStreamName(tree))
 	row := makeTankRow(tree, tanked, 1, nil)
 	row.sponsorID = ptr(absent)
 	require.NoError(t, insertTank(ctx, it.store, row))
+	before := readWrittenTree(t, it.events, it.store, tree)
 	const wait = 500 * time.Millisecond
 	locker := NewPostgresTreeLocker(it.dsn)
 	checking := &lockCheckingEvents{EventStore: it.events, locker: locker, tree: tree, wait: wait}
@@ -61,8 +61,8 @@ func TestTreeWriter_PostgresRefusalsAreSavedOnceUnderTheLockAndLeaveTheTreeAlone
 		}
 	}
 	require.Len(t, checking.got, 2*len(writes), "appends to the refusal stream")
-	for _, err := range checking.got {
-		require.ErrorIs(t, err, context.DeadlineExceeded, "a second lock on the tree during a save")
+	for i, err := range checking.got {
+		require.ErrorIs(t, err, context.DeadlineExceeded, "a second lock on the tree during save %d", i)
 	}
 	free, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -70,7 +70,7 @@ func TestTreeWriter_PostgresRefusalsAreSavedOnceUnderTheLockAndLeaveTheTreeAlone
 	require.NoError(t, err, "the lock after the writes, within the same wait")
 	require.NoError(t, unlock())
 
-	require.Equal(t, before, streamEvents(t, it.events, TreeStreamName(tree)))
+	require.Equal(t, before, readWrittenTree(t, it.events, it.store, tree))
 	it.matrixLoad(t, with, NewMemorySnapshotStore(), tree)
 	requireSameTree(t, without, with, tree, matrixRoot, treeTypeMatrix)
 }

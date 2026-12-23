@@ -38,38 +38,47 @@ func TestTreeCmds_EachRecordedRefusalIsStoredAndExitsOne(t *testing.T) {
 		require.NoError(t, err)
 		return stored
 	}
-	cases := []struct {
-		args                                         []string
-		permission, reason, operation, code, sponsor string
-		user                                         string
-	}{
-		{[]string{"place", "--user-id", testUserID(8), "--sponsor-id", absent}, "tree.place", "", "place", "SPONSOR_NOT_IN_TREE", absent, testUserID(8)},
-		{[]string{"place-from-tank", "--user-id", tanked}, "tree.place_from_tank", "", "place_from_tank", "NO_SURVIVING_SPONSOR", absent, tanked},
-		{[]string{"remove", "--user-id", child}, "tree.remove", "asked to leave", "remove", "REMOVAL_DOWNLINE_DOES_NOT_FIT", root, child},
+	type refusedCommand struct {
+		args                                               []string
+		permission, reason, user, operation, code, sponsor string
 	}
-	run := func(i int) (*cmdOutput, error) {
-		args := append(append([]string{}, cases[i].args...), conn...)
-		if cases[i].reason != "" {
-			args = append(args, "--reason", cases[i].reason)
+	cases := []refusedCommand{
+		{
+			args:       []string{"place", "--user-id", testUserID(8), "--sponsor-id", absent},
+			permission: "tree.place", user: testUserID(8), operation: "place", code: "SPONSOR_NOT_IN_TREE", sponsor: absent,
+		},
+		{
+			args:       []string{"place-from-tank", "--user-id", tanked},
+			permission: "tree.place_from_tank", user: tanked, operation: "place_from_tank", code: "NO_SURVIVING_SPONSOR", sponsor: absent,
+		},
+		{
+			args:       []string{"remove", "--user-id", child},
+			permission: "tree.remove", reason: "asked to leave", user: child, operation: "remove", code: "REMOVAL_DOWNLINE_DOES_NOT_FIT", sponsor: root,
+		},
+	}
+	run := func(tc refusedCommand) (*cmdOutput, error) {
+		args := append(append([]string{}, tc.args...), conn...)
+		if tc.reason != "" {
+			args = append(args, "--reason", tc.reason)
 		}
 		return runTreeCmdAsTyped(t, args...)
 	}
 
 	for i, tc := range cases {
-		out, err := run(i)
+		out, err := run(tc)
 
-		require.Error(t, err)
-		require.Equal(t, 1, exitCode(err))
-		require.Contains(t, out.stderr.String(), tc.code)
+		require.Error(t, err, tc.operation)
+		require.Equal(t, 1, exitCode(err), tc.operation)
+		require.Contains(t, out.stderr.String(), tc.code, tc.operation)
 		stored := refusals()
-		require.Len(t, stored, i+1)
-		require.Equal(t, "recorded the refusal as event "+stored[i].ID+" in stream refusal-"+tree+"\n", out.stdout.String())
-		require.Equal(t, stored[i].ID, requireRecordedAs(t, stored[i], tc.permission, tc.reason))
+		require.Len(t, stored, i+1, tc.operation)
+		require.Equal(t, "recorded the refusal as event "+stored[i].ID+" in stream refusal-"+tree+"\n", out.stdout.String(), tc.operation)
+		require.Equal(t, stored[i].ID, requireRecordedAs(t, stored[i], tc.permission, tc.reason), tc.operation)
 		var got networkengine.PlacementRefusedPayload
-		require.NoError(t, json.Unmarshal(stored[i].Payload, &got))
+		require.NoError(t, json.Unmarshal(stored[i].Payload, &got), tc.operation)
 		require.Equal(t, []string{tree, tc.user, tc.sponsor, tc.operation, tc.code},
 			[]string{got.TreeID, got.UserID, got.SponsorID, got.Operation, got.Code})
-		require.False(t, got.EnrolledAt.IsZero())
+		require.False(t, got.EnrolledAt.IsZero(), tc.operation)
 	}
 
 	_, err = pool.Exec(t.Context(), `ALTER TABLE events ADD CONSTRAINT refuse_refusals CHECK (stream NOT LIKE 'refusal-%') NOT VALID`)
@@ -78,15 +87,15 @@ func TestTreeCmds_EachRecordedRefusalIsStoredAndExitsOne(t *testing.T) {
 		_, err := pool.Exec(context.Background(), `ALTER TABLE events DROP CONSTRAINT IF EXISTS refuse_refusals`)
 		require.NoError(t, err)
 	})
-	for i, tc := range cases {
-		out, err := run(i)
+	for _, tc := range cases {
+		out, err := run(tc)
 
-		require.Error(t, err)
-		require.Equal(t, 4, exitCode(err))
-		require.Empty(t, out.stdout.String())
-		require.Contains(t, out.stderr.String(), tc.code)
-		require.Contains(t, out.stderr.String(), "the refusal was not confirmed as recorded")
-		require.Contains(t, out.stderr.String(), "refuse_refusals")
+		require.Error(t, err, tc.operation)
+		require.Equal(t, 4, exitCode(err), tc.operation)
+		require.Empty(t, out.stdout.String(), tc.operation)
+		require.Contains(t, out.stderr.String(), tc.code, tc.operation)
+		require.Contains(t, out.stderr.String(), "the refusal was not confirmed as recorded", tc.operation)
+		require.Contains(t, out.stderr.String(), "refuse_refusals", tc.operation)
 	}
 	require.Len(t, refusals(), len(cases))
 	require.Equal(t, before, readTreeStream(t, events, tree))

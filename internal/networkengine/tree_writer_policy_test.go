@@ -44,12 +44,17 @@ type writtenState struct {
 
 func readWritten(t *testing.T, events platform.EventStore, store TreeStore) writtenState {
 	t.Helper()
-	rows, err := store.GetByTreeDepthOrdered(context.Background(), writerTree)
+	return readWrittenTree(t, events, store, writerTree)
+}
+
+func readWrittenTree(t *testing.T, events platform.EventStore, store TreeStore, tree string) writtenState {
+	t.Helper()
+	rows, err := store.GetByTreeDepthOrdered(context.Background(), tree)
 	require.NoError(t, err)
-	version, _, err := store.ProjectedVersion(context.Background(), writerTree)
+	version, _, err := store.ProjectedVersion(context.Background(), tree)
 	require.NoError(t, err)
-	return writtenState{events: streamEvents(t, events, TreeStreamName(writerTree)), rows: rows,
-		tank: readTank(t, store, writerTree), version: version}
+	return writtenState{events: streamEvents(t, events, TreeStreamName(tree)), rows: rows,
+		tank: readTank(t, store, tree), version: version}
 }
 
 func removeChild() RemoveRequest {

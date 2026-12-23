@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -556,6 +557,14 @@ func TestTreeRemoveCmd_ExitsZeroForAProjectionThatReturnedNoError(t *testing.T) 
 func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 	var named []string
 	for _, c := range newTreeCmd().Commands() {
+		if slices.Contains([]string{"place", "place-from-tank", "remove"}, c.Name()) {
+			assert.Contains(t, c.Long, "That refusal is recorded as a placement.refused event.", "%s help", c.Name())
+			assert.Contains(t, c.Long, "The exception is a placement.refused event that was not confirmed as recorded. "+
+				"That case exits 4. A refusal that was recorded exits 1.", "%s help", c.Name())
+		} else {
+			assert.NotContains(t, c.Long, "placement.refused", "%s help", c.Name())
+			assert.NotContains(t, strings.ToLower(c.Long), "exits 4", "%s help", c.Name())
+		}
 		switch c.Name() {
 		case "add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move":
 			named = append(named, c.Name())
@@ -564,14 +573,6 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 			assert.Contains(t, c.Long, "Exits 3 when the event was appended and the store was not observed current.",
 				"%s help", c.Name())
 			assert.Contains(t, c.Long, "Exits 1 when no append was confirmed.", "%s help", c.Name())
-			if slices.Contains([]string{"place", "place-from-tank", "remove"}, c.Name()) {
-				assert.Contains(t, c.Long, "That refusal is recorded as a placement.refused event.", "%s help", c.Name())
-				assert.Contains(t, c.Long, "The exception is a placement.refused event that was not confirmed as recorded. "+
-					"That case exits 4. A refusal that was recorded exits 1.", "%s help", c.Name())
-			} else {
-				assert.NotContains(t, c.Long, "placement.refused", "%s help", c.Name())
-				assert.NotContains(t, c.Long, "exits 4", "%s help", c.Name())
-			}
 		case "load":
 			named = append(named, c.Name())
 			assert.NotContains(t, c.Long, "Exits 3", "load never appends")

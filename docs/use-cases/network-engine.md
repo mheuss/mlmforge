@@ -1694,4 +1694,3 @@ structures:
 **Notes:**
 - Requests to the worker still find a structure by name.
 - A changed `id` cannot be recognized. The structure then counts as a new one.
-- Related: UC-NET-011.

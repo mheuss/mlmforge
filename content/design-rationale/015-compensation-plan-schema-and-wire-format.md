@@ -94,7 +94,7 @@ Five structural differences between the YAML wire format and the Rust types requ
 
 Each structure carries a required `id`. It says which structure this is, and `name` says what to call it. References inside the plan use the name, because a person reads and edits the plan.
 
-- A rename keeps the `id`. Every reference to the old name has to change in the same edit. A forgotten rank or placement reference is refused.
+- A rename keeps the `id`. Every reference to the old name has to change in the same edit. The Go pipeline refuses a forgotten rank or placement reference.
 - That check looks only for the name. If a new structure takes the old name in the same edit, a forgotten reference points at the new structure, and nothing reports it.
 - A new version of the plan keeps the `id` of each structure it carries over.
 - A new structure gets a new `id`, even when it reuses an old name.

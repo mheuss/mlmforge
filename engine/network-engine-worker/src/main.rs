@@ -1334,7 +1334,7 @@ mod tests {
         );
     }
 
-    /// Each request breaks two rules. The answer names the earlier one.
+    /// Each request breaks two rules of `apply_stream_change`. The answer names the earlier one.
     #[test]
     fn stream_change_refusals_keep_their_order() {
         let mut state = WorkerState::default();

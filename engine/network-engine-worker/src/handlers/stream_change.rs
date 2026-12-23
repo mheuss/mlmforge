@@ -79,7 +79,7 @@ fn run_change(
     } else {
         ("check_stream_change", "checked")
     };
-    // A panic leaves the streamline half-changed. It is marked unusable, not restored.
+    // A panic can leave the streamline changed. It is marked unusable, not restored.
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
         if apply {
             engine.apply_stream_change(steps)

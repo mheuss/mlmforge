@@ -12,7 +12,7 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// stoppingText is what a migrate command prints when the first SIGINT or SIGTERM arrives.
+// stoppingText is the migrate notice for the first SIGINT or SIGTERM.
 const stoppingText = "Stopping. A migration that is already running will finish first. Send the signal again to stop now. That can leave the record dirty."
 
 // stopOnSignal returns a context that ends on the first SIGINT or SIGTERM, and a function that stops watching.

@@ -198,7 +198,7 @@ func TestDeliverer_APanicParksItsKeyAndLetsOthersThrough(t *testing.T) {
 	assert.Equal(t, ParkedBlocked, report.Open[1].State)
 	text := report.Open[0].LastError
 	assert.True(t, strings.HasPrefix(text, "Handle panicked: boom\ngoroutine "), "last error %q", text)
-	assert.Contains(t, text, "TestDeliverer_APanicParksItsKeyAndLetsOthersThrough.func", "the stack trace names where the panic was raised")
+	assert.Contains(t, text, "TestDeliverer_APanicParksItsKeyAndLetsOthersThrough.func", "expected the saved text to name the function that raised the panic")
 	assert.Equal(t, "a@1 failed "+text, parkedRows(t, pool)[0], "the saved text")
 }
 
@@ -233,7 +233,7 @@ func TestDeliverer_AnErrorThatPanicsParksItsKeyAndLetsOthersThrough(t *testing.T
 			rows := parkedRows(t, pool)
 			require.Len(t, rows, 1)
 			assert.Contains(t, rows[0], "a@1 failed Handle returned an error, and reading that error panicked: ")
-			assert.Contains(t, rows[0], tc.method, "the stack trace names the method that panicked")
+			assert.Contains(t, rows[0], tc.method, "expected the stack trace to name the method that panicked")
 		})
 	}
 }

@@ -68,8 +68,7 @@ type DeliveryReport struct {
 const connReleaseWait = 2 * time.Second
 
 // UnreleasedConnError reports connections of the run's pool that were still in
-// use after a call to Handle ended. Closing that pool blocks until they are
-// released. Use errors.As to check for this error.
+// use after a call to Handle ended.
 type UnreleasedConnError struct {
 	Subscriber string
 	EventID    string

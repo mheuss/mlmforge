@@ -12,8 +12,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// deliveryStoppingText is what events deliver prints when the first SIGINT or SIGTERM arrives.
-const deliveryStoppingText = "Stopping. Send the signal again to stop now. The next run delivers the event in hand again."
+// deliveryStoppingText is the delivery notice for the first SIGINT or SIGTERM.
+const deliveryStoppingText = "Stopping. Send the signal again to stop now. The next run delivers again any event whose result was not saved."
 
 // subscriberFor builds one subscriber over the command's pool. It must not keep a connection.
 type subscriberFor func(pool *pgxpool.Pool) platform.Subscriber

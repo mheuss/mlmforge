@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// stuckDeliveryEnv holds a database URL for a helper subprocess to run stuckSubscriber's delivery against.
+// stuckDeliveryEnv names the variable holding the database URL for a stuck delivery.
 const stuckDeliveryEnv = "MLMFORGE_TEST_STUCK_DELIVERY_DSN"
 
 const (
@@ -54,7 +54,7 @@ func TestEventsDeliver_ASecondSignalEndsARunWhoseSubscriberNeverReturns(t *testi
 			awaitText(t, &stderr, deliveryStoppingText)
 			select {
 			case err := <-exited:
-				t.Fatalf("the first %s ended the process: %v", sig, err)
+				t.Fatalf("the process exited after the first %s and before the second: %v", sig, err)
 			case <-time.After(200 * time.Millisecond):
 			}
 			require.NoError(t, cmd.Process.Signal(sig))

@@ -149,6 +149,7 @@ func caseSubscriber(pool *pgxpool.Pool) platform.Subscriber {
 
 **Notes:**
 - `Handle` must accept the same event twice.
+- `Handle` must release every connection it takes from the pool, on every path, a panic included. `pgx.BeginFunc` does this for a transaction. ADR-028 says what a leak does to a run.
 - Return `ErrNotReady` only when the event will become ready without a fix. It does not change the exit code. Its text is not saved. Return a failed read as its own error.
 - `Handle` receives every event type in its categories. Return nil for a type it does not use.
 - Order holds within one key. The key is the stream name after its first hyphen. `tree-X` and `refusal-X` share a key. One parked event holds up both. See ADR-028.

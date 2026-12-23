@@ -465,7 +465,7 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 **Consequences:**
 - A crash between handling an event and saving the position delivers that event again. A `Handle` must accept the same event twice.
 - **Any code that inserts into `events` must take the shared append lock.** Delivery can skip an event saved without it.
-- A subscriber's name is its saved position. Renaming one starts it again from the first event.
+- A subscriber's name is its saved position. Renaming one starts it again from the first event. When two subscribers share a name, the command runs none and exits 1.
 - A category added to an existing subscriber starts from the saved position. Its older events are never delivered to that subscriber.
 - Before removing a category, wait until it has no open rows. A retry reads only the subscriber's current categories. A retried row from a removed one is marked `failed` and stays that way.
 - One run per subscriber holds a session advisory lock on a connection of its own. If that connection drops, a second run can start. A run stops when the saved position is not the one it last read.
@@ -476,6 +476,7 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 - Nothing sends an alert. MLM-296 owns that. Until then, someone has to read the cron output.
 - A `Handle` that panics parks its event as `failed`, like any other fault.
 - A `Handle` that never returns holds its subscriber's lock. Every later run then says the lock is held and skips that subscriber. The skip does not change the exit code. No deadline applies to one event. A `Handle` must return when its context ends. One that ignores its context keeps running after SIGINT or SIGTERM.
+- A `Handle` must release every database connection it takes, on every path, a panic included. Connections it leaks can use up the pool. The run then hangs and holds its subscriber's lock. SIGTERM does not end it. Every later run says the lock is held and skips that subscriber.
 - The session that holds a subscriber's lock has `application_name` `mlmforge-delivery-lock` in `pg_stat_activity`. Every subscriber's lock uses that name. If its run is stuck, send SIGKILL to the `mlmforge events deliver` process. A plain `kill` may not stop it. The next run delivers the event it was on again.
 - `last_error` holds the text of the last failure. A row that moves from `failed` to `not_ready` keeps it.
 - The lock connection turns off `idle_session_timeout`. That setting needs Postgres 14 or later. The lock connection must be direct or session-pooled. A pooler must accept that startup parameter.

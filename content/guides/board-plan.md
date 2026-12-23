@@ -38,6 +38,8 @@ structures:
 
 Each structure has a permanent `id`. Keep it when you rename the structure or write a new version of the plan. Give a new structure a new UUID. When you copy a plan to start a different one, give every structure a new UUID.
 
+Saved results and carried volume are still stored under the structure's name. A rename does not move them yet, even when the `id` stays the same.
+
 ### Dimension Caps
 
 Board plans use small matrices. Width is capped at 2-5 and height at 1-4.

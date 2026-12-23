@@ -51,7 +51,7 @@ for _, tc := range testutil.ConnStringCases() {
 }
 ```
 
-**Notes:** Run the password-window and chain checks before the full-text check, so a mutation shows each one failing on its own. What each driver does with a refused string, and which test pins it, is in `docs/development/connection-strings.md`. Before `mlmforge migrate` or `mlmforge tree` opens a driver, `resolveDBURL` runs `PreDriverError`. A call site that does not go through `resolveDBURL` is not covered. `PreDriverError` refuses a `postgres://` or `postgresql://` scheme that is not all lowercase. It also refuses a raw `@` after the host part. A raw `/`, `?` or `#` in a password puts the userinfo's closing `@` there. It also refuses a non-URL string whose first keyword key no parameter name can hold, outside a `_pq_.` protocol option. It refuses any query key or `&` after `password`. It refuses a raw `+` in a query password.
+**Notes:** Run the password-window and chain checks before the full-text check, so a mutation shows each one failing on its own. What each driver does with a refused string, and which test pins it, is in `docs/development/connection-strings.md`. Before `mlmforge migrate`, `mlmforge tree` or `mlmforge events` opens a driver, `resolveDBURL` runs `PreDriverError`. A call site that does not go through `resolveDBURL` is not covered. `PreDriverError` refuses a `postgres://` or `postgresql://` scheme that is not all lowercase. It also refuses a raw `@` after the host part. A raw `/`, `?` or `#` in a password puts the userinfo's closing `@` there. It also refuses a non-URL string whose first keyword key no parameter name can hold, outside a `_pq_.` protocol option. It refuses any query key or `&` after `password`. It refuses a raw `+` in a query password.
 
 ---
 
@@ -125,7 +125,7 @@ if problem := platform.TextProblem(name); problem != "" {
 
 **Problem:** A context has to act on events another context saved, without missing one and without one bad event stopping the rest.
 
-**Solution:** Define a `platform.Subscriber` and add it to the list in `newEventsCmd`. `Handle` returns nil when the event is handled. It returns `ErrNotReady` when the event cannot be handled yet, and any other error for a fault. Both kinds park the event, and later runs retry it before new events.
+**Solution:** Write a function that takes the pool and returns a `platform.Subscriber`, as below. Pass it to `newEventsCmdWith` from `newEventsCmd`. `Handle` returns nil when the event is handled. It returns `ErrNotReady` when the event cannot be handled yet, and any other error for a fault. Both kinds park the event, and later runs retry it before new events.
 
 **Usage:**
 ```go

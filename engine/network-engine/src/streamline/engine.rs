@@ -41,6 +41,90 @@ impl Stream {
     fn withholds(&self, user_id: Uuid) -> bool {
         self.frozen && self.owner_id == user_id
     }
+
+    /// How many people sit in this stream.
+    pub(super) fn member_count(&self) -> usize {
+        self.tree.arena().index.len()
+    }
+
+    /// The person at the top of the line.
+    pub(super) fn top(&self) -> Option<Uuid> {
+        let arena = self.tree.arena();
+        arena.root.map(|slot| arena.nodes[slot.0].user_id)
+    }
+
+    /// The first way this stream's tree or bottom breaks the shape of a line.
+    pub(super) fn shape_fault(&self) -> Option<SnapshotConsistencyError> {
+        if let Err(source) = self.tree.validate_restored() {
+            return Some(SnapshotConsistencyError::Stream {
+                stream_id: self.id,
+                source: Box::new(source),
+            });
+        }
+        let arena = self.tree.arena();
+        let child_count = |slot: usize| arena.nodes[slot].children.len();
+        let branched = arena
+            .index
+            .iter()
+            .map(|(&user, slot)| (user, child_count(slot.0)))
+            .filter(|&(_, count)| count > 1)
+            .min_by_key(|&(user, _)| user);
+        if let Some((user_id, child_count)) = branched {
+            return Some(SnapshotConsistencyError::StreamBranched {
+                stream_id: self.id,
+                user_id,
+                child_count,
+            });
+        }
+        let Some(user_id) = self.bottom else {
+            let node_count = self.member_count();
+            return (node_count > 0).then_some(SnapshotConsistencyError::StreamBottomMissing {
+                stream_id: self.id,
+                node_count,
+            });
+        };
+        let Some(slot) = arena.index.get(&user_id) else {
+            return Some(SnapshotConsistencyError::StreamBottomNotInTree {
+                stream_id: self.id,
+                user_id,
+            });
+        };
+        let child_count = child_count(slot.0);
+        (child_count > 0).then_some(SnapshotConsistencyError::StreamBottomNotLast {
+            stream_id: self.id,
+            user_id,
+            child_count,
+        })
+    }
+
+    /// The first person whose sponsor inside the stream is not the person directly above them.
+    pub(super) fn sponsor_link_fault(&self) -> Option<SnapshotConsistencyError> {
+        let nodes = &self.tree.arena().nodes;
+        let node = nodes.iter().find(|node| node.sponsor != node.parent)?;
+        Some(SnapshotConsistencyError::SponsorNotDirectlyAbove {
+            stream_id: self.id,
+            user_id: node.user_id,
+            above: node.parent.map(|slot| nodes[slot.0].user_id),
+            sponsor: node.sponsor.map(|slot| nodes[slot.0].user_id),
+        })
+    }
+
+    /// The first person whose sponsor inside the stream sits level with them or below.
+    fn sponsor_depth_fault(&self) -> Option<SnapshotConsistencyError> {
+        let nodes = &self.tree.arena().nodes;
+        nodes.iter().find_map(|node| {
+            let sponsor = &nodes[node.sponsor?.0];
+            (sponsor.depth >= node.depth).then_some(
+                SnapshotConsistencyError::SponsorNotAboveMember {
+                    stream_id: self.id,
+                    user_id: node.user_id,
+                    depth: node.depth,
+                    sponsor_id: sponsor.user_id,
+                    sponsor_depth: sponsor.depth,
+                },
+            )
+        })
+    }
 }
 
 /// Engine configuration for stream assignment and lifecycle.
@@ -90,7 +174,7 @@ pub struct StreamlineEngine {
     pub(super) config: Option<StreamlineConfig>,
 }
 
-/// Reads a `config` key that is present. Null is refused, so only an absent key means no settings.
+/// Reads a settings object, refusing null.
 fn settings_object<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<StreamlineConfig>, D::Error> {
@@ -109,51 +193,8 @@ impl StreamlineEngine {
                     key: *key,
                     stream_id: stream.id,
                 })
-            } else if let Err(source) = stream.tree.validate_restored() {
-                Some(SnapshotConsistencyError::Stream {
-                    stream_id: stream.id,
-                    source: Box::new(source),
-                })
-            } else if let Some((user_id, child_count)) = {
-                let arena = stream.tree.arena();
-                arena
-                    .index
-                    .iter()
-                    .map(|(&user, slot)| (user, arena.nodes[slot.0].children.len()))
-                    .filter(|&(_, count)| count > 1)
-                    .min_by_key(|&(user, _)| user)
-            } {
-                Some(SnapshotConsistencyError::StreamBranched {
-                    stream_id: stream.id,
-                    user_id,
-                    child_count,
-                })
             } else {
-                match stream.bottom {
-                    Some(bottom_id) if !stream.tree.contains(bottom_id) => {
-                        Some(SnapshotConsistencyError::StreamBottomNotInTree {
-                            stream_id: stream.id,
-                            user_id: bottom_id,
-                        })
-                    }
-                    Some(bottom_id) => {
-                        let arena = stream.tree.arena();
-                        let child_count = arena.nodes[arena.index[&bottom_id].0].children.len();
-                        (child_count > 0).then_some(SnapshotConsistencyError::StreamBottomNotLast {
-                            stream_id: stream.id,
-                            user_id: bottom_id,
-                            child_count,
-                        })
-                    }
-                    None if !stream.tree.user_ids().is_empty() => {
-                        let node_count = stream.tree.user_ids().len();
-                        Some(SnapshotConsistencyError::StreamBottomMissing {
-                            stream_id: stream.id,
-                            node_count,
-                        })
-                    }
-                    _ => None,
-                }
+                stream.shape_fault()
             };
             if let Some(err) = found {
                 if nested.as_ref().is_none_or(|(held, _)| key < held) {
@@ -316,23 +357,12 @@ impl StreamlineEngine {
             .streams
             .values()
             .filter_map(|stream| {
-                let nodes = &stream.tree.arena().nodes;
-                nodes
-                    .iter()
-                    .find_map(|node| {
-                        let sponsor = &nodes[node.sponsor?.0];
-                        if sponsor.depth < node.depth {
-                            return None;
-                        }
-                        Some(SnapshotConsistencyError::SponsorNotAboveMember {
-                            stream_id: stream.id,
-                            user_id: node.user_id,
-                            depth: node.depth,
-                            sponsor_id: sponsor.user_id,
-                            sponsor_depth: sponsor.depth,
-                        })
-                    })
-                    .map(|err| (stream.id, err))
+                let found = if self.config.is_some() {
+                    stream.sponsor_depth_fault()
+                } else {
+                    stream.sponsor_link_fault()
+                };
+                found.map(|err| (stream.id, err))
             })
             .min_by_key(|(stream_id, _)| *stream_id);
         if let Some((_, err)) = misplaced {
@@ -342,15 +372,8 @@ impl StreamlineEngine {
         let unseated = self
             .streams
             .values()
-            .filter_map(|stream| {
-                let arena = stream.tree.arena();
-                let root = arena.root.map(|slot| arena.nodes[slot.0].user_id);
-                (!stream.owner_id.is_nil() && root != Some(stream.owner_id)).then_some((
-                    stream.id,
-                    stream.owner_id,
-                    root,
-                ))
-            })
+            .filter(|stream| !stream.owner_id.is_nil() && stream.top() != Some(stream.owner_id))
+            .map(|stream| (stream.id, stream.owner_id, stream.top()))
             .min_by_key(|(stream_id, _, _)| *stream_id);
         if let Some((stream_id, owner_id, root)) = unseated {
             return Err(SnapshotConsistencyError::StreamOwnerNotRoot {
@@ -360,7 +383,8 @@ impl StreamlineEngine {
             });
         }
 
-        let fresh = self.streams.len() == 1
+        let fresh = self.config.is_some()
+            && self.streams.len() == 1
             && self.user_streams.is_empty()
             && self.streams.get(&1).is_some_and(|stream| !stream.frozen);
         if !fresh {
@@ -433,41 +457,43 @@ impl StreamlineEngine {
             return Err(SnapshotConsistencyError::TrueSponsorCycle { user_id });
         }
 
-        let mut inverted: Option<SnapshotConsistencyError> = None;
-        let mut lowest: Option<Uuid> = None;
-        for (&user_id, &sponsor_id) in &self.true_sponsors {
-            if lowest.is_some_and(|held| held <= user_id) {
-                continue;
+        if self.config.is_some() {
+            let mut inverted: Option<SnapshotConsistencyError> = None;
+            let mut lowest: Option<Uuid> = None;
+            for (&user_id, &sponsor_id) in &self.true_sponsors {
+                if lowest.is_some_and(|held| held <= user_id) {
+                    continue;
+                }
+                let mut stream_ids = self.user_streams[&user_id].clone();
+                stream_ids.sort_unstable();
+                let found = stream_ids.into_iter().find_map(|stream_id| {
+                    let arena = self.streams[&stream_id].tree.arena();
+                    let depth_of =
+                        |user: Uuid| arena.index.get(&user).map(|idx| arena.nodes[idx.0].depth);
+                    let depth = depth_of(user_id)?;
+                    let sponsor_depth = depth_of(sponsor_id)?;
+                    (sponsor_depth >= depth).then_some(
+                        SnapshotConsistencyError::TrueSponsorBelowMember {
+                            user_id,
+                            sponsor_id,
+                            stream_id,
+                            depth,
+                            sponsor_depth,
+                        },
+                    )
+                });
+                if let Some(err) = found {
+                    lowest = Some(user_id);
+                    inverted = Some(err);
+                }
             }
-            let mut stream_ids = self.user_streams[&user_id].clone();
-            stream_ids.sort_unstable();
-            let found = stream_ids.into_iter().find_map(|stream_id| {
-                let arena = self.streams[&stream_id].tree.arena();
-                let depth_of =
-                    |user: Uuid| arena.index.get(&user).map(|idx| arena.nodes[idx.0].depth);
-                let depth = depth_of(user_id)?;
-                let sponsor_depth = depth_of(sponsor_id)?;
-                (sponsor_depth >= depth).then_some(
-                    SnapshotConsistencyError::TrueSponsorBelowMember {
-                        user_id,
-                        sponsor_id,
-                        stream_id,
-                        depth,
-                        sponsor_depth,
-                    },
-                )
-            });
-            if let Some(err) = found {
-                lowest = Some(user_id);
-                inverted = Some(err);
+            if let Some(err) = inverted {
+                return Err(err);
             }
-        }
-        if let Some(err) = inverted {
-            return Err(err);
-        }
 
-        if let Some(user_id) = self.lowest_outside_a_join_order() {
-            return Err(SnapshotConsistencyError::JoinOrderCycle { user_id });
+            if let Some(user_id) = self.lowest_outside_a_join_order() {
+                return Err(SnapshotConsistencyError::JoinOrderCycle { user_id });
+            }
         }
 
         let not_strictly_ascending = |ids: &Vec<u32>| ids.windows(2).any(|pair| pair[0] >= pair[1]);
@@ -4373,5 +4399,87 @@ mod tests {
             assert_eq!(op(&mut engine), Err(StreamlineError::NoSettings), "{name}");
             assert_eq!(serde_json::to_value(&engine).unwrap(), before, "{name}");
         }
+    }
+
+    /// The same structure with its settings removed.
+    fn stripped(engine: &StreamlineEngine) -> StreamlineEngine {
+        let mut json = serde_json::to_value(engine).unwrap();
+        json.as_object_mut().unwrap().remove("config").unwrap();
+        serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn a_true_sponsor_below_their_recruit_is_refused_only_with_settings() {
+        let mut engine = chain_of(&[(2, 1), (3, 2)]);
+        engine.true_sponsors.remove(&test_uuid(3));
+        engine.true_sponsors.insert(test_uuid(2), test_uuid(3));
+
+        assert!(matches!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::TrueSponsorBelowMember { .. })
+        ));
+        assert_eq!(stripped(&engine).validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_join_order_cycle_is_refused_only_with_settings() {
+        // Stream 1 holds 1 then 3. Stream 2 holds 2 then 4.
+        let mut engine = chain_of(&[(3, 1)]);
+        engine.create_stream(test_uuid(2), 1005);
+        engine.user_streams.insert(test_uuid(4), Vec::new());
+        seat_below(&mut engine, 2, 4, 2);
+        engine.true_sponsors.clear();
+        engine.true_sponsors.insert(test_uuid(1), test_uuid(4));
+        engine.true_sponsors.insert(test_uuid(2), test_uuid(3));
+
+        assert!(matches!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::JoinOrderCycle { .. })
+        ));
+        assert_eq!(stripped(&engine).validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_frozen_owned_stream_is_accepted_without_settings() {
+        let mut engine = chain_of(&[(2, 1)]);
+        engine.config.as_mut().unwrap().freeze_on_demotion = FreezeOnDemotion::NoEffect;
+        engine.streams.get_mut(&1).unwrap().frozen = true;
+
+        assert_eq!(
+            engine.validate_restored(),
+            Err(SnapshotConsistencyError::FrozenStreamUnderNoEffect { stream_id: 1 })
+        );
+        assert_eq!(stripped(&engine).validate_restored(), Ok(()));
+    }
+
+    #[test]
+    fn a_sponsor_link_that_skips_a_seat_is_refused_only_without_settings() {
+        let engine = chain_of(&[(2, 1), (3, 1)]);
+
+        assert_eq!(engine.validate_restored(), Ok(()));
+        assert_eq!(
+            stripped(&engine).validate_restored(),
+            Err(SnapshotConsistencyError::SponsorNotDirectlyAbove {
+                stream_id: 1,
+                user_id: test_uuid(3),
+                above: Some(test_uuid(2)),
+                sponsor: Some(test_uuid(1)),
+            })
+        );
+    }
+
+    #[test]
+    fn a_lone_empty_stream_is_refused_only_without_settings() {
+        let engine = StreamlineEngine::new(default_config(), 1000);
+
+        assert_eq!(engine.validate_restored(), Ok(()));
+        assert_eq!(
+            stripped(&engine).validate_restored(),
+            Err(SnapshotConsistencyError::EmptyOwnerlessStream {
+                stream_id: 1,
+                stream_count: 1,
+                member_count: 0,
+            })
+        );
     }
 }

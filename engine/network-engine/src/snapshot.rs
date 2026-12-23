@@ -349,6 +349,18 @@ pub enum SnapshotConsistencyError {
     },
 
     #[error(
+        "stream {stream_id} holds {user_id} below {}; their sponsor in that stream is {}",
+        .above.map_or_else(|| "nobody".to_string(), |u| u.to_string()),
+        .sponsor.map_or_else(|| "nobody".to_string(), |u| u.to_string())
+    )]
+    SponsorNotDirectlyAbove {
+        stream_id: u32,
+        user_id: Uuid,
+        above: Option<Uuid>,
+        sponsor: Option<Uuid>,
+    },
+
+    #[error(
         "stream {stream_id} names {owner_id} as its owner; its tree's root is {}",
         .root.map_or_else(|| "empty".to_string(), |r| r.to_string())
     )]

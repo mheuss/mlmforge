@@ -144,7 +144,7 @@
 - The Rust lockfile moves `rustix` to 1.1.7, which has the fix for RUSTSEC-2026-0486. It moves `pin-project-lite` to 0.2.19, because 0.2.17 was yanked.
 - The Rust engine uses `jiff` for dates in place of `chrono`. `chrono` is unmaintained (RUSTSEC-2026-0543). The engine now accepts a plan's `start_date` only as a padded `YYYY-MM-DD` date. It used to accept forms such as `2026-7-4`. The engine still writes the date as `YYYY-MM-DD`. A signal's `timestamp` is still RFC 3339 in UTC, ending in `Z`. It can now carry any number of fractional digits from 0 to 9. (MLM-1319)
 - Every structure in a compensation plan needs an `id`. It is a lowercase hyphenated UUID, not all zeros, and unique in the plan. The Go pipeline and `load_plan` refuse a plan that breaks this. The error names the structure when the plan can be read that far. A plan written before this change needs an `id` added to each structure, which changes the plan's hash. (MLM-774)
-- `load_plan` reads the plan's version before the rest of the plan. A malformed plan with a readable version other than 2 now gets `UNSUPPORTED_PLAN_VERSION`. It used to get `INVALID_PLAN`. (MLM-774)
+- `load_plan` reads the plan's `version` field before the rest of the plan. A malformed plan with a readable `version` other than 2 now gets `UNSUPPORTED_PLAN_VERSION`. It used to get `INVALID_PLAN`. (MLM-774)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

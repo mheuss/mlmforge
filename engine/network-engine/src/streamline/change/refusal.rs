@@ -25,7 +25,7 @@ pub enum StreamStepRefusal {
     StreamIdNotNext { first: u32, next: u32 },
     #[error("count is 0")]
     StreamCountZero,
-    #[error("the change set opens {opened} streams; the limit is {limit}")]
+    #[error("the change set opens {opened} streams by this step; the limit is {limit}")]
     TooManyStreamsOpened { opened: u64, limit: u32 },
     #[error("the step needs {needed} new stream ids; {left} are left")]
     StreamIdsExhausted { needed: u32, left: u32 },

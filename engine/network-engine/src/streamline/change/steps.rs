@@ -576,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn one_change_set_can_open_exactly_the_limit() {
+    fn one_change_set_can_open_the_limit_and_no_more() {
         let limit = MAX_STREAMS_OPENED_PER_CHANGE;
         let mut engine = StreamlineEngine::without_settings();
 
@@ -584,6 +584,17 @@ mod tests {
 
         assert_eq!(engine.stream_count(), limit as usize);
         assert_eq!(engine.state().next_stream_id, limit + 1);
+        assert_eq!(
+            engine
+                .apply_stream_change(&[
+                    open(limit + 1, 2, 1),
+                    open(limit + 3, limit, 1),
+                    open(0, 1, 1),
+                ])
+                .unwrap_err()
+                .to_string(),
+            "step 1 (open_streams) refused: the change set opens 65538 streams by this step; the limit is 65536"
+        );
     }
 
     #[test]

@@ -120,6 +120,7 @@
       "type": "unilevel",
       "config": {
         "compression": null,
+        "id": "5a000000-0000-4000-8000-000000000001",
         "level_commission": {
           "broad_commission_percent": 0.4,
           "commissionable_depth": 5,
@@ -146,6 +147,7 @@
     {
       "type": "streamline",
       "config": {
+        "id": "5a000000-0000-4000-8000-000000000002",
         "name": "StreamlineTree",
         "streamline_commission": {
           "commissionable_depth": 10,

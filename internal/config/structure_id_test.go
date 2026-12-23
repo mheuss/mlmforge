@@ -207,3 +207,39 @@ func TestEachRepeatOfASharedIDIsReportedAgainstTheFirstStructure(t *testing.T) {
 	assert.Equal(t, "/structures/2/id", errs[1].Path)
 	assert.Contains(t, errs[1].Message, `structures "Primary" and "Third" `)
 }
+
+func TestEachStructureTypeSendsItsIDToTheEngine(t *testing.T) {
+	const id = "0b7e1c52-93d4-4f0a-8a6b-2f1de0c9a774"
+	for kind, plan := range plansByType {
+		t.Run(kind, func(t *testing.T) {
+			whole := readFixture(t, plan.fixture)
+			at := structureIndex(t, whole, plan.structure)
+			line := regexp.MustCompile(`(?m)^(  - name: ` + plan.structure + `\n    id: )\S+`)
+			changed := line.ReplaceAll(whole, []byte("${1}"+id))
+
+			engineJSON, errs := loadPlan(t, changed)
+
+			require.False(t, hasErrors(errs), "errors: %v", errs)
+			var sent struct {
+				Structures []struct {
+					Type   string
+					Config struct{ ID, Name string }
+				}
+			}
+			require.NoError(t, json.Unmarshal(engineJSON, &sent))
+			assert.Equal(t, kind, sent.Structures[at].Type)
+			assert.Equal(t, plan.structure, sent.Structures[at].Config.Name)
+			assert.Equal(t, id, sent.Structures[at].Config.ID)
+		})
+	}
+}
+
+func TestAnUnquotedStructureIDOfOnlyDigitsLoads(t *testing.T) {
+	const id = "12345678-1234-4234-8234-123456789012"
+	doc := replaceInYAML(t, readFixture(t, "valid/minimal-unilevel.yaml"), "id: "+firstStructureID, "id: "+id)
+
+	engineJSON, errs := loadPlan(t, doc)
+
+	require.False(t, hasErrors(errs), "errors: %v", errs)
+	assert.Contains(t, string(engineJSON), `"id":"`+id+`"`)
+}

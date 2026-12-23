@@ -102,3 +102,17 @@ func TestEveryContractPlanFixtureGivesEachStructureItsOwnID(t *testing.T) {
 	}
 	require.NotZero(t, plans, "no contract fixture loads a plan")
 }
+
+func TestEveryGeneratedPlanFixtureGivesEachStructureItsOwnID(t *testing.T) {
+	generated, err := filepath.Glob(filepath.Join("..", "..", "engine", "testdata", "config_contract", "fixtures", "*.json"))
+	require.NoError(t, err)
+	require.NotEmpty(t, generated)
+	for _, path := range generated {
+		text, err := os.ReadFile(path)
+		require.NoError(t, err)
+		var plan enginePlanIDs
+		require.NoError(t, json.Unmarshal(text, &plan), path)
+		require.NotEmpty(t, plan.ids(), path)
+		checkStructureIDs(t, path, plan.ids())
+	}
+}

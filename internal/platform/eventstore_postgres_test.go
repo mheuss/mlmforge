@@ -2,15 +2,18 @@ package platform
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -461,4 +464,30 @@ func TestPostgresAppend_UnconditionalAppendWaitingOnARowReturnsWhenItsContextIsC
 	events, err := NewPostgresEventStore(base).ReadStream(ctx, stream, 0, 0)
 	require.NoError(t, err)
 	assert.Empty(t, events, "events in %s after the cancelled append and the blocker's rollback", stream)
+}
+
+func TestPostgresAppend_AStreamNameTooLongForTheIndexIsNotAVersionConflict(t *testing.T) {
+	store := newTestPostgresStore(t)
+	// Random, because Postgres compresses a repetitive name to fit the index.
+	raw := make([]byte, 2250)
+	_, err := rand.NewChaCha8([32]byte{}).Read(raw)
+	require.NoError(t, err)
+	stream := "long-" + base64.RawStdEncoding.EncodeToString(raw)
+
+	for _, expected := range []int64{-1, 0} {
+		t.Run(fmt.Sprintf("expected version %d", expected), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			err := store.Append(ctx, stream, expected, []NewEvent{{ID: uuid.NewString(), Type: "Refused", Payload: json.RawMessage(`{}`)}})
+
+			assert.NoError(t, ctx.Err(), "the append's context when the append returned")
+			var ce *ConcurrencyError
+			assert.False(t, errors.As(err, &ce), "the append returned a *ConcurrencyError: %+v", ce)
+			var pgErr *pgconn.PgError
+			require.ErrorAs(t, err, &pgErr)
+			assert.Equal(t, "54000", pgErr.Code, "SQLSTATE of the refusal")
+			assert.Equal(t, "events_stream_version_key", pgErr.ConstraintName, "constraint the refusal names")
+		})
+	}
 }

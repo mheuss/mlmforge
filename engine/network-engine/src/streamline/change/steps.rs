@@ -165,7 +165,6 @@ fn set_owner(
 ) -> Result<(), StreamStepRefusal> {
     let named = distinct("stream_ids", stream_ids)?;
     require_streams(engine, stream_ids)?;
-    // A nil owner would read back as no owner.
     if owner_id.is_some_and(|owner| owner.is_nil()) {
         return Err(StreamStepRefusal::NilUserId);
     }
@@ -272,6 +271,13 @@ fn check_sponsor(
     }
     if !engine.user_streams.contains_key(&sponsor_id) {
         return Err(StreamStepRefusal::SponsorNotFound(sponsor_id));
+    }
+    // Only a recruit who sponsors someone can be above the sponsor.
+    if !recruits
+        .iter()
+        .any(|user_id| engine.recruits.contains_key(user_id))
+    {
+        return Ok(());
     }
     let mut above = engine.true_sponsor(sponsor_id);
     // Bounded by the record, so a damaged one cannot spin here.
@@ -482,6 +488,53 @@ mod tests {
         assert_eq!(checked, Ok(()));
         assert_eq!(snapshot(&engine), before);
         assert_sound(&engine);
+    }
+
+    #[test]
+    fn checking_one_step_alone_puts_back_everything_it_wrote() {
+        let mut gap = three_streams();
+        gap.apply_stream_change(&[leave(3)]).unwrap();
+        for (mut engine, step) in [
+            (three_streams(), open(4, 2, 1)),
+            (three_streams(), open(4, 1, 9)),
+            (three_streams(), join(9, 1, Some(3))),
+            (gap, join(9, 1, None)),
+            (three_streams(), leave(3)),
+            (three_streams(), set_sponsor(&[3], Some(1))),
+            (three_streams(), set_sponsor(&[3], None)),
+            (three_streams(), freeze(&[1])),
+            (three_streams(), unfreeze(&[2])),
+        ] {
+            let before = snapshot(&engine);
+
+            let checked = engine.check_stream_change(std::slice::from_ref(&step));
+
+            assert_eq!(checked, Ok(()), "{step:?}");
+            assert_eq!(snapshot(&engine), before, "{step:?}");
+            assert_sound(&engine);
+        }
+    }
+
+    #[test]
+    fn a_refused_set_puts_back_both_owners_of_a_stream() {
+        let mut engine = three_streams();
+        let before = snapshot(&engine);
+
+        let refused = engine.apply_stream_change(&[set_owner(&[1], Some(2)), leave(9)]);
+
+        assert!(refused.is_err());
+        assert_eq!(snapshot(&engine), before);
+    }
+
+    #[test]
+    fn one_change_set_can_open_exactly_the_limit() {
+        let limit = MAX_STREAMS_OPENED_PER_CHANGE;
+        let mut engine = StreamlineEngine::without_settings();
+
+        engine.apply_stream_change(&[open(1, limit, 1)]).unwrap();
+
+        assert_eq!(engine.stream_count(), limit as usize);
+        assert_eq!(engine.state().next_stream_id, limit + 1);
     }
 
     #[test]

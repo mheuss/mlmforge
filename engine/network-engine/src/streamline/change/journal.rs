@@ -63,14 +63,14 @@ impl StreamJournal {
         self.opened += 1;
     }
 
-    /// Records a person's stream list before the caller changes it.
+    /// Records a person's stream list.
     pub(super) fn record_user_streams(&mut self, engine: &StreamlineEngine, user_id: Uuid) {
         self.user_streams
             .entry(user_id)
             .or_insert_with(|| engine.user_streams.get(&user_id).cloned());
     }
 
-    /// Records an owner's stream list before the caller changes it.
+    /// Records an owner's stream list.
     pub(super) fn record_stream_owners(&mut self, engine: &StreamlineEngine, owner_id: Uuid) {
         self.stream_owners
             .entry(owner_id)
@@ -108,7 +108,7 @@ impl StreamJournal {
         {
             Some(held) => edit(stream, &mut held.tree),
             None => {
-                // An undo drops an opened stream whole, so this journal is thrown away.
+                // This journal is never restored.
                 let mut unread = Journal::start(stream.tree.arena());
                 edit(stream, &mut unread);
             }

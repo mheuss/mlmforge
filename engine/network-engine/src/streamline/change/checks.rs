@@ -171,6 +171,14 @@ mod tests {
                 owner_not_on_top(2, 1),
             ),
             (
+                vec![freeze(&[1]), no_owner(1), set_owner(&[3], Some(1))],
+                FinalRefusal::OwnerNotOnTop {
+                    stream_id: 3,
+                    owner_id: u(1),
+                    top: u(2),
+                },
+            ),
+            (
                 vec![freeze(&[1]), leave(1), close(&[2]), no_owner(1)],
                 FinalRefusal::FrozenWithoutOwner(1),
             ),
@@ -203,17 +211,25 @@ mod tests {
 
     #[test]
     fn a_departed_sponsor_is_reported_before_a_second_seat() {
-        let steps = [open(4, 1, 3), leave(1), close(&[2]), set_owner(&[1], None)];
-
-        assert_eq!(
-            below_the_top_twice().check_stream_change(&steps),
-            Err(StreamChangeError::FinalStateRefused(
-                FinalRefusal::LeaverStillSponsors {
-                    user_id: u(1),
-                    recruit_id: u(2),
-                }
-            ))
-        );
+        let lower_leaver = vec![open(4, 1, 3), leave(1), close(&[2]), set_owner(&[1], None)];
+        let higher_leaver = vec![
+            join(4, 1, None),
+            join(5, 1, Some(4)),
+            leave(4),
+            open(4, 1, 3),
+        ];
+        for (steps, leaver, recruit) in [(lower_leaver, 1, 2), (higher_leaver, 4, 5)] {
+            assert_eq!(
+                below_the_top_twice().check_stream_change(&steps),
+                Err(StreamChangeError::FinalStateRefused(
+                    FinalRefusal::LeaverStillSponsors {
+                        user_id: u(leaver),
+                        recruit_id: u(recruit),
+                    }
+                )),
+                "{steps:?}"
+            );
+        }
     }
 
     #[test]

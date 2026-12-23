@@ -99,7 +99,7 @@ func TestPostgresCases_AChangeThatWaitsForAnotherSeesWhatItLeft(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		first, second change
-		secondErr     string // what the second one's error ends with, or empty
+		secondErr     string // what the second one's error contains, or empty
 		outcome       CaseOutcome
 		history       []CaseEntryKind
 		open          int

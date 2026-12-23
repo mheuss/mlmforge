@@ -304,8 +304,8 @@ func withdrawal(by CaseActor, reason string) (CaseNotice, error) {
 
 // inTx runs change in one READ COMMITTED transaction.
 func (s *PostgresCases) inTx(ctx context.Context, change func(tx pgx.Tx) error) error {
-	// At REPEATABLE READ, a change that waits for another one's lock gets a
-	// serialization error in place of the row the other left.
+	// At REPEATABLE READ, a change that waits for one that updates the case gets
+	// a serialization error in place of the updated row.
 	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, change)
 }
 

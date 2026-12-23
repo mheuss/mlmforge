@@ -60,7 +60,7 @@ type CaseActor struct {
 
 // CaseNotice is one fact about a person's wait for a place in a tree.
 type CaseNotice struct {
-	Kind          CaseEntryKind // any kind but EntryWithdrawn
+	Kind          CaseEntryKind // Handle takes any kind but EntryWithdrawn
 	TreeID        string
 	UserID        string    // empty for EntryUndone
 	SponsorID     string    // the sponsor the fact names, or empty
@@ -89,7 +89,7 @@ type Case struct {
 	ClosedAt        time.Time // zero while the case is open
 	ClosedByEventID string    // empty while the case is open, and when it was withdrawn
 	Outcome         CaseOutcome
-	SponsorWaiting  bool // the sponsor has an open case in the same tree
+	SponsorWaiting  bool // a sponsor other than the person has an open case in the same tree
 }
 
 // CaseEntry is one line of a case's history.

@@ -56,8 +56,8 @@ func runArgs(root *cobra.Command, args []string) int {
 // confirmed to match it.
 const exitNotCurrent = 3
 
-// exitRefusalNotRecorded is the exit code for a refused write whose refusal
-// was not confirmed as recorded.
+// exitRefusalNotRecorded is the exit code for a refusal whose save was not
+// confirmed.
 const exitRefusalNotRecorded = 4
 
 // exitCodeError carries an exit code other than 1.

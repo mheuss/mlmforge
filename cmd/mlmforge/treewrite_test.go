@@ -565,7 +565,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 				"%s help", c.Name())
 			assert.Contains(t, c.Long, "Exits 1 when no append was confirmed.", "%s help", c.Name())
 			recorded := []string{"That refusal is recorded as a placement.refused event.",
-				"Exits 4 when that refusal was not confirmed as recorded."}
+				"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4."}
 			for _, sentence := range recorded {
 				if slices.Contains([]string{"place", "place-from-tank", "remove"}, c.Name()) {
 					assert.Contains(t, c.Long, sentence, "%s help", c.Name())

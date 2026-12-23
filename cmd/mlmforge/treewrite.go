@@ -224,11 +224,11 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 			"Unilevel trees take --parent-id and no --position. Binary trees need both. A matrix tree takes both or neither. Slots count from 0. " +
 			"With neither, the user takes the first open slot below --sponsor-id, searched breadth-first. " +
 			"It prints the parent and the slot the event records. A unilevel tree has no slot. " +
-			"A user who is not in the tree, under a sponsor who is not in it, is refused with SPONSOR_NOT_IN_TREE. " +
+			"A user who is in neither the tree nor its holding tank, under a sponsor who is not in the tree, is refused with SPONSOR_NOT_IN_TREE. " +
 			"That refusal is recorded as a placement.refused event. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. " +
-			"Exits 4 when that refusal was not confirmed as recorded.",
+			"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -291,7 +291,7 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 			"It prints the parent and the slot the event records. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. " +
-			"Exits 4 when that refusal was not confirmed as recorded.",
+			"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -384,7 +384,7 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 			"The exception is a removal whose tombstone matched fewer active rows than the users the event removes. " +
 			"That case exits 3 even when the store was observed current. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. " +
-			"Exits 4 when that refusal was not confirmed as recorded.",
+			"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {

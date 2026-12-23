@@ -146,7 +146,18 @@ func TestStepRule_ReadsTheSharedFixturesMessage(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(data, &fixture))
 
-	assert.Equal(t, "USER_NOT_FOUND", stepRule(fixture.ExpectedResponse.Error.MessageContains+": why"))
+	assert.Equal(t, "USER_NOT_FOUND", stepRule(fixture.ExpectedResponse.Error.MessageContains))
+}
+
+func TestStepRule_ReadsEachStepKindAtAnyIndex(t *testing.T) {
+	for i, kind := range []string{StepPlaceRoot, StepPlace, StepMove, StepDetachLeaf, StepDetachNode, StepDetachSubtree, StepSetSponsor} {
+		t.Run(kind, func(t *testing.T) {
+			for _, index := range []int{i, i + 10, i + 100} {
+				message := fmt.Sprintf("step %d (%s) refused: USER_NOT_FOUND: why", index, kind)
+				assert.Equal(t, "USER_NOT_FOUND", stepRule(message), message)
+			}
+		})
+	}
 }
 
 func TestPositionCode(t *testing.T) {

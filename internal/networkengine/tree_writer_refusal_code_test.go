@@ -245,10 +245,11 @@ func TestTreeWriter_ARefusalThatWasNotRecordedKeepsItsCode(t *testing.T) {
 	}
 }
 
-// brokenTreeAnswers are engine answers a refused request can also get.
-var brokenTreeAnswers = map[string]*EngineError{
-	"a refused step": stepRefused("SPONSOR_NOT_FOUND"),
-	"no such user":   {Code: engineCodeUserNotFound, Message: "user x not found in tree"},
+// brokenTreeAnswers are errors for a load or catch-up to fail with.
+var brokenTreeAnswers = map[string]error{
+	"a refused step":   stepRefused("SPONSOR_NOT_FOUND"),
+	"no such user":     &EngineError{Code: engineCodeUserNotFound, Message: "user x not found in tree"},
+	"a policy refusal": &PolicyRefusal{Code: policyCodeUserInHoldingTank, Message: "why"},
 }
 
 func TestTreeWriter_AFailedLoadOrCatchUpCarriesNoCode(t *testing.T) {
@@ -284,7 +285,6 @@ func TestTreeWriter_AFailedLoadOrCatchUpCarriesNoCode(t *testing.T) {
 	}
 	for name, setup := range writes {
 		for stage, broken := range stages {
-			// A rejection takes the stream's last event as its subject. It redelivers none before it.
 			if name == "reject" && stage == "catch-up" {
 				continue
 			}

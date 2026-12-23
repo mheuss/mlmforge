@@ -723,7 +723,7 @@ mod tests {
         }
     }
 
-    /// One sample of each listed variant. A variant with no row does not compile.
+    /// One sample of each listed variant.
     macro_rules! every_variant {
         ($($pattern:pat => $sample:expr),+ $(,)?) => {{
             let samples = vec![$({
@@ -825,7 +825,12 @@ mod tests {
             .iter()
             .filter(|e| a_step_can_raise(e))
             .map(tree_error_code)
-            .chain(step_rules.iter().filter_map(StepRefusal::rule_code))
+            .chain(
+                step_rules
+                    .iter()
+                    .filter(|r| !matches!(r, StepRefusal::Tree(_)))
+                    .map(|r| r.rule_code().expect("a step rule has a code")),
+            )
             .collect();
 
         let listed: Vec<String> = serde_json::from_str(include_str!(

@@ -189,6 +189,50 @@ func TestDeliveryState_OneSubscriberDoesNotTouchAnother(t *testing.T) {
 	}
 }
 
+func TestDeliveryState_StartAndFinishQueuedBehindAnotherRunSucceed(t *testing.T) {
+	tests := []struct {
+		name   string
+		exists bool
+		other  string
+		queued func(ctx context.Context, s *deliveryState) error
+	}{
+		{"start", false, `INSERT INTO event_subscriptions (subscriber, position) VALUES ($1, 5)`, func(ctx context.Context, s *deliveryState) error {
+			_, err := s.start(ctx, testSubscriber)
+			return err
+		}},
+		{"finish", true, `UPDATE event_subscriptions SET position = 5 WHERE subscriber = $1`, func(ctx context.Context, s *deliveryState) error {
+			return s.finish(ctx, testSubscriber)
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			onEachIsolation(t, func(t *testing.T, base *pgxpool.Pool, isolation string) {
+				ctx := t.Context()
+				if tc.exists {
+					_, err := (&deliveryState{pool: base}).start(ctx, testSubscriber)
+					require.NoError(t, err)
+				}
+				pool, app := isolationPool(t, isolation)
+				other, err := base.Begin(ctx)
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = other.Rollback(context.Background()) })
+				_, err = other.Exec(ctx, tc.other, testSubscriber)
+				require.NoError(t, err)
+
+				done := make(chan error, 1)
+				go func() { done <- tc.queued(ctx, &deliveryState{pool: pool}) }()
+				waitForAppLockWaiters(t, base, app, 1)
+				require.NoError(t, other.Commit(ctx))
+
+				require.NoError(t, receiveWithin(t, done, 10*time.Second, "the queued call"))
+				position, finished := savedPosition(t, base)
+				assert.Equal(t, int64(5), position)
+				assert.Equal(t, tc.name == "finish", finished, "last_finished_at is set")
+			})
+		})
+	}
+}
+
 func TestDeliveryState_AdvanceParksAtTheNewPosition(t *testing.T) {
 	s, pool := startedState(t)
 

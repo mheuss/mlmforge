@@ -30,9 +30,17 @@ type deliveryState struct {
 	pool *pgxpool.Pool
 }
 
+// execReadCommitted runs one statement at READ COMMITTED, whatever the pool's default.
+func (s *deliveryState) execReadCommitted(ctx context.Context, sql string, args ...any) error {
+	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, sql, args...)
+		return err
+	})
+}
+
 // start creates the subscriber's row if it has none, and returns its saved position.
 func (s *deliveryState) start(ctx context.Context, subscriber string) (int64, error) {
-	_, err := s.pool.Exec(ctx,
+	err := s.execReadCommitted(ctx,
 		`INSERT INTO event_subscriptions (subscriber, position) VALUES ($1, 0) ON CONFLICT (subscriber) DO NOTHING`, subscriber)
 	if err != nil {
 		return 0, fmt.Errorf("create the subscription row: %w", err)
@@ -109,7 +117,7 @@ func (s *deliveryState) recordRetry(ctx context.Context, subscriber, eventID str
 
 // finish records that a run reached its end.
 func (s *deliveryState) finish(ctx context.Context, subscriber string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE event_subscriptions SET last_finished_at = clock_timestamp() WHERE subscriber = $1`, subscriber)
+	err := s.execReadCommitted(ctx, `UPDATE event_subscriptions SET last_finished_at = clock_timestamp() WHERE subscriber = $1`, subscriber)
 	if err != nil {
 		return fmt.Errorf("save the time the run finished: %w", err)
 	}

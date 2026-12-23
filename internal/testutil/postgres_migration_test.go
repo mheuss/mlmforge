@@ -469,7 +469,7 @@ func TestMigrations_ParkedEventsIndexCoversOnlyUnresolvedRows(t *testing.T) {
 		t.Skip("Postgres container not available")
 	}
 	assert.True(t, sharedRowExists(t, `SELECT 1 FROM pg_indexes WHERE indexname = 'idx_event_deliveries_parked_open'
-		AND indexdef LIKE '%(subscriber, ordering_key, "position") WHERE (state <> ''resolved''::text)'`))
+		AND indexdef LIKE '%(subscriber) WHERE (state <> ''resolved''::text)'`))
 }
 
 func TestPostgresContainer_NewPool_TruncatesEventDelivery(t *testing.T) {

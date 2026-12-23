@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"time"
@@ -153,6 +154,28 @@ func TestDeliverer_AStuckKeyParksItsLaterEventsAndLetsOthersThrough(t *testing.T
 	position, finished := savedPosition(t, pool)
 	assert.Equal(t, int64(4), position)
 	assert.True(t, finished, "last_finished_at is null")
+}
+
+func TestDeliverer_ParksAKeyAsLongAsTheEventsTableTakes(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	// Random, because Postgres compresses a repeated key before it checks the size.
+	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	random := rand.New(rand.NewPCG(1, 2))
+	key := make([]byte, 2675)
+	for i := range key {
+		key[i] = letters[random.IntN(len(letters))]
+	}
+	long := "tree-" + string(key)
+	appendTestEvents(t, store, long, "tree-b")
+	r := &recorder{respond: refuseStream(long, errors.New("boom"))}
+
+	report, err := d.Run(context.Background(), r.subscriber())
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, report.Handled)
+	assert.Equal(t, 1, report.Parked)
+	position, _ := savedPosition(t, pool)
+	assert.Equal(t, int64(2), position)
 }
 
 func TestDeliverer_APanicParksItsKeyAndLetsOthersThrough(t *testing.T) {
@@ -429,21 +452,27 @@ func TestDeliverer_ACancelledRetryLeavesItsRowAsItWas(t *testing.T) {
 
 type tracedSQLKey struct{}
 
-// cancelAfter is a pgx tracer that calls cancel when a statement containing sql ends.
-type cancelAfter struct {
+// cancelAfterCommitOf is a pgx tracer that calls cancel when the commit after a statement containing sql ends.
+type cancelAfterCommitOf struct {
 	sql    string
 	cancel context.CancelFunc
+	ran    bool
 	fired  int
 }
 
-func (c *cancelAfter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+func (c *cancelAfterCommitOf) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	return context.WithValue(ctx, tracedSQLKey{}, data.SQL)
 }
 
-func (c *cancelAfter) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
-	if sql, _ := ctx.Value(tracedSQLKey{}).(string); strings.Contains(sql, c.sql) {
+func (c *cancelAfterCommitOf) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	sql, _ := ctx.Value(tracedSQLKey{}).(string)
+	if c.ran && sql == "commit" {
+		c.ran = false
 		c.fired++
 		c.cancel()
+	}
+	if strings.Contains(sql, c.sql) {
+		c.ran = true
 	}
 }
 
@@ -452,7 +481,7 @@ func TestDeliverer_AContextThatEndsAfterTheLastEventIsReported(t *testing.T) {
 	appendTestEvents(t, store, "tree-a")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	tracer := &cancelAfter{sql: "last_finished_at", cancel: cancel}
+	tracer := &cancelAfterCommitOf{sql: "last_finished_at", cancel: cancel}
 	cfg := base.Config()
 	cfg.ConnConfig.Tracer = tracer
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
@@ -464,7 +493,7 @@ func TestDeliverer_AContextThatEndsAfterTheLastEventIsReported(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Nil(t, report.Open)
-	assert.Equal(t, 1, tracer.fired, "statements that ended the context")
+	assert.Equal(t, 1, tracer.fired, "commits that ended the context")
 	_, finished := savedPosition(t, base)
 	assert.True(t, finished, "last_finished_at is null")
 }

@@ -22,7 +22,8 @@ type Subscriber struct {
 	Categories []string // Stream categories to receive. One added later starts from the saved position
 
 	// Handle returns nil once the event is handled. It must accept the same
-	// event twice, and must return when ctx ends.
+	// event twice, and must return when ctx ends. It must release every
+	// connection it takes on every path, a panic included.
 	Handle func(ctx context.Context, e Event) error
 }
 

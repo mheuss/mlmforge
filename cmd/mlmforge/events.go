@@ -80,9 +80,18 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarge
 		return connectError(fmt.Errorf("connect to the database: %w", err), target)
 	}
 	deliverer := platform.NewDeliverer(platform.NewPostgresEventStore(pool), pool, target.url)
-	var errs []error
+	subs := make([]platform.Subscriber, 0, len(subscribers))
+	names := make(map[string]bool, len(subscribers))
 	for _, build := range subscribers {
 		sub := build(pool)
+		if names[sub.Name] {
+			return fmt.Errorf("more than one subscriber is named %q; no subscriber was run", sub.Name)
+		}
+		names[sub.Name] = true
+		subs = append(subs, sub)
+	}
+	var errs []error
+	for _, sub := range subs {
 		if err := ctx.Err(); err != nil {
 			errs = append(errs, fmt.Errorf("%s was not run: %w", sub.Name, err))
 			continue

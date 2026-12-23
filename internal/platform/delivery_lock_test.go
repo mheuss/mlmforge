@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"runtime/debug"
 	"testing"
 	"time"
 
@@ -33,7 +34,16 @@ func deliveryLockSessions(t *testing.T) int {
 	return n
 }
 
+// stopCollecting turns the garbage collector off for the test. A collected
+// connection closes itself, which would hide a missing Close.
+func stopCollecting(t *testing.T) {
+	t.Helper()
+	old := debug.SetGCPercent(-1)
+	t.Cleanup(func() { debug.SetGCPercent(old) })
+}
+
 func TestTryDeliveryLock_ExcludesOnlyTheSameSubscriber(t *testing.T) {
+	stopCollecting(t)
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
@@ -51,6 +61,7 @@ func TestTryDeliveryLock_ExcludesOnlyTheSameSubscriber(t *testing.T) {
 }
 
 func TestTryDeliveryLock_HoldsItsKeyUntilReleasedEvenWhenItsContextEnds(t *testing.T) {
+	stopCollecting(t)
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
@@ -96,6 +107,7 @@ func TestReleaseDeliveryLock_ReportsALockTheSessionDoesNotHold(t *testing.T) {
 }
 
 func TestTryDeliveryLock_AFailedLockQueryLeavesNoSession(t *testing.T) {
+	stopCollecting(t)
 	dsn := newResetDatabase(t)
 	conn, err := pgx.Connect(context.Background(), dsn)
 	require.NoError(t, err)

@@ -22,5 +22,5 @@ CREATE TABLE event_deliveries_parked (
 );
 
 CREATE INDEX idx_event_deliveries_parked_open
-    ON event_deliveries_parked (subscriber, ordering_key, position)
+    ON event_deliveries_parked (subscriber)
     WHERE state <> 'resolved';

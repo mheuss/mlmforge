@@ -211,6 +211,22 @@ func TestEventsDeliver_ASignalEndsTheRunAndSavesNothingForTheEventInHand(t *test
 	}
 }
 
+func TestEventsDeliver_ARepeatedSubscriberNameRunsNoSubscriber(t *testing.T) {
+	pool, _ := seedEvents(t, "tree-a")
+	handled := 0
+	count := func(context.Context, platform.Event) error { handled++; return nil }
+
+	out, err := runEventsCmd(t, []subscriberFor{answering("first", count), answering("second", count), answering("first", count)},
+		"deliver", "--db-url", pgContainer.DSN)
+
+	require.EqualError(t, err, `more than one subscriber is named "first"; no subscriber was run`)
+	assert.Empty(t, out.stdout.String())
+	assert.Equal(t, 0, handled, "events handled")
+	var rows int
+	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM event_subscriptions").Scan(&rows))
+	assert.Equal(t, 0, rows, "event_subscriptions rows")
+}
+
 func TestEventsDeliver_ASignalNamesTheSubscribersItDidNotRun(t *testing.T) {
 	keepSignalAlive(t, syscall.SIGTERM)
 	seedEvents(t, "tree-a")

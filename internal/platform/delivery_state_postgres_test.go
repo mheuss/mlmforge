@@ -181,6 +181,19 @@ func TestDeliveryState_OneSubscriberDoesNotTouchAnother(t *testing.T) {
 	open, err = s.open(ctx, other)
 	require.NoError(t, err)
 	assert.Empty(t, open)
+	for subscriber, want := range map[string]int64{testSubscriber: 1, other: 2} {
+		position, err := s.start(ctx, subscriber)
+		require.NoError(t, err)
+		assert.Equal(t, want, position, "position returned for %s", subscriber)
+	}
+}
+
+func TestDeliveryState_AdvanceParksAtTheNewPosition(t *testing.T) {
+	s, pool := startedState(t)
+
+	require.NoError(t, s.advance(context.Background(), testSubscriber, 0, 3, parkedAt(9, ParkedNotReady, "")))
+
+	assert.Equal(t, []string{"a@3 not_ready"}, parkedRows(t, pool))
 }
 
 func TestDeliveryState_ACallQueuedBehindANewerSaveIsOvertaken(t *testing.T) {

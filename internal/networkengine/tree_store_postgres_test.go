@@ -784,3 +784,23 @@ func TestPostgresTreeStore_ARelocationChunkErrorNamesItsRows(t *testing.T) {
 func TestPostgresTreeStore_DefaultsToRemovalChunksOf25000Rows(t *testing.T) {
 	assert.Equal(t, 25_000, NewPostgresTreeStore(nil).chunk())
 }
+
+func TestConflictError_NeedsTheCodeAndTheIndexName(t *testing.T) {
+	indexes := map[string]error{
+		"idx_tree_nodes_tree_user":                   ErrActiveUserConflict,
+		"idx_tree_nodes_tree_parent_position_active": ErrSlotConflict,
+		"idx_tree_nodes_tree_root_active":            ErrRootConflict,
+		"idx_holding_tank_tree_user_active":          ErrTankConflict,
+	}
+	for index, want := range indexes {
+		t.Run(index, func(t *testing.T) {
+			pgError := func(code string) error {
+				return fmt.Errorf("insert: %w", &pgconn.PgError{Code: code, ConstraintName: index})
+			}
+
+			assert.Equal(t, want, conflictError(pgError("23505")), "a duplicate value")
+			assert.NoError(t, conflictError(pgError("54000")), "a value too large for the index")
+		})
+	}
+	assert.NoError(t, conflictError(&pgconn.PgError{Code: "23505", ConstraintName: "tree_nodes_pkey"}), "a duplicate of another key")
+}

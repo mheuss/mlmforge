@@ -22,7 +22,6 @@ func (f treeMembershipFunc) InTree(userID string) (bool, error) { return f(userI
 // tankMembershipFunc is a TankMembership from a function.
 type tankMembershipFunc func(userID string) (bool, error)
 
-// InTank calls f.
 func (f tankMembershipFunc) InTank(userID string) (bool, error) { return f(userID) }
 
 // takenSlotsFunc is a TakenSlots from a function.

@@ -172,13 +172,23 @@ upTo, err := source.SafePosition(ctx)
 if err != nil {
 	return err // try again later, not in a tight loop
 }
-events, err := source.ReadRange(ctx, []string{"tree"}, saved, upTo, batchSize)
+events, err := source.ReadRange(ctx, []string{"tree"}, saved, upTo, 100)
+if err != nil {
+	return err
+}
+for _, e := range events {
+	if err := handle(ctx, e); err != nil {
+		return err
+	}
+	saved = e.GlobalPosition
+}
+return savePosition(ctx, saved)
 ```
 
 **Notes:**
 - To act on another context's events, use UC-PLATFORM-005. It already does this.
 - Never save a position above `upTo`.
-- With a limit, a full batch can stop short of `upTo`. Save the last event's position then, not `upTo`.
+- Save the position of the last event handled. With a limit, a batch can stop short of `upTo`, and saving `upTo` would skip the rest.
 - In Postgres, `SafePosition` waits up to 2 seconds for open saves. New saves queue behind it.
 - Any code that inserts into the events table must take the shared append lock.
 - See "Safe Read Position" in `content/design-rationale/016-eventstore-design.md`.

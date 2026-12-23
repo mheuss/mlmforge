@@ -495,6 +495,48 @@ func TestPostgresContainer_NewPool_TruncatesEventDelivery(t *testing.T) {
 	}
 }
 
+func TestMigrations_CasesDownUp(t *testing.T) {
+	m := migrateShared(t)
+	tables := func() []bool {
+		var present []bool
+		for _, name := range []string{"cases", "case_entries"} {
+			present = append(present, sharedRowExists(t, `SELECT 1 FROM information_schema.tables
+				WHERE table_schema = 'public' AND table_name = $1`, name))
+		}
+		return present
+	}
+
+	require.Equal(t, []bool{true, true}, tables(), "tables present at head")
+	require.NoError(t, m.Migrate(16), "migrate down to version 16 (drops 000017)")
+	require.Equal(t, []bool{false, false}, tables(), "tables present after migrating down to 16")
+	require.NoError(t, m.Migrate(17), "migrate back up to version 17")
+	require.Equal(t, []bool{true, true}, tables(), "tables present after migrating up to 17")
+}
+
+func TestPostgresContainer_NewPool_TruncatesCases(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	seedPool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+	require.NoError(t, err)
+	defer seedPool.Close()
+	_, err = seedPool.Exec(context.Background(), `WITH opened AS (
+			INSERT INTO cases (kind, tree_id, user_id, enrolled_at, opened_at, opened_by_event_id, opened_position)
+			VALUES ('tank', gen_random_uuid(), gen_random_uuid(), now(), now(), gen_random_uuid(), 1)
+			RETURNING id, user_id, opened_by_event_id)
+		INSERT INTO case_entries (case_id, user_id, kind, event_id, happened_at)
+		SELECT id, user_id, 'tanked', opened_by_event_id, now() FROM opened`)
+	require.NoError(t, err)
+
+	freshPool := migrationContainer.NewPool(t)
+
+	for _, table := range []string{"cases", "case_entries"} {
+		var count int
+		require.NoError(t, freshPool.QueryRow(context.Background(), "SELECT count(*) FROM "+table).Scan(&count))
+		assert.Equal(t, 0, count, "%s rows after NewPool", table)
+	}
+}
+
 // TestMigrations_TreeNodesVersionsDownUp checks that the version columns are added going up and dropped going down.
 func TestMigrations_TreeNodesVersionsDownUp(t *testing.T) {
 	m := migrateShared(t)

@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS case_entries;
+DROP TABLE IF EXISTS cases;

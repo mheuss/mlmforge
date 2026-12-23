@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -286,6 +287,7 @@ func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
 	assert.Equal(t, "Skip every sponsor up the line who is in the holding tank, not only the direct one", flag.Usage)
 	assert.Equal(t, "false", flag.DefValue)
 	assert.Contains(t, cmd.Long, "When the search runs out of recorded sponsors, it refuses with NO_SURVIVING_SPONSOR. A refused user stays in the tank.")
+	assert.Contains(t, cmd.Long, "The NO_SURVIVING_SPONSOR refusal is recorded as a placement.refused event. The SPONSOR_IN_HOLDING_TANK refusal is not.")
 	assert.Contains(t, cmd.Long, "The user keeps the enrollment time their tank entry holds.")
 	assert.Contains(t, cmd.Long, "The tree must be a matrix. Give --parent-id and --position together, or neither. Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below their new sponsor, searched breadth-first.")
@@ -572,6 +574,14 @@ func TestTreeRemoveCmd_ExitsZeroForAProjectionThatReturnedNoError(t *testing.T) 
 func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 	var named []string
 	for _, c := range newTreeCmd().Commands() {
+		if slices.Contains([]string{"place", "place-from-tank", "remove"}, c.Name()) {
+			assert.Contains(t, c.Long, "refusal is recorded as a placement.refused event.", "%s help", c.Name())
+			assert.Contains(t, c.Long, "The exception is a placement.refused event that was not confirmed as recorded. "+
+				"That case exits 4. A refusal that was recorded exits 1.", "%s help", c.Name())
+		} else {
+			assert.NotContains(t, c.Long, "placement.refused", "%s help", c.Name())
+			assert.NotContains(t, strings.ToLower(c.Long), "exits 4", "%s help", c.Name())
+		}
 		switch c.Name() {
 		case "add-root", "place", "place-from-tank", "drop-from-tank", "remove", "move":
 			named = append(named, c.Name())
@@ -694,6 +704,45 @@ func TestTreePlaceCmd_ReportsAnUnknownOutcomeAheadOfItsCancellation(t *testing.T
 	require.ErrorAs(t, err, &unknown)
 	assert.Contains(t, out.stderr.String(), "whether the event was appended is unknown")
 	assert.NotContains(t, out.stderr.String(), "context ended")
+}
+
+func TestTreePlaceCmd_ReportsARefusalByWhetherItWasRecorded(t *testing.T) {
+	refusal := &networkengine.PolicyRefusal{Code: "SPONSOR_NOT_IN_TREE", Message: "sponsor s is not in the tree"}
+	for name, tc := range map[string]struct {
+		result networkengine.WriteResult
+		err    error
+		exit   int
+		stdout string
+	}{
+		"recorded": {
+			result: networkengine.WriteResult{Stream: "tree-t", Refusal: &networkengine.RecordedRefusal{Stream: "refusal-t", EventID: "e9"}},
+			err:    refusal, exit: 1, stdout: "recorded the refusal as event e9 in stream refusal-t\n",
+		},
+		"not recorded": {
+			result: networkengine.WriteResult{Stream: "tree-t"},
+			err: &networkengine.RefusalNotRecordedError{Stream: "refusal-t", EventID: "e9", Refusal: refusal,
+				SaveErr: errors.New("connection reset")},
+			exit: 4,
+		},
+	} {
+		for _, ended := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, context ended %t", name, ended), func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				if ended {
+					cancel()
+				}
+				w := &recordingWriter{result: tc.result, err: tc.err}
+
+				out, err := runWriteCmdContext(t, ctx, w, "place", "--tree-id", "t", "--user-id", "u", "--sponsor-id", "s")
+
+				require.EqualError(t, err, tc.err.Error())
+				assert.Equal(t, tc.exit, exitCode(err))
+				assert.Equal(t, tc.stdout, out.stdout.String())
+				assert.Equal(t, "Error: "+tc.err.Error()+"\n", out.stderr.String())
+			})
+		}
+	}
 }
 
 func TestTreePlaceCmd_ReportsAWriteWhoseContextEnded(t *testing.T) {

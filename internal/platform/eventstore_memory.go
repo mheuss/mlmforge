@@ -312,19 +312,19 @@ func (m *MemoryEventStore) Append(ctx context.Context, stream string, expectedVe
 	}
 
 	ids := make([]string, len(events))
-	batch := make(map[string]int, len(events))
+	batch := make(map[string]struct{}, len(events))
 	for i, ne := range events {
 		id, ok := CanonicalUUID(ne.ID)
 		if !ok {
 			return fmt.Errorf("eventstore: event at index %d has ID %q, which does not parse as a UUID", i, ne.ID)
 		}
 		if _, ok := m.ids[id]; ok {
-			return fmt.Errorf("eventstore: event at index %d has ID %q, read as %s, which the store already holds", i, ne.ID, id)
+			return &DuplicateEventIDError{Index: i, EventID: ne.ID}
 		}
-		if first, ok := batch[id]; ok {
-			return fmt.Errorf("eventstore: event at index %d has ID %q, read as %s, which event %d also reads as", i, ne.ID, id, first)
+		if _, ok := batch[id]; ok {
+			return &DuplicateEventIDError{Index: i, EventID: ne.ID}
 		}
-		batch[id] = i
+		batch[id] = struct{}{}
 		ids[i] = id
 	}
 

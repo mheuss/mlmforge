@@ -34,7 +34,7 @@ func lastChange(t *testing.T, events platform.EventStore) NodesChangedPayload {
 	return p
 }
 
-// writtenState is what writes have stored for writerTree.
+// writtenState is one tree's stream, rows, holding tank and projected version.
 type writtenState struct {
 	events  []platform.Event
 	rows    []TreeNodeRow
@@ -44,12 +44,17 @@ type writtenState struct {
 
 func readWritten(t *testing.T, events platform.EventStore, store TreeStore) writtenState {
 	t.Helper()
-	rows, err := store.GetByTreeDepthOrdered(context.Background(), writerTree)
+	return readWrittenTree(t, events, store, writerTree)
+}
+
+func readWrittenTree(t *testing.T, events platform.EventStore, store TreeStore, tree string) writtenState {
+	t.Helper()
+	rows, err := store.GetByTreeDepthOrdered(context.Background(), tree)
 	require.NoError(t, err)
-	version, _, err := store.ProjectedVersion(context.Background(), writerTree)
+	version, _, err := store.ProjectedVersion(context.Background(), tree)
 	require.NoError(t, err)
-	return writtenState{events: streamEvents(t, events, TreeStreamName(writerTree)), rows: rows,
-		tank: readTank(t, store, writerTree), version: version}
+	return writtenState{events: streamEvents(t, events, TreeStreamName(tree)), rows: rows,
+		tank: readTank(t, store, tree), version: version}
 }
 
 func removeChild() RemoveRequest {
@@ -470,6 +475,7 @@ func TestRejectionEvidence_APolicyRefusalCountsWhenItsCodeDoes(t *testing.T) {
 		policyCodeSponsorlessWithRecruits:   true,
 		policyCodePositionRequired:          true,
 		policyCodeUserInHoldingTank:         true,
+		policyCodeSponsorNotInTree:          false,
 		"A_CODE_NO_POLICY_HAS_A_REASON_FOR": false,
 	} {
 		t.Run(code, func(t *testing.T) {

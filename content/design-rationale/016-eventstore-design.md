@@ -56,6 +56,12 @@ The PostgreSQL implementation enforces concurrency at two levels. The applicatio
 
 We considered pessimistic locking (`SELECT FOR UPDATE`). Optimistic concurrency is simpler and performs better under low contention, which is the expected case for stream writes. Concurrent writes to the same stream are a bug in most scenarios, not a normal workload.
 
+### Repeated Event IDs
+
+An event ID can be stored once, across all streams. `Append` refuses a repeated ID with a `DuplicateEventIDError` and stores nothing from that append. The error names the event's place in the append and its ID. It does not say where the ID was first used. The expected version is checked first. One that is already stale at that check returns `ConcurrencyError`, even when the ID is also taken. On Postgres, an append that loses a race after the check can return either error.
+
+A caller that uses its request ID as the event ID can therefore save the same request twice and store one event. It passes -1 as the expected version. So the repeat gets this error. On this error, the caller reads its own stream for the ID. If the ID is not there, another event holds it.
+
 ### Pagination
 
 Both `ReadStream` and `ReadCategory` accept a `limit int64` parameter. A limit of 0 means "read all matching events." A positive limit caps the result set.

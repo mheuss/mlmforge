@@ -103,6 +103,7 @@ const (
 	policyCodeUserInHoldingTank         = "USER_IN_HOLDING_TANK"
 	policyCodeNoSurvivingSponsor        = "NO_SURVIVING_SPONSOR"
 	policyCodeUserNotInHoldingTank      = "USER_NOT_IN_HOLDING_TANK"
+	policyCodeSponsorNotInTree          = "SPONSOR_NOT_IN_TREE"
 	policyCodeSponsorInHoldingTank      = "SPONSOR_IN_HOLDING_TANK"
 )
 

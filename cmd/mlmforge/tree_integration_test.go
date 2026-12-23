@@ -521,20 +521,20 @@ func TestTreePlaceFromTank_AWaitingSponsorIsSkippedOnlyWhenAsked(t *testing.T) {
 		{
 			name: "the direct sponsor is waiting",
 			wantRefusal: "[SPONSOR_IN_HOLDING_TANK]: the recorded sponsor of user " + person + " is " + sponsor +
-				", who has an active holding-tank entry, and the request does not skip a waiting sponsor; nothing was appended",
+				", who has an active holding-tank entry, and the request does not skip a waiting sponsor",
 		},
 		{
 			name: "the direct sponsor is waiting and the request names a slot",
 			args: []string{"--parent-id", root, "--position", "1"},
 			wantRefusal: "[SPONSOR_IN_HOLDING_TANK]: the recorded sponsor of user " + person + " is " + sponsor +
-				", who has an active holding-tank entry, and the request does not skip a waiting sponsor; nothing was appended",
+				", who has an active holding-tank entry, and the request does not skip a waiting sponsor",
 		},
 		{
 			name:  "the direct sponsor has left and the next one up is waiting",
 			setup: [][]string{{"drop-from-tank", "--user-id", sponsor}},
 			wantRefusal: "[SPONSOR_IN_HOLDING_TANK]: the climb up the recorded sponsors started at user " + person + ", passed " + sponsor +
 				" (not in the tree), and reached sponsor " + grand +
-				", who has an active holding-tank entry, and the request does not skip a waiting sponsor; nothing was appended",
+				", who has an active holding-tank entry, and the request does not skip a waiting sponsor",
 		},
 		{
 			name:        "two sponsors in a row are waiting and the option is set",
@@ -593,7 +593,7 @@ func TestTreePlaceFromTank_AWaitingSponsorIsSkippedOnlyWhenAsked(t *testing.T) {
 				require.Error(t, err)
 				require.Equal(t, 1, exitCode(err))
 				require.Empty(t, out.stdout.String())
-				require.Contains(t, out.stderr.String(), tc.wantRefusal)
+				require.Contains(t, out.stderr.String(), tc.wantRefusal+"; nothing was appended to stream tree-"+tree)
 				require.True(t, held, "active holding-tank entry of %s", person)
 				rows, err := store.GetByTree(t.Context(), tree)
 				require.NoError(t, err)

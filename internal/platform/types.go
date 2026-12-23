@@ -61,6 +61,17 @@ type NewEvent struct {
 	Metadata json.RawMessage // Optional, may be nil
 }
 
+// DuplicateEventIDError reports an event whose ID another event already has.
+type DuplicateEventIDError struct {
+	Index   int    // the event's place in the append, from 0
+	EventID string // the ID as given
+}
+
+// Error names the event whose ID is taken.
+func (e *DuplicateEventIDError) Error() string {
+	return fmt.Sprintf("eventstore: event at index %d has ID %q, which another event already has", e.Index, e.EventID)
+}
+
 // ConcurrencyError is returned by EventStore.Append when the stream's
 // current version doesn't match the expected version.
 type ConcurrencyError struct {

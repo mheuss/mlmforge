@@ -34,10 +34,10 @@ func deliveryLockSessions(t *testing.T) int {
 	return n
 }
 
-// stopCollecting turns the garbage collector off for the test. A collected
-// connection closes itself, which would hide a missing Close.
+// stopCollecting turns the garbage collector off for the test.
 func stopCollecting(t *testing.T) {
 	t.Helper()
+	// With collection on, a missing Close can go unnoticed.
 	old := debug.SetGCPercent(-1)
 	t.Cleanup(func() { debug.SetGCPercent(old) })
 }

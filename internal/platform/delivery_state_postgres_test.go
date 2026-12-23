@@ -227,7 +227,7 @@ func TestDeliveryState_StartAndFinishQueuedBehindAnotherRunSucceed(t *testing.T)
 				require.NoError(t, receiveWithin(t, done, 10*time.Second, "the queued call"))
 				position, finished := savedPosition(t, base)
 				assert.Equal(t, int64(5), position)
-				assert.Equal(t, tc.name == "finish", finished, "last_finished_at is set")
+				assert.Equal(t, tc.name == "finish", finished, "whether last_finished_at is set")
 			})
 		})
 	}

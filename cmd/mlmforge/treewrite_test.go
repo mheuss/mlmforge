@@ -227,6 +227,16 @@ func TestTreePlaceFromTankCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 		w.placeFromTank)
 }
 
+func TestTreePlaceFromTankCmd_PassesSkipWaitingSponsorToTheWriter(t *testing.T) {
+	w := &recordingWriter{}
+
+	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u", "--skip-waiting-sponsor")
+
+	require.NoError(t, err)
+	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u", SkipWaitingSponsor: true,
+		Actor: w.placeFromTank.Actor, Reason: testReason}, w.placeFromTank)
+}
+
 func TestTreePlaceFromTankCmd_SendsNeitherParentNorPositionWhenBothAreAbsent(t *testing.T) {
 	w := &recordingWriter{}
 
@@ -270,7 +280,14 @@ func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
 
 	assert.Equal(t, "Append a placement of a user in the holding tank and try to project it", cmd.Short)
 	assert.Contains(t, cmd.Long, "The user's sponsor is the first sponsor up their recorded sponsor history who is still in the tree.")
-	assert.Contains(t, cmd.Long, "When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank.")
+	assert.Contains(t, cmd.Long, "When the search up that history reaches a sponsor who is waiting in the tank before one who is in the tree, it refuses with SPONSOR_IN_HOLDING_TANK and names them.")
+	assert.Contains(t, cmd.Long, "--skip-waiting-sponsor skips every waiting sponsor up the line, not only the direct one.")
+	flag := cmd.Flags().Lookup("skip-waiting-sponsor")
+	require.NotNil(t, flag, "flag --skip-waiting-sponsor")
+	assert.Equal(t, "Skip every sponsor up the line who is in the holding tank, not only the direct one", flag.Usage)
+	assert.Equal(t, "false", flag.DefValue)
+	assert.Contains(t, cmd.Long, "When the search runs out of recorded sponsors, it refuses with NO_SURVIVING_SPONSOR. A refused user stays in the tank.")
+	assert.Contains(t, cmd.Long, "The NO_SURVIVING_SPONSOR refusal is recorded as a placement.refused event. The SPONSOR_IN_HOLDING_TANK refusal is not.")
 	assert.Contains(t, cmd.Long, "The user keeps the enrollment time their tank entry holds.")
 	assert.Contains(t, cmd.Long, "The tree must be a matrix. Give --parent-id and --position together, or neither. Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below their new sponsor, searched breadth-first.")
@@ -558,7 +575,7 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 	var named []string
 	for _, c := range newTreeCmd().Commands() {
 		if slices.Contains([]string{"place", "place-from-tank", "remove"}, c.Name()) {
-			assert.Contains(t, c.Long, "That refusal is recorded as a placement.refused event.", "%s help", c.Name())
+			assert.Contains(t, c.Long, "refusal is recorded as a placement.refused event.", "%s help", c.Name())
 			assert.Contains(t, c.Long, "The exception is a placement.refused event that was not confirmed as recorded. "+
 				"That case exits 4. A refusal that was recorded exits 1.", "%s help", c.Name())
 		} else {

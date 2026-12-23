@@ -56,9 +56,15 @@ type TreeMembership interface {
 	InTree(userID string) (bool, error)
 }
 
+// TankMembership reports whether a user has an active entry in a tree's holding tank.
+type TankMembership interface {
+	InTank(userID string) (bool, error)
+}
+
 // TankSponsorChooser picks the sponsor of a user leaving the holding tank.
+// skipWaiting allows it to pass a sponsor who is in the tank.
 type TankSponsorChooser interface {
-	ChooseTankSponsor(m TreeMembership, h SponsorHistory, userID string) (string, error)
+	ChooseTankSponsor(m TreeMembership, t TankMembership, h SponsorHistory, userID string, skipWaiting bool) (string, error)
 }
 
 // TakenSlots reads which slots under a parent hold a live child.
@@ -98,6 +104,7 @@ const (
 	policyCodeNoSurvivingSponsor        = "NO_SURVIVING_SPONSOR"
 	policyCodeUserNotInHoldingTank      = "USER_NOT_IN_HOLDING_TANK"
 	policyCodeSponsorNotInTree          = "SPONSOR_NOT_IN_TREE"
+	policyCodeSponsorInHoldingTank      = "SPONSOR_IN_HOLDING_TANK"
 )
 
 // PolicyRefusal is a placement policy's refusal of a write.

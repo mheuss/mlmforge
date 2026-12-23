@@ -1091,7 +1091,7 @@ Three refusals are stored as a `placement.refused` event (MLM-1312). Every other
 | Code | Raised by |
 |---|---|
 | `SPONSOR_NOT_IN_TREE` | `Place`, for a new member whose sponsor is not in the tree |
-| `NO_SURVIVING_SPONSOR` | `PlaceFromTank`, when nobody up the sponsor history is in the tree |
+| `NO_SURVIVING_SPONSOR` | `PlaceFromTank`, when the climb runs out of recorded sponsors |
 | `REMOVAL_DOWNLINE_DOES_NOT_FIT` | `Remove`, for an attach removal whose children do not fit |
 
 **Do not store a refusal on the tree's own stream.**
@@ -1201,7 +1201,7 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 - A second, separate read gets the stream's last version. A write landing between the two makes the answer say the tree is behind. Run the lookup again to read the newer rows. In the other order, an event appended between the two reads and not yet projected would go unseen.
 - A lookup reports a tree that is behind. It redelivers nothing and changes nothing.
 - A tree exists when its stream has an event or the store has a version for it. A tree with no projection row reads as version 0.
-- A waiting person's sponsor is the one their tank entry records. `tree place-from-tank` picks a sponsor who is still in the tree. So it can place them under someone else.
+- A waiting person's sponsor is the one their tank entry records. `tree place-from-tank` passes a sponsor who has left the tree and is not in the tank. With `--skip-waiting-sponsor` it also passes one who is in the tank. So it can place them under someone else.
 
 ## Worker Shutdown
 
@@ -1718,7 +1718,7 @@ Each step runs as set-based statements of at most a fixed size, all inside the o
 
 The `holding_tank` table holds an entry for each user a removal sent to the tank.
 
-`TreeWriter.Place` refuses a user who has an active tank entry, with `USER_IN_HOLDING_TANK`. Nothing is appended. Projecting a placement closes the user's active tank entry. Rejecting that placement reopens it. `TreeWriter.PlaceFromTank` places a user out of the tank (MLM-1242). Their sponsor is the first user up the recorded sponsor history who is still in the tree. The policy's `TankSponsors` seam makes that choice. When the request names no parent, the `Slots` seam picks the slot below that sponsor. When nobody up the history is in the tree, the write is refused with `NO_SURVIVING_SPONSOR`. `ProjectTankDrop` closes a user's active tank entry for a `tree.tank_entry_dropped` (MLM-1007).
+`TreeWriter.Place` refuses a user who has an active tank entry, with `USER_IN_HOLDING_TANK`. Nothing is appended. Projecting a placement closes the user's active tank entry. Rejecting that placement reopens it. `TreeWriter.PlaceFromTank` places a user out of the tank (MLM-1242). Their sponsor is the first user up the recorded sponsor history who is still in the tree. The policy's `TankSponsors` seam makes that choice. When the climb first reaches a sponsor with an active tank entry, the write is refused with `SPONSOR_IN_HOLDING_TANK` and names them. `SkipWaitingSponsor` climbs past every such sponsor (MLM-1310). A sponsor with no active row and no active entry is always climbed past. When the request names no parent, the `Slots` seam picks the slot below the new sponsor. When the climb runs out of recorded sponsors, the write is refused with `NO_SURVIVING_SPONSOR`. `ProjectTankDrop` closes a user's active tank entry for a `tree.tank_entry_dropped` (MLM-1007).
 
 Placement policy v1 lists the holding tank in the order users first joined the tree, with ties by user ID (MLM-1247). A user never placed in the tree counts as joining when they entered the tank.
 

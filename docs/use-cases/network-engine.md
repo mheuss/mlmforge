@@ -1435,19 +1435,19 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 
 ### UC-NET-041: Placing a user back from the holding tank
 
-**Added:** Unreleased (MLM-1242, MLM-1177)
+**Added:** Unreleased (MLM-1242, MLM-1177, MLM-1310)
 **Files:** `internal/networkengine/tree_writer_from_tank.go`, `internal/networkengine/placement_v1_tank_sponsor.go`, `cmd/mlmforge/treewrite.go`
 
-**Problem:** A user in the holding tank has to go back into the tree. Their recorded sponsor may have left it.
+**Problem:** A user in the holding tank has to go back into the tree. Their recorded sponsor may have left it, or may be waiting in the tank too.
 
-**Solution:** `TreeWriter.PlaceFromTank` plans after catch-up. The policy's `TankSponsors` seam climbs `SponsorHistory` to the first sponsor with an active row. The slot is the request's parent and position, or the `Slots` seam's choice below that sponsor. The write appends an ordinary `tree.node_placed`. Replay and the tank projection need nothing new.
+**Solution:** `TreeWriter.PlaceFromTank` plans after catch-up. The policy's `TankSponsors` seam climbs `SponsorHistory` to the first sponsor with an active row. It refuses if it first reaches a sponsor who is in the tank, unless `SkipWaitingSponsor` is set. The slot is the request's parent and position, or the `Slots` seam's choice below the new sponsor. The write appends an ordinary `tree.node_placed`. Replay and the tank projection need nothing new.
 
 **Usage:**
 ```go
 res, err := writer.PlaceFromTank(ctx, networkengine.PlaceFromTankRequest{TreeID: tree, UserID: user, Actor: actor})
 var refusal *networkengine.PolicyRefusal
 if errors.As(err, &refusal) {
-	return refusal // NO_SURVIVING_SPONSOR, USER_NOT_IN_HOLDING_TANK, POSITION_REQUIRED
+	return refusal // SPONSOR_IN_HOLDING_TANK, NO_SURVIVING_SPONSOR, USER_NOT_IN_HOLDING_TANK, POSITION_REQUIRED
 }
 if err != nil {
 	return err
@@ -1460,6 +1460,7 @@ if res.ProjectionErr != nil {
 **Notes:**
 - The user keeps the `enrolled_at` their tank entry holds.
 - A refusal appends nothing to the tree's stream. The user stays in the tank. `NO_SURVIVING_SPONSOR` is stored on the refusal stream (UC-NET-046).
+- `SkipWaitingSponsor` climbs past every sponsor who is in the tank. When the user's own sponsor is the one waiting, placing that sponsor first keeps them as the sponsor.
 - A history that loops is a plain error, not a `PolicyRefusal`. It names the users walked, in order.
 - `TreeWriter.Place` still refuses a user with an active tank entry, with `USER_IN_HOLDING_TANK`.
 - Related: UC-NET-040.

@@ -205,6 +205,7 @@ func TestTreeWriter_AnyOtherRefusalCodeIsNotRecorded(t *testing.T) {
 		policyCodePositionRequired:          false,
 		policyCodeUserInHoldingTank:         false,
 		policyCodeUserNotInHoldingTank:      false,
+		policyCodeSponsorInHoldingTank:      false,
 	} {
 		t.Run(code, func(t *testing.T) {
 			env := newWriterEnv()

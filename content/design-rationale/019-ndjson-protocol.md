@@ -96,7 +96,8 @@ through a change set. A step refused for a reason in this table arrives as
 removals and placements before it sends a change set to the engine. Its
 refusals carry the codes `CANNOT_REMOVE_ROOT`, `REMOVAL_DOWNLINE_DOES_NOT_FIT`,
 `SPONSORLESS_WITH_RECRUITS`, `POSITION_REQUIRED`, `USER_IN_HOLDING_TANK`,
-`USER_NOT_IN_HOLDING_TANK`, `NO_SURVIVING_SPONSOR` and `SPONSOR_NOT_IN_TREE`.
+`USER_NOT_IN_HOLDING_TANK`, `NO_SURVIVING_SPONSOR`, `SPONSOR_NOT_IN_TREE` and
+`SPONSOR_IN_HOLDING_TANK`.
 Those refusals are Go errors and never cross the wire. Some engine rules share
 a name, such as `POSITION_REQUIRED`. The engine's refusals arrive inside
 `CHANGE_STEP_REFUSED`.

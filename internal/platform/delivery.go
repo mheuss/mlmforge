@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// ErrNotReady is what a subscriber's Handle returns, wrapped or not, for an
-// event it cannot handle yet.
+// ErrNotReady is what a subscriber's Handle returns for an event it cannot
+// handle yet. The error may be wrapped.
 var ErrNotReady = errors.New("delivery: the subscriber is not ready for this event")
 
 // deliveryPageSize is the most events one read of new events returns.
@@ -193,8 +193,8 @@ func (d *Deliverer) retry(ctx context.Context, sub Subscriber, p ParkedEvent) (P
 // handle hands e to the subscriber. It returns ParkedResolved when e was
 // handled, or the state and error text to park it with.
 func handle(ctx context.Context, sub Subscriber, e Event) (state ParkedState, text string) {
-	// Set before the call, and in this function, so it also covers a panic in
-	// the returned error's own methods.
+	// Set in this function before the call, so it also covers a panic in the
+	// returned error's own methods.
 	defer func() {
 		if r := recover(); r != nil {
 			state, text = ParkedFailed, storableText(fmt.Sprintf("the subscriber panicked: %v", r))

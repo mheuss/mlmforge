@@ -1029,7 +1029,7 @@ sponsor at the same depth as its member. Commit `2803d202` added
 
 `go test -overlay` changes what the compiler reads. It does not change what a
 test reads from disk. A test that walks the tree with `os.ReadFile` still sees
-the real files, so an overlay mutant passes without being checked.
+the real files. An overlay mutant passes such a test without being checked.
 
 Edit a real file in a scratch copy to check that kind of test. MLM-1313 found
 this with `TestOnlyTheEventStoreInsertsIntoEvents`.

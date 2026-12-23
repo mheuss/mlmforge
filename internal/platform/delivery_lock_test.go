@@ -60,7 +60,7 @@ func TestTryDeliveryLock_HoldsItsKeyUntilReleasedEvenWhenItsContextEnds(t *testi
 	release, granted, err := tryDeliveryLock(ctx, pgContainer.DSN, testSubscriber)
 	require.NoError(t, err)
 	require.True(t, granted)
-	require.False(t, testutil.TryAdvisoryLock(t, pgContainer.DSN, DeliveryLockNamespace, key), "the key was free while the lock was held")
+	require.False(t, testutil.TryAdvisoryLock(t, pgContainer.DSN, DeliveryLockNamespace, key), "a second try got the key after tryDeliveryLock reported it granted")
 	require.Positive(t, deliveryLockSessions(t), "sessions named "+deliveryLockApplicationName)
 
 	cancel()
@@ -92,7 +92,7 @@ func TestReleaseDeliveryLock_ReportsALockTheSessionDoesNotHold(t *testing.T) {
 	require.NoError(t, err)
 
 	require.EqualError(t, releaseDeliveryLock(conn, deliveryLockKey(testSubscriber)), "unlock the subscriber lock: pg_advisory_unlock returned false")
-	assert.True(t, conn.IsClosed(), "the connection is closed")
+	assert.True(t, conn.IsClosed(), "conn.IsClosed() after the release")
 }
 
 func TestTryDeliveryLock_AFailedLockQueryLeavesNoSession(t *testing.T) {

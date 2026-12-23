@@ -10,8 +10,8 @@ import (
 )
 
 // ErrDeliveryOvertaken is returned when a subscriber's saved progress is not
-// what the run last read. Use errors.Is to check for this error.
-var ErrDeliveryOvertaken = errors.New("delivery: saved progress changed during the run")
+// what the run last read.
+var ErrDeliveryOvertaken = errors.New("delivery: saved progress is not what the run last read")
 
 const openParkedSQL = `SELECT event_id, ordering_key, position, state, last_error FROM event_deliveries_parked
 WHERE subscriber = $1 AND state <> 'resolved' ORDER BY ordering_key, position`

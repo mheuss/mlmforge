@@ -48,7 +48,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
 			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
 			"For each subscriber, it waits at most 2 seconds for saves in progress. " +
-			"After that it delivers no new events to that subscriber, goes on to the next, and exits 1 at the end.\n\n" +
+			"If one is still in progress then, it delivers no new events to that subscriber, goes on to the next, and exits 1 at the end.\n\n" +
 			"Each session in the command's pool gets its statement_timeout and lock_timeout by the same rules as the tree commands. " +
 			"See mlmforge tree --help.",
 		Args:         cobra.NoArgs,

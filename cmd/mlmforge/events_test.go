@@ -160,7 +160,7 @@ func TestEventsDeliver_ARunThatCannotTakeTheAppendLockFails(t *testing.T) {
 	})}, "deliver", "--db-url", pgContainer.DSN)
 
 	require.ErrorContains(t, err, "deliver events to cases: find the safe position: take the append lock with lock_timeout 2s")
-	assert.NotContains(t, err.Error(), "lock_timeout is", "the pool's lock_timeout in the message")
+	assert.NotContains(t, err.Error(), "lock_timeout is", "the error text")
 	assert.Equal(t, 1, exitCode(err))
 	assert.Equal(t, 0, handed, "events handed to the subscriber")
 	assert.Contains(t, out.stdout.String(), "cases: 0 new event(s) handled")

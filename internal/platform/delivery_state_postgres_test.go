@@ -97,7 +97,7 @@ func TestDeliveryState_AFailedParkLeavesThePositionWhereItWas(t *testing.T) {
 	parked := parkedAt(1, ParkedFailed, "boom")
 	require.NoError(t, s.advance(ctx, testSubscriber, 0, 1, parked))
 
-	// The same event again breaks the primary key, after the position update ran.
+	// Parking the same event twice is the failure this test needs.
 	err := s.advance(ctx, testSubscriber, 1, 2, parked)
 
 	require.ErrorContains(t, err, "park event "+parked.EventID)
@@ -247,7 +247,7 @@ func TestDeliveryState_AdvanceParksInsideItsTransaction(t *testing.T) {
 	require.NoError(t, err)
 	defer pool.Close()
 
-	// The transaction holds the only connection, so a park sent outside it waits until ctx ends.
+	// With one connection, a park sent outside the transaction would wait until ctx ends.
 	require.NoError(t, (&deliveryState{pool: pool}).advance(ctx, testSubscriber, 0, 1, parkedAt(1, ParkedFailed, "boom")))
 }
 

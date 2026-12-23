@@ -42,7 +42,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 	return &cobra.Command{
 		Use:   "deliver",
 		Short: "Run one delivery of saved events for each subscriber, then exit",
-		Long: "The subscriber is " + caseSubscriberName + ". It opens and closes the cases of people waiting for a place in a tree.\n\n" +
+		Long: "The subscriber is " + caseSubscriberName + ". It opens and closes the cases that mlmforge cases lists.\n\n" +
 			"Retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
 			"An event a subscriber cannot handle is parked, and later events for the same tree are parked behind it. " +
 			"Other trees continue. For each subscriber whose run finishes, it prints every event still parked, with the first line of its last error. A skipped subscriber prints none. " +
@@ -74,7 +74,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 
 // deliverEvents runs one delivery per subscriber until ctx ends, and prints what each run did.
 func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarget, subscribers []subscriberFor) error {
-	pool, err := openTreePool(ctx, target.url, nil, platform.CountPoolConns)
+	pool, err := connectPool(ctx, target, platform.CountPoolConns)
 	if err != nil {
 		return err
 	}
@@ -85,9 +85,6 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarge
 			pool.Close()
 		}
 	}()
-	if err := platform.TimeConnect(ctx, target.url, func() error { return pool.Ping(ctx) }); err != nil {
-		return connectError(fmt.Errorf("connect to the database: %w", err), target)
-	}
 	deliverer := platform.NewDeliverer(platform.NewPostgresEventStore(pool), pool, target.url)
 	subs := make([]platform.Subscriber, 0, len(subscribers))
 	names := make(map[string]bool, len(subscribers))
@@ -120,6 +117,19 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarge
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// connectPool opens a pool to target, changed by configure, and checks that it can reach the database.
+func connectPool(ctx context.Context, target dbTarget, configure ...func(*pgxpool.Config)) (*pgxpool.Pool, error) {
+	pool, err := openTreePool(ctx, target.url, nil, configure...)
+	if err != nil {
+		return nil, err
+	}
+	if err := platform.TimeConnect(ctx, target.url, func() error { return pool.Ping(ctx) }); err != nil {
+		pool.Close()
+		return nil, connectError(fmt.Errorf("connect to the database: %w", err), target)
+	}
+	return pool, nil
 }
 
 // printDelivery prints what one run reported.

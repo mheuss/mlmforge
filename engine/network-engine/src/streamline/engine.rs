@@ -81,7 +81,7 @@ pub struct StreamlineEngine {
     /// Next stream ID to allocate.
     pub(super) next_stream_id: u32,
 
-    /// Placement settings. A structure changed by stream change sets holds none.
+    /// Placement and demotion settings, when the structure holds any.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -575,7 +575,7 @@ impl StreamlineEngine {
         }
     }
 
-    /// The placement settings, refusing a structure that holds none.
+    /// The settings, refusing a structure that holds none.
     fn settings(&self) -> Result<&StreamlineConfig, StreamlineError> {
         self.config.as_ref().ok_or(StreamlineError::NoSettings)
     }

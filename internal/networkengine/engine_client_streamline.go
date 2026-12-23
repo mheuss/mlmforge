@@ -111,6 +111,9 @@ func (s *StreamStep) UnmarshalJSON(data []byte) error {
 		if err := json.Unmarshal(raw, f.value); err != nil {
 			return fmt.Errorf("stream step %q %q: %w", step.Kind, f.name, err)
 		}
+		if i := nullEntry(raw); i >= 0 {
+			return fmt.Errorf("stream step %q %q entry %d is null", step.Kind, f.name, i)
+		}
 		delete(sent, f.name)
 	}
 	if len(sent) > 0 {
@@ -118,6 +121,15 @@ func (s *StreamStep) UnmarshalJSON(data []byte) error {
 	}
 	*s = step
 	return nil
+}
+
+// nullEntry returns the index of the first null in a JSON list, or -1 when raw holds none or is not a list.
+func nullEntry(raw json.RawMessage) int {
+	var entries []json.RawMessage
+	if json.Unmarshal(raw, &entries) != nil {
+		return -1
+	}
+	return slices.IndexFunc(entries, func(e json.RawMessage) bool { return string(e) == "null" })
 }
 
 // nonNilList returns list, or an empty slice when list is nil.

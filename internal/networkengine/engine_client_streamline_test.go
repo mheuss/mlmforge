@@ -116,6 +116,8 @@ func TestStreamStep_RefusesToReadABadStep(t *testing.T) {
 		{`{"kind":"join","user_id":"u2","stream_id":1,"enrolled_at":6}`, `stream step "join" has no value for "sponsor_id"`},
 		{`{"kind":"set_owner","stream_ids":[1]}`, `stream step "set_owner" has no value for "owner_id"`},
 		{`{"kind":"freeze","stream_ids":null}`, `stream step "freeze" has no value for "stream_ids"`},
+		{`{"kind":"freeze","stream_ids":[1, null]}`, `stream step "freeze" "stream_ids" entry 1 is null`},
+		{`{"kind":"set_sponsor","user_ids":[null],"sponsor_id":null}`, `stream step "set_sponsor" "user_ids" entry 0 is null`},
 		{`{"kind":"leave","user_id":"u2","stream_id":1,"count":2}`, `stream step "leave" does not take "count"`},
 		{`{"kind":"leave","user_id":7}`, `stream step "leave" "user_id": json: cannot unmarshal number`},
 		{`{"kind":"freeze","stream_ids":[4294967296]}`, `stream step "freeze" "stream_ids": json: cannot unmarshal number 4294967296`},

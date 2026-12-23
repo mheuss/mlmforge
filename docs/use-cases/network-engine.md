@@ -1524,7 +1524,7 @@ if res.ProjectionErr != nil {
 ### UC-NET-044: Recording which admin changed a tree, and why
 
 **Added:** Unreleased (MLM-1311)
-**Files:** `internal/networkengine/tree_actor.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_writer_drop_from_tank.go`, `internal/networkengine/tree_writer_reject.go`, `cmd/mlmforge/treeactor.go`
+**Files:** `internal/networkengine/tree_actor.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_writer_from_tank.go`, `internal/networkengine/tree_writer_drop_from_tank.go`, `internal/networkengine/tree_writer_reject.go`, `cmd/mlmforge/treeactor.go`
 
 **Problem:** An operator needs to know which admin made a tree change, and why.
 
@@ -1535,13 +1535,13 @@ if res.ProjectionErr != nil {
 actor := networkengine.Actor{
 	Type:       networkengine.ActorTypeAdmin,
 	ID:         adminID,
-	Verified:   false, // true only when the caller has checked who the admin is
+	Verified:   false, // true only for a checked admin
 	Permission: networkengine.PermissionTreeRemove,
 	RequestID:  requestID, // one UUID per request
 }
 res, err := writer.Remove(ctx, networkengine.RemoveRequest{TreeID: tree, UserID: user, Actor: actor, Reason: reason})
 if err != nil {
-	return err // an incomplete actor or a blank reason appends nothing
+	return err
 }
 if res.ProjectionErr != nil {
 	return res.ProjectionErr // appended, not observed projected

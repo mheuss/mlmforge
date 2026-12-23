@@ -1054,7 +1054,7 @@ The store records one version per tree, the stream version its rows reflect, in 
 
 Every request that appends carries an `Actor`: type, ID, verified, permission and request ID. The caller sets all five. The writer stores them in the event's `Metadata`, with the reason when one is given (MLM-1311).
 
-**Do not read `Metadata` in replay or projection.**
+**Do not read event metadata in replay or projection.**
 
 A tree must rebuild the same with its metadata and without it. An event appended before MLM-1311 has none. `TestReplayStream_TheTreeDoesNotDependOnTheMetadata` and `TestTreeWriter_ATreeLoadsTheSameWithItsMetadataAndWithout` check a replay and a load.
 
@@ -1067,8 +1067,8 @@ A tree must rebuild the same with its metadata and without it. An event appended
 - With no `--enrolled-at`, `add-root` and `place` read the time before they wait for the tree lock. Two placements close together can record times out of stream order. A typed `--enrolled-at` can do the same.
 - A placement from the holding tank keeps the `enrolled_at` that its tank entry holds.
 - Two rules depend on enrollment times, in whole seconds.
-  - A matrix `promote_earliest` removal promotes the child with the earliest `enrolled_at`, and a tie keeps the lowest slot.
-  - Pass-up commissions rank a sponsor's recruits by `enrolled_at`, and a tie ranks by user ID.
+  - A matrix `promote_earliest` removal promotes the child with the earliest `enrolled_at`. A tie keeps the lowest slot.
+  - Pass-up commissions rank a sponsor's recruits by `enrolled_at`. A tie ranks by user ID.
 
 ### Before the append
 

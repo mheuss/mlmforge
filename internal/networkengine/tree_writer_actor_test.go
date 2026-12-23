@@ -145,7 +145,6 @@ func lastPayload[T any](t *testing.T, env *writerEnv) T {
 	return p
 }
 
-// eastern is a zone that is not UTC.
 var eastern = time.FixedZone("UTC-5", -5*60*60)
 
 // tickingLocker moves the clock to after when it grants a lock.
@@ -234,7 +233,7 @@ func TestTreeWriter_ANamedEnrollmentTimeWithNoReasonReachesNoStoreLockOrEngine(t
 
 			err := call(w, testActor, " ")
 
-			require.EqualError(t, err, want+": the request names enrollment time 2026-09-23T12:00:00Z and gives no reason; nothing was appended")
+			require.EqualError(t, err, want+": the request names enrollment time 2026-09-23T12:00:00Z, and the reason is empty after trimming whitespace; nothing was appended")
 			assert.Empty(t, engine.calls, "engine calls")
 		})
 	}

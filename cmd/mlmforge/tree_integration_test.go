@@ -123,7 +123,6 @@ type cmdOutput struct {
 	stderr bytes.Buffer
 }
 
-// testAdmin is the admin the command tests act as, and testReason the reason they give.
 const (
 	testAdmin  = "0000000a-0000-0000-0000-000000000001"
 	testReason = "command test"

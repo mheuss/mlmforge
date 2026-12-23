@@ -22,7 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// writeTime is a fixed time in UTC.
 var writeTime = time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 
 // Identifiers the writer unit tests share.
@@ -1686,10 +1685,8 @@ func TestFakeWriterEngine_RefusesARootOnAnAbsentStructure(t *testing.T) {
 	assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr))
 }
 
-// testReason is the reason the writer tests give.
 const testReason = "writer test"
 
-// testActor is the admin the writer tests act as.
 var testActor = Actor{Type: ActorTypeAdmin, ID: testUserUUID(900), Permission: PermissionTreePlace,
 	RequestID: testNodeUUID(900)}
 

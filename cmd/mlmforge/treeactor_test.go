@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// treeWriteArgs is a complete command line for each subcommand that appends, with no admin and no reason.
+// treeWriteArgs maps a subcommand to its arguments, without --admin-id or --reason.
 var treeWriteArgs = map[string][]string{
 	"add-root":        {"add-root", "--tree-id", "t", "--user-id", "u", "--sponsor-id", "s", "--tree-type", "unilevel"},
 	"place":           {"place", "--tree-id", "t", "--user-id", "u", "--sponsor-id", "s"},
@@ -188,7 +188,7 @@ func TestTreeWriteCmds_ARefusedRequestExitsOneAndAppendsNothing(t *testing.T) {
 	}
 	for _, command := range []string{"add-root", "place"} {
 		args := append(slices.Clone(commands[command]), "--admin-id", testAdmin, "--enrolled-at", "2026-09-23T12:00:00Z")
-		cases[command+" with an enrollment time and no reason"] = refusal{args, "the request names enrollment time 2026-09-23T12:00:00Z and gives no reason"}
+		cases[command+" with an enrollment time and no reason"] = refusal{args, "the request names enrollment time 2026-09-23T12:00:00Z, and the reason is empty after trimming whitespace"}
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -119,7 +119,7 @@ func (w *TreeWriter) enrollmentTime(action string, named time.Time, reason strin
 		return w.now().UTC(), nil
 	}
 	if strings.TrimSpace(reason) == "" {
-		return time.Time{}, fmt.Errorf("%s: the request names enrollment time %s and gives no reason; nothing was appended",
+		return time.Time{}, fmt.Errorf("%s: the request names enrollment time %s, and the reason is empty after trimming whitespace; nothing was appended",
 			action, named.Format(time.RFC3339Nano))
 	}
 	return named, nil

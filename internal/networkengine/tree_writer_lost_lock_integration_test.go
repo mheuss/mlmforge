@@ -59,6 +59,7 @@ func (it *writerIntegration) buildSponsorChain(t *testing.T, tree, root, a, b, c
 	it.addUnilevelRoot(t, tree, root)
 	for i, p := range []struct{ user, sponsor string }{{a, root}, {b, a}, {c, b}} {
 		res, err := it.writer(t).Place(context.Background(), PlaceRequest{
+			Actor: testActor, Reason: testReason,
 			TreeID: tree, UserID: p.user, ParentID: root, SponsorID: p.sponsor,
 			EnrolledAt: writeTime.Add(time.Duration(i+1) * time.Hour),
 		})
@@ -89,10 +90,10 @@ func TestTreeWriter_ARemovalProjectedAfterItsLockWasLostLeavesNoStaleSponsor(t *
 	var second WriteResult
 	var secondErr error
 	events := &lockKillingEvents{EventStore: it.events, t: t, pool: it.pool, meanwhile: func() {
-		second, secondErr = it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: a, RemovedAt: writeTime.Add(5 * time.Hour)})
+		second, secondErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a})
 	}}
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 
 	require.NoError(t, firstErr)
 	require.NoError(t, secondErr)
@@ -156,7 +157,7 @@ func TestTreeWriter_ACatchUpBehindALateProjectionOfTheSameEventConvergesAndAppen
 	events := &lockKillingEvents{EventStore: it.events, t: t, pool: it.pool, meanwhile: func() {
 		w2 := NewTreeWriter(it.events, it.store, NewMemorySnapshotStore(), parked, NewPostgresTreeLocker(it.dsn))
 		go func() {
-			res, err := w2.Remove(ctx, RemoveRequest{TreeID: tree, UserID: a, RemovedAt: writeTime.Add(5 * time.Hour)})
+			res, err := w2.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a})
 			second <- outcome{res, err}
 		}()
 		select {
@@ -168,7 +169,7 @@ func TestTreeWriter_ACatchUpBehindALateProjectionOfTheSameEventConvergesAndAppen
 		}
 	}}
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 	require.NoError(t, firstErr)
 	parked.open()
 	got := receive(t, second, 30*time.Second)
@@ -207,11 +208,11 @@ func TestTreeWriter_APlacementProjectedAfterItsLockWasLostIsRefused(t *testing.T
 	var second WriteResult
 	var secondErr error
 	events := &lockKillingEvents{EventStore: it.events, t: t, pool: it.pool, meanwhile: func() {
-		second, secondErr = it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: x, RemovedAt: writeTime.Add(2 * time.Hour)})
+		second, secondErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x})
 	}}
 	lateEngine := it.engine(t)
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), lateEngine, NewPostgresTreeLocker(it.dsn)).
-		Place(ctx, PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(time.Hour)})
+		Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(time.Hour)})
 
 	require.NoError(t, firstErr)
 	require.NoError(t, secondErr)
@@ -247,11 +248,12 @@ func TestTreeWriter_ALateRemovalLeavesAUserPlacedAgainActive(t *testing.T) {
 	var replacedErr, removedAErr error
 	events := &lockKillingEvents{EventStore: it.events, t: t, pool: it.pool, meanwhile: func() {
 		replaced, replacedErr = it.writer(t).Place(ctx, PlaceRequest{
+			Actor: testActor, Reason: testReason,
 			TreeID: tree, UserID: b, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(5 * time.Hour)})
-		removedA, removedAErr = it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: a, RemovedAt: writeTime.Add(6 * time.Hour)})
+		removedA, removedAErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a})
 	}}
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 
 	require.NoError(t, firstErr)
 	require.NoError(t, replacedErr)
@@ -267,6 +269,7 @@ func TestTreeWriter_ALateRemovalLeavesAUserPlacedAgainActive(t *testing.T) {
 	assert.Equal(t, ProjectionRefusedError{TreeID: tree, EventVersion: 5, ProjectedVersion: 7}, *refused)
 	assert.ErrorContains(t, first.ReleaseErr, "the pg_advisory_unlock query for tree "+tree+" failed")
 	next, nextErr := it.writer(t).Place(ctx, PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: y, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(7 * time.Hour)})
 	assert.NoError(t, nextErr, "a placement under the root after the first writer's attempt")
 	assert.NoError(t, next.ProjectionErr)
@@ -302,12 +305,14 @@ func TestTreeWriter_ARemovalAfterALockLostBeforeItsAppendMovesEveryRecruit(t *te
 	var placedDErr, placedEErr error
 	store := &lockKillingLoadStore{TreeStore: it.store, t: t, pool: it.pool, meanwhile: func() {
 		placedD, placedDErr = it.writer(t).Place(ctx, PlaceRequest{
+			Actor: testActor, Reason: testReason,
 			TreeID: tree, UserID: d, ParentID: root, SponsorID: b, EnrolledAt: writeTime.Add(5 * time.Hour)})
 		placedE, placedEErr = it.writer(t).Place(ctx, PlaceRequest{
+			Actor: testActor, Reason: testReason,
 			TreeID: tree, UserID: e, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(6 * time.Hour)})
 	}}
 	first, firstErr := NewTreeWriter(it.events, store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{TreeID: tree, UserID: b, RemovedAt: writeTime.Add(7 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 
 	require.NoError(t, placedDErr)
 	require.NoError(t, placedEErr)
@@ -330,6 +335,7 @@ func TestTreeWriter_ARemovalAfterALockLostBeforeItsAppendMovesEveryRecruit(t *te
 	// Judged after one more write, which may finish a projection the first
 	// writer left undone.
 	next, nextErr := it.writer(t).Place(ctx, PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: y, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(8 * time.Hour)})
 	assert.NoError(t, nextErr, "a placement under the root after the first writer's attempt")
 	assert.NoError(t, next.ProjectionErr)
@@ -351,12 +357,13 @@ func TestTreeWriter_APlacementAfterALockLostBeforeItsAppendLeavesTheTreeWritable
 	var removedB, placedE WriteResult
 	var removedBErr, placedEErr error
 	store := &lockKillingLoadStore{TreeStore: it.store, t: t, pool: it.pool, meanwhile: func() {
-		removedB, removedBErr = it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: b, RemovedAt: writeTime.Add(5 * time.Hour)})
+		removedB, removedBErr = it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 		placedE, placedEErr = it.writer(t).Place(ctx, PlaceRequest{
+			Actor: testActor, Reason: testReason,
 			TreeID: tree, UserID: e, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(6 * time.Hour)})
 	}}
 	first, firstErr := NewTreeWriter(it.events, store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Place(ctx, PlaceRequest{TreeID: tree, UserID: x, ParentID: b, SponsorID: b, EnrolledAt: writeTime.Add(7 * time.Hour)})
+		Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x, ParentID: b, SponsorID: b, EnrolledAt: writeTime.Add(7 * time.Hour)})
 
 	require.NoError(t, removedBErr)
 	require.NoError(t, placedEErr)
@@ -376,6 +383,7 @@ func TestTreeWriter_APlacementAfterALockLostBeforeItsAppendLeavesTheTreeWritable
 			"the stream holds event %s at version %d placing %s under removed %s", ev.ID, ev.Version, x, b)
 	}
 	next, nextErr := it.writer(t).Place(ctx, PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: y, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(8 * time.Hour)})
 	assert.NoError(t, nextErr, "a placement under the root after the first writer's attempt")
 	assert.NoError(t, next.ProjectionErr)
@@ -393,7 +401,7 @@ func TestTreeWriter_ARemovalProjectedAtTheVersionAnotherWriterReachedConverges(t
 		load, loadErr = it.writer(t).Load(ctx, LoadRequest{TreeID: tree, TreeType: treeTypeUnilevel})
 	}}
 	first, firstErr := NewTreeWriter(events, it.store, NewMemorySnapshotStore(), it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{TreeID: tree, UserID: b, RemovedAt: writeTime.Add(4 * time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b})
 
 	require.NoError(t, firstErr)
 	require.NoError(t, loadErr)
@@ -495,7 +503,7 @@ func (it *writerIntegration) raceTheReplayedInsertGuard(t *testing.T, tree, root
 	events := &lockKillingEvents{EventStore: it.events, t: t, pool: it.pool, meanwhile: func() {
 		started = true
 		go func() {
-			res, err := second.Remove(ctx, RemoveRequest{TreeID: tree, UserID: x, RemovedAt: writeTime.Add(2 * time.Hour)})
+			res, err := second.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x})
 			done <- outcome{res, err}
 		}()
 		select {
@@ -513,7 +521,7 @@ func (it *writerIntegration) raceTheReplayedInsertGuard(t *testing.T, tree, root
 	}}
 	race.first, race.firstErr = NewTreeWriter(events, race.guard, NewMemorySnapshotStore(), race.lateEngine,
 		NewPostgresTreeLocker(it.dsn)).
-		Place(ctx, PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(time.Hour)})
+		Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(time.Hour)})
 	if !started {
 		t.Fatalf("the first writer's append never ran its hook; Place returned %+v, %v", race.first, race.firstErr)
 	}

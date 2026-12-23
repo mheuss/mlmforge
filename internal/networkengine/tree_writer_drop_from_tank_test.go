@@ -7,14 +7,16 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// dropRequest asks to drop user from writerTree's holding tank at writeTime.
+// dropRequest asks to drop user from writerTree's holding tank.
 func dropRequest(user string) TankDropRequest {
-	return TankDropRequest{TreeID: writerTree, UserID: user, DroppedAt: writeTime}
+	return TankDropRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user}
 }
 
 // mustDrop drops user from writerTree's holding tank through a writer.
@@ -99,7 +101,7 @@ func TestTreeWriterDropFromTank_DropsAnActiveEntry(t *testing.T) {
 	tankSAndX(t, env)
 	nodes := deepNodes(env.store.nodes)
 	recruit := tankRowsOf(t, env.store, writerTree, fromTankX)
-	w, engine := env.writer()
+	w, engine := env.writer(withClock(at(writeTime)))
 
 	res, err := w.DropFromTank(ctx, dropRequest(fromTankS))
 
@@ -193,10 +195,10 @@ func TestTreeWriterDropFromTank_RefusesABadRequestBeforeTheLock(t *testing.T) {
 	}{
 		"a tree with no stream": {req: dropRequest(fromTankS),
 			want: "drop " + fromTankS + " from the holding tank of tree " + writerTree + ": stream " + TreeStreamName(writerTree) + " has no events"},
-		"a zero dropped_at": {root: true, req: TankDropRequest{TreeID: writerTree, UserID: fromTankS},
-			want: "tank_entry_dropped for " + fromTankS + " in tree " + writerTree + " has a zero dropped_at"},
-		"a user_id that is not a UUID": {root: true, req: TankDropRequest{TreeID: writerTree, UserID: "u", DroppedAt: writeTime},
+		"a user_id that is not a UUID": {root: true, req: TankDropRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: "u"},
 			want: `user_id "u" is not a UUID`},
+		"a nil user_id": {root: true, req: dropRequest(uuid.Nil.String()),
+			want: "tank_entry_dropped in tree " + writerTree + " has the nil UUID as user_id"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -211,6 +213,18 @@ func TestTreeWriterDropFromTank_RefusesABadRequestBeforeTheLock(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
+}
+
+func TestTreeWriterDropFromTank_ADropWithNoTimeAppendsNothing(t *testing.T) {
+	env := newWriterEnv()
+	tankSAndX(t, env)
+	before := streamEvents(t, env.events, TreeStreamName(writerTree))
+	w, _ := env.writer(withClock(at(time.Time{})))
+
+	_, err := w.DropFromTank(context.Background(), dropRequest(fromTankS))
+
+	require.ErrorContains(t, err, "has a zero dropped_at; nothing was appended")
+	assert.Equal(t, before, streamEvents(t, env.events, TreeStreamName(writerTree)))
 }
 
 func TestTreeWriterDropFromTank_TheNextWriteDoesNotRedeliverTheDrop(t *testing.T) {

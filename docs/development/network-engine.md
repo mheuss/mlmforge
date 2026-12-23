@@ -1040,7 +1040,7 @@ Each write holds a per-tree Postgres advisory lock from before the load until pr
 
 ### The engine is scratch
 
-Each run of a write command or `tree load` starts a worker. It rebuilds the tree in the worker from the tree's event stream, under the lock, starting from a stored snapshot when one is usable. It discards the worker on exit. The engine gives the removal planner a view of the tree. It checks the change set, then applies it. What HEU-789 and HEU-813 record as unreachable under the writer holds only while the engine is scratch. So does HEU-777's repair, which redelivers a removal to an engine rebuilt from the stream. A service that keeps an engine in memory reopens HEU-789, HEU-813 and that repair.
+Each run of a write command or `tree load` starts a worker. It rebuilds the tree in the worker from the tree's event stream, under the lock, starting from a stored snapshot when one is usable. `tree reject-event` does not rebuild the tree when the stream already ends with a rejection. Every run discards the worker on exit. The engine gives the removal planner a view of the tree. It checks the change set, then applies it. What HEU-789 and HEU-813 record as unreachable under the writer holds only while the engine is scratch. So does HEU-777's repair, which redelivers a removal to an engine rebuilt from the stream. A service that keeps an engine in memory reopens HEU-789, HEU-813 and that repair.
 
 ### One engine per write in a writer integration test
 
@@ -1049,6 +1049,27 @@ A `TreeWriter` write builds the tree in its engine before it catches up. With no
 ### The projected version
 
 The store records one version per tree, the stream version its rows reflect, in `tree_projections` (migration 000009). `ProjectInsert`, `ProjectChange` and `ProjectRejection` check it in the same transaction as their row writes. An event below it is refused with `ProjectionRefusedError` and writes nothing. An event at it runs the existing redelivery logic, which writes nothing for an event the store already holds. A move stamps no tombstone. The store treats a move as held when every relocated user's active row already sits at its target parent, slot and depth. It then writes no node or tank rows. Otherwise it projects the move. Both stores apply the same rule. A removal at the projected version can find that its tombstone matches no active row. It then writes nothing if the rows its event stamped in the tree are exactly its removed users (HEU-935). The users its event entered in the holding tank must also be exactly the users it sends there. Any other set of stamped rows, or none, is an error. So is any other set of tank entries. Both stores return that error as `RemovalMismatchError`. They return the same type when the tombstone matched some of the removed users but not all (HEU-1049). `TreeStore` declares no write that skips the check (HEU-864). Trees created before migration 000009 have no projection row, and the writer refuses them once their stream passes version 1. `ProjectChange` and `ProjectRejection` read the tombstone time with `clock_timestamp()` after taking the projection lock. A write that waited on the lock is not stamped with its transaction's start time (HEU-866).
+
+### Who asked, and why
+
+Every request that appends carries an `Actor`: type, ID, verified, permission and request ID. The caller sets all five. The writer stores them in the event's `Metadata`, with the reason when one is given (MLM-1311).
+
+**Do not read event metadata in replay or projection.**
+
+A tree must rebuild the same with its metadata and without it. An event appended before MLM-1311 has none. `TestReplayStream_TheTreeDoesNotDependOnTheMetadata` and `TestTreeWriter_ATreeLoadsTheSameWithItsMetadataAndWithout` check a replay and a load.
+
+- The writer refuses an actor whose type or permission is absent, blank or padded with whitespace. The ID and the request ID must each be a UUID other than the nil one. It checks before it reads any store.
+- The writer does not check that the permission matches the change, or that the ID belongs to an admin. The CLI records every actor as unverified.
+- A removal, a move, a drop from the holding tank and a rejection need a reason. A root and a placement need one when the request names an enrollment time.
+- A reason must be valid UTF-8 with no NUL byte. A rejection's reason passes the same check.
+- The writer removes the whitespace around a reason and stores the rest unchanged. It records no reason when an optional one is blank. The CLI refuses a `--reason` that is given and blank, on every tree write command.
+- A rejection keeps its reason in its payload, not in the metadata.
+- The writer reads its own clock for the time of a removal, a move or a drop. It reads it under the lock, after catch-up. No request can name that time.
+- With no `--enrolled-at`, `add-root` and `place` read the time before they wait for the tree lock. Two placements close together can record times out of stream order. A typed `--enrolled-at` can do the same.
+- A placement from the holding tank keeps the `enrolled_at` that its tank entry holds.
+- Two rules depend on enrollment times, in whole seconds.
+  - A matrix `promote_earliest` removal promotes the child with the earliest `enrolled_at`. A tie keeps the lowest slot.
+  - Pass-up commissions rank a sponsor's recruits by `enrolled_at`. A tie ranks by user ID.
 
 ### Before the append
 
@@ -1083,6 +1104,7 @@ What `WriteResult` carries:
 
 - `Stream`, set on every path that reaches the lock.
 - `EventID` and `Version`, set once the append is confirmed.
+- `Placed`, the parent and slot an appended `node_placed` records, set once the append is confirmed. It is nil for every other event. The slot is nil in a unilevel tree. `tree place` and `tree place-from-tank` print it (MLM-1283).
 - `CaughtUp`, the redelivered last event.
 - `ProjectionErr`, any failure after the append was confirmed.
 - `Observed`, the projected version read after a projection error, or the read's error.

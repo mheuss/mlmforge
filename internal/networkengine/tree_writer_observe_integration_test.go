@@ -29,7 +29,7 @@ func TestTreeWriter_ObservesTheStoreBehindWhenTheEngineRefusesThePlacement(t *te
 	w := NewTreeWriter(it.events, it.store, it.snapshots, failingAddEngine{TreeRebuilder: it.engine(t)},
 		NewPostgresTreeLocker(it.dsn))
 
-	res, err := w.Place(ctx, PlaceRequest{TreeID: tree, UserID: child, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
+	res, err := w.Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: child, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
 
 	require.NoError(t, err)
 	require.ErrorContains(t, res.ProjectionErr, "failingAddEngine: placement refused")

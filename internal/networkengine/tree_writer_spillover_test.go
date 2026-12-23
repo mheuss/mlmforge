@@ -12,7 +12,7 @@ import (
 
 // spillRequest asks for user, sponsored by sponsor, with no parent and no position.
 func spillRequest(user, sponsor string) PlaceRequest {
-	return PlaceRequest{TreeID: writerTree, UserID: user, SponsorID: sponsor, EnrolledAt: writeTime}
+	return PlaceRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, SponsorID: sponsor, EnrolledAt: writeTime}
 }
 
 // lastPlaced decodes the last event of writerTree's stream as a node_placed.
@@ -51,6 +51,7 @@ func TestTreeWriterPlace_AMatrixPlacementWithNoPositionTakesTheFirstOpenSlotBelo
 			assert.Equal(t, NodePlacedPayload{TreeID: writerTree, UserID: placed, ParentID: tc.wantParent,
 				SponsorID: writerRoot, Position: intPtr(tc.wantSlot), TreeType: treeTypeMatrix, EnrolledAt: writeTime},
 				lastPlaced(t, env))
+			assert.Equal(t, &Placement{ParentID: tc.wantParent, Slot: intPtr(tc.wantSlot)}, res.Placed)
 			want := NewChangeSet().Place(placed, tc.wantParent, intPtr(tc.wantSlot), writerRoot, writeTime.Unix()).Steps()
 			assert.Equal(t, [][]ChangeStep{want}, engine.checkedSteps)
 			row, err := env.store.GetNode(context.Background(), writerTree, placed)

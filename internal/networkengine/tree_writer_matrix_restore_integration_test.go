@@ -71,8 +71,6 @@ var matrixFixture = []matrixPlacement{
 // matrixFixture.
 const matrixFixtureVersion = 7
 
-var matrixRemovedAt = writeTime.Add(7 * time.Hour)
-
 // matrixWriterOver builds a TreeWriter over engine and snapshots, with the
 // Postgres event store, tree store and lock.
 func (it *writerIntegration) matrixWriterOver(engine TreeRebuilder, snapshots SnapshotStore) *TreeWriter {
@@ -84,14 +82,14 @@ func (it *writerIntegration) matrixWriterOver(engine TreeRebuilder, snapshots Sn
 func (it *writerIntegration) matrixBuild(t *testing.T, tree string) {
 	t.Helper()
 	ctx := context.Background()
-	res, err := it.writer(t).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: matrixRoot, SponsorID: matrixRoot,
+	res, err := it.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixRoot, SponsorID: matrixRoot,
 		TreeType: treeTypeMatrix, MatrixWidth: &matrixWidth, MatrixSpillover: &matrixSpillover, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	require.NoError(t, res.ReleaseErr)
 	assert.Empty(t, res.Warnings, "warnings adding root %s", matrixRoot)
 	for _, p := range matrixFixture {
-		res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: p.user, ParentID: p.parent,
+		res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: p.user, ParentID: p.parent,
 			SponsorID: p.sponsor, Position: intPtr(p.slot), EnrolledAt: writeTime.Add(p.after)})
 		require.NoError(t, err, "placing %s", p.user)
 		require.NoError(t, res.ProjectionErr, "projecting %s", p.user)
@@ -112,7 +110,7 @@ func (it *writerIntegration) matrixRemove(t *testing.T, engine TreeRebuilder, sn
 	mode PruningMode) {
 	t.Helper()
 	res, err := it.matrixWriterOver(engine, snapshots).Remove(context.Background(),
-		RemoveRequest{TreeID: tree, UserID: matrixA, RemovedAt: matrixRemovedAt, PruningMode: mode})
+		RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixA, PruningMode: mode})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
 	require.NoError(t, res.ReleaseErr)

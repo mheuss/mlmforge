@@ -163,7 +163,7 @@ func TestTreePersistence_StreamLoadMatchesTheWritingWorker(t *testing.T) {
 	tree := testTreeUUID(1)
 	rootID, childID, grandchildID := testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	it.addUnilevelRoot(t, tree, rootID)
-	placed, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: childID, ParentID: rootID,
+	placed, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: childID, ParentID: rootID,
 		SponsorID: rootID, EnrolledAt: writeTime.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, placed.ProjectionErr)
@@ -171,7 +171,7 @@ func TestTreePersistence_StreamLoadMatchesTheWritingWorker(t *testing.T) {
 	// Kept so its positions can be compared with the load worker's.
 	writingEngine := it.engine(t)
 	placed, err = NewTreeWriter(it.events, it.store, it.snapshots, writingEngine, NewPostgresTreeLocker(it.dsn)).
-		Place(ctx, PlaceRequest{TreeID: tree, UserID: grandchildID, ParentID: childID, SponsorID: childID,
+		Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: grandchildID, ParentID: childID, SponsorID: childID,
 			EnrolledAt: writeTime.Add(2 * time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, placed.ProjectionErr)
@@ -235,12 +235,12 @@ func TestTreePersistence_MatrixMultiNodeRoundTrip(t *testing.T) {
 
 	spillover := "breadth_first"
 	w := width
-	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{TreeID: treeID, UserID: u1, SponsorID: u1,
+	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: treeID, UserID: u1, SponsorID: u1,
 		TreeType: treeTypeMatrix, MatrixWidth: &w, MatrixSpillover: &spillover, EnrolledAt: rows[0].EnrolledAt})
 	require.NoError(t, err)
 	require.NoError(t, added.ProjectionErr)
 	for _, r := range rows[1:] {
-		res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: treeID, UserID: r.UserID, ParentID: *r.ParentID,
+		res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: treeID, UserID: r.UserID, ParentID: *r.ParentID,
 			SponsorID: *r.SponsorID, Position: r.Position, EnrolledAt: r.EnrolledAt})
 		require.NoError(t, err, "placing %s", r.UserID)
 		require.NoError(t, res.ProjectionErr)
@@ -432,11 +432,11 @@ func TestTreePersistence_SlotConflictFailsCleanAndTreeReloads(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	load := LoadRequest{TreeID: tree, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover}
 
-	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: u1, SponsorID: u1,
+	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: u1, SponsorID: u1,
 		TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: base})
 	require.NoError(t, err)
 	require.NoError(t, added.ProjectionErr)
-	placed, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: u2, ParentID: u1, SponsorID: u1,
+	placed, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: u2, ParentID: u1, SponsorID: u1,
 		Position: intPtr(0), EnrolledAt: base.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, placed.ProjectionErr)
@@ -463,7 +463,7 @@ func TestTreePersistence_SlotConflictFailsCleanAndTreeReloads(t *testing.T) {
 	_, err = it.writer(t).Load(ctx, load)
 	require.Error(t, err, "expected the load to fail with the conflicting event still in the stream; it returned no error")
 
-	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: conflict.ID, Reason: "claims the slot u2 holds"})
+	rejected, err := it.writer(t).Reject(ctx, RejectRequest{Actor: testActor, TreeID: tree, EventID: conflict.ID, Reason: "claims the slot u2 holds"})
 	require.NoError(t, err)
 	require.Equal(t, RejectOutcomeRejected, rejected.Outcome, "the retry returned %v", rejected.RetryErr)
 	requireStepRefusal(t, rejected.RetryErr, "POSITION_OCCUPIED")
@@ -536,11 +536,11 @@ func TestTreePersistence_PreflightRefusalLeavesTheEngineLoadable(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	load := LoadRequest{TreeID: tree, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover}
 
-	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: u1, SponsorID: u1,
+	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: u1, SponsorID: u1,
 		TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: base})
 	require.NoError(t, err)
 	require.NoError(t, added.ProjectionErr)
-	placed, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: u2, ParentID: u1, SponsorID: u1,
+	placed, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: u2, ParentID: u1, SponsorID: u1,
 		Position: intPtr(0), EnrolledAt: base.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, placed.ProjectionErr)
@@ -580,7 +580,7 @@ func TestTreePersistence_RemovedSponsorStillReloads(t *testing.T) {
 	rootID, recruiterID, recruitID := testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	it.addUnilevelRoot(t, tree, rootID)
 	place := func(user, sponsor string, after time.Duration) {
-		res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: user, ParentID: rootID,
+		res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: rootID,
 			SponsorID: sponsor, EnrolledAt: writeTime.Add(after)})
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)
@@ -597,8 +597,7 @@ func TestTreePersistence_RemovedSponsorStillReloads(t *testing.T) {
 	require.Equal(t, recruiterID, *stored.SponsorID,
 		"the stored edge under test must exist before the removal")
 
-	removed, err := it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: recruiterID,
-		RemovedAt: writeTime.Add(3 * time.Hour)})
+	removed, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: recruiterID})
 	require.NoError(t, err)
 	require.NoError(t, removed.ProjectionErr)
 

@@ -152,7 +152,7 @@ func runTimedWriteCmd(t *testing.T, w treeWriter, args ...string) (*cmdOutput, e
 	out := &cmdOutput{}
 	cmd.SetOut(&out.stdout)
 	cmd.SetErr(&out.stderr)
-	cmd.SetArgs(append(args, "--db-url", "postgres://x", "--worker", workerStub(t)))
+	cmd.SetArgs(append(asAdmin(args), "--db-url", "postgres://x", "--worker", workerStub(t)))
 	return out, cmd.ExecuteContext(context.Background())
 }
 

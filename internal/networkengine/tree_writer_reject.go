@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
@@ -196,7 +195,8 @@ func replayRefusedPlacement(e *TreeReplayError, last platform.Event) bool {
 type RejectRequest struct {
 	TreeID  string
 	EventID string
-	Reason  string
+	Actor   Actor
+	Reason  string // required
 }
 
 // RejectOutcome names what a Reject did.
@@ -229,6 +229,10 @@ type RejectResult struct {
 // Reject appends a rejection of the stream's last event, or projects one
 // already there, under the tree's lock.
 func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result RejectResult, err error) {
+	meta, err := newTreeEventMetadata(r.Actor, "")
+	if err != nil {
+		return result, err
+	}
 	treeID, err := parseRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return result, err
@@ -240,10 +244,9 @@ func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result Reject
 	tree := treeID.String()
 	stream := TreeStreamName(tree)
 	result.Stream = stream
-	reason := strings.TrimSpace(r.Reason)
-	if reason == "" {
-		return result, fmt.Errorf("reject event %s in tree %s: the reason is empty after trimming whitespace; nothing was appended",
-			eventID, tree)
+	reason, err := requiredReason(fmt.Sprintf("reject event %s in tree %s", eventID, tree), r.Reason)
+	if err != nil {
+		return result, err
 	}
 	shape, found, err := w.readShape(ctx, stream)
 	if err != nil {
@@ -307,7 +310,7 @@ func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result Reject
 
 	event, err := newTreeEvent(EventTypeEventRejected, EventRejectedPayload{
 		TreeID: tree, RejectedEventID: last.ID, RejectedVersion: last.Version, RejectedType: last.Type, Reason: reason,
-	})
+	}, meta)
 	if err != nil {
 		return result, err
 	}

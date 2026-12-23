@@ -16,15 +16,16 @@ func tankedPlacement(t *testing.T, it *writerIntegration, tree, root, a string) 
 	t.Helper()
 	ctx := context.Background()
 	width, spillover := 2, "breadth_first"
-	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: root, SponsorID: root,
+	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: root, SponsorID: root,
 		TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, added.ProjectionErr)
-	placed, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: a, ParentID: root, SponsorID: root,
+	placed, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, ParentID: root, SponsorID: root,
 		Position: intPtr(0), EnrolledAt: writeTime.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, placed.ProjectionErr)
-	removed, err := it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: a, RemovedAt: writeTime,
+	removed, err := NewTreeWriter(it.events, it.store, it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn),
+		withClock(at(writeTime))).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a,
 		PruningMode: PruningHoldingTank})
 	require.NoError(t, err)
 	require.NoError(t, removed.ProjectionErr)
@@ -41,7 +42,7 @@ func TestTreeWriter_AForeignPlacementOfATankedUserIsCaughtUpAndLeavesTheTank(t *
 	foreign, load := tankedPlacement(t, it, tree, root, a)
 	require.Equal(t, []string{a}, heldUsers(t, it.store, tree))
 
-	placed, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: b, ParentID: root, SponsorID: root,
+	placed, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: b, ParentID: root, SponsorID: root,
 		Position: intPtr(1), EnrolledAt: writeTime.Add(3 * time.Hour)})
 
 	require.NoError(t, err)

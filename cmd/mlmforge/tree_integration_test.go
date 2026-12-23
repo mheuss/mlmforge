@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,8 +123,35 @@ type cmdOutput struct {
 	stderr bytes.Buffer
 }
 
-// runTreeCmd executes one tree subcommand.
+const (
+	testAdmin  = "0000000a-0000-0000-0000-000000000001"
+	testReason = "command test"
+)
+
+// asAdmin returns args with each of --admin-id and --reason that its tree
+// subcommand takes and args leaves out.
+func asAdmin(args []string) []string {
+	cmd, _, err := newTreeCmd().Find(args[:1])
+	if err != nil {
+		return args
+	}
+	out := slices.Clone(args)
+	for _, f := range [][2]string{{"admin-id", testAdmin}, {"reason", testReason}} {
+		if cmd.Flags().Lookup(f[0]) != nil && !slices.Contains(args, "--"+f[0]) {
+			out = append(out, "--"+f[0], f[1])
+		}
+	}
+	return out
+}
+
+// runTreeCmd executes one tree subcommand as testAdmin.
 func runTreeCmd(t *testing.T, args ...string) (*cmdOutput, error) {
+	t.Helper()
+	return runTreeCmdAsTyped(t, asAdmin(args)...)
+}
+
+// runTreeCmdAsTyped executes one tree subcommand with only the flags args names.
+func runTreeCmdAsTyped(t *testing.T, args ...string) (*cmdOutput, error) {
 	t.Helper()
 	cmd := newTreeCmd()
 	out := &cmdOutput{}
@@ -308,15 +336,14 @@ func TestTreeWrite_AddRootPlaceRemoveThenLoad(t *testing.T) {
 		"--sponsor-id", root, "--enrolled-at", "2026-09-23T13:00:00Z"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
 	require.Regexp(t, `^appended event `+eventIDPattern+
-		` at version 2 to stream `+stream+`; projected\n$`, out.stdout.String())
+		` at version 2 to stream `+stream+`; projected\nparent: `+root+`\n$`, out.stdout.String())
 	require.Empty(t, out.stderr.String())
 
 	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "unilevel"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
 	require.Equal(t, "loaded tree "+tree+" (2 nodes)\n", out.stdout.String())
 
-	out, err = runTreeCmd(t, append([]string{"remove", "--user-id", child,
-		"--removed-at", "2026-09-23T14:00:00Z"}, conn...)...)
+	out, err = runTreeCmd(t, append([]string{"remove", "--user-id", child}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
 	require.Regexp(t, `^appended event `+eventIDPattern+
 		` at version 3 to stream `+stream+`; projected\n$`, out.stdout.String())
@@ -411,6 +438,28 @@ func TestTreeRemove_AUnilevelTreeRefusesAPruningMode(t *testing.T) {
 	require.Len(t, stored, 2)
 }
 
+func TestTreePlace_ASpilloverPlacementPrintsTheParentAndSlotItTook(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	worker := requireWorker(t)
+	_ = pgContainer.NewPool(t)
+	tree, root, first := testTreeID(1283), testUserID(1), testUserID(2)
+	conn := []string{"--db-url", pgContainer.DSN, "--worker", worker, "--tree-id", tree}
+	out, err := runTreeCmd(t, append([]string{"add-root", "--user-id", root, "--sponsor-id", root,
+		"--tree-type", "matrix", "--matrix-width", "2", "--matrix-spillover", "breadth_first"}, conn...)...)
+	require.NoError(t, err, out.stderr.String())
+
+	for i, want := range []struct{ parent, slot string }{{root, "0"}, {root, "1"}, {first, "0"}} {
+		out, err = runTreeCmd(t, append([]string{"place", "--user-id", testUserID(2 + i), "--sponsor-id", root}, conn...)...)
+
+		require.NoError(t, err, out.stderr.String())
+		require.Regexp(t, `^appended event `+eventIDPattern+` at version `+fmt.Sprint(2+i)+` to stream tree-`+tree+
+			`; projected\nparent: `+want.parent+`\nslot: `+want.slot+`\n$`, out.stdout.String())
+		require.Empty(t, out.stderr.String())
+	}
+}
+
 func TestTreePlaceFromTank_PlacesATankedUserBackOnceThenLoads(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
@@ -432,7 +481,7 @@ func TestTreePlaceFromTank_PlacesATankedUserBackOnceThenLoads(t *testing.T) {
 	out, err = runTreeCmd(t, append([]string{"place-from-tank", "--user-id", child}, conn...)...)
 
 	require.NoError(t, err, out.stderr.String())
-	require.Regexp(t, `^appended event `+eventIDPattern+` at version 4 to stream `+stream+`; projected\n$`, out.stdout.String())
+	require.Regexp(t, `^appended event `+eventIDPattern+` at version 4 to stream `+stream+`; projected\nparent: `+root+`\nslot: 0\n$`, out.stdout.String())
 	require.Empty(t, out.stderr.String())
 
 	out, err = runTreeCmd(t, append([]string{"place-from-tank", "--user-id", child}, conn...)...)
@@ -474,8 +523,9 @@ func TestTreeDropFromTank_DropsATankedUserOnceThenLoads(t *testing.T) {
 	out, err = runTreeCmd(t, append([]string{"remove", "--user-id", child, "--pruning-mode", "holding_tank"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
 
-	out, err = runTreeCmd(t, append([]string{"drop-from-tank", "--user-id", child,
-		"--dropped-at", "2026-12-15T10:00:00Z"}, conn...)...)
+	before := time.Now().UTC()
+	out, err = runTreeCmd(t, append([]string{"drop-from-tank", "--user-id", child}, conn...)...)
+	after := time.Now().UTC()
 
 	require.NoError(t, err, out.stderr.String())
 	require.Regexp(t, `^appended event `+eventIDPattern+` at version 4 to stream `+stream+`; projected\n$`, out.stdout.String())
@@ -497,8 +547,8 @@ func TestTreeDropFromTank_DropsATankedUserOnceThenLoads(t *testing.T) {
 	require.Equal(t, networkengine.EventTypeTankEntryDropped, stored[3].Type)
 	var dropped networkengine.TankEntryDroppedPayload
 	require.NoError(t, json.Unmarshal(stored[3].Payload, &dropped))
-	require.Equal(t, networkengine.TankEntryDroppedPayload{TreeID: tree, UserID: child,
-		DroppedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)}, dropped)
+	require.Equal(t, networkengine.TankEntryDroppedPayload{TreeID: tree, UserID: child, DroppedAt: dropped.DroppedAt}, dropped)
+	require.WithinRange(t, dropped.DroppedAt, before, after)
 
 	out, err = runTreeCmd(t, append([]string{"load", "--tree-type", "matrix"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
@@ -507,7 +557,7 @@ func TestTreeDropFromTank_DropsATankedUserOnceThenLoads(t *testing.T) {
 	out, err = runTreeCmd(t, append([]string{"place", "--user-id", child, "--parent-id", root,
 		"--sponsor-id", root, "--position", "1"}, conn...)...)
 	require.NoError(t, err, out.stderr.String())
-	require.Regexp(t, `^appended event `+eventIDPattern+` at version 5 to stream `+stream+`; projected\n$`, out.stdout.String())
+	require.Regexp(t, `^appended event `+eventIDPattern+` at version 5 to stream `+stream+`; projected\nparent: `+root+`\nslot: 1\n$`, out.stdout.String())
 	require.Empty(t, out.stderr.String())
 	row, err := networkengine.NewPostgresTreeStore(pool).GetNode(t.Context(), tree, child)
 	require.NoError(t, err)

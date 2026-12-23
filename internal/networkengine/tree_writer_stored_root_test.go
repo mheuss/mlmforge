@@ -17,14 +17,14 @@ func storedRootWrite(t *testing.T, w *TreeWriter, op, rootEventID string) error 
 	var err error
 	switch op {
 	case "add root":
-		_, err = w.AddRoot(ctx, AddRootRequest{TreeID: writerTree, UserID: writerOther, SponsorID: writerOther,
+		_, err = w.AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerOther, SponsorID: writerOther,
 			TreeType: treeTypeMatrix, EnrolledAt: writeTime})
 	case "place":
 		_, err = w.Place(ctx, placeRequest(writerChild, nil))
 	case "remove":
-		_, err = w.Remove(ctx, RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+		_, err = w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild})
 	case "reject":
-		_, err = w.Reject(ctx, RejectRequest{TreeID: writerTree, EventID: rootEventID, Reason: "bad root"})
+		_, err = w.Reject(ctx, RejectRequest{Actor: testActor, TreeID: writerTree, EventID: rootEventID, Reason: "bad root"})
 	default:
 		t.Fatalf("unknown write %q", op)
 	}
@@ -84,7 +84,7 @@ func TestTreeWriter_AddRootKeepsItsMessageForAnInvalidRootFoundUnderTheLock(t *t
 	engine := newFakeWriterEngine()
 	w := NewTreeWriter(env.events, env.store, env.snapshots, engine, locker)
 
-	_, err := w.AddRoot(context.Background(), AddRootRequest{TreeID: writerTree, UserID: writerOther,
+	_, err := w.AddRoot(context.Background(), AddRootRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerOther,
 		SponsorID: writerOther, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover,
 		EnrolledAt: writeTime})
 

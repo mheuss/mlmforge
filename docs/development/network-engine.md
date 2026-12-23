@@ -1040,7 +1040,7 @@ Each write holds a per-tree Postgres advisory lock from before the load until pr
 
 ### The engine is scratch
 
-Each invocation starts a worker. It rebuilds the tree in the worker from the tree's event stream, under the lock, starting from a stored snapshot when one is usable. It discards the worker on exit. The engine gives the removal planner a view of the tree. It checks the change set, then applies it. What HEU-789 and HEU-813 record as unreachable under the writer holds only while the engine is scratch. So does HEU-777's repair, which redelivers a removal to an engine rebuilt from the stream. A service that keeps an engine in memory reopens HEU-789, HEU-813 and that repair.
+Each run of a write command or `tree load` starts a worker. It rebuilds the tree in the worker from the tree's event stream, under the lock, starting from a stored snapshot when one is usable. It discards the worker on exit. The engine gives the removal planner a view of the tree. It checks the change set, then applies it. What HEU-789 and HEU-813 record as unreachable under the writer holds only while the engine is scratch. So does HEU-777's repair, which redelivers a removal to an engine rebuilt from the stream. A service that keeps an engine in memory reopens HEU-789, HEU-813 and that repair.
 
 ### One engine per write in a writer integration test
 

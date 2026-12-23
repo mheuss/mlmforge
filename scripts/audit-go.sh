@@ -29,13 +29,8 @@ if [ ! -r "$root/go.mod" ]; then
   exit 1
 fi
 
-if ! module=$(cd "$root" && go list -m); then
-  echo "go list -m exited non-zero in \"$root\"" >&2
-  exit 1
-fi
-
 # A process substitution swallows its own exit status, so the list is captured
-# first and its status read before anything is filtered. A go list that fails
+# first and its status read before anything is scanned. A go list that fails
 # partway prints some packages and exits non-zero, which would otherwise shrink
 # the scan silently.
 if ! all=$(cd "$root" && go list ./...); then
@@ -44,33 +39,14 @@ if ! all=$(cd "$root" && go list ./...); then
 fi
 
 # go list exits 0 with empty output when nothing matches, warning only on
-# stderr. Checked before filtering, because printf on an empty string emits a
-# blank line and an array holding one empty string is not an empty array.
+# stderr. Checked before the array is built, because printf on an empty string
+# emits a blank line and an array holding one empty string is not an empty array.
 if [ -z "$all" ]; then
   echo "go list ./... produced no packages in \"$root\"" >&2
   exit 1
 fi
 
-# internal/testutil is test-only and never ships in a binary. ADR-025 carries
-# what it pulls in and why those advisories are accepted.
-#
-# Matched whole-line against the full import path. A substring match would also
-# drop a package whose name merely contains this one.
-listed_count=$(printf '%s\n' "$all" | grep -c .)
-grep_rc=0
-filtered=$(printf '%s\n' "$all" | grep -vxF "$module/internal/testutil") || grep_rc=$?
-# 1 is no match. Anything above it is an error, and absorbing it would shorten
-# the scan rather than refuse it.
-if [ "$grep_rc" -gt 1 ]; then
-  echo "grep exited $grep_rc while filtering $listed_count listed packages in \"$root\"" >&2
-  exit 1
-fi
-mapfile -t packages < <(printf '%s' "$filtered")
-
-if [ "${#packages[@]}" -eq 0 ]; then
-  echo "no packages left after excluding \"$module/internal/testutil\" from $listed_count listed" >&2
-  exit 1
-fi
+mapfile -t packages < <(printf '%s\n' "$all")
 
 if [ "$list_only" = true ]; then
   printf '%s\n' "${packages[@]}"

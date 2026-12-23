@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mlmforge/mlmforge/internal/networkengine"
@@ -44,7 +45,11 @@ func caseSubscriber(source noticeSource, cases operations.CaseManager) platform.
 				return err
 			}
 			for _, n := range notices {
-				if err := cases.Handle(ctx, caseNotice(n)); err != nil {
+				notice, err := caseNotice(n)
+				if err != nil {
+					return err
+				}
+				if err := cases.Handle(ctx, notice); err != nil {
 					return err
 				}
 			}
@@ -54,13 +59,17 @@ func caseSubscriber(source noticeSource, cases operations.CaseManager) platform.
 }
 
 // caseNotice returns n as Operations takes it.
-func caseNotice(n networkengine.Notice) operations.CaseNotice {
-	out := operations.CaseNotice{Kind: caseEntryKinds[n.Kind], TreeID: n.TreeID, UserID: n.UserID, SponsorID: n.SponsorID, Code: n.Code,
+func caseNotice(n networkengine.Notice) (operations.CaseNotice, error) {
+	kind, ok := caseEntryKinds[n.Kind]
+	if !ok {
+		return operations.CaseNotice{}, fmt.Errorf("event %s gives a notice of kind %q, which no case entry records", n.EventID, n.Kind)
+	}
+	out := operations.CaseNotice{Kind: kind, TreeID: n.TreeID, UserID: n.UserID, SponsorID: n.SponsorID, Code: n.Code,
 		EnrolledAt: n.EnrolledAt, Since: n.Since, Reason: n.Reason, EventID: n.EventID, EventPosition: n.EventPosition,
 		EventAt: n.EventAt, UndoneEventID: n.UndoneEventID}
 	if n.Actor != nil {
 		actor := operations.CaseActor(*n.Actor)
 		out.Actor = &actor
 	}
-	return out
+	return out, nil
 }

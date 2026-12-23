@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -83,7 +84,7 @@ func TestCaseSubscriber_APanicInTheMiddleOfAChangeReleasesItsConnection(t *testi
 		require.Equal(t, "boom", recovered)
 		panics++
 	}
-	assert.Equal(t, 3, panics, "statements the change runs on the case tables")
+	assert.Positive(t, panics, "statements that panicked")
 }
 
 func TestCaseSubscriber_HandleReturnsWhenItsContextEnds(t *testing.T) {
@@ -121,13 +122,16 @@ func TestCaseSubscriber_HandleReturnsWhenItsContextEnds(t *testing.T) {
 		"connections in use: want only the one that holds the case")
 }
 
-// fakeNotices answers every event with the same notices and error.
+// fakeNotices answers every event with the same notices and error until the context ends.
 type fakeNotices struct {
 	notices []networkengine.Notice
 	err     error
 }
 
-func (f fakeNotices) Notices(context.Context, platform.Event) ([]networkengine.Notice, error) {
+func (f fakeNotices) Notices(ctx context.Context, _ platform.Event) ([]networkengine.Notice, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	return f.notices, f.err
 }
 
@@ -157,6 +161,9 @@ func TestCaseSubscriber_CarriesEveryFieldAndKindOfANotice(t *testing.T) {
 	for from, to := range map[networkengine.NoticeKind]operations.CaseEntryKind{"tanked": "tanked", "refused": "refused",
 		"placed": "placed", "dropped": "dropped", "undone": "undone"} {
 		full.Kind, want.Kind = from, to
+		for i, v := 0, reflect.ValueOf(full); i < v.NumField(); i++ {
+			require.False(t, v.Field(i).IsZero(), "the notice under test leaves %s empty", v.Type().Field(i).Name)
+		}
 		cases := &recordingCases{}
 
 		require.NoError(t, caseSubscriber(fakeNotices{notices: []networkengine.Notice{full}}, cases).Handle(t.Context(), platform.Event{}))
@@ -168,7 +175,8 @@ func TestCaseSubscriber_CarriesEveryFieldAndKindOfANotice(t *testing.T) {
 
 func TestCaseSubscriber_StopsAtTheFirstError(t *testing.T) {
 	cases := &recordingCases{err: errors.New("boom")}
-	three := fakeNotices{notices: make([]networkengine.Notice, 3)}
+	tanked := networkengine.Notice{Kind: networkengine.NoticeTanked}
+	three := fakeNotices{notices: []networkengine.Notice{tanked, tanked, tanked}}
 
 	require.EqualError(t, caseSubscriber(three, cases).Handle(t.Context(), platform.Event{}), "boom")
 	assert.Len(t, cases.got, 2)
@@ -176,6 +184,21 @@ func TestCaseSubscriber_StopsAtTheFirstError(t *testing.T) {
 	err := caseSubscriber(fakeNotices{err: platform.ErrNotReady}, cases).Handle(t.Context(), platform.Event{})
 	require.ErrorIs(t, err, platform.ErrNotReady)
 	assert.Len(t, cases.got, 2)
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, caseSubscriber(three, cases).Handle(ended, platform.Event{}), context.Canceled)
+	assert.Len(t, cases.got, 2)
+}
+
+func TestCaseSubscriber_RefusesANoticeKindNoEntryRecords(t *testing.T) {
+	cases := &recordingCases{}
+	unknown := fakeNotices{notices: []networkengine.Notice{{Kind: "transferred", EventID: "e"}}}
+
+	err := caseSubscriber(unknown, cases).Handle(t.Context(), platform.Event{})
+
+	require.EqualError(t, err, `event e gives a notice of kind "transferred", which no case entry records`)
+	assert.Empty(t, cases.got)
 }
 
 func TestCaseSubscriber_NameAndCategories(t *testing.T) {

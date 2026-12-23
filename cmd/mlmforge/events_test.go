@@ -58,7 +58,7 @@ func seedEvents(t *testing.T, streams ...string) (*pgxpool.Pool, []string) {
 	return pool, ids
 }
 
-func TestEventsDeliver_DeliversToTheCaseSubscriber(t *testing.T) {
+func TestEventsDeliver_RunsTheCaseSubscriber(t *testing.T) {
 	seedEvents(t, "order-a")
 
 	stdout, stderr, err := executeRootCaptured("events", "deliver", "--db-url", pgContainer.DSN)

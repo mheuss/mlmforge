@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2098 (Rust), 2207 (Go)
+**Test count:** 2098 (Rust), 2269 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -81,6 +81,7 @@
 - Three refusals are stored as a `placement.refused` event on the stream `refusal-{tree ID}`: `SPONSOR_NOT_IN_TREE`, `NO_SURVIVING_SPONSOR` and `REMOVAL_DOWNLINE_DOES_NOT_FIT`. The event holds the tree, person, sponsor, enrollment date, operation, code and message. Its metadata names the admin. Its ID is the request ID. So one request leaves at most one refusal. `tree place`, `tree place-from-tank` and `tree remove` name the stored event on stdout and exit 1. They exit 4 when they could not confirm that the refusal was stored. Both event stores refuse a repeated event ID with `DuplicateEventIDError`. (MLM-1312)
 - `mlmforge tree place-from-tank` refuses when its search up the line reaches a sponsor who is waiting in the holding tank before it reaches one who is in the tree. The code is `SPONSOR_IN_HOLDING_TANK`, and the message names that sponsor. Nothing is appended. Place the sponsor first, or give `--skip-waiting-sponsor` to skip every waiting sponsor up the line. A sponsor who has left the tree and is not in the tank is still skipped with no option. (MLM-1310)
 - Platform can find a position that no later event save will land under. It can read the events up to that position across several categories. `DeliverySource` holds both reads. Both event stores answer it. `EventStore` does not change. Each Postgres save now takes a shared advisory lock. Finding the position waits up to 2 seconds for saves in progress. A save that starts during that wait queues behind it. (MLM-1313)
+- `mlmforge events deliver` runs one delivery of saved events for each subscriber and exits. An event a subscriber cannot handle is parked. Later events for the same tree wait behind it. Other trees continue. Each run retries the parked events. A run that finishes prints the ones that remain. The command exits 1 when a subscriber it ran has a `failed` parked event. No subscriber is registered yet. The command says so and exits 0. Migration 000016 adds `event_subscriptions` and `event_deliveries_parked`. ADR-028 records the design. (MLM-1313)
 
 ### Changed
 - Doc block accuracy fixes in `error.rs` (panic documentation), `unilevel.rs` (get_node description, downline count terminology)

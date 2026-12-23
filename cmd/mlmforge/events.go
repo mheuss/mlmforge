@@ -1,0 +1,144 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mlmforge/mlmforge/internal/platform"
+	"github.com/spf13/cobra"
+)
+
+// subscriberFor builds one subscriber over the command's pool.
+type subscriberFor func(pool *pgxpool.Pool) platform.Subscriber
+
+// newEventsCmd builds the events command group with every subscriber this binary delivers to.
+func newEventsCmd() *cobra.Command {
+	return newEventsCmdWith(nil)
+}
+
+// newEventsCmdWith builds the events command group over a list of subscribers.
+func newEventsCmdWith(subscribers []subscriberFor) *cobra.Command {
+	eventsCmd := &cobra.Command{
+		Use:   "events",
+		Short: "Event delivery commands",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		},
+	}
+	dbURL := eventsCmd.PersistentFlags().String("db-url", "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
+	eventsCmd.AddCommand(newEventsDeliverCmd(dbURL, subscribers))
+	return eventsCmd
+}
+
+func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Command {
+	return &cobra.Command{
+		Use:   "deliver",
+		Short: "Run one delivery of saved events for each subscriber, then exit",
+		Long: "Retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
+			"An event a subscriber cannot handle is parked, and later events for the same tree are parked behind it. " +
+			"Other trees continue. For each subscriber whose run finishes, it prints every event still parked. A skipped subscriber prints none.\n\n" +
+			"Exits 1 when a subscriber it ran has a parked event in the failed state, when that subscriber's run could not finish, or on any other error. " +
+			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
+			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
+			"For each subscriber, it waits at most 2 seconds for saves in progress. " +
+			"If one is still in progress then, it delivers no new events to that subscriber, goes on to the next, and exits 1 at the end.\n\n" +
+			"Each session in the command's pool gets its statement_timeout and lock_timeout by the same rules as the tree commands. " +
+			"See mlmforge tree --help.",
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if len(subscribers) == 0 {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No subscriber is registered. Nothing was delivered.")
+				return nil
+			}
+			target, err := resolveDBURL(*dbURL)
+			if err != nil {
+				return err
+			}
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return deliverEvents(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), target, subscribers)
+		},
+	}
+}
+
+// deliverEvents runs one delivery per subscriber until ctx ends, and prints what each run did.
+func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarget, subscribers []subscriberFor) error {
+	pool, err := openTreePool(ctx, target.url, nil)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := platform.TimeConnect(ctx, target.url, func() error { return pool.Ping(ctx) }); err != nil {
+		return connectError(fmt.Errorf("connect to the database: %w", err), target)
+	}
+	deliverer := platform.NewDeliverer(platform.NewPostgresEventStore(pool), pool, target.url)
+	subs := make([]platform.Subscriber, 0, len(subscribers))
+	names := make(map[string]bool, len(subscribers))
+	for _, build := range subscribers {
+		sub := build(pool)
+		if names[sub.Name] {
+			return fmt.Errorf("more than one subscriber is named %q; no subscriber was run", sub.Name)
+		}
+		names[sub.Name] = true
+		subs = append(subs, sub)
+	}
+	var errs []error
+	for _, sub := range subs {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, fmt.Errorf("%s was not run: %w", sub.Name, err))
+			continue
+		}
+		report, err := deliverer.Run(ctx, sub)
+		printDelivery(stdout, stderr, report, err)
+		if err != nil {
+			errs = append(errs, connectError(fmt.Errorf("deliver events to %s: %w", sub.Name, err), target))
+		}
+		if failed := countFailed(report.Open); failed > 0 {
+			errs = append(errs, fmt.Errorf("%s has %d parked event(s) in the failed state", sub.Name, failed))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// printDelivery prints what one run reported.
+func printDelivery(stdout, stderr io.Writer, report platform.DeliveryReport, runErr error) {
+	if report.LockHeld {
+		_, _ = fmt.Fprintf(stdout, "%s: another session holds this subscriber's lock. Nothing was delivered.\n", report.Subscriber)
+		return
+	}
+	_, _ = fmt.Fprintf(stdout, "%s: %d new event(s) handled, %d parked, %d parked earlier and handled now.",
+		report.Subscriber, report.Handled, report.Parked, report.Resolved)
+	if runErr != nil {
+		_, _ = fmt.Fprint(stdout, " The run did not finish.")
+	}
+	_, _ = fmt.Fprintln(stdout)
+	for _, p := range report.Open {
+		_, _ = fmt.Fprintf(stdout, "  %s event %s, key %q, position %d", p.State, p.EventID, p.Key, p.Position)
+		if p.LastError != "" {
+			_, _ = fmt.Fprintf(stdout, ", last error %q", p.LastError)
+		}
+		_, _ = fmt.Fprintln(stdout)
+	}
+	if report.ReleaseErr != nil {
+		_, _ = fmt.Fprintf(stderr, "warning: releasing the lock for %s returned: %v\n", report.Subscriber, report.ReleaseErr)
+	}
+}
+
+// countFailed counts the parked events in the failed state.
+func countFailed(open []platform.ParkedEvent) int {
+	failed := 0
+	for _, p := range open {
+		if p.State == platform.ParkedFailed {
+			failed++
+		}
+	}
+	return failed
+}

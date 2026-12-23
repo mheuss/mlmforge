@@ -206,7 +206,7 @@ fn raw_step(a: usize, b: usize, c: usize, next: u32, at: i64) -> StreamStep {
     }
 }
 
-/// Whether `steps`, planned from `kind`, must apply to `state`.
+/// Whether `steps`, planned from `kind`, are known to be valid on `state`.
 fn must_apply(state: &StreamlineState, kind: u8, steps: &[StreamStep]) -> bool {
     let sponsor_of = |user: Uuid| {
         let record = state.sponsors.iter().find(|r| r.user_id == user);

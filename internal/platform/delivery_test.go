@@ -50,7 +50,7 @@ func newTestDeliverer(t *testing.T) (*Deliverer, *PostgresEventStore, *pgxpool.P
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
-	pool := pgContainer.NewPool(t)
+	pool := countedPool(t, pgContainer.NewPool(t))
 	store := NewPostgresEventStore(pool)
 	return NewDeliverer(store, pool, pgContainer.DSN), store, pool
 }
@@ -116,7 +116,8 @@ func TestDeliverer_DeliversBothOverlappingAppends(t *testing.T) {
 		finish := holdAppend(t, base, isolation, "tree-low")
 		later, _ := isolationPool(t, isolation)
 		require.NoError(t, receiveWithin(t, startAppend(t, later, "tree-high", 0), 10*time.Second, "an append while another is open"))
-		runPool, runApp := isolationPool(t, isolation)
+		uncounted, runApp := isolationPool(t, isolation)
+		runPool := countedPool(t, uncounted)
 		r := &recorder{}
 		done := make(chan error, 1)
 		go func() {
@@ -193,7 +194,13 @@ func TestDeliverer_APanicParksItsKeyAndLetsOthersThrough(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"tree-a@1", "tree-b@2"}, r.seen)
 	assert.Equal(t, 1, report.Handled)
-	assert.Equal(t, []string{"a@1 failed the subscriber panicked: boom", "a@3 blocked"}, parkedRows(t, pool))
+	require.Len(t, report.Open, 2)
+	assert.Equal(t, ParkedFailed, report.Open[0].State)
+	assert.Equal(t, ParkedBlocked, report.Open[1].State)
+	text := report.Open[0].LastError
+	assert.True(t, strings.HasPrefix(text, "Handle panicked: boom\ngoroutine "), "last error %q", text)
+	assert.Contains(t, text, "TestDeliverer_APanicParksItsKeyAndLetsOthersThrough.func", "expected the saved text to name the function that raised the panic")
+	assert.Equal(t, "a@1 failed "+text, parkedRows(t, pool)[0], "the saved text")
 }
 
 // textError panics in Error when it is nil.
@@ -208,14 +215,17 @@ func (e *wrappingError) Error() string { return "wrapped" }
 func (e *wrappingError) Unwrap() error { return e.err }
 
 func TestDeliverer_AnErrorThatPanicsParksItsKeyAndLetsOthersThrough(t *testing.T) {
-	for name, broken := range map[string]error{
-		"in Error":  (*textError)(nil),
-		"in Unwrap": (*wrappingError)(nil),
+	for name, tc := range map[string]struct {
+		broken error
+		method string
+	}{
+		"in Error":  {(*textError)(nil), "(*textError).Error("},
+		"in Unwrap": {(*wrappingError)(nil), "(*wrappingError).Unwrap("},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, store, pool := newTestDeliverer(t)
 			appendTestEvents(t, store, "tree-a", "tree-b")
-			r := &recorder{respond: refuseStream("tree-a", broken)}
+			r := &recorder{respond: refuseStream("tree-a", tc.broken)}
 
 			_, err := d.Run(context.Background(), r.subscriber())
 
@@ -223,7 +233,8 @@ func TestDeliverer_AnErrorThatPanicsParksItsKeyAndLetsOthersThrough(t *testing.T
 			assert.Equal(t, []string{"tree-a@1", "tree-b@2"}, r.seen)
 			rows := parkedRows(t, pool)
 			require.Len(t, rows, 1)
-			assert.Contains(t, rows[0], "a@1 failed the subscriber panicked: ")
+			assert.Contains(t, rows[0], "a@1 failed Handle returned an error, and reading that error panicked: ")
+			assert.Contains(t, rows[0], tc.method, "expected the stack trace to name the method that panicked")
 		})
 	}
 }
@@ -397,7 +408,7 @@ func TestDeliverer_WithoutTheAppendLockItRetriesParkedEventsAndDeliversNothingNe
 	_, err := d.Run(ctx, (&recorder{respond: func(Event) error { return errors.New("down") }}).subscriber())
 	require.NoError(t, err)
 	appendTestEvents(t, store, "tree-c")
-	finish := holdAppend(t, pool, "read committed", "tree-d")
+	finish := holdAppend(t, pgContainerPool(t), "read committed", "tree-d")
 	r := &recorder{respond: refuseStream("tree-b", errors.New("still down"))}
 
 	report, err := d.Run(ctx, r.subscriber())
@@ -484,6 +495,7 @@ func TestDeliverer_AContextThatEndsAfterTheLastEventIsReported(t *testing.T) {
 	tracer := &cancelAfterCommitOf{sql: "last_finished_at", cancel: cancel}
 	cfg := base.Config()
 	cfg.ConnConfig.Tracer = tracer
+	CountPoolConns(cfg)
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	require.NoError(t, err)
 	defer pool.Close()
@@ -499,13 +511,26 @@ func TestDeliverer_AContextThatEndsAfterTheLastEventIsReported(t *testing.T) {
 }
 
 func TestDeliverer_StoresFailureTextPostgresWouldRefuse(t *testing.T) {
-	d, store, pool := newTestDeliverer(t)
-	appendTestEvents(t, store, "tree-a")
+	const text = "a\x00b\xffc"
+	for name, tc := range map[string]struct {
+		respond func(Event) error
+		want    string
+	}{
+		"from an error": {func(Event) error { return errors.New(text) }, "a@1 failed a\uFFFDb\uFFFDc"},
+		"from a panic":  {func(Event) error { panic(text) }, "a@1 failed Handle panicked: a\uFFFDb\uFFFDc\ngoroutine "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, store, pool := newTestDeliverer(t)
+			appendTestEvents(t, store, "tree-a")
 
-	_, err := d.Run(context.Background(), (&recorder{respond: func(Event) error { return errors.New("a\x00b\xffc") }}).subscriber())
+			_, err := d.Run(context.Background(), (&recorder{respond: tc.respond}).subscriber())
 
-	require.NoError(t, err)
-	assert.Equal(t, []string{"a@1 failed a\uFFFDb\uFFFDc"}, parkedRows(t, pool))
+			require.NoError(t, err)
+			rows := parkedRows(t, pool)
+			require.Len(t, rows, 1)
+			assert.True(t, strings.HasPrefix(rows[0], tc.want), "row %q", rows[0])
+		})
+	}
 }
 
 func TestDeliverer_AParkedEventItCannotReadBackIsFailed(t *testing.T) {

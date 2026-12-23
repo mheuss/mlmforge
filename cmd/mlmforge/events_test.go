@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -82,6 +83,55 @@ func TestEventsDeliver_WithNoSubscriberNeedsNoDatabaseURL(t *testing.T) {
 	assert.Equal(t, "No subscriber is registered. Nothing was delivered.\n", out.stdout.String())
 }
 
+func TestEventsDeliver_ASubscriberThatKeepsAConnectionEndsTheCommand(t *testing.T) {
+	for name, ending := range map[string]func() error{
+		"after it returns": func() error { return nil },
+		"after it panics":  func() error { panic("boom") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, ids := seedEvents(t, "tree-a", "tree-b")
+			keeps := func(pool *pgxpool.Pool) platform.Subscriber {
+				return platform.Subscriber{Name: "keeps", Categories: []string{"tree"}, Handle: func(ctx context.Context, _ platform.Event) error {
+					conn, err := pool.Acquire(ctx)
+					if err != nil {
+						return err
+					}
+					t.Cleanup(func() {
+						conn.Release()
+						pool.Close()
+					})
+					return ending()
+				}}
+			}
+			accept := func(context.Context, platform.Event) error { return nil }
+			type result struct {
+				out *cmdOutput
+				err error
+			}
+			done := make(chan result, 1)
+			go func() {
+				out, err := runEventsCmd(t, []subscriberFor{keeps, answering("next", accept)}, "deliver", "--db-url", pgContainer.DSN)
+				done <- result{out, err}
+			}()
+			var got result
+			select {
+			case got = <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the command was still running after 10s")
+			}
+
+			require.ErrorContains(t, got.err, `after subscriber "keeps" ended its call for event `+ids[0]+", 1 connection(s) of the run's pool had not been released")
+			require.ErrorContains(t, got.err, "next was not run: an earlier subscriber's run ended with connections not released")
+			assert.Equal(t, 1, exitCode(got.err))
+			assert.Equal(t, "keeps: 0 new event(s) handled, 0 parked, 0 parked earlier and handled now. The run did not finish.\n", got.out.stdout.String())
+
+			again, err := runEventsCmd(t, []subscriberFor{answering("keeps", accept)}, "deliver", "--db-url", pgContainer.DSN)
+			require.NoError(t, err)
+			assert.Equal(t, "keeps: 2 new event(s) handled, 0 parked, 0 parked earlier and handled now.\n", again.stdout.String())
+		})
+	}
+}
+
 func TestEventsDeliver_ReportsWhatEachSubscriberHandled(t *testing.T) {
 	seedEvents(t, "tree-a", "order-a", "tree-b")
 	accept := func(context.Context, platform.Event) error { return nil }
@@ -99,11 +149,11 @@ func TestEventsDeliver_PrintsEveryParkedEventAndFailsWhileOneIsFailed(t *testing
 	_, ids := seedEvents(t, "tree-a", "tree-a", "tree-b")
 	fail := []subscriberFor{answering("cases", func(_ context.Context, e platform.Event) error {
 		if e.Stream == "tree-a" {
-			return errors.New("line one\nline two")
+			return errors.New("line one\nline two\n")
 		}
 		return platform.ErrNotReady
 	})}
-	parked := "  failed event " + ids[0] + `, key "a", position 1, last error "line one\nline two"` + "\n" +
+	parked := "  failed event " + ids[0] + `, key "a", position 1, last error "line one" (1 more line(s) in table event_deliveries_parked, column last_error, event_id ` + ids[0] + ")\n" +
 		"  blocked event " + ids[1] + `, key "a", position 2` + "\n" +
 		"  not_ready event " + ids[2] + `, key "b", position 3` + "\n"
 
@@ -356,6 +406,28 @@ func TestPrintDelivery_AReleaseErrorIsAWarningOnStderr(t *testing.T) {
 
 	assert.Equal(t, "warning: releasing the lock for cases returned: boom\n", out.stderr.String())
 	assert.Equal(t, "cases: 0 new event(s) handled, 0 parked, 0 parked earlier and handled now.\n", out.stdout.String())
+}
+
+func TestPrintDelivery_PrintsTheFirstLineOfAnErrorAndCountsTheRest(t *testing.T) {
+	rest := func(n string) string {
+		return ` "one" (` + n + " more line(s) in table event_deliveries_parked, column last_error, event_id e1)"
+	}
+	for text, want := range map[string]string{
+		"one":               ` "one"`,
+		"one\n":             ` "one"`,
+		"one\ntwo":          rest("1"),
+		"one\ntwo\nthree\n": rest("2"),
+	} {
+		t.Run(fmt.Sprintf("%q", text), func(t *testing.T) {
+			out := &cmdOutput{}
+			open := []platform.ParkedEvent{{EventID: "e1", Key: "a", Position: 1, State: platform.ParkedFailed, LastError: text}}
+
+			printDelivery(&out.stdout, &out.stderr, platform.DeliveryReport{Subscriber: "cases", Open: open}, nil)
+
+			_, line, _ := strings.Cut(out.stdout.String(), "\n")
+			assert.Equal(t, `  failed event e1, key "a", position 1, last error`+want+"\n", line)
+		})
+	}
 }
 
 func TestEventsDeliver_ARefusedConnStringPrintsNoPassword(t *testing.T) {

@@ -675,7 +675,7 @@ func (s *PostgresTreeStore) TankEnrollment(ctx context.Context, treeID, userID s
 }
 
 const tankedBySQL = `SELECT user_id::text, sponsor_id::text, enrolled_at FROM holding_tank
-		 WHERE tree_id = $1 AND entered_by_event_id = $2 ORDER BY user_id`
+		 WHERE tree_id = $1 AND entered_by_event_id = $2 ORDER BY holding_tank.user_id`
 
 func (s *PostgresTreeStore) TankedBy(ctx context.Context, treeID, eventID string) ([]TankedUser, error) {
 	rows, err := s.pool.Query(ctx, tankedBySQL, treeID, eventID)

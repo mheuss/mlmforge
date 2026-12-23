@@ -218,7 +218,7 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		gone := makeTankRow(tree, testUserUUID(23), 5, v(2))
 		gone.sponsorID, gone.leftAt, gone.leftByEventID = ptr(root), &left, &leftBy
 		waiting := makeTankRow(tree, testUserUUID(21), 5, nil)
-		waiting.enrolledAt = waiting.enrolledAt.Add(time.Minute)
+		waiting.enrolledAt = waiting.enrolledAt.Add(time.Minute).In(time.FixedZone("UTC+1", 3600))
 		for _, row := range []tankRow{
 			gone, waiting,
 			makeTankRow(tree, testUserUUID(22), 6, nil),  // another event
@@ -231,9 +231,13 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 
 		require.NoError(t, err)
 		assert.Equal(t, []TankedUser{
-			{UserID: testUserUUID(21), EnrolledAt: waiting.enrolledAt},
+			{UserID: testUserUUID(21), EnrolledAt: waiting.enrolledAt.UTC()},
 			{UserID: testUserUUID(23), SponsorID: ptr(root), EnrolledAt: gone.enrolledAt},
 		}, got)
+		*got[1].SponsorID = "changed"
+		again, err := s.TankedBy(ctx, tree, gone.enteredByEventID)
+		require.NoError(t, err)
+		assert.Equal(t, ptr(root), again[1].SponsorID, "after a caller changed the row it was given")
 		none, err := s.TankedBy(ctx, tree, testNodeUUID(78))
 		require.NoError(t, err)
 		assert.Empty(t, none)

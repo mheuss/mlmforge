@@ -949,3 +949,19 @@ alone.
 
 Validate in Go before any early return. Have the shared suite feed malformed
 input down every return path, not only the main one.
+
+## A btree index refuses an entry over 2704 bytes
+
+MLM-1313, 2026-12-23. Measured on Postgres 16 with its default 8 KB page.
+
+A btree index refuses an entry over 2704 bytes, after compression. An index on
+a `TEXT` column with no length limit can therefore refuse an insert that the
+table itself accepts. MLM-1313 met this with an index on a subscriber, a stream
+key and a position.
+
+A primary key and a unique constraint are indexes too, so they carry the same
+limit. `events_stream_version_key` is one. It refuses an event whose stream name
+is too long (MLM-1321).
+
+Index only the columns the query filters on. Test with a long random value. A
+repeated character compresses, so it can pass where a random value fails.

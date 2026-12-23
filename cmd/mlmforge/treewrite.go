@@ -150,6 +150,9 @@ func newTreeAddRootCmd(resolve flagResolver, open depsOpener, writer writerFor) 
 		// usage after the error line.
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkReasonFlag(cmd, reason); err != nil {
+				return err
+			}
 			at, err := timeFlag(cmd, "enrolled-at", enrolledAt)
 			if err != nil {
 				return err
@@ -178,7 +181,7 @@ func newTreeAddRootCmd(resolve flagResolver, open depsOpener, writer writerFor) 
 	cmd.Flags().StringVar(&spillover, "matrix-spillover", "", "Matrix spillover rule (matrix trees only)")
 	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrollment time, RFC 3339 (default now, in UTC). Needs --reason")
 	addAdminFlag(cmd, &adminID)
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the change is made. The event records it. Required with --enrolled-at")
+	addReasonFlag(cmd, &reason, "Why the change is made. The event records it. Required with --enrolled-at")
 	for _, name := range []string{"tree-id", "user-id", "sponsor-id", "tree-type"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
@@ -202,6 +205,9 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkReasonFlag(cmd, reason); err != nil {
+				return err
+			}
 			if cmd.Flags().Changed("parent-id") && parentID == "" {
 				return errors.New("--parent-id was given an empty value")
 			}
@@ -232,7 +238,7 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 	cmd.Flags().IntVar(&position, "position", 0, "Slot under the parent (matrix and binary trees only)")
 	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrollment time, RFC 3339 (default now, in UTC). Needs --reason")
 	addAdminFlag(cmd, &adminID)
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the change is made. The event records it. Required with --enrolled-at")
+	addReasonFlag(cmd, &reason, "Why the change is made. The event records it. Required with --enrolled-at")
 	for _, name := range []string{"tree-id", "user-id", "sponsor-id"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
@@ -259,6 +265,9 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkReasonFlag(cmd, reason); err != nil {
+				return err
+			}
 			if cmd.Flags().Changed("parent-id") && parentID == "" {
 				return errors.New("--parent-id was given an empty value")
 			}
@@ -281,7 +290,7 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 	cmd.Flags().StringVar(&parentID, "parent-id", "", "Parent to place under (UUID). Leave out both --parent-id and --position to let the tree choose the slot")
 	cmd.Flags().IntVar(&position, "position", 0, "Slot under the parent")
 	addAdminFlag(cmd, &adminID)
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the change is made. The event records it")
+	addReasonFlag(cmd, &reason, "Why the change is made. The event records it")
 	for _, name := range []string{"tree-id", "user-id"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
@@ -306,6 +315,9 @@ func newTreeDropFromTankCmd(resolve flagResolver, open depsOpener, writer writer
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkReasonFlag(cmd, reason); err != nil {
+				return err
+			}
 			req := networkengine.TankDropRequest{TreeID: treeID, UserID: userID,
 				Actor: adminActor(adminID, networkengine.PermissionTreeDropFromTank), Reason: reason}
 			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
@@ -317,7 +329,7 @@ func newTreeDropFromTankCmd(resolve flagResolver, open depsOpener, writer writer
 	cmd.Flags().StringVar(&treeID, "tree-id", "", "Tree to write (UUID)")
 	cmd.Flags().StringVar(&userID, "user-id", "", "User in the holding tank to drop (UUID)")
 	addAdminFlag(cmd, &adminID)
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the user is dropped")
+	addReasonFlag(cmd, &reason, "Why the user is dropped")
 	for _, name := range []string{"tree-id", "user-id", "reason"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
@@ -344,6 +356,9 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkReasonFlag(cmd, reason); err != nil {
+				return err
+			}
 			req := networkengine.RemoveRequest{TreeID: treeID, UserID: userID,
 				PruningMode: networkengine.PruningMode(pruningMode),
 				Actor:       adminActor(adminID, networkengine.PermissionTreeRemove), Reason: reason}
@@ -358,7 +373,7 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 	cmd.Flags().StringVar(&pruningMode, "pruning-mode", "",
 		"Removal mode: attach, the default, or for a matrix tree promote_earliest or holding_tank")
 	addAdminFlag(cmd, &adminID)
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the user is removed")
+	addReasonFlag(cmd, &reason, "Why the user is removed")
 	for _, name := range []string{"tree-id", "user-id", "reason"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
@@ -384,6 +399,9 @@ func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *co
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkReasonFlag(cmd, reason); err != nil {
+				return err
+			}
 			req := networkengine.MoveRequest{TreeID: treeID, UserID: userID, ParentID: parentID,
 				Actor: adminActor(adminID, networkengine.PermissionTreeMove), Reason: reason}
 			if cmd.Flags().Changed("position") {
@@ -400,7 +418,7 @@ func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *co
 	cmd.Flags().StringVar(&parentID, "parent-id", "", "New parent (UUID)")
 	cmd.Flags().IntVar(&position, "position", 0, "Slot under the new parent (matrix and binary trees only)")
 	addAdminFlag(cmd, &adminID)
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the user is moved")
+	addReasonFlag(cmd, &reason, "Why the user is moved")
 	for _, name := range []string{"tree-id", "user-id", "parent-id", "reason"} {
 		_ = cmd.MarkFlagRequired(name)
 	}

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/networkengine"
 	"github.com/spf13/cobra"
@@ -10,6 +13,20 @@ import (
 func addAdminFlag(cmd *cobra.Command, adminID *string) {
 	cmd.Flags().StringVar(adminID, "admin-id", "", "Admin who asks for the change (UUID). Recorded as unverified")
 	_ = cmd.MarkFlagRequired("admin-id")
+}
+
+// addReasonFlag adds the --reason flag to cmd. Its help is usage and what
+// happens to whitespace.
+func addReasonFlag(cmd *cobra.Command, reason *string, usage string) {
+	cmd.Flags().StringVar(reason, "reason", "", usage+". Whitespace around it is removed. A blank value is refused")
+}
+
+// checkReasonFlag refuses a blank reason that was given to cmd's --reason flag.
+func checkReasonFlag(cmd *cobra.Command, reason string) error {
+	if cmd.Flags().Changed("reason") && strings.TrimSpace(reason) == "" {
+		return fmt.Errorf("--reason %q is blank", reason)
+	}
+	return nil
 }
 
 // adminActor returns the actor for one run of a command by adminID.

@@ -54,7 +54,7 @@ type RemoveRequest struct {
 	UserID      string
 	PruningMode PruningMode
 	Actor       Actor
-	Reason      string
+	Reason      string // required
 }
 
 // MoveRequest asks for a member, with its downline, to move under a new
@@ -65,7 +65,7 @@ type MoveRequest struct {
 	ParentID string
 	Position *int
 	Actor    Actor
-	Reason   string
+	Reason   string // required
 }
 
 // CaughtUpEvent names a redelivered last event.

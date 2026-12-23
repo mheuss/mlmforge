@@ -1062,6 +1062,7 @@ A tree must rebuild the same with its metadata and without it. An event appended
 - The writer does not check that the permission matches the change, or that the ID belongs to an admin. The CLI records every actor as unverified.
 - A removal, a move, a drop from the holding tank and a rejection need a reason. A root and a placement need one when the request names an enrollment time.
 - A reason must be valid UTF-8 with no NUL byte. A rejection's reason passes the same check.
+- The writer removes the whitespace around a reason and stores the rest unchanged. It records no reason when an optional one is blank. The CLI refuses a `--reason` that is given and blank, on every tree write command.
 - A rejection keeps its reason in its payload, not in the metadata.
 - The writer reads its own clock for the time of a removal, a move or a drop. It reads it under the lock, after catch-up. No request can name that time.
 - With no `--enrolled-at`, `add-root` and `place` read the time before they wait for the tree lock. Two placements close together can record times out of stream order. A typed `--enrolled-at` can do the same.

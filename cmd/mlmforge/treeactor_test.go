@@ -111,6 +111,16 @@ func TestTreeWriteCmds_TheHelpSaysTheEventRecordsTheReason(t *testing.T) {
 	}
 }
 
+func TestTreeWriteCmds_TheHelpSaysWhatHappensToWhitespaceInAReason(t *testing.T) {
+	for command := range treeWriteArgs {
+		c, _, err := newTreeCmd().Find([]string{command})
+		require.NoError(t, err)
+		flag := c.Flags().Lookup("reason")
+		require.NotNil(t, flag, "%s --reason", command)
+		assert.Contains(t, flag.Usage, "Whitespace around it is removed. A blank value is refused", "%s --reason", command)
+	}
+}
+
 func TestTreeWriteCmds_NoFlagSetsTheTimeOfARemovalMoveOrDrop(t *testing.T) {
 	for _, c := range newTreeCmd().Commands() {
 		for _, name := range []string{"removed-at", "moved-at", "dropped-at"} {
@@ -179,17 +189,22 @@ func TestTreeWriteCmds_ARefusedRequestExitsOneAndAppendsNothing(t *testing.T) {
 	for command, args := range commands {
 		cases[command+" with no admin"] = refusal{append(slices.Clone(args), "--reason", "r"), `required flag(s) "admin-id" not set`}
 		cases[command+" with an empty admin"] = refusal{append(slices.Clone(args), "--reason", "r", "--admin-id", ""), `actor_id "" is not a UUID`}
+		cases[command+" with an admin in stray characters"] = refusal{append(slices.Clone(args), "--reason", "r", "--admin-id", "1"+testAdmin+"2"), `actor_id "1` + testAdmin + `2" is not a UUID`}
+		cases[command+" with an empty reason"] = refusal{append(slices.Clone(args), "--admin-id", testAdmin, "--reason", ""), `--reason "" is blank`}
+		cases[command+" with a blank reason"] = refusal{append(slices.Clone(args), "--admin-id", testAdmin, "--reason", " \t"), `--reason " \t" is blank`}
 		cases[command+" with an admin that is no UUID"] = refusal{append(slices.Clone(args), "--reason", "r", "--admin-id", "mike"), `actor_id "mike" is not a UUID`}
 	}
 	for _, command := range []string{"drop-from-tank", "remove", "move", "reject-event"} {
 		args := append(slices.Clone(commands[command]), "--admin-id", testAdmin)
 		cases[command+" with no reason"] = refusal{args, `required flag(s) "reason" not set`}
-		cases[command+" with a blank reason"] = refusal{append(slices.Clone(args), "--reason", " "), "the reason is empty after trimming whitespace"}
 	}
 	for _, command := range []string{"add-root", "place"} {
 		args := append(slices.Clone(commands[command]), "--admin-id", testAdmin, "--enrolled-at", "2026-09-23T12:00:00Z")
 		cases[command+" with an enrollment time and no reason"] = refusal{args, "the request names enrollment time 2026-09-23T12:00:00Z, and the reason is empty after trimming whitespace"}
 	}
+	cases["remove with a user in stray characters"] = refusal{
+		[]string{"remove", "--tree-id", tree, "--user-id", "1" + user + "2", "--admin-id", testAdmin, "--reason", "r"},
+		`user_id "1` + user + `2" is not a UUID`}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			events := platform.NewMemoryEventStore()

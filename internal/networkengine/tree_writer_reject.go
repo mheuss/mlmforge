@@ -196,7 +196,7 @@ type RejectRequest struct {
 	TreeID  string
 	EventID string
 	Actor   Actor
-	Reason  string
+	Reason  string // required
 }
 
 // RejectOutcome names what a Reject did.
@@ -247,10 +247,6 @@ func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result Reject
 	reason, err := requiredReason(fmt.Sprintf("reject event %s in tree %s", eventID, tree), r.Reason)
 	if err != nil {
 		return result, err
-	}
-	// Encoding the payload would replace invalid UTF-8 and report no error.
-	if problem := platform.TextProblem(reason); problem != "" {
-		return result, fmt.Errorf("reject event %s in tree %s: the reason %s; nothing was appended", eventID, tree, problem)
 	}
 	shape, found, err := w.readShape(ctx, stream)
 	if err != nil {

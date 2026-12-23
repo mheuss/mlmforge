@@ -33,6 +33,9 @@ func newTreeRejectEventCmd(resolve flagResolver, open depsOpener, writer writerF
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkReasonFlag(cmd, reason); err != nil {
+				return err
+			}
 			req := networkengine.RejectRequest{TreeID: treeID, EventID: eventID, Reason: reason,
 				Actor: adminActor(adminID, networkengine.PermissionTreeRejectEvent)}
 			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
@@ -44,7 +47,7 @@ func newTreeRejectEventCmd(resolve flagResolver, open depsOpener, writer writerF
 	cmd.Flags().StringVar(&treeID, "tree-id", "", "Tree whose stream ends with the event (UUID)")
 	cmd.Flags().StringVar(&eventID, "event-id", "", "The stream's last event, to reject (UUID)")
 	addAdminFlag(cmd, &adminID)
-	cmd.Flags().StringVar(&reason, "reason", "", "Why the event is rejected, recorded in the rejection")
+	addReasonFlag(cmd, &reason, "Why the event is rejected, recorded in the rejection")
 	for _, name := range []string{"tree-id", "event-id", "reason"} {
 		_ = cmd.MarkFlagRequired(name)
 	}

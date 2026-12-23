@@ -868,7 +868,7 @@ func TestTreeWriterReject_RefusesAReasonItCannotStoreUnchanged(t *testing.T) {
 
 			_, err := w.Reject(context.Background(), req)
 
-			require.EqualError(t, err, "reject event "+writerOther+" in tree "+writerTree+": the reason "+tc.problem+"; nothing was appended")
+			require.EqualError(t, err, "reject event "+writerOther+" in tree "+writerTree+fmt.Sprintf(": the request's reason %q %s; nothing was appended", tc.reason, tc.problem))
 			assert.Empty(t, engine.calls, "engine calls")
 		})
 	}

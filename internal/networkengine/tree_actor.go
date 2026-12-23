@@ -61,9 +61,12 @@ func newTreeEventMetadata(actor Actor, reason string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	reason = strings.TrimSpace(reason)
+	reason, err = trimmedReason(reason)
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range []struct{ name, value string }{
-		{"actor_type", actor.Type}, {"permission", actor.Permission}, {"reason", reason},
+		{"actor_type", actor.Type}, {"permission", actor.Permission},
 	} {
 		// json.Marshal replaces invalid UTF-8 and reports no error.
 		if problem := platform.TextProblem(f.value); problem != "" {
@@ -103,9 +106,22 @@ func parseActorUUID(field, value string) (string, error) {
 	return id.String(), nil
 }
 
+// trimmedReason returns reason without the whitespace around it, and refuses
+// text that cannot be stored unchanged.
+func trimmedReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if problem := platform.TextProblem(reason); problem != "" {
+		return "", fmt.Errorf("the request's reason %q %s; nothing was appended", reason, problem)
+	}
+	return reason, nil
+}
+
 // requiredReason returns reason trimmed, and refuses a blank one for action.
 func requiredReason(action, reason string) (string, error) {
-	trimmed := strings.TrimSpace(reason)
+	trimmed, err := trimmedReason(reason)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", action, err)
+	}
 	if trimmed == "" {
 		return "", fmt.Errorf("%s: the reason is empty after trimming whitespace; nothing was appended", action)
 	}

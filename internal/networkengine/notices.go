@@ -34,7 +34,7 @@ type Notice struct {
 	Kind          NoticeKind
 	TreeID        string
 	UserID        string    // empty on NoticeUndone
-	SponsorID     string    // the sponsor the event records, empty when it records none and on NoticeDropped and NoticeUndone
+	SponsorID     string    // the sponsor of the person, empty when none is recorded and on NoticeDropped and NoticeUndone
 	Code          string    // why the placement was refused, on NoticeRefused
 	EnrolledAt    time.Time // set on NoticeTanked and NoticeRefused
 	Since         time.Time // when the wait started, on NoticeTanked and NoticeRefused
@@ -49,7 +49,7 @@ type Notice struct {
 // NoticeCategories returns the stream categories whose events can give notices.
 func NoticeCategories() []string { return []string{"tree", "refusal"} }
 
-// noticeCodes are the refusal codes that leave a person waiting for a place.
+// noticeCodes are the stored refusal codes that leave a person waiting for a place.
 var noticeCodes = map[string]bool{
 	policyCodeNoSurvivingSponsor: true,
 	policyCodeSponsorNotInTree:   true,

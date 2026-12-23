@@ -1488,10 +1488,10 @@ if res.ProjectionErr != nil {
 
 **Notes:**
 - A unilevel move takes no position. The member goes after the new parent's children. Binary and matrix moves need one.
-- A move that changes neither the parent nor the slot is refused before anything is appended. Unilevel has no slot, so only the parent counts. The refusal is a plain error, not a `PolicyRefusal`.
+- A move that changes neither the parent nor the slot is refused before anything is appended. Unilevel has no slot, so only the parent counts. The refusal is a `*RefusedError` with `RefusalAlreadyThere`, not a `PolicyRefusal`.
 - The sponsor does not change.
 - The shape check needs exactly one move, of `reason.user_id`. It refuses a reason kind other than `remove` or `operator_move`.
-- Related: UC-NET-034, UC-NET-040.
+- Related: UC-NET-034, UC-NET-040, UC-NET-047.
 
 ### UC-NET-043: Dropping a user from the holding tank
 
@@ -1634,13 +1634,13 @@ if err != nil {
 **Added:** Unreleased (MLM-1317)
 **Files:** `internal/networkengine/refusal_code.go`, `internal/networkengine/tree_writer.go`
 
-**Problem:** A program that changes a tree has to tell a refused request from a broken tree. It also has to tell one refusal from another. It should not have to read the error's text.
+**Problem:** A program that changes a tree must tell a request it can correct from a fault, without reading the error's text.
 
 **Solution:** `AddRoot`, `Place`, `PlaceFromTank`, `DropFromTank`, `Remove` and `Move` can refuse a request because of what it asks. The error then holds a `*RefusedError`. Its `Code` is one of the `Refusal…` constants. The error's text is unchanged.
 
 **Usage:**
 ```go
-_, err := writer.Move(ctx, networkengine.MoveRequest{TreeID: tree, UserID: user, ParentID: parent, Actor: actor, Reason: reason})
+res, err := writer.Move(ctx, networkengine.MoveRequest{TreeID: tree, UserID: user, ParentID: parent, Actor: actor, Reason: reason})
 var refused *networkengine.RefusedError
 switch {
 case errors.As(err, &refused) && refused.Code == networkengine.RefusalAlreadyThere:
@@ -1650,12 +1650,18 @@ case errors.As(err, &refused):
 case err != nil:
 	return fmt.Errorf("move %s: %w", user, err) // not the caller's fault
 }
+if res.ProjectionErr != nil {
+	return res.ProjectionErr // appended, not observed projected
+}
 ```
 
 **Notes:**
-- Treat an error with no code from one of those six methods as a fault.
+- An error with no code from one of those six methods is not the caller's mistake. After an `AppendOutcomeUnknownError` the event may have landed. After a `TreeLockWaitError` or an append conflict, the request can be tried again.
+- A code does not prove the tree is healthy. The development guide lists what the writer does not check, under "Refusal codes".
 - `Load` and `RecordedShape` never give a code. `HoldingTank` and `Reject` give one only for a malformed request or a tree with no events. Read the error's text there.
 - Do not search the error for an engine code. A failed load can carry the same one.
 - `RefusalPersonNotInTree` can mean the person or the parent. The code does not say which. The error's text holds the missing ID.
-- `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored.
+- `Place` gives `RefusalSponsorNotInTree` for a new person whose sponsor is waiting in the holding tank. `PlaceFromTank` gives `RefusalSponsorInTank` for a waiting sponsor.
+- No write returns these five today: `RefusalHasPeopleBelow`, `RefusalPersonJustRemoved`, `RefusalRootCannotTakeSponsor`, `RefusalSponsorIsSelf` and `RefusalSponsorLoop`. They cover engine rules that only a planned removal's steps can break.
+- `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored. `WriteResult.Refusal` names a stored one.
 - Related: UC-NET-028, UC-NET-040, UC-NET-046.

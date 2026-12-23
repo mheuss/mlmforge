@@ -1119,22 +1119,41 @@ Nobody has measured how many refusals that takes. The fix would be a lookup by e
 
 ### Refusal codes
 
-`AddRoot`, `Place`, `PlaceFromTank`, `DropFromTank`, `Remove` and `Move` can refuse a request because of what it asks. The error then holds a `*RefusedError` (MLM-1317). Match it with `errors.As`. `Code` names the reason. The text and the wrapped error are the same as without the code. Treat any other error from these methods as a fault, not as the caller's mistake. `HoldingTank` and `Reject` give a code only for a malformed request or a tree with no events.
+`AddRoot`, `Place`, `PlaceFromTank`, `DropFromTank`, `Remove` and `Move` can refuse a request because of what it asks. The error then holds a `*RefusedError` (MLM-1317). Match it with `errors.As`. `Code` names the reason. The text and the wrapped error are the same as without the code. An error with no code from these methods is not the caller's mistake. It can be a fault, a lock wait or an append conflict. `HoldingTank` and `Reject` give a code only for a malformed request or a tree with no events.
 
 **Do not set a code while a tree loads or catches up.**
 
 A failed load can carry the same engine code as a refusal. A code there would blame the caller for a broken tree. `TestTreeWriter_AFailedLoadOrCatchUpCarriesNoCode` checks each method that loads a tree.
 
 - `codePolicyRefusal` gives a policy refusal its code. `write` calls it on an error from the plan or the check.
-- A refused step gets a code only when the request gave the refused value. Each write that calls `checkChange` passes it the rules that get a code. `AddRoot` and `Move` pass every rule. `nil` means none. A removal passes `nil`, because its steps come from the policy.
+- A refused step gets a code only when the request gave the refused value. Each write that calls `checkChange` passes it the rules that get a code. The table below lists them.
 - `POSITION_REQUIRED` has no entry in `policyRefusalCodes`. A policy returns it when the tree view has no slot width, and that request named no slot. `checkPlaceRequest` codes a request that lacks a parent or a position.
-- `stepRule` reads the rule out of a `CHANGE_STEP_REFUSED` message. The engine protocol contract promises that format. A message that does not parse gets no code. Neither does a rule with no entry in `stepRuleCodes`.
-- `engine/testdata/contracts/lists/change_step_rules.json` lists every rule a step can break. A Rust test compares it with the engine's rules. A Go test compares it with `stepRuleCodes`. Add a new rule to the list and to that map. Which `TreeError` values a step can raise is set by hand in the Rust test.
+- `stepRule` reads the rule out of a `CHANGE_STEP_REFUSED` message. `contracts/ndjson-engine-protocol.md` in the hub repository promises that format. A message that does not parse gets no code. Neither does a rule with no entry in `stepRuleCodes`.
+- `engine/testdata/contracts/lists/change_step_rules.json` lists every rule a step can break. A Rust test compares it with the engine's rules. A Go test compares it with `stepRuleCodes`. Which `TreeError` values a step can raise is set by hand in the Rust test.
+- The writer codes its own refusals with `refusedAs`, where it refuses. A new refusal that the request causes needs one.
 - A plain `USER_NOT_FOUND` answer gets a code in two places. One is where the writer reads the person to remove or move. The other is where it reads the sponsor of a `Place` with no parent.
 - The replay and the consumer share some ID and shape checks with the writer. Those checks return no code. The writer adds one where it calls them on a request.
 - A spillover sponsor the engine lacks gets a code only when the store lacks them too. If the store holds them, the two disagree, and that is a fault.
 - The writer does not compare the store with the engine before it gives some codes. `Place` gives `person_already_in_tree` when the engine holds the person, even if the store does not. `Remove` and `Move` give `person_not_in_tree` when the engine does not hold the person, and they do not ask the store.
 - `RefusalNotRecordedError` wraps the refusal, so `errors.As` finds the refusal's code through it.
+- A stored `placement.refused` event holds the policy code, not the `RefusalCode`. A `RefusalCode` does not mean the refusal was stored. `WriteResult.Refusal` does.
+
+These step rules get a code.
+
+| Write | Rules |
+|---|---|
+| `AddRoot`, `Move` | Every rule |
+| `Place` with a parent | Every rule except `SPONSOR_NOT_FOUND` |
+| `Place` with no parent | `USER_ALREADY_EXISTS` |
+| `PlaceFromTank` with a parent | `USER_NOT_FOUND`, `POSITION_OCCUPIED`, `INVALID_POSITION`, `POSITION_REQUIRED`, `POSITION_NOT_ALLOWED` |
+| `PlaceFromTank` with no parent, `Remove` | None. The writer or the policy chose the values |
+
+To add a step rule:
+
+1. Add it to `change_step_rules.json` and to `stepRuleCodes`. Tests fail until both have it. One case fails no test: an existing `TreeError` that a step starts to return.
+2. Check the rules each write in the table passes. No test fails when one is wrong for the new rule.
+
+To add a policy code, add it to `policyRefusalCodes`, or to the table below. No test fails when it is in neither.
 
 These carry no code.
 

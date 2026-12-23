@@ -244,13 +244,12 @@ func TestAnUnquotedStructureIDOfOnlyDigitsLoads(t *testing.T) {
 	assert.Contains(t, string(engineJSON), `"id":"`+id+`"`)
 }
 
-// renamePrimary renames the only structure of full-unilevel.yaml, and every
-// reference to it.
+// renamePrimary returns a valid plan with one structure renamed everywhere.
 func renamePrimary(t *testing.T) string {
 	t.Helper()
 	whole := string(readFixture(t, "valid/full-unilevel.yaml"))
 	renamed := regexp.MustCompile(`(?m)((?:name|structure): |- )Primary$`).ReplaceAllString(whole, "${1}Renamed")
-	require.NotContains(t, renamed, "Primary\n")
+	require.NotContains(t, renamed, "Primary")
 	return renamed
 }
 

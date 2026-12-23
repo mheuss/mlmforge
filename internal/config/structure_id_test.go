@@ -1,0 +1,136 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	firstStructureID  = "5a000000-0000-4000-8000-000000000001"
+	secondStructureID = "5a000000-0000-4000-8000-000000000002"
+)
+
+// plansByType names one valid plan for each structure type, and the name of
+// the structure of that type.
+var plansByType = map[string]struct{ fixture, structure string }{
+	"unilevel":   {"valid/minimal-unilevel.yaml", "Primary"},
+	"binary":     {"valid/binary-plan.yaml", "BinaryTree"},
+	"matrix":     {"valid/matrix-plan.yaml", "Matrix"},
+	"stairstep":  {"valid/stairstep-plan.yaml", "StairstepTree"},
+	"generation": {"valid/generation-plan.yaml", "GenTree"},
+	"streamline": {"valid/streamline-plan.yaml", "StreamlineTree"},
+	"board_plan": {"valid/board-plan.yaml", "Sales Board"},
+}
+
+// loadPlan runs the pipeline on yamlBytes.
+func loadPlan(t *testing.T, yamlBytes []byte) (json.RawMessage, []ValidationError) {
+	t.Helper()
+	p, err := NewPipeline(schemaPath(t))
+	require.NoError(t, err)
+	engineJSON, errs, err := p.LoadAndValidate(yamlBytes)
+	require.NoError(t, err)
+	return engineJSON, errs
+}
+
+// structureIndex finds the named structure's position in an authored plan.
+func structureIndex(t *testing.T, yamlBytes []byte, name string) int {
+	t.Helper()
+	var plan struct {
+		Structures []struct{ Name string }
+	}
+	require.NoError(t, yaml.Unmarshal(yamlBytes, &plan))
+	for i, s := range plan.Structures {
+		if s.Name == name {
+			return i
+		}
+	}
+	t.Fatalf("no structure named %q in the plan", name)
+	return -1
+}
+
+func TestEachStructureTypeRequiresAnID(t *testing.T) {
+	for kind, plan := range plansByType {
+		t.Run(kind, func(t *testing.T) {
+			whole := readFixture(t, plan.fixture)
+			at := structureIndex(t, whole, plan.structure)
+			line := regexp.MustCompile(`(?m)^(  - name: ` + plan.structure + `\n)    id: \S+\n`)
+			without := line.ReplaceAll(whole, []byte("$1"))
+			require.NotEqual(t, string(whole), string(without))
+
+			_, errs := loadPlan(t, without)
+
+			require.Equal(t, []ValidationError{{
+				Path: fmt.Sprintf("/structures/%d", at),
+				Code: "schema_violation",
+				Message: `structure "` + plan.structure + "\" has no `id`. If an earlier version of this plan has this structure, " +
+					"copy its `id`. If the structure is new, give it a new UUID.",
+				Severity: SeverityError,
+			}}, errs)
+		})
+	}
+}
+
+func TestAStructureWithNoNameAndNoIDIsReportedByPosition(t *testing.T) {
+	doc := replaceInYAML(t, readFixture(t, "valid/hybrid-plan.yaml"),
+		"  - name: PowerLeg\n    id: "+secondStructureID+"\n    type: binary", "  - type: binary")
+
+	_, errs := loadPlan(t, doc)
+
+	require.Len(t, errs, 2, "errors: %v", errs)
+	for _, e := range errs {
+		assert.Equal(t, "/structures/1", e.Path)
+		assert.Equal(t, "schema_violation", e.Code)
+	}
+	assert.True(t, strings.HasPrefix(errs[0].Message, "structures[1] has no `id`. "), errs[0].Message)
+	assert.Contains(t, errs[1].Message, "missing property 'name'")
+}
+
+func TestAStructureIDHasToBeACanonicalUUID(t *testing.T) {
+	const accepted = "; it takes a lowercase hyphenated UUID that is not all zeros"
+	cases := []struct{ name, id, want string }{
+		{"uppercase", "5A000000-0000-4000-8000-00000000000B", "has `id` \"5A000000-0000-4000-8000-00000000000B\"" + accepted},
+		{"no hyphens", "5a00000000004000800000000000000b", "has `id` \"5a00000000004000800000000000000b\"" + accepted},
+		{"braces", `"{5a000000-0000-4000-8000-000000000001}"`, "has `id` \"{5a000000-0000-4000-8000-000000000001}\"" + accepted},
+		{"urn", "urn:uuid:5a000000-0000-4000-8000-000000000001", "has `id` \"urn:uuid:5a000000-0000-4000-8000-000000000001\"" + accepted},
+		{"a trailing newline", `"5a000000-0000-4000-8000-000000000001\n"`, "has `id` \"5a000000-0000-4000-8000-000000000001\\n\"" + accepted},
+		{"all zeros", "00000000-0000-0000-0000-000000000000", "has `id` \"00000000-0000-0000-0000-000000000000\"" + accepted},
+		{"empty text", `""`, "has `id` \"\"" + accepted},
+		{"a number", "7", "has `id` 7" + accepted},
+		{"a list", "[a]", "has `id` [\"a\"]" + accepted},
+		{"null", "null", "has no `id`. If an earlier version of this plan has this structure, copy its `id`. If the structure is new, give it a new UUID."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := replaceInYAML(t, readFixture(t, "valid/minimal-unilevel.yaml"), "id: "+firstStructureID, "id: "+tc.id)
+
+			_, errs := loadPlan(t, doc)
+
+			require.Equal(t, []ValidationError{{
+				Path:     "/structures/0/id",
+				Code:     "schema_violation",
+				Message:  `structure "Primary" ` + tc.want,
+				Severity: SeverityError,
+			}}, errs)
+		})
+	}
+}
+
+func TestAStructureCannotHoldTheIDKeyTwice(t *testing.T) {
+	line := "    id: " + firstStructureID + "\n"
+	doc := replaceInYAML(t, readFixture(t, "valid/minimal-unilevel.yaml"), line, line+"    id: "+secondStructureID+"\n")
+
+	_, errs := loadPlan(t, doc)
+
+	require.NotEmpty(t, errs)
+	for _, e := range errs {
+		assert.Equal(t, SeverityError, e.Severity)
+		assert.Contains(t, e.Message, "already defined")
+	}
+}

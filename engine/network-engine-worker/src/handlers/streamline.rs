@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::common::{
     extract_structure_name, parse_params, parse_params_as, parse_u32_param, parse_uuid,
-    refuse_unusable, require_plan, require_plan_identity,
+    refuse_unusable, require_plan, require_plan_identity, tree_exists_message,
 };
 use crate::protocol::{Request, Response};
 use crate::state::{TreeInstance, WorkerState};
@@ -111,14 +111,10 @@ pub(crate) fn handle_create_streamline(state: &mut WorkerState, request: &Reques
     #[derive(serde::Deserialize)]
     struct Params {
         structure: String,
-        #[serde(default)]
         assignment_mode: Option<String>,
-        #[serde(default)]
-        enrollment_stream_choice: bool,
-        #[serde(default)]
-        freeze_on_demotion: FreezeOnDemotion,
-        #[serde(default)]
-        timestamp: i64,
+        enrollment_stream_choice: Option<bool>,
+        freeze_on_demotion: Option<FreezeOnDemotion>,
+        timestamp: Option<i64>,
     }
 
     let params: Params = match parse_params_as(&request.params) {
@@ -128,37 +124,72 @@ pub(crate) fn handle_create_streamline(state: &mut WorkerState, request: &Reques
         }
     };
 
-    if state.trees.contains_key(&params.structure) {
-        return Response::error(
-            request.id.clone(),
-            "TREE_EXISTS",
+    if state.trees.contains_key(&params.structure) || state.unusable.contains_key(&params.structure)
+    {
+        let message = tree_exists_message(
+            state,
+            &params.structure,
             format!("structure '{}' already exists", params.structure),
         );
+        return Response::error(request.id.clone(), "TREE_EXISTS", message);
     }
 
-    let assignment_mode = match params
-        .assignment_mode
-        .as_deref()
-        .unwrap_or("sponsor_stream")
-    {
-        "sponsor_stream" => StreamAssignmentMode::SponsorStream,
-        "round_robin" => StreamAssignmentMode::RoundRobin,
-        other => {
+    let settings = [
+        ("assignment_mode", params.assignment_mode.is_some()),
+        (
+            "enrollment_stream_choice",
+            params.enrollment_stream_choice.is_some(),
+        ),
+        ("freeze_on_demotion", params.freeze_on_demotion.is_some()),
+        ("timestamp", params.timestamp.is_some()),
+    ];
+    let engine = match (
+        params.assignment_mode,
+        params.enrollment_stream_choice,
+        params.freeze_on_demotion,
+        params.timestamp,
+    ) {
+        (None, None, None, None) => StreamlineEngine::without_settings(),
+        (Some(mode), Some(enrollment_stream_choice), Some(freeze_on_demotion), Some(timestamp)) => {
+            let assignment_mode = match mode.as_str() {
+                "sponsor_stream" => StreamAssignmentMode::SponsorStream,
+                "round_robin" => StreamAssignmentMode::RoundRobin,
+                other => {
+                    return Response::error(
+                        request.id.clone(),
+                        "INVALID_PARAMS",
+                        format!("unknown assignment_mode: {}", other),
+                    );
+                }
+            };
+            let config = StreamlineConfig {
+                assignment_mode,
+                enrollment_stream_choice,
+                freeze_on_demotion,
+            };
+            StreamlineEngine::new(config, timestamp)
+        }
+        _ => {
+            let named = |sent: bool| {
+                settings
+                    .iter()
+                    .filter(|(_, was_sent)| *was_sent == sent)
+                    .map(|(name, _)| *name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
             return Response::error(
                 request.id.clone(),
                 "INVALID_PARAMS",
-                format!("unknown assignment_mode: {}", other),
+                format!(
+                    "create_streamline takes all four settings or none; sent: {}; not sent: {}",
+                    named(true),
+                    named(false)
+                ),
             );
         }
     };
 
-    let config = StreamlineConfig {
-        assignment_mode,
-        enrollment_stream_choice: params.enrollment_stream_choice,
-        freeze_on_demotion: params.freeze_on_demotion,
-    };
-
-    let engine = StreamlineEngine::new(config, params.timestamp);
     state
         .trees
         .insert(params.structure, TreeInstance::Streamline(engine));

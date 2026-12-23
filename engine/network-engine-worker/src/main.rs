@@ -323,7 +323,12 @@ mod tests {
         let create = serde_json::json!({"structure": "t", "tree_type": "unilevel"});
         let restore =
             serde_json::json!({"structure": "t", "tree_type": "unilevel", "format": 2, "data": {}});
-        for (op, params) in [("create_tree", create), ("restore_snapshot", restore)] {
+        let streamline = serde_json::json!({"structure": "t"});
+        for (op, params) in [
+            ("create_tree", create),
+            ("restore_snapshot", restore),
+            ("create_streamline", streamline),
+        ] {
             let resp = dispatch(&mut state, &req(op, params));
             assert_eq!(code(&resp), "TREE_EXISTS", "op {op}: {}", message(&resp));
             assert_eq!(

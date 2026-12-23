@@ -470,6 +470,7 @@ func TestRejectionEvidence_APolicyRefusalCountsWhenItsCodeDoes(t *testing.T) {
 		policyCodeSponsorlessWithRecruits:   true,
 		policyCodePositionRequired:          true,
 		policyCodeUserInHoldingTank:         true,
+		policyCodeSponsorNotInTree:          false,
 		"A_CODE_NO_POLICY_HAS_A_REASON_FOR": false,
 	} {
 		t.Run(code, func(t *testing.T) {

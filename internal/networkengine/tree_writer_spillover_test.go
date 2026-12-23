@@ -139,9 +139,9 @@ func TestTreeWriterPlace_ASpilloverBelowASponsorTheTreeDoesNotHoldAppendsNothing
 
 	_, err := w.Place(context.Background(), spillRequest(writerChild, writerOther))
 
-	require.Equal(t, engineCodeUserNotFound, engineCodeOf(err), "%v", err)
-	assert.ErrorContains(t, err, "plan the placement of "+writerChild+" in tree "+writerTree+": ")
-	assert.ErrorContains(t, err, "nothing was appended")
+	requireRefusal(t, err, policyCodeSponsorNotInTree)
+	require.EqualError(t, err, "place "+writerChild+" in tree "+writerTree+": placement policy refused [SPONSOR_NOT_IN_TREE]: sponsor "+
+		writerOther+" is not in the tree; nothing was appended to stream "+TreeStreamName(writerTree))
 	assert.Empty(t, engine.checkedSteps)
 	assert.Equal(t, before, readWritten(t, env.events, env.store), "stream, rows, tank and projected version")
 }

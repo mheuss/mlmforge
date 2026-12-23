@@ -321,6 +321,9 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 				if err := w.refuseTanked(ctx, tree, payload.UserID); err != nil {
 					return err
 				}
+				if err := w.refuseAbsentSponsor(ctx, tree, payload.UserID, payload.SponsorID); err != nil {
+					return err
+				}
 				return fits(ctx)
 			}, err
 		},
@@ -351,6 +354,9 @@ func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, sha
 func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeShape, user, sponsor string,
 	at time.Time, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	if err := w.refuseTanked(ctx, tree, user); err != nil {
+		return platform.NewEvent{}, nil, err
+	}
+	if err := w.refuseAbsentSponsor(ctx, tree, user, sponsor); err != nil {
 		return platform.NewEvent{}, nil, err
 	}
 	refused := func(err error) error {
@@ -426,6 +432,23 @@ func (w *TreeWriter) refuseTanked(ctx context.Context, tree, user string) error 
 			Code: policyCodeUserInHoldingTank, Message: fmt.Sprintf("user %s has an active holding-tank entry", user)})
 	}
 	return nil
+}
+
+// refuseAbsentSponsor refuses to place a user who is not in tree under a
+// sponsor who is not in it either.
+func (w *TreeWriter) refuseAbsentSponsor(ctx context.Context, tree, user, sponsor string) error {
+	members := w.membershipOf(ctx, tree)
+	for _, id := range []string{user, sponsor} {
+		in, err := members.InTree(id)
+		if err != nil {
+			return fmt.Errorf("place %s in tree %s: read whether %s is in the tree: %w; nothing was appended", user, tree, id, err)
+		}
+		if in {
+			return nil
+		}
+	}
+	return fmt.Errorf("place %s in tree %s: %w; nothing was appended to stream %s", user, tree, &PolicyRefusal{
+		Code: policyCodeSponsorNotInTree, Message: fmt.Sprintf("sponsor %s is not in the tree", sponsor)}, TreeStreamName(tree))
 }
 
 // checkPlaceRequest refuses a placement request whose parent and position do

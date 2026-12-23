@@ -238,7 +238,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 				payload.MatrixWidth, payload.MatrixSpillover = &width, &spillover
 			}
 			event, err := newTreeEvent(EventTypeRootAdded, payload, meta)
-			return event, w.checkChange(tree, rootSteps(payload), stepRuleCodes), err
+			return event, w.checkChange(tree, rootSteps(payload), stepRuleCodes), refusedAs(enrollmentDateCode(r.EnrolledAt), err)
 		},
 	}
 	if !found {
@@ -304,7 +304,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	refusal := &refusalRecord{operation: RefusedPlace, user: userID.String(), requestID: r.Actor.RequestID, meta: meta,
 		enrollment: func(context.Context) (string, time.Time, error) { return sponsorID.String(), at, nil }}
 	if r.ParentID == "" {
-		return w.placeBySpillover(ctx, treeID, shape, userID.String(), sponsorID.String(), at, meta, refusal)
+		return w.placeBySpillover(ctx, treeID, shape, userID.String(), sponsorID.String(), at, enrollmentDateCode(r.EnrolledAt), meta, refusal)
 	}
 	payload := NodePlacedPayload{
 		TreeID:     tree,
@@ -336,7 +336,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 					return err
 				}
 				return fits(ctx)
-			}, err
+			}, refusedAs(enrollmentDateCode(r.EnrolledAt), err)
 		},
 		refusal: refusal,
 	})
@@ -345,7 +345,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 // placeBySpillover appends a tree.node_placed at the slot the tree's policy
 // chooses below sponsor, and projects it.
 func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, shape treeShape, user, sponsor string,
-	at time.Time, meta json.RawMessage, refusal *refusalRecord) (WriteResult, error) {
+	at time.Time, dateCode RefusalCode, meta json.RawMessage, refusal *refusalRecord) (WriteResult, error) {
 	tree := treeID.String()
 	for _, f := range []struct{ name, value string }{{"user_id", user}, {"sponsor_id", sponsor}} {
 		if err := checkCanonicalID("node_placed", tree, f.name, f.value, false); err != nil {
@@ -356,7 +356,7 @@ func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, sha
 		treeID: treeID,
 		shape:  shape,
 		plan: func(ctx context.Context, shape treeShape) (platform.NewEvent, writeCheck, error) {
-			return w.planSpillover(ctx, tree, shape, user, sponsor, at, meta)
+			return w.planSpillover(ctx, tree, shape, user, sponsor, at, dateCode, meta)
 		},
 		refusal: refusal,
 	})
@@ -365,7 +365,7 @@ func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, sha
 // planSpillover returns the event that places user at the slot the policy
 // chooses below sponsor in the loaded tree, and the check that it would apply.
 func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeShape, user, sponsor string,
-	at time.Time, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
+	at time.Time, dateCode RefusalCode, meta json.RawMessage) (platform.NewEvent, writeCheck, error) {
 	if err := w.refuseTanked(ctx, tree, user); err != nil {
 		return platform.NewEvent{}, nil, err
 	}
@@ -397,7 +397,7 @@ func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeS
 		return platform.NewEvent{}, nil, refused(err)
 	}
 	event, err := newTreeEvent(EventTypeNodePlaced, payload, meta)
-	return event, w.checkChange(tree, placedSteps(payload), stepCodesFor("USER_ALREADY_EXISTS")), err
+	return event, w.checkChange(tree, placedSteps(payload), stepCodesFor("USER_ALREADY_EXISTS")), refusedAs(dateCode, err)
 }
 
 // chooseSpillSlot returns the parent and slot p chooses for user below sponsor

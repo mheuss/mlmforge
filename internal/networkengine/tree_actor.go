@@ -148,3 +148,15 @@ func (w *TreeWriter) enrollmentTime(action string, named time.Time, reason strin
 	}
 	return named, nil
 }
+
+// enrollmentDateCode returns the code for a requested enrollment date that JSON
+// cannot hold, or "" when named is zero or JSON can hold it.
+func enrollmentDateCode(named time.Time) RefusalCode {
+	if named.IsZero() {
+		return ""
+	}
+	if _, err := named.MarshalJSON(); err != nil {
+		return RefusalInvalidRequest
+	}
+	return ""
+}

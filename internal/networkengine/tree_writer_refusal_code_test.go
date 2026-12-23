@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -466,6 +467,71 @@ func TestTreeWriter_ARootThatLandedBeforeTheLockIsTheWrongTreeType(t *testing.T)
 	_, err := w.AddRoot(context.Background(), unilevelRootRequest())
 
 	requireCode(t, err, "wrong_tree_type")
+}
+
+// farDate is a date JSON cannot hold.
+var farDate = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func TestTreeWriter_AnEnrollmentDateJSONCannotHoldIsCodedOnlyWhenTheRequestNamesIt(t *testing.T) {
+	place := func(r PlaceRequest) func(time.Time) writeOf {
+		return func(at time.Time) writeOf {
+			r.Reason, r.EnrolledAt = testReason, at
+			return placeOf(r)
+		}
+	}
+	for name, tc := range map[string]struct {
+		setup setupOf
+		write func(at time.Time) writeOf
+		event string
+	}{
+		"add root": {emptyTree, func(at time.Time) writeOf {
+			return addRootOf(func(r *AddRootRequest) { r.Reason, r.EnrolledAt = testReason, at })
+		}, EventTypeRootAdded},
+		"place with a parent": {rootOf(treeTypeUnilevel), place(placeRequest(writerChild, nil)), EventTypeNodePlaced},
+		"place by spillover":  {rootOf(treeTypeMatrix), place(spillRequest(writerChild, writerRoot)), EventTypeNodePlaced},
+	} {
+		text := "marshal " + tc.event + " payload: json: error calling MarshalJSON for type *time.Time: year outside of range [0,9999]"
+		t.Run(name+", named", func(t *testing.T) {
+			env := newWriterEnv()
+			tc.setup(t, env)
+			w, _ := env.writer()
+
+			err := tc.write(farDate)(context.Background(), w)
+
+			require.EqualError(t, err, text)
+			requireCode(t, err, "invalid_request")
+		})
+		t.Run(name+", from the clock", func(t *testing.T) {
+			env := newWriterEnv()
+			tc.setup(t, env)
+			w, _ := env.writer()
+			w.now = func() time.Time { return farDate }
+
+			err := tc.write(time.Time{})(context.Background(), w)
+
+			require.EqualError(t, err, text)
+			requireCode(t, err, "")
+		})
+	}
+}
+
+// farDateStore gives farDate as every tank entry's enrollment date.
+type farDateStore struct{ *MemoryTreeStore }
+
+func (s farDateStore) TankEnrollment(ctx context.Context, tree, user string) (time.Time, bool, error) {
+	_, held, err := s.MemoryTreeStore.TankEnrollment(ctx, tree, user)
+	return farDate, held, err
+}
+
+func TestTreeWriter_AStoredEnrollmentDateJSONCannotHoldCarriesNoCode(t *testing.T) {
+	env := newWriterEnv()
+	tankSAndX(t, env)
+	w := NewTreeWriter(env.events, farDateStore{env.store}, env.snapshots, newFakeWriterEngine(), env.locker)
+
+	err := fromTankOf(fromTank(fromTankS, "", nil))(context.Background(), w)
+
+	require.ErrorContains(t, err, "year outside of range [0,9999]")
+	requireCode(t, err, "")
 }
 
 func TestTreeWriter_ABadActorOrReasonIsAnInvalidRequest(t *testing.T) {

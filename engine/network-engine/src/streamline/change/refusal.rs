@@ -105,4 +105,14 @@ pub enum StreamChangeError {
     },
     #[error("the final state fails the {0}")]
     FinalStateRefused(FinalRefusal),
+    #[error(
+        "the streamline fails validation after restoring{}: {detail}{}",
+        failed_step.map(|(i, k)| format!(" from step {i} ({k})")).unwrap_or_default(),
+        refusal.as_ref().map(|r| format!(" while undoing: {r}")).unwrap_or_default()
+    )]
+    RestoreFailed {
+        failed_step: Option<(usize, StreamStepKind)>,
+        refusal: Option<String>,
+        detail: String,
+    },
 }

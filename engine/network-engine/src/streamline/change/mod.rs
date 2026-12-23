@@ -1,6 +1,10 @@
 //! Ordered streamline changes applied whole or not at all.
 
 mod checks;
+#[cfg(any(test, feature = "fault-injection"))]
+pub mod fault;
+#[cfg(not(any(test, feature = "fault-injection")))]
+mod fault;
 #[cfg(test)]
 mod fixtures;
 mod journal;
@@ -8,8 +12,11 @@ pub mod refusal;
 mod steps;
 
 use super::engine::StreamlineEngine;
+use fault::Fault;
 use journal::StreamJournal;
 use refusal::StreamChangeError;
+
+use std::cell::Cell;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
@@ -111,6 +118,37 @@ impl StreamStep {
     }
 }
 
+/// Where a stream change set was when it stopped.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Phase {
+    Step(usize, StreamStepKind),
+    FinalChecks,
+    Restore,
+}
+
+impl std::fmt::Display for Phase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Phase::Step(i, kind) => write!(f, "step {i} ({kind})"),
+            Phase::FinalChecks => f.write_str("final checks"),
+            Phase::Restore => f.write_str("restore"),
+        }
+    }
+}
+
+thread_local! {
+    static IN_PROGRESS: Cell<Option<Phase>> = const { Cell::new(None) };
+}
+
+/// The phase the last stream change set on this thread was in, if it did not return.
+pub fn phase_in_progress() -> Option<Phase> {
+    IN_PROGRESS.with(|c| c.get())
+}
+
+fn enter(phase: Option<Phase>) {
+    IN_PROGRESS.with(|c| c.set(phase));
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Effect {
     Apply,
@@ -137,25 +175,67 @@ fn run(
     if engine.config.is_some() {
         return Err(StreamChangeError::HoldsSettings);
     }
+    let result = run_phases(engine, steps, effect);
+    // A panic skips this line, so the phase stays set.
+    enter(None);
+    result
+}
+
+fn run_phases(
+    engine: &mut StreamlineEngine,
+    steps: &[StreamStep],
+    effect: Effect,
+) -> Result<(), StreamChangeError> {
     let mut j = StreamJournal::start(engine);
+    let mut failed_step = None;
     let mut outcome = Ok(());
     for (index, step) in steps.iter().enumerate() {
+        let kind = step.kind();
+        enter(Some(Phase::Step(index, kind)));
+        fault::panic_if_armed(Fault::PanicAtStep(index));
         if let Err(reason) = steps::run_step(engine, &mut j, step) {
+            failed_step = Some((index, kind));
             outcome = Err(StreamChangeError::StepRefused {
                 index,
-                kind: step.kind(),
+                kind,
                 reason,
             });
             break;
         }
     }
     let outcome = outcome.and_then(|()| {
+        enter(Some(Phase::FinalChecks));
+        fault::panic_if_armed(Fault::PanicInFinalChecks);
         checks::final_checks(engine, &j).map_err(StreamChangeError::FinalStateRefused)
     });
-    if outcome.is_err() || effect == Effect::Check {
-        j.restore(engine);
+    if outcome.is_ok() && effect == Effect::Apply {
+        return Ok(());
     }
-    outcome
+
+    enter(Some(Phase::Restore));
+    fault::panic_if_armed(Fault::PanicInRestore);
+    let touched = j.touched_streams();
+    j.restore(engine);
+    match unsound_after_undo(engine, &touched) {
+        Some(detail) => Err(StreamChangeError::RestoreFailed {
+            failed_step,
+            refusal: outcome.err().map(|e| e.to_string()),
+            detail,
+        }),
+        None => outcome,
+    }
+}
+
+/// The first fault in a stream the undo wrote to.
+fn unsound_after_undo(engine: &StreamlineEngine, touched: &[u32]) -> Option<String> {
+    if fault::is_armed(Fault::FailRestore) {
+        return Some("injected restore failure".into());
+    }
+    touched
+        .iter()
+        .filter_map(|id| engine.streams.get(id))
+        .find_map(|stream| stream.shape_fault().or_else(|| stream.sponsor_link_fault()))
+        .map(|fault| fault.to_string())
 }
 
 #[cfg(test)]
@@ -257,6 +337,83 @@ mod tests {
                     text.contains(&format!("missing field `{field}`")),
                     "{short}: {text}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_panic_leaves_the_phase_it_happened_in() {
+        use super::fault::Fault;
+        use super::fixtures::{join, leave, three_streams};
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+
+        let steps = [join(50, 3, Some(2)), leave(50)];
+        for (fault, phase) in [
+            (Fault::PanicAtStep(1), Phase::Step(1, StreamStepKind::Leave)),
+            (Fault::PanicInFinalChecks, Phase::FinalChecks),
+            (Fault::PanicInRestore, Phase::Restore),
+        ] {
+            let mut engine = three_streams();
+            assert_eq!(phase_in_progress(), None, "before {fault:?}");
+
+            fault::arm(Some(fault));
+            let outcome = catch_unwind(AssertUnwindSafe(|| engine.check_stream_change(&steps)));
+            fault::arm(None);
+
+            assert!(outcome.is_err(), "{fault:?} answered {outcome:?}");
+            assert_eq!(phase_in_progress(), Some(phase), "{fault:?}");
+        }
+    }
+
+    #[test]
+    fn a_failed_restore_names_the_step_and_refusal_it_was_undoing() {
+        use super::fault::Fault;
+        use super::fixtures::{join, leave, three_streams};
+        use super::refusal::StreamChangeError;
+
+        let mut engine = three_streams();
+        fault::arm(Some(Fault::FailRestore));
+        let after_a_pass = engine.check_stream_change(&[join(50, 3, Some(2))]);
+        let after_a_refusal = engine.apply_stream_change(&[leave(9)]);
+        fault::arm(None);
+
+        assert_eq!(
+            after_a_pass,
+            Err(StreamChangeError::RestoreFailed {
+                failed_step: None,
+                refusal: None,
+                detail: "injected restore failure".into(),
+            })
+        );
+        assert_eq!(
+            after_a_refusal.unwrap_err().to_string(),
+            format!(
+                "the streamline fails validation after restoring from step 0 (leave): injected restore failure while undoing: step 0 (leave) refused: user {} holds no seat",
+                u(9)
+            )
+        );
+    }
+
+    #[test]
+    fn a_touched_stream_that_is_unsound_after_an_undo_is_reported() {
+        use super::fixtures::{freeze, three_streams};
+        use super::refusal::StreamChangeError;
+
+        // Damage written by hand before the change set, so the undo puts it back.
+        let mut no_bottom = three_streams();
+        no_bottom.streams.get_mut(&3).unwrap().bottom = None;
+        let mut wrong_sponsor = three_streams();
+        let stream = wrong_sponsor.streams.get_mut(&1).unwrap();
+        let (parent, sponsor) = (u(3), u(1));
+        stream.tree.add_node(u(9), parent, sponsor, 1).unwrap();
+        stream.bottom = Some(u(9));
+
+        for (mut engine, fault) in [(no_bottom, "stream 3"), (wrong_sponsor, "directly below")] {
+            match engine.check_stream_change(&[freeze(&[1, 3])]) {
+                Err(StreamChangeError::RestoreFailed { detail, .. }) => {
+                    assert!(detail.contains(fault), "{detail}");
+                }
+                other => panic!("answered {other:?}"),
             }
         }
     }

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2094 (Rust), 2178 (Go)
+**Test count:** 2098 (Rust), 2179 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -136,6 +136,7 @@
 - Shared contract fixtures pin the full results of `streamline_expand_streams` and `streamline_update_allowance`. (MLM-1308)
 - `tree remove`, `tree move` and `tree drop-from-tank` need `--reason`. `tree add-root` and `tree place` need it when `--enrolled-at` is given. `TreeWriter` makes the same checks on its requests. Every tree write command refuses a `--reason` that is given and blank. Whitespace around a reason is removed. A refused command exits 1 and appends nothing. (MLM-1311)
 - The Rust lockfile moves `rustix` to 1.1.7, which has the fix for RUSTSEC-2026-0486. It moves `pin-project-lite` to 0.2.19, because 0.2.17 was yanked.
+- The Rust engine uses `jiff` for dates in place of `chrono`. `chrono` is unmaintained (RUSTSEC-2026-0543). The engine now accepts a plan's `start_date` only as a padded `YYYY-MM-DD` date. It used to accept forms such as `2026-7-4`. The engine still writes the date as `YYYY-MM-DD`. A signal's `timestamp` is still RFC 3339 in UTC, ending in `Z`. It can now carry any number of fractional digits from 0 to 9. (MLM-1319)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

@@ -51,21 +51,8 @@ func validateBusinessRules(plan *CompensationPlan) []ValidationError {
 	return errs
 }
 
-// validatePeriod checks top-level period constraints. start_date is required:
-// Rust deserializes it into a NaiveDate (no default), so a nil/empty value on a
-// schema-bypass path (programmatic builder, direct validateBusinessRules) would
-// otherwise reach the engine as an opaque failure. HEU-507.
-//
-// The format is checked here too. The schema marks start_date with
-// "format": "date", but that is annotation-only: pipeline.go builds the
-// compiler without AssertFormat, and jsonschema v6 only forces format
-// assertion on for drafts older than 2019 (ours is 2020-12). So a malformed
-// date clears every schema gate and reaches the same NaiveDate boundary.
-//
-// This is deliberately stricter than chrono, which accepts unpadded
-// components ("2026-7-4"). Being stricter than the engine guarantees that
-// anything accepted here also deserializes there. The looser direction would
-// let the opaque failure back in.
+// validatePeriod checks that start_date is present and is a valid YYYY-MM-DD
+// date.
 func validatePeriod(plan *CompensationPlan) []ValidationError {
 	if plan.Period.StartDate == nil || *plan.Period.StartDate == "" {
 		return []ValidationError{{

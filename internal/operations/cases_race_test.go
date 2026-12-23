@@ -135,3 +135,85 @@ func TestPostgresCases_AChangeThatWaitsForAnotherSeesWhatItLeft(t *testing.T) {
 		})
 	}
 }
+
+func TestPostgresCases_AWithdrawalReadsTheClockAfterItHoldsTheCase(t *testing.T) {
+	s, app, plain := newRacingCases(t)
+	ctx := context.Background()
+	handleAll(t, s, notice(EntryRefused, 1))
+	id := onlyOpen(t, s).ID
+	blocker := held(t, plain, `SELECT 1 FROM cases WHERE id = $1 FOR UPDATE`, id)
+	var got Case
+	done := start(t, func(ctx context.Context) (err error) {
+		got, err = s.Withdraw(ctx, id, withdrawingAdmin, "r")
+		return err
+	})
+	waitForLockWaiters(t, plain, app, 1)
+	var waiting time.Time
+	require.NoError(t, plain.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&waiting))
+
+	require.NoError(t, blocker.Rollback(ctx))
+
+	require.NoError(t, <-done)
+	assert.False(t, got.ClosedAt.Before(waiting), "closed at %s; it was still waiting at %s", got.ClosedAt, waiting)
+}
+
+func TestPostgresCases_GetReadsTheCaseAndItsHistoryFromOneSnapshot(t *testing.T) {
+	s, app, plain := newRacingCases(t)
+	ctx := context.Background()
+	handleAll(t, s, notice(EntryRefused, 1))
+	id := onlyOpen(t, s).ID
+	blocker := held(t, plain, `LOCK TABLE case_entries IN ACCESS EXCLUSIVE MODE`)
+	var c Case
+	var entries []CaseEntry
+	done := start(t, func(ctx context.Context) (err error) {
+		c, entries, err = s.Get(ctx, id)
+		return err
+	})
+	waitForLockWaiters(t, plain, app, 1)
+
+	_, err := blocker.Exec(ctx, `INSERT INTO case_entries (case_id, user_id, kind, happened_at, actor_type, actor_id, reason)
+		VALUES ($1, $2, 'withdrawn', now(), 'admin', 'a', 'r')`, id, userN(1))
+	require.NoError(t, err)
+	_, err = blocker.Exec(ctx, `UPDATE cases SET closed_at = now(), outcome = 'withdrawn' WHERE id = $1`, id)
+	require.NoError(t, err)
+	require.NoError(t, blocker.Commit(ctx))
+
+	require.NoError(t, <-done)
+	assert.Empty(t, c.Outcome)
+	assert.Equal(t, []CaseEntryKind{EntryRefused}, kinds(entries))
+}
+
+func TestPostgresCases_AChangeStopsWaitingWhenItsContextEnds(t *testing.T) {
+	for name, change := range map[string]func(ctx context.Context, s *PostgresCases, id string) error{
+		"a notice": func(ctx context.Context, s *PostgresCases, _ string) error {
+			return s.Handle(ctx, notice(EntryRefused, 2))
+		},
+		"a withdrawal": func(ctx context.Context, s *PostgresCases, id string) error {
+			_, err := s.Withdraw(ctx, id, withdrawingAdmin, "r")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, app, plain := newRacingCases(t)
+			handleAll(t, s, notice(EntryRefused, 1))
+			id := onlyOpen(t, s).ID
+			held(t, plain, `SELECT 1 FROM cases WHERE id = $1 FOR UPDATE`, id)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := start(t, func(context.Context) error { return change(ctx, s, id) })
+			waitForLockWaiters(t, plain, app, 1)
+
+			cancel()
+
+			select {
+			case err := <-done:
+				require.ErrorIs(t, err, context.Canceled)
+			case <-time.After(10 * time.Second):
+				t.Fatal("the change had not returned 10s after its context ended")
+			}
+			// The pool closes a cancelled connection in the background.
+			assert.Eventually(t, func() bool { return s.pool.Stat().AcquiredConns() == 0 }, 10*time.Second, 5*time.Millisecond,
+				"connections still in use")
+		})
+	}
+}

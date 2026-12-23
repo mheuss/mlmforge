@@ -347,6 +347,42 @@ func TestPostgresCases_ListOpen(t *testing.T) {
 	require.EqualError(t, err, `list open cases: the event ID "x" is not a UUID`)
 }
 
+func TestPostgresCases_ListOpenOrdersCasesOfOneMomentByEventPosition(t *testing.T) {
+	s, _ := newTestCases(t)
+	first, second := notice(EntryTanked, 1), notice(EntryTanked, 2)
+	first.UserID, second.UserID = userN(2), userN(1)
+	second.Since = first.Since
+	handleAll(t, s, second, first)
+
+	cases := openCases(t, s)
+
+	require.Len(t, cases, 2)
+	assert.Equal(t, []string{userN(2), userN(1)}, []string{cases[0].UserID, cases[1].UserID})
+}
+
+func TestPostgresCases_AnEntryKeepsWhetherItsActorWasVerified(t *testing.T) {
+	s, _ := newTestCases(t)
+	ctx := context.Background()
+	actor := testCaseActor
+	actor.Verified = true
+	n := notice(EntryRefused, 1)
+	n.Actor = &actor
+	handleAll(t, s, n)
+	id := onlyOpen(t, s).ID
+	by := withdrawingAdmin
+	by.ID, by.Verified = "ABCDEF00-0000-4000-8000-000000000001", true
+
+	_, err := s.Withdraw(ctx, id, by, "r")
+
+	require.NoError(t, err)
+	_, entries, err := s.Get(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	assert.Equal(t, &actor, entries[0].Actor)
+	by.ID = strings.ToLower(by.ID)
+	assert.Equal(t, &by, entries[1].Actor)
+}
+
 func TestPostgresCases_ASponsorWhoIsPlacedNoLongerMarksTheRecruit(t *testing.T) {
 	s, _ := newTestCases(t)
 	sponsor, recruit, placed := notice(EntryTanked, 1), notice(EntryTanked, 1), notice(EntryPlaced, 2)

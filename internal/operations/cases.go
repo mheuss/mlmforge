@@ -46,7 +46,7 @@ const (
 	EntryWithdrawn CaseEntryKind = "withdrawn"
 )
 
-// CasePermissionWithdraw is the permission a withdrawal records.
+// CasePermissionWithdraw is the permission to withdraw a case.
 const CasePermissionWithdraw = "cases.withdraw"
 
 // CaseActor is who asked for a change.

@@ -81,7 +81,8 @@ func TestEveryContractPlanFixtureGivesEachStructureItsOwnID(t *testing.T) {
 			RequestRaw string `json:"request_raw"`
 		}
 		require.NoError(t, json.Unmarshal(text, &fixture), path)
-		lines := append(fixture.Setup, fixture.Request, json.RawMessage(fixture.RequestRaw))
+		lines := []json.RawMessage{fixture.Request, json.RawMessage(fixture.RequestRaw)}
+		lines = append(lines, fixture.Setup...)
 		for _, raw := range fixture.SetupRaw {
 			lines = append(lines, json.RawMessage(raw))
 		}

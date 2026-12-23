@@ -103,7 +103,7 @@ func TestEventsDeliver_PrintsEveryParkedEventAndFailsWhileOneIsFailed(t *testing
 		}
 		return platform.ErrNotReady
 	})}
-	parked := "  failed event " + ids[0] + `, key "a", position 1, last error "line one\nline two"` + "\n" +
+	parked := "  failed event " + ids[0] + `, key "a", position 1, last error "line one" (1 more line(s) in table event_deliveries_parked, column last_error, event_id ` + ids[0] + ")\n" +
 		"  blocked event " + ids[1] + `, key "a", position 2` + "\n" +
 		"  not_ready event " + ids[2] + `, key "b", position 3` + "\n"
 

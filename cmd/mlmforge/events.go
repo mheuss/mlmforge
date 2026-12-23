@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -43,7 +44,8 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 		Short: "Run one delivery of saved events for each subscriber, then exit",
 		Long: "Retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
 			"An event a subscriber cannot handle is parked, and later events for the same tree are parked behind it. " +
-			"Other trees continue. For each subscriber whose run finishes, it prints every event still parked. A skipped subscriber prints none.\n\n" +
+			"Other trees continue. For each subscriber whose run finishes, it prints every event still parked, with the first line of its last error. A skipped subscriber prints none. " +
+			"The whole error is in event_deliveries_parked.last_error. After a panic it holds the stack trace.\n\n" +
 			"Exits 1 when a subscriber it ran has a parked event in the failed state, when that subscriber's run could not finish, or on any other error. " +
 			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
 			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
@@ -123,7 +125,12 @@ func printDelivery(stdout, stderr io.Writer, report platform.DeliveryReport, run
 	for _, p := range report.Open {
 		_, _ = fmt.Fprintf(stdout, "  %s event %s, key %q, position %d", p.State, p.EventID, p.Key, p.Position)
 		if p.LastError != "" {
-			_, _ = fmt.Fprintf(stdout, ", last error %q", p.LastError)
+			first, rest, more := strings.Cut(p.LastError, "\n")
+			_, _ = fmt.Fprintf(stdout, ", last error %q", first)
+			if more {
+				_, _ = fmt.Fprintf(stdout, " (%d more line(s) in table event_deliveries_parked, column last_error, event_id %s)",
+					strings.Count(rest, "\n")+1, p.EventID)
+			}
 		}
 		_, _ = fmt.Fprintln(stdout)
 	}

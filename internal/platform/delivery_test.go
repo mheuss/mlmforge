@@ -193,7 +193,13 @@ func TestDeliverer_APanicParksItsKeyAndLetsOthersThrough(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"tree-a@1", "tree-b@2"}, r.seen)
 	assert.Equal(t, 1, report.Handled)
-	assert.Equal(t, []string{"a@1 failed the subscriber panicked: boom", "a@3 blocked"}, parkedRows(t, pool))
+	require.Len(t, report.Open, 2)
+	assert.Equal(t, ParkedFailed, report.Open[0].State)
+	assert.Equal(t, ParkedBlocked, report.Open[1].State)
+	text := report.Open[0].LastError
+	assert.True(t, strings.HasPrefix(text, "Handle panicked: boom\ngoroutine "), "last error %q", text)
+	assert.Contains(t, text, "TestDeliverer_APanicParksItsKeyAndLetsOthersThrough.func", "the stack trace names where the panic was raised")
+	assert.Equal(t, "a@1 failed "+text, parkedRows(t, pool)[0], "the saved text")
 }
 
 // textError panics in Error when it is nil.
@@ -208,14 +214,17 @@ func (e *wrappingError) Error() string { return "wrapped" }
 func (e *wrappingError) Unwrap() error { return e.err }
 
 func TestDeliverer_AnErrorThatPanicsParksItsKeyAndLetsOthersThrough(t *testing.T) {
-	for name, broken := range map[string]error{
-		"in Error":  (*textError)(nil),
-		"in Unwrap": (*wrappingError)(nil),
+	for name, tc := range map[string]struct {
+		broken error
+		method string
+	}{
+		"in Error":  {(*textError)(nil), "(*textError).Error("},
+		"in Unwrap": {(*wrappingError)(nil), "(*wrappingError).Unwrap("},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, store, pool := newTestDeliverer(t)
 			appendTestEvents(t, store, "tree-a", "tree-b")
-			r := &recorder{respond: refuseStream("tree-a", broken)}
+			r := &recorder{respond: refuseStream("tree-a", tc.broken)}
 
 			_, err := d.Run(context.Background(), r.subscriber())
 
@@ -223,7 +232,8 @@ func TestDeliverer_AnErrorThatPanicsParksItsKeyAndLetsOthersThrough(t *testing.T
 			assert.Equal(t, []string{"tree-a@1", "tree-b@2"}, r.seen)
 			rows := parkedRows(t, pool)
 			require.Len(t, rows, 1)
-			assert.Contains(t, rows[0], "a@1 failed the subscriber panicked: ")
+			assert.Contains(t, rows[0], "a@1 failed Handle returned an error, and reading that error panicked: ")
+			assert.Contains(t, rows[0], tc.method, "the stack trace names the method that panicked")
 		})
 	}
 }

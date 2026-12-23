@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -47,7 +48,7 @@ type ParkedEvent struct {
 	Key       string // The stream name after its first hyphen
 	Position  int64
 	State     ParkedState
-	LastError string // Text of the last failure, or empty
+	LastError string // Text of the last failure, with the stack trace after a panic, or empty
 }
 
 // DeliveryReport is what one run did for one subscriber.
@@ -194,14 +195,22 @@ func (d *Deliverer) retry(ctx context.Context, sub Subscriber, p ParkedEvent) (P
 // handle hands e to the subscriber. It returns ParkedResolved when e was
 // handled, or the state and error text to park it with.
 func handle(ctx context.Context, sub Subscriber, e Event) (state ParkedState, text string) {
+	returned := false
 	// Set in this function before the call, so it also covers a panic in the
 	// returned error's own methods.
 	defer func() {
-		if r := recover(); r != nil {
-			state, text = ParkedFailed, storableText(fmt.Sprintf("the subscriber panicked: %v", r))
+		r := recover()
+		if r == nil {
+			return
 		}
+		what := "Handle panicked"
+		if returned {
+			what = "Handle returned an error, and reading that error panicked"
+		}
+		state, text = ParkedFailed, storableText(fmt.Sprintf("%s: %v\n%s", what, r, debug.Stack()))
 	}()
 	err := sub.Handle(ctx, e)
+	returned = true
 	switch {
 	case err == nil:
 		return ParkedResolved, ""

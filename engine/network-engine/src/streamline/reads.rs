@@ -175,11 +175,11 @@ mod tests {
         Uuid::from_u128(n)
     }
 
-    /// 1, 2, 3 and 4 in stream 1, and stream 2 opened for 1. 3 and 4 are recruits of 2.
+    /// 1, 2, 3 and 4 in stream 1. 1 and 5 in stream 2, frozen. 3 and 4 are recruits of 2.
     fn with_settings() -> StreamlineEngine {
         let config = StreamlineConfig {
             assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: false,
+            enrollment_stream_choice: true,
             freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
         };
         let mut engine = StreamlineEngine::new(config, 1000);
@@ -188,6 +188,8 @@ mod tests {
         engine.add_member(u(3), u(2), 1003, None).unwrap();
         engine.add_member(u(4), u(2), 1004, None).unwrap();
         engine.expand_streams(u(1), 2, 1005).unwrap();
+        engine.add_member(u(5), u(1), 1006, Some(2)).unwrap();
+        engine.update_stream_allowance(u(1), 1, 1007).unwrap();
         engine
     }
 
@@ -210,19 +212,49 @@ mod tests {
                 serde_json::to_value(&view).unwrap(),
                 json!({
                     "next_stream_id": 3,
-                    "member_count": 4,
+                    "member_count": 5,
                     "people": [
                         {"user_id": u(3), "sponsor_id": u(2), "recruits": [], "streams": [
                             {"id": 1, "owned": false, "frozen": false, "created_at": 1000, "member_count": 4}
                         ]},
-                        {"user_id": u(1), "sponsor_id": null, "recruits": [u(2)], "streams": [
+                        {"user_id": u(1), "sponsor_id": null, "recruits": [u(2), u(5)], "streams": [
                             {"id": 1, "owned": true, "frozen": false, "created_at": 1000, "member_count": 4},
-                            {"id": 2, "owned": true, "frozen": false, "created_at": 1005, "member_count": 1}
+                            {"id": 2, "owned": true, "frozen": true, "created_at": 1005, "member_count": 2}
                         ]}
                     ]
                 }),
                 "{kind}"
             );
+        }
+    }
+
+    #[test]
+    fn a_snapshot_never_holds_the_recruit_index() {
+        let stored = [
+            "next_stream_id",
+            "stream_owners",
+            "streams",
+            "true_sponsors",
+            "user_streams",
+        ];
+        let bare = without_settings();
+        let full = with_settings();
+        assert_eq!(bare.recruits.len(), 2);
+        assert!(full.recruits.is_empty(), "{:?}", full.recruits);
+
+        for (engine, extra) in [(bare, None), (full, Some("config"))] {
+            let json = serde_json::to_value(&engine).unwrap();
+            let mut found: Vec<&str> = json
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            found.sort_unstable();
+            let mut expected: Vec<&str> = stored.into_iter().chain(extra).collect();
+            expected.sort_unstable();
+
+            assert_eq!(found, expected);
         }
     }
 
@@ -257,14 +289,16 @@ mod tests {
                     {"user_id": u(3), "enrolled_at": 1003},
                     {"user_id": u(4), "enrolled_at": 1004}
                 ]},
-                {"id": 2, "owner_id": u(1), "frozen": false, "created_at": 1005, "people": [
-                    {"user_id": u(1), "enrolled_at": 1005}
+                {"id": 2, "owner_id": u(1), "frozen": true, "created_at": 1005, "people": [
+                    {"user_id": u(1), "enrolled_at": 1005},
+                    {"user_id": u(5), "enrolled_at": 1006}
                 ]}
             ],
             "sponsors": [
                 {"user_id": u(2), "sponsor_id": u(1)},
                 {"user_id": u(3), "sponsor_id": u(2)},
-                {"user_id": u(4), "sponsor_id": u(2)}
+                {"user_id": u(4), "sponsor_id": u(2)},
+                {"user_id": u(5), "sponsor_id": u(1)}
             ]
         });
         for engine in [with_settings(), without_settings()] {

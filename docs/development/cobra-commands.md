@@ -75,6 +75,6 @@ step was not observed to finish.
    - It exits 1 on any other failure. That includes a refusal that appended nothing, and an append whose outcome it could not confirm.
 
    A rerun that finds a rejection already in the stream still requires `--reason`. It does not record the reason.
-5. `tree show-person` exits 0 when it showed the person, even when the stored tree is behind its saved events. The operation asked for is the lookup. It ran, and its output says how the two versions differ. It exits 1 when the tree does not exist, when the person is not in the tree, and on any other failure (MLM-1316).
+5. `tree show-person` exits 0 when it showed the person, even when the stored tree is behind its saved events. The operation asked for is the lookup. It ran. Its output says how the two versions differ. It exits 1 when the tree does not exist, when the person is not in the tree, and on any other failure (MLM-1316).
 
 The same rule gives 1 when a write command cannot confirm its append. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

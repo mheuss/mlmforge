@@ -27,7 +27,7 @@ type depsOpener func(ctx context.Context, dbURL, workerPath string) (*treeDeps, 
 // poolCloser is narrowed to the one method releaseDeps calls.
 type poolCloser interface{ Close() }
 
-// reachablePool is narrowed to the two methods reachDatabase calls.
+// reachablePool is a pool that can be pinged and closed.
 type reachablePool interface {
 	poolCloser
 	Ping(ctx context.Context) error
@@ -94,8 +94,8 @@ func openTreeDeps(ctx context.Context, dbURL, workerPath string) (*treeDeps, err
 	}, nil
 }
 
-// openTreeReadDeps opens a pool for a command that only reads. It starts no
-// worker and ignores the worker path.
+// openTreeReadDeps opens a pool and the stores over it. It starts no worker
+// and ignores the worker path.
 func openTreeReadDeps(ctx context.Context, dbURL, _ string) (*treeDeps, error) {
 	rec := &timeoutRecord{}
 	pool, err := openTreePool(ctx, dbURL, rec)

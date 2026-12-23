@@ -253,7 +253,7 @@ func (s *MemoryTreeStore) ReadPerson(ctx context.Context, treeID, userID string)
 	return p, nil
 }
 
-// detachActiveRow gives n its own copy of each pointer an active row can hold.
+// detachActiveRow gives n its own copies of its parent, sponsor and slot values.
 func detachActiveRow(n *TreeNodeRow) {
 	n.ParentID, n.SponsorID, n.Position = copyPointer(n.ParentID), copyPointer(n.SponsorID), copyPointer(n.Position)
 }

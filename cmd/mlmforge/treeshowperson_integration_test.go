@@ -63,7 +63,7 @@ func TestShowPersonChecks_SeeAWriteAndAWorkerStart(t *testing.T) {
 	require.FileExists(t, marker)
 }
 
-// runTree runs each tree subcommand and requires it to succeed.
+// runTree runs each given tree command and requires each one to succeed.
 func runTree(t *testing.T, conn []string, commands ...[]string) {
 	t.Helper()
 	for _, args := range commands {

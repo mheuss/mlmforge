@@ -515,6 +515,12 @@ func TestTreeWriter_AnEnrollmentDateJSONCannotHoldIsCodedOnlyWhenTheRequestNames
 	}
 }
 
+func TestTreeWriter_AnEarlierRefusalWinsOverADateJSONCannotHold(t *testing.T) {
+	r := spillRequest(fromTankS, writerRoot)
+	r.Reason, r.EnrolledAt = testReason, farDate
+	requireCodes(t, map[string]codeCase{"spill someone in the tank": {tankSAndX, placeOf(r), "person_in_tank"}})
+}
+
 // farDateStore answers TankEnrollment with farDate.
 type farDateStore struct{ *MemoryTreeStore }
 

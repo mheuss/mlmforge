@@ -31,8 +31,12 @@ impl fmt::Display for PlanStructureId {
 impl<'de> Deserialize<'de> for PlanStructureId {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        Self::parse(&text)
-            .ok_or_else(|| de::Error::custom(format!("`id` is {text:?}; it takes {}", Self::FORM)))
+        Self::parse(&text).ok_or_else(|| {
+            de::Error::custom(format!(
+                "{text:?} is not a plan structure id; it takes {}",
+                Self::FORM
+            ))
+        })
     }
 }
 
@@ -64,9 +68,12 @@ mod tests {
         ] {
             assert_eq!(PlanStructureId::parse(text), None, "{text:?}");
             let refused = serde_json::from_value::<PlanStructureId>(text.into()).unwrap_err();
-            assert!(
-                refused.to_string().contains(PlanStructureId::FORM),
-                "{refused}"
+            assert_eq!(
+                refused.to_string(),
+                format!(
+                    "{text:?} is not a plan structure id; it takes {}",
+                    PlanStructureId::FORM
+                )
             );
         }
     }

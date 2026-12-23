@@ -132,6 +132,7 @@
 - `board_add_member` accepts a sponsor who is neither on a board nor waiting for one. Only the first join on a structure used to allow that. Later joins answered `SPONSOR_NOT_FOUND`. No board operation answers that now. It takes an optional `upline`, which lists the people above the sponsor, nearest first. In `sponsor_board` mode, the engine finds the first of the sponsor and the upline who holds a seat. The new member joins that person's board when it has room. Otherwise they join the oldest board with room. The sponsor on record is always `sponsor_id`. A nil `sponsor_id` is refused with `INVALID_PARAMS`. So is a malformed `upline`, or a non-empty one from a member who names themselves as sponsor. The Go client's `BoardAddMember` takes the upline as a new parameter. A request that succeeded can now fail. The protocol number is frozen at 33. The Version allocation table of the hub contract `contracts/ndjson-engine-protocol.md` records this change. (MLM-1268)
 - The plain Go test run has a 20-minute limit per package, in the CI Go job and in the documented commands. Go's default is 10 minutes. (MLM-1318)
 - Shared contract fixtures pin the full results of `streamline_expand_streams` and `streamline_update_allowance`. (MLM-1308)
+- The Rust lockfile moves `rustix` to 1.1.7, which has the fix for RUSTSEC-2026-0486. It moves `pin-project-lite` to 0.2.19, because 0.2.17 was yanked.
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

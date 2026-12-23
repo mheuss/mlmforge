@@ -211,6 +211,7 @@ pub(crate) fn parse_params_as<T: serde::de::DeserializeOwned>(
 
 /// A plan's version, read without the rest of the plan.
 #[derive(serde::Deserialize)]
+#[serde(expecting = "a compensation plan")]
 struct PlanVersion {
     version: u32,
 }
@@ -236,7 +237,7 @@ struct PlanStructureLabels {
 
 /// Describe the first structure whose ID is missing or malformed.
 ///
-/// Returns `None` for a plan this cannot read, so the full decode reports it.
+/// Returns `None` for a plan this cannot read.
 fn structure_id_problem(plan: &str) -> Option<String> {
     let plan: PlanStructures = serde_json::from_str(plan).ok()?;
     plan.structures.iter().enumerate().find_map(|(i, s)| {
@@ -252,6 +253,11 @@ fn structure_id_problem(plan: &str) -> Option<String> {
                  copy its `id`. If the structure is new, give it a new UUID."
             )),
             Some(serde_json::Value::String(id)) if PlanStructureId::parse(id).is_some() => None,
+            // Debug form escapes characters that would not show.
+            Some(serde_json::Value::String(id)) => Some(format!(
+                "{structure} has `id` {id:?}; it takes {}",
+                PlanStructureId::FORM
+            )),
             Some(id) => Some(format!(
                 "{structure} has `id` {id}; it takes {}",
                 PlanStructureId::FORM

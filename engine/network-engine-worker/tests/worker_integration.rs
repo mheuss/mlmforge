@@ -887,6 +887,86 @@ fn load_plan_quotes_an_id_that_is_not_a_canonical_uuid() {
 }
 
 #[test]
+fn load_plan_shows_an_invisible_character_in_an_id() {
+    let (code, message) = load_plan_refusal(&plan_with_id_entry(
+        "\"id\": \"5a000000-0000-4000-8000-000000000001\u{200b}\",",
+    ));
+    assert_eq!(code, "INVALID_PLAN");
+    assert!(
+        message.contains(r#"has `id` "5a000000-0000-4000-8000-000000000001\u{200b}"; it takes"#),
+        "message: {message}"
+    );
+}
+
+/// `STREAMLINE_TEST_PLAN_JSON` as a value, with the `id` of each structure
+/// removed.
+fn two_structures_without_ids() -> serde_json::Value {
+    let mut plan: serde_json::Value = serde_json::from_str(STREAMLINE_TEST_PLAN_JSON).unwrap();
+    for structure in plan["structures"].as_array_mut().unwrap() {
+        structure["config"].as_object_mut().unwrap().remove("id");
+    }
+    plan
+}
+
+#[test]
+fn load_plan_names_the_first_of_two_structures_with_no_id() {
+    let (_, message) = load_plan_refusal(&two_structures_without_ids().to_string());
+    assert!(
+        message.starts_with("plan failed validation: structure \"TestStreamline\" has no `id`. "),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn load_plan_gives_the_position_of_a_structure_whose_name_is_empty() {
+    let mut plan = two_structures_without_ids();
+    plan["structures"][0]["config"]["name"] = "".into();
+    let (_, message) = load_plan_refusal(&plan.to_string());
+    assert!(
+        message.starts_with("plan failed validation: structures[0] has no `id`. "),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn load_plan_names_a_structure_with_no_id_before_another_fault() {
+    let mut plan = two_structures_without_ids();
+    assert!(plan.as_object_mut().unwrap().remove("period").is_some());
+    let (_, message) = load_plan_refusal(&plan.to_string());
+    assert!(
+        message.contains("structure \"TestStreamline\" has no `id`"),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn load_plan_still_refuses_a_missing_id_beside_a_structure_it_cannot_read() {
+    let mut plan = two_structures_without_ids();
+    plan["structures"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("config");
+    let (code, message) = load_plan_refusal(&plan.to_string());
+    assert_eq!(code, "INVALID_PLAN");
+    assert!(
+        message.contains("structures[0]") && message.contains("missing field `id`"),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn load_plan_says_it_takes_a_plan_when_given_something_else() {
+    for params in ["null", "[]"] {
+        let (code, message) = load_plan_refusal(params);
+        assert_eq!(code, "INVALID_PLAN");
+        assert!(
+            message.contains("expected a compensation plan"),
+            "message: {message}"
+        );
+    }
+}
+
+#[test]
 fn load_plan_refuses_a_structure_that_holds_the_id_key_twice() {
     let (code, message) = load_plan_refusal(&plan_with_id_entry(
         r#""id": "5a000000-0000-4000-8000-000000000001", "id": "5a000000-0000-4000-8000-000000000002","#,

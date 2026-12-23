@@ -1640,7 +1640,13 @@ if err != nil {
 
 **Usage:**
 ```go
-res, err := writer.Move(ctx, networkengine.MoveRequest{TreeID: tree, UserID: user, ParentID: parent, Actor: actor, Reason: reason})
+res, err := writer.Move(ctx, networkengine.MoveRequest{
+	TreeID: tree, UserID: user, ParentID: parent, Actor: actor, Reason: reason,
+	Position: position, // a slot on a binary or matrix tree, nil on a unilevel tree
+})
+if res.ReleaseErr != nil {
+	// report it, on the error path too
+}
 var refused *networkengine.RefusedError
 switch {
 case errors.As(err, &refused) && refused.Code == networkengine.RefusalAlreadyThere:

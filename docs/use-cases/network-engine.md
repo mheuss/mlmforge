@@ -1656,7 +1656,7 @@ if res.ProjectionErr != nil {
 ```
 
 **Notes:**
-- An error with no code from one of those six methods is not the caller's mistake. After an `AppendOutcomeUnknownError` the event may have landed. After a `TreeLockWaitError` or an append conflict, the request can be tried again.
+- An error with no code from one of those six methods is not a mistake in the request, with one exception. The event store refuses metadata over 32 MiB, such as a very long reason, and that error has no code. An error with no code can be a fault, a lock wait, an append conflict or a writer used twice. After an `AppendOutcomeUnknownError` the event may have landed. After a `TreeLockWaitError` or an append conflict, the request can be tried again.
 - A code does not prove the tree is healthy. The writer compares the store with the engine for one refusal only. The development guide names it, under "Refusal codes".
 - `Load` and `RecordedShape` never give a code. `HoldingTank` and `Reject` give one only for a malformed request or a tree with no events. Read the error's text there.
 - Do not search the error for an engine code. A failed load can carry the same one.

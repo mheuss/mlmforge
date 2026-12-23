@@ -1119,7 +1119,7 @@ Nobody has measured how many refusals that takes. The fix would be a lookup by e
 
 ### Refusal codes
 
-`AddRoot`, `Place`, `PlaceFromTank`, `DropFromTank`, `Remove` and `Move` can refuse a request because of what it asks. The error then holds a `*RefusedError` (MLM-1317). Match it with `errors.As`. `Code` names the reason. The text and the wrapped error are the same as without the code. An error with no code from these methods is not the caller's mistake. It can be a fault, a lock wait or an append conflict. `HoldingTank` and `Reject` give a code only for a malformed request or a tree with no events.
+`AddRoot`, `Place`, `PlaceFromTank`, `DropFromTank`, `Remove` and `Move` can refuse a request because of what it asks. The error then holds a `*RefusedError` (MLM-1317). Match it with `errors.As`. `Code` names the reason. The text and the wrapped error are the same as without the code. An error with no code from these methods is not a mistake in the request, with one exception. The event store refuses metadata over 32 MiB, such as a very long reason, and that error has no code. An error with no code can be a fault, a lock wait, an append conflict or a writer used twice. `HoldingTank` and `Reject` give a code only for a malformed request or a tree with no events.
 
 **Do not set a code while a tree loads or catches up.**
 

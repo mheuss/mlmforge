@@ -30,18 +30,18 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := parseRequestID("tree_id", r.TreeID)
+	treeID, err := requestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	userID, err := parseRequestID("user_id", r.UserID)
+	userID, err := requestID("user_id", r.UserID)
 	if err != nil {
 		return WriteResult{}, err
 	}
 	var parentID uuid.UUID
 	var parent string
 	if r.ParentID != "" {
-		if parentID, err = parseRequestID("parent_id", r.ParentID); err != nil {
+		if parentID, err = requestID("parent_id", r.ParentID); err != nil {
 			return WriteResult{}, err
 		}
 		parent = parentID.String()
@@ -53,12 +53,13 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 		return WriteResult{}, err
 	}
 	if !found {
-		return WriteResult{}, fmt.Errorf("place %s from the holding tank of tree %s: stream %s has no events", user, tree, stream)
+		return WriteResult{}, refusedAs(RefusalTreeNotFound,
+			fmt.Errorf("place %s from the holding tank of tree %s: stream %s has no events", user, tree, stream))
 	}
 	if shape.treeType != treeTypeMatrix {
-		return WriteResult{}, fmt.Errorf(
+		return WriteResult{}, refusedAs(RefusalWrongTreeType, fmt.Errorf(
 			"place %s from the holding tank of tree %s: stream %s records tree type %s at version 1, and a placement from the holding tank takes a matrix tree",
-			user, tree, stream, shape.treeType)
+			user, tree, stream, shape.treeType))
 	}
 	if err := checkPlaceRequest(shape.treeType, tree, user, parent, r.Position); err != nil {
 		return WriteResult{}, err
@@ -66,7 +67,7 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 	if parent != "" {
 		if err := checkNodePlacedShape(NodePlacedPayload{TreeID: tree, UserID: user, ParentID: parent,
 			Position: r.Position, TreeType: shape.treeType}); err != nil {
-			return WriteResult{}, err
+			return WriteResult{}, refusedAs(positionCode(shape.treeType, r.Position), err)
 		}
 	}
 	for _, f := range []struct{ name, value string }{{"user_id", user}, {"parent_id", parent}} {
@@ -74,7 +75,7 @@ func (w *TreeWriter) PlaceFromTank(ctx context.Context, r PlaceFromTankRequest) 
 			continue
 		}
 		if err := checkCanonicalID("node_placed", tree, f.name, f.value, false); err != nil {
-			return WriteResult{}, err
+			return WriteResult{}, refusedAs(RefusalInvalidRequest, err)
 		}
 	}
 	return w.write(ctx, writeSpec{

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,8 +67,24 @@ func moveOf(user, parent string, position *int) writeOf {
 	}
 }
 
+func rejectOf(eventID string) writeOf {
+	return func(ctx context.Context, w *TreeWriter) error {
+		_, err := w.Reject(ctx, rejectRequest(eventID))
+		return err
+	}
+}
+
+func readTankOf(tree string, sponsor *string) writeOf {
+	return func(ctx context.Context, w *TreeWriter) error {
+		_, err := w.HoldingTank(ctx, tree, sponsor)
+		return err
+	}
+}
+
 // setupOf changes env before a write.
 type setupOf func(t *testing.T, env *writerEnv)
+
+func emptyTree(*testing.T, *writerEnv) {}
 
 func rootOf(treeType string) setupOf {
 	return func(t *testing.T, env *writerEnv) { mustAddRoot(t, env, treeType) }
@@ -317,6 +334,149 @@ func TestTreeWriter_ASpilloverSponsorTheEngineLacks(t *testing.T) {
 			require.EqualError(t, err, "plan the placement of "+tc.user+" in tree "+writerTree+": load tree view of "+tc.sponsor+
 				": "+answer.Error()+"; nothing was appended")
 			requireCode(t, err, tc.want)
+		})
+	}
+}
+
+func TestTreeWriter_AMalformedOrMisfitRequestCarriesItsCode(t *testing.T) {
+	nilID := uuid.Nil.String()
+	width, narrow, spillover := 4, 1, "breadth_first"
+	requireCodes(t, map[string]codeCase{
+		"place, no events":           {emptyTree, placeOf(placeRequest(writerChild, nil)), "tree_not_found"},
+		"place from tank, no events": {emptyTree, fromTankOf(fromTank(writerChild, "", nil)), "tree_not_found"},
+		"drop, no events":            {emptyTree, dropOf(writerChild), "tree_not_found"},
+		"remove, no events":          {emptyTree, removeOf(writerChild, ""), "tree_not_found"},
+		"move, no events":            {emptyTree, moveOf(writerChild, writerRoot, nil), "tree_not_found"},
+		"reject, no events":          {emptyTree, rejectOf(writerChild), "tree_not_found"},
+		"read tank, no events":       {emptyTree, readTankOf(writerTree, nil), "tree_not_found"},
+
+		"place from tank, unilevel":    {rootOf(treeTypeUnilevel), fromTankOf(fromTank(writerChild, "", nil)), "wrong_tree_type"},
+		"drop, binary":                 {rootOf(treeTypeBinary), dropOf(writerChild), "wrong_tree_type"},
+		"remove to the tank, unilevel": {rootOf(treeTypeUnilevel), removeOf(writerChild, PruningHoldingTank), "wrong_tree_type"},
+		"remove by promotion, binary":  {rootOf(treeTypeBinary), removeOf(writerChild, PruningPromoteEarliest), "wrong_tree_type"},
+		"remove, unknown mode, binary": {rootOf(treeTypeBinary), removeOf(writerChild, "banana"), "invalid_request"},
+		"remove, unknown mode, matrix": {rootOf(treeTypeMatrix), removeOf(writerChild, "banana"), "invalid_request"},
+
+		"add root, another type":                      {rootOf(treeTypeUnilevel), addRootOf(func(r *AddRootRequest) { r.TreeType = treeTypeBinary }), "wrong_tree_type"},
+		"add root, a type no tree has, existing tree": {rootOf(treeTypeUnilevel), addRootOf(func(r *AddRootRequest) { r.TreeType = "banana" }), "invalid_request"},
+		"add root, another width": {rootOf(treeTypeMatrix), addRootOf(func(r *AddRootRequest) {
+			r.TreeType, r.MatrixWidth = treeTypeMatrix, &width
+		}), "invalid_request"},
+		"add root, width on a unilevel tree": {emptyTree, addRootOf(func(r *AddRootRequest) { r.MatrixWidth = &width }), "invalid_request"},
+		"add root, width of 1": {emptyTree, addRootOf(func(r *AddRootRequest) {
+			r.TreeType, r.MatrixWidth, r.MatrixSpillover = treeTypeMatrix, &narrow, &spillover
+		}), "invalid_request"},
+		"add root, unknown type": {emptyTree, addRootOf(func(r *AddRootRequest) { r.TreeType = "banana" }), "invalid_request"},
+
+		"add root, bad tree ID":           {emptyTree, addRootOf(func(r *AddRootRequest) { r.TreeID = "x" }), "invalid_request"},
+		"add root, bad user ID":           {emptyTree, addRootOf(func(r *AddRootRequest) { r.UserID = "x" }), "invalid_request"},
+		"add root, bad sponsor ID":        {emptyTree, addRootOf(func(r *AddRootRequest) { r.SponsorID = "x" }), "invalid_request"},
+		"add root, nil user":              {emptyTree, addRootOf(func(r *AddRootRequest) { r.UserID = nilID }), "invalid_request"},
+		"place, bad user ID":              {rootOf(treeTypeUnilevel), placeUnderOf("x", writerRoot, writerRoot, nil), "invalid_request"},
+		"place, bad parent ID":            {rootOf(treeTypeUnilevel), placeUnderOf(writerChild, "x", writerRoot, nil), "invalid_request"},
+		"place, bad sponsor ID":           {rootOf(treeTypeUnilevel), placeUnderOf(writerChild, writerRoot, "x", nil), "invalid_request"},
+		"place, nil parent":               {rootOf(treeTypeUnilevel), placeUnderOf(writerChild, nilID, writerRoot, nil), "invalid_request"},
+		"spill, nil sponsor":              {rootOf(treeTypeMatrix), placeOf(spillRequest(writerChild, nilID)), "invalid_request"},
+		"place from tank, bad user ID":    {rootOf(treeTypeMatrix), fromTankOf(fromTank("x", "", nil)), "invalid_request"},
+		"place from tank, bad parent ID":  {rootOf(treeTypeMatrix), fromTankOf(fromTank(writerChild, "x", intPtr(0))), "invalid_request"},
+		"place from tank, nil user":       {rootOf(treeTypeMatrix), fromTankOf(fromTank(nilID, "", nil)), "invalid_request"},
+		"drop, bad user ID":               {rootOf(treeTypeMatrix), dropOf("x"), "invalid_request"},
+		"drop, nil user":                  {rootOf(treeTypeMatrix), dropOf(nilID), "invalid_request"},
+		"remove, bad user ID":             {rootOf(treeTypeUnilevel), removeOf("x", ""), "invalid_request"},
+		"remove, nil user":                {rootOf(treeTypeUnilevel), removeOf(nilID, ""), "invalid_request"},
+		"move, bad user ID":               {rootOf(treeTypeUnilevel), moveOf("x", writerRoot, nil), "invalid_request"},
+		"move, bad parent ID":             {rootOf(treeTypeUnilevel), moveOf(writerChild, "x", nil), "invalid_request"},
+		"move, nil user":                  {rootOf(treeTypeUnilevel), moveOf(nilID, writerRoot, nil), "invalid_request"},
+		"move, nil parent and a position": {rootOf(treeTypeUnilevel), moveOf(writerChild, nilID, intPtr(0)), "invalid_request"},
+		"reject, bad event ID":            {emptyTree, rejectOf("x"), "invalid_request"},
+		"read tank, bad tree ID":          {emptyTree, readTankOf("x", nil), "invalid_request"},
+		"read tank, bad sponsor ID":       {emptyTree, readTankOf(writerTree, ptr("x")), "invalid_request"},
+
+		"place, position on unilevel":        {rootOf(treeTypeUnilevel), placeUnderOf(writerChild, writerRoot, writerRoot, intPtr(0)), "position_not_allowed"},
+		"place, position 2 on binary":        {rootOf(treeTypeBinary), placeUnderOf(writerChild, writerRoot, writerRoot, intPtr(2)), "invalid_position"},
+		"place, negative position":           {rootOf(treeTypeMatrix), placeUnderOf(writerChild, writerRoot, writerRoot, intPtr(-1)), "invalid_position"},
+		"place from tank, negative position": {rootOf(treeTypeMatrix), fromTankOf(fromTank(writerChild, writerRoot, intPtr(-1))), "invalid_position"},
+		"move, position on unilevel":         {chainOf(treeTypeUnilevel), moveOf(writerOther, writerRoot, intPtr(0)), "position_not_allowed"},
+		"move, no position on binary":        {chainOf(treeTypeBinary), moveOf(writerOther, writerRoot, nil), "position_required"},
+		"move, position 2 on binary":         {chainOf(treeTypeBinary), moveOf(writerOther, writerRoot, intPtr(2)), "invalid_position"},
+	})
+}
+
+func TestTreeWriter_ARootThatLandedBeforeTheLockIsTheWrongTreeType(t *testing.T) {
+	env := newWriterEnv()
+	locker := &hookLocker{inner: env.locker, before: func() {
+		appendDirect(t, env.events, EventTypeRootAdded, RootAddedPayload{TreeID: writerTree, UserID: writerOther,
+			SponsorID: writerOther, EnrolledAt: writeTime, TreeType: treeTypeBinary})
+	}}
+	w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), locker)
+
+	_, err := w.AddRoot(context.Background(), unilevelRootRequest())
+
+	requireCode(t, err, "wrong_tree_type")
+}
+
+func TestTreeWriter_ABadActorOrReasonIsAnInvalidRequest(t *testing.T) {
+	noID := testActor
+	noID.ID = "x"
+	noRequest := testActor
+	noRequest.RequestID = "x"
+	for name, setup := range treeWrites {
+		for fault, actor := range map[string]Actor{"no actor": {}, "a bad actor ID": noID, "a bad request ID": noRequest} {
+			t.Run(name+", "+fault, func(t *testing.T) {
+				env := newWriterEnv()
+				call := setup(t, env)
+				w, _ := env.writer()
+
+				requireCode(t, call(w, actor, testReason), "invalid_request")
+			})
+		}
+		if name == "place from tank" {
+			continue
+		}
+		t.Run(name+", a blank reason", func(t *testing.T) {
+			env := newWriterEnv()
+			call := setup(t, env)
+			w, _ := env.writer()
+
+			requireCode(t, call(w, testActor, " "), "invalid_request")
+		})
+	}
+}
+
+func TestTreeWriter_ARejectionRefusedForAnotherEventCarriesNoCode(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeUnilevel)
+	w, _ := env.writer()
+
+	err := rejectOf(writerChild)(context.Background(), w)
+
+	require.ErrorContains(t, err, "not event "+writerChild)
+	requireCode(t, err, "")
+}
+
+func TestTreeWriter_AShapeMismatchDuringALoadCarriesNoCode(t *testing.T) {
+	width := 4
+	for name, tc := range map[string]struct {
+		treeType string
+		edit     func(*LoadRequest)
+	}{
+		"another type":               {treeTypeUnilevel, func(r *LoadRequest) { r.TreeType = treeTypeBinary }},
+		"another width":              {treeTypeMatrix, func(r *LoadRequest) { r.TreeType, r.MatrixWidth = treeTypeMatrix, &width }},
+		"a bad tree ID":              {treeTypeUnilevel, func(r *LoadRequest) { r.TreeID = "x" }},
+		"a type no tree has":         {treeTypeUnilevel, func(r *LoadRequest) { r.TreeID, r.TreeType = testUserUUID(90), "banana" }},
+		"a width on a unilevel tree": {treeTypeUnilevel, func(r *LoadRequest) { r.TreeID, r.MatrixWidth = testUserUUID(90), &width }},
+		"a matrix with no width":     {treeTypeUnilevel, func(r *LoadRequest) { r.TreeID, r.TreeType = testUserUUID(90), treeTypeMatrix }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, tc.treeType)
+			w, _ := env.writer()
+			r := loadRequest()
+			tc.edit(&r)
+
+			_, err := w.Load(context.Background(), r)
+
+			requireCode(t, err, "")
 		})
 	}
 }

@@ -23,11 +23,11 @@ func (w *TreeWriter) DropFromTank(ctx context.Context, r TankDropRequest) (Write
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := parseRequestID("tree_id", r.TreeID)
+	treeID, err := requestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	userID, err := parseRequestID("user_id", r.UserID)
+	userID, err := requestID("user_id", r.UserID)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -41,16 +41,17 @@ func (w *TreeWriter) DropFromTank(ctx context.Context, r TankDropRequest) (Write
 		return WriteResult{}, err
 	}
 	if !found {
-		return WriteResult{}, fmt.Errorf("drop %s from the holding tank of tree %s: stream %s has no events", user, tree, stream)
+		return WriteResult{}, refusedAs(RefusalTreeNotFound,
+			fmt.Errorf("drop %s from the holding tank of tree %s: stream %s has no events", user, tree, stream))
 	}
 	if shape.treeType != treeTypeMatrix {
-		return WriteResult{}, fmt.Errorf(
+		return WriteResult{}, refusedAs(RefusalWrongTreeType, fmt.Errorf(
 			"drop %s from the holding tank of tree %s: stream %s records tree type %s at version 1, and a drop from the holding tank takes a matrix tree",
-			user, tree, stream, shape.treeType)
+			user, tree, stream, shape.treeType))
 	}
 	payload := TankEntryDroppedPayload{TreeID: tree, UserID: user}
 	if err := checkTankEntryDroppedIDs(payload); err != nil {
-		return WriteResult{}, err
+		return WriteResult{}, refusedAs(RefusalInvalidRequest, err)
 	}
 	return w.write(ctx, writeSpec{
 		treeID: treeID,

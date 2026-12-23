@@ -47,6 +47,12 @@ type treeEventMetadata struct {
 // newTreeEventMetadata encodes actor and reason as event metadata. It refuses a
 // missing actor field, a malformed ID, and text it cannot store unchanged.
 func newTreeEventMetadata(actor Actor, reason string) (json.RawMessage, error) {
+	data, err := encodeMetadata(actor, reason)
+	return data, refusedAs(RefusalInvalidRequest, err)
+}
+
+// encodeMetadata encodes actor and reason as event metadata.
+func encodeMetadata(actor Actor, reason string) (json.RawMessage, error) {
 	if err := checkActorText("actor_type", actor.Type); err != nil {
 		return nil, err
 	}
@@ -120,10 +126,11 @@ func trimmedReason(reason string) (string, error) {
 func requiredReason(action, reason string) (string, error) {
 	trimmed, err := trimmedReason(reason)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", action, err)
+		return "", refusedAs(RefusalInvalidRequest, fmt.Errorf("%s: %w", action, err))
 	}
 	if trimmed == "" {
-		return "", fmt.Errorf("%s: the reason is empty after trimming whitespace; nothing was appended", action)
+		return "", refusedAs(RefusalInvalidRequest,
+			fmt.Errorf("%s: the reason is empty after trimming whitespace; nothing was appended", action))
 	}
 	return trimmed, nil
 }
@@ -135,8 +142,9 @@ func (w *TreeWriter) enrollmentTime(action string, named time.Time, reason strin
 		return w.now().UTC(), nil
 	}
 	if strings.TrimSpace(reason) == "" {
-		return time.Time{}, fmt.Errorf("%s: the request names enrollment time %s, and the reason is empty after trimming whitespace; nothing was appended",
-			action, named.Format(time.RFC3339Nano))
+		return time.Time{}, refusedAs(RefusalInvalidRequest,
+			fmt.Errorf("%s: the request names enrollment time %s, and the reason is empty after trimming whitespace; nothing was appended",
+				action, named.Format(time.RFC3339Nano)))
 	}
 	return named, nil
 }

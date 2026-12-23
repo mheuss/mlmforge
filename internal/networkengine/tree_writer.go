@@ -181,15 +181,15 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := parseRequestID("tree_id", r.TreeID)
+	treeID, err := requestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	userID, err := parseRequestID("user_id", r.UserID)
+	userID, err := requestID("user_id", r.UserID)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	sponsorID, err := parseRequestID("sponsor_id", r.SponsorID)
+	sponsorID, err := requestID("sponsor_id", r.SponsorID)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -201,21 +201,28 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 	}
 	base := RootAddedPayload{TreeID: tree, UserID: userID.String(), SponsorID: sponsorID.String(), EnrolledAt: at}
 	if err := checkRootAddedIDs(base); err != nil {
-		return WriteResult{}, err
+		return WriteResult{}, refusedAs(RefusalInvalidRequest, err)
 	}
 
 	shape, found, err := w.readShape(ctx, stream)
 	if err != nil {
 		return WriteResult{}, err
 	}
+	conflict := func(recorded treeShape) error {
+		code := RefusalInvalidRequest
+		if supportedTreeTypes[r.TreeType] && recorded.treeType != r.TreeType {
+			code = RefusalWrongTreeType
+		}
+		return refusedAs(code, shapeConflict("add root to", tree, stream, recorded, r.TreeType, r.MatrixWidth, r.MatrixSpillover))
+	}
 	var requested treeShape
 	if found {
-		if err := shapeConflict("add root to", tree, stream, shape, r.TreeType, r.MatrixWidth, r.MatrixSpillover); err != nil {
+		if err := conflict(shape); err != nil {
 			return WriteResult{}, err
 		}
 	} else {
 		if requested, err = shapeFromRequest("add root to", tree, r.TreeType, r.MatrixWidth, r.MatrixSpillover); err != nil {
-			return WriteResult{}, err
+			return WriteResult{}, refusedAs(RefusalInvalidRequest, err)
 		}
 		shape = requested
 	}
@@ -243,7 +250,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 			if !found {
 				return requested, nil
 			}
-			if err := shapeConflict("add root to", tree, stream, recorded, r.TreeType, r.MatrixWidth, r.MatrixSpillover); err != nil {
+			if err := conflict(recorded); err != nil {
 				return treeShape{}, err
 			}
 			return recorded, nil
@@ -258,21 +265,21 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := parseRequestID("tree_id", r.TreeID)
+	treeID, err := requestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	userID, err := parseRequestID("user_id", r.UserID)
+	userID, err := requestID("user_id", r.UserID)
 	if err != nil {
 		return WriteResult{}, err
 	}
 	var parentID uuid.UUID
 	if r.ParentID != "" {
-		if parentID, err = parseRequestID("parent_id", r.ParentID); err != nil {
+		if parentID, err = requestID("parent_id", r.ParentID); err != nil {
 			return WriteResult{}, err
 		}
 	}
-	sponsorID, err := parseRequestID("sponsor_id", r.SponsorID)
+	sponsorID, err := requestID("sponsor_id", r.SponsorID)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -288,7 +295,8 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 		return WriteResult{}, err
 	}
 	if !found {
-		return WriteResult{}, fmt.Errorf("place %s in tree %s: stream %s has no events", userID, tree, stream)
+		return WriteResult{}, refusedAs(RefusalTreeNotFound,
+			fmt.Errorf("place %s in tree %s: stream %s has no events", userID, tree, stream))
 	}
 	if err := checkPlaceRequest(shape.treeType, tree, userID.String(), r.ParentID, r.Position); err != nil {
 		return WriteResult{}, err
@@ -308,10 +316,10 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 		EnrolledAt: at,
 	}
 	if err := checkNodePlacedIDs(payload); err != nil {
-		return WriteResult{}, err
+		return WriteResult{}, refusedAs(RefusalInvalidRequest, err)
 	}
 	if err := checkNodePlacedShape(payload); err != nil {
-		return WriteResult{}, err
+		return WriteResult{}, refusedAs(positionCode(shape.treeType, r.Position), err)
 	}
 
 	return w.write(ctx, writeSpec{
@@ -341,7 +349,7 @@ func (w *TreeWriter) placeBySpillover(ctx context.Context, treeID uuid.UUID, sha
 	tree := treeID.String()
 	for _, f := range []struct{ name, value string }{{"user_id", user}, {"sponsor_id", sponsor}} {
 		if err := checkCanonicalID("node_placed", tree, f.name, f.value, false); err != nil {
-			return WriteResult{}, err
+			return WriteResult{}, refusedAs(RefusalInvalidRequest, err)
 		}
 	}
 	return w.write(ctx, writeSpec{
@@ -492,11 +500,11 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := parseRequestID("tree_id", r.TreeID)
+	treeID, err := requestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	userID, err := parseRequestID("user_id", r.UserID)
+	userID, err := requestID("user_id", r.UserID)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -511,13 +519,14 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 		return WriteResult{}, err
 	}
 	if !found {
-		return WriteResult{}, fmt.Errorf("remove %s from tree %s: stream %s has no events", userID, tree, stream)
+		return WriteResult{}, refusedAs(RefusalTreeNotFound,
+			fmt.Errorf("remove %s from tree %s: stream %s has no events", userID, tree, stream))
 	}
 	if err := checkRemovalMode(userID.String(), tree, stream, shape.treeType, r.PruningMode); err != nil {
 		return WriteResult{}, err
 	}
 	if err := checkCanonicalID("a removal", tree, "user_id", userID.String(), false); err != nil {
-		return WriteResult{}, err
+		return WriteResult{}, refusedAs(RefusalInvalidRequest, err)
 	}
 	mode := RemovalMode(r.PruningMode)
 	if mode == "" {
@@ -571,15 +580,15 @@ func (w *TreeWriter) Move(ctx context.Context, r MoveRequest) (WriteResult, erro
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := parseRequestID("tree_id", r.TreeID)
+	treeID, err := requestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	userID, err := parseRequestID("user_id", r.UserID)
+	userID, err := requestID("user_id", r.UserID)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	parentID, err := parseRequestID("parent_id", r.ParentID)
+	parentID, err := requestID("parent_id", r.ParentID)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -594,7 +603,8 @@ func (w *TreeWriter) Move(ctx context.Context, r MoveRequest) (WriteResult, erro
 		return WriteResult{}, err
 	}
 	if !found {
-		return WriteResult{}, fmt.Errorf("move %s in tree %s: stream %s has no events", user, tree, stream)
+		return WriteResult{}, refusedAs(RefusalTreeNotFound,
+			fmt.Errorf("move %s in tree %s: stream %s has no events", user, tree, stream))
 	}
 
 	return w.write(ctx, writeSpec{
@@ -619,7 +629,11 @@ func (w *TreeWriter) planMove(ctx context.Context, tree string, shape treeShape,
 		Reason: ChangeReason{Kind: changeReasonOperatorMove, UserID: user}, Policy: policyNameOperator,
 	}
 	if err := checkNodesChangedShape(payload, shape.treeType); err != nil {
-		return platform.NewEvent{}, nil, refused(err)
+		code := positionCode(shape.treeType, position)
+		if user == uuid.Nil.String() || parent == uuid.Nil.String() {
+			code = RefusalInvalidRequest
+		}
+		return platform.NewEvent{}, nil, refusedAs(code, refused(err))
 	}
 	view, err := loadTreeView(ctx, w.engine, tree, user, shape.width)
 	if err != nil {
@@ -657,12 +671,12 @@ func (w *TreeWriter) historyOf(ctx context.Context, tree string) SponsorHistory 
 // HoldingTank returns the tree's holding tank in its policy's order. A non-nil
 // sponsorID keeps only that sponsor's entries.
 func (w *TreeWriter) HoldingTank(ctx context.Context, treeID string, sponsorID *string) ([]TankEntry, error) {
-	id, err := parseRequestID("tree_id", treeID)
+	id, err := requestID("tree_id", treeID)
 	if err != nil {
 		return nil, err
 	}
 	if sponsorID != nil {
-		sponsor, err := parseRequestID("sponsor_id", *sponsorID)
+		sponsor, err := requestID("sponsor_id", *sponsorID)
 		if err != nil {
 			return nil, err
 		}
@@ -676,7 +690,8 @@ func (w *TreeWriter) HoldingTank(ctx context.Context, treeID string, sponsorID *
 		return nil, err
 	}
 	if !found {
-		return nil, fmt.Errorf("read the holding tank of tree %s: stream %s has no events", tree, stream)
+		return nil, refusedAs(RefusalTreeNotFound,
+			fmt.Errorf("read the holding tank of tree %s: stream %s has no events", tree, stream))
 	}
 	return w.store.HoldingTank(ctx, tree, sponsorID, w.policyFor(ctx, tree, shape).Tank)
 }
@@ -689,12 +704,17 @@ func checkRemovalMode(user, tree, stream, treeType string, mode PruningMode) err
 	case mode == "" || mode == PruningAttach:
 		return nil
 	case treeType != treeTypeMatrix:
-		return fmt.Errorf("%s, and the request names pruning mode %q, which is not %s", prefix, mode, PruningAttach)
+		code := RefusalInvalidRequest
+		if mode == PruningPromoteEarliest || mode == PruningHoldingTank {
+			code = RefusalWrongTreeType
+		}
+		return refusedAs(code, fmt.Errorf("%s, and the request names pruning mode %q, which is not %s", prefix, mode, PruningAttach))
 	case mode == PruningPromoteEarliest || mode == PruningHoldingTank:
 		return nil
 	default:
-		return fmt.Errorf("%s, and the request names pruning mode %q, which is not %s, %s or %s",
-			prefix, mode, PruningAttach, PruningPromoteEarliest, PruningHoldingTank)
+		return refusedAs(RefusalInvalidRequest,
+			fmt.Errorf("%s, and the request names pruning mode %q, which is not %s, %s or %s",
+				prefix, mode, PruningAttach, PruningPromoteEarliest, PruningHoldingTank))
 	}
 }
 

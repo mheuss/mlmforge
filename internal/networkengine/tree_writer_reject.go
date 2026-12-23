@@ -233,11 +233,11 @@ func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result Reject
 	if err != nil {
 		return result, err
 	}
-	treeID, err := parseRequestID("tree_id", r.TreeID)
+	treeID, err := requestID("tree_id", r.TreeID)
 	if err != nil {
 		return result, err
 	}
-	eventID, err := parseRequestID("event_id", r.EventID)
+	eventID, err := requestID("event_id", r.EventID)
 	if err != nil {
 		return result, err
 	}
@@ -253,7 +253,8 @@ func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result Reject
 		return result, err
 	}
 	if !found {
-		return result, fmt.Errorf("reject event %s in tree %s: stream %s has no events", eventID, tree, stream)
+		return result, refusedAs(RefusalTreeNotFound,
+			fmt.Errorf("reject event %s in tree %s: stream %s has no events", eventID, tree, stream))
 	}
 
 	unlock, err := w.lock(ctx, treeID)

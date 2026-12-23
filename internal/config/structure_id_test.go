@@ -164,3 +164,30 @@ func TestAStructureThatIsNotAMappingGetsNoIDMessage(t *testing.T) {
 	assert.Equal(t, "/structures/0", errs[0].Path)
 	assert.NotContains(t, errs[0].Message, "`id`")
 }
+
+func TestTwoStructuresCannotShareAnID(t *testing.T) {
+	doc := replaceInYAML(t, readFixture(t, "valid/hybrid-plan.yaml"), secondStructureID, firstStructureID)
+
+	_, errs := loadPlan(t, doc)
+
+	require.Equal(t, []ValidationError{{
+		Path: "/structures/1/id",
+		Code: "duplicate_structure_id",
+		Message: "structures \"UniTeam\" and \"PowerLeg\" have the same `id`, " + firstStructureID +
+			"; each structure needs its own. If one of them is new, give it a new UUID.",
+		Severity: SeverityError,
+	}}, errs)
+}
+
+func TestTheSharedIDErrorCutsLongNames(t *testing.T) {
+	plan := minimalPlan()
+	plan.Structures[0].Name = strings.Repeat("a", 1000)
+	plan.Structures = append(plan.Structures, plan.Structures[0])
+
+	errs := validateStructureIDs(plan)
+
+	require.Len(t, errs, 1)
+	cut := `"` + strings.Repeat("a", 64) + `"... (1000 bytes)`
+	assert.Equal(t, "structures "+cut+" and "+cut+" have the same `id`, "+firstStructureID+
+		"; each structure needs its own. If one of them is new, give it a new UUID.", errs[0].Message)
+}

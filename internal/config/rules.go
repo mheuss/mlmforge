@@ -34,6 +34,7 @@ func validateBusinessRules(plan *CompensationPlan) []ValidationError {
 	errs = append(errs, validateMinorUnits(plan)...)
 	errs = append(errs, validateRankNames(plan)...)
 	errs = append(errs, validateStructureNames(plan)...)
+	errs = append(errs, validateStructureIDs(plan)...)
 	errs = append(errs, validatePeriod(plan)...)
 	errs = append(errs, validateRanks(plan, structs)...)
 	errs = append(errs, validateRankThresholds(plan)...)
@@ -266,6 +267,26 @@ func validateStructureNames(plan *CompensationPlan) []ValidationError {
 			})
 		}
 		seen[s.Name] = true
+	}
+	return errs
+}
+
+// validateStructureIDs checks for structures that share an ID.
+func validateStructureIDs(plan *CompensationPlan) []ValidationError {
+	var errs []ValidationError
+	names := make(map[PlanStructureID]string, len(plan.Structures))
+	for i, s := range plan.Structures {
+		first, repeated := names[s.ID]
+		if !repeated {
+			names[s.ID] = s.Name
+			continue
+		}
+		errs = append(errs, ValidationError{
+			Path:     fmt.Sprintf("/structures/%d/id", i),
+			Code:     "duplicate_structure_id",
+			Message:  fmt.Sprintf("structures %s and %s have the same `id`, %s; each structure needs its own. If one of them is new, give it a new UUID.", quoteKey(first), quoteKey(s.Name), s.ID),
+			Severity: SeverityError,
+		})
 	}
 	return errs
 }

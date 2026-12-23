@@ -498,7 +498,7 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 - An event type the notice reader does not know is an error. The event parks as `failed`, and later events for its tree wait behind it. Each run tries it again.
 - The case and its history entry are saved in one transaction. The history allows one entry per event, person and kind of notice, so a notice handled twice changes nothing.
 - A person has at most one open case per tree. A case closes when the person is placed, added as the tree's root or dropped, or when an admin withdraws it. Only a case that a refused placement opened can be withdrawn.
-- Rejecting the event that closed a case opens it again.
+- Rejecting the event that closed a case opens it again, unless the person has a newer open case in that tree.
 - A placement or a drop closes only a case that an earlier event opened. Events delivered again from the start leave later cases alone.
 - A first placement that is later rejected opens no case. The person is then in no tree and on no list.
 - Withdrawals exist only in the case tables, so those tables cannot be rebuilt from events. Nothing deletes a case. MLM-781 decides how long to keep them.

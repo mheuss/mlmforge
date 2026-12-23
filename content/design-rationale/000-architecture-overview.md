@@ -13,8 +13,9 @@ Read this first if you are new. Then follow the links.
 ## Context Wiring Today
 
 MLMForge is a modular monolith. Eight bounded contexts live under `internal/`,
-but only two have full implementations. Operations implements one of its
-interfaces. The rest are interface and type declarations waiting to be built.
+but only Network Engine and Platform are mostly built. Operations implements one
+of its interfaces. The rest are interface and type declarations waiting to be
+built.
 
 ```mermaid
 flowchart TD

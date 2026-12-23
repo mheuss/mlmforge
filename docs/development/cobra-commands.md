@@ -95,6 +95,6 @@ stored. Only a refusal whose code is one that is stored can exit 4.
    - It exits 1 when a subscriber did not release a database connection. No later subscriber runs.
    - The first SIGINT or SIGTERM prints a stopping notice on stderr and asks the run to stop. A run that stops this way exits 1. A signal sent after the notice ends the process. A shell then reports 130 or 143. A second signal sent before the notice can be lost. A script's background job can start with SIGINT ignored. A second SIGINT then does nothing. Send SIGTERM, wait for the notice, and send SIGTERM again.
 8. `cases list` and `cases show` exit 0 when they printed what was asked for (MLM-1314). An empty list exits 0. A case that does not exist exits 1.
-9. `cases withdraw` exits 0 when it closed the case (MLM-1314). It exits 0 even when it then fails to print the result. It exits 1 when the case is a `tank` case or is already closed, and on any other failure.
+9. `cases withdraw` exits 0 when it closed the case (MLM-1314). It exits 0 even when it then fails to print the result. A closed output pipe is different. A signal can end the command after the case has closed. It exits 1 when the case is a `tank` case or is already closed, and on any other failure.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

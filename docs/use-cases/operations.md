@@ -34,7 +34,7 @@ for _, c := range waiting {
 
 **Notes:**
 - `Handle` can be given the same notice twice, or from two processes at once. The second one changes nothing.
-- `SponsorWaiting` covers only the direct sponsor. `tree place-from-tank` also refuses when someone further up the line is in the holding tank.
+- `SponsorWaiting` covers only the direct sponsor. `tree place-from-tank` also refuses when its search up the line reaches a waiting sponsor before one who is in the tree. `--skip-waiting-sponsor` turns that off.
 - `Withdraw` closes a `refused_placement` case only. Its error wraps a `*CaseNotWithdrawableError` for a `tank` case or a closed one.
 - Nothing checks the admin a withdrawal names. The history records them as unverified.
 - A case is as old as the last delivery. `platform.LastDelivery` says when that was.

@@ -1400,6 +1400,7 @@ const testPlanJSON = `{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Test",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -1503,6 +1504,7 @@ const streamlinePlanJSON = `{
         {
             "type": "streamline",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "StreamTest",
                 "streamline_commission": {
                     "volume_to_dollar_multiplier": 1.0,
@@ -1517,6 +1519,7 @@ const streamlinePlanJSON = `{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000002",
                 "name": "StreamTestUnilevel",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -1909,6 +1912,7 @@ const rankIntegrationPlanJSON = `{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Test",
                 "level_commission": {
                     "broad_commission_percent": 0.40,

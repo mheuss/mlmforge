@@ -95,7 +95,7 @@ func minimalPlan() *CompensationPlan {
 			ActiveLegTiers:   []ActiveLegTier{},
 		},
 		Structures: []StructureConfig{
-			{Name: "Primary", Type: "unilevel"},
+			{ID: "5a000000-0000-4000-8000-000000000001", Name: "Primary", Type: "unilevel"},
 		},
 		Payout: PayoutConfig{
 			BaseCurrency:  "USD",

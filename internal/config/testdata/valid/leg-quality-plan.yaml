@@ -84,6 +84,7 @@ commission_eligibility:
 
 structures:
   - name: Primary
+    id: 5a000000-0000-4000-8000-000000000001
     type: unilevel
     commission:
       commissionable_depth: 5

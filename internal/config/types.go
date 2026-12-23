@@ -232,11 +232,15 @@ func (*BoardPlanCommission) isCommission()  {}
 
 // --- Structures ---
 
+// PlanStructureID identifies one structure in a compensation plan.
+type PlanStructureID string
+
 // StructureConfig holds the flat YAML representation of a structure.
 // The commission block varies by type and is deferred for two-pass parsing.
 // CommissionRaw holds the commission block as parsed YAML.
 // resolveCommissions() decodes it into the correct type.
 type StructureConfig struct {
+	ID            PlanStructureID        `yaml:"id" json:"id"`
 	Name          string                 `yaml:"name" json:"name"`
 	Type          string                 `yaml:"type" json:"type"`
 	CommissionRaw yaml.Node              `yaml:"commission" json:"-"`

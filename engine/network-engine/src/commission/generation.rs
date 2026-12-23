@@ -1030,6 +1030,7 @@ mod calculate_tests {
         rates: BTreeMap<u8, AuthoredDec>,
     ) -> GenerationStructureConfig {
         GenerationStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Generation".to_string(),
             level_commission: None,
             compression: None,
@@ -1786,6 +1787,7 @@ mod calculate_tests {
         };
 
         let structure = GenerationStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Generation".to_string(),
             level_commission: Some(level_config),
             compression: None,
@@ -2112,6 +2114,7 @@ mod calculate_tests {
         };
 
         let structure = GenerationStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Generation".to_string(),
             level_commission: Some(level_config),
             compression: None,
@@ -2184,6 +2187,7 @@ mod calculate_tests {
         rates: BTreeMap<u8, AuthoredDec>,
     ) -> GenerationStructureConfig {
         GenerationStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Generation".to_string(),
             level_commission: None,
             compression: None,

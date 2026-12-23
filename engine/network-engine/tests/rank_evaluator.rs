@@ -40,6 +40,7 @@ fn linear_plan() -> CompensationPlan {
             active_leg_tiers: vec![],
         },
         StructureConfig::Unilevel(UnilevelStructureConfig {
+            id: network_engine::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             level_commission: network_engine::config::commission::LevelCommissionConfig {
                 broad_commission_percent: d!(0.40),
@@ -705,6 +706,7 @@ fn evaluate_ranks_with_populated_leg_quality_gates_rank() {
             active_leg_tiers: vec![],
         },
         StructureConfig::Unilevel(UnilevelStructureConfig {
+            id: network_engine::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             level_commission: network_engine::config::commission::LevelCommissionConfig {
                 broad_commission_percent: d!(0.40),
@@ -1163,6 +1165,7 @@ fn evaluate_ranks_resolves_recursive_leg_quality_ladder() {
             active_leg_tiers: vec![],
         },
         StructureConfig::Unilevel(UnilevelStructureConfig {
+            id: network_engine::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             level_commission: network_engine::config::commission::LevelCommissionConfig {
                 broad_commission_percent: d!(0.40),

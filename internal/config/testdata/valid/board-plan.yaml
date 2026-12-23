@@ -49,6 +49,7 @@ commission_eligibility:
 
 structures:
   - name: Overrides
+    id: 5a000000-0000-4000-8000-000000000001
     type: unilevel
     commission:
       commissionable_depth: 5
@@ -64,6 +65,7 @@ structures:
           "5": 0.01
 
   - name: Sales Board
+    id: 5a000000-0000-4000-8000-000000000002
     type: board_plan
     structure:
       width: 2

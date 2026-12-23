@@ -248,6 +248,7 @@ mod tests {
 
     fn make_structure(levels: Vec<StreamlineLevel>, max_depth: u8) -> StreamlineStructureConfig {
         StreamlineStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "test_streamline".to_string(),
             streamline_commission: StreamlineCommissionConfig {
                 volume_to_dollar_multiplier: Some(d!(1.0)),
@@ -2051,6 +2052,7 @@ mod tests {
     #[test]
     fn streams_name_the_same_failing_operands_on_every_run() {
         let structure = StreamlineStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "test_streamline".to_string(),
             streamline_commission: StreamlineCommissionConfig {
                 volume_to_dollar_multiplier: Some(d!(0.0000000001)),

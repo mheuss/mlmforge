@@ -216,6 +216,7 @@ proptest! {
         }).collect();
 
         let structure = StreamlineStructureConfig {
+            id: network_engine::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             streamline_commission: StreamlineCommissionConfig {
                 volume_to_dollar_multiplier: Some(d!(1.0)),
@@ -304,6 +305,7 @@ proptest! {
         }).collect();
 
         let structure = StreamlineStructureConfig {
+            id: network_engine::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             streamline_commission: StreamlineCommissionConfig {
                 volume_to_dollar_multiplier: Some(multiplier),
@@ -432,6 +434,7 @@ proptest! {
 
         let run = |levels: Vec<StreamlineLevel>| {
             let structure = StreamlineStructureConfig {
+                id: network_engine::test_support::plan_structure_id(1),
                 name: "Test".to_string(),
                 streamline_commission: StreamlineCommissionConfig {
                     volume_to_dollar_multiplier: Some(d!(1.0)),
@@ -554,6 +557,7 @@ proptest! {
             percent: d!(0.05),
         }];
         let structure = StreamlineStructureConfig {
+            id: network_engine::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             streamline_commission: StreamlineCommissionConfig {
                 volume_to_dollar_multiplier: Some(d!(1.0)),
@@ -652,6 +656,7 @@ fn each_source_pays_each_upline_once_from_one_stream() {
     use std::collections::HashMap;
 
     let structure = StreamlineStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test".to_string(),
         streamline_commission: StreamlineCommissionConfig {
             volume_to_dollar_multiplier: Some(d!(1.0)),

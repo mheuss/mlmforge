@@ -762,6 +762,7 @@ fn breakaway_stairstep_plan() -> (CompensationPlan, StairstepStructureConfig) {
         rate_table.insert(rank.to_string(), rates);
     }
     let structure = StairstepStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test".to_string(),
         level_commission: LevelCommissionConfig {
             broad_commission_percent: d!(0.40),

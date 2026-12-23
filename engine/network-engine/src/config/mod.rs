@@ -26,6 +26,7 @@ pub mod placement;
 pub mod rank;
 pub mod stairstep;
 pub mod streamline;
+pub mod structure_id;
 pub mod volume;
 
 mod minor_units;
@@ -48,6 +49,7 @@ pub use placement::PlacementConfig;
 pub use rank::{RankDefinition, RankFeaturesConfig, RankTrackingConfig};
 pub use stairstep::BreakawayConfig;
 pub use streamline::StreamlineCommissionConfig;
+pub use structure_id::PlanStructureId;
 pub use volume::VolumeConfig;
 
 // ---------------------------------------------------------------------------
@@ -172,6 +174,9 @@ pub enum StructureConfig {
 /// distributors from the payout chain.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UnilevelStructureConfig {
+    /// Permanent identity of this structure.
+    pub id: PlanStructureId,
+
     /// Display name for this structure instance.
     pub name: String,
 
@@ -199,6 +204,9 @@ pub struct UnilevelStructureConfig {
 /// between legs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BinaryStructureConfig {
+    /// Permanent identity of this structure.
+    pub id: PlanStructureId,
+
     /// Display name for this structure instance.
     pub name: String,
 
@@ -213,6 +221,9 @@ pub struct BinaryStructureConfig {
 /// handles node removal.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatrixStructureConfig {
+    /// Permanent identity of this structure.
+    pub id: PlanStructureId,
+
     /// Display name for this structure instance.
     pub name: String,
 
@@ -236,6 +247,9 @@ pub struct MatrixStructureConfig {
 /// Combines level commissions with breakaway overrides.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StairstepStructureConfig {
+    /// Permanent identity of this structure.
+    pub id: PlanStructureId,
+
     /// Display name for this structure instance.
     pub name: String,
 
@@ -256,6 +270,9 @@ pub struct StairstepStructureConfig {
 /// level commissions with generation commissions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenerationStructureConfig {
+    /// Permanent identity of this structure.
+    pub id: PlanStructureId,
+
     /// Display name for this structure instance.
     pub name: String,
 
@@ -287,6 +304,9 @@ pub struct GenerationStructureConfig {
 /// compression skips distributors below rank thresholds.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StreamlineStructureConfig {
+    /// Permanent identity of this structure.
+    pub id: PlanStructureId,
+
     /// Display name for this structure instance.
     pub name: String,
 
@@ -301,6 +321,9 @@ pub struct StreamlineStructureConfig {
 /// structure for sponsor-based commissions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BoardPlanStructureConfig {
+    /// Permanent identity of this structure.
+    pub id: PlanStructureId,
+
     /// Display name for this structure instance.
     pub name: String,
 
@@ -327,6 +350,7 @@ mod tests {
     fn structure_deserializes_with_config_before_type() {
         let json = r#"{
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Test",
                 "level_commission": {
                     "broad_commission_percent": 0.4,
@@ -356,6 +380,7 @@ mod tests {
     fn generation_structure_deserializes_with_config_before_type() {
         let json = r#"{
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Generation Plan",
                 "level_commission": null,
                 "compression": null,
@@ -387,6 +412,7 @@ mod tests {
         let json = r#"{
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Primary Unilevel",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -420,6 +446,7 @@ mod tests {
         let json = r#"{
             "type": "binary",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Binary Bonus",
                 "binary_commission": {
                     "volume_to_dollar_multiplier": null,
@@ -449,6 +476,7 @@ mod tests {
         let json = r#"{
             "type": "matrix",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "3x9 Matrix",
                 "matrix_params": {
                     "width": 3,
@@ -487,6 +515,7 @@ mod tests {
         let json = r#"{
             "type": "generation",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Generation Plan",
                 "level_commission": null,
                 "compression": null,
@@ -522,6 +551,7 @@ mod tests {
                 {
                     "type": "unilevel",
                     "config": {
+                        "id": "5a000000-0000-4000-8000-000000000001",
                         "name": "Primary",
                         "level_commission": {
                             "broad_commission_percent": 0.40,
@@ -537,6 +567,7 @@ mod tests {
                 {
                     "type": "binary",
                     "config": {
+                        "id": "5a000000-0000-4000-8000-000000000002",
                         "name": "Binary Bonus",
                         "binary_commission": {
                             "volume_to_dollar_multiplier": null,
@@ -645,6 +676,7 @@ mod tests {
                 {
                     "type": "unilevel",
                     "config": {
+                        "id": "5a000000-0000-4000-8000-000000000001",
                         "name": "Primary Unilevel",
                         "level_commission": {
                             "broad_commission_percent": 0.40,
@@ -896,6 +928,7 @@ mod tests {
         let json = r#"{
             "type": "board_plan",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Sales Board",
                 "width": 2,
                 "height": 2,

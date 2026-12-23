@@ -52,6 +52,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-046: Storing a refused placement or removal](#uc-net-046-storing-a-refused-placement-or-removal)
 - [UC-NET-047: Reading why a tree change was refused](#uc-net-047-reading-why-a-tree-change-was-refused)
 - [UC-NET-048: Telling another context what a tree event means for a person](#uc-net-048-telling-another-context-what-a-tree-event-means-for-a-person)
+- [UC-NET-050: Giving a plan structure a permanent identity](#uc-net-050-giving-a-plan-structure-a-permanent-identity)
 
 ---
 
@@ -1708,3 +1709,24 @@ sub := platform.Subscriber{
 - `Actor` is nil for an event saved before events recorded who asked.
 - Notices are worked out again on each delivery. The caller has to accept the same one twice.
 - Related: UC-PLATFORM-005, UC-NET-044, UC-NET-046, UC-OPS-001.
+
+### UC-NET-050: Giving a plan structure a permanent identity
+
+**Added:** Unreleased (MLM-774)
+**Files:** `schemas/compensation-plan.schema.json`, `internal/config/rules.go`, `engine/network-engine/src/config/structure_id.rs`
+
+**Problem:** A name cannot say whether a plan structure was renamed or replaced. A renamed structure has a new name. A new structure can reuse an old one.
+
+**Solution:** Every plan structure carries a required `id`. Go holds it as `config.PlanStructureID` and Rust as `PlanStructureId`. Neither is a plain UUID. This stops code from passing a saved tree's UUID in its place by mistake.
+
+**Usage:**
+```yaml
+structures:
+  - name: Team Bonus   # was "Primary"
+    id: 3f0c6a52-8d1e-4b7a-9c35-6e2f1a4d7b08   # unchanged by the rename
+    type: unilevel
+```
+
+**Notes:**
+- Nothing compares IDs between versions of a plan yet. Worker requests, saved results and carried volume still use the structure's name.
+- Keep the `id` in a rename and in a new version of the plan. A different plan started from a copy needs a new `id` for every structure.

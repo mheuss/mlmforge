@@ -57,6 +57,7 @@ commission_eligibility:
 
 structures:
   - name: BinaryTree
+    id: 5a000000-0000-4000-8000-000000000001
     type: binary
     commission:
       mode: pairing

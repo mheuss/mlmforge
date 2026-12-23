@@ -213,21 +213,21 @@ func TestPlanHashRejectsInvalidJSON(t *testing.T) {
 
 // Changing an entry asserts that plan's hash has changed.
 var pinnedPlanHashes = map[string]string{
-	"binary-cycle-step-plan.yaml":    "sha256:f1e32c655e1c783449d334963fe16015bf755f94b9b9ab35027bfeb02ea4dea2",
-	"binary-plan.yaml":               "sha256:72401cb132657ec3abf0fdadd65b6b4420ff11b78d4d81e9f16ec98889b464bf",
-	"board-plan.yaml":                "sha256:8e45ab4db67366496c8cd81c6367530ddb19859f2432389db1ac8245218c91f4",
-	"full-unilevel.yaml":             "sha256:d0023bd7b766587821009ba61aa3443bee92492f97ec911340c342561c794965",
-	"generation-plan.yaml":           "sha256:beea01a0b316344b0301b1af5556c2fe42192fae1d0a4d48c9db82c754c78d90",
-	"hybrid-plan.yaml":               "sha256:e827d7b6edfedefb7e2b22b9b50cfc4a13ca4bbf1b8c821d6b956c9b551b65f5",
-	"leg-cap-fraction-plan.yaml":     "sha256:81aa4f63ab25c44dbbff237e9452d1ecb145e64376b8661517267e3b7b3a1b60",
-	"leg-quality-plan.yaml":          "sha256:d0195db01bc76b42112cb28449734729c16dca426915fbd0e4c2f76a184d78c6",
-	"matrix-plan.yaml":               "sha256:71e7338fbb6664d6cdbc54b8bd3e2504398c4319f72c47bbfb74ace488844bc8",
-	"minimal-unilevel.yaml":          "sha256:0f9bfec6de355ee8e0967dab30be9570f24a71343238c3cbaacc37cbaa05a0a5",
-	"multi-tier-stairstep-plan.yaml": "sha256:b25c9d6689ac61037a2376fd8801f8c3e924831cefd999150a594644b5e95ca1",
-	"stairstep-plan.yaml":            "sha256:eeaa6afda6667a4f59f5f6d493ab070d67ad40d05fa165913723aaf3f3d5bf58",
-	"streamline-plan.yaml":           "sha256:b4f2b9f1d065fd229cdd14f7b5d3249b2cf5a5577a4f132cace295d1dea1133d",
-	"tenure-rank-plan.yaml":          "sha256:1f37b28023b9703e164318ddf4547b8ade9ec1fda5b26d5ae27692ca037a8a0d",
-	"windowed-rank-plan.yaml":        "sha256:6ecfdcc441ef76521d9887558532fee647b455a13b54e7fa3ccd50e7efc00809",
+	"binary-cycle-step-plan.yaml":    "sha256:2eeb0ad98da3a30e95005cf19f44ca7ea46400224c06fbdbae841e90c81f6add",
+	"binary-plan.yaml":               "sha256:9adb1923be35f7f6695f3d06486bc89274f0ac69fa7249ad9ed1ee1ad63e6445",
+	"board-plan.yaml":                "sha256:3db16c3d3306138a861a8694b702c7dfb040884272dc02371fab3d53f78e9ed8",
+	"full-unilevel.yaml":             "sha256:310ef1c3bf540c06718c5c2bf6c023a40d29cf5d10d5a1f58ae5d9efd7cb2020",
+	"generation-plan.yaml":           "sha256:5586e43f045d568a201fc946dba4841e2e47ed440ef56ecb73a2880ccb392fca",
+	"hybrid-plan.yaml":               "sha256:b9d92ea4448b624437ed614977dad2a277a2a687dd9d1147030a5266bc66c7ef",
+	"leg-cap-fraction-plan.yaml":     "sha256:a070abf34bc0009abaa0fde1d8d8d161757ce3461bac2d548729aed55f35c79e",
+	"leg-quality-plan.yaml":          "sha256:9488357a1cc83e9da25c268f74bafeca263ef99655204b048387c0711bfb7ebd",
+	"matrix-plan.yaml":               "sha256:21db581fa2ea9878967af3220e8e33edf06f7a4fc44f4f97884be821f054e379",
+	"minimal-unilevel.yaml":          "sha256:a23fb85a6a3414b83b007ea91f2f9024df32cf0eb7580096a61db0ff0d9b632b",
+	"multi-tier-stairstep-plan.yaml": "sha256:6c92f100987c57650cfadfe98b8356d76b036357cf67e8ebed6e5f68f3d92d12",
+	"stairstep-plan.yaml":            "sha256:9fad702240f730e837dc2c9eecb3d17bbce02811e2a821e51a5bec47a4b52c00",
+	"streamline-plan.yaml":           "sha256:180324dc14d5a6f8cf3fd2155bd6069b85bd0c886add06c381bef8357ef21396",
+	"tenure-rank-plan.yaml":          "sha256:eaa9b93e3704d54cf2bda185bb3c0e49af6def1e5cd0101e6b18d3f2d343288b",
+	"windowed-rank-plan.yaml":        "sha256:b0d77f1bad8efb6cb524040bd6f83a35cdcbdb6caa7f49d1664307b43c36da99",
 }
 
 func TestPlanHashOfEachCommittedPlanIsPinned(t *testing.T) {

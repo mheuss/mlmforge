@@ -88,6 +88,12 @@ The `require.Empty` line is the point. It re-proves on every CI run that the bas
 
 Worked examples: `TestSchemaRejectsStreamlineLevelOverU8`, `TestSchemaRejectsOverMaxBounds`, `TestSchemaRejectsStreamlinePercentOutOfRange`.
 
+### Plan structures in fixtures need an `id`
+
+Every structure in a plan fixture carries its own `id`. The tests in `plan_fixture_ids_test.go` read the YAML plans, the contract fixtures and the generated engine fixtures. They fail when an `id` is missing, malformed or repeated in one plan.
+
+Fixtures number their structures from `5a000000-0000-4000-8000-000000000001`. In Rust, `test_support::plan_structure_id(1)` gives the same value. A structure added to a copied plan takes the next number.
+
 ## Boundary tests for narrow types
 
 For any field with a constrained range (`uint8`, `uint16`, etc.), add a table-driven boundary test:
@@ -230,3 +236,5 @@ Put `"type": "number"` beside each keyword inside the `not`. Then the `not` matc
 
 - Key a `leafMessage` override on the schema location. An override that matches the instance path's last token also fires for a user-chosen map key with the same name. A rank named `freeze_on_demotion` under `additional_per_rank` is one. Match `ve.SchemaURL` with `strings.HasSuffix` on `#/$defs/<Def>/properties/<field>` (MLM-1264).
 - A field inside a `oneOf` with null reports a second error at its parent. A test should find its error by path, not assume the plan gets one error (MLM-1264).
+- An override can name what the error is about. `structureIDMessages` reads the structure's name from the converted plan at `ve.InstanceLocation`. A leaf that reports several missing fields needs one message for the overridden field and one for the rest (MLM-774).
+- Limit what an override prints of the author's value. Cut long text with `quoteKey`. Name a list or a mapping by its kind. YAML aliases can make a short plan hold a very long list (MLM-774).

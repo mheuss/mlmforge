@@ -22,6 +22,9 @@ CREATE TABLE cases (
 CREATE UNIQUE INDEX idx_cases_one_open ON cases (tree_id, user_id)
     WHERE closed_at IS NULL;
 
+CREATE INDEX idx_cases_closed_by_event ON cases (closed_by_event_id)
+    WHERE closed_by_event_id IS NOT NULL;
+
 -- One row per notice a case took, and one per withdrawal. A withdrawal has no
 -- event. The actor columns are null when the event records nobody.
 CREATE TABLE case_entries (
@@ -41,7 +44,8 @@ CREATE TABLE case_entries (
     reason         TEXT,
     recorded_at    TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     CONSTRAINT case_entries_event CHECK ((event_id IS NULL) = (kind = 'withdrawn')),
-    CONSTRAINT case_entries_withdrawn_by CHECK (kind <> 'withdrawn' OR (actor_id IS NOT NULL AND reason IS NOT NULL)),
+    CONSTRAINT case_entries_withdrawn_by CHECK (kind <> 'withdrawn' OR
+        (COALESCE(actor_type, '') <> '' AND COALESCE(actor_id, '') <> '' AND COALESCE(reason, '') <> '')),
     CONSTRAINT case_entries_one_per_notice UNIQUE (event_id, user_id, kind)
 );
 

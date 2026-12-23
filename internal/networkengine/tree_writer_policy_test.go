@@ -34,7 +34,7 @@ func lastChange(t *testing.T, events platform.EventStore) NodesChangedPayload {
 	return p
 }
 
-// writtenState is what writes have stored for writerTree.
+// writtenState is what writes have stored for one tree.
 type writtenState struct {
 	events  []platform.Event
 	rows    []TreeNodeRow

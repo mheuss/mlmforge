@@ -1661,7 +1661,8 @@ if res.ProjectionErr != nil {
 - `Load` and `RecordedShape` never give a code. `HoldingTank` and `Reject` give one only for a malformed request or a tree with no events. Read the error's text there.
 - Do not search the error for an engine code. A failed load can carry the same one.
 - `RefusalPersonNotInTree` can mean the person or the parent. The code does not say which. The error's text holds the missing ID.
-- `Place` gives `RefusalSponsorNotInTree` for a new person whose sponsor is waiting in the holding tank. `PlaceFromTank` gives `RefusalSponsorInTank` for a waiting sponsor.
-- No write returns these five today: `RefusalHasPeopleBelow`, `RefusalPersonJustRemoved`, `RefusalRootCannotTakeSponsor`, `RefusalSponsorIsSelf` and `RefusalSponsorLoop`. They cover engine rules that only a planned removal's steps can break.
+- `Place` gives `RefusalSponsorNotInTree` for a new person whose sponsor is waiting in the holding tank. `PlaceFromTank` gives `RefusalSponsorInTank` for a waiting sponsor, unless the request sets `SkipWaitingSponsor`.
+- No write returns `RefusalHasPeopleBelow`, `RefusalRootCannotTakeSponsor`, `RefusalSponsorIsSelf` or `RefusalSponsorLoop` today. They cover engine rules that only a planned removal's steps can break.
+- No write returns `RefusalPersonJustRemoved` today. It covers placing a person that an earlier step of the same change removed. No write sends such a change.
 - `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored. `WriteResult.Refusal` names a stored one.
 - Related: UC-NET-028, UC-NET-040, UC-NET-046.

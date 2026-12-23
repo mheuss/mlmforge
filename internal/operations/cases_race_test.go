@@ -136,6 +136,37 @@ func TestPostgresCases_AChangeThatWaitsForAnotherSeesWhatItLeft(t *testing.T) {
 	}
 }
 
+func TestPostgresCases_APlacementAndItsRejectionAtOnceLeaveTheCaseOpen(t *testing.T) {
+	placed, rejected := notice(EntryPlaced, 2), undone(3, 2)
+	for name, tc := range map[string]struct {
+		first, second CaseNotice
+		history       []CaseEntryKind
+	}{
+		"the placement first": {placed, rejected, []CaseEntryKind{EntryTanked, EntryPlaced, EntryUndone}},
+		"the rejection first": {rejected, placed, []CaseEntryKind{EntryTanked}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, app, plain := newRacingCases(t, "repeatable read")
+			handleAll(t, s, notice(EntryTanked, 1))
+			want := onlyOpen(t, s)
+			blocker := held(t, plain, `LOCK TABLE cases IN ACCESS EXCLUSIVE MODE`)
+			first := start(t, func(ctx context.Context) error { return s.Handle(ctx, tc.first) })
+			waitForLockWaiters(t, plain, app, 1)
+			second := start(t, func(ctx context.Context) error { return s.Handle(ctx, tc.second) })
+			waitForLockWaiters(t, plain, app, 2)
+
+			require.NoError(t, blocker.Rollback(context.Background()))
+
+			require.NoError(t, <-first)
+			require.NoError(t, <-second)
+			assert.Equal(t, want, onlyOpen(t, s))
+			_, entries, err := s.Get(context.Background(), want.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.history, kinds(entries))
+		})
+	}
+}
+
 func TestPostgresCases_AWithdrawalReadsTheClockAfterItHoldsTheCase(t *testing.T) {
 	s, app, plain := newRacingCases(t, "repeatable read")
 	ctx := context.Background()

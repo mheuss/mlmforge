@@ -82,11 +82,12 @@ func onlyOpen(t *testing.T, s *PostgresCases) Case {
 	return cases[0]
 }
 
-// caseTables returns every row of both tables as text.
+// caseTables returns every row of the case tables as text.
 func caseTables(t *testing.T, pool *pgxpool.Pool) []string {
 	t.Helper()
 	rows, err := pool.Query(context.Background(), `SELECT row_to_json(c)::text FROM cases c
-		UNION ALL SELECT row_to_json(e)::text FROM case_entries e ORDER BY 1`)
+		UNION ALL SELECT row_to_json(e)::text FROM case_entries e
+		UNION ALL SELECT row_to_json(v)::text FROM case_events v ORDER BY 1`)
 	require.NoError(t, err)
 	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
@@ -158,7 +159,7 @@ func TestPostgresCases_ASecondRefusalUpdatesTheSponsorDateAndCode(t *testing.T) 
 	_, entries, err := s.Get(context.Background(), want.ID)
 	require.NoError(t, err)
 	require.Len(t, entries, 2)
-	assert.Equal(t, userN(9), entries[0].SponsorID, "the first refusal keeps its sponsor in the history")
+	assert.Equal(t, userN(9), entries[0].SponsorID, "sponsor on the first history entry")
 	assert.Equal(t, userN(7), entries[1].SponsorID)
 }
 
@@ -182,12 +183,14 @@ func TestPostgresCases_PlacedAndDroppedCloseTheCaseAndNameTheEvent(t *testing.T)
 	}
 }
 
-func TestPostgresCases_ANoticeWithNoCaseToChangeWritesNothing(t *testing.T) {
+func TestPostgresCases_ANoticeWithNoCaseToChange(t *testing.T) {
 	s, pool := newTestCases(t)
 
-	handleAll(t, s, notice(EntryPlaced, 1), notice(EntryDropped, 2), undone(3, 1))
+	handleAll(t, s, notice(EntryPlaced, 1), notice(EntryDropped, 2))
+	assert.Empty(t, caseTables(t, pool), "rows after a placement and a drop")
 
-	assert.Empty(t, caseTables(t, pool))
+	handleAll(t, s, undone(3, 1))
+	assert.Equal(t, []string{`{"event_id":"` + eventN(1) + `","undone":true}`}, caseTables(t, pool), "rows after the placement was rejected")
 }
 
 func TestPostgresCases_UndoneReopensTheCaseTheEventClosed(t *testing.T) {
@@ -203,6 +206,24 @@ func TestPostgresCases_UndoneReopensTheCaseTheEventClosed(t *testing.T) {
 	_, entries, err := s.Get(context.Background(), want.ID)
 	require.NoError(t, err)
 	assert.Equal(t, []CaseEntryKind{EntryTanked, EntryPlaced, EntryUndone}, kinds(entries))
+}
+
+func TestPostgresCases_AnEventRejectedEarlierClosesNoCase(t *testing.T) {
+	for _, kind := range []CaseEntryKind{EntryPlaced, EntryDropped} {
+		t.Run(string(kind), func(t *testing.T) {
+			s, pool := newTestCases(t)
+			handleAll(t, s, notice(EntryTanked, 1), undone(3, 2))
+			want := onlyOpen(t, s)
+			tables := caseTables(t, pool)
+
+			handleAll(t, s, notice(kind, 2))
+
+			assert.Equal(t, want, onlyOpen(t, s))
+			assert.Equal(t, tables, caseTables(t, pool), "the case tables after the late notice")
+			handleAll(t, s, undone(3, 2), notice(kind, 2))
+			assert.Equal(t, tables, caseTables(t, pool), "the case tables after both were handled again")
+		})
+	}
 }
 
 func TestPostgresCases_UndoneLeavesTheCaseClosedWhileANewerOneIsOpen(t *testing.T) {
@@ -274,7 +295,7 @@ func TestPostgresCases_HandlingNoticesAgainChangesNothing(t *testing.T) {
 
 	handleAll(t, s, history...)
 
-	assert.Equal(t, want, caseTables(t, pool), "a repeated refusal opened a case after the withdrawal")
+	assert.Equal(t, want, caseTables(t, pool), "the case tables after the history was handled again, following the withdrawal")
 	assert.Empty(t, openCases(t, s))
 }
 
@@ -443,7 +464,7 @@ func TestPostgresCases_WithdrawClosesARefusedPlacementCase(t *testing.T) {
 		Reason: "typed for the wrong person"}, entries[1])
 
 	handleAll(t, s, notice(EntryRefused, 2))
-	assert.NotEqual(t, want.ID, onlyOpen(t, s).ID, "a refusal after a withdrawal opens a new case")
+	assert.NotEqual(t, want.ID, onlyOpen(t, s).ID, "the open case after a refusal that followed a withdrawal: want a new ID")
 }
 
 func TestPostgresCases_WithdrawRefusals(t *testing.T) {
@@ -498,7 +519,7 @@ func TestPostgresCases_WithdrawRefusals(t *testing.T) {
 	require.ErrorAs(t, err, &refusal)
 	assert.Equal(t, CaseNotWithdrawableError{CaseID: closed, Kind: CaseRefusedPlacement, Outcome: CasePlaced}, *refusal)
 	_, err = s.Withdraw(ctx, open, withdrawingAdmin, "r")
-	require.NoError(t, err, "the control: this case can be withdrawn")
+	require.NoError(t, err, "the control: withdraw the open case")
 }
 
 func TestCaseTables_RefuseRowsThatBreakTheirRules(t *testing.T) {

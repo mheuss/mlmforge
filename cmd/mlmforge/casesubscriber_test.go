@@ -39,7 +39,7 @@ func refusalEvent(t *testing.T, pool *pgxpool.Pool, user string) platform.Event 
 type panicAt struct{ n, seen int }
 
 func (p *panicAt) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
-	if strings.Contains(q.SQL, "cases") || strings.Contains(q.SQL, "case_entries") {
+	if strings.Contains(q.SQL, "cases") || strings.Contains(q.SQL, "case_entries") || strings.Contains(q.SQL, "case_events") {
 		p.seen++
 		if p.seen == p.n {
 			panic("boom")
@@ -107,7 +107,7 @@ func TestCaseSubscriber_HandleReturnsWhenItsContextEnds(t *testing.T) {
 		err := pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
 			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FROM cases%FOR UPDATE'`).Scan(&waiting)
 		return err == nil && waiting == 1
-	}, 5*time.Second, 5*time.Millisecond, "Handle never waited for the locked case")
+	}, 5*time.Second, 5*time.Millisecond, "did not see exactly one lock wait on a FOR UPDATE query of cases within 5s")
 
 	cancel()
 

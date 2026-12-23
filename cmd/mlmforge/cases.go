@@ -42,7 +42,7 @@ func newCasesListCmd(dbURL *string) *cobra.Command {
 			"A refused_placement case is for a person whose placement was refused because their sponsor is not in the tree.\n\n" +
 			"Cases are made by mlmforge events deliver. The list starts with when a delivery last finished, or never. " +
 			"A change saved after that delivery started may be missing. So may a change in a tree with parked events, which mlmforge events deliver prints.\n\n" +
-			"It marks a person whose sponsor also has an open case in the same tree. " +
+			"The list marks a person whose sponsor also has an open case in the same tree. " +
 			"Place the sponsor first, so the person keeps them.\n\n" +
 			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n" +
 			"It writes nothing. Exits 0 when it printed the list, including an empty one. Exits 1 on any failure.",
@@ -80,8 +80,8 @@ func newCasesShowCmd(dbURL *string) *cobra.Command {
 		Use:   "show",
 		Short: "Show one case and its history",
 		Long: "Shows one case, open or closed. It prints the tree, the person, their sponsor and their enrollment date. " +
-			"A placement in a unilevel or binary tree also needs a parent, which a case does not hold. " +
-			"Then it prints the case's history, oldest first, with who asked for each change.\n\n" +
+			"Then it prints the case's history, oldest first, with who asked for each change. " +
+			"A placement in a unilevel or binary tree also needs a parent, which a case does not hold.\n\n" +
 			"An admin is marked as unverified, because no command checks who runs it. " +
 			"An event saved before events recorded who asked prints \"" + notRecorded + "\".\n\n" +
 			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n" +

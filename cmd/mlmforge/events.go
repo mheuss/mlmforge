@@ -43,7 +43,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 		Use:   "deliver",
 		Short: "Run one delivery of saved events for each subscriber, then exit",
 		Long: "The subscriber is " + caseSubscriberName + ". It opens and closes the cases that mlmforge cases lists.\n\n" +
-			"Retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
+			"The command retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
 			"An event a subscriber cannot handle is parked, and later events for the same tree are parked behind it. " +
 			"Other trees continue. For each subscriber whose run finishes, it prints every event still parked, with the first line of its last error. A skipped subscriber prints none. " +
 			"The whole error is in event_deliveries_parked.last_error. After a panic it holds the stack trace.\n\n" +

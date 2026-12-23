@@ -51,6 +51,9 @@ VALUES ($1, $2, $3, NULLIF($4, '')::uuid, $5, NULLIF($6, '')::uuid, NULLIF($7, '
 	$8, $9, $10, $11, $12, NULLIF($13, ''))
 ON CONFLICT ON CONSTRAINT case_entries_one_per_notice DO NOTHING`
 
+const markEventSQL = `INSERT INTO case_events AS e (event_id, undone) VALUES ($1, $2)
+ON CONFLICT (event_id) DO UPDATE SET undone = e.undone OR excluded.undone RETURNING e.undone`
+
 const (
 	lockedColumns = `SELECT id::text, user_id::text, kind, COALESCE(outcome, ''), opened_position FROM cases `
 	whereOpen     = `WHERE tree_id = $1 AND user_id = $2 AND closed_at IS NULL`
@@ -65,15 +68,31 @@ type lockedCase struct {
 	position int64 // of the event that opened it
 }
 
-// errHandledBefore rolls back a notice whose entry is already saved.
-var errHandledBefore = errors.New("the notice was handled before")
+// errChangesNothing rolls back a notice that changes no case.
+var errChangesNothing = errors.New("the notice changes no case")
 
 // Handle records what n says.
 func (s *PostgresCases) Handle(ctx context.Context, n CaseNotice) error {
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		c, err := caseFor(ctx, tx, n)
-		if err != nil || c == nil {
+		// This row comes before any case row, so a placement and its rejection
+		// wait for each other here. The second one then reads what the first saved.
+		undone, err := markEvent(ctx, tx, n)
+		if err != nil {
 			return err
+		}
+		if undone && n.Kind != EntryUndone {
+			return errChangesNothing
+		}
+		c, err := caseFor(ctx, tx, n)
+		if err != nil {
+			return err
+		}
+		if c == nil && n.Kind == EntryUndone {
+			// Commit the mark, for a placement or drop that is handled late.
+			return nil
+		}
+		if c == nil {
+			return errChangesNothing
 		}
 		// The entry shows whether the notice is new, so it is saved before the case
 		// changes. A repeated notice also loses the case caseFor just opened for it.
@@ -82,14 +101,33 @@ func (s *PostgresCases) Handle(ctx context.Context, n CaseNotice) error {
 			return err
 		}
 		if !added {
-			return errHandledBefore
+			return errChangesNothing
 		}
 		return applyNotice(ctx, tx, *c, n)
 	})
-	if err != nil && !errors.Is(err, errHandledBefore) {
+	if err != nil && !errors.Is(err, errChangesNothing) {
 		return fmt.Errorf("record the %s notice of event %s: %w", n.Kind, n.EventID, err)
 	}
 	return nil
+}
+
+// markEvent locks the row of the event that n closes a case for or rejects, and
+// reports whether that event is rejected. Other notices have no row.
+func markEvent(ctx context.Context, tx pgx.Tx, n CaseNotice) (bool, error) {
+	var eventID string
+	switch n.Kind {
+	case EntryPlaced, EntryDropped:
+		eventID = n.EventID
+	case EntryUndone:
+		eventID = n.UndoneEventID
+	default:
+		return false, nil
+	}
+	var undone bool
+	if err := tx.QueryRow(ctx, markEventSQL, eventID, n.Kind == EntryUndone).Scan(&undone); err != nil {
+		return false, fmt.Errorf("mark event %s: %w", eventID, err)
+	}
+	return undone, nil
 }
 
 // caseFor locks and returns the case n belongs to, or nil when it belongs to

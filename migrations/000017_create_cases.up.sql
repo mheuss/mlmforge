@@ -50,3 +50,10 @@ CREATE TABLE case_entries (
 );
 
 CREATE INDEX idx_case_entries_case ON case_entries (case_id, id);
+
+-- One row per event that closed a case or was rejected. undone is true once the
+-- event is rejected.
+CREATE TABLE case_events (
+    event_id UUID PRIMARY KEY,
+    undone   BOOLEAN NOT NULL
+);

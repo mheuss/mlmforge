@@ -79,6 +79,19 @@ func (e caseEnv) refuse(t *testing.T, user int) string {
 	return e.lastEvent(t, networkengine.RefusalStreamName(e.tree)).ID
 }
 
+// placeStuck saves and projects a placement of user that stops the tree from loading, and returns its event.
+func (e caseEnv) placeStuck(t *testing.T, user int) platform.Event {
+	t.Helper()
+	slot := 1
+	p := networkengine.NodePlacedPayload{TreeID: e.tree, UserID: testUserID(user), ParentID: testUserID(1), SponsorID: testUserID(absent),
+		Position: &slot, TreeType: "matrix", EnrolledAt: rejectTime}
+	version := e.lastEvent(t, networkengine.TreeStreamName(e.tree)).Version
+	placed := appendUnprojected(t, e.events, e.tree, version, networkengine.EventTypeNodePlaced, p)
+	require.NoError(t, networkengine.NewPostgresTreeStore(e.pool).ProjectInsert(t.Context(), networkengine.TreeNodeRow{ID: placed.ID, TreeID: e.tree,
+		UserID: p.UserID, ParentID: &p.ParentID, SponsorID: &p.SponsorID, Position: &slot, Depth: 1, EnrolledAt: rejectTime}, placed.Version))
+	return placed
+}
+
 // runRoot runs one command from the root command over the test database.
 func runRoot(args ...string) (stdout, stderr string, err error) {
 	return executeRootCaptured(append(args, "--db-url", pgContainer.DSN)...)
@@ -173,7 +186,7 @@ func TestCasesList_ReadsTheDeliveryTimeBeforeTheCases(t *testing.T) {
 		err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
 			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FROM cases c%'`).Scan(&waiting)
 		return err == nil && waiting == 1
-	}, 10*time.Second, 5*time.Millisecond, "cases list never waited for the cases table")
+	}, 10*time.Second, 5*time.Millisecond, "did not see exactly one lock wait on a query of the cases table within 10s")
 
 	_, err = delivery.Exec(ctx, `UPDATE event_subscriptions SET last_finished_at = '2026-10-02T00:00:00Z'`)
 	require.NoError(t, err)
@@ -218,7 +231,7 @@ func TestCases_APlacementPastAWaitingSponsorClosesOnlyThatPersonsCase(t *testing
 	deliver(t)
 	_, unchanged, _ := strings.Cut(before, "\n")
 	_, after, _ := strings.Cut(list(t), "\n")
-	require.Equal(t, unchanged, after, "the list after a refusal that no event records")
+	require.Equal(t, unchanged, after, "the list after the SPONSOR_IN_HOLDING_TANK refusal")
 	var id string
 	require.NoError(t, env.pool.QueryRow(t.Context(), `SELECT id::text FROM cases WHERE user_id = $1`, testUserID(personB)).Scan(&id))
 
@@ -265,7 +278,7 @@ func TestCases_APlacementUnderAnAbsentSponsorListsAndCanBeWithdrawn(t *testing.T
 
 	env.refuse(t, 5)
 	deliver(t)
-	assert.NotEqual(t, id, onlyCaseID(t, list(t)), "a refusal after the withdrawal opens a new case")
+	assert.NotEqual(t, id, onlyCaseID(t, list(t)), "the open case after a refusal that followed the withdrawal: want a new ID")
 }
 
 func TestCases_ARefusedPersonAddedAsRootIsNoLongerWaiting(t *testing.T) {
@@ -364,13 +377,7 @@ func TestCases_APlacementRejectedAfterDeliveryReopensTheCase(t *testing.T) {
 	deliver(t)
 	opened := list(t)
 	id := onlyCaseID(t, opened)
-	slot := 1
-	p := networkengine.NodePlacedPayload{TreeID: env.tree, UserID: testUserID(personB), ParentID: testUserID(1), SponsorID: testUserID(absent),
-		Position: &slot, TreeType: "matrix", EnrolledAt: rejectTime}
-	version := env.lastEvent(t, networkengine.TreeStreamName(env.tree)).Version
-	placed := appendUnprojected(t, env.events, env.tree, version, networkengine.EventTypeNodePlaced, p)
-	require.NoError(t, networkengine.NewPostgresTreeStore(env.pool).ProjectInsert(t.Context(), networkengine.TreeNodeRow{ID: placed.ID, TreeID: env.tree,
-		UserID: p.UserID, ParentID: &p.ParentID, SponsorID: &p.SponsorID, Position: &slot, Depth: 1, EnrolledAt: rejectTime}, placed.Version))
+	placed := env.placeStuck(t, personB)
 	deliver(t)
 	require.Contains(t, list(t), "open cases: 0\n")
 	require.Contains(t, show(t, id), " placed, sponsor "+testUserID(absent)+", by not recorded, event "+placed.ID+"\n")
@@ -383,6 +390,96 @@ func TestCases_APlacementRejectedAfterDeliveryReopensTheCase(t *testing.T) {
 	assert.Equal(t, before, after, "the list after the time of the last delivery")
 	assert.Contains(t, show(t, id), "state: open\n")
 	assert.Contains(t, show(t, id), " undone, by admin "+testAdmin+" (unverified)")
+}
+
+// sourceThen runs then once, after it works out the notices of the event with the given ID.
+type sourceThen struct {
+	noticeSource
+	eventID string
+	then    func()
+}
+
+func (s *sourceThen) Notices(ctx context.Context, e platform.Event) ([]networkengine.Notice, error) {
+	notices, err := s.noticeSource.Notices(ctx, e)
+	if e.ID == s.eventID && s.then != nil {
+		then := s.then
+		s.then = nil
+		then()
+	}
+	return notices, err
+}
+
+func TestCases_ARunThatLostItsLockClosesNoCaseForARejectedPlacement(t *testing.T) {
+	env := newCaseEnv(t, 1326)
+	env.tank(t, personB)
+	deliver(t)
+	id := onlyCaseID(t, list(t))
+	before := show(t, id)
+	placed := env.placeStuck(t, personB)
+	overtaken := false
+	late := func(pool *pgxpool.Pool) platform.Subscriber {
+		reader := networkengine.NewNoticeReader(platform.NewPostgresEventStore(pool), networkengine.NewPostgresTreeStore(pool))
+		return caseSubscriber(&sourceThen{noticeSource: reader, eventID: placed.ID, then: func() {
+			var ended int
+			require.NoError(t, env.pool.QueryRow(t.Context(), `SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
+				WHERE application_name = 'mlmforge-delivery-lock'`).Scan(&ended))
+			require.Equal(t, 1, ended, "lock sessions ended")
+			runTree(t, env.conn, []string{"reject-event", "--event-id", placed.ID})
+			deliver(t)
+			overtaken = true
+		}}, operations.NewPostgresCases(pool))
+	}
+	target, err := resolveDBURL(pgContainer.DSN)
+	require.NoError(t, err)
+	var out cmdOutput
+
+	err = deliverEvents(t.Context(), &out.stdout, &out.stderr, target, []subscriberFor{late})
+
+	require.Error(t, err)
+	require.True(t, overtaken, "a second run finished inside the first")
+	deliver(t)
+	assert.Equal(t, before, show(t, id))
+}
+
+func TestCases_RollingTheTablesBackAndForwardKeepsTheOpenCases(t *testing.T) {
+	env := newCaseEnv(t, 1327)
+	env.tank(t, personA)
+	env.refuse(t, 5)
+	appendUnprojected(t, env.events, env.tree, env.lastEvent(t, networkengine.TreeStreamName(env.tree)).Version,
+		networkengine.EventTypeNodePlaced, networkengine.NodePlacedPayload{TreeID: env.tree, UserID: testUserID(6),
+			ParentID: testUserID(1), SponsorID: testUserID(1), TreeType: "matrix", EnrolledAt: rejectTime})
+	run := func() string {
+		stdout, stderr, err := runRoot("events", "deliver")
+		require.NoError(t, err, stderr)
+		require.Contains(t, stdout, "  not_ready event ")
+		_, cases, _ := strings.Cut(list(t), "\n")
+		return caseLine.ReplaceAllString(cases, "case:")
+	}
+	want := run()
+	require.Contains(t, want, "open cases: 4\n")
+	_, err := env.pool.Exec(t.Context(), `INSERT INTO event_subscriptions (subscriber, position) VALUES ('another', 1)`)
+	require.NoError(t, err)
+	_, err = env.pool.Exec(t.Context(), `INSERT INTO event_deliveries_parked (subscriber, event_id, ordering_key, position, state, last_error)
+		VALUES ('another', gen_random_uuid(), 'k', 1, 'failed', '')`)
+	require.NoError(t, err)
+	up := func() error {
+		_, _, err := runRoot("migrate", "up", "--migrations", platform.FindMigrationsDir(t))
+		return err
+	}
+	t.Cleanup(func() { assert.NoError(t, up()) })
+
+	migrateTo(t, pgContainer.DSN, 16)
+
+	for _, table := range []string{"event_subscriptions", "event_deliveries_parked"} {
+		var own, others int
+		require.NoError(t, env.pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE subscriber = $1),
+			count(*) FILTER (WHERE subscriber = 'another') FROM `+table, caseSubscriberName).Scan(&own, &others))
+		assert.Equal(t, 0, own, "%s rows of %s", table, caseSubscriberName)
+		assert.Equal(t, 1, others, "%s rows of another subscriber", table)
+	}
+	require.NoError(t, up())
+	assert.Contains(t, list(t), "open cases: 0\n")
+	assert.Equal(t, want, run())
 }
 
 func TestCases_APlacementRejectedBeforeDeliveryLeavesTheCaseOpen(t *testing.T) {
@@ -417,7 +514,8 @@ func TestCases_DeliveringTheWholeHistoryAgainChangesNothing(t *testing.T) {
 	deliver(t)
 	tables := func() []string {
 		rows, err := env.pool.Query(t.Context(), `SELECT row_to_json(c)::text FROM cases c
-			UNION ALL SELECT row_to_json(e)::text FROM case_entries e ORDER BY 1`)
+			UNION ALL SELECT row_to_json(e)::text FROM case_entries e
+			UNION ALL SELECT row_to_json(v)::text FROM case_events v ORDER BY 1`)
 		require.NoError(t, err)
 		out, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		require.NoError(t, err)

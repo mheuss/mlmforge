@@ -121,7 +121,7 @@ if problem := platform.TextProblem(name); problem != "" {
 ### UC-PLATFORM-005: React to another context's saved events
 
 **Added:** Unreleased (MLM-1313)
-**Files:** `internal/platform/delivery.go` (`Subscriber`, `Deliverer`, `ErrNotReady`), `cmd/mlmforge/events.go` (`newEventsCmd`)
+**Files:** `internal/platform/delivery.go` (`Subscriber`, `Deliverer`, `ErrNotReady`, `UnreleasedConnError`), `cmd/mlmforge/events.go` (`newEventsCmd`)
 
 **Problem:** A context has to act on events another context saved, without missing one and without one bad event stopping the rest.
 
@@ -149,7 +149,9 @@ func caseSubscriber(pool *pgxpool.Pool) platform.Subscriber {
 
 **Notes:**
 - `Handle` must accept the same event twice.
-- `Handle` must release every connection it takes from the pool, on every path, a panic included. `pgx.BeginFunc` does this for a transaction. ADR-028 says what a leak does to a run.
+- `Handle` must release every connection it takes from the pool, on every path, a panic included. `pgx.BeginFunc` does this for a transaction. A run that finds one still in use stops with an `UnreleasedConnError`. See ADR-028.
+- Don't share the run's pool with anything but the subscriber. The check after each call counts every connection in use. A goroutine `Handle` starts must give back its connection before `Handle` ends. The function that builds the subscriber must keep none.
+- A panic in `Handle` parks the event as `failed`. The stack trace is in `event_deliveries_parked.last_error`. The command prints only the first line.
 - Return `ErrNotReady` only when the event will become ready without a fix. It does not change the exit code. Its text is not saved. Return a failed read as its own error.
 - `Handle` receives every event type in its categories. Return nil for a type it does not use.
 - Order holds within one key. The key is the stream name after its first hyphen. `tree-X` and `refusal-X` share a key. One parked event holds up both. See ADR-028.

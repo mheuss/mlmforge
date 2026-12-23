@@ -207,6 +207,7 @@ func TestTreePlaceCmd_HelpNamesAMatrixPlacementWithNeitherFlag(t *testing.T) {
 	assert.Contains(t, cmd.Long, "A matrix tree takes both or neither.")
 	assert.Contains(t, cmd.Long, "Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below --sponsor-id, searched breadth-first.")
+	assert.Contains(t, cmd.Long, "It prints the parent and the slot the event records. A unilevel tree has no slot.")
 	flag := cmd.Flags().Lookup("parent-id")
 	require.NotNil(t, flag)
 	assert.Contains(t, flag.Usage, "Leave out both --parent-id and --position to let a matrix tree choose the slot")
@@ -272,6 +273,7 @@ func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
 	assert.Contains(t, cmd.Long, "The user keeps the enrollment time their tank entry holds.")
 	assert.Contains(t, cmd.Long, "The tree must be a matrix. Give --parent-id and --position together, or neither. Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below their new sponsor, searched breadth-first.")
+	assert.Contains(t, cmd.Long, "It prints the parent and the slot the event records.")
 	assert.Nil(t, cmd.Flags().Lookup("sponsor-id"), "flag --sponsor-id")
 	assert.Nil(t, cmd.Flags().Lookup("enrolled-at"), "flag --enrolled-at")
 }

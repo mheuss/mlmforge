@@ -75,8 +75,7 @@ type CaughtUpEvent struct {
 	Type    string
 }
 
-// Placement is where a placement puts a user. A nil Slot means the tree has no
-// slots.
+// Placement is where a placement puts a user.
 type Placement struct {
 	ParentID string
 	Slot     *int

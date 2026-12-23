@@ -4512,14 +4512,24 @@ mod tests {
         let engine = chain_of(&[(2, 1), (3, 1)]);
 
         assert_eq!(engine.validate_restored(), Ok(()));
+        let err = stripped(&engine).validate_restored().unwrap_err();
         assert_eq!(
-            stripped(&engine).validate_restored(),
-            Err(SnapshotConsistencyError::SponsorNotDirectlyAbove {
+            err,
+            SnapshotConsistencyError::SponsorNotDirectlyAbove {
                 stream_id: 1,
                 user_id: test_uuid(3),
                 above: Some(test_uuid(2)),
                 sponsor: Some(test_uuid(1)),
-            })
+            }
+        );
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "stream 1 holds {} directly below {}; their sponsor in that stream is {}",
+                test_uuid(3),
+                test_uuid(2),
+                test_uuid(1)
+            )
         );
     }
 

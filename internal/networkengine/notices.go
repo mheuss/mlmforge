@@ -76,20 +76,26 @@ func NewNoticeReader(events streamReader, store tankReader) *NoticeReader {
 }
 
 // Notices returns the notices e gives, or none. It returns an error wrapping
-// platform.ErrNotReady when the stored tree has not reached e.
+// platform.ErrNotReady when the stored tree has not reached e. An event type it
+// does not know is an error too.
 func (r *NoticeReader) Notices(ctx context.Context, e platform.Event) ([]Notice, error) {
-	read := r.fromTree
-	if e.Type == EventTypePlacementRefused {
-		read = r.fromRefusal
+	var notices []Notice
+	var err error
+	if tree, ok := strings.CutPrefix(e.Stream, TreeStreamName("")); ok {
+		notices, err = r.fromTree(ctx, tree, e)
+	} else {
+		notices, err = fromRefusal(e)
 	}
-	notices, err := read(ctx, e)
 	if err != nil {
 		return nil, fmt.Errorf("work out the notices of event %s (%s) in stream %s: %w", e.ID, e.Type, e.Stream, err)
 	}
 	return notices, nil
 }
 
-func (r *NoticeReader) fromRefusal(_ context.Context, e platform.Event) ([]Notice, error) {
+func fromRefusal(e platform.Event) ([]Notice, error) {
+	if e.Type != EventTypePlacementRefused {
+		return nil, unknownEventType(e)
+	}
 	var p PlacementRefusedPayload
 	if err := json.Unmarshal(e.Payload, &p); err != nil {
 		return nil, fmt.Errorf("unmarshal the payload: %w", err)
@@ -105,11 +111,7 @@ func (r *NoticeReader) fromRefusal(_ context.Context, e platform.Event) ([]Notic
 	return []Notice{n}, nil
 }
 
-func (r *NoticeReader) fromTree(ctx context.Context, e platform.Event) ([]Notice, error) {
-	tree, ok := strings.CutPrefix(e.Stream, TreeStreamName(""))
-	if !ok {
-		return nil, nil
-	}
+func (r *NoticeReader) fromTree(ctx context.Context, tree string, e platform.Event) ([]Notice, error) {
 	version, _, err := r.store.ProjectedVersion(ctx, tree)
 	if err != nil {
 		return nil, fmt.Errorf("read the tree's stored version: %w", err)
@@ -157,8 +159,16 @@ func (r *NoticeReader) fromTree(ctx context.Context, e platform.Event) ([]Notice
 		return []Notice{n}, nil
 	case EventTypeNodesChanged:
 		return r.fromChange(ctx, tree, e)
+	case EventTypeRootAdded, EventTypeNodeRemoved:
+		return nil, nil
 	}
-	return nil, nil
+	return nil, unknownEventType(e)
+}
+
+// unknownEventType returns the error for an event whose type has no rule here.
+// Giving no notice instead would lose the event for good.
+func unknownEventType(e platform.Event) error {
+	return fmt.Errorf("the notice reader knows no event type %q in this stream", e.Type)
 }
 
 // rejected reports whether the event after e in its stream rejects e.

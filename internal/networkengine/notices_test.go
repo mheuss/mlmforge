@@ -4,6 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -311,6 +316,9 @@ func TestNoticeReader_AnEventThatDoesNotDecodeIsAnError(t *testing.T) {
 			t.Run(eventType+" "+name, func(t *testing.T) {
 				e := last
 				e.Type, e.Payload = eventType, []byte(payload)
+				if eventType == EventTypePlacementRefused {
+					e.Stream = RefusalStreamName(writerTree)
+				}
 				reader := NewNoticeReader(tree.events, store)
 				control, err := reader.Notices(context.Background(), e)
 				require.NoError(t, err)
@@ -361,6 +369,106 @@ func TestNoticeReader_ATankedPersonWithNoSponsorNamesNone(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Empty(t, got[0].SponsorID)
+}
+
+func TestNoticeReader_AnUnknownEventTypeIsAnError(t *testing.T) {
+	tree := noticeTree(t)
+	placed := lastEvent(t, tree.events, TreeStreamName(writerTree))
+	for name, tc := range map[string]struct{ stream, eventType string }{
+		"in the tree stream":         {TreeStreamName(writerTree), "tree.node_paused"},
+		"in the refusal stream":      {RefusalStreamName(writerTree), "placement.postponed"},
+		"a refusal among the tree":   {TreeStreamName(writerTree), EventTypePlacementRefused},
+		"a placement among refusals": {RefusalStreamName(writerTree), EventTypeNodePlaced},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := placed
+			e.Stream, e.Type = tc.stream, tc.eventType
+
+			got, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(), e)
+
+			assert.Empty(t, got)
+			require.EqualError(t, err, "work out the notices of event "+e.ID+" ("+tc.eventType+") in stream "+tc.stream+
+				`: the notice reader knows no event type "`+tc.eventType+`" in this stream`)
+			require.NotErrorIs(t, err, platform.ErrNotReady)
+		})
+	}
+}
+
+func TestNoticeReader_AnUnknownEventIsNotReadyUntilStoredAndGivesNoNoticeOnceRejected(t *testing.T) {
+	tree := noticeTree(t)
+	unknown := appendDirect(t, tree.events, "tree.node_paused", map[string]string{})
+
+	_, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(), unknown)
+	require.ErrorIs(t, err, platform.ErrNotReady)
+
+	rejection := appendDirect(t, tree.events, EventTypeEventRejected, EventRejectedPayload{TreeID: writerTree, RejectedEventID: unknown.ID,
+		RejectedVersion: unknown.Version, RejectedType: unknown.Type, Reason: "r"})
+	require.NoError(t, tree.store.ProjectRejection(context.Background(), writerTree, unknown.ID, rejection.ID, rejection.Version))
+	assert.Empty(t, noticesOf(t, tree, unknown))
+}
+
+// eventTypeConstants returns the value of every EventType constant this package declares.
+func eventTypeConstants(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	var types []string
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		require.NoError(t, err)
+		ast.Inspect(file, func(n ast.Node) bool {
+			spec, ok := n.(*ast.ValueSpec)
+			if !ok {
+				return true
+			}
+			for i, id := range spec.Names {
+				if !strings.HasPrefix(id.Name, "EventType") {
+					continue
+				}
+				require.Greater(t, len(spec.Values), i, "%s has no value of its own", id.Name)
+				lit, ok := spec.Values[i].(*ast.BasicLit)
+				require.True(t, ok, "%s is not a string literal", id.Name)
+				value, err := strconv.Unquote(lit.Value)
+				require.NoError(t, err)
+				types = append(types, value)
+			}
+			return true
+		})
+	}
+	return types
+}
+
+func TestNoticeReader_KnowsEveryEventTypeOfThePackage(t *testing.T) {
+	tree := noticeTree(t)
+	last := lastEvent(t, tree.events, TreeStreamName(writerTree))
+	types := eventTypeConstants(t)
+	require.Subset(t, types, []string{EventTypeRootAdded, EventTypePlacementRefused}, "the constants found")
+	for _, eventType := range types {
+		t.Run(eventType, func(t *testing.T) {
+			e := last
+			e.Type, e.Payload = eventType, []byte(`{}`)
+			if strings.HasPrefix(eventType, "placement.") {
+				e.Stream = RefusalStreamName(writerTree)
+			}
+
+			_, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(), e)
+
+			require.NoError(t, err, "decide what notice this event type gives, or that it gives none")
+		})
+	}
+}
+
+func TestNoticeReader_ARootAndAnOldRemovalGiveNoNotice(t *testing.T) {
+	tree := noticeTree(t)
+	e := lastEvent(t, tree.events, TreeStreamName(writerTree))
+	for _, eventType := range []string{EventTypeRootAdded, EventTypeNodeRemoved} {
+		e.Type = eventType
+
+		assert.Empty(t, noticesOf(t, tree, e), eventType)
+	}
 }
 
 func TestNoticeCategories_CoverBothStreamsOfATree(t *testing.T) {

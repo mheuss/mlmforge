@@ -47,15 +47,15 @@ type treeEventMetadata struct {
 // newTreeEventMetadata encodes actor and reason as event metadata. It refuses a
 // missing actor field, a malformed ID, and text it cannot store unchanged.
 func newTreeEventMetadata(actor Actor, reason string) (json.RawMessage, error) {
-	if strings.TrimSpace(actor.Type) == "" {
-		return nil, fmt.Errorf("the request has no actor_type")
+	if err := checkActorText("actor_type", actor.Type); err != nil {
+		return nil, err
 	}
 	actorID, err := parseActorUUID("actor_id", actor.ID)
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(actor.Permission) == "" {
-		return nil, fmt.Errorf("the request has no permission")
+	if err := checkActorText("permission", actor.Permission); err != nil {
+		return nil, err
 	}
 	requestID, err := parseActorUUID("request_id", actor.RequestID)
 	if err != nil {
@@ -76,6 +76,19 @@ func newTreeEventMetadata(actor Actor, reason string) (json.RawMessage, error) {
 		return nil, fmt.Errorf("marshal event metadata: %w", err)
 	}
 	return data, nil
+}
+
+// checkActorText refuses an absent, blank or padded actor field.
+func checkActorText(field, value string) error {
+	switch trimmed := strings.TrimSpace(value); {
+	case value == "":
+		return fmt.Errorf("the request has no %s", field)
+	case trimmed == "":
+		return fmt.Errorf("the request's %s %q is blank", field, value)
+	case trimmed != value:
+		return fmt.Errorf("the request's %s %q starts or ends with whitespace", field, value)
+	}
+	return nil
 }
 
 // parseActorUUID returns value in canonical UUID form, and refuses the nil UUID.

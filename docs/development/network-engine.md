@@ -1058,7 +1058,7 @@ Every request that appends carries an `Actor`: type, ID, verified, permission an
 
 A tree must rebuild the same with its metadata and without it. An event appended before MLM-1311 has none. `TestReplayStream_TheTreeDoesNotDependOnTheMetadata` and `TestTreeWriter_ATreeLoadsTheSameWithItsMetadataAndWithout` check a replay and a load.
 
-- The writer refuses an actor with no type or no permission. The ID and the request ID must each be a UUID other than the nil one. It checks before it reads any store.
+- The writer refuses an actor whose type or permission is absent, blank or padded with whitespace. The ID and the request ID must each be a UUID other than the nil one. It checks before it reads any store.
 - The writer does not check that the permission matches the change, or that the ID belongs to an admin. The CLI records every actor as unverified.
 - A removal, a move, a drop from the holding tank and a rejection need a reason. A root and a placement need one when the request names an enrollment time.
 - A reason must be valid UTF-8 with no NUL byte. A rejection's reason passes the same check.

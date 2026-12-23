@@ -48,8 +48,11 @@ func TestNewTreeEventMetadata_RefusesAnIncompleteActor(t *testing.T) {
 		want   string
 	}{
 		"no actor":               {change: func(a *Actor) { *a = Actor{} }, want: "the request has no actor_type"},
-		"a blank type":           {change: func(a *Actor) { a.Type = " " }, want: "the request has no actor_type"},
+		"a blank type":           {change: func(a *Actor) { a.Type = " " }, want: `the request's actor_type " " is blank`},
+		"a padded type":          {change: func(a *Actor) { a.Type = "admin " }, want: `the request's actor_type "admin " starts or ends with whitespace`},
 		"no permission":          {change: func(a *Actor) { a.Permission = "" }, want: "the request has no permission"},
+		"a blank permission":     {change: func(a *Actor) { a.Permission = "\t" }, want: `the request's permission "\t" is blank`},
+		"a padded permission":    {change: func(a *Actor) { a.Permission = "\ntree.move" }, want: `the request's permission "\ntree.move" starts or ends with whitespace`},
 		"no ID":                  {change: func(a *Actor) { a.ID = "" }, want: `actor_id "" is not a UUID`},
 		"an ID that is no UUID":  {change: func(a *Actor) { a.ID = "mike" }, want: `actor_id "mike" is not a UUID`},
 		"the nil UUID as the ID": {change: func(a *Actor) { a.ID = uuid.Nil.String() }, want: "actor_id is the nil UUID"},

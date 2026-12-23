@@ -14,7 +14,7 @@ import (
 // deliveryLockApplicationName names the lock connection in pg_stat_activity.
 const deliveryLockApplicationName = "mlmforge-delivery-lock"
 
-// deliveryUnlockTimeout bounds the unlock call and the close that follows it.
+// deliveryUnlockTimeout bounds the unlock call, and separately the close.
 const deliveryUnlockTimeout = 5 * time.Second
 
 // deliveryLockKey derives the second advisory lock key from a subscriber name.
@@ -37,6 +37,8 @@ func tryDeliveryLock(ctx context.Context, dbURL, subscriber string) (release fun
 		return nil, false, fmt.Errorf("parse the database URL for the subscriber lock: %w", PgxConnStringError(err))
 	}
 	cfg.ConnConfig.RuntimeParams["application_name"] = deliveryLockApplicationName
+	// This session sits idle while it holds the lock, and ending it drops the lock.
+	cfg.ConnConfig.RuntimeParams["idle_session_timeout"] = "0"
 	var conn *pgx.Conn
 	err = TimeConnect(ctx, dbURL, func() error {
 		var connErr error
@@ -46,24 +48,42 @@ func tryDeliveryLock(ctx context.Context, dbURL, subscriber string) (release fun
 	if err != nil {
 		return nil, false, fmt.Errorf("open the subscriber lock connection: %w", err)
 	}
-	err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1, $2)", DeliveryLockNamespace, deliveryLockKey(subscriber)).Scan(&granted)
+	key := deliveryLockKey(subscriber)
+	err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1, $2)", DeliveryLockNamespace, key).Scan(&granted)
 	if err != nil {
-		_ = releaseDeliveryLock(conn)
+		_ = closeDeliveryLockConn(conn)
 		return nil, false, fmt.Errorf("take the subscriber lock: %w", err)
 	}
 	if !granted {
-		_ = releaseDeliveryLock(conn)
+		_ = closeDeliveryLockConn(conn)
 		return nil, false, nil
 	}
-	return func() error { return releaseDeliveryLock(conn) }, true, nil
+	return func() error { return releaseDeliveryLock(conn, key) }, true, nil
 }
 
-// releaseDeliveryLock drops any lock conn's session holds and closes conn.
-func releaseDeliveryLock(conn *pgx.Conn) error {
+// releaseDeliveryLock unlocks key and closes conn.
+func releaseDeliveryLock(conn *pgx.Conn, key int32) error {
 	ctx, cancel := context.WithTimeout(context.Background(), deliveryUnlockTimeout)
 	defer cancel()
 	// Unlocked before the close. The server can hold the session open for a
 	// moment after the client closes.
-	_, unlockErr := conn.Exec(ctx, "SELECT pg_advisory_unlock_all()")
-	return errors.Join(unlockErr, conn.Close(ctx))
+	var released bool
+	unlockErr := conn.QueryRow(ctx, "SELECT pg_advisory_unlock($1, $2)", DeliveryLockNamespace, key).Scan(&released)
+	if unlockErr == nil && !released {
+		unlockErr = errors.New("pg_advisory_unlock returned false")
+	}
+	if unlockErr != nil {
+		unlockErr = fmt.Errorf("unlock the subscriber lock: %w", unlockErr)
+	}
+	return errors.Join(unlockErr, closeDeliveryLockConn(conn))
+}
+
+// closeDeliveryLockConn closes conn.
+func closeDeliveryLockConn(conn *pgx.Conn) error {
+	ctx, cancel := context.WithTimeout(context.Background(), deliveryUnlockTimeout)
+	defer cancel()
+	if err := conn.Close(ctx); err != nil {
+		return fmt.Errorf("close the subscriber lock connection: %w", err)
+	}
+	return nil
 }

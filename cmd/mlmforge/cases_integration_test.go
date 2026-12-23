@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-migrate/migrate/v4"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -480,6 +481,58 @@ func TestCases_RollingTheTablesBackAndForwardKeepsTheOpenCases(t *testing.T) {
 	require.NoError(t, up())
 	assert.Contains(t, list(t), "open cases: 0\n")
 	assert.Equal(t, want, run())
+}
+
+func TestCases_RollingTheTablesBackWaitsForAChangeInProgress(t *testing.T) {
+	const caseID, user = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
+	for name, tc := range map[string]struct{ seed, first, second string }{
+		"a delivery that parks an event": {
+			`INSERT INTO event_subscriptions (subscriber, position) VALUES ('` + caseSubscriberName + `', 1)`,
+			`UPDATE event_subscriptions SET position = 2`,
+			`INSERT INTO event_deliveries_parked (subscriber, event_id, ordering_key, position, state, last_error)
+				VALUES ('` + caseSubscriberName + `', gen_random_uuid(), 'k', 2, 'failed', '')`,
+		},
+		"a withdrawal": {
+			`INSERT INTO cases (id, kind, tree_id, user_id, enrolled_at, opened_at, opened_by_event_id, opened_position)
+				VALUES ('` + caseID + `', 'refused_placement', gen_random_uuid(), '` + user + `', now(), now(), gen_random_uuid(), 1)`,
+			`SELECT 1 FROM cases FOR UPDATE`,
+			`INSERT INTO case_entries (case_id, user_id, kind, happened_at, actor_type, actor_id, reason)
+				VALUES ('` + caseID + `', '` + user + `', 'withdrawn', now(), 'admin', 'a', 'r')`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if pgContainer == nil {
+				t.Skip("Postgres container not available")
+			}
+			ctx := t.Context()
+			pool := pgContainer.NewPool(t)
+			_, err := pool.Exec(ctx, tc.seed)
+			require.NoError(t, err)
+			m, err := migrate.New("file://"+platform.FindMigrationsDir(t), pgContainer.DSN)
+			require.NoError(t, err)
+			t.Cleanup(func() { _, _ = m.Close() })
+			t.Cleanup(func() { assert.NoError(t, m.Up()) })
+			change, err := pool.Begin(ctx)
+			require.NoError(t, err)
+			defer func() { _ = change.Rollback(context.Background()) }()
+			_, err = change.Exec(ctx, tc.first)
+			require.NoError(t, err)
+			down := make(chan error, 1)
+			go func() { down <- m.Migrate(16) }()
+			require.Eventually(t, func() bool {
+				var waiting int
+				err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%DROP TABLE%'`).Scan(&waiting)
+				return err == nil && waiting == 1
+			}, 10*time.Second, 5*time.Millisecond, "did not see exactly one lock wait on a DROP TABLE query within 10s")
+
+			_, err = change.Exec(ctx, tc.second)
+			require.NoError(t, err)
+			require.NoError(t, change.Commit(ctx))
+
+			require.NoError(t, <-down)
+		})
+	}
 }
 
 func TestCases_APlacementRejectedBeforeDeliveryLeavesTheCaseOpen(t *testing.T) {

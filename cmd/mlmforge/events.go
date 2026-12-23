@@ -43,7 +43,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 		Short: "Run one delivery of saved events for each subscriber, then exit",
 		Long: "Retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
 			"An event a subscriber cannot handle is parked, and later events for the same tree are parked behind it. " +
-			"Other trees continue. A run that finishes prints every event that is still parked.\n\n" +
+			"Other trees continue. For each subscriber whose run finishes, it prints every event still parked. A skipped subscriber prints none.\n\n" +
 			"Exits 1 when a subscriber it ran has a parked event in the failed state, when that subscriber's run could not finish, or on any other error. " +
 			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
 			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
@@ -69,7 +69,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 	}
 }
 
-// deliverEvents runs one delivery for each subscriber and prints what each run did.
+// deliverEvents runs one delivery per subscriber until ctx ends, and prints what each run did.
 func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarget, subscribers []subscriberFor) error {
 	pool, err := openTreePool(ctx, target.url, nil)
 	if err != nil {

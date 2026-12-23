@@ -564,14 +564,13 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 			assert.Contains(t, c.Long, "Exits 3 when the event was appended and the store was not observed current.",
 				"%s help", c.Name())
 			assert.Contains(t, c.Long, "Exits 1 when no append was confirmed.", "%s help", c.Name())
-			recorded := []string{"That refusal is recorded as a placement.refused event.",
-				"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4."}
-			for _, sentence := range recorded {
-				if slices.Contains([]string{"place", "place-from-tank", "remove"}, c.Name()) {
-					assert.Contains(t, c.Long, sentence, "%s help", c.Name())
-				} else {
-					assert.NotContains(t, c.Long, sentence, "%s help", c.Name())
-				}
+			if slices.Contains([]string{"place", "place-from-tank", "remove"}, c.Name()) {
+				assert.Contains(t, c.Long, "That refusal is recorded as a placement.refused event.", "%s help", c.Name())
+				assert.Contains(t, c.Long, "The exception is a placement.refused event that was not confirmed as recorded. "+
+					"That case exits 4. A refusal that was recorded exits 1.", "%s help", c.Name())
+			} else {
+				assert.NotContains(t, c.Long, "placement.refused", "%s help", c.Name())
+				assert.NotContains(t, c.Long, "exits 4", "%s help", c.Name())
 			}
 		case "load":
 			named = append(named, c.Name())

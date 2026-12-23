@@ -228,7 +228,7 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 			"That refusal is recorded as a placement.refused event. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. " +
-			"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4.",
+			"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4. A refusal that was recorded exits 1.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -291,7 +291,7 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 			"It prints the parent and the slot the event records. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. " +
-			"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4.",
+			"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4. A refusal that was recorded exits 1.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -377,14 +377,15 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 			"--reason is required and the event records it. The event records the current time, and no flag sets another. " +
 			"--pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent. " +
 			"An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot. " +
-			"To make room, move children elsewhere with `mlmforge tree move` first. " +
+			"The refusal's code is REMOVAL_DOWNLINE_DOES_NOT_FIT. " +
 			"That refusal is recorded as a placement.refused event. " +
+			"To make room, move children elsewhere with `mlmforge tree move` first. " +
 			"A matrix tree also takes promote_earliest or holding_tank. Any other tree refuses those. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"The exception is a removal whose tombstone matched fewer active rows than the users the event removes. " +
 			"That case exits 3 even when the store was observed current. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. " +
-			"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4.",
+			"The exception is a placement.refused event that was not confirmed as recorded. That case exits 4. A refusal that was recorded exits 1.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {

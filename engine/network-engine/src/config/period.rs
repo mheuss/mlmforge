@@ -33,7 +33,7 @@ pub struct PeriodConfig {
 /// Reads a `YYYY-MM-DD` date and refuses every other form.
 fn read_start_date<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Date, D::Error> {
     let text = String::deserialize(deserializer)?;
-    // `Date`'s own parser also takes datetimes and undashed dates.
+    // Without this shape check, datetimes and undashed dates get through.
     let is_padded_date = text.len() == 10
         && text.bytes().enumerate().all(|(i, byte)| match i {
             4 | 7 => byte == b'-',

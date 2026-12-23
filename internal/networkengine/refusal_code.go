@@ -1,0 +1,132 @@
+package networkengine
+
+import (
+	"errors"
+	"regexp"
+)
+
+// RefusalCode names why the tree writer refused a request.
+type RefusalCode string
+
+// The codes a refused request can carry.
+const (
+	RefusalAlreadyThere          RefusalCode = "already_there"
+	RefusalDownlineDoesNotFit    RefusalCode = "downline_does_not_fit"
+	RefusalHasPeopleBelow        RefusalCode = "has_people_below"
+	RefusalInvalidPosition       RefusalCode = "invalid_position"
+	RefusalInvalidRequest        RefusalCode = "invalid_request"
+	RefusalNoSurvivingSponsor    RefusalCode = "no_surviving_sponsor"
+	RefusalPersonAlreadyInTree   RefusalCode = "person_already_in_tree"
+	RefusalPersonInTank          RefusalCode = "person_in_tank"
+	RefusalPersonJustRemoved     RefusalCode = "person_just_removed"
+	RefusalPersonNotInTank       RefusalCode = "person_not_in_tank"
+	RefusalPersonNotInTree       RefusalCode = "person_not_in_tree"
+	RefusalPositionNotAllowed    RefusalCode = "position_not_allowed"
+	RefusalPositionRequired      RefusalCode = "position_required"
+	RefusalPositionTaken         RefusalCode = "position_taken"
+	RefusalRootAlreadyExists     RefusalCode = "root_already_exists"
+	RefusalRootCannotLeave       RefusalCode = "root_cannot_leave"
+	RefusalRootCannotMove        RefusalCode = "root_cannot_move"
+	RefusalRootCannotTakeSponsor RefusalCode = "root_cannot_take_sponsor"
+	RefusalSponsorInTank         RefusalCode = "sponsor_in_tank"
+	RefusalSponsorIsSelf         RefusalCode = "sponsor_is_self"
+	RefusalSponsorLoop           RefusalCode = "sponsor_loop"
+	RefusalSponsorNotInTree      RefusalCode = "sponsor_not_in_tree"
+	RefusalTargetIsBelowPerson   RefusalCode = "target_is_below_person"
+	RefusalTreeNotFound          RefusalCode = "tree_not_found"
+	RefusalWrongTreeType         RefusalCode = "wrong_tree_type"
+)
+
+// RefusedError is a request the tree writer refused. Its text is Err's text.
+type RefusedError struct {
+	Code RefusalCode
+	Err  error
+}
+
+func (e *RefusedError) Error() string { return e.Err.Error() }
+
+func (e *RefusedError) Unwrap() error { return e.Err }
+
+// policyRefusalCodes gives the code for each policy code a request can cause.
+var policyRefusalCodes = map[string]RefusalCode{
+	policyCodeCannotRemoveRoot:          RefusalRootCannotLeave,
+	policyCodeRemovalDownlineDoesNotFit: RefusalDownlineDoesNotFit,
+	policyCodeNoSurvivingSponsor:        RefusalNoSurvivingSponsor,
+	policyCodeSponsorNotInTree:          RefusalSponsorNotInTree,
+	policyCodeUserInHoldingTank:         RefusalPersonInTank,
+	policyCodeUserNotInHoldingTank:      RefusalPersonNotInTank,
+	policyCodePositionRequired:          RefusalPositionRequired,
+	policyCodeSponsorInHoldingTank:      RefusalSponsorInTank,
+}
+
+// stepRuleCodes gives the code for each rule a refused step can name.
+var stepRuleCodes = map[string]RefusalCode{
+	"USER_ALREADY_EXISTS":            RefusalPersonAlreadyInTree,
+	"ROOT_ALREADY_EXISTS":            RefusalRootAlreadyExists,
+	engineCodeUserNotFound:           RefusalPersonNotInTree,
+	"SPONSOR_NOT_FOUND":              RefusalSponsorNotInTree,
+	"NIL_USER_ID":                    RefusalInvalidRequest,
+	"HAS_CHILDREN":                   RefusalHasPeopleBelow,
+	"POSITION_OCCUPIED":              RefusalPositionTaken,
+	"INVALID_POSITION":               RefusalInvalidPosition,
+	"POSITION_REQUIRED":              RefusalPositionRequired,
+	"POSITION_NOT_ALLOWED":           RefusalPositionNotAllowed,
+	"ROOT_CANNOT_MOVE":               RefusalRootCannotMove,
+	"ROOT_CANNOT_DETACH":             RefusalRootCannotLeave,
+	"ROOT_CANNOT_TAKE_SPONSOR":       RefusalRootCannotTakeSponsor,
+	"SPONSOR_IS_SELF":                RefusalSponsorIsSelf,
+	"SPONSOR_CYCLE_WOULD_FORM":       RefusalSponsorLoop,
+	"TARGET_INSIDE_OWN_SUBTREE":      RefusalTargetIsBelowPerson,
+	"DETACHED_USER_CANNOT_BE_PLACED": RefusalPersonJustRemoved,
+}
+
+var stepRefusedMessage = regexp.MustCompile(`^step \d+ \([a-z_]+\) refused: ([A-Z_]+): `)
+
+// stepRule returns the rule a CHANGE_STEP_REFUSED message names, or "" when the
+// message does not parse.
+func stepRule(message string) string {
+	if m := stepRefusedMessage.FindStringSubmatch(message); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// refusedAs returns err with code, or err unchanged when either is absent.
+func refusedAs(code RefusalCode, err error) error {
+	if err == nil || code == "" {
+		return err
+	}
+	return &RefusedError{Code: code, Err: err}
+}
+
+// codeRefusal returns err with the code of the policy refusal or refused step
+// it carries. It returns err unchanged when it finds no code, or has one.
+func codeRefusal(err error) error {
+	var coded *RefusedError
+	if errors.As(err, &coded) {
+		return err
+	}
+	var policy *PolicyRefusal
+	if errors.As(err, &policy) {
+		return refusedAs(policyRefusalCodes[policy.Code], err)
+	}
+	var engine *EngineError
+	if errors.As(err, &engine) && engine.Code == engineCodeChangeStepRefused {
+		return refusedAs(stepRuleCodes[stepRule(engine.Message)], err)
+	}
+	return err
+}
+
+// positionCode returns why treeType takes no such position, or "" when it does.
+func positionCode(treeType string, position *int) RefusalCode {
+	top, slotted := topSlots[treeType]
+	switch {
+	case treeType == treeTypeUnilevel && position != nil:
+		return RefusalPositionNotAllowed
+	case slotted && position == nil:
+		return RefusalPositionRequired
+	case slotted && (*position < 0 || *position > top):
+		return RefusalInvalidPosition
+	}
+	return ""
+}

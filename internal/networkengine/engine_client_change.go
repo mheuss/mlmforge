@@ -22,6 +22,7 @@ const (
 	engineCodeChangeFinalStateRefused = "CHANGE_FINAL_STATE_REFUSED"
 	engineCodeSponsorlessNonRoot      = "SPONSORLESS_NON_ROOT"
 	engineCodeTreeUnusable            = "TREE_UNUSABLE"
+	engineCodeUserNotFound            = "USER_NOT_FOUND"
 )
 
 // ChangeStep is one step of a change set, in its wire shape.

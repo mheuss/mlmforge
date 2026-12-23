@@ -298,10 +298,13 @@ func checkChangeStep(p NodesChangedPayload, i int, step ChangeStep) error {
 	return checkMovePosition(name, p, step)
 }
 
+// topSlots gives the highest slot any tree of a type can have. A type with no
+// slots has no entry.
+var topSlots = map[string]int{treeTypeBinary: 1, treeTypeMatrix: math.MaxUint8}
+
 // checkMovePosition refuses a move step whose position its tree type does not allow.
 func checkMovePosition(name string, p NodesChangedPayload, step ChangeStep) error {
-	top := map[string]int{treeTypeBinary: 1, treeTypeMatrix: math.MaxUint8}
-	ceiling, slotted := top[p.TreeType]
+	ceiling, slotted := topSlots[p.TreeType]
 	switch {
 	case !slotted && step.Position != nil:
 		return fmt.Errorf("%s of %s in tree %s carries position %d; %s trees have no slots",

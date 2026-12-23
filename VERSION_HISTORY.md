@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2098 (Rust), 2282 (Go)
+**Test count:** 2099 (Rust), 2310 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -79,6 +79,7 @@
 - `mlmforge tree show-person` and `networkengine.LookUpPerson` show where one person sits in a tree. The answer holds their parent, their slot where they have one, their sponsor, their enrollment date and the people directly below them. A person in the holding tank is shown as waiting, with their sponsor and the time they entered. The answer names the tree version. It is read in the same database snapshot as the person. The answer says so when the saved events end past that version. A tree that does not exist and a person who is not in the tree get different messages. Both exit 1. The command writes nothing and starts no engine worker. (MLM-1316)
 - `mlmforge tree place` and `tree place-from-tank` print the parent and slot of the placement they append. That covers a slot the tree chose. A unilevel tree has no slot, so only the parent is printed. When projection returns an error, the output says that the event records the place. `WriteResult.Placed` holds the parent and slot. (MLM-1283)
 - Three refusals are stored as a `placement.refused` event on the stream `refusal-{tree ID}`: `SPONSOR_NOT_IN_TREE`, `NO_SURVIVING_SPONSOR` and `REMOVAL_DOWNLINE_DOES_NOT_FIT`. The event holds the tree, person, sponsor, enrollment date, operation, code and message. Its metadata names the admin. Its ID is the request ID. So one request leaves at most one refusal. `tree place`, `tree place-from-tank` and `tree remove` name the stored event on stdout and exit 1. They exit 4 when they could not confirm that the refusal was stored. Both event stores refuse a repeated event ID with `DuplicateEventIDError`. (MLM-1312)
+- A tree change that `TreeWriter` refuses because of what was asked carries a code. The error holds a `*RefusedError` with a `RefusalCode`, such as `person_not_in_tree`. A failed load or catch-up carries none, even when the engine's own code is the same. The commands print what they printed before. `tree reject-event` carries one only for a malformed request or a tree with no events. (MLM-1317)
 - `mlmforge tree place-from-tank` refuses when its search up the line reaches a sponsor who is waiting in the holding tank before it reaches one who is in the tree. The code is `SPONSOR_IN_HOLDING_TANK`, and the message names that sponsor. Nothing is appended. Place the sponsor first, or give `--skip-waiting-sponsor` to skip every waiting sponsor up the line. A sponsor who has left the tree and is not in the tank is still skipped with no option. (MLM-1310)
 - Platform can find a position that no later event save will land under. It can read the events up to that position across several categories. `DeliverySource` holds both reads. Both event stores answer it. `EventStore` does not change. Each Postgres save now takes a shared advisory lock. Finding the position waits up to 2 seconds for saves in progress. A save that starts during that wait queues behind it. (MLM-1313)
 - `mlmforge events deliver` runs one delivery of saved events for each subscriber and exits. An event a subscriber cannot handle is parked. Later events for the same tree wait behind it. Other trees continue. Each run retries the parked events. A run that finishes prints the ones that remain. The command exits 1 when a subscriber it ran has a `failed` parked event. No subscriber is registered yet. The command says so and exits 0. Migration 000016 adds `event_subscriptions` and `event_deliveries_parked`. ADR-028 records the design. (MLM-1313)
@@ -189,6 +190,8 @@
 - `tree add-root` and `tree place` refuse `--enrolled-at ""`. They used to accept it as the current time. Leaving the flag out still records the current time. (MLM-1311)
 - `tree reject-event` and `TreeWriter.Reject` refuse a reason that is not valid UTF-8 or holds a NUL byte. Invalid UTF-8 used to be stored with replacement characters. (MLM-1311)
 - The tree commands and `TreeWriter` refuse an ID with a stray character at each end. The two characters used to be dropped, and the ID between them was used. An ID in braces is still accepted. (MLM-1311)
+- The tree lock stays held when the database is set to close idle connections. The server could close the lock's connection while a command was still working. A second command could then change the same tree. The lock connection now turns off `idle_session_timeout`. That setting needs Postgres 14 or later. (MLM-1320)
+- Some stream names are too long for the database index. Saving an event to one at expected version -1 or 0 now returns the database's error. At -1 the save used to retry until its context ended. At 0 it used to return a `ConcurrencyError` that was not true. (MLM-1321)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

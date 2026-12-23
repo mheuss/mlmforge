@@ -292,8 +292,8 @@ returns. It fires only at workspace scope, which is what CI runs.
 
 Deterministic-and-build-independent is the property that matters. If a future
 change moves responses off `serde_json::Value` and serializes from typed structs
-instead, the emitted order changes and that is not a contract break. ADR-029's
-volume work is a live candidate for exactly that.
+instead, the emitted order changes and that is not a contract break. The
+volume work in design rationale 029 is a live candidate for exactly that.
 
 ## What We Considered
 

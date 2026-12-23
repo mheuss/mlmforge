@@ -21,6 +21,12 @@ func parseRequestID(field, value string) (uuid.UUID, error) {
 	return id, nil
 }
 
+// requestID parses value as the UUID for field.
+func requestID(field, value string) (uuid.UUID, error) {
+	id, err := parseRequestID(field, value)
+	return id, refusedAs(RefusalInvalidRequest, err)
+}
+
 // treeShape is a tree's structure: its type, and for a matrix its width and
 // spillover.
 type treeShape struct {

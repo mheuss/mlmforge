@@ -152,6 +152,19 @@ func TestPostgresTreeLocker_AcceptsAURLCarryingPoolSettings(t *testing.T) {
 	require.NoError(t, unlock())
 }
 
+func TestPostgresTreeLocker_OutlivesAnIdleSessionTimeout(t *testing.T) {
+	dsn := requireLockDatabase(t)
+	require.Contains(t, dsn, "?", "the DSN must already carry a query string")
+	tree := uuid.MustParse(testTreeUUID(9))
+	unlock := holdTree(t, NewPostgresTreeLocker(dsn+"&idle_session_timeout=200"), tree)
+
+	time.Sleep(time.Second)
+
+	requireLockTimesOut(t, NewPostgresTreeLocker(dsn), tree, watchLockPolls(dsn),
+		"a second Lock did not time out after the holder sat idle past its URL's idle_session_timeout")
+	require.NoError(t, unlock())
+}
+
 func TestPostgresTreeLocker_ALostSessionReleasesTheLock(t *testing.T) {
 	dsn := requireLockDatabase(t)
 	ctx := context.Background()

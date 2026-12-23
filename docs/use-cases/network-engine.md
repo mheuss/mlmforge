@@ -50,6 +50,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-044: Recording which admin changed a tree, and why](#uc-net-044-recording-which-admin-changed-a-tree-and-why)
 - [UC-NET-045: Showing where one person sits in a tree](#uc-net-045-showing-where-one-person-sits-in-a-tree)
 - [UC-NET-046: Storing a refused placement or removal](#uc-net-046-storing-a-refused-placement-or-removal)
+- [UC-NET-047: Reading why a tree change was refused](#uc-net-047-reading-why-a-tree-change-was-refused)
 
 ---
 
@@ -1487,10 +1488,10 @@ if res.ProjectionErr != nil {
 
 **Notes:**
 - A unilevel move takes no position. The member goes after the new parent's children. Binary and matrix moves need one.
-- A move that changes neither the parent nor the slot is refused before anything is appended. Unilevel has no slot, so only the parent counts. The refusal is a plain error, not a `PolicyRefusal`.
+- A move that changes neither the parent nor the slot is refused before anything is appended. Unilevel has no slot, so only the parent counts. The refusal is a `*RefusedError` with `RefusalAlreadyThere`, not a `PolicyRefusal`.
 - The sponsor does not change.
 - The shape check needs exactly one move, of `reason.user_id`. It refuses a reason kind other than `remove` or `operator_move`.
-- Related: UC-NET-034, UC-NET-040.
+- Related: UC-NET-034, UC-NET-040, UC-NET-047.
 
 ### UC-NET-043: Dropping a user from the holding tank
 
@@ -1626,4 +1627,48 @@ if err != nil {
 - Suppose an event on another stream already holds the request ID, and the write is refused with a stored code. The write then returns a `RefusalNotRecordedError` that wraps `DuplicateEventIDError`. Only a retry with a new request ID can store the refusal.
 - No command lists stored refusals. Read them with `EventStore.ReadStream` on the stream `RefusalStreamName` returns.
 - `SponsorID` in the payload is absent when no sponsor is recorded for the person.
-- Related: UC-NET-028, UC-NET-040, UC-NET-041, UC-NET-044.
+- Related: UC-NET-028, UC-NET-040, UC-NET-041, UC-NET-044, UC-NET-047.
+
+### UC-NET-047: Reading why a tree change was refused
+
+**Added:** Unreleased (MLM-1317)
+**Files:** `internal/networkengine/refusal_code.go`, `internal/networkengine/tree_writer.go`
+
+**Problem:** A program that changes a tree must tell a request it can correct from a fault, without reading the error's text.
+
+**Solution:** `AddRoot`, `Place`, `PlaceFromTank`, `DropFromTank`, `Remove` and `Move` can refuse a request because of what it asks. The error then holds a `*RefusedError`. Its `Code` is one of the `Refusal…` constants. The error's text is unchanged.
+
+**Usage:**
+```go
+res, err := writer.Move(ctx, networkengine.MoveRequest{
+	TreeID: tree, UserID: user, ParentID: parent, Actor: actor, Reason: reason,
+	Position: position, // a slot on a binary or matrix tree, nil on a unilevel tree
+})
+if res.ReleaseErr != nil {
+	// report it, on the error path too
+}
+var refused *networkengine.RefusedError
+switch {
+case errors.As(err, &refused) && refused.Code == networkengine.RefusalAlreadyThere:
+	return nil // nothing to do
+case errors.As(err, &refused):
+	return showRefusal(refused.Code, err)
+case err != nil:
+	return fmt.Errorf("move %s: %w", user, err) // no code
+}
+if res.ProjectionErr != nil {
+	return res.ProjectionErr // appended, not observed projected
+}
+```
+
+**Notes:**
+- An error with no code from one of those six methods is not a mistake in the request, with one exception. The event store refuses metadata over 32 MiB, such as a very long reason, and that error has no code. An error with no code can be a fault, a lock wait, an append conflict or a writer used twice. After an `AppendOutcomeUnknownError` the event may have landed. After a `TreeLockWaitError` or an append conflict, the request can be tried again.
+- A code does not prove the tree is healthy. The load before a write does not compare everything the store and the engine hold. The development guide says what it leaves out, under "Refusal codes".
+- `Load` and `RecordedShape` never give a code. `HoldingTank` and `Reject` give one only for a malformed request or a tree with no events. Read the error's text there.
+- Do not search the error for an engine code. A failed load can carry the same one.
+- `RefusalPersonNotInTree` can mean the person or the parent. The code does not say which. The error's text holds the missing ID.
+- `Place` gives `RefusalSponsorNotInTree` for a new person whose sponsor is waiting in the holding tank. `PlaceFromTank` gives `RefusalSponsorInTank` for a waiting sponsor, unless the request sets `SkipWaitingSponsor`.
+- No write returns `RefusalHasPeopleBelow`, `RefusalRootCannotTakeSponsor`, `RefusalSponsorIsSelf` or `RefusalSponsorLoop` today. They cover engine rules that only a planned removal's steps can break.
+- No write returns `RefusalPersonJustRemoved` today. It covers placing a person that an earlier step of the same change removed. No write sends such a change.
+- `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored. `WriteResult.Refusal` names a stored one.
+- Related: UC-NET-028, UC-NET-040, UC-NET-046.

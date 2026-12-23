@@ -1030,6 +1030,7 @@ Each write holds a per-tree Postgres advisory lock from before the load until pr
 - Every tree ID is canonicalised before it names a stream or a lock. Two spellings of one ID would otherwise name two streams and two locks.
 - The lock sits on a connection of its own, outside the stores' pool. On a one-connection pool, a lock holding the pool's only connection would deadlock the stores.
 - The lock is session-scoped. A writer that crashes drops its connection. The lock goes with it.
+- The lock connection turns off `idle_session_timeout`. This stops the server from ending an idle lock session and dropping its lock (MLM-1320). The tree lock therefore needs Postgres 14 or later. An older server refuses the connection. A pooler must pass the setting through to the server as a startup parameter.
 - The lock needs a direct Postgres session. Behind a pooler in transaction mode, the lock and the unlock can run on different server sessions. Then the lock excludes nothing.
 - The writer does not re-check the lock while it holds it. If the server ends the lock's session mid-write, another writer can take the lock. The first writer learns of it only at unlock, as `ReleaseErr`.
 - A test that simulates a lost lock ends the lock's backend with `pg_terminate_backend(pid, timeout)`. The one-argument form returns once the signal is sent, not once the backend has exited. The waiting form returns false if the backend outlives the timeout.
@@ -1116,6 +1117,56 @@ Otherwise another write can place the person first. The refusal would then land 
 The read after a failed save loads every event on the tree's refusal stream, while the tree lock is held. A second refusal of one request takes the same path. If the stream is long enough, the read reaches its 5 second limit. The caller then gets `RefusalNotRecordedError`. That error says it is unknown whether the refusal was recorded. The commands exit 4. The refusal may be stored.
 
 Nobody has measured how many refusals that takes. The fix would be a lookup by event ID. That would change `EventStore`.
+
+### Refusal codes
+
+`AddRoot`, `Place`, `PlaceFromTank`, `DropFromTank`, `Remove` and `Move` can refuse a request because of what it asks. The error then holds a `*RefusedError` (MLM-1317). Match it with `errors.As`. `Code` names the reason. The text and the wrapped error are the same as without the code. An error with no code from these methods is not a mistake in the request, with one exception. The event store refuses metadata over 32 MiB, such as a very long reason, and that error has no code. An error with no code can be a fault, a lock wait, an append conflict or a writer used twice. `HoldingTank` and `Reject` give a code only for a malformed request or a tree with no events.
+
+**Do not set a code while a tree loads or catches up.**
+
+A failed load can carry the same engine code as a refusal. A code there would blame the caller for a broken tree. `TestTreeWriter_AFailedLoadOrCatchUpCarriesNoCode` checks each method that loads a tree.
+
+- `codePolicyRefusal` gives a policy refusal its code. `write` calls it on an error from the plan or the check.
+- A refused step gets a code only when the request gave the refused value. Each write that calls `checkChange` passes it the rules that get a code. The table below lists them.
+- `POSITION_REQUIRED` has no entry in `policyRefusalCodes`. A policy returns it when the tree view has no slot width. In that case the request named no slot. `checkPlaceRequest` codes a request that lacks a parent or a position.
+- `stepRule` reads the rule out of a `CHANGE_STEP_REFUSED` message. `contracts/ndjson-engine-protocol.md` in the hub repository promises that format. A message that does not parse gets no code. Neither does a rule with no entry in `stepRuleCodes`.
+- `engine/testdata/contracts/lists/change_step_rules.json` lists every rule a step can break. A Rust test compares it with the engine's rules. A Go test compares it with `stepRuleCodes`. The Rust test lists by hand which `TreeError` values a step can raise.
+- The writer codes its own refusals with `refusedAs`, where it refuses. A new refusal that the request causes needs one.
+- A plain `USER_NOT_FOUND` answer gets a code in two places. One is where the writer reads the person to remove or move. The other is where it reads the sponsor of a `Place` with no parent.
+- The replay and the consumer share some ID and shape checks with the writer. Those checks return no code. The writer adds one where it calls them on a request.
+- A spillover sponsor the engine lacks gets a code only when the store lacks them too. If the store holds them, the two disagree. That is a fault.
+- No other refusal code depends on comparing the store with the engine. The load before a write compares who is in the tree, their depth and their enrollment second. A mismatch after a full replay fails the write with no code. A mismatch after a snapshot load makes the writer replay the whole stream first. The load does not compare parents, positions or sponsors. If the two disagree on one of those, a code can blame the caller for a fault. For example, `Place` gives `position_taken` when the engine holds someone in the slot, even if the store shows it empty.
+- `RefusalNotRecordedError` wraps the refusal. So `errors.As` finds the refusal's code through it.
+- A stored `placement.refused` event holds the policy code, not the `RefusalCode`. A `RefusalCode` does not mean the refusal was stored. `WriteResult.Refusal` does.
+
+These step rules get a code.
+
+| Write | Rules |
+|---|---|
+| `AddRoot`, `Move` | Every rule |
+| `Place` with a parent | Every rule except `SPONSOR_NOT_FOUND` |
+| `Place` with no parent | `USER_ALREADY_EXISTS` |
+| `PlaceFromTank` with a parent | `USER_NOT_FOUND`, `POSITION_OCCUPIED`, `INVALID_POSITION`, `POSITION_REQUIRED`, `POSITION_NOT_ALLOWED` |
+| `PlaceFromTank` with no parent, `Remove` | None. The writer or the policy chose the values |
+
+To add a step rule:
+
+1. Add it to `change_step_rules.json` and to `stepRuleCodes`. Tests fail until both have it. One case fails no test: an existing `TreeError` that a step starts to return.
+2. Check the rules each write in the table passes. No test fails when one is wrong for the new rule.
+
+To add a policy code, add it to `policyRefusalCodes`, or to the table below. No test fails when it is in neither.
+
+These carry no code.
+
+| Error | Why |
+|---|---|
+| `SPONSORLESS_WITH_RECRUITS` | A broken invariant (MLM-1297) |
+| A refused step or slot that the policy or the store chose | The request did not give the refused value. The caller cannot fix it |
+| `CHANGE_FINAL_STATE_REFUSED`, `SPONSORLESS_NON_ROOT` | They are about the tree the plan's steps leave, not about one value in the request |
+| `TREE_UNUSABLE`, `TREE_EXISTS` | A fault in the engine or in the caller's use of it |
+| A refused `Load` | An operator runs it and reads the text. Some refusals are a `TreeLoadRejectedError` |
+| A refused `RecordedShape` | It reads a tree for a matrix commission. It changes nothing |
+| `Reject`, apart from a bad request or a tree with no events | An operator runs it and reads the text |
 
 ### Three outcomes for an append
 

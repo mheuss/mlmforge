@@ -487,9 +487,13 @@ Run a conflict-detecting insert on the pool, where each statement is its own
 transaction and the follow-up lookup runs clean. Inside a transaction you need
 `ON CONFLICT DO NOTHING` or a SAVEPOINT instead.
 
-Detect the specific conflict on `pgconn.PgError.ConstraintName`, not on
-SQLSTATE — `23505` covers every unique violation on the table, including the
-primary key.
+Detect the specific conflict on SQLSTATE `23505` and
+`pgconn.PgError.ConstraintName` together. Neither is enough alone.
+
+- `23505` covers every unique violation on the table, including the primary key.
+- Other errors can name the constraint too. An index that refuses a value over
+  its size limit can return `54000` with the same constraint name. Read as a lost
+  race, that error made an append retry until its context ended (MLM-1321).
 
 ## Typed-error contracts can depend on the isolation level
 
@@ -507,14 +511,14 @@ tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 Otherwise someone hardening the production pool to REPEATABLE READ breaks the
 error contract with every test still green.
 
-The event store's Append matches only `events_stream_version_key` when it maps
-a lost race. That covers its `ConcurrencyError` for a versioned append and its
-retry at expected version -1. Under SERIALIZABLE, a lost race can come back as
-`40001` instead. Neither path catches it. Reasoned from Postgres's serializable
-checks, not run. MLM-1046, 2026-12-01.
+The event store's Append maps a lost race only from a `23505` that names
+`events_stream_version_key`. That covers its `ConcurrencyError` for a versioned
+append and its retry at expected version -1. Under SERIALIZABLE, a lost race can
+come back as `40001` instead. Neither path catches it. Reasoned from Postgres's
+serializable checks, not run. MLM-1046, 2026-12-01.
 
-Append also matches `events_id_key`, and returns a `DuplicateEventIDError` for a
-repeated event ID (MLM-1312).
+Append also matches a `23505` that names `events_id_key`. For a repeated event
+ID it returns a `DuplicateEventIDError` (MLM-1312).
 
 ## A test of an isolation pin needs a pool that defaults to the other level
 

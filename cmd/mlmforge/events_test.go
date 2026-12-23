@@ -99,7 +99,7 @@ func TestEventsDeliver_PrintsEveryParkedEventAndFailsWhileOneIsFailed(t *testing
 	_, ids := seedEvents(t, "tree-a", "tree-a", "tree-b")
 	fail := []subscriberFor{answering("cases", func(_ context.Context, e platform.Event) error {
 		if e.Stream == "tree-a" {
-			return errors.New("line one\nline two")
+			return errors.New("line one\nline two\n")
 		}
 		return platform.ErrNotReady
 	})}

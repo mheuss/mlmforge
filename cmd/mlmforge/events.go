@@ -125,7 +125,7 @@ func printDelivery(stdout, stderr io.Writer, report platform.DeliveryReport, run
 	for _, p := range report.Open {
 		_, _ = fmt.Fprintf(stdout, "  %s event %s, key %q, position %d", p.State, p.EventID, p.Key, p.Position)
 		if p.LastError != "" {
-			first, rest, more := strings.Cut(p.LastError, "\n")
+			first, rest, more := strings.Cut(strings.TrimRight(p.LastError, "\n"), "\n")
 			_, _ = fmt.Fprintf(stdout, ", last error %q", first)
 			if more {
 				_, _ = fmt.Fprintf(stdout, " (%d more line(s) in table event_deliveries_parked, column last_error, event_id %s)",

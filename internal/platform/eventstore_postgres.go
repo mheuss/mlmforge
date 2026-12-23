@@ -49,7 +49,10 @@ func NewPostgresEventStore(pool *pgxpool.Pool) *PostgresEventStore {
 	return &PostgresEventStore{pool: pool}
 }
 
-// streamVersionTakenError reports an insert refused by events_stream_version_key.
+// uniqueViolation is the SQLSTATE of a duplicate value in a unique index.
+const uniqueViolation = "23505"
+
+// streamVersionTakenError reports an insert at a stream version that is already taken.
 type streamVersionTakenError struct {
 	version int64
 }
@@ -136,7 +139,8 @@ func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expe
 		if err != nil {
 			_ = br.Close()
 			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) {
+			// An index also names its constraint when it refuses a value that is too large.
+			if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
 				switch pgErr.ConstraintName {
 				case "events_stream_version_key":
 					return &streamVersionTakenError{version: startVersion + int64(i) + 1}

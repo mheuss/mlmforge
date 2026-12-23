@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2099 (Rust), 2295 (Go)
+**Test count:** 2099 (Rust), 2297 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -189,6 +189,8 @@
 - `tree add-root` and `tree place` refuse `--enrolled-at ""`. They used to accept it as the current time. Leaving the flag out still records the current time. (MLM-1311)
 - `tree reject-event` and `TreeWriter.Reject` refuse a reason that is not valid UTF-8 or holds a NUL byte. Invalid UTF-8 used to be stored with replacement characters. (MLM-1311)
 - The tree commands and `TreeWriter` refuse an ID with a stray character at each end. The two characters used to be dropped, and the ID between them was used. An ID in braces is still accepted. (MLM-1311)
+- The tree lock stays held when the database is set to close idle connections. The server could close the lock's connection while a command was still working. A second command could then change the same tree. The lock connection now turns off `idle_session_timeout`. That setting needs Postgres 14 or later. (MLM-1320)
+- Some stream names are too long for the database index. Saving an event to one at expected version -1 or 0 now returns the database's error. At -1 the save used to retry until its context ended. At 0 it used to return a `ConcurrencyError` that was not true. (MLM-1321)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

@@ -1648,7 +1648,7 @@ case errors.As(err, &refused) && refused.Code == networkengine.RefusalAlreadyThe
 case errors.As(err, &refused):
 	return showRefusal(refused.Code, err)
 case err != nil:
-	return fmt.Errorf("move %s: %w", user, err) // not the caller's fault
+	return fmt.Errorf("move %s: %w", user, err) // no code
 }
 if res.ProjectionErr != nil {
 	return res.ProjectionErr // appended, not observed projected

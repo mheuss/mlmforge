@@ -38,6 +38,7 @@ for _, c := range waiting {
 - `SponsorWaiting` covers only the direct sponsor. `tree place-from-tank` also refuses when its search up the line reaches a waiting sponsor before one who is in the tree. `--skip-waiting-sponsor` turns that off.
 - `Withdraw` closes a `refused_placement` case only. Its error wraps a `*CaseNotWithdrawableError` for a `tank` case or a closed one.
 - Nothing checks the admin a withdrawal names. The history records them as unverified.
+- A person placed at the first try has no case. If that placement is later rejected, they are in no tree and `ListOpen` leaves them out.
 - Cases are only as current as the last delivery. `platform.LastDelivery` says when that was.
 - Nothing deletes a case. MLM-781 decides how long to keep them.
 - Related: UC-PLATFORM-005, UC-NET-048.

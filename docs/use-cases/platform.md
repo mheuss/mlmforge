@@ -8,13 +8,15 @@ Use-cases for the Platform bounded context.
 - [UC-PLATFORM-002: Guard a package against float types](#uc-platform-002-guard-a-package-against-float-types)
 - [UC-PLATFORM-003: Read a UUID the way Postgres does](#uc-platform-003-read-a-uuid-the-way-postgres-does)
 - [UC-PLATFORM-004: Refuse text a Postgres TEXT column cannot store](#uc-platform-004-refuse-text-a-postgres-text-column-cannot-store)
+- [UC-PLATFORM-005: React to another context's saved events](#uc-platform-005-react-to-another-contexts-saved-events)
+- [UC-PLATFORM-006: Read saved events without missing one that commits late](#uc-platform-006-read-saved-events-without-missing-one-that-commits-late)
 
 ---
 
 ### UC-PLATFORM-001: Withhold a refused database connection string
 
 **Added:** Unreleased (HEU-867)
-**Files:** `internal/platform/connstring.go` (`ConnStringError`, `PreDriverError`, `keywordKeyError`, `afterPasswordError`, `rawPlusError`, `PgxConnStringError`, `migrateSchemeError`, `migrateDriverParseError`, `migrateConnStringError`), `internal/platform/migrate.go` (`openMigration`), `internal/platform/migrate_session.go` (`dialSession`), `cmd/mlmforge/sessiontimeouts.go` (`openTreePool`), `internal/networkengine/tree_lock_postgres.go` (`PostgresTreeLocker.Lock`), `cmd/mlmforge/resolve.go` (`resolveDBURL`), `internal/testutil/connstring.go` (`ConnStringCases`, `ResolveRefusedCases`, `ReachesDriverCases`, `RequireNoPasswordWindow`, `RequireNoDriverParseError`)
+**Files:** `internal/platform/connstring.go` (`ConnStringError`, `PreDriverError`, `keywordKeyError`, `afterPasswordError`, `rawPlusError`, `PgxConnStringError`, `migrateSchemeError`, `migrateDriverParseError`, `migrateConnStringError`), `internal/platform/migrate.go` (`openMigration`), `internal/platform/migrate_session.go` (`dialSession`), `cmd/mlmforge/sessiontimeouts.go` (`openTreePool`), `internal/networkengine/tree_lock_postgres.go` (`PostgresTreeLocker.Lock`), `internal/platform/delivery_lock.go` (`tryDeliveryLock`), `cmd/mlmforge/resolve.go` (`resolveDBURL`), `internal/testutil/connstring.go` (`ConnStringCases`, `ResolveRefusedCases`, `ReachesDriverCases`, `RequireNoPasswordWindow`, `RequireNoDriverParseError`)
 
 **Problem:** A driver that refuses a connection string often quotes it, or part of it, in its error. The password goes with it, to the terminal, to job logs, and to anything that walks the error chain.
 
@@ -113,5 +115,62 @@ if problem := platform.TextProblem(name); problem != "" {
 ```
 
 **Notes:** It checks a Go string bound for a `TEXT` column. Raw JSON bound for `jsonb` needs a different check, because a NUL arrives there as a `\u0000` escape rather than a byte. U+FFFD is valid UTF-8, so `TextProblem` accepts it.
+
+---
+
+### UC-PLATFORM-005: React to another context's saved events
+
+**Added:** Unreleased (MLM-1313)
+**Files:** `internal/platform/delivery.go` (`Subscriber`, `Deliverer`, `ErrNotReady`), `cmd/mlmforge/events.go` (`newEventsCmd`)
+
+**Problem:** A context has to act on events another context saved, without missing one and without one bad event stopping the rest.
+
+**Solution:** Define a `platform.Subscriber` and add it to the list in `newEventsCmd`. `Handle` returns nil when the event is handled. It returns `ErrNotReady` when the event cannot be handled yet, and any other error for a fault. Both kinds park the event, and later runs retry it before new events.
+
+**Usage:**
+```go
+func caseSubscriber(pool *pgxpool.Pool) platform.Subscriber {
+    return platform.Subscriber{
+        Name:       "operations-cases",
+        Categories: []string{"tree", "refusal"},
+        Handle: func(ctx context.Context, e platform.Event) error {
+            if !caughtUpTo(ctx, pool, e) {
+                return fmt.Errorf("event %s: %w", e.ID, platform.ErrNotReady)
+            }
+            return applyOnce(ctx, pool, e)
+        },
+    }
+}
+```
+
+**Notes:** `Handle` must accept the same event twice. The name is the saved position, so renaming a subscriber starts it from the first event. A first run also starts there. A category added later starts from the saved position instead.
+
+---
+
+### UC-PLATFORM-006: Read saved events without missing one that commits late
+
+**Added:** Unreleased (MLM-1313)
+**Files:** `internal/platform/interfaces.go` (`DeliverySource`), `internal/platform/eventstore_postgres.go`, `internal/platform/eventstore_memory.go`
+
+**Problem:** Two saves can overlap, and the one with the higher position can commit first. A reader that remembers the higher position never sees the lower one.
+
+**Solution:** `SafePosition` returns a position that no later save can land at or below. `ReadRange` reads the events in the given categories up to that position.
+
+**Usage:**
+```go
+upTo, err := source.SafePosition(ctx)
+if err != nil {
+	return err // try again later, not in a tight loop
+}
+events, err := source.ReadRange(ctx, []string{"tree"}, saved, upTo, batchSize)
+```
+
+**Notes:**
+- To act on another context's events, use UC-PLATFORM-005. It already does this.
+- Never save a position above `upTo`.
+- With a limit, a full batch can stop short of `upTo`. Save the last event's position then, not `upTo`.
+- In Postgres, `SafePosition` waits up to 2 seconds for open saves. New saves queue behind it.
+- Any code that inserts into the events table must take the shared append lock.
+- See "Safe Read Position" in `content/design-rationale/016-eventstore-design.md`.
 
 ---

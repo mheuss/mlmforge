@@ -454,6 +454,30 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 
 ---
 
+### ADR-028: Event Delivery
+
+**Status:** Accepted
+
+**Context:** ADR-010 has contexts react to each other's events, with at-least-once delivery, a dead letter list and alerting. Events were saved and nothing handed them to anyone (MLM-1313).
+
+**Decision:** `mlmforge events deliver` runs once and exits, and cron runs it. Each subscriber is defined in code, with a name, its stream categories and a `Handle` function. Platform saves how far each subscriber got. An event it cannot handle is parked, and later events with the same ordering key are parked behind it. The ordering key is the stream name after its first hyphen, which is the tree ID for a tree stream. A run delivers only up to a position that no later save can land under. Design rationale 016 records how it finds one.
+
+**Consequences:**
+- A crash between handling an event and saving the position delivers that event again. A `Handle` must accept the same event twice.
+- **Any code that inserts into `events` must take the shared append lock.** Delivery can skip an event saved without it.
+- A subscriber's name is its saved position. Renaming one starts it again from the first event.
+- A category added to an existing subscriber starts from the saved position. Its older events are never delivered to that subscriber.
+- One run per subscriber holds a session advisory lock on a connection of its own. If that connection drops, a second run can start. A run stops when the saved position is not the one it last read.
+- Open rows in `event_deliveries_parked` are the dead letter list. A run retries them key by key and stops each key at the first one still not handled. A run that finishes prints the ones that remain. Rows are never deleted.
+- The command exits 1 when a subscriber it ran has a `failed` row. A `not_ready` row is normal and does not change the exit code.
+- Nothing sends an alert. MLM-296 owns that. Until then, someone has to read the cron output.
+- A `Handle` that panics parks its event as `failed`, like any other fault.
+- A `Handle` that never returns holds its subscriber's lock. Every later run then says the lock is held and skips that subscriber, which does not change the exit code. No deadline applies to one event, so a `Handle` must return when its context ends.
+- `last_error` holds the text of the last failure. A row that moves from `failed` to `not_ready` keeps it.
+- The lock connection turns off `idle_session_timeout`, which needs Postgres 14 or later. It needs a direct or session-pooled connection, and a pooler must accept that startup parameter.
+
+---
+
 ## Context-Specific Development Guides
 
 For implementation patterns specific to a bounded context, see the relevant guide:
@@ -472,6 +496,7 @@ Common patterns used in this codebase.
 - **Context immutability:** Contexts are not directly mutable from outside. All mutations go through the owning context's command interface (ADR-006).
 - **EventStore interface:** Abstract interface for event persistence. Unified store for event sourcing (Network Engine) and domain events (all contexts). JSON envelope with opaque payload, category-ID stream naming, optimistic concurrency. Default implementation is PostgreSQL with pgx v5. Enterprise can swap in EventStoreDB or Kafka (ADR-016).
 - **Domain events for data flow:** Contexts announce facts about their domain via events. Interested consumers react. Producers don't depend on consumers (ADR-010).
+- **Event delivery:** A context that reacts to saved events registers a `platform.Subscriber`. `mlmforge events deliver` hands it the events in its categories, each at least once, in order within one stream key. An event it cannot handle holds back the later ones with that key (ADR-028).
 - **Configuration-as-data:** Compensation plans, rank definitions, and bonus rules are expressed as YAML/JSON data structures, not code.
 - **Configuration ownership:** Infrastructure config (SMTP, encryption, sessions) lives in Platform. Domain-specific business rules (autoship_notify_days, rank_check_promotion_only, minimum_commission_check) live in their owning context.
 - **Interface-driven design:** All cross-context communication goes through Go interfaces, enabling both in-process and remote implementations.

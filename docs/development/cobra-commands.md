@@ -76,5 +76,10 @@ step was not observed to finish.
 
    A rerun that finds a rejection already in the stream still requires `--reason`. It does not record the reason.
 5. `tree show-person` exits 0 when it showed the person, even when the stored tree is behind its saved events. The operation asked for is the lookup. It ran. Its output says how the two versions differ. It exits 1 when the tree does not exist, when the person is not in the tree, and on any other failure (MLM-1316).
+6. `events deliver` hands saved events to each subscriber (MLM-1313).
+   - It exits 0 when every subscriber it ran reached its end with no parked event in `failed`.
+   - It skips a subscriber whose lock another run holds. That does not change the exit code.
+   - It exits 0 when no subscriber is registered, and says so.
+   - It exits 1 when a subscriber it ran has a parked event in `failed`, when that run stopped early, or on any other error.
 
 The same rule gives 1 when a write command cannot confirm its append. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

@@ -1024,3 +1024,12 @@ node.depth`. With the check disabled, its tests failed. That made it read as
 pinned. With `<` changed to `<=`, every test still passed. No test held a
 sponsor at the same depth as its member. Commit `2803d202` added
 `validate_restored_rejects_a_sponsor_at_the_same_depth` to cover that case.
+
+## An overlay does not reach a test that reads source files
+
+`go test -overlay` changes what the compiler reads. It does not change what a
+test reads from disk. A test that walks the tree with `os.ReadFile` still sees
+the real files, so an overlay mutant passes without being checked.
+
+Edit a real file in a scratch copy to check that kind of test. MLM-1313 found
+this with `TestOnlyTheEventStoreInsertsIntoEvents`.

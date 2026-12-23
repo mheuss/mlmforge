@@ -75,13 +75,13 @@ var treeRefusalCommands = []struct {
 	flags []string
 }{
 	{"load", []string{"--tree-id", "t9", "--tree-type", "unilevel"}},
-	{"add-root", []string{"--tree-id", "t9", "--user-id", "u", "--sponsor-id", "u", "--tree-type", "unilevel"}},
-	{"place", []string{"--tree-id", "t9", "--user-id", "u", "--parent-id", "p", "--sponsor-id", "u"}},
-	{"remove", []string{"--tree-id", "t9", "--user-id", "u"}},
-	{"place-from-tank", []string{"--tree-id", "t9", "--user-id", "u"}},
-	{"drop-from-tank", []string{"--tree-id", "t9", "--user-id", "u"}},
-	{"move", []string{"--tree-id", "t9", "--user-id", "u", "--parent-id", "p"}},
-	{"reject-event", []string{"--tree-id", "t9", "--event-id", "e9", "--reason", "r"}},
+	{"add-root", []string{"--tree-id", "t9", "--user-id", "u", "--sponsor-id", "u", "--tree-type", "unilevel", "--admin-id", "a"}},
+	{"place", []string{"--tree-id", "t9", "--user-id", "u", "--parent-id", "p", "--sponsor-id", "u", "--admin-id", "a"}},
+	{"remove", []string{"--tree-id", "t9", "--user-id", "u", "--admin-id", "a", "--reason", "r"}},
+	{"place-from-tank", []string{"--tree-id", "t9", "--user-id", "u", "--admin-id", "a"}},
+	{"drop-from-tank", []string{"--tree-id", "t9", "--user-id", "u", "--admin-id", "a", "--reason", "r"}},
+	{"move", []string{"--tree-id", "t9", "--user-id", "u", "--parent-id", "p", "--admin-id", "a", "--reason", "r"}},
+	{"reject-event", []string{"--tree-id", "t9", "--event-id", "e9", "--admin-id", "a", "--reason", "r"}},
 	{"show-person", []string{"--tree-id", "t9", "--user-id", "u"}},
 }
 

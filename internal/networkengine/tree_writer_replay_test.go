@@ -14,11 +14,11 @@ func TestTreeWriter_LoadBuildsTheEngineInStreamOrder(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	w, _ := env.writer()
-	_, err := w.Place(context.Background(), PlaceRequest{TreeID: writerTree, UserID: writerChild,
+	_, err := w.Place(context.Background(), PlaceRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild,
 		ParentID: writerRoot, SponsorID: writerRoot, EnrolledAt: writeTime.Add(2 * time.Hour)})
 	require.NoError(t, err)
 	w, _ = env.writer()
-	_, err = w.Place(context.Background(), PlaceRequest{TreeID: writerTree, UserID: writerOther,
+	_, err = w.Place(context.Background(), PlaceRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerOther,
 		ParentID: writerRoot, SponsorID: writerRoot, EnrolledAt: writeTime.Add(time.Hour)})
 	require.NoError(t, err)
 
@@ -90,7 +90,7 @@ func TestTreeWriter_ALoadAfterARefusedRootRemovalKeepsTheRoot(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
 	w, _ := env.writer()
-	_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerRoot, RemovedAt: writeTime})
+	_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerRoot})
 	requireRefusal(t, err, policyCodeCannotRemoveRoot)
 
 	w, _ = env.writer()

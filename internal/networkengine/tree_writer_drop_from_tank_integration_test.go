@@ -12,9 +12,8 @@ import (
 )
 
 var (
-	matrixDroppedAt = writeTime.Add(8 * time.Hour)
-	dropOrphan      = testUserUUID(1007)
-	dropGhost       = testUserUUID(1008)
+	dropOrphan = testUserUUID(1007)
+	dropGhost  = testUserUUID(1008)
 )
 
 // matrixDrop drops user from tree's holding tank through a writer over engine,
@@ -23,7 +22,7 @@ func (it *writerIntegration) matrixDrop(t *testing.T, engine TreeRebuilder, tree
 	t.Helper()
 	ctx := context.Background()
 	res, err := it.matrixWriterOver(engine, NewMemorySnapshotStore()).DropFromTank(ctx,
-		TankDropRequest{TreeID: tree, UserID: user, DroppedAt: matrixDroppedAt})
+		TankDropRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user})
 	require.NoError(t, err, "dropping %s", user)
 	require.NoError(t, res.ProjectionErr, "projecting the drop of %s", user)
 	require.NoError(t, res.ReleaseErr, "unlocking after dropping %s", user)
@@ -99,7 +98,7 @@ func TestTreeWriterDropFromTank_DropsAUserPlaceFromTankRefuses(t *testing.T) {
 	row.sponsorID = ptr(dropGhost)
 	require.NoError(t, insertTank(ctx, it.store, row))
 	_, err := it.matrixWriterOver(it.engine(t), NewMemorySnapshotStore()).PlaceFromTank(ctx,
-		PlaceFromTankRequest{TreeID: tree, UserID: dropOrphan})
+		PlaceFromTankRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: dropOrphan})
 	requireRefusal(t, err, policyCodeNoSurvivingSponsor)
 
 	it.matrixDrop(t, it.engine(t), tree, dropOrphan, matrixFixtureVersion+1)
@@ -119,7 +118,7 @@ func TestTreeWriterDropFromTank_ADroppedUserCanBePlacedAgain(t *testing.T) {
 	it.matrixDrop(t, it.engine(t), tree, matrixA, matrixFixtureVersion+2)
 	enrolled := writeTime.Add(9 * time.Hour)
 
-	res, err := it.matrixWriterOver(it.engine(t), NewMemorySnapshotStore()).Place(ctx, PlaceRequest{TreeID: tree,
+	res, err := it.matrixWriterOver(it.engine(t), NewMemorySnapshotStore()).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree,
 		UserID: matrixA, ParentID: matrixX, SponsorID: matrixX, Position: intPtr(0), EnrolledAt: enrolled})
 
 	require.NoError(t, err)

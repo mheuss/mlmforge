@@ -21,6 +21,7 @@ func TestTreeWriter_TheEngineRefusesToMoveTheRoot(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			res, err := it.writer(t).AddRoot(ctx, AddRootRequest{
+				Actor: testActor, Reason: testReason,
 				TreeID: tc.tree, UserID: writerRoot, SponsorID: tc.sponsor, TreeType: treeTypeUnilevel, EnrolledAt: writeTime,
 			})
 			require.NoError(t, err)
@@ -32,7 +33,7 @@ func TestTreeWriter_TheEngineRefusesToMoveTheRoot(t *testing.T) {
 			require.NoError(t, res.ProjectionErr)
 			before := streamEvents(t, it.events, TreeStreamName(tc.tree))
 
-			_, err = it.writer(t).Move(ctx, MoveRequest{TreeID: tc.tree, UserID: writerRoot, ParentID: writerChild, MovedAt: writeTime})
+			_, err = it.writer(t).Move(ctx, MoveRequest{Actor: testActor, Reason: testReason, TreeID: tc.tree, UserID: writerRoot, ParentID: writerChild})
 
 			require.Error(t, err)
 			assert.Equal(t, engineCodeChangeStepRefused, engineCodeOf(err))
@@ -42,14 +43,11 @@ func TestTreeWriter_TheEngineRefusesToMoveTheRoot(t *testing.T) {
 	}
 }
 
-// moveAt must fall after every enrollment the move tests write.
-var moveAt = writeTime.Add(48 * time.Hour)
-
 // moveThrough moves user under parent through a writer over engine.
 func (it *writerIntegration) moveThrough(t *testing.T, engine TreeRebuilder, tree, user, parent string, position *int) {
 	t.Helper()
 	res, err := NewTreeWriter(it.events, it.store, it.snapshots, engine, NewPostgresTreeLocker(it.dsn)).Move(context.Background(),
-		MoveRequest{TreeID: tree, UserID: user, ParentID: parent, Position: position, MovedAt: moveAt})
+		MoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: parent, Position: position})
 	require.NoError(t, err, "moving %s", user)
 	require.NoError(t, res.ProjectionErr, "projecting the move of %s", user)
 	require.NoError(t, res.ReleaseErr, "unlocking after moving %s", user)
@@ -124,7 +122,7 @@ func TestTreeWriter_AMoveUnderItsOwnDownlineIsRefusedAndAppendsNothing(t *testin
 	before, err := it.events.ReadStream(ctx, TreeStreamName(tree), 1, 0)
 	require.NoError(t, err)
 
-	_, err = it.writer(t).Move(ctx, MoveRequest{TreeID: tree, UserID: s, ParentID: q, MovedAt: moveAt})
+	_, err = it.writer(t).Move(ctx, MoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: s, ParentID: q})
 
 	require.Error(t, err)
 	assert.Equal(t, engineCodeChangeStepRefused, engineCodeOf(err))
@@ -142,7 +140,7 @@ func TestTreeWriter_ABinaryRemovalRefusedForRoomSucceedsAfterAMove(t *testing.T)
 	it.binaryAddRoot(t, tree, binaryRoot)
 	it.binaryPlace(t, tree, binaryTwoLevels...)
 	w, _ := it.binaryWriter(t)
-	_, err := w.Remove(ctx, RemoveRequest{TreeID: tree, UserID: binaryL, RemovedAt: binaryRemovedAt})
+	_, err := w.Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: binaryL})
 	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit)
 	writing := it.engine(t)
 
@@ -154,7 +152,7 @@ func TestTreeWriter_ABinaryRemovalRefusedForRoomSucceedsAfterAMove(t *testing.T)
 	requireSameTree(t, writing, afterMove, tree, binaryRoot, treeTypeBinary)
 	retrying := it.engine(t)
 	res, err := NewTreeWriter(it.events, it.store, it.snapshots, retrying, NewPostgresTreeLocker(it.dsn)).
-		Remove(ctx, RemoveRequest{TreeID: tree, UserID: binaryL, RemovedAt: moveAt.Add(time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: binaryL})
 
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
@@ -170,7 +168,7 @@ func TestTreeWriter_AMatrixRemovalRefusedForRoomSucceedsAfterAMove(t *testing.T)
 	ctx := context.Background()
 	tree := testTreeUUID(12554)
 	it.matrixBuild(t, tree)
-	_, err := it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: matrixA, RemovedAt: matrixRemovedAt})
+	_, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixA})
 	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit)
 	writing := it.engine(t)
 
@@ -183,7 +181,7 @@ func TestTreeWriter_AMatrixRemovalRefusedForRoomSucceedsAfterAMove(t *testing.T)
 	requireSameTree(t, writing, afterMove, tree, matrixRoot, treeTypeMatrix)
 	retrying := it.engine(t)
 	res, err := it.matrixWriterOver(retrying, it.snapshots).
-		Remove(ctx, RemoveRequest{TreeID: tree, UserID: matrixA, RemovedAt: moveAt.Add(time.Hour)})
+		Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: matrixA})
 
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)

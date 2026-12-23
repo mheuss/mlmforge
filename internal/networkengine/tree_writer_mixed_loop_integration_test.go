@@ -76,17 +76,17 @@ func TestTreeWriter_AMixedParentAndSponsorLoopLoadsAndTakesWrites(t *testing.T) 
 				require.Equal(t, version, res.Version)
 			}
 
-			res, err := it.writer(t).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: u[1], SponsorID: u[1],
+			res, err := it.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: u[1], SponsorID: u[1],
 				TreeType: treeTypeMatrix, MatrixWidth: &matrixWidth, MatrixSpillover: &matrixSpillover, EnrolledAt: writeTime})
 			requireWritten(res, err, 1)
 			for n, p := range mixedLoopFixture() {
-				res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: p.user, ParentID: p.parent,
+				res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: p.user, ParentID: p.parent,
 					SponsorID: p.sponsor, Position: intPtr(p.slot), EnrolledAt: writeTime.Add(p.after)})
 				requireWritten(res, err, int64(n+2))
 			}
 			removing := it.engine(t)
-			res, err = it.matrixWriterOver(removing, it.snapshots).Remove(ctx, RemoveRequest{TreeID: tree, UserID: u[2],
-				RemovedAt: matrixRemovedAt, PruningMode: PruningPromoteEarliest})
+			res, err = it.matrixWriterOver(removing, it.snapshots).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: u[2],
+				PruningMode: PruningPromoteEarliest})
 			requireWritten(res, err, 8)
 			want := mixedLoopAfterRemoval()
 			matrixRequireState(t, removing, tree, want, "removing")
@@ -106,7 +106,7 @@ func TestTreeWriter_AMixedParentAndSponsorLoopLoadsAndTakesWrites(t *testing.T) 
 			requireSameTree(t, removing, loading, tree, u[1], treeTypeMatrix)
 
 			placing, counter, built := worker()
-			res, err = it.matrixWriterOver(counter, it.snapshots).Place(ctx, PlaceRequest{TreeID: tree, UserID: u[8],
+			res, err = it.matrixWriterOver(counter, it.snapshots).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: u[8],
 				ParentID: u[7], SponsorID: u[6], Position: intPtr(0), EnrolledAt: writeTime.Add(8 * time.Hour)})
 			requireWritten(res, err, 9)
 			built("placement")
@@ -114,8 +114,8 @@ func TestTreeWriter_AMixedParentAndSponsorLoopLoadsAndTakesWrites(t *testing.T) 
 			matrixRequireState(t, placing, tree, want, "placing")
 
 			removing, counter, built = worker()
-			res, err = it.matrixWriterOver(counter, it.snapshots).Remove(ctx, RemoveRequest{TreeID: tree, UserID: u[7],
-				RemovedAt: matrixRemovedAt.Add(2 * time.Hour), PruningMode: PruningPromoteEarliest})
+			res, err = it.matrixWriterOver(counter, it.snapshots).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: u[7],
+				PruningMode: PruningPromoteEarliest})
 			requireWritten(res, err, 10)
 			built("removal")
 			delete(want.Nodes, u[7])

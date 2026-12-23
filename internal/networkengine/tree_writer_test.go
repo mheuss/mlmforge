@@ -19,6 +19,7 @@ import (
 
 func unilevelRootRequest() AddRootRequest {
 	return AddRootRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: writerTree, UserID: writerRoot, SponsorID: writerRoot,
 		TreeType: treeTypeUnilevel, EnrolledAt: writeTime,
 	}
@@ -395,6 +396,7 @@ func TestTreeWriterLock_ReportsTheCallersCancellation(t *testing.T) {
 
 func placeRequest(user string, position *int) PlaceRequest {
 	return PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: writerTree, UserID: user, ParentID: writerRoot, SponsorID: writerRoot,
 		Position: position, EnrolledAt: writeTime,
 	}
@@ -409,7 +411,7 @@ func rejectedMatrixRoot(t *testing.T, env *writerEnv) {
 		TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: writeTime,
 	})
 	w, _ := env.writer()
-	res, err := w.Reject(context.Background(), RejectRequest{TreeID: writerTree, EventID: root.ID, Reason: "nil user id"})
+	res, err := w.Reject(context.Background(), RejectRequest{Actor: testActor, TreeID: writerTree, EventID: root.ID, Reason: "nil user id"})
 	require.NoError(t, err)
 	require.Equal(t, RejectOutcomeRejected, res.Outcome, "the retry returned %v", res.RetryErr)
 }
@@ -477,7 +479,7 @@ func TestTreeWriterRemove_RefusesAnEmptyStreamBeforeTheLock(t *testing.T) {
 	env := newWriterEnv()
 	w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), refusingLocker{t})
 
-	_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+	_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild})
 
 	require.EqualError(t, err, "remove "+writerChild+" from tree "+writerTree+": stream "+
 		TreeStreamName(writerTree)+" has no events")
@@ -518,8 +520,8 @@ func TestTreeWriterRemove_RefusesAMismatchedPruningModeBeforeTheLock(t *testing.
 			mustPlace(t, env, writerChild, position)
 			w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), refusingLocker{t})
 
-			_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild,
-				RemovedAt: writeTime, PruningMode: tc.mode})
+			_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild,
+				PruningMode: tc.mode})
 
 			require.EqualError(t, err, tc.want)
 			assert.Len(t, streamEvents(t, env.events, stream), 2)
@@ -549,10 +551,10 @@ func TestTreeWriterRemove_RecordsTheModeItWasAskedFor(t *testing.T) {
 			env := newWriterEnv()
 			mustAddRoot(t, env, tc.treeType)
 			mustPlace(t, env, writerChild, tc.position)
-			w, engine := env.writer()
+			w, engine := env.writer(withClock(at(writeTime)))
 
-			res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild,
-				RemovedAt: writeTime, PruningMode: tc.mode})
+			res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild,
+				PruningMode: tc.mode})
 
 			require.NoError(t, err)
 			require.NoError(t, res.ProjectionErr)
@@ -645,7 +647,7 @@ func TestTreeWriterCheck_EveryRefusalCodeLeavesTheStreamUnchanged(t *testing.T) 
 	}
 	placeAt := func(parent, sponsor string, position int) func(*TreeWriter) (WriteResult, error) {
 		return func(w *TreeWriter) (WriteResult, error) {
-			return w.Place(context.Background(), PlaceRequest{TreeID: writerTree, UserID: writerOther,
+			return w.Place(context.Background(), PlaceRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerOther,
 				ParentID: parent, SponsorID: sponsor, Position: &position, EnrolledAt: writeTime})
 		}
 	}
@@ -712,7 +714,7 @@ func TestTreeWriterRemove_ARemovalThePolicyRefusesIsNotCheckedAndAppendsNothing(
 			before := readWritten(t, env.events, env.store)
 			w, engine := env.writer()
 
-			_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: tc.user, RemovedAt: writeTime, PruningMode: tc.mode})
+			_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: tc.user, PruningMode: tc.mode})
 
 			requireRefusal(t, err, tc.code)
 			assert.ErrorContains(t, err, "plan the removal of "+tc.user+" from tree "+writerTree+": ")
@@ -734,7 +736,7 @@ func storeSponsorCutSnapshot(t *testing.T, env *writerEnv, treeType string) {
 	}
 	mustPlace(t, env, writerChild, childSlot)
 	w, engine := env.writer()
-	res, err := w.Place(context.Background(), PlaceRequest{TreeID: writerTree, UserID: writerOther,
+	res, err := w.Place(context.Background(), PlaceRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerOther,
 		ParentID: writerRoot, SponsorID: writerChild, Position: otherSlot, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
@@ -758,7 +760,7 @@ func TestTreeWriterRemove_DropsAStoredSnapshotWithASponsorlessMemberAndRemovesFr
 			storeSponsorCutSnapshot(t, env, treeType)
 			w, engine := env.writer()
 
-			res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+			res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild})
 
 			require.NoError(t, err)
 			require.NoError(t, res.ProjectionErr)
@@ -782,7 +784,7 @@ func TestTreeWriterRemove_AUserTheTreeDoesNotHoldIsNotPlannedAndAppendsNothing(t
 			mustAddRoot(t, env, treeType)
 			w, engine := env.writer()
 
-			_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerOther, RemovedAt: writeTime, PruningMode: mode})
+			_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerOther, PruningMode: mode})
 
 			require.Equal(t, engineCodeUserNotFound, engineCodeOf(err), "%v", err)
 			assert.ErrorContains(t, err, "nothing was appended")
@@ -976,7 +978,7 @@ func TestTreeWriterCatchUp_SkipsAProjectedRemoval(t *testing.T) {
 	mustAddRoot(t, env, treeTypeUnilevel)
 	mustPlace(t, env, writerChild, nil)
 	w, _ := env.writer()
-	removed, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+	removed, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild})
 	require.NoError(t, err)
 	require.NoError(t, removed.ProjectionErr)
 	next, _ := env.writer()
@@ -1265,7 +1267,7 @@ func TestTreeWriterRemove_AUnilevelMemberWithChildrenAttachesThemToItsParent(t *
 	require.NoError(t, err)
 	w, engine := env.writer()
 
-	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+	res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild})
 
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
@@ -1303,7 +1305,7 @@ func TestTreeWriterRemove_ABinaryMemberWhoseChildrenDoNotFitIsRefusedAndAppendsN
 	before := readWritten(t, env.events, env.store)
 	w, engine := env.writer()
 
-	_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+	_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild})
 
 	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit,
 		"cannot remove "+writerChild+": 2 children ("+a+" in slot 0, "+b+" in slot 1) need a slot under "+writerRoot+
@@ -1329,7 +1331,7 @@ func TestTreeWriterRemove_AMatrixMemberWhoseChildrenDoNotFitIsRefusedWithNoMode(
 	before := readWritten(t, env.events, env.store)
 	w, engine := env.writer()
 
-	_, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: writerChild, RemovedAt: writeTime})
+	_, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerChild})
 
 	requireRefusal(t, err, policyCodeRemovalDownlineDoesNotFit,
 		"cannot remove "+writerChild+": 2 children ("+a+" in slot 0, "+b+" in slot 1) need a slot under "+writerRoot+

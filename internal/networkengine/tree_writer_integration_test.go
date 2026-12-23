@@ -61,6 +61,7 @@ func (it *writerIntegration) writer(t *testing.T) *TreeWriter {
 func (it *writerIntegration) addUnilevelRoot(t *testing.T, tree, root string) {
 	t.Helper()
 	res, err := it.writer(t).AddRoot(context.Background(), AddRootRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: root, SponsorID: root, TreeType: treeTypeUnilevel, EnrolledAt: writeTime,
 	})
 	require.NoError(t, err)
@@ -142,7 +143,7 @@ func assertTwoWritersSerialise(t *testing.T, it *writerIntegration, firstTreeID,
 	w2 := NewTreeWriter(it.events, &loggingStore{TreeStore: it.store, log: log, name: "w2"}, it.snapshots,
 		it.engine(t), &loggingLocker{TreeLocker: NewPostgresTreeLocker(it.dsn), log: log, name: "w2"})
 	place := func(w *TreeWriter, tree, user string, out chan error) {
-		res, err := w.Place(ctx, PlaceRequest{TreeID: tree, UserID: user, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
+		res, err := w.Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
 		if err == nil {
 			err = errors.Join(res.ProjectionErr, res.ReleaseErr)
 		}
@@ -184,6 +185,7 @@ func TestTreeWriter_RootPlacementAndRemoval(t *testing.T) {
 	tree, root, child := testTreeUUID(301), testUserUUID(1), testUserUUID(2)
 
 	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: root, SponsorID: root, TreeType: treeTypeUnilevel, EnrolledAt: writeTime,
 	})
 	require.NoError(t, err)
@@ -191,6 +193,7 @@ func TestTreeWriter_RootPlacementAndRemoval(t *testing.T) {
 	assert.Equal(t, int64(1), added.Version)
 
 	placed, err := it.writer(t).Place(ctx, PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: child, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(time.Hour),
 	})
 	require.NoError(t, err)
@@ -202,7 +205,7 @@ func TestTreeWriter_RootPlacementAndRemoval(t *testing.T) {
 	require.NotNil(t, row)
 	assert.Equal(t, 1, row.Depth)
 
-	removed, err := it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: child, RemovedAt: writeTime.Add(2 * time.Hour)})
+	removed, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: child})
 	require.NoError(t, err)
 	require.NoError(t, removed.ProjectionErr)
 	assert.Equal(t, int64(3), removed.Version)
@@ -231,6 +234,7 @@ func TestTreeWriter_MatrixPlacementAtAnExplicitSlot(t *testing.T) {
 	tree, root, child, other := testTreeUUID(302), testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	width, spillover := 3, "breadth_first"
 	_, err := it.writer(t).AddRoot(ctx, AddRootRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: root, SponsorID: root, TreeType: treeTypeMatrix,
 		MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: writeTime,
 	})
@@ -238,6 +242,7 @@ func TestTreeWriter_MatrixPlacementAtAnExplicitSlot(t *testing.T) {
 
 	slot := 2
 	placed, err := it.writer(t).Place(ctx, PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: child, ParentID: root, SponsorID: root, Position: &slot, EnrolledAt: writeTime,
 	})
 	require.NoError(t, err)
@@ -250,6 +255,7 @@ func TestTreeWriter_MatrixPlacementAtAnExplicitSlot(t *testing.T) {
 
 	first, third := 1, testUserUUID(4)
 	next, err := it.writer(t).Place(ctx, PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: third, ParentID: root, SponsorID: root, Position: &first, EnrolledAt: writeTime,
 	})
 	require.NoError(t, err)
@@ -258,6 +264,7 @@ func TestTreeWriter_MatrixPlacementAtAnExplicitSlot(t *testing.T) {
 
 	past := 3
 	_, err = it.writer(t).Place(ctx, PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: other, ParentID: root, SponsorID: root, Position: &past, EnrolledAt: writeTime,
 	})
 	requireStepRefusal(t, err, "INVALID_POSITION")
@@ -273,6 +280,7 @@ func TestTreeWriter_RefusesWhatTheEngineRefuses(t *testing.T) {
 	it.addUnilevelRoot(t, tree, root)
 
 	_, err := it.writer(t).Place(ctx, PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: root, ParentID: root, SponsorID: root, EnrolledAt: writeTime,
 	})
 
@@ -323,7 +331,7 @@ func TestTreeWriter_ProjectsAnUnprojectedEventBeforeAppending(t *testing.T) {
 		&loggingStore{TreeStore: it.store, log: log, name: "w"}, it.snapshots,
 		it.engine(t), NewPostgresTreeLocker(it.dsn))
 
-	res, err := w.Place(ctx, PlaceRequest{TreeID: tree, UserID: other, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
+	res, err := w.Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: other, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
 
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
@@ -350,10 +358,10 @@ func TestTreeWriter_CompletesOnAOneConnectionPool(t *testing.T) {
 
 	writes := []func(*TreeWriter) (WriteResult, error){
 		func(w *TreeWriter) (WriteResult, error) {
-			return w.AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: root, SponsorID: root, TreeType: treeTypeUnilevel, EnrolledAt: writeTime})
+			return w.AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: root, SponsorID: root, TreeType: treeTypeUnilevel, EnrolledAt: writeTime})
 		},
 		func(w *TreeWriter) (WriteResult, error) {
-			return w.Place(ctx, PlaceRequest{TreeID: tree, UserID: testUserUUID(2), ParentID: root, SponsorID: root, EnrolledAt: writeTime})
+			return w.Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: testUserUUID(2), ParentID: root, SponsorID: root, EnrolledAt: writeTime})
 		},
 	}
 	for i, write := range writes {
@@ -370,9 +378,10 @@ func TestTreeWriter_RefusesToRemoveOrReplaceTheRoot(t *testing.T) {
 	tree, first, second := testTreeUUID(308), testUserUUID(1), testUserUUID(2)
 	it.addUnilevelRoot(t, tree, first)
 
-	_, err := it.writer(t).Remove(ctx, RemoveRequest{TreeID: tree, UserID: first, RemovedAt: writeTime.Add(time.Hour)})
+	_, err := it.writer(t).Remove(ctx, RemoveRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: first})
 	requireRefusal(t, err, policyCodeCannotRemoveRoot)
 	_, err = it.writer(t).AddRoot(ctx, AddRootRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: second, SponsorID: second, TreeType: treeTypeUnilevel, EnrolledAt: writeTime.Add(2 * time.Hour),
 	})
 	requireStepRefusal(t, err, engineCodeRootAlreadyExists)

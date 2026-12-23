@@ -29,7 +29,7 @@ func refuseThenReject(t *testing.T, it *writerIntegration, foreign platform.Even
 	require.NoError(t, err)
 	assert.Equal(t, foreign.Version-1, projected, "the refused event moved the projected version")
 
-	rejected, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: next.TreeID, EventID: foreign.ID, Reason: "tree type disagrees with the stream"})
+	rejected, err := it.writer(t).Reject(ctx, RejectRequest{Actor: testActor, TreeID: next.TreeID, EventID: foreign.ID, Reason: "tree type disagrees with the stream"})
 	require.NoError(t, err)
 	assert.Equal(t, RejectOutcomeRejected, rejected.Outcome)
 	assert.ErrorIs(t, rejected.RetryErr, ErrUnprojectableEvent)
@@ -47,6 +47,7 @@ func placeUnilevelChild(t *testing.T, it *writerIntegration, tree, root, child s
 	t.Helper()
 	it.addUnilevelRoot(t, tree, root)
 	placed, err := it.writer(t).Place(context.Background(), PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: child, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, placed.ProjectionErr)
@@ -59,7 +60,7 @@ func TestTreeWriter_AForeignRemovalLabelledBinaryOnAUnilevelStreamIsRefusedAndRe
 	foreign := appendForeign(t, it, tree, EventTypeNodesChanged, removalIn(tree, treeTypeBinary, a))
 
 	refuseThenReject(t, it, foreign,
-		PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(3 * time.Hour)},
+		PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(3 * time.Hour)},
 		LoadRequest{TreeID: tree, TreeType: treeTypeUnilevel})
 
 	assert.Empty(t, removalStamp(t, it.store, tree, a), "the refused removal stamped a row")
@@ -73,7 +74,7 @@ func TestTreeWriter_AForeignRemovalLabelledMatrixOnAUnilevelStreamIsRefusedAndRe
 	foreign := appendForeign(t, it, tree, EventTypeNodesChanged, removalIn(tree, treeTypeMatrix, a))
 
 	refuseThenReject(t, it, foreign,
-		PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(3 * time.Hour)},
+		PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(3 * time.Hour)},
 		LoadRequest{TreeID: tree, TreeType: treeTypeUnilevel})
 
 	assert.Empty(t, removalStamp(t, it.store, tree, a), "the refused removal stamped a row")
@@ -85,18 +86,18 @@ func TestTreeWriter_AForeignRemovalWithNoTreeTypeOnAMatrixStreamIsRefusedAndReje
 	ctx := context.Background()
 	tree, root, a, x := testTreeUUID(9422), testUserUUID(1), testUserUUID(2), testUserUUID(7)
 	width, spillover := 2, "breadth_first"
-	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{TreeID: tree, UserID: root, SponsorID: root,
+	added, err := it.writer(t).AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: root, SponsorID: root,
 		TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover, EnrolledAt: writeTime})
 	require.NoError(t, err)
 	require.NoError(t, added.ProjectionErr)
-	placedA, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: a, ParentID: root, SponsorID: root,
+	placedA, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: a, ParentID: root, SponsorID: root,
 		Position: intPtr(0), EnrolledAt: writeTime.Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, placedA.ProjectionErr)
 	foreign := appendForeign(t, it, tree, EventTypeNodesChanged, removalIn(tree, "", a))
 
 	refuseThenReject(t, it, foreign,
-		PlaceRequest{TreeID: tree, UserID: x, ParentID: root, SponsorID: root, Position: intPtr(1),
+		PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: x, ParentID: root, SponsorID: root, Position: intPtr(1),
 			EnrolledAt: writeTime.Add(3 * time.Hour)},
 		LoadRequest{TreeID: tree, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover})
 
@@ -114,7 +115,7 @@ func TestTreeWriter_AForeignPlacementLabelledBinaryOnAUnilevelStreamIsRefusedAnd
 		EnrolledAt: writeTime.Add(time.Hour)})
 
 	refuseThenReject(t, it, foreign,
-		PlaceRequest{TreeID: tree, UserID: y, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(2 * time.Hour)},
+		PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: y, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(2 * time.Hour)},
 		LoadRequest{TreeID: tree, TreeType: treeTypeUnilevel})
 
 	row, err := it.store.GetNodeIncludingRemoved(ctx, tree, x)
@@ -131,7 +132,7 @@ func TestTreeWriterReject_RefusesAMismatchedRemovalTheStoreAlreadyStamped(t *tes
 	foreign := appendForeign(t, it, tree, EventTypeNodesChanged, removalIn(tree, treeTypeBinary, a))
 	require.NoError(t, it.store.ProjectChange(ctx, tree, RemovalProjection{Users: []string{a}}, foreign.ID, foreign.Version))
 
-	res, err := it.writer(t).Reject(ctx, RejectRequest{TreeID: tree, EventID: foreign.ID, Reason: "stamped before the check"})
+	res, err := it.writer(t).Reject(ctx, RejectRequest{Actor: testActor, TreeID: tree, EventID: foreign.ID, Reason: "stamped before the check"})
 
 	require.ErrorContains(t, err, "returned an error that is not one reject-event accepts as evidence; nothing was appended")
 	assert.Empty(t, res.Outcome)

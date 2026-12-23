@@ -50,7 +50,6 @@ func (p *panicAt) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQ
 
 func (p *panicAt) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
-// TestCaseSubscriber_APanicInTheMiddleOfAChangeReleasesItsConnection panics in turn at each statement of a change that names a case table.
 func TestCaseSubscriber_APanicInTheMiddleOfAChangeReleasesItsConnection(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")

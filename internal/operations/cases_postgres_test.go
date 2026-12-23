@@ -252,7 +252,6 @@ func TestPostgresCases_ANoticeWithNoActorRecordsNone(t *testing.T) {
 	assert.Equal(t, []CaseEntry{{Kind: EntryTanked, EventID: eventN(1), HappenedAt: caseTime.Add(time.Hour)}}, entries)
 }
 
-// TestPostgresCases_HandlingNoticesAgainChangesNothing replays a history from its first notice after every step.
 func TestPostgresCases_HandlingNoticesAgainChangesNothing(t *testing.T) {
 	s, pool := newTestCases(t)
 	history := []CaseNotice{
@@ -286,7 +285,6 @@ func TestPostgresCases_EachEntryNamesThePersonOfItsCase(t *testing.T) {
 		n.UserID = userN(person)
 		return n
 	}
-	// Event 1 tanks three people. Later events touch each of them.
 	handleAll(t, s, about(notice(EntryTanked, 1), 1), about(notice(EntryTanked, 1), 2), about(notice(EntryTanked, 1), 3),
 		about(notice(EntryPlaced, 2), 1), undone(3, 2), about(notice(EntryDropped, 4), 2), about(notice(EntryRefused, 5), 3),
 		about(notice(EntryRefused, 6), 4))

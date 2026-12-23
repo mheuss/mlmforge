@@ -12,8 +12,8 @@ Read this first if you are new. Then follow the links.
 
 ## Context Wiring Today
 
-MLMForge is a modular monolith. Eight bounded contexts live under `internal/`,
-but only Network Engine and Platform are mostly built. Operations implements one
+MLMForge is a modular monolith. Eight bounded contexts live under `internal/`.
+Only Network Engine and Platform are mostly built. Operations implements one
 of its interfaces. The rest are interface and type declarations waiting to be
 built.
 
@@ -52,7 +52,7 @@ Nothing imports any of them.
 
 Operations is green for `CaseManager`. Its other interfaces have no
 implementation. `cmd/mlmforge` turns Network Engine's notices into the ones
-Operations takes, so neither package imports the other.
+Operations takes. Neither package imports the other.
 
 Edges are the non-test imports reported by `go list`. Both
 cross-context edges point at Platform. Network Engine and Operations import it.

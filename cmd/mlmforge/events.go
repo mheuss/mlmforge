@@ -119,7 +119,8 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarge
 	return errors.Join(errs...)
 }
 
-// connectPool opens a pool to target, changed by configure, and checks that it can reach the database.
+// connectPool opens a pool to target and checks that it can reach the database.
+// configure can change the pool's settings.
 func connectPool(ctx context.Context, target dbTarget, configure ...func(*pgxpool.Config)) (*pgxpool.Pool, error) {
 	pool, err := openTreePool(ctx, target.url, nil, configure...)
 	if err != nil {

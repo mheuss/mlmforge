@@ -75,8 +75,8 @@ func (s *PostgresCases) Handle(ctx context.Context, n CaseNotice) error {
 		if err != nil || c == nil {
 			return err
 		}
-		// The entry decides, so it is saved before the case changes. A
-		// repeated notice also loses the case caseFor just opened for it.
+		// The entry shows whether the notice is new, so it is saved before the case
+		// changes. A repeated notice also loses the case caseFor just opened for it.
 		added, err := addEntry(ctx, tx, *c, n)
 		if err != nil {
 			return err
@@ -136,7 +136,7 @@ func openCase(ctx context.Context, tx pgx.Tx, n CaseNotice) (*lockedCase, error)
 	}
 }
 
-// lockCase locks and returns the case where matches, or nil when none does.
+// lockCase locks and returns the case that the where clause matches, or nil when none does.
 func lockCase(ctx context.Context, tx pgx.Tx, where string, args ...any) (*lockedCase, error) {
 	var c lockedCase
 	err := tx.QueryRow(ctx, lockedColumns+where+` FOR UPDATE`, args...).Scan(&c.id, &c.userID, &c.kind, &c.outcome, &c.position)
@@ -264,7 +264,7 @@ func (s *PostgresCases) Withdraw(ctx context.Context, caseID string, by CaseActo
 		if c.outcome != "" || c.kind != CaseRefusedPlacement {
 			return &CaseNotWithdrawableError{CaseID: id, Kind: c.kind, Outcome: c.outcome}
 		}
-		// One reading, taken after the lock, for the entry and the case.
+		// Read the clock after the lock. The entry and the case share this time.
 		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&n.EventAt); err != nil {
 			return fmt.Errorf("read the clock: %w", err)
 		}

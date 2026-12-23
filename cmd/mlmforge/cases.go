@@ -191,7 +191,7 @@ func printCase(out io.Writer, c operations.Case, entries []operations.CaseEntry)
 	return err
 }
 
-// writeCase writes the lines a list and a single case share.
+// writeCase writes the lines that describe one case.
 func writeCase(b *strings.Builder, c operations.Case) {
 	line := func(label, value string) { fmt.Fprintf(b, "%s: %s\n", label, value) }
 	line("case", c.ID)

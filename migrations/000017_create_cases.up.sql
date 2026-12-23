@@ -1,5 +1,5 @@
 -- One row per wait for a place in a tree. closed_at is null while the case is
--- open. closed_by_event_id is null on a withdrawn case.
+-- open. closed_by_event_id is null while it is open and when it was withdrawn.
 CREATE TABLE cases (
     id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     kind               TEXT NOT NULL CHECK (kind IN ('tank', 'refused_placement')),

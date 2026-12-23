@@ -13,9 +13,9 @@ Use-cases for the Operations bounded context.
 **Added:** Unreleased (MLM-1314)
 **Files:** `internal/operations/interfaces.go` (`CaseManager`), `internal/operations/cases.go`, `internal/operations/cases_postgres.go`, `cmd/mlmforge/casesubscriber.go`, `cmd/mlmforge/cases.go`
 
-**Problem:** An admin has to see everyone who is waiting for a place, across all trees, and how each wait ended.
+**Problem:** An admin has to see everyone waiting for a place in any tree and how each wait ended.
 
-**Solution:** `CaseManager` keeps one open case per person per tree, with a history. `Handle` takes a notice and opens, updates, closes or reopens the case it belongs to. `mlmforge events deliver` feeds it from tree and refusal events, and `mlmforge cases` lists, shows and withdraws cases.
+**Solution:** `CaseManager` keeps one open case per person per tree, with a history. `mlmforge events deliver` turns tree and refusal events into notices for `Handle`, which opens, updates, closes or reopens cases. `mlmforge cases` lists, shows and withdraws them.
 
 **Usage:**
 ```go

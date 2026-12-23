@@ -79,7 +79,7 @@ func (e caseEnv) refuse(t *testing.T, user int) string {
 	return e.lastEvent(t, networkengine.RefusalStreamName(e.tree)).ID
 }
 
-// runRoot runs one command of the whole tree over the test database.
+// runRoot runs one command from the root command over the test database.
 func runRoot(args ...string) (stdout, stderr string, err error) {
 	return executeRootCaptured(append(args, "--db-url", pgContainer.DSN)...)
 }
@@ -145,7 +145,6 @@ func TestCases_ARemovalIntoTheTankListsOneCasePerPerson(t *testing.T) {
 	assert.Contains(t, list(t, "--event-id", uuid.NewString()), "open cases: 0\n")
 }
 
-// TestCasesList_ReadsTheDeliveryTimeBeforeTheCases finishes a delivery while the command waits for the cases.
 func TestCasesList_ReadsTheDeliveryTimeBeforeTheCases(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
@@ -269,7 +268,6 @@ func TestCases_APlacementUnderAnAbsentSponsorListsAndCanBeWithdrawn(t *testing.T
 	assert.NotEqual(t, id, onlyCaseID(t, list(t)), "a refusal after the withdrawal opens a new case")
 }
 
-// TestCases_ARefusedPersonAddedAsRootIsNoLongerWaiting empties a tree by rejecting its only root.
 func TestCases_ARefusedPersonAddedAsRootIsNoLongerWaiting(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
@@ -360,7 +358,6 @@ func TestCases_AStuckTreeDoesNotHoldUpAnother(t *testing.T) {
 	assert.Contains(t, listed, "opened by event: "+removal+"\n")
 }
 
-// TestCases_APlacementRejectedAfterDeliveryReopensTheCase stores a placement that replay refuses, delivers it, and rejects it.
 func TestCases_APlacementRejectedAfterDeliveryReopensTheCase(t *testing.T) {
 	env := newCaseEnv(t, 1318)
 	env.tank(t, personB)

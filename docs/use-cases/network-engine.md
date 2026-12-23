@@ -1626,7 +1626,7 @@ if err != nil {
 - A retry with the same request ID tries the write again. It can succeed. If it is refused again, the first refusal stands.
 - Use one request ID for one request. Suppose a second request reuses it on the same tree and is refused with a stored code. It then reports the first request's refusal as its own.
 - Suppose an event on another stream already holds the request ID, and the write is refused with a stored code. The write then returns a `RefusalNotRecordedError` that wraps `DuplicateEventIDError`. Only a retry with a new request ID can store the refusal.
-- `mlmforge cases list` shows the person a stored `SPONSOR_NOT_IN_TREE` or `NO_SURVIVING_SPONSOR` left waiting, after the next delivery. Read any stored refusal with `EventStore.ReadStream` on the stream `RefusalStreamName` returns.
+- A stored `SPONSOR_NOT_IN_TREE` or `NO_SURVIVING_SPONSOR` refusal leaves a person waiting. `mlmforge cases list` shows them after the next delivery. Read any stored refusal with `EventStore.ReadStream` on the stream `RefusalStreamName` returns.
 - `SponsorID` in the payload is absent when no sponsor is recorded for the person.
 - Related: UC-NET-028, UC-NET-040, UC-NET-041, UC-NET-044, UC-NET-047, UC-NET-048.
 
@@ -1681,7 +1681,7 @@ if res.ProjectionErr != nil {
 
 **Problem:** Another context has to react when a person starts or stops waiting for a place, without reading tree payloads or tree tables.
 
-**Solution:** `NoticeReader.Notices` takes one saved event and returns a `Notice` for each person it affects. A removal does not list who it sent to the holding tank, so the reader gets them from the `holding_tank` rows that the event made.
+**Solution:** `NoticeReader.Notices` takes one saved event and returns a `Notice` for each person it affects. A removal does not list who it sent to the holding tank. The reader gets them from the `holding_tank` rows that the event made.
 
 **Usage:**
 ```go
@@ -1700,7 +1700,7 @@ sub := platform.Subscriber{
 ```
 
 **Notes:**
-- Pass the error on as it is, so the delivery loop can see `platform.ErrNotReady`.
+- Pass the error on as it is. The delivery loop can then see `platform.ErrNotReady`.
 - An event that the next event on its stream rejects gives no notice. A rejection gives `NoticeUndone`, which names the rejected event and no person.
 - An event type the reader does not know is an error. When you add a type, decide what notice it gives, or that it gives none.
 - A person added as a tree's root gets `NoticePlaced` too.

@@ -109,8 +109,7 @@ type CaseFilter struct {
 	OpenedByEventID string
 }
 
-// ErrCaseNotFound means no case has the ID asked for. Use errors.Is to check
-// for this error.
+// ErrCaseNotFound means no case has the ID asked for.
 var ErrCaseNotFound = errors.New("no case has this ID")
 
 // CaseNotWithdrawableError reports a case that cannot be withdrawn as it is.

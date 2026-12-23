@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newRacingCases returns a store whose sessions default to isolation and share
-// an application name, that name, and a plain pool.
+// newRacingCases returns a store, its sessions' application name and a plain
+// pool. The store's sessions default to isolation.
 func newRacingCases(t *testing.T, isolation string) (*PostgresCases, string, *pgxpool.Pool) {
 	t.Helper()
 	_, plain := newTestCases(t)

@@ -1140,7 +1140,7 @@ Two checks come first for an event on a tree stream:
 
 **Do not return an empty list for a type the reader does not know.**
 
-That would count the event as handled, and nothing would deliver it again. With an error, the event parks as `failed`. Later events for its tree wait behind it. Each run of `events deliver` tries it again, so it goes through once the reader knows the type.
+That would count the event as handled. Nothing would deliver it again. With an error, the event parks as `failed`. Later events for its tree wait behind it. Each run of `events deliver` tries it again. It goes through once the reader knows the type.
 
 A new `EventType` constant needs a case in the reader. `TestNoticeReader_KnowsEveryEventTypeOfThePackage` fails without one.
 

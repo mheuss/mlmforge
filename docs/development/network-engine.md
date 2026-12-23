@@ -1030,7 +1030,7 @@ Each write holds a per-tree Postgres advisory lock from before the load until pr
 - Every tree ID is canonicalised before it names a stream or a lock. Two spellings of one ID would otherwise name two streams and two locks.
 - The lock sits on a connection of its own, outside the stores' pool. On a one-connection pool, a lock holding the pool's only connection would deadlock the stores.
 - The lock is session-scoped. A writer that crashes drops its connection. The lock goes with it.
-- The lock connection turns off `idle_session_timeout`. This stops the server from ending an idle lock session and dropping its lock (MLM-1320). That setting needs Postgres 14 or later. A pooler must accept it as a startup parameter.
+- The lock connection turns off `idle_session_timeout`. This stops the server from ending an idle lock session and dropping its lock (MLM-1320). The tree lock therefore needs Postgres 14 or later. An older server refuses the connection. A pooler must pass the setting through to the server as a startup parameter.
 - The lock needs a direct Postgres session. Behind a pooler in transaction mode, the lock and the unlock can run on different server sessions. Then the lock excludes nothing.
 - The writer does not re-check the lock while it holds it. If the server ends the lock's session mid-write, another writer can take the lock. The first writer learns of it only at unlock, as `ReleaseErr`.
 - A test that simulates a lost lock ends the lock's backend with `pg_terminate_backend(pid, timeout)`. The one-argument form returns once the signal is sent, not once the backend has exited. The waiting form returns false if the backend outlives the timeout.

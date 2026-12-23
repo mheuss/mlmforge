@@ -491,9 +491,9 @@ Detect the specific conflict on SQLSTATE `23505` and
 `pgconn.PgError.ConstraintName` together. Neither is enough alone.
 
 - `23505` covers every unique violation on the table, including the primary key.
-- Other errors name the constraint too. An index that refuses a value over its
-  size limit returns `54000` with the same constraint name. Read as a lost race,
-  that error made an append retry until its context ended (MLM-1321).
+- Other errors can name the constraint too. An index that refuses a value over
+  its size limit can return `54000` with the same constraint name. Read as a lost
+  race, that error made an append retry until its context ended (MLM-1321).
 
 ## Typed-error contracts can depend on the isolation level
 

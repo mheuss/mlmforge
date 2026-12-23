@@ -67,6 +67,8 @@ fn dispatch(state: &mut WorkerState, request: &Request) -> Response {
         "apply_stream_change" => {
             handlers::stream_change::handle_apply_stream_change(state, request)
         }
+        "get_streamline_view" => handlers::streamline::handle_get_streamline_view(state, request),
+        "get_streamline" => handlers::streamline::handle_get_streamline(state, request),
         "streamline_add_member" => {
             handlers::streamline::handle_streamline_add_member(state, request)
         }
@@ -427,6 +429,8 @@ mod tests {
             "cycle_events": [],
             "steps": [],
             "event_id": "e-2",
+            "user_ids": [],
+            "include_recruits": false,
         });
 
         for op in [
@@ -449,6 +453,8 @@ mod tests {
             "calculate_streamline",
             "check_stream_change",
             "apply_stream_change",
+            "get_streamline_view",
+            "get_streamline",
         ] {
             let resp = dispatch(&mut state, &req(op, params.clone()));
             assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
@@ -1497,6 +1503,105 @@ mod tests {
                     message(&empty)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn get_streamline_view_answers_the_people_it_finds() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        let stream = |owned: bool| serde_json::json!([{"id": 1, "owned": owned, "frozen": false, "created_at": 1, "member_count": 2}]);
+
+        let mut view = |user_ids: serde_json::Value, include_recruits: bool| {
+            let params = serde_json::json!({
+                "structure": "s", "user_ids": user_ids, "include_recruits": include_recruits,
+            });
+            let resp = dispatch(&mut state, &req("get_streamline_view", params));
+            assert_ok(&resp);
+            wire(&resp)["result"].clone()
+        };
+
+        assert_eq!(
+            view(serde_json::json!([ROOT, MISSING, A]), true),
+            serde_json::json!({"next_stream_id": 2, "member_count": 2, "people": [
+                {"user_id": ROOT, "sponsor_id": null, "recruits": [A], "streams": stream(true)},
+                {"user_id": A, "sponsor_id": ROOT, "recruits": [], "streams": stream(false)},
+            ]})
+        );
+        assert_eq!(
+            view(serde_json::json!([ROOT]), false)["people"][0]["recruits"],
+            serde_json::json!(null)
+        );
+        assert_eq!(
+            view(serde_json::json!(null), false),
+            serde_json::json!({"next_stream_id": 2, "member_count": 2, "people": []})
+        );
+    }
+
+    #[test]
+    fn get_streamline_answers_the_whole_structure() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+
+        let resp = dispatch(
+            &mut state,
+            &req("get_streamline", serde_json::json!({"structure": "s"})),
+        );
+
+        assert_ok(&resp);
+        assert_eq!(
+            wire(&resp)["result"],
+            serde_json::json!({
+                "next_stream_id": 2,
+                "streams": [{"id": 1, "owner_id": ROOT, "frozen": false, "created_at": 1, "people": [
+                    {"user_id": ROOT, "enrolled_at": 1},
+                    {"user_id": A, "enrolled_at": 2},
+                ]}],
+                "sponsors": [{"user_id": A, "sponsor_id": ROOT}],
+            })
+        );
+    }
+
+    #[test]
+    fn streamline_reads_refuse_a_bad_request() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        two_node_tree(&mut state);
+
+        for op in ["get_streamline_view", "get_streamline"] {
+            for (params, expected) in [
+                (serde_json::json!({}), "MISSING_PARAM"),
+                (
+                    serde_json::json!({"structure": "gone"}),
+                    "STRUCTURE_NOT_FOUND",
+                ),
+                (serde_json::json!({"structure": "t"}), "INVALID_PARAMS"),
+            ] {
+                let resp = dispatch(&mut state, &req(op, params.clone()));
+                assert_eq!(code(&resp), expected, "{op} {params}: {}", message(&resp));
+            }
+        }
+        for (params, field) in [
+            (
+                serde_json::json!({"structure": "s", "include_recruits": true}),
+                "missing field `user_ids`",
+            ),
+            (
+                serde_json::json!({"structure": "s", "user_ids": []}),
+                "missing field `include_recruits`",
+            ),
+            (
+                serde_json::json!({"structure": "s", "user_ids": ["x"], "include_recruits": true}),
+                "user_ids[0]",
+            ),
+        ] {
+            let resp = dispatch(&mut state, &req("get_streamline_view", params.clone()));
+            assert_eq!(code(&resp), "INVALID_PARAMS", "{params}");
+            assert!(
+                message(&resp).contains(field),
+                "{params}: {}",
+                message(&resp)
+            );
         }
     }
 }

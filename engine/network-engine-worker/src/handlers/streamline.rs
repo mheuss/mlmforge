@@ -456,6 +456,37 @@ pub(crate) fn handle_streamline_get_stream(state: &WorkerState, request: &Reques
     }
 }
 
+#[derive(serde::Deserialize)]
+struct ViewParams {
+    #[serde(deserialize_with = "null_as_empty")]
+    user_ids: Vec<Uuid>,
+    include_recruits: bool,
+}
+
+/// Handle `get_streamline_view`: the people asked for, their streams and the next stream ID.
+pub(crate) fn handle_get_streamline_view(state: &WorkerState, request: &Request) -> Response {
+    let engine = match named_streamline(state, request) {
+        Ok(e) => e,
+        Err(resp) => return resp,
+    };
+    let p: ViewParams = match parse_params_as(&request.params) {
+        Ok(p) => p,
+        Err(msg) => return Response::error(request.id.clone(), "INVALID_PARAMS", msg),
+    };
+    Response::success(
+        request.id.clone(),
+        engine.view(&p.user_ids, p.include_recruits),
+    )
+}
+
+/// Handle `get_streamline`: every stream, person and true sponsor.
+pub(crate) fn handle_get_streamline(state: &WorkerState, request: &Request) -> Response {
+    match named_streamline(state, request) {
+        Ok(engine) => Response::success(request.id.clone(), engine.state()),
+        Err(resp) => resp,
+    }
+}
+
 /// Resolves a streamline structure by name from a validated plan.
 ///
 /// Co-located with its only caller, next to the other streamline lookups

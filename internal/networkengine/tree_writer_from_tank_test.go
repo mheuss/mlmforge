@@ -51,7 +51,7 @@ func tankSAndX(t *testing.T, env *writerEnv) {
 func mustRemoveMatrix(t *testing.T, env *writerEnv, user string, mode PruningMode) {
 	t.Helper()
 	w, _ := env.writer()
-	res, err := w.Remove(context.Background(), RemoveRequest{TreeID: writerTree, UserID: user, RemovedAt: writeTime,
+	res, err := w.Remove(context.Background(), RemoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user,
 		PruningMode: mode})
 	require.NoError(t, err)
 	require.NoError(t, res.ProjectionErr)
@@ -59,7 +59,7 @@ func mustRemoveMatrix(t *testing.T, env *writerEnv, user string, mode PruningMod
 
 // fromTank asks for user to leave writerTree's holding tank, at parent and position when given.
 func fromTank(user, parent string, position *int) PlaceFromTankRequest {
-	return PlaceFromTankRequest{TreeID: writerTree, UserID: user, ParentID: parent, Position: position}
+	return PlaceFromTankRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: user, ParentID: parent, Position: position}
 }
 
 // requireInTank fails t unless user's active holding-tank entry in writerTree matches want.

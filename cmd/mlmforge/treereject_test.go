@@ -22,13 +22,14 @@ func TestTreeRejectEventCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 	_, err := runWriteCmd(t, w, "reject-event", "--tree-id", "t", "--event-id", "e", "--reason", "sponsor never enrolled")
 
 	require.NoError(t, err)
-	assert.Equal(t, networkengine.RejectRequest{TreeID: "t", EventID: "e", Reason: "sponsor never enrolled"}, w.reject)
+	assert.Equal(t, networkengine.RejectRequest{TreeID: "t", EventID: "e", Reason: "sponsor never enrolled",
+		Actor: w.reject.Actor}, w.reject)
 }
 
 func TestTreeRejectEventCmd_RequiresTheReason(t *testing.T) {
 	w := &recordingWriter{}
 
-	_, err := runWriteCmd(t, w, "reject-event", "--tree-id", "t", "--event-id", "e")
+	_, err := runWriteCmdAsTyped(t, t.Context(), w, "reject-event", "--tree-id", "t", "--event-id", "e", "--admin-id", testAdmin)
 
 	require.ErrorContains(t, err, `required flag(s) "reason" not set`)
 	assert.Equal(t, networkengine.RejectRequest{}, w.reject)
@@ -148,7 +149,7 @@ func TestRunArgs_MapsARejectionLeftBehindToExitThree(t *testing.T) {
 	var warn bytes.Buffer
 
 	code := runArgs(rootOver(t, w, &warn), []string{"tree", "reject-event", "--tree-id", "t", "--event-id", "e",
-		"--reason", "r", "--db-url", "postgres://x", "--worker", workerStub(t)})
+		"--reason", "r", "--admin-id", testAdmin, "--db-url", "postgres://x", "--worker", workerStub(t)})
 
 	assert.Equal(t, 3, code)
 	assert.Contains(t, warn.String(), "The tree's projected version is 1.")
@@ -243,7 +244,7 @@ func TestTreeRejectEventCmd_HelpStatesTheMeaningAndTheExitCodes(t *testing.T) {
 		"The tree type and matrix shape that version 1 records still apply after its root is rejected.",
 		"Exits 0 when the rejection was projected without error or was already projected, or when its projection returned an error and the store was then observed at or past it.",
 		"Exits 3 when it appended or found a pending rejection, its projection returned an error, and the store was not then observed at or past it; run the command again to project it.",
-		"On a rerun that finds a rejection already in the stream, --reason is required but not recorded: nothing is appended, and the rejection keeps its own reason.",
+		"On a rerun that finds a rejection already in the stream, --admin-id and --reason are required but not recorded: nothing is appended, and the rejection keeps its own admin and reason.",
 		"Exits 1 on any other failure, including when it refused and appended nothing, or when it could not confirm whether its append landed. The cause is on stderr.",
 	} {
 		assert.Contains(t, cmd.Long, want)

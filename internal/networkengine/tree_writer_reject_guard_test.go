@@ -230,10 +230,10 @@ func TestFindRejectionProducers_NamesEachBuildOutsideTheWritersReject(t *testing
 	}
 	write("internal/networkengine/writer.go", `package networkengine
 
-func (w *TreeWriter) Reject() { _, _ = newTreeEvent(EventTypeEventRejected, EventRejectedPayload{TreeID: "t"}) }
+func (w *TreeWriter) Reject() { _, _ = newTreeEvent(EventTypeEventRejected, EventRejectedPayload{TreeID: "t"}, nil) }
 
 func (w *TreeWriter) other() {
-	_, _ = newTreeEvent(EventTypeEventRejected, nil)
+	_, _ = newTreeEvent(EventTypeEventRejected, nil, nil)
 	_ = EventRejectedPayload{Reason: "r"}
 	var ev platform.NewEvent
 	ev.Type = EventTypeEventRejected
@@ -242,9 +242,9 @@ func (w *TreeWriter) other() {
 	_, _ = ev, p
 }
 
-func Reject() { _, _ = newTreeEvent("tree.event_rejected", nil) }
+func Reject() { _, _ = newTreeEvent("tree.event_rejected", nil, nil) }
 
-func (o *Other) Reject() { _, _ = newTreeEvent((EventTypeEventRejected), nil) }
+func (o *Other) Reject() { _, _ = newTreeEvent((EventTypeEventRejected), nil, nil) }
 
 func (w TreeWriter) Reject() { _ = EventRejectedPayload{TreeID: "t"} }
 

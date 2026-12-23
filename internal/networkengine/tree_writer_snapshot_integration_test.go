@@ -23,7 +23,7 @@ func (it *writerIntegration) seedPlacements(t *testing.T, tree, root string, fro
 		user := testUserUUID(int(v))
 		p := NodePlacedPayload{TreeID: tree, UserID: user, ParentID: root, SponsorID: root,
 			TreeType: treeTypeUnilevel, EnrolledAt: writeTime.Add(time.Duration(v) * time.Second)}
-		ev, err := newTreeEvent(EventTypeNodePlaced, p)
+		ev, err := newTreeEvent(EventTypeNodePlaced, p, nil)
 		require.NoError(t, err)
 		require.NoError(t, it.events.Append(ctx, stream, v-1, []platform.NewEvent{ev}))
 		parent := root
@@ -47,7 +47,7 @@ func strayWriteAtTheInterval(t *testing.T, it *writerIntegration, tree, root str
 	}}
 
 	stray, err := NewTreeWriter(events, it.store, it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn)).
-		Place(ctx, PlaceRequest{TreeID: tree, UserID: testUserUUID(snapshotInterval), ParentID: root, SponsorID: root,
+		Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: testUserUUID(snapshotInterval), ParentID: root, SponsorID: root,
 			EnrolledAt: writeTime.Add(snapshotInterval * time.Second)})
 
 	require.NoError(t, err)
@@ -104,7 +104,7 @@ func TestTreeWriterSnapshot_AStraySnapshotOfARejectedEventIsDeletedAtLoad(t *tes
 	rejected := read[0]
 	rejection, err := newTreeEvent(EventTypeEventRejected, EventRejectedPayload{TreeID: tree,
 		RejectedEventID: rejected.ID, RejectedVersion: rejected.Version, RejectedType: rejected.Type,
-		Reason: "appended by the test"})
+		Reason: "appended by the test"}, nil)
 	require.NoError(t, err)
 	require.NoError(t, it.events.Append(ctx, stream, snapshotInterval, []platform.NewEvent{rejection}))
 	require.NoError(t, it.store.ProjectRejection(ctx, tree, rejected.ID, testNodeUUID(90), snapshotInterval+1))
@@ -194,7 +194,7 @@ func TestTreeWriter_ALoadRestoresAStoredSnapshotAndReplaysTheRest(t *testing.T) 
 	tree, root := testTreeUUID(2975), testUserUUID(1)
 	it.addUnilevelRoot(t, tree, root)
 	place := func(user string) {
-		res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: user, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
+		res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)
 		assert.Empty(t, res.Warnings, "placing %s", user)
@@ -237,7 +237,7 @@ func TestTreeWriter_ASnapshotBuildTheEngineRefusesIsDroppedAndReplayedInFull(t *
 	tree, root := testTreeUUID(2976), testUserUUID(1)
 	it.addUnilevelRoot(t, tree, root)
 	place := func(user string) {
-		res, err := it.writer(t).Place(ctx, PlaceRequest{TreeID: tree, UserID: user, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
+		res, err := it.writer(t).Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, ParentID: root, SponsorID: root, EnrolledAt: writeTime})
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)
 	}

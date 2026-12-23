@@ -22,7 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// writeTime is the enrollment and removal time the writer tests use.
 var writeTime = time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 
 // Identifiers the writer unit tests share.
@@ -414,10 +413,19 @@ func (e *writerEnv) writer(opts ...TreeWriterOption) (*TreeWriter, *fakeWriterEn
 	return NewTreeWriter(e.events, e.store, e.snapshots, engine, e.locker, opts...), engine
 }
 
+// isolatedWriter builds a TreeWriter whose stores panic on any call, and whose
+// locker fails t when it is asked for a lock.
+func isolatedWriter(t *testing.T) (*TreeWriter, *fakeWriterEngine) {
+	engine := newFakeWriterEngine()
+	return NewTreeWriter(struct{ platform.EventStore }{}, struct{ TreeStore }{}, struct{ SnapshotStore }{},
+		engine, refusingLocker{t}), engine
+}
+
 // mustAddRoot adds writerRoot as the root of writerTree through a writer.
 func mustAddRoot(t *testing.T, env *writerEnv, treeType string) {
 	t.Helper()
 	req := AddRootRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: writerTree, UserID: writerRoot, SponsorID: writerRoot,
 		TreeType: treeType, EnrolledAt: writeTime,
 	}
@@ -549,6 +557,7 @@ func mustPlace(t *testing.T, env *writerEnv, user string, position *int) WriteRe
 	t.Helper()
 	w, _ := env.writer()
 	res, err := w.Place(context.Background(), PlaceRequest{
+		Actor: testActor, Reason: testReason,
 		TreeID: writerTree, UserID: user, ParentID: writerRoot, SponsorID: writerRoot,
 		Position: position, EnrolledAt: writeTime,
 	})
@@ -1674,4 +1683,19 @@ func TestFakeWriterEngine_RefusesARootOnAnAbsentStructure(t *testing.T) {
 
 	require.Equal(t, "STRUCTURE_NOT_FOUND", engineCodeOf(workerErr), "the worker's answer")
 	assert.Equal(t, engineErrorOf(workerErr), engineErrorOf(fakeErr))
+}
+
+const testReason = "writer test"
+
+var testActor = Actor{Type: ActorTypeAdmin, ID: testUserUUID(900), Permission: PermissionTreePlace,
+	RequestID: testNodeUUID(900)}
+
+// withClock makes a writer read the time from now.
+func withClock(now func() time.Time) TreeWriterOption {
+	return func(w *TreeWriter) { w.now = now }
+}
+
+// at returns a clock that always reads t.
+func at(t time.Time) func() time.Time {
+	return func() time.Time { return t }
 }

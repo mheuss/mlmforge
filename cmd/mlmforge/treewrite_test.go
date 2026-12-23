@@ -73,8 +73,14 @@ func runWriteCmd(t *testing.T, w treeWriter, args ...string) (*cmdOutput, error)
 	return runWriteCmdContext(t, context.Background(), w, args...)
 }
 
-// runWriteCmdContext executes one write subcommand against w under ctx.
+// runWriteCmdContext executes one write subcommand against w under ctx, as testAdmin.
 func runWriteCmdContext(t *testing.T, ctx context.Context, w treeWriter, args ...string) (*cmdOutput, error) {
+	t.Helper()
+	return runWriteCmdAsTyped(t, ctx, w, asAdmin(args)...)
+}
+
+// runWriteCmdAsTyped executes one write subcommand against w under ctx, with only the flags args names.
+func runWriteCmdAsTyped(t *testing.T, ctx context.Context, w treeWriter, args ...string) (*cmdOutput, error) {
 	t.Helper()
 	cmd := newTreeCmdWith(
 		func(context.Context, string, string) (*treeDeps, error) {
@@ -119,6 +125,7 @@ func TestTreeAddRootCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 		TreeID: "t", UserID: "u", SponsorID: "s", TreeType: "matrix",
 		MatrixWidth: &width, MatrixSpillover: &spillover,
 		EnrolledAt: time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC),
+		Actor:      w.addRoot.Actor, Reason: testReason,
 	}, w.addRoot)
 }
 
@@ -144,6 +151,7 @@ func TestTreePlaceCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 	assert.Equal(t, networkengine.PlaceRequest{
 		TreeID: "t", UserID: "u", ParentID: "p", SponsorID: "s", Position: &zero,
 		EnrolledAt: time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC),
+		Actor:      w.place.Actor, Reason: testReason,
 	}, w.place)
 }
 
@@ -212,7 +220,8 @@ func TestTreePlaceFromTankCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 
 	require.NoError(t, err)
 	two := 2
-	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u", ParentID: "p", Position: &two},
+	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u", ParentID: "p", Position: &two,
+		Actor: w.placeFromTank.Actor, Reason: testReason},
 		w.placeFromTank)
 }
 
@@ -222,7 +231,8 @@ func TestTreePlaceFromTankCmd_SendsNeitherParentNorPositionWhenBothAreAbsent(t *
 	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u")
 
 	require.NoError(t, err)
-	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u"}, w.placeFromTank)
+	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u",
+		Actor: w.placeFromTank.Actor, Reason: testReason}, w.placeFromTank)
 }
 
 func TestTreePlaceFromTankCmd_SendsNoPositionWhenTheFlagIsAbsent(t *testing.T) {
@@ -231,7 +241,8 @@ func TestTreePlaceFromTankCmd_SendsNoPositionWhenTheFlagIsAbsent(t *testing.T) {
 	_, err := runWriteCmd(t, w, "place-from-tank", "--tree-id", "t", "--user-id", "u", "--parent-id", "p")
 
 	require.NoError(t, err)
-	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u", ParentID: "p"}, w.placeFromTank)
+	assert.Equal(t, networkengine.PlaceFromTankRequest{TreeID: "t", UserID: "u", ParentID: "p",
+		Actor: w.placeFromTank.Actor, Reason: testReason}, w.placeFromTank)
 }
 
 func TestTreePlaceFromTankCmd_RefusesAPositionWithNoParent(t *testing.T) {
@@ -268,31 +279,12 @@ func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
 func TestTreeRemoveCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 	w := &recordingWriter{}
 
-	_, err := runWriteCmd(t, w, "remove", "--tree-id", "t", "--user-id", "u", "--removed-at", "2026-09-23T12:00:00Z")
+	_, err := runWriteCmd(t, w, "remove", "--tree-id", "t", "--user-id", "u")
 
 	require.NoError(t, err)
 	assert.Equal(t, networkengine.RemoveRequest{
-		TreeID: "t", UserID: "u", RemovedAt: time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC),
+		TreeID: "t", UserID: "u", Actor: w.remove.Actor, Reason: testReason,
 	}, w.remove)
-}
-
-func TestTreeWriteCmds_DefaultTheirTimeToNowInUTC(t *testing.T) {
-	w := &recordingWriter{}
-	before := time.Now()
-
-	_, err := runWriteCmd(t, w, "remove", "--tree-id", "t", "--user-id", "u")
-
-	after := time.Now()
-	require.NoError(t, err)
-	assert.Same(t, time.UTC, w.remove.RemovedAt.Location())
-	assert.False(t, w.remove.RemovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.remove.RemovedAt, before.UTC())
-	assert.False(t, w.remove.RemovedAt.After(after), "%s is after %s", w.remove.RemovedAt, after.UTC())
-}
-
-func TestTreeWriteCmds_RefuseATimeThatIsNotRFC3339(t *testing.T) {
-	_, err := runWriteCmd(t, &recordingWriter{}, "remove", "--tree-id", "t", "--user-id", "u", "--removed-at", "yesterday")
-
-	require.ErrorContains(t, err, `--removed-at "yesterday" is not an RFC 3339 time`)
 }
 
 func TestTreePlaceCmd_ReportsTheAppendOnStdout(t *testing.T) {
@@ -671,13 +663,13 @@ func TestTreePlaceCmd_WarnsOnAReleaseFailureAlongsideAnError(t *testing.T) {
 
 func TestTreeWriteCmds_RequireTheirFlags(t *testing.T) {
 	cases := map[string][]string{
-		"add-root":        {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s", "--tree-type", "unilevel"},
-		"place":           {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s"},
-		"remove":          {"--tree-id", "t", "--user-id", "u"},
-		"place-from-tank": {"--tree-id", "t", "--user-id", "u"},
-		"drop-from-tank":  {"--tree-id", "t", "--user-id", "u"},
-		"move":            {"--tree-id", "t", "--user-id", "u", "--parent-id", "p"},
-		"reject-event":    {"--tree-id", "t", "--event-id", "e", "--reason", "r"},
+		"add-root":        {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s", "--tree-type", "unilevel", "--admin-id", "a"},
+		"place":           {"--tree-id", "t", "--user-id", "u", "--sponsor-id", "s", "--admin-id", "a"},
+		"remove":          {"--tree-id", "t", "--user-id", "u", "--admin-id", "a", "--reason", "r"},
+		"place-from-tank": {"--tree-id", "t", "--user-id", "u", "--admin-id", "a"},
+		"drop-from-tank":  {"--tree-id", "t", "--user-id", "u", "--admin-id", "a", "--reason", "r"},
+		"move":            {"--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--admin-id", "a", "--reason", "r"},
+		"reject-event":    {"--tree-id", "t", "--event-id", "e", "--admin-id", "a", "--reason", "r"},
 		"load":            {"--tree-id", "t", "--tree-type", "unilevel"},
 		"show-person":     {"--tree-id", "t", "--user-id", "u"},
 	}
@@ -690,9 +682,10 @@ func TestTreeWriteCmds_RequireTheirFlags(t *testing.T) {
 				args = append(args, flags[i+2:]...)
 				w := &recordingWriter{}
 
-				_, err := runWriteCmd(t, w, args...)
+				_, err := runWriteCmdAsTyped(t, context.Background(), w, args...)
 
 				require.ErrorContains(t, err, `required flag(s) "`+omitted[2:]+`" not set`)
+				assert.Equal(t, &recordingWriter{}, w, "requests the writer recorded")
 			})
 		}
 	}
@@ -769,36 +762,11 @@ func TestTreeRemoveCmd_HelpNamesThePruningMode(t *testing.T) {
 func TestTreeDropFromTankCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 	w := &recordingWriter{}
 
-	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u",
-		"--dropped-at", "2026-12-15T12:00:00+02:00")
+	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u")
 
 	require.NoError(t, err)
 	assert.Equal(t, networkengine.TankDropRequest{TreeID: "t", UserID: "u",
-		DroppedAt: time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)}, w.dropFromTank)
-	assert.Same(t, time.UTC, w.dropFromTank.DroppedAt.Location())
-}
-
-func TestTreeDropFromTankCmd_DefaultsTheDropTimeToNowInUTC(t *testing.T) {
-	w := &recordingWriter{}
-	before := time.Now()
-
-	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u")
-
-	after := time.Now()
-	require.NoError(t, err)
-	got := w.dropFromTank.DroppedAt
-	assert.Same(t, time.UTC, got.Location())
-	assert.False(t, got.Before(before), "drop time %s is before the command started at %s", got, before.UTC())
-	assert.False(t, got.After(after), "drop time %s is after the command returned at %s", got, after.UTC())
-}
-
-func TestTreeDropFromTankCmd_RefusesADropTimeThatIsNotRFC3339(t *testing.T) {
-	w := &recordingWriter{}
-
-	_, err := runWriteCmd(t, w, "drop-from-tank", "--tree-id", "t", "--user-id", "u", "--dropped-at", "yesterday")
-
-	require.ErrorContains(t, err, `--dropped-at "yesterday" is not an RFC 3339 time`)
-	assert.Equal(t, networkengine.TankDropRequest{}, w.dropFromTank, "request the writer recorded")
+		Actor: w.dropFromTank.Actor, Reason: testReason}, w.dropFromTank)
 }
 
 func TestTreeDropFromTankCmd_HelpNamesTheMatrixRuleAndThePathBack(t *testing.T) {
@@ -813,33 +781,12 @@ func TestTreeDropFromTankCmd_HelpNamesTheMatrixRuleAndThePathBack(t *testing.T) 
 func TestTreeMoveCmd_PassesItsFlagsToTheWriter(t *testing.T) {
 	w, one := &recordingWriter{}, 1
 
-	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--position", "1",
-		"--moved-at", "2026-09-23T12:00:00Z")
+	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--position", "1")
 
 	require.NoError(t, err)
 	assert.Equal(t, networkengine.MoveRequest{
-		TreeID: "t", UserID: "u", ParentID: "p", Position: &one, MovedAt: time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC),
+		TreeID: "t", UserID: "u", ParentID: "p", Position: &one, Actor: w.move.Actor, Reason: testReason,
 	}, w.move)
-}
-
-func TestTreeMoveCmd_DefaultsItsTimeToNowInUTC(t *testing.T) {
-	w := &recordingWriter{}
-	before := time.Now()
-
-	_, err := runWriteCmd(t, w, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p")
-
-	after := time.Now()
-	require.NoError(t, err)
-	assert.Same(t, time.UTC, w.move.MovedAt.Location())
-	assert.False(t, w.move.MovedAt.Before(before.Truncate(time.Second)), "%s is before %s", w.move.MovedAt, before.UTC())
-	assert.False(t, w.move.MovedAt.After(after), "%s is after %s", w.move.MovedAt, after.UTC())
-}
-
-func TestTreeMoveCmd_RefusesATimeThatIsNotRFC3339(t *testing.T) {
-	_, err := runWriteCmd(t, &recordingWriter{}, "move", "--tree-id", "t", "--user-id", "u", "--parent-id", "p",
-		"--moved-at", "yesterday")
-
-	require.ErrorContains(t, err, `--moved-at "yesterday" is not an RFC 3339 time`)
 }
 
 func TestTreeMoveCmd_PassesSlotZeroWhenTheFlagNamesIt(t *testing.T) {

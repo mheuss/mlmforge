@@ -32,7 +32,7 @@ func takesAcrossWriters(t *testing.T, it *writerIntegration, tree, root string, 
 	for v := int64(snapshotInterval); v <= snapshotInterval+10; v++ {
 		engine := takeCountingEngine{TreeRebuilder: it.engine(t), takes: &takes}
 		res, err := NewTreeWriter(it.events, it.store, snapshots, engine, NewPostgresTreeLocker(it.dsn)).
-			Place(ctx, PlaceRequest{TreeID: tree, UserID: testUserUUID(int(v)), ParentID: root, SponsorID: root,
+			Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: testUserUUID(int(v)), ParentID: root, SponsorID: root,
 				EnrolledAt: writeTime.Add(time.Duration(v) * time.Second)})
 		require.NoError(t, err)
 		require.NoError(t, res.ProjectionErr)
@@ -72,7 +72,7 @@ func TestTreeWriterSnapshotBackoff_RecordsATakeErrorThatHoldsANulByte(t *testing
 
 	res, err := NewTreeWriter(it.events, it.store, it.snapshots, nulTakeEngine{TreeRebuilder: it.engine(t)},
 		NewPostgresTreeLocker(it.dsn)).
-		Place(ctx, PlaceRequest{TreeID: tree, UserID: testUserUUID(snapshotInterval), ParentID: root, SponsorID: root,
+		Place(ctx, PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: testUserUUID(snapshotInterval), ParentID: root, SponsorID: root,
 			EnrolledAt: writeTime.Add(snapshotInterval * time.Second)})
 
 	require.NoError(t, err)

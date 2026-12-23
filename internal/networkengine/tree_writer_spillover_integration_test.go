@@ -22,7 +22,7 @@ func (it *writerIntegration) matrixSpill(t *testing.T, engine TreeRebuilder, tre
 	t.Helper()
 	ctx := context.Background()
 	res, err := it.matrixWriterOver(engine, NewMemorySnapshotStore()).Place(ctx,
-		PlaceRequest{TreeID: tree, UserID: user, SponsorID: sponsor, EnrolledAt: writeTime.Add(after)})
+		PlaceRequest{Actor: testActor, Reason: testReason, TreeID: tree, UserID: user, SponsorID: sponsor, EnrolledAt: writeTime.Add(after)})
 	require.NoError(t, err, "placing %s", user)
 	require.NoError(t, res.ProjectionErr, "projecting %s", user)
 	require.NoError(t, res.ReleaseErr, "unlocking after %s", user)

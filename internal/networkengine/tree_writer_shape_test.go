@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -23,6 +24,25 @@ func TestParseRequestID_NamesTheFieldItRefuses(t *testing.T) {
 	_, err := parseRequestID("parent_id", "not-a-uuid")
 
 	require.ErrorContains(t, err, `parent_id "not-a-uuid" is not a UUID: `)
+}
+
+func TestParseRequestID_TakesAUUIDInBraces(t *testing.T) {
+	id, err := parseRequestID("user_id", "{"+testUserUUID(900)+"}")
+
+	require.NoError(t, err)
+	assert.Equal(t, testUserUUID(900), id.String())
+}
+
+func TestParseRequestID_RefusesAUUIDWithAnExtraCharacterAtEachEnd(t *testing.T) {
+	for _, value := range []string{
+		"1" + testUserUUID(900) + "2", " " + testUserUUID(900) + " ", "{" + testUserUUID(900) + "]", "\xff" + testUserUUID(900) + "\x00",
+	} {
+		t.Run(value, func(t *testing.T) {
+			_, err := parseRequestID("user_id", value)
+
+			require.ErrorContains(t, err, fmt.Sprintf("user_id %q is not a UUID: ", value))
+		})
+	}
 }
 
 // firstEvent builds a version-1 event on stream tree-t.

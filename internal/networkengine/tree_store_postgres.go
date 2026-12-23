@@ -674,6 +674,22 @@ func (s *PostgresTreeStore) TankEnrollment(ctx context.Context, treeID, userID s
 	return at.UTC(), true, nil
 }
 
+const tankedBySQL = `SELECT user_id::text, sponsor_id::text, enrolled_at FROM holding_tank
+		 WHERE tree_id = $1 AND entered_by_event_id = $2 ORDER BY user_id`
+
+func (s *PostgresTreeStore) TankedBy(ctx context.Context, treeID, eventID string) ([]TankedUser, error) {
+	rows, err := s.pool.Query(ctx, tankedBySQL, treeID, eventID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (TankedUser, error) {
+		var u TankedUser
+		err := row.Scan(&u.UserID, &u.SponsorID, &u.EnrolledAt)
+		u.EnrolledAt = u.EnrolledAt.UTC()
+		return u, err
+	})
+}
+
 const sponsorOfSQL = `SELECT sponsor_id::text FROM (
 		   (SELECT sponsor_id, 1 AS rank FROM tree_nodes
 		     WHERE tree_id = $1 AND user_id = $2 AND rejected_by_event_id IS NULL

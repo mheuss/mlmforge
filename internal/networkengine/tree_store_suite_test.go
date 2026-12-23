@@ -656,6 +656,10 @@ func runTreeStoreSuite(
 				_, err := s.InHoldingTank(ctx, tree, user)
 				return err
 			}},
+			{"TankedBy", func() error {
+				_, err := s.TankedBy(ctx, tree, testNodeUUID(9))
+				return err
+			}},
 			{"SponsorOf", func() error {
 				_, _, err := s.SponsorOf(ctx, tree, user)
 				return err

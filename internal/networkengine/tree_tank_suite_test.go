@@ -212,6 +212,33 @@ func runTreeTankSuite(t *testing.T, newStore func(t *testing.T) TreeStore) {
 		assert.Equal(t, []string{testUserUUID(23), testUserUUID(22), testUserUUID(21)}, tankUsers(got))
 	})
 
+	t.Run("the users one event tanked list by user ID, with those who left", func(t *testing.T) {
+		s := newStore(t)
+		left, leftBy := tankTime.Add(time.Hour), testNodeUUID(77)
+		gone := makeTankRow(tree, testUserUUID(23), 5, v(2))
+		gone.sponsorID, gone.leftAt, gone.leftByEventID = ptr(root), &left, &leftBy
+		waiting := makeTankRow(tree, testUserUUID(21), 5, nil)
+		waiting.enrolledAt = waiting.enrolledAt.Add(time.Minute)
+		for _, row := range []tankRow{
+			gone, waiting,
+			makeTankRow(tree, testUserUUID(22), 6, nil),  // another event
+			makeTankRow(other, testUserUUID(24), 5, nil), // another tree
+		} {
+			require.NoError(t, insertTank(ctx, s, row))
+		}
+
+		got, err := s.TankedBy(ctx, tree, gone.enteredByEventID)
+
+		require.NoError(t, err)
+		assert.Equal(t, []TankedUser{
+			{UserID: testUserUUID(21), EnrolledAt: waiting.enrolledAt},
+			{UserID: testUserUUID(23), SponsorID: ptr(root), EnrolledAt: gone.enrolledAt},
+		}, got)
+		none, err := s.TankedBy(ctx, tree, testNodeUUID(78))
+		require.NoError(t, err)
+		assert.Empty(t, none)
+	})
+
 	t.Run("a tank read given no order is refused", func(t *testing.T) {
 		s := newStore(t)
 

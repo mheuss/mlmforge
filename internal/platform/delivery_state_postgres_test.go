@@ -1,0 +1,158 @@
+package platform
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const testSubscriber = "test-subscriber"
+
+// savedPosition returns the test subscriber's saved position and whether a run has finished.
+func savedPosition(t *testing.T, pool *pgxpool.Pool) (position int64, finished bool) {
+	t.Helper()
+	require.NoError(t, pool.QueryRow(context.Background(),
+		`SELECT position, last_finished_at IS NOT NULL FROM event_subscriptions WHERE subscriber = $1`, testSubscriber).
+		Scan(&position, &finished))
+	return position, finished
+}
+
+// parkedRows returns the test subscriber's parked rows as "key@position state last_error", in position order.
+func parkedRows(t *testing.T, pool *pgxpool.Pool) []string {
+	t.Helper()
+	rows, err := pool.Query(context.Background(),
+		`SELECT trim(ordering_key || '@' || position || ' ' || state || ' ' || last_error)
+		 FROM event_deliveries_parked WHERE subscriber = $1 ORDER BY position`, testSubscriber)
+	require.NoError(t, err)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	return got
+}
+
+// startedState returns a delivery state over a truncated database, with the test subscriber's row created.
+func startedState(t *testing.T) (*deliveryState, *pgxpool.Pool) {
+	t.Helper()
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	pool := pgContainer.NewPool(t)
+	s := &deliveryState{pool: pool}
+	position, err := s.start(context.Background(), testSubscriber)
+	require.NoError(t, err)
+	require.Equal(t, int64(0), position)
+	return s, pool
+}
+
+// parkedAt returns a parked event on key "a".
+func parkedAt(position int64, state ParkedState, lastError string) *ParkedEvent {
+	return &ParkedEvent{EventID: uuid.NewString(), Key: "a", Position: position, State: state, LastError: lastError}
+}
+
+func TestDeliveryState_StartKeepsAnExistingPosition(t *testing.T) {
+	s, pool := startedState(t)
+	ctx := context.Background()
+	require.NoError(t, s.advance(ctx, testSubscriber, 0, 7, nil))
+
+	position, err := s.start(ctx, testSubscriber)
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(7), position)
+	saved, finished := savedPosition(t, pool)
+	assert.Equal(t, int64(7), saved)
+	assert.False(t, finished, "last_finished_at is set")
+}
+
+func TestDeliveryState_FinishSetsTheTime(t *testing.T) {
+	s, pool := startedState(t)
+
+	require.NoError(t, s.finish(context.Background(), testSubscriber))
+
+	_, finished := savedPosition(t, pool)
+	assert.True(t, finished, "last_finished_at is set")
+}
+
+func TestDeliveryState_AdvanceFromAStalePositionSavesNothing(t *testing.T) {
+	s, pool := startedState(t)
+	ctx := context.Background()
+	require.NoError(t, s.advance(ctx, testSubscriber, 0, 5, nil))
+
+	err := s.advance(ctx, testSubscriber, 0, 1, parkedAt(1, ParkedFailed, "boom"))
+
+	require.ErrorIs(t, err, ErrDeliveryOvertaken)
+	position, _ := savedPosition(t, pool)
+	assert.Equal(t, int64(5), position)
+	assert.Empty(t, parkedRows(t, pool))
+}
+
+func TestDeliveryState_AFailedParkLeavesThePositionWhereItWas(t *testing.T) {
+	s, pool := startedState(t)
+	ctx := context.Background()
+	parked := parkedAt(1, ParkedFailed, "boom")
+	require.NoError(t, s.advance(ctx, testSubscriber, 0, 1, parked))
+
+	// The same event again breaks the primary key, after the position update ran.
+	err := s.advance(ctx, testSubscriber, 1, 2, parked)
+
+	require.ErrorContains(t, err, "park event "+parked.EventID)
+	position, _ := savedPosition(t, pool)
+	assert.Equal(t, int64(1), position)
+}
+
+func TestDeliveryState_OpenListsUnresolvedRowsByKeyThenPosition(t *testing.T) {
+	s, _ := startedState(t)
+	ctx := context.Background()
+	b := &ParkedEvent{EventID: uuid.NewString(), Key: "b", Position: 1, State: ParkedNotReady}
+	a2, a3, a4 := parkedAt(2, ParkedFailed, "boom"), parkedAt(3, ParkedBlocked, ""), parkedAt(4, ParkedBlocked, "")
+	for i, p := range []*ParkedEvent{b, a2, a3, a4} {
+		require.NoError(t, s.advance(ctx, testSubscriber, int64(i), int64(i+1), p))
+	}
+	require.NoError(t, s.recordRetry(ctx, testSubscriber, a3.EventID, ParkedResolved, ""))
+
+	open, err := s.open(ctx, testSubscriber)
+
+	require.NoError(t, err)
+	assert.Equal(t, []ParkedEvent{*a2, *a4, *b}, open)
+}
+
+func TestDeliveryState_RecordRetry(t *testing.T) {
+	tests := []struct {
+		name  string
+		state ParkedState
+		text  string
+		want  string
+	}{
+		{"failed replaces the text", ParkedFailed, "second", "a@1 failed second"},
+		{"not ready keeps the text", ParkedNotReady, "", "a@1 not_ready first"},
+		{"resolved keeps the text", ParkedResolved, "", "a@1 resolved first"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, pool := startedState(t)
+			ctx := context.Background()
+			parked := parkedAt(1, ParkedFailed, "first")
+			require.NoError(t, s.advance(ctx, testSubscriber, 0, 1, parked))
+
+			require.NoError(t, s.recordRetry(ctx, testSubscriber, parked.EventID, tc.state, tc.text))
+
+			assert.Equal(t, []string{tc.want}, parkedRows(t, pool))
+		})
+	}
+
+	t.Run("a resolved row is refused and kept", func(t *testing.T) {
+		s, pool := startedState(t)
+		ctx := context.Background()
+		parked := parkedAt(1, ParkedNotReady, "")
+		require.NoError(t, s.advance(ctx, testSubscriber, 0, 1, parked))
+		require.NoError(t, s.recordRetry(ctx, testSubscriber, parked.EventID, ParkedResolved, ""))
+
+		err := s.recordRetry(ctx, testSubscriber, parked.EventID, ParkedFailed, "late")
+
+		require.ErrorIs(t, err, ErrDeliveryOvertaken)
+		assert.Equal(t, []string{"a@1 resolved"}, parkedRows(t, pool))
+	})
+}

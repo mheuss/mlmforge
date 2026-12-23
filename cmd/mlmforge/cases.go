@@ -114,7 +114,7 @@ func newCasesWithdrawCmd(dbURL *string) *cobra.Command {
 			"It refuses a tank case. That person stays in the holding tank until they are placed or dropped.\n\n" +
 			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n" +
 			"Exits 0 when it closed the case. Exits 1 on any failure, including a case that is already closed. " +
-			"When the connection is lost while it saves, the case may be closed all the same. mlmforge cases show tells.",
+			"When the connection is lost while it saves, or a pipe it prints to is closed, it fails and the case may be closed all the same. Check with mlmforge cases show.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -236,7 +236,7 @@ func writeEntry(b *strings.Builder, e operations.CaseEntry) {
 	b.WriteString("\n")
 }
 
-// printable returns text, quoted when it holds anything a terminal would not show as itself.
+// printable returns text, quoted when quoting would escape any of it.
 func printable(text string) string {
 	if quoted := strconv.Quote(text); quoted != `"`+text+`"` {
 		return quoted

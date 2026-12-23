@@ -43,14 +43,21 @@ history:
   2026-09-01T14:00:00Z refused with SPONSOR_NOT_IN_TREE, sponsor sponsor-2, by admin a-1 (verified), reason "one\ntwo\x1b[31m", event event-2
   2026-09-01T15:00:00Z withdrawn with "X\nstate: open", by "admin\nstate: open" "\x1b]0;title" (unverified), reason "r"
 `, out.String())
+
+	c.Code = "X\nstate: open"
+	out.Reset()
+	require.NoError(t, printCase(&out, c, nil))
+	assert.Contains(t, out.String(), `refusal code: "X\nstate: open"`+"\n")
 }
 
 func TestCasesCommands_ARefusedConnStringPrintsNoPassword(t *testing.T) {
+	ran := 0
 	for _, args := range [][]string{{"list"}, {"show", "--case-id", "x"}, {"withdraw", "--case-id", "x", "--admin-id", "x", "--reason", "r"}} {
 		for _, tc := range testutil.ConnStringCases() {
 			if tc.PgxStage == "" || tc.ResolveStage != "" {
 				continue
 			}
+			ran++
 			t.Run(args[0]+"/"+tc.Name, func(t *testing.T) {
 				testutil.IsolatePgxEnv(t)
 				want := "open database pool: " + testutil.RefusalText(t, "pgx", tc.PgxStage)
@@ -61,4 +68,5 @@ func TestCasesCommands_ARefusedConnStringPrintsNoPassword(t *testing.T) {
 			})
 		}
 	}
+	assert.Equal(t, 21, ran, "connection strings tried")
 }

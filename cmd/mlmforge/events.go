@@ -44,7 +44,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 		Long: "Retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
 			"An event a subscriber cannot handle is parked, and later events for the same tree are parked behind it. " +
 			"Other trees continue. A run that finishes prints every event that is still parked.\n\n" +
-			"Exits 1 when a subscriber it ran has a parked event in the failed state, or when that subscriber's run could not finish. " +
+			"Exits 1 when a subscriber it ran has a parked event in the failed state, when that subscriber's run could not finish, or on any other error. " +
 			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
 			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
 			"For each subscriber, it waits at most 2 seconds for saves in progress. " +

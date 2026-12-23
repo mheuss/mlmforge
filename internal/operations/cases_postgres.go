@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -290,6 +291,9 @@ func withdrawal(by CaseActor, reason string) (CaseNotice, error) {
 	id, ok := platform.CanonicalUUID(by.ID)
 	if !ok {
 		return CaseNotice{}, fmt.Errorf("the admin ID %q is not a UUID", by.ID)
+	}
+	if id == uuid.Nil.String() {
+		return CaseNotice{}, errors.New("the admin ID is the nil UUID")
 	}
 	by.ID = id
 	reason = strings.TrimSpace(reason)

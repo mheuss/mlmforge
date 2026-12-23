@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -131,8 +132,8 @@ func TestCases_ARemovalIntoTheTankListsOneCasePerPerson(t *testing.T) {
 	since := change.ChangedAt.UTC().Format(time.RFC3339)
 	for _, person := range [][2]string{
 		{testUserID(personA), testUserID(1)},
-		{testUserID(personB), testUserID(personA) + " (also waiting in this tree)"},
-		{testUserID(personC), testUserID(personA) + " (also waiting in this tree)"},
+		{testUserID(personB), testUserID(personA) + " (waiting in this tree)"},
+		{testUserID(personC), testUserID(personA) + " (waiting in this tree)"},
 	} {
 		assert.Contains(t, got, "kind: tank\ntree: "+env.tree+"\nperson: "+person[0]+"\nsponsor: "+person[1]+
 			"\nenrolled: 2026-09-23T12:00:00Z\nrefusal code: none\nwaiting since: "+since+"\n")
@@ -226,13 +227,13 @@ func TestCases_APlacementPastAWaitingSponsorClosesOnlyThatPersonsCase(t *testing
 	deliver(t)
 
 	shown := show(t, id)
-	assert.Contains(t, shown, "sponsor: "+testUserID(personA)+" (also waiting in this tree)\n")
+	assert.Contains(t, shown, "sponsor: "+testUserID(personA)+" (waiting in this tree)\n")
 	assert.Contains(t, shown, "state: closed as placed\n")
 	assert.Contains(t, shown, " placed, sponsor "+testUserID(1)+", by admin ")
 	listed := list(t)
 	assert.Contains(t, listed, "open cases: 2\n")
 	assert.NotContains(t, listed, "person: "+testUserID(personB)+"\n")
-	assert.Contains(t, listed, "person: "+testUserID(personC)+"\nsponsor: "+testUserID(personA)+" (also waiting in this tree)\n")
+	assert.Contains(t, listed, "person: "+testUserID(personC)+"\nsponsor: "+testUserID(personA)+" (waiting in this tree)\n")
 }
 
 func TestCases_APlacementUnderAnAbsentSponsorListsAndCanBeWithdrawn(t *testing.T) {
@@ -266,6 +267,25 @@ func TestCases_APlacementUnderAnAbsentSponsorListsAndCanBeWithdrawn(t *testing.T
 	env.refuse(t, 5)
 	deliver(t)
 	assert.NotEqual(t, id, onlyCaseID(t, list(t)), "a refusal after the withdrawal opens a new case")
+}
+
+// closedOutput refuses every write.
+type closedOutput struct{}
+
+func (closedOutput) Write([]byte) (int, error) { return 0, errors.New("the output is closed") }
+
+func TestCasesWithdraw_SucceedsWhenItsOutputCannotBeWritten(t *testing.T) {
+	env := newCaseEnv(t, 1326)
+	env.refuse(t, 5)
+	deliver(t)
+	id := onlyCaseID(t, list(t))
+	root := newRootCmd()
+	root.SetOut(closedOutput{})
+	root.SetArgs([]string{"cases", "withdraw", "--case-id", id, "--admin-id", testAdmin, "--reason", "r", "--db-url", pgContainer.DSN})
+
+	require.NoError(t, root.Execute())
+
+	assert.Contains(t, show(t, id), "state: closed as withdrawn\n")
 }
 
 func TestCases_ARefusedRemovalOpensNoCase(t *testing.T) {
@@ -396,10 +416,12 @@ func TestCasesWithdraw_Refusals(t *testing.T) {
 	}{
 		"a tank case": {[]string{"--case-id", id, "--admin-id", testAdmin, "--reason", "r"},
 			"withdraw case " + id + ": the case is a tank case, and only a refused_placement case can be withdrawn"},
-		"no admin":     {[]string{"--case-id", id, "--reason", "r"}, `required flag(s) "admin-id" not set`},
-		"no reason":    {[]string{"--case-id", id, "--admin-id", testAdmin}, `required flag(s) "reason" not set`},
-		"no case":      {[]string{"--admin-id", testAdmin, "--reason", "r"}, `required flag(s) "case-id" not set`},
-		"blank admin":  {[]string{"--case-id", id, "--admin-id", " ", "--reason", "r"}, "withdraw case " + id + ": the request names no admin"},
+		"no admin":    {[]string{"--case-id", id, "--reason", "r"}, `required flag(s) "admin-id" not set`},
+		"no reason":   {[]string{"--case-id", id, "--admin-id", testAdmin}, `required flag(s) "reason" not set`},
+		"no case":     {[]string{"--admin-id", testAdmin, "--reason", "r"}, `required flag(s) "case-id" not set`},
+		"blank admin": {[]string{"--case-id", id, "--admin-id", " ", "--reason", "r"}, "withdraw case " + id + ": the request names no admin"},
+		"nil admin": {[]string{"--case-id", id, "--admin-id", uuid.Nil.String(), "--reason", "r"},
+			"withdraw case " + id + ": the admin ID is the nil UUID"},
 		"blank reason": {[]string{"--case-id", id, "--admin-id", testAdmin, "--reason", " "}, `--reason " " is blank`},
 		"blank case":   {[]string{"--case-id", "", "--admin-id", testAdmin, "--reason", "r"}, `withdraw a case: the case ID "" is not a UUID`},
 	} {

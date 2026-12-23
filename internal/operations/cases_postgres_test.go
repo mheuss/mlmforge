@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -481,6 +482,7 @@ func TestPostgresCases_WithdrawRefusals(t *testing.T) {
 		"no admin":                {open, with(func(a *CaseActor) { a.ID = "" }), "r", "withdraw case " + open + ": the request names no admin"},
 		"no actor type":           {open, with(func(a *CaseActor) { a.Type = " " }), "r", "withdraw case " + open + ": the request names no admin"},
 		"a bad admin ID":          {open, with(func(a *CaseActor) { a.ID = "bob" }), "r", "withdraw case " + open + `: the admin ID "bob" is not a UUID`},
+		"a nil admin ID":          {open, with(func(a *CaseActor) { a.ID = uuid.Nil.String() }), "r", "withdraw case " + open + ": the admin ID is the nil UUID"},
 		"no reason":               {open, withdrawingAdmin, "", "withdraw case " + open + ": the request gives no reason"},
 		"a blank reason":          {open, withdrawingAdmin, " \t", "withdraw case " + open + ": the request gives no reason"},
 		"a reason of only spaces": {open, withdrawingAdmin, "   ", "withdraw case " + open + ": the request gives no reason"},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,12 +38,13 @@ func newCasesListCmd(dbURL *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the open cases, oldest first",
-		Long: "Lists the open cases of every tree, oldest first. A person has a case while they wait in a tree's holding tank, " +
-			"or after a request to place them was refused because their sponsor is not in the tree.\n\n" +
+		Long: "Lists the open cases of every tree, oldest first. A tank case is for a person who waits in a tree's holding tank. " +
+			"A refused_placement case is for a person whose placement was refused because their sponsor is not in the tree.\n\n" +
 			"Cases are made by mlmforge events deliver. The list starts with when a delivery last finished, or never. " +
-			"A change saved after that may be missing. So may a change in a tree with parked events, which mlmforge events deliver prints.\n\n" +
+			"A change saved after that delivery started may be missing. So may a change in a tree with parked events, which mlmforge events deliver prints.\n\n" +
 			"It marks a person whose sponsor also has an open case in the same tree. " +
 			"Place the sponsor first, so the person keeps them.\n\n" +
+			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n" +
 			"It writes nothing. Exits 0 when it printed the list, including an empty one. Exits 1 on any failure.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -82,6 +84,7 @@ func newCasesShowCmd(dbURL *string) *cobra.Command {
 			"Then it prints the case's history, oldest first, with who asked for each change.\n\n" +
 			"An admin is marked as unverified, because no command checks who runs it. " +
 			"An event saved before events recorded who asked prints \"" + notRecorded + "\".\n\n" +
+			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n" +
 			"It writes nothing. Exits 0 when it showed the case. Exits 1 on any failure, including a case that does not exist.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -109,7 +112,9 @@ func newCasesWithdrawCmd(dbURL *string) *cobra.Command {
 		Long: "Closes an open refused_placement case, such as one for a placement typed for the wrong person. " +
 			"The case's history records the admin, as unverified, and the reason. A later refusal for the same person opens a new case.\n\n" +
 			"It refuses a tank case. That person stays in the holding tank until they are placed or dropped.\n\n" +
-			"Exits 0 when it closed the case. Exits 1 on any failure, including a case that is already closed.",
+			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n" +
+			"Exits 0 when it closed the case. Exits 1 on any failure, including a case that is already closed. " +
+			"When the connection is lost while it saves, the case may be closed all the same. mlmforge cases show tells.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -122,8 +127,9 @@ func newCasesWithdrawCmd(dbURL *string) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "withdrew case %s, for person %s in tree %s\n", c.ID, c.UserID, c.TreeID)
-				return err
+				// The case is closed by now, so a failed print must not say otherwise.
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "withdrew case %s, for person %s in tree %s\n", c.ID, c.UserID, c.TreeID)
+				return nil
 			})
 		},
 	}
@@ -194,11 +200,11 @@ func writeCase(b *strings.Builder, c operations.Case) {
 	line("person", c.UserID)
 	sponsor := orText(c.SponsorID, notRecorded)
 	if c.SponsorWaiting {
-		sponsor += " (also waiting in this tree)"
+		sponsor += " (waiting in this tree)"
 	}
 	line("sponsor", sponsor)
 	line("enrolled", c.EnrolledAt.Format(time.RFC3339))
-	line("refusal code", orText(c.Code, "none"))
+	line("refusal code", orText(printable(c.Code), "none"))
 	line("waiting since", c.OpenedAt.Format(time.RFC3339))
 	line("opened by event", c.OpenedByEventID)
 }
@@ -207,7 +213,7 @@ func writeCase(b *strings.Builder, c operations.Case) {
 func writeEntry(b *strings.Builder, e operations.CaseEntry) {
 	fmt.Fprintf(b, "  %s %s", e.HappenedAt.Format(time.RFC3339), e.Kind)
 	if e.Code != "" {
-		fmt.Fprintf(b, " with %s", e.Code)
+		fmt.Fprintf(b, " with %s", printable(e.Code))
 	}
 	if e.SponsorID != "" {
 		fmt.Fprintf(b, ", sponsor %s", e.SponsorID)
@@ -219,7 +225,7 @@ func writeEntry(b *strings.Builder, e operations.CaseEntry) {
 		if a.Verified {
 			checked = "verified"
 		}
-		fmt.Fprintf(b, ", by %s %s (%s)", a.Type, a.ID, checked)
+		fmt.Fprintf(b, ", by %s %s (%s)", printable(a.Type), printable(a.ID), checked)
 	}
 	if e.Reason != "" {
 		fmt.Fprintf(b, ", reason %q", e.Reason)
@@ -228,6 +234,14 @@ func writeEntry(b *strings.Builder, e operations.CaseEntry) {
 		fmt.Fprintf(b, ", event %s", e.EventID)
 	}
 	b.WriteString("\n")
+}
+
+// printable returns text, quoted when it holds anything a terminal would not show as itself.
+func printable(text string) string {
+	if quoted := strconv.Quote(text); quoted != `"`+text+`"` {
+		return quoted
+	}
+	return text
 }
 
 // orText returns value, or fallback when it is empty.

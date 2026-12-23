@@ -210,7 +210,7 @@ Superseded. None of these tables was built. See the amendment at the end.
 
 **Period binding:** New version activation takes effect at the next period boundary by default. An explicit `activate_immediately` override exists for corrections, requires admin confirmation, and leaves an audit trail.
 
-**Consequences:** The amendment below changes three of these.
+**Consequences:** The amendment below changes four of these.
 - Adding new config options requires updating the Rust struct and YAML schema, not a database migration
 - Relational shell enables queries like "which plans use binary structures?" without parsing JSONB
 - Plan versioning is a new row with a bumped version number. JSONB configs are immutable snapshots.
@@ -240,10 +240,11 @@ Part 1 wanted tables so that a query could ask which plans use a binary structur
 
 A structure in a document has no primary key. Each one carries its identity in the document instead, as a required `id`. References inside the plan use the structure's name, and the Go rules refuse a name that the plan does not have.
 
-Two consequences above no longer hold:
+Three consequences above no longer hold:
 
 - The relational shell answers queries without parsing JSONB.
 - Admin UI forms map to the relational entities, with detail editing in JSONB.
+- Plan versioning is a new row with a bumped version number. Each version is still its own immutable document. How its number is kept is not decided.
 
 The trade-off now covers the whole plan. No database constraint checks any part of it, so validation must happen before storage.
 

@@ -181,7 +181,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := requestID("tree_id", r.TreeID)
+	treeID, err := nonNilRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -265,7 +265,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := requestID("tree_id", r.TreeID)
+	treeID, err := nonNilRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -500,7 +500,7 @@ func (w *TreeWriter) Remove(ctx context.Context, r RemoveRequest) (WriteResult, 
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := requestID("tree_id", r.TreeID)
+	treeID, err := nonNilRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -580,7 +580,7 @@ func (w *TreeWriter) Move(ctx context.Context, r MoveRequest) (WriteResult, erro
 	if err != nil {
 		return WriteResult{}, err
 	}
-	treeID, err := requestID("tree_id", r.TreeID)
+	treeID, err := nonNilRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -671,12 +671,12 @@ func (w *TreeWriter) historyOf(ctx context.Context, tree string) SponsorHistory 
 // HoldingTank returns the tree's holding tank in its policy's order. A non-nil
 // sponsorID keeps only that sponsor's entries.
 func (w *TreeWriter) HoldingTank(ctx context.Context, treeID string, sponsorID *string) ([]TankEntry, error) {
-	id, err := requestID("tree_id", treeID)
+	id, err := nonNilRequestID("tree_id", treeID)
 	if err != nil {
 		return nil, err
 	}
 	if sponsorID != nil {
-		sponsor, err := requestID("sponsor_id", *sponsorID)
+		sponsor, err := nonNilRequestID("sponsor_id", *sponsorID)
 		if err != nil {
 			return nil, err
 		}

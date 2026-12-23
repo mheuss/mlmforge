@@ -233,7 +233,7 @@ func (w *TreeWriter) Reject(ctx context.Context, r RejectRequest) (result Reject
 	if err != nil {
 		return result, err
 	}
-	treeID, err := requestID("tree_id", r.TreeID)
+	treeID, err := nonNilRequestID("tree_id", r.TreeID)
 	if err != nil {
 		return result, err
 	}

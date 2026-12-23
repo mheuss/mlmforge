@@ -27,6 +27,15 @@ func requestID(field, value string) (uuid.UUID, error) {
 	return id, refusedAs(RefusalInvalidRequest, err)
 }
 
+// nonNilRequestID parses value as the UUID for field, and refuses the nil UUID.
+func nonNilRequestID(field, value string) (uuid.UUID, error) {
+	id, err := requestID(field, value)
+	if err == nil && id == uuid.Nil {
+		err = refusedAs(RefusalInvalidRequest, fmt.Errorf("%s is the nil UUID", field))
+	}
+	return id, err
+}
+
 // treeShape is a tree's structure: its type, and for a matrix its width and
 // spillover.
 type treeShape struct {

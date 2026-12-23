@@ -369,8 +369,10 @@ func (w *TreeWriter) planSpillover(ctx context.Context, tree string, shape treeS
 	}
 	view, err := loadTreeView(ctx, w.engine, tree, sponsor, shape.width)
 	if err != nil {
-		if in, readErr := w.membershipOf(ctx, tree).InTree(sponsor); readErr == nil && !in {
-			err = absentAs(RefusalSponsorNotInTree, err)
+		if isEngineCode(err, engineCodeUserNotFound) {
+			if in, readErr := w.membershipOf(ctx, tree).InTree(sponsor); readErr == nil && !in {
+				err = refusedAs(RefusalSponsorNotInTree, err)
+			}
 		}
 		return platform.NewEvent{}, nil, refused(err)
 	}

@@ -254,6 +254,27 @@ func TestTreeWriter_ATankSponsorOnlyTheEngineLacksCarriesNoCode(t *testing.T) {
 	requireCode(t, err, "")
 }
 
+func TestTreeWriter_AViewTheEngineCannotGiveCarriesNoCode(t *testing.T) {
+	unusable := &EngineError{Code: engineCodeTreeUnusable, Message: "the tree is unusable"}
+	for name, call := range map[string]func(context.Context, *TreeWriter) error{
+		"remove": removeOf(writerChild, ""),
+		"move":   moveOf(writerChild, writerRoot, intPtr(0)),
+		"spill":  placeOf(spillRequest(writerRoot, writerAbsentSponsor)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			mustAddRoot(t, env, treeTypeMatrix)
+			w := NewTreeWriter(env.events, env.store, env.snapshots, noSubtreeEngine{newFakeWriterEngine(), unusable}, env.locker)
+
+			err := call(context.Background(), w)
+
+			require.ErrorIs(t, err, unusable)
+			require.ErrorContains(t, err, "load tree view of ")
+			requireCode(t, err, "")
+		})
+	}
+}
+
 // nodeFailingStore fails every GetNode for user with err.
 type nodeFailingStore struct {
 	*MemoryTreeStore

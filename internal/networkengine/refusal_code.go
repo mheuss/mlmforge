@@ -139,8 +139,7 @@ func stepCodesFor(rules ...string) map[string]RefusalCode {
 // absentAs returns err with code when the engine answered that it holds no such
 // user, and err unchanged otherwise.
 func absentAs(code RefusalCode, err error) error {
-	var engine *EngineError
-	if errors.As(err, &engine) && engine.Code == engineCodeUserNotFound {
+	if isEngineCode(err, engineCodeUserNotFound) {
 		return refusedAs(code, err)
 	}
 	return err

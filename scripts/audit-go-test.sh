@@ -113,8 +113,6 @@ else
   record no "--list prints nothing but import paths" "not in go list: $extra"
 fi
 
-# Named on its own because it is test-only, which makes it the package most
-# likely to be left out again.
 if printf '%s\n' "$listed" | grep -q '/internal/testutil$'; then
   record yes "the scan covers internal/testutil" ""
 else

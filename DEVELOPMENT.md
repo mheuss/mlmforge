@@ -413,7 +413,7 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 - The mechanism above is not limited to the toolchain bin directory. A hand-installed binary in a personal `bin` directory also precedes mise's shims. The analysis tools this repo pins are commonly installed that way. The ADR named the mechanism and one location. A different location is where the lint outage came from, recorded in HEU-806. The bullet below is how to find out which one applies to you.
 - Setting `GOBIN` does not always hold. On 2026-09-18 an install run through `mise exec` discarded an explicit `GOBIN` and landed the binary inside mise's own install tree. `mise ls` reported the version mise had installed. `mise which` returned the binary that would actually run. The two disagreed. Nothing said so. Ask `command -v`. Run that path.
 - The scan has one definition, so changing its scope is a tracked, reviewable diff. `.claude/sop.md` points at the script rather than restating it, because that file is gitignored and reaches no other clone.
-- The scan covers every package, test-only ones included. No finding is accepted today. `govulncheck` has no way to record an accepted finding. A future finding with no fix needs a new decision, made when it appears.
+- The scan covers every package, test-only ones included. As of 2026-12-23, no finding is accepted. `govulncheck` has no way to record an accepted finding. A future finding with no fix needs a new decision, made when it appears.
 
 ---
 

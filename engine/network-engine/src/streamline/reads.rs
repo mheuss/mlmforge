@@ -259,6 +259,14 @@ mod tests {
     }
 
     #[test]
+    fn view_says_a_stream_is_frozen_to_someone_who_does_not_own_it() {
+        let view = without_settings().view(&[u(5)], false);
+
+        let seat = &view.people[0].streams[0];
+        assert_eq!((seat.id, seat.owned, seat.frozen), (2, false, true));
+    }
+
+    #[test]
     fn view_answers_null_recruits_when_not_asked() {
         let view = without_settings().view(&[u(2)], false);
 
@@ -309,7 +317,7 @@ mod tests {
     #[test]
     fn state_answers_a_null_owner_for_an_ownerless_stream() {
         let mut engine = with_settings();
-        engine.remove_member(u(1), 1006).unwrap();
+        engine.remove_member(u(1), 1008).unwrap();
 
         let state = serde_json::to_value(engine.state()).unwrap();
 

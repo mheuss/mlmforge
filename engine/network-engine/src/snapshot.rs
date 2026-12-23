@@ -355,7 +355,7 @@ pub enum SnapshotConsistencyError {
     },
 
     #[error(
-        "stream {stream_id} holds {user_id} below {}; their sponsor in that stream is {}",
+        "stream {stream_id} holds {user_id} directly below {}; their sponsor in that stream is {}",
         .above.map_or_else(|| "nobody".to_string(), |u| u.to_string()),
         .sponsor.map_or_else(|| "nobody".to_string(), |u| u.to_string())
     )]

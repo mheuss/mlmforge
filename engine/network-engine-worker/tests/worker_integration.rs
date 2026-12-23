@@ -4077,6 +4077,24 @@ fn create_streamline_counts_a_null_setting_as_not_sent() {
 }
 
 #[test]
+fn create_streamline_stores_each_assignment_mode() {
+    let mut worker = common::spawn_worker();
+    for mode in ["sponsor_stream", "round_robin"] {
+        let req = serde_json::json!({"id": "c", "op": "create_streamline", "params": {
+            "structure": mode, "assignment_mode": mode, "enrollment_stream_choice": false,
+            "freeze_on_demotion": "freeze_owner", "timestamp": 1000
+        }});
+        let resp = common::send_receive(&mut worker, &req.to_string());
+        assert!(resp.contains(r#""ok":true"#), "create failed: {resp}");
+
+        let data = take_snapshot_data(&mut worker, mode);
+        assert_eq!(data["config"]["assignment_mode"], mode, "{data}");
+    }
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
 fn create_streamline_checks_the_name_then_the_group_then_the_mode() {
     let mut worker = common::spawn_worker();
     create_streamline_named(&mut worker, "Held");

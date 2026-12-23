@@ -1290,19 +1290,19 @@ mod tests {
                 assert_eq!(
                     code(&resp),
                     "TREE_UNUSABLE",
-                    "{armed:?}: {}",
+                    "{op} {armed:?}: {}",
                     message(&resp)
                 );
-                assert_eq!(message(&resp), expected, "{armed:?}");
+                assert_eq!(message(&resp), expected, "{op} {armed:?}");
 
                 for later in [
                     "check_stream_change",
                     "apply_stream_change",
                     "streamline_list_streams",
                 ] {
-                    let later = stream_op(&mut state, later, serde_json::json!([]));
-                    assert_eq!(code(&later), "TREE_UNUSABLE", "{armed:?}");
-                    assert_eq!(message(&later), expected, "{armed:?}");
+                    let resp = stream_op(&mut state, later, serde_json::json!([]));
+                    assert_eq!(code(&resp), "TREE_UNUSABLE", "{op} {armed:?}, then {later}");
+                    assert_eq!(message(&resp), expected, "{op} {armed:?}, then {later}");
                 }
 
                 let name = serde_json::json!({"structure": "s"});
@@ -1444,6 +1444,27 @@ mod tests {
             message(&resp)
         );
         assert_eq!(streamline_data(&mut state), before);
+    }
+
+    #[test]
+    fn a_streamline_with_settings_refuses_a_valid_change_and_stays_the_same() {
+        let mut state = WorkerState::default();
+        let settings = serde_json::json!({
+            "structure": "s", "assignment_mode": "sponsor_stream",
+            "enrollment_stream_choice": false, "freeze_on_demotion": "freeze_owner", "timestamp": 1,
+        });
+        assert_ok(&dispatch(&mut state, &req("create_streamline", settings)));
+        let before = streamline_data(&mut state);
+        let next = before["next_stream_id"].clone();
+
+        for op in ["check_stream_change", "apply_stream_change"] {
+            let steps = serde_json::json!([
+                {"kind": "open_streams", "first_stream_id": next, "count": 1, "owner_id": ROOT, "created_at": 1}
+            ]);
+            let resp = stream_op(&mut state, op, steps);
+            assert_eq!(code(&resp), "UNSUPPORTED_OP", "{op}: {}", message(&resp));
+            assert_eq!(streamline_data(&mut state), before, "{op}");
+        }
     }
 
     #[test]

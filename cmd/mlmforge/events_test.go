@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,28 +58,13 @@ func seedEvents(t *testing.T, streams ...string) (*pgxpool.Pool, []string) {
 	return pool, ids
 }
 
-func TestEventsDeliver_WithNoSubscriberSaysSoAndWritesNoRow(t *testing.T) {
-	pool, _ := seedEvents(t, "tree-a")
-	root := newRootCmd()
-	var stdout bytes.Buffer
-	root.SetOut(&stdout)
+func TestEventsDeliver_DeliversToTheCaseSubscriber(t *testing.T) {
+	seedEvents(t, "order-a")
 
-	code := runArgs(root, []string{"events", "deliver", "--db-url", pgContainer.DSN})
+	stdout, stderr, err := executeRootCaptured("events", "deliver", "--db-url", pgContainer.DSN)
 
-	assert.Equal(t, 0, code)
-	assert.Equal(t, "No subscriber is registered. Nothing was delivered.\n", stdout.String())
-	var rows int
-	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM event_subscriptions").Scan(&rows))
-	assert.Equal(t, 0, rows, "event_subscriptions rows")
-}
-
-func TestEventsDeliver_WithNoSubscriberNeedsNoDatabaseURL(t *testing.T) {
-	t.Setenv("DATABASE_URL", "")
-
-	out, err := runEventsCmd(t, nil, "deliver")
-
-	require.NoError(t, err)
-	assert.Equal(t, "No subscriber is registered. Nothing was delivered.\n", out.stdout.String())
+	require.NoError(t, err, stderr)
+	assert.Equal(t, "operations-cases: 0 new event(s) handled, 0 parked, 0 parked earlier and handled now.\n", stdout)
 }
 
 func TestEventsDeliver_ASubscriberThatKeepsAConnectionEndsTheCommand(t *testing.T) {

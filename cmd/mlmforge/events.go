@@ -20,7 +20,7 @@ type subscriberFor func(pool *pgxpool.Pool) platform.Subscriber
 
 // newEventsCmd builds the events command group with every subscriber this binary delivers to.
 func newEventsCmd() *cobra.Command {
-	return newEventsCmdWith(nil)
+	return newEventsCmdWith([]subscriberFor{newCaseSubscriber})
 }
 
 // newEventsCmdWith builds the events command group over a list of subscribers.
@@ -42,13 +42,13 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 	return &cobra.Command{
 		Use:   "deliver",
 		Short: "Run one delivery of saved events for each subscriber, then exit",
-		Long: "Retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
+		Long: "The subscriber is " + caseSubscriberName + ". It opens and closes the cases of people waiting for a place in a tree.\n\n" +
+			"Retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
 			"An event a subscriber cannot handle is parked, and later events for the same tree are parked behind it. " +
 			"Other trees continue. For each subscriber whose run finishes, it prints every event still parked, with the first line of its last error. A skipped subscriber prints none. " +
 			"The whole error is in event_deliveries_parked.last_error. After a panic it holds the stack trace.\n\n" +
 			"Exits 1 when a subscriber it ran has a parked event in the failed state, when that subscriber's run could not finish, or on any other error. " +
-			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
-			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
+			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code.\n\n" +
 			"The first SIGINT or SIGTERM asks the run to stop and prints a notice on stderr. The next run continues from the saved position. " +
 			"A signal sent after the notice ends the process at once, even when a subscriber has not returned. One sent before it can be lost. " +
 			"When a script runs the command in the background, use SIGTERM both times. A second SIGINT can do nothing there.\n\n" +
@@ -61,10 +61,6 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if len(subscribers) == 0 {
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No subscriber is registered. Nothing was delivered.")
-				return nil
-			}
 			target, err := resolveDBURL(*dbURL)
 			if err != nil {
 				return err

@@ -63,7 +63,7 @@ func encodeMetadata(actor Actor, reason string) (json.RawMessage, error) {
 	if err := checkActorText("permission", actor.Permission); err != nil {
 		return nil, err
 	}
-	requestID, err := parseActorUUID("request_id", actor.RequestID)
+	reqID, err := parseActorUUID("request_id", actor.RequestID)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func encodeMetadata(actor Actor, reason string) (json.RawMessage, error) {
 		}
 	}
 	data, err := json.Marshal(treeEventMetadata{ActorType: actor.Type, ActorID: actorID, ActorVerified: actor.Verified,
-		Permission: actor.Permission, RequestID: requestID, Reason: reason})
+		Permission: actor.Permission, RequestID: reqID, Reason: reason})
 	if err != nil {
 		return nil, fmt.Errorf("marshal event metadata: %w", err)
 	}

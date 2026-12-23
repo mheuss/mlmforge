@@ -402,6 +402,59 @@ func TestTreeWriter_AMalformedOrMisfitRequestCarriesItsCode(t *testing.T) {
 	})
 }
 
+func TestTreeWriter_AMalformedTreeIDIsAnInvalidRequest(t *testing.T) {
+	bad := func(write func(context.Context, *TreeWriter) (WriteResult, error)) codeCase {
+		return codeCase{emptyTree, func(ctx context.Context, w *TreeWriter) error {
+			_, err := write(ctx, w)
+			return err
+		}, "invalid_request"}
+	}
+	requireCodes(t, map[string]codeCase{
+		"place": bad(func(ctx context.Context, w *TreeWriter) (WriteResult, error) {
+			r := placeRequest(writerChild, nil)
+			r.TreeID = "x"
+			return w.Place(ctx, r)
+		}),
+		"place from tank": bad(func(ctx context.Context, w *TreeWriter) (WriteResult, error) {
+			r := fromTank(writerChild, "", nil)
+			r.TreeID = "x"
+			return w.PlaceFromTank(ctx, r)
+		}),
+		"drop": bad(func(ctx context.Context, w *TreeWriter) (WriteResult, error) {
+			r := dropRequest(writerChild)
+			r.TreeID = "x"
+			return w.DropFromTank(ctx, r)
+		}),
+		"remove": bad(func(ctx context.Context, w *TreeWriter) (WriteResult, error) {
+			r := removeChild()
+			r.TreeID = "x"
+			return w.Remove(ctx, r)
+		}),
+		"move": bad(func(ctx context.Context, w *TreeWriter) (WriteResult, error) {
+			r := moveRequest(writerChild, writerRoot, nil)
+			r.TreeID = "x"
+			return w.Move(ctx, r)
+		}),
+		"reject": {emptyTree, func(ctx context.Context, w *TreeWriter) error {
+			r := rejectRequest(writerChild)
+			r.TreeID = "x"
+			_, err := w.Reject(ctx, r)
+			return err
+		}, "invalid_request"},
+	})
+}
+
+func TestTreeWriter_ARejectionReasonThatCannotBeStoredIsAnInvalidRequest(t *testing.T) {
+	w, _ := newWriterEnv().writer()
+	r := rejectRequest(writerChild)
+	r.Reason = "a\x00b"
+
+	_, err := w.Reject(context.Background(), r)
+
+	require.ErrorContains(t, err, "the request's reason")
+	requireCode(t, err, "invalid_request")
+}
+
 func TestTreeWriter_ARootThatLandedBeforeTheLockIsTheWrongTreeType(t *testing.T) {
 	env := newWriterEnv()
 	locker := &hookLocker{inner: env.locker, before: func() {

@@ -10,13 +10,14 @@ import (
 )
 
 // connCounter is a pgx tracer that knows which connections have been acquired
-// and not released. A released connection does not count while pgx closes it.
+// and not released.
 type connCounter struct {
 	mu   sync.Mutex
 	held map[*pgx.Conn]*pgxpool.Pool
 }
 
 // CountPoolConns makes a pool opened from cfg count its connections. It keeps a tracer cfg already has.
+// Call it before the pool is opened. A pool that is already open counts nothing.
 func CountPoolConns(cfg *pgxpool.Config) {
 	counter := &connCounter{held: map[*pgx.Conn]*pgxpool.Pool{}}
 	if cfg.ConnConfig.Tracer == nil {

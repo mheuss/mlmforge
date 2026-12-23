@@ -64,8 +64,8 @@ type DeliveryReport struct {
 	ReleaseErr error         // What releasing the subscriber's lock returned
 }
 
-// connReleaseWait is how long a run waits for a connection that is released
-// after a call to Handle ends.
+// connReleaseWait is how long a run waits for connections to be released once
+// a call to Handle ends.
 const connReleaseWait = 2 * time.Second
 
 // UnreleasedConnError reports connections of the run's pool that were not
@@ -97,12 +97,12 @@ type Deliverer struct {
 	source      DeliverySource
 	state       *deliveryState
 	dbURL       string
-	conns       *connCounter // Nil when the pool has none
+	conns       *connCounter // Nil when the pool's config has no counter
 	releaseWait time.Duration
 }
 
 // NewDeliverer creates a deliverer that reads events from source, saves progress through pool and locks on connections to dbURL.
-// Only a run and its subscriber may use pool while the run is going. Run refuses a pool whose config CountPoolConns did not change.
+// Only a run and its subscriber may use pool while the run is going. Run refuses a pool that does not count its connections.
 func NewDeliverer(source DeliverySource, pool *pgxpool.Pool, dbURL string) *Deliverer {
 	return &Deliverer{source: source, state: &deliveryState{pool: pool}, dbURL: dbURL, conns: connCounterOf(pool), releaseWait: connReleaseWait}
 }
@@ -114,7 +114,7 @@ func (d *Deliverer) Run(ctx context.Context, sub Subscriber) (report DeliveryRep
 		return report, fmt.Errorf("delivery: subscriber %q needs a name, a category and a Handle function", sub.Name)
 	}
 	if d.conns == nil {
-		return report, errors.New("delivery: the run's pool does not count its connections, so nothing was run")
+		return report, errors.New("delivery: the run's pool does not count its connections, so nothing was run. Pass its config to CountPoolConns before opening it")
 	}
 	release, granted, err := tryDeliveryLock(ctx, d.dbURL, sub.Name)
 	if err != nil {

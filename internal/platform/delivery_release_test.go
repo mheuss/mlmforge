@@ -246,7 +246,7 @@ func TestDeliverer_ATimedOutQueryPgxIsStillCancelingIsNotReported(t *testing.T) 
 	assert.Equal(t, ParkedFailed, state)
 	assert.Contains(t, text, "context deadline exceeded")
 	require.NoError(t, receiveWithin(t, held, 5*time.Second, "the cancel request"))
-	assert.Equal(t, int32(1), pool.Stat().AcquiredConns(), "connections pgx was still closing")
+	assert.Equal(t, int32(1), pool.Stat().AcquiredConns(), "connections the pool counts as acquired")
 }
 
 func TestDeliverer_AConnectionReleasedInATransactionAndStillClosingIsNotReported(t *testing.T) {
@@ -271,7 +271,7 @@ func TestDeliverer_AConnectionReleasedInATransactionAndStillClosingIsNotReported
 
 	require.NoError(t, err)
 	assert.Equal(t, ParkedResolved, state)
-	assert.Equal(t, int32(1), pool.Stat().AcquiredConns(), "connections pgx was still closing")
+	assert.Equal(t, int32(1), pool.Stat().AcquiredConns(), "connections the pool counts as acquired")
 }
 
 func TestDeliverer_AFailedAcquireIsNotReported(t *testing.T) {
@@ -311,6 +311,26 @@ func TestDeliverer_AConnectionOfAnotherPoolIsNotReported(t *testing.T) {
 	})
 
 	require.NoError(t, err)
+}
+
+func TestDeliverer_ReportsALeakFromAPoolThatAlreadyHadATracer(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	pool := poolWith(t, pgContainer.DSN, func(cfg *pgxpool.Config) {
+		cfg.ConnConfig.Tracer = &cancelAfterCommitOf{sql: "last_finished_at", cancel: func() {}}
+	})
+	d := NewDeliverer(nil, pool, "")
+	d.releaseWait = 20 * time.Millisecond
+	leaks := Subscriber{Name: testSubscriber, Handle: func(_ context.Context, e Event) error {
+		return leaking(t, pool, "", func() error { return nil })(e)
+	}}
+
+	_, _, err := d.hand(context.Background(), leaks, Event{ID: "e1"})
+
+	var unreleased *UnreleasedConnError
+	require.ErrorAs(t, err, &unreleased)
+	assert.Equal(t, 1, unreleased.Count)
 }
 
 func TestDeliverer_RefusesAPoolThatDoesNotCountItsConnections(t *testing.T) {

@@ -57,6 +57,8 @@ func (l *PostgresTreeLocker) Lock(ctx context.Context, treeID uuid.UUID) (func()
 		cfg.ConnConfig.RuntimeParams = map[string]string{}
 	}
 	cfg.ConnConfig.RuntimeParams["application_name"] = treeLockApplicationName
+	// This session sits idle while it holds the lock, and ending it drops the lock.
+	cfg.ConnConfig.RuntimeParams["idle_session_timeout"] = "0"
 	var conn *pgx.Conn
 	err = platform.TimeConnect(ctx, l.dbURL, func() error {
 		var connErr error

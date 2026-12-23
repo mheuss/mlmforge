@@ -45,7 +45,8 @@ fn read_start_date<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Date, D
             &"a date written as YYYY-MM-DD",
         ));
     }
-    text.parse().map_err(Error::custom)
+    text.parse()
+        .map_err(|err| Error::custom(format_args!("invalid date {text:?}: {err}")))
 }
 
 /// The length of a commission pay period.
@@ -134,16 +135,16 @@ mod tests {
 
     #[test]
     fn start_date_reads_and_writes_the_same_json_string() {
-        for date in ["2026-03-01", "2024-02-29", "2026-12-31"] {
-            let config: PeriodConfig = serde_json::from_str(&period_json(date)).unwrap();
+        for text in ["2026-03-01", "2024-02-29", "2026-12-31"] {
+            let config: PeriodConfig = serde_json::from_str(&period_json(text)).unwrap();
             let written = serde_json::to_value(&config).unwrap();
-            assert_eq!(written["start_date"], date);
+            assert_eq!(written["start_date"], text);
         }
     }
 
     #[test]
     fn start_date_refuses_invalid_dates() {
-        for date in [
+        for text in [
             "",
             "2026-02-29",
             "2026-02-30",
@@ -162,8 +163,15 @@ mod tests {
             "2026-03-01T00:00:00[America/New_York]",
             "2026-03-01[u-ca=iso8601]",
         ] {
-            let result = serde_json::from_str::<PeriodConfig>(&period_json(date));
-            assert!(result.is_err(), "accepted {date:?} as {result:?}");
+            let result = serde_json::from_str::<PeriodConfig>(&period_json(text));
+            let Err(err) = result else {
+                panic!("accepted {text:?} as {result:?}");
+            };
+            let message = err.to_string();
+            assert!(
+                message.contains(&format!("{text:?}")),
+                "{text:?}: {message}"
+            );
         }
     }
 
@@ -184,7 +192,7 @@ mod tests {
             "2026-03-\u{0661}",
         ]
         .into_iter()
-        .filter(|date| serde_json::from_str::<PeriodConfig>(&period_json(date)).is_ok())
+        .filter(|text| serde_json::from_str::<PeriodConfig>(&period_json(text)).is_ok())
         .collect();
         assert!(accepted.is_empty(), "accepted {accepted:?}");
     }

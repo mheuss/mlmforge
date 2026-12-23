@@ -143,6 +143,10 @@ func TestEngineClient_StreamChange_SendsStepsAndNeedsTheAnswer(t *testing.T) {
 			func(c *EngineClient) error { return c.CheckStreamChange(ctx, "s", nil) },
 		},
 		{
+			"apply_stream_change", "applied", `{"structure":"s","steps":[],"event_id":"e-1"}`,
+			func(c *EngineClient) error { return c.ApplyStreamChange(ctx, "s", nil, "e-1") },
+		},
+		{
 			"apply_stream_change", "applied", `{"structure":"s","steps":[{"kind":"leave","user_id":"u2"}],"event_id":"e-1"}`,
 			func(c *EngineClient) error {
 				return c.ApplyStreamChange(ctx, "s", []StreamStep{{Kind: StreamStepLeave, UserID: "u2"}}, "e-1")

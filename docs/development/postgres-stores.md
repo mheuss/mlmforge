@@ -741,8 +741,8 @@ A dedicated connection built from a pool's URL has to strip them first. Parse th
 
 Read in lib/pq v1.10.9 and pgx v5.9.2. Check again after upgrading either one.
 
-`migrate` reaches Postgres through golang-migrate and lib/pq. The tree commands
-use pgx. One URL can mean different things to each.
+`migrate` reaches Postgres through golang-migrate and lib/pq. The `tree` and
+`events` commands use pgx. One URL can mean different things to each.
 
 - `connect_timeout=0`: lib/pq treats only the exact string `0` as no
   timeout. It reads `00` as a 0-second deadline. pgx treats any value that

@@ -467,12 +467,16 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 - **Any code that inserts into `events` must take the shared append lock.** Delivery can skip an event saved without it.
 - A subscriber's name is its saved position. Renaming one starts it again from the first event.
 - A category added to an existing subscriber starts from the saved position. Its older events are never delivered to that subscriber.
+- Before removing a category, wait until it has no open rows. A retry reads only the subscriber's current categories, so a row from a removed one stays `failed`.
 - One run per subscriber holds a session advisory lock on a connection of its own. If that connection drops, a second run can start. A run stops when the saved position is not the one it last read.
-- Open rows in `event_deliveries_parked` are the dead letter list. A run retries them key by key and stops each key at the first one still not handled. A run that finishes prints the ones that remain. Rows are never deleted.
-- The command exits 1 when a subscriber it ran has a `failed` row. A `not_ready` row is normal and does not change the exit code.
+- Rows in `event_deliveries_parked` that are not `resolved` are open. They are the dead letter list. A run retries them key by key and stops each key at the first one still not handled. A run that finishes prints the ones that remain. Rows are never deleted.
+- A `failed` row needs a person to look. Read its `last_error` and fix the cause. A later run retries the event. No command skips one.
+- A `not_ready` row is normal. It clears once the subscriber can handle the event. A `blocked` row was not tried, because an earlier event with its key was open. Neither changes the exit code.
+- The command exits 1 when a subscriber it ran has a `failed` row, when that run stopped early, or on any other error. A run that stopped early needs no repair. The next run starts from the saved position. If every run stops at the append lock, look for a stalled save. Design rationale 016 covers that.
 - Nothing sends an alert. MLM-296 owns that. Until then, someone has to read the cron output.
 - A `Handle` that panics parks its event as `failed`, like any other fault.
-- A `Handle` that never returns holds its subscriber's lock. Every later run then says the lock is held and skips that subscriber, which does not change the exit code. No deadline applies to one event, so a `Handle` must return when its context ends.
+- A `Handle` that never returns holds its subscriber's lock. Every later run then says the lock is held and skips that subscriber, which does not change the exit code. No deadline applies to one event, so a `Handle` must return when its context ends. One that ignores its context keeps running after SIGINT or SIGTERM.
+- The session that holds a subscriber's lock has `application_name` `mlmforge-delivery-lock` in `pg_stat_activity`. Every subscriber's lock uses that name. If its run is stuck, kill that process. The next run delivers the event it was on again.
 - `last_error` holds the text of the last failure. A row that moves from `failed` to `not_ready` keeps it.
 - The lock connection turns off `idle_session_timeout`, which needs Postgres 14 or later. It needs a direct or session-pooled connection, and a pooler must accept that startup parameter.
 

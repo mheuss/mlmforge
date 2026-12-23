@@ -125,7 +125,7 @@ if problem := platform.TextProblem(name); problem != "" {
 
 **Problem:** A context has to act on events another context saved, without missing one and without one bad event stopping the rest.
 
-**Solution:** Write a function that takes the pool and returns a `platform.Subscriber`, as below. Pass it to `newEventsCmdWith` from `newEventsCmd`. `Handle` returns nil when the event is handled. It returns `ErrNotReady` when the event cannot be handled yet, and any other error for a fault. Both kinds park the event, and later runs retry it before new events.
+**Solution:** Write a function that takes the pool and returns a `platform.Subscriber`, as below. In `newEventsCmd`, put it in the `[]subscriberFor` list passed to `newEventsCmdWith`. That argument is `nil` until the first subscriber is added. `Handle` returns nil when the event is handled. It returns `ErrNotReady` when the event cannot be handled yet, and any other error for a fault. Both kinds park the event, and later runs retry it before new events.
 
 **Usage:**
 ```go
@@ -134,8 +134,12 @@ func caseSubscriber(pool *pgxpool.Pool) platform.Subscriber {
         Name:       "operations-cases",
         Categories: []string{"tree", "refusal"},
         Handle: func(ctx context.Context, e platform.Event) error {
-            if !caughtUpTo(ctx, pool, e) {
-                return fmt.Errorf("event %s: %w", e.ID, platform.ErrNotReady)
+            ready, err := caughtUpTo(ctx, pool, e)
+            if err != nil {
+                return fmt.Errorf("check whether the tree has caught up: %w", err)
+            }
+            if !ready {
+                return platform.ErrNotReady
             }
             return applyOnce(ctx, pool, e)
         },
@@ -143,7 +147,12 @@ func caseSubscriber(pool *pgxpool.Pool) platform.Subscriber {
 }
 ```
 
-**Notes:** `Handle` must accept the same event twice. The name is the saved position, so renaming a subscriber starts it from the first event. A first run also starts there. A category added later starts from the saved position instead.
+**Notes:**
+- `Handle` must accept the same event twice.
+- Return `ErrNotReady` only when the event will become ready without a fix. It does not change the exit code, and its text is not saved. Return a failed read as its own error.
+- `Handle` receives every event type in its categories. Return nil for a type it does not use.
+- Order holds within one key, which is the stream name after its first hyphen. `tree-X` and `refusal-X` share a key, so one parked event holds up both. See ADR-028.
+- The name is the saved position, so renaming a subscriber starts it from the first event. A first run also starts there. A category added later starts from the saved position instead.
 
 ---
 

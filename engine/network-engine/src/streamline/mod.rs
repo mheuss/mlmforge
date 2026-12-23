@@ -6,6 +6,7 @@
 
 pub mod engine;
 pub mod error;
+pub mod reads;
 pub mod types;
 
 pub use engine::StreamlineEngine;

@@ -1,7 +1,7 @@
 //! Streamline engine — manages all streams for one streamline structure.
 
 use crate::snapshot::SnapshotConsistencyError;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -149,6 +149,7 @@ pub struct StreamlineConfig {
 /// assumption. Individual streams are UnilevelTrees that do
 /// implement TreeNavigator.
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(from = "StoredStreamline")]
 pub struct StreamlineEngine {
     /// All streams keyed by stream ID.
     pub(super) streams: HashMap<u32, Stream>,
@@ -166,12 +167,55 @@ pub struct StreamlineEngine {
     pub(super) next_stream_id: u32,
 
     /// Placement and demotion settings, when the structure holds any.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "settings_object"
-    )]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) config: Option<StreamlineConfig>,
+
+    /// Each sponsor's recruits, derived from `true_sponsors`. Empty while `config` is set.
+    #[serde(skip_serializing)]
+    pub(super) recruits: HashMap<Uuid, BTreeSet<Uuid>>,
+}
+
+/// A streamline's fields as a snapshot stores them.
+#[derive(Deserialize)]
+#[serde(expecting = "struct StreamlineEngine")]
+struct StoredStreamline {
+    streams: HashMap<u32, Stream>,
+    user_streams: HashMap<Uuid, Vec<u32>>,
+    stream_owners: HashMap<Uuid, Vec<u32>>,
+    true_sponsors: HashMap<Uuid, Uuid>,
+    next_stream_id: u32,
+    #[serde(default, deserialize_with = "settings_object")]
+    config: Option<StreamlineConfig>,
+}
+
+impl From<StoredStreamline> for StreamlineEngine {
+    fn from(stored: StoredStreamline) -> Self {
+        let recruits = if stored.config.is_none() {
+            recruits_by_sponsor(&stored.true_sponsors)
+        } else {
+            HashMap::new()
+        };
+        Self {
+            streams: stored.streams,
+            user_streams: stored.user_streams,
+            stream_owners: stored.stream_owners,
+            true_sponsors: stored.true_sponsors,
+            next_stream_id: stored.next_stream_id,
+            config: stored.config,
+            recruits,
+        }
+    }
+}
+
+/// Groups the true-sponsor record by sponsor.
+pub(super) fn recruits_by_sponsor(
+    true_sponsors: &HashMap<Uuid, Uuid>,
+) -> HashMap<Uuid, BTreeSet<Uuid>> {
+    let mut recruits: HashMap<Uuid, BTreeSet<Uuid>> = HashMap::new();
+    for (&user, &sponsor) in true_sponsors {
+        recruits.entry(sponsor).or_default().insert(user);
+    }
+    recruits
 }
 
 /// Reads a settings object, refusing null.
@@ -586,6 +630,7 @@ impl StreamlineEngine {
             true_sponsors: HashMap::new(),
             next_stream_id: 2,
             config: Some(config),
+            recruits: HashMap::new(),
         }
     }
 
@@ -598,6 +643,7 @@ impl StreamlineEngine {
             true_sponsors: HashMap::new(),
             next_stream_id: 1,
             config: None,
+            recruits: HashMap::new(),
         }
     }
 

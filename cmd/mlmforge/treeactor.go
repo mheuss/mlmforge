@@ -18,7 +18,7 @@ func addAdminFlag(cmd *cobra.Command, adminID *string) {
 // addReasonFlag adds the --reason flag to cmd. Its help is usage and what
 // happens to whitespace.
 func addReasonFlag(cmd *cobra.Command, reason *string, usage string) {
-	cmd.Flags().StringVar(reason, "reason", "", usage+". Whitespace around it is removed. A blank value is refused")
+	cmd.Flags().StringVar(reason, "reason", "", usage+". Whitespace around the reason is removed. A blank value is refused")
 }
 
 // checkReasonFlag refuses a blank reason that was given to cmd's --reason flag.

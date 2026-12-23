@@ -178,7 +178,7 @@
 - `streamline_expand_streams` and `streamline_update_allowance` refuse a `total_allowed` above 65,536 with `INVALID_PARAMS`. A total of 65,537 gets the message `total_allowed is 65537; the limit is 65536`. A total near the `u32` limit used to loop for a very long time, or run past the last stream ID. An operation that needs more new stream IDs than the structure has left is refused with a new code, `STREAM_IDS_EXHAUSTED`. That covers both operations, and a `streamline_add_member` that must create a stream. A refused request changes nothing. A request that succeeded can now fail. The protocol number is frozen at 33. (MLM-1306)
 - `tree add-root` and `tree place` refuse `--enrolled-at ""`. They used to accept it as the current time. Leaving the flag out still records the current time. (MLM-1311)
 - `tree reject-event` and `TreeWriter.Reject` refuse a reason that is not valid UTF-8 or holds a NUL byte. Invalid UTF-8 used to be stored with replacement characters. (MLM-1311)
-- The tree write commands and `TreeWriter` refuse an ID with a stray character at each end. The two characters used to be dropped, and the ID between them was used. An ID in braces is still accepted. (MLM-1311)
+- The tree commands and `TreeWriter` refuse an ID with a stray character at each end. The two characters used to be dropped, and the ID between them was used. An ID in braces is still accepted. (MLM-1311)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

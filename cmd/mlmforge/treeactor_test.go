@@ -117,7 +117,7 @@ func TestTreeWriteCmds_TheHelpSaysWhatHappensToWhitespaceInAReason(t *testing.T)
 		require.NoError(t, err)
 		flag := c.Flags().Lookup("reason")
 		require.NotNil(t, flag, "%s --reason", command)
-		assert.Contains(t, flag.Usage, "Whitespace around it is removed. A blank value is refused", "%s --reason", command)
+		assert.Contains(t, flag.Usage, "Whitespace around the reason is removed. A blank value is refused", "%s --reason", command)
 	}
 }
 

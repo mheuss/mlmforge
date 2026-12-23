@@ -1119,15 +1119,15 @@ Nobody has measured how many refusals that takes. The fix would be a lookup by e
 
 ### Refusal codes
 
-A request that the writer refuses because of what it asks returns an error that holds a `*RefusedError` (MLM-1317). Match it with `errors.As`. `Code` names the reason. The text and the wrapped error are the same as without the code. A refusal with no code is a fault in the tree, the engine or the plan.
+`AddRoot`, `Place`, `PlaceFromTank`, `DropFromTank`, `Remove` and `Move` can refuse a request because of what it asks. The error then holds a `*RefusedError` (MLM-1317). Match it with `errors.As`. `Code` names the reason. The text and the wrapped error are the same as without the code. Treat any other error from these methods as a fault, not as the caller's mistake. `HoldingTank` and `Reject` give a code only for a malformed request or a tree with no events.
 
 **Do not set a code while a tree loads or catches up.**
 
 A failed load can carry the same engine code as a refusal. A code there would blame the caller for a broken tree. `TestTreeWriter_AFailedLoadOrCatchUpCarriesNoCode` checks each method that loads a tree.
 
 - `codePolicyRefusal` gives a policy refusal its code. `write` calls it on an error from the plan or the check.
-- A refused step gets a code only when the request gave the refused value. Each write passes `checkChange` the rules its request can break. `nil` means none. A removal passes `nil`, because its steps come from the policy.
-- `POSITION_REQUIRED` has no entry in `policyRefusalCodes`. A policy returns it when it finds no slot, and that request named none. `checkPlaceRequest` codes a request that lacks a parent or a position.
+- A refused step gets a code only when the request gave the refused value. Each write that calls `checkChange` passes it the rules that get a code. `AddRoot` and `Move` pass every rule. `nil` means none. A removal passes `nil`, because its steps come from the policy.
+- `POSITION_REQUIRED` has no entry in `policyRefusalCodes`. A policy returns it when the tree view has no slot width, and that request named no slot. `checkPlaceRequest` codes a request that lacks a parent or a position.
 - `stepRule` reads the rule out of a `CHANGE_STEP_REFUSED` message. The engine protocol contract promises that format. A message that does not parse gets no code. Neither does a rule with no entry in `stepRuleCodes`.
 - `engine/testdata/contracts/lists/change_step_rules.json` lists every rule a step can break. A Rust test compares it with the engine's rules. A Go test compares it with `stepRuleCodes`. Add a new rule to the list and to that map. Which `TreeError` values a step can raise is set by hand in the Rust test.
 - A plain `USER_NOT_FOUND` answer gets a code in two places. One is where the writer reads the person to remove or move. The other is where it reads the sponsor of a `Place` with no parent.
@@ -1142,7 +1142,7 @@ These carry no code.
 |---|---|
 | `SPONSORLESS_WITH_RECRUITS` | A broken invariant (MLM-1297) |
 | A refused step or slot that the policy or the store chose | The request did not give the refused value, so the caller cannot fix it |
-| `CHANGE_FINAL_STATE_REFUSED`, `SPONSORLESS_NON_ROOT` | No plan the v1 policy makes leads to them. They mean a bug in the plan or the policy |
+| `CHANGE_FINAL_STATE_REFUSED`, `SPONSORLESS_NON_ROOT` | They are about the tree the plan's steps leave, not about one value in the request |
 | `TREE_UNUSABLE`, `TREE_EXISTS` | A fault in the engine or in the caller's use of it |
 | A refused `Load` | An operator runs it and reads the text. Some refusals are a `TreeLoadRejectedError` |
 | A refused `RecordedShape` | It reads a tree for a matrix commission. It changes nothing |

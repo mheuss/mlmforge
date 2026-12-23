@@ -1636,7 +1636,7 @@ if err != nil {
 
 **Problem:** A program that changes a tree has to tell a refused request from a broken tree. It also has to tell one refusal from another. It should not have to read the error's text.
 
-**Solution:** A request that `TreeWriter` refuses because of what it asks returns an error that holds a `*RefusedError`. Its `Code` is one of the `Refusal…` constants. The error's text is unchanged.
+**Solution:** `AddRoot`, `Place`, `PlaceFromTank`, `DropFromTank`, `Remove` and `Move` can refuse a request because of what it asks. The error then holds a `*RefusedError`. Its `Code` is one of the `Refusal…` constants. The error's text is unchanged.
 
 **Usage:**
 ```go
@@ -1653,8 +1653,9 @@ case err != nil:
 ```
 
 **Notes:**
-- An error with no code is not a refusal the caller can fix. Treat it as a fault.
+- Treat an error with no code from one of those six methods as a fault.
+- `Load` and `RecordedShape` never give a code. `HoldingTank` and `Reject` give one only for a malformed request or a tree with no events. Read the error's text there.
 - Do not search the error for an engine code. A failed load can carry the same one.
-- `RefusalPersonNotInTree` can mean the person or the parent. The engine does not say which.
+- `RefusalPersonNotInTree` can mean the person or the parent. The code does not say which. The error's text holds the missing ID.
 - `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored.
 - Related: UC-NET-028, UC-NET-040, UC-NET-046.

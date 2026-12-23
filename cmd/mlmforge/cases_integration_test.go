@@ -269,6 +269,33 @@ func TestCases_APlacementUnderAnAbsentSponsorListsAndCanBeWithdrawn(t *testing.T
 	assert.NotEqual(t, id, onlyCaseID(t, list(t)), "a refusal after the withdrawal opens a new case")
 }
 
+// TestCases_ARefusedPersonAddedAsRootIsNoLongerWaiting empties a tree by rejecting its only root.
+func TestCases_ARefusedPersonAddedAsRootIsNoLongerWaiting(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	worker := requireWorker(t)
+	env := caseEnv{pool: pgContainer.NewPool(t), tree: testTreeID(1327)}
+	env.events = platform.NewPostgresEventStore(env.pool)
+	env.conn = []string{"--db-url", pgContainer.DSN, "--worker", worker, "--tree-id", env.tree}
+	refusedRoot := appendRefusedRoot(t, env.events, env.tree, testUserID(1))
+	runTree(t, env.conn, []string{"reject-event", "--event-id", refusedRoot.ID})
+	person := testUserID(5)
+	_, err := runTreeCmd(t, append([]string{"place", "--user-id", person, "--parent-id", testUserID(1), "--sponsor-id", testUserID(absent)}, env.conn...)...)
+	require.ErrorContains(t, err, "SPONSOR_NOT_IN_TREE")
+	deliver(t)
+	id := onlyCaseID(t, list(t))
+
+	runTree(t, env.conn, []string{"add-root", "--user-id", person, "--sponsor-id", person, "--tree-type", "unilevel"})
+	root := env.lastEvent(t, networkengine.TreeStreamName(env.tree))
+	deliver(t)
+
+	assert.Contains(t, list(t), "open cases: 0\n")
+	shown := show(t, id)
+	assert.Contains(t, shown, "state: closed as placed\n")
+	assert.Contains(t, shown, "closed by event: "+root.ID+"\n")
+}
+
 // closedOutput refuses every write.
 type closedOutput struct{}
 

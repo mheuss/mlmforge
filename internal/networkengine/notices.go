@@ -20,7 +20,7 @@ const (
 	NoticeTanked NoticeKind = "tanked"
 	// NoticeRefused means a request to place the person was refused.
 	NoticeRefused NoticeKind = "refused"
-	// NoticePlaced means the person was placed in the tree.
+	// NoticePlaced means the person was placed in the tree, or added as its root.
 	NoticePlaced NoticeKind = "placed"
 	// NoticeDropped means the person was dropped from the holding tank.
 	NoticeDropped NoticeKind = "dropped"
@@ -125,6 +125,17 @@ func (r *NoticeReader) fromTree(ctx context.Context, tree string, e platform.Eve
 	}
 
 	switch e.Type {
+	case EventTypeRootAdded:
+		var p RootAddedPayload
+		if err := json.Unmarshal(e.Payload, &p); err != nil {
+			return nil, fmt.Errorf("unmarshal the payload: %w", err)
+		}
+		n, err := newNotice(NoticePlaced, tree, p.UserID, e)
+		if err != nil {
+			return nil, err
+		}
+		n.SponsorID = p.SponsorID
+		return []Notice{n}, nil
 	case EventTypeNodePlaced:
 		var p NodePlacedPayload
 		if err := json.Unmarshal(e.Payload, &p); err != nil {
@@ -159,7 +170,7 @@ func (r *NoticeReader) fromTree(ctx context.Context, tree string, e platform.Eve
 		return []Notice{n}, nil
 	case EventTypeNodesChanged:
 		return r.fromChange(ctx, tree, e)
-	case EventTypeRootAdded, EventTypeNodeRemoved:
+	case EventTypeNodeRemoved:
 		return nil, nil
 	}
 	return nil, unknownEventType(e)

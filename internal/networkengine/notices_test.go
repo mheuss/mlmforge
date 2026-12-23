@@ -98,6 +98,30 @@ func TestNoticeReader_APlacementAndADropEachGiveOneNotice(t *testing.T) {
 	}
 }
 
+func TestNoticeReader_ARootGivesPlaced(t *testing.T) {
+	ctx := context.Background()
+	env := newWriterEnv()
+	w, _ := env.writer()
+	res, err := w.AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerRoot,
+		SponsorID: writerOther, TreeType: treeTypeUnilevel})
+	require.NoError(t, err)
+	require.NoError(t, res.ProjectionErr)
+	root := lastEvent(t, env.events, TreeStreamName(writerTree))
+	reader := NewNoticeReader(env.events, env.store)
+
+	got, err := reader.Notices(ctx, root)
+
+	require.NoError(t, err)
+	assert.Equal(t, []Notice{{Kind: NoticePlaced, TreeID: writerTree, UserID: writerRoot, SponsorID: writerOther, Actor: &testActor, Reason: testReason,
+		EventID: root.ID, EventPosition: root.GlobalPosition, EventAt: root.Timestamp}}, got)
+
+	appendDirect(t, env.events, EventTypeEventRejected, EventRejectedPayload{TreeID: writerTree, RejectedEventID: root.ID,
+		RejectedVersion: root.Version, RejectedType: EventTypeRootAdded, Reason: "r"})
+	got, err = reader.Notices(ctx, root)
+	require.NoError(t, err)
+	assert.Empty(t, got, "once the next event rejects the root")
+}
+
 func TestNoticeReader_ARefusalGivesANoticeOnlyForACodeThatLeavesSomeoneWaiting(t *testing.T) {
 	refusal := func(t *testing.T, code string) (rejectedPlacementEnv, platform.Event) {
 		t.Helper()
@@ -131,11 +155,6 @@ func TestNoticeReader_ARefusalGivesANoticeOnlyForACodeThatLeavesSomeoneWaiting(t
 func TestNoticeReader_OtherEventsGiveNoNotice(t *testing.T) {
 	ctx := context.Background()
 	tree := noticeTree(t)
-	stream, err := tree.events.ReadStream(ctx, TreeStreamName(writerTree), 1, 1)
-	require.NoError(t, err)
-	require.Equal(t, EventTypeRootAdded, stream[0].Type)
-	assert.Empty(t, noticesOf(t, tree, stream[0]))
-
 	slot := 1
 	moved, err := tree.writer(t).Move(ctx, MoveRequest{Actor: testActor, Reason: testReason, TreeID: writerTree, UserID: writerOther,
 		ParentID: writerRoot, Position: &slot})
@@ -303,6 +322,7 @@ func TestNoticeReader_AnEventThatDoesNotDecodeIsAnError(t *testing.T) {
 	toTank := `{"changed_at":"2026-01-01T00:00:00Z","steps":[{"kind":"detach_subtree","user_id":"u","to_tank":true}]}`
 	store := stubReads{TreeStore: tree.store, tanked: []TankedUser{{UserID: writerChild}}}
 	for eventType, payload := range map[string]string{
+		EventTypeRootAdded:        `{}`,
 		EventTypeNodePlaced:       `{}`,
 		EventTypeTankEntryDropped: `{}`,
 		EventTypeEventRejected:    `{}`,
@@ -461,14 +481,12 @@ func TestNoticeReader_KnowsEveryEventTypeOfThePackage(t *testing.T) {
 	}
 }
 
-func TestNoticeReader_ARootAndAnOldRemovalGiveNoNotice(t *testing.T) {
+func TestNoticeReader_AnOldRemovalGivesNoNotice(t *testing.T) {
 	tree := noticeTree(t)
 	e := lastEvent(t, tree.events, TreeStreamName(writerTree))
-	for _, eventType := range []string{EventTypeRootAdded, EventTypeNodeRemoved} {
-		e.Type = eventType
+	e.Type = EventTypeNodeRemoved
 
-		assert.Empty(t, noticesOf(t, tree, e), eventType)
-	}
+	assert.Empty(t, noticesOf(t, tree, e))
 }
 
 func TestNoticeCategories_CoverBothStreamsOfATree(t *testing.T) {

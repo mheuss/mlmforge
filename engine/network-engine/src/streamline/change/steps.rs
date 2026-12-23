@@ -535,6 +535,16 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_change_set_passes_and_changes_nothing() {
+        let mut engine = three_streams();
+        let before = snapshot(&engine);
+
+        assert_eq!(engine.check_stream_change(&[]), Ok(()));
+        assert_eq!(engine.apply_stream_change(&[]), Ok(()));
+        assert_eq!(snapshot(&engine), before);
+    }
+
+    #[test]
     fn a_join_seats_the_person_in_the_stream_it_names() {
         let mut engine = three_streams();
         engine.apply_stream_change(&[join(4, 3, Some(1))]).unwrap();

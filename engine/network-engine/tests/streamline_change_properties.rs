@@ -16,7 +16,7 @@ type Pick = (u8, usize, usize, usize);
 
 const PEOPLE: usize = 16;
 
-/// The kinds of pick whose change set must apply.
+/// The kinds of pick whose change set always applies.
 const VALID: std::ops::RangeInclusive<u8> = 4..=9;
 
 fn picks() -> impl Strategy<Value = Vec<Pick>> {
@@ -206,6 +206,33 @@ fn raw_step(a: usize, b: usize, c: usize, next: u32, at: i64) -> StreamStep {
     }
 }
 
+/// Whether `steps`, planned from `kind`, must apply to `state`.
+fn must_apply(state: &StreamlineState, kind: u8, steps: &[StreamStep]) -> bool {
+    let sponsor_of = |user: Uuid| {
+        let record = state.sponsors.iter().find(|r| r.user_id == user);
+        record.map(|r| r.sponsor_id)
+    };
+    match (kind, steps) {
+        (0..=3, [StreamStep::Join { user_id, .. }]) => {
+            let mut seats = state.streams.iter().flat_map(|s| &s.people);
+            !seats.any(|seat| seat.user_id == *user_id)
+        }
+        (
+            11,
+            [
+                StreamStep::SetSponsor {
+                    user_ids,
+                    sponsor_id,
+                },
+            ],
+        ) => {
+            let mut chain = std::iter::successors(*sponsor_id, |user| sponsor_of(*user));
+            !chain.any(|user| user_ids.contains(&user))
+        }
+        _ => VALID.contains(&kind),
+    }
+}
+
 /// Carries out one accepted step on `state`.
 fn expect(state: &mut StreamlineState, step: &StreamStep) {
     let mut sponsors: BTreeMap<Uuid, Uuid> = state
@@ -221,11 +248,12 @@ fn expect(state: &mut StreamlineState, step: &StreamStep) {
     let streams = &mut state.streams;
     match step {
         StreamStep::OpenStreams {
+            first_stream_id,
             count,
             owner_id,
             created_at,
-            ..
         } => {
+            assert_eq!(*first_stream_id, state.next_stream_id);
             for _ in 0..*count {
                 streams.push(StreamState {
                     id: state.next_stream_id,
@@ -334,7 +362,7 @@ proptest! {
 
             let applied = engine.apply_stream_change(&steps);
             prop_assert_eq!(&applied, &checked, "{:?}", steps);
-            if VALID.contains(&pick.0) {
+            if must_apply(&expected, pick.0, &steps) {
                 prop_assert_eq!(&applied, &Ok(()), "{:?}", steps);
             }
             if applied.is_err() {
@@ -349,8 +377,18 @@ proptest! {
 }
 
 /// Names what an applied change set reached.
-fn applied_names(steps: &[StreamStep]) -> Vec<String> {
+fn applied_names(before: &StreamlineState, steps: &[StreamStep]) -> Vec<String> {
     let mut names = Vec::new();
+    if let Some(StreamStep::Join { stream_id, .. }) = steps.first() {
+        for stream in before.streams.iter().filter(|s| s.id == *stream_id) {
+            if stream.frozen {
+                names.push("applied join to a frozen stream".into());
+            }
+            if stream.owner_id.is_none() {
+                names.push("applied join to an unowned stream".into());
+            }
+        }
+    }
     for (i, step) in steps.iter().enumerate() {
         names.push(format!("applied {}", step.kind()));
         match step {
@@ -381,8 +419,9 @@ fn the_generator_reaches_each_listed_case() {
         let mut engine = StreamlineEngine::without_settings();
         for (at, pick) in (1i64..).zip(sequence) {
             let steps = plan(&engine, pick, at);
+            let before = engine.state();
             let names: Vec<String> = match engine.apply_stream_change(&steps) {
-                Ok(()) => applied_names(&steps),
+                Ok(()) => applied_names(&before, &steps),
                 Err(StreamChangeError::StepRefused { index, reason, .. }) => {
                     let mut names = vec![format!("refused {}", reason.rule_code())];
                     if index > 0 {
@@ -419,6 +458,8 @@ fn the_generator_reaches_each_listed_case() {
         "applied freeze",
         "applied unfreeze",
         "applied close_streams",
+        "applied join to a frozen stream",
+        "applied join to an unowned stream",
         "applied set_owner to a person",
         "applied freeze of several",
         "applied unfreeze then open",

@@ -4482,4 +4482,58 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn both_kinds_refuse_the_same_damage_with_the_same_error() {
+        let mut sponsor_loop = chain_of(&[(2, 1), (3, 2)]);
+        sponsor_loop
+            .true_sponsors
+            .insert(test_uuid(2), test_uuid(3));
+
+        let mut frozen_ownerless = chain_of(&[(2, 1)]);
+        frozen_ownerless.remove_member(test_uuid(1), 1010).unwrap();
+        frozen_ownerless.streams.get_mut(&1).unwrap().frozen = true;
+
+        let mut unsorted = chain_of(&[(2, 1)]);
+        unsorted.create_stream(test_uuid(1), 1010);
+        unsorted.user_streams.insert(test_uuid(1), vec![2, 1]);
+
+        let mut late_seat = seeded_streamline();
+        late_seat.create_stream(test_uuid(2), 1001);
+        let joined = late_seat.create_stream(test_uuid(1), 1002);
+        seat_below(&mut late_seat, joined, 2, 1);
+
+        for (engine, expected) in [
+            (
+                sponsor_loop,
+                SnapshotConsistencyError::TrueSponsorCycle {
+                    user_id: test_uuid(2),
+                },
+            ),
+            (
+                frozen_ownerless,
+                SnapshotConsistencyError::FrozenOwnerlessStream { stream_id: 1 },
+            ),
+            (
+                unsorted,
+                SnapshotConsistencyError::UserStreamsNotAscending {
+                    user_id: test_uuid(1),
+                    stream_ids: vec![2, 1],
+                },
+            ),
+            (
+                late_seat,
+                SnapshotConsistencyError::BelowTopSeatNotFirst {
+                    user_id: test_uuid(2),
+                    stream_id: joined,
+                    first_stream_id: 2,
+                },
+            ),
+        ] {
+            let found = engine.validate_restored();
+
+            assert_eq!(found, Err(expected));
+            assert_eq!(stripped(&engine).validate_restored(), found);
+        }
+    }
 }

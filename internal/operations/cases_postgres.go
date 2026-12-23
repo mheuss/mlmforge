@@ -111,8 +111,8 @@ func (s *PostgresCases) Handle(ctx context.Context, n CaseNotice) error {
 	return nil
 }
 
-// markEvent locks the row of the event that can close a case, and reports
-// whether that event is rejected. It returns false for a notice that has none.
+// markEvent locks the row of the event that n closes a case for or rejects, and
+// reports whether that event is rejected. It returns false for any other notice.
 func markEvent(ctx context.Context, tx pgx.Tx, n CaseNotice) (bool, error) {
 	var eventID string
 	switch n.Kind {

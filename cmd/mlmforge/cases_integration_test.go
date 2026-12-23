@@ -485,6 +485,8 @@ func TestCases_RollingTheTablesBackAndForwardKeepsTheOpenCases(t *testing.T) {
 
 func TestCases_RollingTheTablesBackWaitsForAChangeInProgress(t *testing.T) {
 	const caseID, user = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
+	const aCase = `INSERT INTO cases (id, kind, tree_id, user_id, enrolled_at, opened_at, opened_by_event_id, opened_position)
+		VALUES ('` + caseID + `', 'refused_placement', gen_random_uuid(), '` + user + `', now(), now(), gen_random_uuid(), 1)`
 	for name, tc := range map[string]struct{ seed, first, second string }{
 		"a delivery that parks an event": {
 			`INSERT INTO event_subscriptions (subscriber, position) VALUES ('` + caseSubscriberName + `', 1)`,
@@ -493,11 +495,15 @@ func TestCases_RollingTheTablesBackWaitsForAChangeInProgress(t *testing.T) {
 				VALUES ('` + caseSubscriberName + `', gen_random_uuid(), 'k', 2, 'failed', '')`,
 		},
 		"a withdrawal": {
-			`INSERT INTO cases (id, kind, tree_id, user_id, enrolled_at, opened_at, opened_by_event_id, opened_position)
-				VALUES ('` + caseID + `', 'refused_placement', gen_random_uuid(), '` + user + `', now(), now(), gen_random_uuid(), 1)`,
+			aCase,
 			`SELECT 1 FROM cases FOR UPDATE`,
 			`INSERT INTO case_entries (case_id, user_id, kind, happened_at, actor_type, actor_id, reason)
 				VALUES ('` + caseID + `', '` + user + `', 'withdrawn', now(), 'admin', 'a', 'r')`,
+		},
+		"a placement notice": {
+			aCase,
+			`INSERT INTO case_events (event_id, undone) VALUES (gen_random_uuid(), false)`,
+			`SELECT 1 FROM cases FOR UPDATE`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -517,8 +523,13 @@ func TestCases_RollingTheTablesBackWaitsForAChangeInProgress(t *testing.T) {
 			defer func() { _ = change.Rollback(context.Background()) }()
 			_, err = change.Exec(ctx, tc.first)
 			require.NoError(t, err)
-			down := make(chan error, 1)
-			go func() { down <- m.Migrate(16) }()
+			var downErr error
+			down := make(chan struct{})
+			go func() {
+				defer close(down)
+				downErr = m.Migrate(16)
+			}()
+			t.Cleanup(func() { <-down })
 			require.Eventually(t, func() bool {
 				var waiting int
 				err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
@@ -530,7 +541,8 @@ func TestCases_RollingTheTablesBackWaitsForAChangeInProgress(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, change.Commit(ctx))
 
-			require.NoError(t, <-down)
+			<-down
+			require.NoError(t, downErr)
 		})
 	}
 }

@@ -499,7 +499,7 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 - The case and its history entry are saved in one transaction. The history allows one entry per event, person and kind of notice. A notice handled twice changes nothing.
 - A person has at most one open case per tree. A case closes when the person is placed, added as the tree's root or dropped. It also closes when an admin withdraws it. Only a case that a refused placement opened can be withdrawn.
 - Rejecting the event that closed a case opens it again. It stays closed if the person has a newer open case in that tree.
-- An event that is handled after its own rejection closes no case. `case_events` holds the ID of each rejected event. A run that lost its lock can hand over a placement after another run handled its rejection. That placement then changes nothing. Handling a notice locks the event's row before it reads any case. A placement and its rejection therefore wait for each other.
+- An event that is handled after its own rejection closes no case. `case_events` holds the ID of each rejected event. A run that lost its lock can hand over a placement after another run handled its rejection. That placement then changes nothing. Handling a placement, drop or rejection notice locks the event's row before it reads any case. A placement and its rejection therefore wait for each other.
 - A placement, a new root or a drop closes only a case that an earlier event opened. Events delivered again from the start leave later cases alone.
 - A person placed at the first try has no case. If that placement is later rejected, they are in no tree and on no list.
 - Withdrawals exist only in the case tables.

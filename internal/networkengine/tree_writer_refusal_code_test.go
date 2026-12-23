@@ -515,7 +515,7 @@ func TestTreeWriter_AnEnrollmentDateJSONCannotHoldIsCodedOnlyWhenTheRequestNames
 	}
 }
 
-// farDateStore gives farDate as every tank entry's enrollment date.
+// farDateStore answers TankEnrollment with farDate.
 type farDateStore struct{ *MemoryTreeStore }
 
 func (s farDateStore) TankEnrollment(ctx context.Context, tree, user string) (time.Time, bool, error) {

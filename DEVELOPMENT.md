@@ -474,12 +474,12 @@ The rest was settled in the design review for MLM-1303.
 - The API publishes its own error codes. Anything unlisted is a plain server error with a request ID.
 - Paths start with `/v1`. One OpenAPI file in this repo is the source for the API.
 - A repeated write runs again. A caller can name the tree version it read. The write is refused if that version is no longer current.
-- A write finishes even if its caller disconnects. A change that is saved but not applied answers 202.
+- Once a write starts, it finishes even if its caller disconnects. A change that is saved but not applied answers 202.
 - `TreeWriter` returns a code when it refuses a tree change because of what was asked. The code says nothing about HTTP. A refused step has a code only when the request gave the refused value. A refused load has no code. A refused `reject-event` has one only for a malformed request or a tree with no events.
 
 **Consequences:**
 - **A refusal gets its code only while the writer plans and checks the request.** A failed load can carry the same engine code. It is not the caller's fault.
-- A new engine rule needs an entry in `engine/testdata/contracts/lists/change_step_rules.json` and a code in Go. Tests fail without them. One case fails no test: an existing `TreeError` that a step starts to return. Its caller gets no code.
+- A new rule that a step can break needs an entry in `engine/testdata/contracts/lists/change_step_rules.json` and a code in Go. Tests fail without them. One case fails no test: an existing `TreeError` that a step starts to return. Its caller gets no code.
 - `CHANGE_FINAL_STATE_REFUSED` and `SPONSORLESS_NON_ROOT` have no code. They are about the tree the plan's steps leave, not about one value in the request.
 - `SPONSORLESS_WITH_RECRUITS` has no code. It means a broken invariant (MLM-1297).
 - The commands print the same text as before.

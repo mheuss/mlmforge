@@ -848,7 +848,7 @@ state.trees.insert(name, TreeInstance::Streamline(engine));
 `from_value` here. Building the `Value` costs a full tree for a large snapshot. It also collapses
 duplicate keys, which the protocol rejects. HEU-743 changed this call.
 
-**Notes:** Read the docblock on the arm you are calling. It states what that arm proves, and the arms differ. Two failures shaped this. A validator that rejects what the crate itself produces is worse than the gap it closes, so a check that looks obviously right is worth testing against real engine output first. And a check that reads as complete while covering one direction is the failure mode HEU-750 exists to close. The arena refuses a root that has a sponsor (HEU-916). It refuses a tombstone the free list does not name (HEU-1126). It refuses a live non-root with no sponsor (MLM-1288). Board plan has no arena root. None of the three reaches it. Streamline also refuses a stream its owner's `stream_owners` list omits (MLM-1291). It refuses a member whose sponsor is not at a smaller depth (MLM-1293). It refuses an owner who is not their stream's top member. It refuses a person who sits below the top in two streams. It refuses a true-sponsor record that names a non-member, a self-sponsor or a cycle. It refuses a true sponsor at or below their recruit in a shared stream. It refuses stream parent links and true sponsors that no one join order fits. It refuses an empty or nil-keyed `stream_owners` entry. It refuses an empty stream with no owner, except as a new engine's lone, unfrozen stream 1. It refuses a stream bottom that has children (MLM-1265, MLM-1296). It refuses a member with two children in one stream (MLM-1294). It refuses a `user_streams` or `stream_owners` list that does not strictly ascend. It refuses a below-the-top seat that is not first in its member's list. It refuses a frozen stream under `no_effect`. It refuses a frozen stream with no owner (MLM-1301).
+**Notes:** Read the docblock on the arm you are calling. It states what that arm proves, and the arms differ. Two failures shaped this. A validator that rejects what the crate itself produces is worse than the gap it closes, so a check that looks obviously right is worth testing against real engine output first. And a check that reads as complete while covering one direction is the failure mode HEU-750 exists to close. The arena refuses a root that has a sponsor (HEU-916). It refuses a tombstone the free list does not name (HEU-1126). It refuses a live non-root with no sponsor (MLM-1288). Board plan has no arena root. None of the three reaches it. Streamline also refuses a stream its owner's `stream_owners` list omits (MLM-1291). It refuses a member whose sponsor is not at a smaller depth (MLM-1293). It refuses an owner who is not their stream's top member. It refuses a person who sits below the top in two streams. It refuses a true-sponsor record that names a non-member, a self-sponsor or a cycle. It refuses a true sponsor at or below their recruit in a shared stream. It refuses stream parent links and true sponsors that no one join order fits. It refuses an empty or nil-keyed `stream_owners` entry. It refuses an empty stream with no owner, except as a new engine's lone, unfrozen stream 1. It refuses a stream bottom that has children (MLM-1265, MLM-1296). It refuses a member with two children in one stream (MLM-1294). It refuses a `user_streams` or `stream_owners` list that does not strictly ascend. It refuses a below-the-top seat that is not first in its member's list. It refuses a frozen stream under `no_effect`. It refuses a frozen stream with no owner (MLM-1301). It refuses a next stream ID of 0 and a stream whose ID is 0 (MLM-1234). The streamline list is for a snapshot with a `config` key. A streamline built by change sets has none, and some of its checks differ. The development guide lists them, under "What `validate_restored` Still Does Not Check".
 
 ---
 
@@ -1697,16 +1697,18 @@ steps := []networkengine.StreamStep{{
 	EnrolledAt: enrolledAt,
 }}
 if err := engine.CheckStreamChange(ctx, structure, steps); err != nil {
-	return err // nothing changed
+	return err
 }
+return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 ```
 
 **Notes:**
-- Create the structure with `CreateEmptyStreamline`. A streamline made with settings refuses `CheckStreamChange` and `ApplyStreamChange`. One made without them refuses the older mutation calls. The two reads work on both.
+- Create the structure with `CreateEmptyStreamline`. A streamline made with settings refuses `CheckStreamChange` and `ApplyStreamChange`. One made without them refuses `StreamlineAddMember`, `StreamlineRemoveMember`, `StreamlineExpandStreams` and `StreamlineUpdateAllowance`. `GetStreamlineView` and `GetStreamline` work on both.
+- `eventID` must not be blank. A `TREE_UNUSABLE` answer names it if the change fails partway.
 - `SponsorID` is the person's true sponsor. Nil means they have none. Their seat does not follow from it.
 - The first person joins through `open_streams`. It seats the owner at the top of each new stream.
-- A change set with a `leave` step also gives the leaver's recruits another sponsor or none. It closes the streams the leaver sat in alone. It gives the other streams the leaver owned a new owner or none.
-- `FirstStreamID` has to be the view's `NextStreamID`. A closed stream's ID is not used again.
+- In a change set with a `leave` step, give the leaver's recruits another sponsor or none. After the `leave` step, close the streams the leaver sat in alone. Give each other stream they owned to its new top person, or to nobody. A frozen stream needs an owner. Unfreeze it before you leave it with none.
+- The first `open_streams` step in a set starts at the view's `NextStreamID`. A later one starts after the IDs the earlier ones took. A closed stream's ID is not used again.
 - A `StreamStep` read from JSON has exactly the keys its kind takes, or the read fails.
 - After `TREE_UNUSABLE`, drop the structure and build it again (UC-NET-039).
-- Related: UC-NET-039.
+- Related: UC-NET-037, UC-NET-039.

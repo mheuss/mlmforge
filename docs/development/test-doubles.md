@@ -202,7 +202,8 @@ unexpectedly". Check the worker's panic reply before copying the message.
 Read from the worker for HEU-949 on 2026-11-13. Its dispatch loop gives that
 reply for any request whose handler panics. A panic inside `check_change` or
 `apply_change` never reaches the dispatch loop. Those handlers answer
-`TREE_UNUSABLE` and leave the tree unusable.
+`TREE_UNUSABLE` and leave the tree unusable. `check_stream_change` and
+`apply_stream_change` do the same for a streamline. Read on 2026-12-23.
 
 A setup can come from a stored snapshot as well as from writes. The writer
 loads from its snapshot store. So an edited snapshot is a state the writer can

@@ -669,15 +669,7 @@ mod tests {
 
     #[test]
     fn a_structure_with_settings_takes_no_change_set() {
-        use crate::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
-        use crate::streamline::engine::StreamlineConfig;
-
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: false,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
+        let mut engine = with_settings();
         let before = snapshot(&engine);
 
         assert_eq!(

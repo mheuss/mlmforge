@@ -111,3 +111,15 @@ pub(super) fn assert_sound(engine: &StreamlineEngine) {
     assert_eq!(engine.validate_restored(), Ok(()));
     assert_eq!(engine.recruits, recruits_by_sponsor(&engine.true_sponsors));
 }
+
+pub(super) fn with_settings() -> StreamlineEngine {
+    use crate::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
+    use crate::streamline::engine::StreamlineConfig;
+
+    let config = StreamlineConfig {
+        assignment_mode: StreamAssignmentMode::SponsorStream,
+        enrollment_stream_choice: false,
+        freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
+    };
+    StreamlineEngine::new(config, 1000)
+}

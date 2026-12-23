@@ -172,6 +172,7 @@ fn run(
     steps: &[StreamStep],
     effect: Effect,
 ) -> Result<(), StreamChangeError> {
+    enter(None);
     if engine.config.is_some() {
         return Err(StreamChangeError::HoldsSettings);
     }
@@ -344,7 +345,7 @@ mod tests {
     #[test]
     fn a_panic_leaves_the_phase_it_happened_in() {
         use super::fault::Fault;
-        use super::fixtures::{join, leave, three_streams};
+        use super::fixtures::{join, leave, three_streams, with_settings};
         use std::panic::{AssertUnwindSafe, catch_unwind};
 
         let steps = [join(50, 3, Some(2)), leave(50)];
@@ -362,6 +363,10 @@ mod tests {
 
             assert!(outcome.is_err(), "{fault:?} answered {outcome:?}");
             assert_eq!(phase_in_progress(), Some(phase), "{fault:?}");
+
+            let refused = with_settings().check_stream_change(&steps);
+            assert_eq!(refused, Err(StreamChangeError::HoldsSettings));
+            assert_eq!(phase_in_progress(), None, "after {fault:?}");
         }
     }
 

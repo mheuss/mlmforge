@@ -723,6 +723,124 @@ mod tests {
         }
     }
 
+    /// One sample of each listed variant.
+    macro_rules! every_variant {
+        ($($pattern:pat => $sample:expr),+ $(,)?) => {{
+            let samples = vec![$({
+                let sample = $sample;
+                assert!(matches!(&sample, $pattern), "row does not match its pattern: {sample:?}");
+                sample
+            }),+];
+            for sample in &samples {
+                match sample {
+                    $($pattern => {})+
+                }
+            }
+            samples
+        }};
+    }
+
+    /// Whether a change step can break this tree rule.
+    fn a_step_can_raise(e: &TreeError) -> bool {
+        match e {
+            TreeError::UserNotFound(_)
+            | TreeError::UserAlreadyExists(_)
+            | TreeError::PositionBeyondWidth { .. }
+            | TreeError::HasChildren(..)
+            | TreeError::RootAlreadyExists
+            | TreeError::PositionOccupied { .. }
+            | TreeError::SponsorNotFound(_)
+            | TreeError::NilUserId => true,
+            TreeError::InvalidWidth(_)
+            | TreeError::PositionOutOfRange { .. }
+            | TreeError::TreeEmpty
+            | TreeError::CannotRemoveRoot
+            | TreeError::UnsupportedSpillover
+            | TreeError::SponsorlessWithRecruits { .. }
+            | TreeError::SponsorCycle { .. } => false,
+        }
+    }
+
+    #[test]
+    fn the_shared_rule_list_matches_the_rules_a_step_can_break() {
+        let (u, p) = (id(41), id(42));
+        let tree_rules = every_variant! {
+            TreeError::UserNotFound(_) => TreeError::UserNotFound(u),
+            TreeError::UserAlreadyExists(_) => TreeError::UserAlreadyExists(u),
+            TreeError::PositionOutOfRange { .. } => TreeError::PositionOutOfRange {
+                user_id: u,
+                position: 1,
+                child_count: 0,
+            },
+            TreeError::PositionBeyondWidth { .. } => TreeError::PositionBeyondWidth {
+                user_id: u,
+                position: 3,
+                width: 3,
+            },
+            TreeError::HasChildren(..) => TreeError::HasChildren(u, 1),
+            TreeError::RootAlreadyExists => TreeError::RootAlreadyExists,
+            TreeError::PositionOccupied { .. } => TreeError::PositionOccupied {
+                user_id: u,
+                position: 0,
+            },
+            TreeError::InvalidWidth(_) => TreeError::InvalidWidth(1),
+            TreeError::TreeEmpty => TreeError::TreeEmpty,
+            TreeError::CannotRemoveRoot => TreeError::CannotRemoveRoot,
+            TreeError::SponsorNotFound(_) => TreeError::SponsorNotFound(u),
+            TreeError::UnsupportedSpillover => TreeError::UnsupportedSpillover,
+            TreeError::SponsorlessWithRecruits { .. } => TreeError::SponsorlessWithRecruits {
+                user_id: u,
+                surviving_sponsored: 1,
+            },
+            TreeError::SponsorCycle { .. } => TreeError::SponsorCycle {
+                user_id: u,
+                bound: 7,
+            },
+            TreeError::NilUserId => TreeError::NilUserId,
+        };
+        let step_rules = every_variant! {
+            StepRefusal::Tree(_) => StepRefusal::Tree(TreeError::NilUserId),
+            StepRefusal::PositionRequired(_) => StepRefusal::PositionRequired(u),
+            StepRefusal::PositionNotAllowed { .. } => StepRefusal::PositionNotAllowed {
+                parent_id: p,
+                position: 0,
+            },
+            StepRefusal::TargetInsideOwnSubtree { .. } => StepRefusal::TargetInsideOwnSubtree {
+                user_id: u,
+                parent_id: p,
+            },
+            StepRefusal::RootCannotMove(_) => StepRefusal::RootCannotMove(u),
+            StepRefusal::RootCannotDetach(_) => StepRefusal::RootCannotDetach(u),
+            StepRefusal::RootCannotTakeSponsor(_) => StepRefusal::RootCannotTakeSponsor(u),
+            StepRefusal::SponsorIsSelf(_) => StepRefusal::SponsorIsSelf(u),
+            StepRefusal::SponsorCycle { .. } => StepRefusal::SponsorCycle {
+                user_id: u,
+                sponsor_id: p,
+            },
+            StepRefusal::DetachedUserCannotBePlaced(_) => {
+                StepRefusal::DetachedUserCannotBePlaced(u)
+            }
+        };
+        let engine: std::collections::BTreeSet<&str> = tree_rules
+            .iter()
+            .filter(|e| a_step_can_raise(e))
+            .map(tree_error_code)
+            .chain(
+                step_rules
+                    .iter()
+                    .filter(|r| !matches!(r, StepRefusal::Tree(_)))
+                    .map(|r| r.rule_code().expect("rule_code() returned None")),
+            )
+            .collect();
+
+        let listed: Vec<String> = serde_json::from_str(include_str!(
+            "../../../testdata/contracts/lists/change_step_rules.json"
+        ))
+        .unwrap();
+
+        assert_eq!(listed, engine.into_iter().collect::<Vec<_>>());
+    }
+
     #[test]
     fn final_state_refused_names_the_check_and_users() {
         for (check, word) in [

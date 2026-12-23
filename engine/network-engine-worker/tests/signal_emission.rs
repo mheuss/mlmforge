@@ -30,6 +30,7 @@ const SPAN_ID: &str = "b7ad6b7169203331";
 /// `StructureConfig`. HEU-648 fixed that, so it is now just the cheaper path.
 fn warn_triggering_plan_json() -> String {
     let structure = UnilevelStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: STRUCTURE.to_string(),
         level_commission: LevelCommissionConfig {
             broad_commission_percent: d!(0.40),

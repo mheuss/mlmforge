@@ -1027,6 +1027,7 @@ mod tests {
 
     fn test_stairstep_structure() -> StairstepStructureConfig {
         StairstepStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             level_commission: LevelCommissionConfig {
                 broad_commission_percent: d!(0.40),
@@ -2376,6 +2377,7 @@ mod tests {
 
     fn test_fixed_override_structure() -> StairstepStructureConfig {
         StairstepStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             level_commission: LevelCommissionConfig {
                 broad_commission_percent: d!(0.40),
@@ -2831,6 +2833,7 @@ mod tests {
 
     fn test_multi_tier_structure(tiers: Vec<BreakawayTier>) -> StairstepStructureConfig {
         StairstepStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             level_commission: LevelCommissionConfig {
                 broad_commission_percent: d!(0.40),

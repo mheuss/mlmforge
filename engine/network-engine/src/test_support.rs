@@ -19,7 +19,7 @@ use crate::config::rank::{
     DemotionPolicy, RankDefinition, RankFeaturesConfig, RankQualification, RankTrackingConfig,
 };
 use crate::config::volume::VolumeConfig;
-use crate::config::{CompensationPlan, StructureConfig};
+use crate::config::{CompensationPlan, PlanStructureId, StructureConfig};
 
 /// Build a minimal `CompensationPlan` for testing.
 ///
@@ -99,6 +99,12 @@ pub fn uuid_from_index(i: usize) -> Uuid {
     let mut bytes = (i as u128).to_le_bytes();
     bytes[15] = 0xFF;
     Uuid::from_bytes(bytes)
+}
+
+/// Deterministic plan structure ID from a test number.
+pub fn plan_structure_id(n: u32) -> PlanStructureId {
+    PlanStructureId::parse(&format!("5a000000-0000-4000-8000-{n:012}"))
+        .expect("the text is a canonical UUID")
 }
 
 /// Default "member" snapshot used by property tests.

@@ -150,6 +150,7 @@ mod tests {
         rate_table: BTreeMap<String, BTreeMap<u8, AuthoredDec>>,
     ) -> UnilevelStructureConfig {
         UnilevelStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Unilevel".to_string(),
             level_commission: LevelCommissionConfig {
                 broad_commission_percent: d!(0.40),
@@ -2068,6 +2069,7 @@ mod tests {
         pass_up: PassUpConfig,
     ) -> UnilevelStructureConfig {
         UnilevelStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             level_commission: LevelCommissionConfig {
                 broad_commission_percent: d!(0.40),

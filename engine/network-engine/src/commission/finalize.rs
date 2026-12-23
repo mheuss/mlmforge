@@ -28,6 +28,7 @@ mod tests {
 
     fn plan_in(code: &str) -> CompensationPlan {
         let structure = StructureConfig::Unilevel(UnilevelStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "U".to_string(),
             level_commission: LevelCommissionConfig {
                 broad_commission_percent: d!(0.40),

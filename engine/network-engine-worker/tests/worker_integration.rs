@@ -4055,6 +4055,74 @@ fn create_streamline_refuses_some_settings_and_names_them() {
 }
 
 #[test]
+fn create_streamline_counts_a_null_setting_as_not_sent() {
+    let mut worker = common::spawn_worker();
+    let resp = common::send_receive(
+        &mut worker,
+        r#"{"id":"c","op":"create_streamline","params":{"structure":"Nulls","assignment_mode":null,"enrollment_stream_choice":null,"freeze_on_demotion":null,"timestamp":null}}"#,
+    );
+    assert!(resp.contains(r#""ok":true"#), "create failed: {resp}");
+    let data = take_snapshot_data(&mut worker, "Nulls");
+    assert!(data.get("config").is_none(), "{data}");
+
+    let resp = common::send_receive(
+        &mut worker,
+        r#"{"id":"c","op":"create_streamline","params":{"structure":"OneNull","assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner","timestamp":null}}"#,
+    );
+    assert!(resp.contains("INVALID_PARAMS"), "{resp}");
+    assert!(resp.contains("; not sent: timestamp\""), "{resp}");
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn create_streamline_checks_the_name_then_the_group_then_the_mode() {
+    let mut worker = common::spawn_worker();
+    create_streamline_named(&mut worker, "Held");
+    let before = take_snapshot_data(&mut worker, "Held");
+    let some = serde_json::json!({"assignment_mode": "zzz"});
+    let all = serde_json::json!({
+        "assignment_mode": "zzz", "enrollment_stream_choice": false,
+        "freeze_on_demotion": "freeze_owner", "timestamp": 1000
+    });
+    for (name, settings, code, message) in [
+        (
+            "Held",
+            &some,
+            "TREE_EXISTS",
+            "structure 'Held' already exists",
+        ),
+        (
+            "Free",
+            &some,
+            "INVALID_PARAMS",
+            "create_streamline takes all four settings or none",
+        ),
+        (
+            "Free",
+            &all,
+            "INVALID_PARAMS",
+            "unknown assignment_mode: zzz",
+        ),
+    ] {
+        let mut params = settings.clone();
+        params["structure"] = serde_json::json!(name);
+        let req = serde_json::json!({"id": "c", "op": "create_streamline", "params": params});
+        let resp = common::send_receive(&mut worker, &req.to_string());
+        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+
+        assert_eq!(parsed["error"]["code"], code, "{resp}");
+        let found = parsed["error"]["message"].as_str().unwrap();
+        assert!(found.starts_with(message), "{resp}");
+    }
+    assert_eq!(take_snapshot_data(&mut worker, "Held"), before);
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
 fn restore_snapshot_refuses_a_bool_freeze_on_demotion() {
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);

@@ -65,7 +65,7 @@ func (s *deliveryState) open(ctx context.Context, subscriber string) ([]ParkedEv
 func (s *deliveryState) advance(ctx context.Context, subscriber string, from, to int64, parked *ParkedEvent) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return err
+		return fmt.Errorf("begin the save of position %d: %w", to, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
@@ -77,21 +77,32 @@ func (s *deliveryState) advance(ctx context.Context, subscriber string, from, to
 		return fmt.Errorf("%w: the saved position is not %d, so position %d was not saved", ErrDeliveryOvertaken, from, to)
 	}
 	if parked != nil {
-		if _, err := tx.Exec(ctx, parkSQL, subscriber, parked.EventID, parked.Key, parked.Position, parked.State, parked.LastError); err != nil {
+		if _, err := tx.Exec(ctx, parkSQL, subscriber, parked.EventID, parked.Key, to, parked.State, parked.LastError); err != nil {
 			return fmt.Errorf("park event %s: %w", parked.EventID, err)
 		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit position %d: %w", to, err)
+	}
+	return nil
 }
 
 // recordRetry saves what a retry of a parked event returned.
 func (s *deliveryState) recordRetry(ctx context.Context, subscriber, eventID string, state ParkedState, lastError string) error {
-	tag, err := s.pool.Exec(ctx, recordRetrySQL, subscriber, eventID, state, lastError)
+	// At REPEATABLE READ, a call that waits behind a newer save gets a
+	// serialization error in place of a row count.
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, recordRetrySQL, subscriber, eventID, state, lastError)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("%w: the event has no unresolved row", ErrDeliveryOvertaken)
+		}
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("save the retry of event %s: %w", eventID, err)
-	}
-	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("%w: event %s has no unresolved row", ErrDeliveryOvertaken, eventID)
 	}
 	return nil
 }

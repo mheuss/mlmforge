@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -73,7 +74,7 @@ func TestDeliveryState_FinishSetsTheTime(t *testing.T) {
 	require.NoError(t, s.finish(context.Background(), testSubscriber))
 
 	_, finished := savedPosition(t, pool)
-	assert.True(t, finished, "last_finished_at is set")
+	assert.True(t, finished, "last_finished_at is null")
 }
 
 func TestDeliveryState_AdvanceFromAStalePositionSavesNothing(t *testing.T) {
@@ -155,4 +156,69 @@ func TestDeliveryState_RecordRetry(t *testing.T) {
 		require.ErrorIs(t, err, ErrDeliveryOvertaken)
 		assert.Equal(t, []string{"a@1 resolved"}, parkedRows(t, pool))
 	})
+}
+
+func TestDeliveryState_OneSubscriberDoesNotTouchAnother(t *testing.T) {
+	s, pool := startedState(t)
+	ctx := context.Background()
+	const other = "another-subscriber"
+	_, err := s.start(ctx, other)
+	require.NoError(t, err)
+	parked := parkedAt(1, ParkedFailed, "boom")
+	require.NoError(t, s.advance(ctx, testSubscriber, 0, 1, parked))
+	require.NoError(t, s.advance(ctx, other, 0, 1, parked))
+
+	require.NoError(t, s.advance(ctx, other, 1, 2, nil))
+	require.NoError(t, s.recordRetry(ctx, other, parked.EventID, ParkedResolved, ""))
+	require.NoError(t, s.finish(ctx, other))
+
+	position, finished := savedPosition(t, pool)
+	assert.Equal(t, int64(1), position)
+	assert.False(t, finished, "last_finished_at is set")
+	open, err := s.open(ctx, testSubscriber)
+	require.NoError(t, err)
+	assert.Equal(t, []ParkedEvent{*parked}, open)
+	open, err = s.open(ctx, other)
+	require.NoError(t, err)
+	assert.Empty(t, open)
+}
+
+func TestDeliveryState_ACallQueuedBehindANewerSaveIsOvertaken(t *testing.T) {
+	parked := parkedAt(1, ParkedFailed, "first")
+	tests := []struct {
+		name  string
+		newer string
+		stale func(ctx context.Context, s *deliveryState) error
+	}{
+		{"advance", `UPDATE event_subscriptions SET position = 5`, func(ctx context.Context, s *deliveryState) error {
+			return s.advance(ctx, testSubscriber, 1, 2, nil)
+		}},
+		{"recordRetry", `UPDATE event_deliveries_parked SET state = 'resolved', resolved_at = clock_timestamp()`, func(ctx context.Context, s *deliveryState) error {
+			return s.recordRetry(ctx, testSubscriber, parked.EventID, ParkedFailed, "late")
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			onEachIsolation(t, func(t *testing.T, base *pgxpool.Pool, isolation string) {
+				ctx := t.Context()
+				setup := &deliveryState{pool: base}
+				_, err := setup.start(ctx, testSubscriber)
+				require.NoError(t, err)
+				require.NoError(t, setup.advance(ctx, testSubscriber, 0, 1, parked))
+				pool, app := isolationPool(t, isolation)
+				newer, err := base.Begin(ctx)
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = newer.Rollback(context.Background()) })
+				_, err = newer.Exec(ctx, tc.newer)
+				require.NoError(t, err)
+
+				done := make(chan error, 1)
+				go func() { done <- tc.stale(ctx, &deliveryState{pool: pool}) }()
+				waitForAppLockWaiters(t, base, app, 1)
+				require.NoError(t, newer.Commit(ctx))
+
+				require.ErrorIs(t, receiveWithin(t, done, 10*time.Second, "the queued call"), ErrDeliveryOvertaken)
+			})
+		})
+	}
 }

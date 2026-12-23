@@ -49,7 +49,7 @@ pub enum StreamStep {
     },
 }
 
-/// Reads a value that may be null. Without a serde `default`, an absent key is refused.
+/// Reads a required value that may be null.
 fn nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
@@ -114,21 +114,21 @@ mod tests {
     fn every_kind() -> Vec<(serde_json::Value, StreamStep)> {
         vec![
             (
-                json!({"kind": "open_streams", "first_stream_id": 1, "count": 2, "owner_id": u(1), "created_at": 5}),
+                json!({"kind": "open_streams", "first_stream_id": u32::MAX, "count": u32::MAX, "owner_id": u(1), "created_at": i64::MIN}),
                 StreamStep::OpenStreams {
-                    first_stream_id: 1,
-                    count: 2,
+                    first_stream_id: u32::MAX,
+                    count: u32::MAX,
                     owner_id: u(1),
-                    created_at: 5,
+                    created_at: i64::MIN,
                 },
             ),
             (
-                json!({"kind": "join", "user_id": u(2), "stream_id": 1, "sponsor_id": null, "enrolled_at": 6}),
+                json!({"kind": "join", "user_id": u(2), "stream_id": u32::MAX, "sponsor_id": null, "enrolled_at": i64::MAX}),
                 StreamStep::Join {
                     user_id: u(2),
-                    stream_id: 1,
+                    stream_id: u32::MAX,
                     sponsor_id: None,
-                    enrolled_at: 6,
+                    enrolled_at: i64::MAX,
                 },
             ),
             (

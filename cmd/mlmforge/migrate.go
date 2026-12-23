@@ -111,7 +111,7 @@ func runMigrateCommand(cmd *cobra.Command, command, flagURL string, run migrateR
 		return err
 	}
 	// Registering this on the root command disables the default SIGINT kill for every command.
-	ctx, stop := migrateSignalContext(cmd.Context(), cmd.ErrOrStderr())
+	ctx, stop := stopOnSignal(cmd.Context(), cmd.ErrOrStderr(), stoppingText)
 	defer stop()
 	return migrateError(command, connectError(run(ctx, target.url, lockWaitNotice(cmd.ErrOrStderr())), target))
 }

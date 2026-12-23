@@ -5,15 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/spf13/cobra"
 )
+
+// deliveryStoppingText is what events deliver prints when the first SIGINT or SIGTERM arrives.
+const deliveryStoppingText = "Stopping. Send the signal again to stop now. The next run delivers the event in hand again."
 
 // subscriberFor builds one subscriber over the command's pool.
 type subscriberFor func(pool *pgxpool.Pool) platform.Subscriber
@@ -49,6 +49,8 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 			"Exits 1 when a subscriber it ran has a parked event in the failed state, when that subscriber's run could not finish, or on any other error. " +
 			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
 			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
+			"SIGINT or SIGTERM ends the run, and the next run continues from the saved position. " +
+			"A second signal ends the process at once, even when a subscriber has not returned.\n\n" +
 			"For each subscriber, it waits at most 2 seconds for saves in progress. " +
 			"If one is still in progress then, it delivers no new events to that subscriber, goes on to the next, and exits 1 at the end.\n\n" +
 			"Each session in the command's pool gets its statement_timeout and lock_timeout by the same rules as the tree commands. " +
@@ -64,7 +66,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 			if err != nil {
 				return err
 			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			ctx, stop := stopOnSignal(cmd.Context(), cmd.ErrOrStderr(), deliveryStoppingText)
 			defer stop()
 			return deliverEvents(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), target, subscribers)
 		},

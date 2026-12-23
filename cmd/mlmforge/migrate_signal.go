@@ -12,11 +12,12 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// stoppingText is printed when the first SIGINT or SIGTERM arrives.
+// stoppingText is what a migrate command prints when the first SIGINT or SIGTERM arrives.
 const stoppingText = "Stopping. A migration that is already running will finish first. Send the signal again to stop now. That can leave the record dirty."
 
-// migrateSignalContext returns a context that ends on the first SIGINT or SIGTERM, and a function that stops watching.
-func migrateSignalContext(parent context.Context, stderr io.Writer) (context.Context, func()) {
+// stopOnSignal returns a context that ends on the first SIGINT or SIGTERM, and a function that stops watching.
+// It prints notice when that signal arrives. A second signal ends the process.
+func stopOnSignal(parent context.Context, stderr io.Writer, notice string) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(parent)
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
@@ -28,7 +29,7 @@ func migrateSignalContext(parent context.Context, stderr io.Writer) (context.Con
 		case <-signals:
 			// Stop registration so the next signal ends the process.
 			signal.Stop(signals)
-			_, _ = fmt.Fprintln(stderr, stoppingText)
+			_, _ = fmt.Fprintln(stderr, notice)
 			cancel()
 		case <-done:
 		}

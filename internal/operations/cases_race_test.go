@@ -12,22 +12,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// newRacingCases returns a store whose sessions default to REPEATABLE READ and
-// share an application name, that name, and a plain pool.
-func newRacingCases(t *testing.T) (*PostgresCases, string, *pgxpool.Pool) {
+// newRacingCases returns a store whose sessions default to isolation and share
+// an application name, that name, and a plain pool.
+func newRacingCases(t *testing.T, isolation string) (*PostgresCases, string, *pgxpool.Pool) {
 	t.Helper()
 	_, plain := newTestCases(t)
 	app := "mlm1314-" + uuid.NewString()
 	cfg, err := pgxpool.ParseConfig(pgContainer.DSN)
 	require.NoError(t, err)
-	cfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+	cfg.ConnConfig.RuntimeParams["default_transaction_isolation"] = isolation
 	cfg.ConnConfig.RuntimeParams["application_name"] = app
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	var level string
 	require.NoError(t, pool.QueryRow(context.Background(), "SHOW transaction_isolation").Scan(&level))
-	require.Equal(t, "repeatable read", level, "the default isolation of the racing sessions")
+	require.Equal(t, isolation, level, "the default isolation of the racing sessions")
 	return NewPostgresCases(pool), app, plain
 }
 
@@ -65,7 +65,7 @@ func start(t *testing.T, change func(ctx context.Context) error) <-chan error {
 func TestPostgresCases_TwoCopiesOfOneNoticeAtOnceLeaveOneEntry(t *testing.T) {
 	for _, kind := range []CaseEntryKind{EntryTanked, EntryRefused} {
 		t.Run(string(kind), func(t *testing.T) {
-			s, app, plain := newRacingCases(t)
+			s, app, plain := newRacingCases(t, "repeatable read")
 			n := notice(kind, 1)
 			// An uncommitted open case for the same person holds both copies at their insert.
 			blocker := held(t, plain, openCaseSQL, CaseTank, n.TreeID, n.UserID, "", n.EnrolledAt, "", n.Since, eventN(9), 9)
@@ -110,7 +110,7 @@ func TestPostgresCases_AChangeThatWaitsForAnotherSeesWhatItLeft(t *testing.T) {
 			[]CaseEntryKind{EntryRefused, EntryPlaced}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, app, plain := newRacingCases(t)
+			s, app, plain := newRacingCases(t, "repeatable read")
 			handleAll(t, s, notice(EntryRefused, 1))
 			id := onlyOpen(t, s).ID
 			blocker := held(t, plain, `SELECT 1 FROM cases WHERE id = $1 FOR UPDATE`, id)
@@ -137,7 +137,7 @@ func TestPostgresCases_AChangeThatWaitsForAnotherSeesWhatItLeft(t *testing.T) {
 }
 
 func TestPostgresCases_AWithdrawalReadsTheClockAfterItHoldsTheCase(t *testing.T) {
-	s, app, plain := newRacingCases(t)
+	s, app, plain := newRacingCases(t, "repeatable read")
 	ctx := context.Background()
 	handleAll(t, s, notice(EntryRefused, 1))
 	id := onlyOpen(t, s).ID
@@ -158,7 +158,7 @@ func TestPostgresCases_AWithdrawalReadsTheClockAfterItHoldsTheCase(t *testing.T)
 }
 
 func TestPostgresCases_GetReadsTheCaseAndItsHistoryFromOneSnapshot(t *testing.T) {
-	s, app, plain := newRacingCases(t)
+	s, app, plain := newRacingCases(t, "read committed")
 	ctx := context.Background()
 	handleAll(t, s, notice(EntryRefused, 1))
 	id := onlyOpen(t, s).ID
@@ -194,7 +194,7 @@ func TestPostgresCases_AChangeStopsWaitingWhenItsContextEnds(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, app, plain := newRacingCases(t)
+			s, app, plain := newRacingCases(t, "repeatable read")
 			handleAll(t, s, notice(EntryRefused, 1))
 			id := onlyOpen(t, s).ID
 			held(t, plain, `SELECT 1 FROM cases WHERE id = $1 FOR UPDATE`, id)
@@ -211,7 +211,7 @@ func TestPostgresCases_AChangeStopsWaitingWhenItsContextEnds(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				t.Fatal("the change had not returned 10s after its context ended")
 			}
-			// The pool closes a cancelled connection in the background.
+			// The count can drop after the change returns.
 			assert.Eventually(t, func() bool { return s.pool.Stat().AcquiredConns() == 0 }, 10*time.Second, 5*time.Millisecond,
 				"connections still in use")
 		})

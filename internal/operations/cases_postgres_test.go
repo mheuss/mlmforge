@@ -370,7 +370,7 @@ func TestPostgresCases_AnEntryKeepsWhetherItsActorWasVerified(t *testing.T) {
 	handleAll(t, s, n)
 	id := onlyOpen(t, s).ID
 	by := withdrawingAdmin
-	by.ID, by.Verified = "ABCDEF00-0000-4000-8000-000000000001", true
+	by.Verified = true
 
 	_, err := s.Withdraw(ctx, id, by, "r")
 
@@ -379,8 +379,24 @@ func TestPostgresCases_AnEntryKeepsWhetherItsActorWasVerified(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, entries, 2)
 	assert.Equal(t, &actor, entries[0].Actor)
-	by.ID = strings.ToLower(by.ID)
 	assert.Equal(t, &by, entries[1].Actor)
+}
+
+func TestPostgresCases_AWithdrawalSavesTheAdminIDInLowerCase(t *testing.T) {
+	s, _ := newTestCases(t)
+	ctx := context.Background()
+	handleAll(t, s, notice(EntryRefused, 1))
+	id := onlyOpen(t, s).ID
+	by := withdrawingAdmin
+	by.ID = "ABCDEF00-0000-4000-8000-000000000001"
+
+	_, err := s.Withdraw(ctx, id, by, "r")
+
+	require.NoError(t, err)
+	_, entries, err := s.Get(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	assert.Equal(t, strings.ToLower(by.ID), entries[1].Actor.ID)
 }
 
 func TestPostgresCases_ASponsorWhoIsPlacedNoLongerMarksTheRecruit(t *testing.T) {

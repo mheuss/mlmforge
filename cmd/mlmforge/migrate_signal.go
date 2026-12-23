@@ -16,7 +16,8 @@ import (
 const stoppingText = "Stopping. A migration that is already running will finish first. Send the signal again to stop now. That can leave the record dirty."
 
 // stopOnSignal returns a context that ends on the first SIGINT or SIGTERM, and a function that stops watching.
-// It prints notice when that signal arrives. A second signal ends the process.
+// It prints notice when that signal arrives. A signal sent after the notice ends the process,
+// unless it is a SIGINT that was ignored when the process started.
 func stopOnSignal(parent context.Context, stderr io.Writer, notice string) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(parent)
 	signals := make(chan os.Signal, 1)

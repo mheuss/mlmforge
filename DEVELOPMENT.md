@@ -234,6 +234,8 @@ Nothing stores a plan yet. When something does, it stores the whole document. Th
 - A commission run pins its plan by hash. A plan kept in four tables has to be put back together in a fixed order before it can be hashed. Row order would then decide whether two hashes match.
 - The schema, the wire format, `load_plan` and both validators already take the plan as one value.
 
+A plan's status and its activation and archive dates do not go in the document. They change after a version is frozen, and a change to the document would change its hash. The document has no field for the plan's own version number either. Its `version` field is the schema version. Where the version number, status and dates are kept is not decided.
+
 Part 1 wanted tables so that a query could ask which plans use a binary structure. Data derived from the documents could answer that later. None has been built.
 
 A structure in a document has no primary key. Each one carries its identity in the document instead, as a required `id`. References inside the plan use the structure's name, and the Go rules refuse a name that the plan does not have.

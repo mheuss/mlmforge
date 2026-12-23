@@ -41,13 +41,14 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 	return &cobra.Command{
 		Use:   "deliver",
 		Short: "Run one delivery of saved events for each subscriber, then exit",
-		Long: "Retries each subscriber's parked events, hands it the events saved since its last run, and exits. Run it from cron.\n\n" +
+		Long: "Retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
 			"An event a subscriber cannot handle is parked, and later events for the same tree are parked behind it. " +
 			"Other trees continue. A run that finishes prints every event that is still parked.\n\n" +
-			"Exits 0 when the run finished and no parked event is in the failed state. " +
-			"Exits 0 without delivering when another run is in progress, or when no subscriber is registered. " +
-			"Exits 1 while any parked event is failed, and when the run could not finish. " +
-			"A run waits at most 2 seconds for saves in progress. After that it delivers no new events and exits 1.\n\n" +
+			"Exits 1 when a subscriber it ran has a parked event in the failed state, or when that subscriber's run could not finish. " +
+			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
+			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
+			"For each subscriber, it waits at most 2 seconds for saves in progress. " +
+			"After that it delivers no new events to that subscriber and exits 1.\n\n" +
 			"Each session in the command's pool gets the same statement_timeout and lock_timeout as the tree commands, " +
 			"from " + statementTimeoutEnv + " and " + lockTimeoutEnv + ".",
 		Args:         cobra.NoArgs,
@@ -94,7 +95,7 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, dbURL string, 
 	return errors.Join(errs...)
 }
 
-// printDelivery prints one run's counts and every event still parked.
+// printDelivery prints what one run reported.
 func printDelivery(stdout, stderr io.Writer, report platform.DeliveryReport) {
 	if report.LockHeld {
 		_, _ = fmt.Fprintf(stdout, "%s: another session holds this subscriber's lock. Nothing was delivered.\n", report.Subscriber)

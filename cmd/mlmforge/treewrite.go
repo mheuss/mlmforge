@@ -55,6 +55,7 @@ func reportWrite(ctx context.Context, out, warn io.Writer, res networkengine.Wri
 		}
 		_, _ = fmt.Fprintf(out, "appended event %s at version %d to stream %s; %s\n",
 			res.EventID, res.Version, res.Stream, projected)
+		printPlacement(out, res)
 		if res.ProjectionErr != nil {
 			notCurrent = warnProjection(warn, res)
 		}
@@ -69,6 +70,20 @@ func reportWrite(ctx context.Context, out, warn io.Writer, res networkengine.Wri
 		return err
 	}
 	return fmt.Errorf("the command's context ended (%v) and no append was confirmed: %w", context.Cause(ctx), err)
+}
+
+// printPlacement prints the place an appended event records, when it records one.
+func printPlacement(out io.Writer, res networkengine.WriteResult) {
+	if res.Placed == nil {
+		return
+	}
+	if res.ProjectionErr != nil {
+		_, _ = fmt.Fprintln(out, "the event records this place:")
+	}
+	_, _ = fmt.Fprintf(out, "parent: %s\n", res.Placed.ParentID)
+	if res.Placed.Slot != nil {
+		_, _ = fmt.Fprintf(out, "slot: %d\n", *res.Placed.Slot)
+	}
 }
 
 // warnProjection prints what a write observed after its projection returned an
@@ -200,6 +215,7 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 			"With no --enrolled-at, the event records the current time as the enrollment time. A typed --enrolled-at needs a --reason. " +
 			"Unilevel trees take --parent-id and no --position. Binary trees need both. A matrix tree takes both or neither. Slots count from 0. " +
 			"With neither, the user takes the first open slot below --sponsor-id, searched breadth-first. " +
+			"It prints the parent and the slot the event records. A unilevel tree has no slot. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
 		Args:         cobra.NoArgs,
@@ -260,6 +276,7 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 			"The tree must be a matrix. " +
 			"Give --parent-id and --position together, or neither. Slots count from 0. " +
 			"With neither, the user takes the first open slot below their new sponsor, searched breadth-first. " +
+			"It prints the parent and the slot the event records. " +
 			"Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. " +
 			"Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.",
 		Args:         cobra.NoArgs,

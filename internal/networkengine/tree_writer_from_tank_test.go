@@ -112,6 +112,7 @@ func TestTreeWriterPlaceFromTank_WithNeitherParentNorPositionTakesTheFirstOpenSl
 	assert.Equal(t, writerRoot, got.SponsorID)
 	assert.Equal(t, writerRoot, got.ParentID)
 	assert.Equal(t, intPtr(1), got.Position)
+	assert.Equal(t, &Placement{ParentID: writerRoot, Slot: intPtr(1)}, res.Placed)
 	requireInTank(t, env, fromTankS, false)
 }
 

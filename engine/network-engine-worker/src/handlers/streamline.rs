@@ -17,7 +17,7 @@ use crate::state::{TreeInstance, WorkerState};
 
 // --- Streamline helpers ---
 
-fn get_streamline_mut<'a>(
+pub(super) fn get_streamline_mut<'a>(
     state: &'a mut WorkerState,
     structure: &str,
     request_id: &str,
@@ -57,6 +57,16 @@ fn get_streamline_ref<'a>(
             format!("structure '{}' not found", structure),
         )),
     }
+}
+
+/// Reads the "structure" param and looks up the named streamline.
+pub(super) fn named_streamline<'a>(
+    state: &'a WorkerState,
+    request: &Request,
+) -> Result<&'a StreamlineEngine, Response> {
+    let params = parse_params(request)?;
+    let structure = extract_structure_name(&params, &request.id)?;
+    get_streamline_ref(state, &structure, &request.id)
 }
 
 fn streamline_error_to_response(

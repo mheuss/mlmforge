@@ -104,4 +104,48 @@ mod tests {
         assert!(matches!(deserialized.length, PeriodLength::SemiMonth));
         assert_eq!(deserialized.payout_lag_days, 7);
     }
+
+    fn period_json(start_date: &str) -> String {
+        serde_json::json!({
+            "length": "month",
+            "start_date": start_date,
+            "payout_lag_days": 14
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn start_date_reads_and_writes_the_same_json_string() {
+        for date in ["2026-03-01", "2024-02-29", "2026-12-31"] {
+            let config: PeriodConfig = serde_json::from_str(&period_json(date)).unwrap();
+            let written = serde_json::to_value(&config).unwrap();
+            assert_eq!(written["start_date"], date);
+        }
+    }
+
+    #[test]
+    fn start_date_refuses_invalid_dates() {
+        for date in [
+            "",
+            "2026-02-29",
+            "2026-02-30",
+            "2026-00-01",
+            "2026-13-01",
+            "2026-03-00",
+            "2026/03/01",
+            "2026-03",
+            "2026-03-01x",
+            "20260301",
+            "2026-03-01T00",
+            "2026-03-01 00:00",
+            "2026-03-01T00:00:00",
+            "2026-03-01T00:00:00Z",
+            "2026-03-01T00:00:00+05:00",
+            "2026-03-01T00:00:00[America/New_York]",
+            "2026-03-01[u-ca=iso8601]",
+        ] {
+            let result = serde_json::from_str::<PeriodConfig>(&period_json(date));
+            assert!(result.is_err(), "accepted {date:?} as {result:?}");
+        }
+    }
 }

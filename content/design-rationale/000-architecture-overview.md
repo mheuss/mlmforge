@@ -13,8 +13,8 @@ Read this first if you are new. Then follow the links.
 ## Context Wiring Today
 
 MLMForge is a modular monolith. Eight bounded contexts live under `internal/`,
-but only two have implementations. The rest are interface and type declarations
-waiting to be built.
+but only two have full implementations. Operations implements one of its
+interfaces. The rest are interface and type declarations waiting to be built.
 
 ```mermaid
 flowchart TD
@@ -31,6 +31,7 @@ flowchart TD
     por["Portals"]
 
     ne --> pf
+    ops --> pf
     ne --> cfg
     ne --> per
     ne -. "signal handler, not wired" .-> obs
@@ -38,19 +39,23 @@ flowchart TD
     classDef built fill:#2d6a4f,stroke:#1b4332,color:#fff
     classDef support fill:#40516e,stroke:#2b3648,color:#fff
     classDef stub fill:#5a5a5a,stroke:#3d3d3d,color:#ddd,stroke-dasharray: 5 3
-    class ne,pf built
+    class ne,pf,ops built
     class cfg,obs,per support
-    class id,fin,com,eng,ops,por stub
+    class id,fin,com,eng,por stub
 ```
 
 Green has an implementation. Blue is a support package, not a bounded context.
-Grey and dashed means the package exists but has no method bodies. Five of the
-six declare interfaces and types. `portals` is four lines of package comment.
+Gray and dashed means the package exists but has no method bodies. Four of the
+five declare interfaces and types. `portals` is four lines of package comment.
 Nothing imports any of them.
 
-Edges are the non-test imports reported by `go list`. The one real
-cross-context edge is `TreeEventConsumer` in `tree_consumer.go`, which reads
-`platform.Event`. `config` and `period` are pulled in by `rank_driver.go`.
+Operations is green for `CaseManager`. Its other interfaces have no
+implementation. `cmd/mlmforge` turns Network Engine's notices into the ones
+Operations takes, so neither package imports the other.
+
+Edges are the non-test imports reported by `go list`. Both
+cross-context edges point at Platform. Network Engine and Operations import it.
+`config` and `period` are pulled in by `rank_driver.go`.
 
 The dashed edge is a relationship the code intends and does not yet have.
 `observability.Observer.HandleSignal` is built to receive the worker's signal

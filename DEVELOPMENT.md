@@ -484,6 +484,25 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 - `last_error` holds the text of the last failure. A row that moves from `failed` to `not_ready` keeps it.
 - The lock connection turns off `idle_session_timeout`. That setting needs Postgres 14 or later. The lock connection must be direct or session-pooled. A pooler must accept that startup parameter.
 
+**Cases (MLM-1314):** `operations-cases` is the first subscriber. It keeps one case for each person waiting for a place in a tree. Three contexts each own one part.
+
+| Context | Part |
+|---|---|
+| Platform | Delivers the events, and says when a subscriber's last run finished |
+| Network Engine | Turns one saved event into notices. A notice says that a person was tanked, refused, placed or dropped, or that an earlier event was rejected |
+| Operations | Keeps cases and their history |
+
+- **Operations must never read tree payloads or tree tables.** `cmd/mlmforge` hands it notices.
+- A notice is worked out each time its event is delivered. No event is saved for it.
+- An event the stored tree has not reached is `not_ready`. An event that the next event on its stream rejects gives no notice.
+- An event type the notice reader does not know is an error. The event parks as `failed`, and later events for its tree wait behind it. Each run tries it again.
+- The case and its history entry are saved in one transaction. The history allows one entry per event, person and kind of notice, so a notice handled twice changes nothing.
+- A person has at most one open case per tree. A case closes when the person is placed, added as the tree's root or dropped, or when an admin withdraws it. Only a case that a refused placement opened can be withdrawn.
+- Rejecting the event that closed a case opens it again.
+- A placement or a drop closes only a case that an earlier event opened. Events delivered again from the start leave later cases alone.
+- A first placement that is later rejected opens no case. The person is then in no tree and on no list.
+- Withdrawals exist only in the case tables, so those tables cannot be rebuilt from events. Nothing deletes a case. MLM-781 decides how long to keep them.
+
 ---
 
 ### ADR-029: HTTP API and Refusal Codes
@@ -560,7 +579,7 @@ Common patterns used in this codebase.
 | Financial | Go | `financial` | Payments, billing, wallet, accounting |
 | Identity & Access | Go | `identity` | Users, enrollment, RBAC |
 | Engagement | Go | `engagement` | Communications, events, CRM, media |
-| Operations | Go | `operations` | Reporting, CS, CMS, config, i18n |
+| Operations | Go | `operations` | Reporting, CS, CMS, config, i18n, cases of people waiting for a place |
 | Portals | Go | `portals` | Admin UI, distributor back office (thin API consumers) |
 | Platform | Go | `platform` | Runtime, jobs, config, event persistence, encryption, sessions, audit |
 

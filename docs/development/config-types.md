@@ -162,7 +162,7 @@ Guard both. Examples on this seam:
 
 - `max_generations >= 1` (a 0 excludes every earner): guarded in `rules.go` **and** Rust `GenerationCommissionConfig::validate` for the main generation config, and again for the stairstep `BreakawayGenerationConfig` single-walk override — the sibling is easy to miss.
 - Matrix `spillover_direction`: the schema and Rust `MatrixStructureParams::validate` accept only `breadth_first`; `rules.go` rejects any other non-empty value so the Go bypass fails loud at load rather than opaquely at the engine.
-- `start_date` required on the period (Go `validatePeriod`), because the Rust field has no default.
+- `start_date` required on the period (Go `validatePeriod`), because the Rust field has no default. The schema's `"format": "date"` is an annotation. The compiler in `pipeline.go` leaves format assertion off, so a malformed date passes the schema. `validatePeriod` refuses it.
 
 The guiding rule is *fail loud*: a malformed value should earn a clear, coded rejection, not a silent default. `StreamConfig.AdditionalPerRank` is the deliberate counter-example to the general "use `omitempty` + `serde(default)`" map rule — its Rust mirror `additional_streams` intentionally has NO `serde(default)`, so the Go field keeps NO `omitempty` and the schema *requires* it. A missing value then earns a loud Rust rejection instead of a silent empty default. `TestAdditionalPerRank_EmptyStaysPresent` pins this against a future `omitempty` "fix" (HEU-513 Task 8A).
 

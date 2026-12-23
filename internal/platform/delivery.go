@@ -16,7 +16,7 @@ var ErrNotReady = errors.New("delivery: the subscriber is not ready for this eve
 // deliveryPageSize is the most events one read of new events returns.
 const deliveryPageSize = 100
 
-// Subscriber receives stored events in position order.
+// Subscriber receives stored events, in position order within one stream key.
 type Subscriber struct {
 	Name       string   // Names the saved position. A new name starts from the first event
 	Categories []string // Stream categories to receive
@@ -56,7 +56,7 @@ type DeliveryReport struct {
 	Handled    int           // New events handled
 	Parked     int           // New events parked
 	Resolved   int           // Events parked by an earlier run and handled by this one
-	Open       []ParkedEvent // Every unresolved event after the run
+	Open       []ParkedEvent // Unresolved events after the run. Nil when the run did not read them
 	ReleaseErr error         // What releasing the subscriber's lock returned
 }
 

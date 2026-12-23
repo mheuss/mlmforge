@@ -194,7 +194,7 @@ func TestDeliverer_ParkedEventsSurviveARestartAndResolveInOrder(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"a@1 not_ready", "a@2 blocked", "a@3 blocked"}, parkedRows(t, pool))
 
-	// Still blocked by a row an earlier process wrote.
+	// Still blocked by a row an earlier Deliverer wrote.
 	appendTestEvents(t, store, "tree-a")
 	restarted := NewDeliverer(NewPostgresEventStore(pool), pool, pgContainer.DSN)
 	_, err = restarted.Run(context.Background(), refusing.subscriber())

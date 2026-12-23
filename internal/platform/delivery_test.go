@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -170,6 +171,60 @@ func TestDeliverer_APanicParksItsKeyAndLetsOthersThrough(t *testing.T) {
 	assert.Equal(t, []string{"tree-a@1", "tree-b@2"}, r.seen)
 	assert.Equal(t, 1, report.Handled)
 	assert.Equal(t, []string{"a@1 failed the subscriber panicked: boom", "a@3 blocked"}, parkedRows(t, pool))
+}
+
+// textError panics in Error when it is nil.
+type textError struct{ text string }
+
+func (e *textError) Error() string { return e.text }
+
+// wrappingError panics in Unwrap when it is nil.
+type wrappingError struct{ err error }
+
+func (e *wrappingError) Error() string { return "wrapped" }
+func (e *wrappingError) Unwrap() error { return e.err }
+
+func TestDeliverer_AnErrorThatPanicsParksItsKeyAndLetsOthersThrough(t *testing.T) {
+	for name, broken := range map[string]error{
+		"in Error":  (*textError)(nil),
+		"in Unwrap": (*wrappingError)(nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, store, pool := newTestDeliverer(t)
+			appendTestEvents(t, store, "tree-a", "tree-b")
+			r := &recorder{respond: refuseStream("tree-a", broken)}
+
+			_, err := d.Run(context.Background(), r.subscriber())
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{"tree-a@1", "tree-b@2"}, r.seen)
+			rows := parkedRows(t, pool)
+			require.Len(t, rows, 1)
+			assert.Contains(t, rows[0], "a@1 failed the subscriber panicked: ")
+		})
+	}
+}
+
+func TestDeliverer_AnEventSavedDuringTheRunWaitsForTheNext(t *testing.T) {
+	d, store, _ := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a")
+	r := &recorder{}
+	r.respond = func(Event) error {
+		if len(r.seen) == 1 {
+			appendTestEvents(t, store, "tree-b")
+		}
+		return nil
+	}
+
+	_, err := d.Run(context.Background(), r.subscriber())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"tree-a@1"}, r.seen)
+
+	_, err = d.Run(context.Background(), r.subscriber())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"tree-a@1", "tree-b@2"}, r.seen)
 }
 
 func TestDeliverer_AKeySpansCategories(t *testing.T) {
@@ -353,6 +408,67 @@ func TestDeliverer_ACancelledRunParksNothing(t *testing.T) {
 	assert.False(t, finished, "last_finished_at is set")
 }
 
+func TestDeliverer_ACancelledRetryLeavesItsRowAsItWas(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a")
+	_, err := d.Run(context.Background(), (&recorder{respond: refuseStream("tree-a", ErrNotReady)}).subscriber())
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := &recorder{respond: func(Event) error {
+		cancel()
+		return ctx.Err()
+	}}
+
+	_, err = d.Run(ctx, r.subscriber())
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, []string{"tree-a@1"}, r.seen)
+	assert.Equal(t, []string{"a@1 not_ready"}, parkedRows(t, pool))
+}
+
+type tracedSQLKey struct{}
+
+// cancelAfter is a pgx tracer that calls cancel when a statement containing sql ends.
+type cancelAfter struct {
+	sql    string
+	cancel context.CancelFunc
+	fired  int
+}
+
+func (c *cancelAfter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	return context.WithValue(ctx, tracedSQLKey{}, data.SQL)
+}
+
+func (c *cancelAfter) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	if sql, _ := ctx.Value(tracedSQLKey{}).(string); strings.Contains(sql, c.sql) {
+		c.fired++
+		c.cancel()
+	}
+}
+
+func TestDeliverer_AContextThatEndsAfterTheLastEventIsReported(t *testing.T) {
+	_, store, base := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tracer := &cancelAfter{sql: "last_finished_at", cancel: cancel}
+	cfg := base.Config()
+	cfg.ConnConfig.Tracer = tracer
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	require.NoError(t, err)
+	defer pool.Close()
+	r := &recorder{respond: refuseStream("tree-a", errors.New("boom"))}
+
+	report, err := NewDeliverer(NewPostgresEventStore(pool), pool, pgContainer.DSN).Run(ctx, r.subscriber())
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, report.Open)
+	assert.Equal(t, 1, tracer.fired, "statements that ended the context")
+	_, finished := savedPosition(t, base)
+	assert.True(t, finished, "last_finished_at is null")
+}
+
 func TestDeliverer_StoresFailureTextPostgresWouldRefuse(t *testing.T) {
 	d, store, pool := newTestDeliverer(t)
 	appendTestEvents(t, store, "tree-a")
@@ -380,6 +496,23 @@ func TestDeliverer_AParkedEventItCannotReadBackIsFailed(t *testing.T) {
 	assert.Equal(t, ParkedFailed, report.Open[0].State)
 	assert.Contains(t, report.Open[0].LastError, `a read of position 1 in categories ["refusal"] did not return event`)
 	assert.Len(t, parkedRows(t, pool), 1)
+}
+
+func TestDeliverer_ARetryDoesNotHandOverADifferentEvent(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a")
+	_, err := d.Run(context.Background(), (&recorder{respond: refuseStream("tree-a", ErrNotReady)}).subscriber())
+	require.NoError(t, err)
+	_, err = pool.Exec(context.Background(), "UPDATE event_deliveries_parked SET event_id = gen_random_uuid()")
+	require.NoError(t, err)
+	r := &recorder{}
+
+	report, err := d.Run(context.Background(), r.subscriber())
+
+	require.NoError(t, err)
+	assert.Empty(t, r.seen)
+	require.Len(t, report.Open, 1)
+	assert.Equal(t, ParkedFailed, report.Open[0].State)
 }
 
 func TestDeliverer_RefusesAnIncompleteSubscriber(t *testing.T) {

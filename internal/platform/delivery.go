@@ -19,7 +19,7 @@ const deliveryPageSize = 100
 // Subscriber receives stored events, in position order within one stream key.
 type Subscriber struct {
 	Name       string   // Names the saved position. A new name starts from the first event
-	Categories []string // Stream categories to receive
+	Categories []string // Stream categories to receive. One added later starts from the saved position
 
 	// Handle returns nil once the event is handled. It must accept the same
 	// event twice, and must return when ctx ends.
@@ -192,8 +192,15 @@ func (d *Deliverer) retry(ctx context.Context, sub Subscriber, p ParkedEvent) (P
 
 // handle hands e to the subscriber. It returns ParkedResolved when e was
 // handled, or the state and error text to park it with.
-func handle(ctx context.Context, sub Subscriber, e Event) (ParkedState, string) {
-	err := callHandle(ctx, sub, e)
+func handle(ctx context.Context, sub Subscriber, e Event) (state ParkedState, text string) {
+	// Without this, one event that panics ends every run before other keys are
+	// served. It also covers a panic in the returned error's own methods.
+	defer func() {
+		if r := recover(); r != nil {
+			state, text = ParkedFailed, storableText(fmt.Sprintf("the subscriber panicked: %v", r))
+		}
+	}()
+	err := sub.Handle(ctx, e)
 	switch {
 	case err == nil:
 		return ParkedResolved, ""
@@ -201,17 +208,6 @@ func handle(ctx context.Context, sub Subscriber, e Event) (ParkedState, string) 
 		return ParkedNotReady, ""
 	}
 	return ParkedFailed, storableText(err.Error())
-}
-
-// callHandle calls the subscriber's Handle and returns a panic as an error.
-func callHandle(ctx context.Context, sub Subscriber, e Event) (err error) {
-	// Without this, one event that panics ends every run before other keys are served.
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("the subscriber panicked: %v", r)
-		}
-	}()
-	return sub.Handle(ctx, e)
 }
 
 // orderingKey returns the part of a stream name after its first hyphen.

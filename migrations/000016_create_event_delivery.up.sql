@@ -1,4 +1,4 @@
--- One row per subscriber: the last position it was handed and when a run last reached its end.
+-- One row per subscriber: the position of the last event handled or parked, and when a run last reached its end.
 CREATE TABLE event_subscriptions (
     subscriber       TEXT PRIMARY KEY CHECK (subscriber <> ''),
     position         BIGINT NOT NULL CHECK (position >= 0),

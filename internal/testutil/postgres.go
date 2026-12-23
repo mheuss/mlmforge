@@ -142,6 +142,7 @@ func (c *PostgresContainer) NewPool(tb testing.TB) *pgxpool.Pool {
 	// commission_results to commission_runs needs neither CASCADE nor a
 	// particular order.
 	_, err = pool.Exec(ctx, "TRUNCATE events, tree_nodes, holding_tank, tree_projections, tree_snapshots, tree_snapshot_attempts, "+
+		"event_subscriptions, event_deliveries_parked, "+
 		"qualification_history, commission_results, commission_runs RESTART IDENTITY")
 	if err != nil {
 		tb.Fatalf("truncate tables: %v", err)

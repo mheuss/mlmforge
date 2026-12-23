@@ -243,3 +243,54 @@ func TestAnUnquotedStructureIDOfOnlyDigitsLoads(t *testing.T) {
 	require.False(t, hasErrors(errs), "errors: %v", errs)
 	assert.Contains(t, string(engineJSON), `"id":"`+id+`"`)
 }
+
+// renamePrimary renames the only structure of full-unilevel.yaml, and every
+// reference to it.
+func renamePrimary(t *testing.T) string {
+	t.Helper()
+	whole := string(readFixture(t, "valid/full-unilevel.yaml"))
+	renamed := regexp.MustCompile(`(?m)((?:name|structure): |- )Primary$`).ReplaceAllString(whole, "${1}Renamed")
+	require.NotContains(t, renamed, "Primary\n")
+	return renamed
+}
+
+func TestARenamedStructureKeepsItsID(t *testing.T) {
+	before, errs := loadPlan(t, readFixture(t, "valid/full-unilevel.yaml"))
+	require.False(t, hasErrors(errs), "errors: %v", errs)
+
+	after, errs := loadPlan(t, []byte(renamePrimary(t)))
+
+	require.False(t, hasErrors(errs), "errors: %v", errs)
+	assert.Contains(t, string(after), `"id":"`+firstStructureID+`"`)
+	assert.Equal(t, strings.ReplaceAll(string(before), `"Primary"`, `"Renamed"`), string(after))
+}
+
+func TestARenameThatForgetsOneReferenceIsRefused(t *testing.T) {
+	cases := []struct{ name, renamed, forgotten, path string }{
+		{
+			"a rank requirement", "        - structure: Renamed\n", "        - structure: Primary\n",
+			"/ranks/0/qualification/structures/0/structure",
+		},
+		{
+			"a rank's qualified structures", "    qualified_structures:\n      - Renamed\n", "    qualified_structures:\n      - Primary\n",
+			"/ranks/1/qualified_structures/0",
+		},
+		{
+			"the holding tank", "    applicable_structures:\n      - Renamed\n", "    applicable_structures:\n      - Primary\n",
+			"/placement/holding_tank/applicable_structures",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := replaceInYAML(t, []byte(renamePrimary(t)), tc.renamed, tc.forgotten)
+
+			engineJSON, errs := loadPlan(t, doc)
+
+			assert.Nil(t, engineJSON)
+			require.Len(t, errs, 1, "errors: %v", errs)
+			assert.Equal(t, "undefined_reference", errs[0].Code)
+			assert.Equal(t, tc.path, errs[0].Path)
+			assert.Contains(t, errs[0].Message, "Primary")
+		})
+	}
+}

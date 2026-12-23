@@ -75,8 +75,8 @@ type UnreleasedConnError struct {
 	EventID    string
 	Count      int32         // connections in use at the last look
 	Waited     time.Duration // from the end of the call to the last look
-	State      ParkedState   // what Handle's result would have been saved as
-	Text       string        // the text that would have been saved with it, or empty
+	State      ParkedState   // the result of the call
+	Text       string        // the error text of that result, or empty
 }
 
 // Error names the subscriber, the event and what Handle's result was.
@@ -172,7 +172,7 @@ func (d *Deliverer) deliver(ctx context.Context, sub Subscriber, report *Deliver
 }
 
 // deliverNew hands e to the subscriber unless its key is stuck. It returns the
-// row to park e in, or nil when e was handled.
+// row to park e in, or nil when e was handled. An error means the run must stop.
 func (d *Deliverer) deliverNew(ctx context.Context, sub Subscriber, e Event, stuck map[string]bool) (*ParkedEvent, error) {
 	parked := &ParkedEvent{EventID: e.ID, Key: orderingKey(e.Stream), Position: e.GlobalPosition, State: ParkedBlocked}
 	if stuck[parked.Key] {

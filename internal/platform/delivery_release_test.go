@@ -117,7 +117,7 @@ func TestDeliverer_StopsWhenACallTakesTheLastConnection(t *testing.T) {
 
 	var unreleased *UnreleasedConnError
 	require.ErrorAs(t, err, &unreleased)
-	require.NoError(t, ctx.Err(), "the run ended only when its context did")
+	require.NoError(t, ctx.Err(), "the context had ended when Run returned")
 }
 
 func TestDeliverer_WaitsForAConnectionThatComesBackLate(t *testing.T) {

@@ -174,7 +174,7 @@ pub enum StructureConfig {
 /// distributors from the payout chain.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UnilevelStructureConfig {
-    /// Permanent identity of this structure. A rename keeps it.
+    /// Permanent identity of this structure.
     pub id: PlanStructureId,
 
     /// Display name for this structure instance.
@@ -204,7 +204,7 @@ pub struct UnilevelStructureConfig {
 /// between legs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BinaryStructureConfig {
-    /// Permanent identity of this structure. A rename keeps it.
+    /// Permanent identity of this structure.
     pub id: PlanStructureId,
 
     /// Display name for this structure instance.
@@ -221,7 +221,7 @@ pub struct BinaryStructureConfig {
 /// handles node removal.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatrixStructureConfig {
-    /// Permanent identity of this structure. A rename keeps it.
+    /// Permanent identity of this structure.
     pub id: PlanStructureId,
 
     /// Display name for this structure instance.
@@ -247,7 +247,7 @@ pub struct MatrixStructureConfig {
 /// Combines level commissions with breakaway overrides.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StairstepStructureConfig {
-    /// Permanent identity of this structure. A rename keeps it.
+    /// Permanent identity of this structure.
     pub id: PlanStructureId,
 
     /// Display name for this structure instance.
@@ -270,7 +270,7 @@ pub struct StairstepStructureConfig {
 /// level commissions with generation commissions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenerationStructureConfig {
-    /// Permanent identity of this structure. A rename keeps it.
+    /// Permanent identity of this structure.
     pub id: PlanStructureId,
 
     /// Display name for this structure instance.
@@ -304,7 +304,7 @@ pub struct GenerationStructureConfig {
 /// compression skips distributors below rank thresholds.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StreamlineStructureConfig {
-    /// Permanent identity of this structure. A rename keeps it.
+    /// Permanent identity of this structure.
     pub id: PlanStructureId,
 
     /// Display name for this structure instance.
@@ -321,7 +321,7 @@ pub struct StreamlineStructureConfig {
 /// structure for sponsor-based commissions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BoardPlanStructureConfig {
-    /// Permanent identity of this structure. A rename keeps it.
+    /// Permanent identity of this structure.
     pub id: PlanStructureId,
 
     /// Display name for this structure instance.

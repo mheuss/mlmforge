@@ -1,0 +1,16 @@
+{
+    "description": "create_streamline refuses some settings without the rest, and names both groups",
+    "request": {
+        "id": "cs-some",
+        "op": "create_streamline",
+        "params": {"structure": "S", "assignment_mode": "sponsor_stream", "timestamp": 1000}
+    },
+    "expected_response": {
+        "id": "cs-some",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "takes all four settings or none; sent: assignment_mode, timestamp; not sent: enrollment_stream_choice, freeze_on_demotion"
+        }
+    }
+}

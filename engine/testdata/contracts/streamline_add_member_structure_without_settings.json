@@ -1,0 +1,24 @@
+{
+    "description": "a streamline made without settings refuses the old mutation ops",
+    "setup": [
+        {"id": "s-1", "op": "create_streamline", "params": {"structure": "S"}}
+    ],
+    "request": {
+        "id": "sl-new",
+        "op": "streamline_add_member",
+        "params": {
+            "structure": "S",
+            "user_id": "00000000-0000-0000-0000-000000000001",
+            "sponsor_id": "00000000-0000-0000-0000-000000000009",
+            "timestamp": 1000
+        }
+    },
+    "expected_response": {
+        "id": "sl-new",
+        "ok": false,
+        "error": {
+            "code": "UNSUPPORTED_OP",
+            "message_contains": "this streamline holds no settings"
+        }
+    }
+}

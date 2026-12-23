@@ -1,0 +1,22 @@
+{
+    "description": "a join step has to send sponsor_id, even when it is null",
+    "setup": [
+        {"id": "s-1", "op": "create_streamline", "params": {"structure": "S"}}
+    ],
+    "request": {
+        "id": "sc-key",
+        "op": "apply_stream_change",
+        "params": {
+            "structure": "S",
+            "event_id": "e-1",
+            "steps": [
+                {"kind": "join", "user_id": "00000000-0000-0000-0000-000000000002", "stream_id": 1, "enrolled_at": 2000}
+            ]
+        }
+    },
+    "expected_response": {
+        "id": "sc-key",
+        "ok": false,
+        "error": {"code": "INVALID_PARAMS", "message_contains": "missing field `sponsor_id`"}
+    }
+}

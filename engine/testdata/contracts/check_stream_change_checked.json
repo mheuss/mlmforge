@@ -1,0 +1,17 @@
+{
+    "description": "check_stream_change answers checked and takes no event_id",
+    "setup": [
+        {"id": "s-1", "op": "create_streamline", "params": {"structure": "S"}}
+    ],
+    "request": {
+        "id": "sc-check",
+        "op": "check_stream_change",
+        "params": {
+            "structure": "S",
+            "steps": [
+                {"kind": "open_streams", "first_stream_id": 1, "count": 1, "owner_id": "00000000-0000-0000-0000-000000000001", "created_at": 1000}
+            ]
+        }
+    },
+    "expected_response": {"id": "sc-check", "ok": true, "result": {"checked": true}}
+}

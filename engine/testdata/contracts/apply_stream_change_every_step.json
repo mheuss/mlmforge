@@ -1,0 +1,27 @@
+{
+    "description": "apply_stream_change takes every step kind in one change set",
+    "setup": [
+        {"id": "s-1", "op": "create_streamline", "params": {"structure": "S"}}
+    ],
+    "request": {
+        "id": "sc-every",
+        "op": "apply_stream_change",
+        "params": {
+            "structure": "S",
+            "event_id": "e-1",
+            "steps": [
+                {"kind": "open_streams", "first_stream_id": 1, "count": 1, "owner_id": "00000000-0000-0000-0000-000000000001", "created_at": 1000},
+                {"kind": "join", "user_id": "00000000-0000-0000-0000-000000000002", "stream_id": 1, "sponsor_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 2000},
+                {"kind": "join", "user_id": "00000000-0000-0000-0000-000000000003", "stream_id": 1, "sponsor_id": "00000000-0000-0000-0000-000000000002", "enrolled_at": 3000},
+                {"kind": "open_streams", "first_stream_id": 2, "count": 1, "owner_id": "00000000-0000-0000-0000-000000000001", "created_at": 4000},
+                {"kind": "freeze", "stream_ids": [2]},
+                {"kind": "unfreeze", "stream_ids": [2]},
+                {"kind": "set_sponsor", "user_ids": ["00000000-0000-0000-0000-000000000002"], "sponsor_id": null},
+                {"kind": "leave", "user_id": "00000000-0000-0000-0000-000000000001"},
+                {"kind": "close_streams", "stream_ids": [2]},
+                {"kind": "set_owner", "stream_ids": [1], "owner_id": null}
+            ]
+        }
+    },
+    "expected_response": {"id": "sc-every", "ok": true, "result": {"applied": true}}
+}

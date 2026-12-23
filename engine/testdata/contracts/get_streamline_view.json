@@ -1,0 +1,47 @@
+{
+    "description": "get_streamline_view answers in the order asked and leaves out a person it does not find",
+    "setup": [
+        {"id": "s-1", "op": "create_streamline", "params": {"structure": "S"}},
+        {"id": "s-2", "op": "apply_stream_change", "params": {"structure": "S", "event_id": "e-1", "steps": [
+            {"kind": "open_streams", "first_stream_id": 1, "count": 2, "owner_id": "00000000-0000-0000-0000-000000000001", "created_at": 1000},
+            {"kind": "join", "user_id": "00000000-0000-0000-0000-000000000002", "stream_id": 1, "sponsor_id": "00000000-0000-0000-0000-000000000001", "enrolled_at": 2000},
+            {"kind": "freeze", "stream_ids": [2]}
+        ]}}
+    ],
+    "request": {
+        "id": "gv-1",
+        "op": "get_streamline_view",
+        "params": {
+            "structure": "S",
+            "user_ids": ["00000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000009", "00000000-0000-0000-0000-000000000001"],
+            "include_recruits": true
+        }
+    },
+    "expected_response": {
+        "id": "gv-1",
+        "ok": true,
+        "result": {
+            "next_stream_id": 3,
+            "member_count": 2,
+            "people": [
+                {
+                    "user_id": "00000000-0000-0000-0000-000000000002",
+                    "sponsor_id": "00000000-0000-0000-0000-000000000001",
+                    "recruits": [],
+                    "streams": [
+                        {"id": 1, "owned": false, "frozen": false, "created_at": 1000, "member_count": 2}
+                    ]
+                },
+                {
+                    "user_id": "00000000-0000-0000-0000-000000000001",
+                    "sponsor_id": null,
+                    "recruits": ["00000000-0000-0000-0000-000000000002"],
+                    "streams": [
+                        {"id": 1, "owned": true, "frozen": false, "created_at": 1000, "member_count": 2},
+                        {"id": 2, "owned": true, "frozen": true, "created_at": 1000, "member_count": 1}
+                    ]
+                }
+            ]
+        }
+    }
+}

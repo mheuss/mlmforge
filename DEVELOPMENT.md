@@ -454,6 +454,39 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 
 ---
 
+### ADR-029: HTTP API and Refusal Codes
+
+**Status:** Accepted
+
+**Context:** The only way to change a tree is to run `mlmforge tree` on a machine that can reach the database. No login exists, so an API could not tell who is calling (MLM-1303). The tree writer returned some refusals as plain text, and a program could not tell them apart (MLM-1317).
+
+**Decision:** Michael decided these on 2026-12-22.
+
+- This phase builds the Go code that the commands and a later API both call. The command line is its only consumer. The API is designed and not built.
+- The API waits for real logins. No stand-in keys are issued.
+- Outside companies connect later, "in a very complete way". The API is not open to the internet yet.
+- A command that looks up one person's place is added in this phase.
+
+The rest was settled in the design review for MLM-1303.
+
+- The API is its own package, `internal/httpapi`. It is not part of Portals.
+- Each tree write gets its own engine worker. The number that run at once is limited.
+- The API publishes its own error codes. Anything unlisted is a plain server error with a request ID.
+- Paths start with `/v1`. One OpenAPI file in this repo is the source for the API.
+- A repeated write runs again. A caller can name the tree version it read. The write is refused if that version is no longer current.
+- A write finishes even if its caller disconnects. A change that is saved but not applied answers 202.
+- `TreeWriter` returns a code when it refuses a tree change because of what was asked. The code says nothing about HTTP. A refused step has a code only when the request gave the refused value. A refused load has no code. A refused `reject-event` has one only for a malformed request or a tree with no events.
+
+**Consequences:**
+- **A refusal gets its code only while the writer plans and checks the request.** A failed load can carry the same engine code. It is not the caller's fault.
+- A new engine rule needs an entry in `engine/testdata/contracts/lists/change_step_rules.json` and a code in Go. Tests fail without them. One case fails no test: an existing `TreeError` that a step starts to return. Its caller gets no code.
+- `CHANGE_FINAL_STATE_REFUSED` and `SPONSORLESS_NON_ROOT` have no code. They are about the tree the plan's steps leave, not about one value in the request.
+- `SPONSORLESS_WITH_RECRUITS` has no code. It means a broken invariant (MLM-1297).
+- The commands print the same text as before.
+- Until the server exists, only someone who can reach the database can change a tree.
+
+---
+
 ## Context-Specific Development Guides
 
 For implementation patterns specific to a bounded context, see the relevant guide:

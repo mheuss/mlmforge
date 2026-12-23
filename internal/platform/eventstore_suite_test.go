@@ -124,9 +124,11 @@ func testDuplicateEventIDs(t *testing.T, newStore func(t *testing.T) EventStore)
 	event := func(id string) NewEvent {
 		return NewEvent{ID: id, Type: "OrderPlaced", Payload: json.RawMessage(`{}`)}
 	}
-	requireNotConcurrencyError := func(t *testing.T, err error) {
+	requireDuplicate := func(t *testing.T, err error, index int, id string) {
 		t.Helper()
-		require.Error(t, err)
+		var taken *DuplicateEventIDError
+		require.ErrorAs(t, err, &taken)
+		require.Equal(t, DuplicateEventIDError{Index: index, EventID: id}, *taken)
 		var ce *ConcurrencyError
 		require.False(t, errors.As(err, &ce), "expected a duplicate ID refusal, got %v", err)
 	}
@@ -137,7 +139,7 @@ func testDuplicateEventIDs(t *testing.T, newStore func(t *testing.T) EventStore)
 
 		err := s.Append(ctx, "order-1", 1, []NewEvent{event(id2), event(id1)})
 
-		requireNotConcurrencyError(t, err)
+		requireDuplicate(t, err, 1, id1)
 		got, err := s.ReadStream(ctx, "order-1", 1, 0)
 		require.NoError(t, err)
 		require.Len(t, got, 1)
@@ -150,7 +152,7 @@ func testDuplicateEventIDs(t *testing.T, newStore func(t *testing.T) EventStore)
 
 		err := s.Append(ctx, "order-2", 0, []NewEvent{event(id2), event(id1)})
 
-		requireNotConcurrencyError(t, err)
+		requireDuplicate(t, err, 1, id1)
 		stream, err := s.ReadStream(ctx, "order-2", 1, 0)
 		require.NoError(t, err)
 		assert.Empty(t, stream)
@@ -166,7 +168,7 @@ func testDuplicateEventIDs(t *testing.T, newStore func(t *testing.T) EventStore)
 
 		err := s.Append(ctx, "order-1", 1, []NewEvent{event(id2), event("A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11")})
 
-		requireNotConcurrencyError(t, err)
+		requireDuplicate(t, err, 1, "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11")
 		got, err := s.ReadStream(ctx, "order-1", 1, 0)
 		require.NoError(t, err)
 		require.Len(t, got, 1)
@@ -179,7 +181,7 @@ func testDuplicateEventIDs(t *testing.T, newStore func(t *testing.T) EventStore)
 			event("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"), event("{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11}"),
 		})
 
-		requireNotConcurrencyError(t, err)
+		requireDuplicate(t, err, 1, "{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11}")
 		got, err := s.ReadStream(ctx, "order-1", 1, 0)
 		require.NoError(t, err)
 		assert.Empty(t, got)
@@ -190,7 +192,7 @@ func testDuplicateEventIDs(t *testing.T, newStore func(t *testing.T) EventStore)
 
 		err := s.Append(ctx, "order-1", 0, []NewEvent{event(id1), event(id2), event(id1)})
 
-		requireNotConcurrencyError(t, err)
+		requireDuplicate(t, err, 2, id1)
 		got, err := s.ReadStream(ctx, "order-1", 1, 0)
 		require.NoError(t, err)
 		assert.Empty(t, got)
@@ -204,7 +206,7 @@ func testDuplicateEventIDs(t *testing.T, newStore func(t *testing.T) EventStore)
 
 		err := s.Append(bounded, "order-1", -1, []NewEvent{event(id1)})
 
-		requireNotConcurrencyError(t, err)
+		requireDuplicate(t, err, 0, id1)
 		require.NoError(t, bounded.Err(), "the append returned %v", err)
 		got, err := s.ReadStream(ctx, "order-1", 1, 0)
 		require.NoError(t, err)

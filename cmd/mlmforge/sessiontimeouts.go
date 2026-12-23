@@ -227,12 +227,15 @@ func annotateReject(res networkengine.RejectResult, r *timeoutRecord, err error)
 }
 
 // openTreePool opens a pool whose connections resolve their session timeouts on connect.
-func openTreePool(ctx context.Context, dbURL string, rec *timeoutRecord) (*pgxpool.Pool, error) {
+func openTreePool(ctx context.Context, dbURL string, rec *timeoutRecord, configure ...func(*pgxpool.Config)) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dbURL)
 	if err != nil {
 		return nil, fmt.Errorf("open database pool: %w", platform.PgxConnStringError(err))
 	}
 	cfg.AfterConnect = rec.afterConnect
+	for _, change := range configure {
+		change(cfg)
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open database pool: %w", platform.PgxConnStringError(err))

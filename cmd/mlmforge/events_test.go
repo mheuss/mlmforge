@@ -84,54 +84,50 @@ func TestEventsDeliver_WithNoSubscriberNeedsNoDatabaseURL(t *testing.T) {
 }
 
 func TestEventsDeliver_ASubscriberThatKeepsAConnectionEndsTheCommand(t *testing.T) {
-	_, ids := seedEvents(t, "tree-a", "tree-b")
-	accept := func(context.Context, platform.Event) error { return nil }
-	type result struct {
-		out *cmdOutput
-		err error
-	}
-	endings := map[string]func() error{
-		"returns": func() error { return nil },
-		"panics":  func() error { panic("boom") },
-	}
-	// Both commands run at once, because each one waits out the whole limit.
-	results := map[string]chan result{}
-	for name, ending := range endings {
-		keeps := func(pool *pgxpool.Pool) platform.Subscriber {
-			return platform.Subscriber{Name: name, Categories: []string{"tree"}, Handle: func(ctx context.Context, _ platform.Event) error {
-				conn, err := pool.Acquire(ctx)
-				if err != nil {
-					return err
-				}
-				t.Cleanup(conn.Release)
-				return ending()
-			}}
-		}
-		done := make(chan result, 1)
-		results[name] = done
-		go func() {
-			out, err := runEventsCmd(t, []subscriberFor{keeps, answering("next", accept)}, "deliver", "--db-url", pgContainer.DSN)
-			done <- result{out, err}
-		}()
-	}
-
-	for name, done := range results {
+	for name, ending := range map[string]func() error{
+		"after it returns": func() error { return nil },
+		"after it panics":  func() error { panic("boom") },
+	} {
 		t.Run(name, func(t *testing.T) {
+			_, ids := seedEvents(t, "tree-a", "tree-b")
+			keeps := func(pool *pgxpool.Pool) platform.Subscriber {
+				return platform.Subscriber{Name: "keeps", Categories: []string{"tree"}, Handle: func(ctx context.Context, _ platform.Event) error {
+					conn, err := pool.Acquire(ctx)
+					if err != nil {
+						return err
+					}
+					t.Cleanup(func() {
+						conn.Release()
+						pool.Close()
+					})
+					return ending()
+				}}
+			}
+			accept := func(context.Context, platform.Event) error { return nil }
+			type result struct {
+				out *cmdOutput
+				err error
+			}
+			done := make(chan result, 1)
+			go func() {
+				out, err := runEventsCmd(t, []subscriberFor{keeps, answering("next", accept)}, "deliver", "--db-url", pgContainer.DSN)
+				done <- result{out, err}
+			}()
 			var got result
 			select {
 			case got = <-done:
-			case <-time.After(40 * time.Second):
-				t.Fatal("the command was still running after 40s")
+			case <-time.After(10 * time.Second):
+				t.Fatal("the command was still running after 10s")
 			}
 
-			require.ErrorContains(t, got.err, `after subscriber "`+name+`" ended its call for event `+ids[0]+", 1 connection(s) of the run's pool were still in use")
-			require.ErrorContains(t, got.err, "next was not run: an earlier subscriber's run left connections in use")
+			require.ErrorContains(t, got.err, `after subscriber "keeps" ended its call for event `+ids[0]+", 1 connection(s) of the run's pool had not been released")
+			require.ErrorContains(t, got.err, "next was not run: an earlier subscriber's run ended with connections not released")
 			assert.Equal(t, 1, exitCode(got.err))
-			assert.Equal(t, name+": 0 new event(s) handled, 0 parked, 0 parked earlier and handled now. The run did not finish.\n", got.out.stdout.String())
+			assert.Equal(t, "keeps: 0 new event(s) handled, 0 parked, 0 parked earlier and handled now. The run did not finish.\n", got.out.stdout.String())
 
-			again, err := runEventsCmd(t, []subscriberFor{answering(name, accept)}, "deliver", "--db-url", pgContainer.DSN)
+			again, err := runEventsCmd(t, []subscriberFor{answering("keeps", accept)}, "deliver", "--db-url", pgContainer.DSN)
 			require.NoError(t, err)
-			assert.Equal(t, name+": 2 new event(s) handled, 0 parked, 0 parked earlier and handled now.\n", again.stdout.String())
+			assert.Equal(t, "keeps: 2 new event(s) handled, 0 parked, 0 parked earlier and handled now.\n", again.stdout.String())
 		})
 	}
 }

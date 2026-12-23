@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,7 +35,18 @@ func leaking(t *testing.T, pool *pgxpool.Pool, stream string, then func() error)
 // pgContainerPool returns another pool over the test database, without truncating it.
 func pgContainerPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool, err := pgxpool.New(context.Background(), pgContainer.DSN)
+	base, err := pgxpool.New(context.Background(), pgContainer.DSN)
+	require.NoError(t, err)
+	t.Cleanup(base.Close)
+	return countedPool(t, base)
+}
+
+// countedPool returns a pool with base's config that counts its connections.
+func countedPool(t *testing.T, base *pgxpool.Pool) *pgxpool.Pool {
+	t.Helper()
+	cfg := base.Config()
+	CountPoolConns(cfg)
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 	return pool
@@ -65,7 +77,7 @@ func TestDeliverer_ACallThatLeavesAConnectionInUseStopsTheRun(t *testing.T) {
 			require.ErrorAs(t, err, &unreleased)
 			assert.Equal(t, testSubscriber, unreleased.Subscriber)
 			assert.Equal(t, leaked.ID, unreleased.EventID)
-			assert.Equal(t, int32(1), unreleased.Count)
+			assert.Equal(t, 1, unreleased.Count)
 			assert.GreaterOrEqual(t, unreleased.Waited, d.releaseWait)
 			assert.Equal(t, tc.state, unreleased.State)
 			assert.Contains(t, unreleased.Text, tc.text)
@@ -110,6 +122,7 @@ func TestDeliverer_StopsWhenACallTakesTheLastConnection(t *testing.T) {
 	cfg, err := pgxpool.ParseConfig(pgContainer.DSN)
 	require.NoError(t, err)
 	cfg.MaxConns = 1
+	CountPoolConns(cfg)
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
@@ -143,10 +156,10 @@ func TestDeliverer_WaitsForAConnectionThatComesBackLate(t *testing.T) {
 	assert.Equal(t, 2, report.Handled)
 }
 
-// holdingCancels forwards connections to the database at dsn. It holds each
-// cancel request until the sender gives up, and then forwards it. It returns
-// the proxy's DSN and a channel that gets a value for each held request.
-func holdingCancels(t *testing.T, dsn string) (string, <-chan struct{}) {
+// holdingCancels starts a proxy for the database at dsn that holds each cancel
+// request until letGo closes. It returns the proxy's DSN and a channel that
+// gets a value for each held request.
+func holdingCancels(t *testing.T, dsn string, letGo <-chan struct{}) (string, <-chan error) {
 	t.Helper()
 	const cancelRequestCode = 80877102
 	u, err := url.Parse(dsn)
@@ -155,7 +168,7 @@ func holdingCancels(t *testing.T, dsn string) (string, <-chan struct{}) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
-	held := make(chan struct{}, 8)
+	held := make(chan error, 8)
 	forward := func(client net.Conn) {
 		defer func() { _ = client.Close() }()
 		// Every first message starts with its length and a four-byte code.
@@ -164,9 +177,8 @@ func holdingCancels(t *testing.T, dsn string) (string, <-chan struct{}) {
 			return
 		}
 		if binary.BigEndian.Uint32(first[4:]) == cancelRequestCode {
-			held <- struct{}{}
-			rest, _ := io.ReadAll(client)
-			first = append(first, rest...)
+			held <- nil
+			<-letGo
 		}
 		server, err := net.Dial("tcp", backend)
 		if err != nil {
@@ -195,27 +207,122 @@ func holdingCancels(t *testing.T, dsn string) (string, <-chan struct{}) {
 	return u.String(), held
 }
 
-// The test calls hand itself, so it uses no table and can run beside other tests.
-func TestDeliverer_AReleasedConnectionPgxIsStillClosingIsNotReported(t *testing.T) {
+// poolWith returns a counted pool over dsn, after change to its config.
+func poolWith(t *testing.T, dsn string, change func(*pgxpool.Config)) *pgxpool.Pool {
+	t.Helper()
+	cfg, err := pgxpool.ParseConfig(dsn)
+	require.NoError(t, err)
+	change(cfg)
+	CountPoolConns(cfg)
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	require.NoError(t, pool.Ping(context.Background()))
+	return pool
+}
+
+// handOver hands one event to handle over pool.
+func handOver(pool *pgxpool.Pool, handle func(context.Context, Event) error) (ParkedState, string, error) {
+	return NewDeliverer(nil, pool, "").hand(context.Background(), Subscriber{Name: testSubscriber, Handle: handle}, Event{ID: "e1"})
+}
+
+func TestDeliverer_ATimedOutQueryPgxIsStillCancelingIsNotReported(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
-	t.Parallel()
-	dsn, held := holdingCancels(t, pgContainer.DSN)
-	pool, err := pgxpool.New(context.Background(), dsn)
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-	timesOut := Subscriber{Name: testSubscriber, Handle: func(ctx context.Context, _ Event) error {
+	letGo := make(chan struct{})
+	dsn, held := holdingCancels(t, pgContainer.DSN, letGo)
+	pool := poolWith(t, dsn, func(*pgxpool.Config) {})
+	t.Cleanup(func() { close(letGo) })
+
+	state, text, err := handOver(pool, func(ctx context.Context, _ Event) error {
 		ctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 		defer cancel()
 		_, err := pool.Exec(ctx, "SELECT pg_sleep(60)")
 		return err
-	}}
-
-	state, text, err := NewDeliverer(nil, pool, dsn).hand(context.Background(), timesOut, Event{ID: "e1"})
+	})
 
 	require.NoError(t, err)
 	assert.Equal(t, ParkedFailed, state)
 	assert.Contains(t, text, "context deadline exceeded")
-	assert.Len(t, held, 1, "cancel requests the proxy held")
+	require.NoError(t, receiveWithin(t, held, 5*time.Second, "the cancel request"))
+	assert.Equal(t, int32(1), pool.Stat().AcquiredConns(), "connections pgx was still closing")
+}
+
+func TestDeliverer_AConnectionReleasedInATransactionAndStillClosingIsNotReported(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	letGo := make(chan struct{})
+	pool := poolWith(t, pgContainer.DSN, func(cfg *pgxpool.Config) {
+		cfg.BeforeClose = func(*pgx.Conn) { <-letGo }
+	})
+	t.Cleanup(func() { close(letGo) })
+
+	state, _, err := handOver(pool, func(ctx context.Context, _ Event) error {
+		conn, err := pool.Acquire(ctx)
+		if err != nil {
+			return err
+		}
+		defer conn.Release()
+		_, err = conn.Exec(ctx, "BEGIN")
+		return err
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, ParkedResolved, state)
+	assert.Equal(t, int32(1), pool.Stat().AcquiredConns(), "connections pgx was still closing")
+}
+
+func TestDeliverer_AFailedAcquireIsNotReported(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	pool := poolWith(t, pgContainer.DSN, func(cfg *pgxpool.Config) { cfg.MaxConns = 1 })
+
+	state, text, err := handOver(pool, func(ctx context.Context, _ Event) error {
+		conn, err := pool.Acquire(ctx)
+		if err != nil {
+			return err
+		}
+		defer conn.Release()
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+		defer cancel()
+		_, err = pool.Acquire(ctx)
+		return err
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, ParkedFailed, state)
+	assert.Contains(t, text, "context deadline exceeded")
+}
+
+func TestDeliverer_AConnectionOfAnotherPoolIsNotReported(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	pool := poolWith(t, pgContainer.DSN, func(*pgxpool.Config) {})
+	other, err := pgxpool.NewWithConfig(context.Background(), pool.Config())
+	require.NoError(t, err)
+	t.Cleanup(other.Close)
+
+	_, _, err = handOver(pool, func(_ context.Context, e Event) error {
+		return leaking(t, other, "", func() error { return nil })(e)
+	})
+
+	require.NoError(t, err)
+}
+
+func TestDeliverer_RefusesAPoolThatDoesNotCountItsConnections(t *testing.T) {
+	_, store, _ := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a")
+	pool, err := pgxpool.New(context.Background(), pgContainer.DSN)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	r := &recorder{}
+
+	_, err = NewDeliverer(store, pool, pgContainer.DSN).Run(context.Background(), r.subscriber())
+
+	require.ErrorContains(t, err, "the run's pool does not count its connections")
+	assert.Empty(t, r.seen)
 }

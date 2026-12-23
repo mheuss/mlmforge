@@ -50,7 +50,7 @@ func newTestDeliverer(t *testing.T) (*Deliverer, *PostgresEventStore, *pgxpool.P
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
-	pool := pgContainer.NewPool(t)
+	pool := countedPool(t, pgContainer.NewPool(t))
 	store := NewPostgresEventStore(pool)
 	return NewDeliverer(store, pool, pgContainer.DSN), store, pool
 }
@@ -116,7 +116,8 @@ func TestDeliverer_DeliversBothOverlappingAppends(t *testing.T) {
 		finish := holdAppend(t, base, isolation, "tree-low")
 		later, _ := isolationPool(t, isolation)
 		require.NoError(t, receiveWithin(t, startAppend(t, later, "tree-high", 0), 10*time.Second, "an append while another is open"))
-		runPool, runApp := isolationPool(t, isolation)
+		uncounted, runApp := isolationPool(t, isolation)
+		runPool := countedPool(t, uncounted)
 		r := &recorder{}
 		done := make(chan error, 1)
 		go func() {
@@ -494,6 +495,7 @@ func TestDeliverer_AContextThatEndsAfterTheLastEventIsReported(t *testing.T) {
 	tracer := &cancelAfterCommitOf{sql: "last_finished_at", cancel: cancel}
 	cfg := base.Config()
 	cfg.ConnConfig.Tracer = tracer
+	CountPoolConns(cfg)
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	require.NoError(t, err)
 	defer pool.Close()

@@ -13,7 +13,7 @@ import (
 )
 
 // deliveryStoppingText is the delivery notice for the first SIGINT or SIGTERM.
-const deliveryStoppingText = "Stopping. Send the signal again to stop now. The next run delivers again any event whose result was not saved."
+const deliveryStoppingText = "Stopping. Press Ctrl-C again or send SIGTERM to stop now. The next run delivers again any event whose result was not saved."
 
 // subscriberFor builds one subscriber over the command's pool. It must not keep a connection.
 type subscriberFor func(pool *pgxpool.Pool) platform.Subscriber
@@ -54,7 +54,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 			"When a script runs the command in the background, send SIGTERM twice. A second SIGINT can do nothing there.\n\n" +
 			"For each subscriber, it waits at most 2 seconds for saves in progress. " +
 			"If one is still in progress then, it delivers no new events to that subscriber, goes on to the next, and exits 1 at the end.\n\n" +
-			"A subscriber that leaves a database connection in use ends the whole command. " +
+			"A subscriber that does not release a database connection ends the whole command. " +
 			"The error names the subscriber and the event, the event's result is not saved, and the next run delivers the event again.\n\n" +
 			"Each session in the command's pool gets its statement_timeout and lock_timeout by the same rules as the tree commands. " +
 			"See mlmforge tree --help.",
@@ -78,7 +78,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 
 // deliverEvents runs one delivery per subscriber until ctx ends, and prints what each run did.
 func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarget, subscribers []subscriberFor) error {
-	pool, err := openTreePool(ctx, target.url, nil)
+	pool, err := openTreePool(ctx, target.url, nil, platform.CountPoolConns)
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarge
 			continue
 		}
 		if unreleased != nil {
-			errs = append(errs, fmt.Errorf("%s was not run: an earlier subscriber's run left connections in use", sub.Name))
+			errs = append(errs, fmt.Errorf("%s was not run: an earlier subscriber's run ended with connections not released", sub.Name))
 			continue
 		}
 		report, err := deliverer.Run(ctx, sub)

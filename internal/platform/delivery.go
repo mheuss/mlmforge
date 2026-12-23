@@ -25,7 +25,8 @@ type Subscriber struct {
 
 	// Handle returns nil once the event is handled. It must accept the same
 	// event twice, and must return when ctx ends. It must release every
-	// connection it takes before it returns or panics.
+	// connection it takes before it returns or panics. It must not take one
+	// with AcquireAllIdle or keep one with Hijack.
 	Handle func(ctx context.Context, e Event) error
 }
 
@@ -63,18 +64,16 @@ type DeliveryReport struct {
 	ReleaseErr error         // What releasing the subscriber's lock returned
 }
 
-// connReleaseWait is how long a run waits for the pool's connections to come
-// back after a call to Handle ends. It must be longer than pgx takes to give up
-// on closing a released connection. With a shorter wait, a run can report
-// a subscriber that released every connection.
-const connReleaseWait = 20 * time.Second
+// connReleaseWait is how long a run waits for a connection that is released
+// after a call to Handle ends.
+const connReleaseWait = 2 * time.Second
 
-// UnreleasedConnError reports connections of the run's pool that were still in
-// use after a call to Handle ended.
+// UnreleasedConnError reports connections of the run's pool that were not
+// released after a call to Handle ended.
 type UnreleasedConnError struct {
 	Subscriber string
 	EventID    string
-	Count      int32         // connections in use at the last look
+	Count      int           // connections not released at the last look
 	Waited     time.Duration // from the end of the call to the last look
 	State      ParkedState   // the result of the call
 	Text       string        // the error text of that result, or empty
@@ -89,7 +88,7 @@ func (e *UnreleasedConnError) Error() string {
 	if e.Text != "" {
 		result += ": " + e.Text
 	}
-	return fmt.Sprintf("delivery: %s after subscriber %q ended its call for event %s, %d connection(s) of the run's pool were still in use. The run stopped and did not save the call's result: %s",
+	return fmt.Sprintf("delivery: %s after subscriber %q ended its call for event %s, %d connection(s) of the run's pool had not been released. The run stopped and did not save the call's result: %s",
 		e.Waited, e.Subscriber, e.EventID, e.Count, result)
 }
 
@@ -98,13 +97,14 @@ type Deliverer struct {
 	source      DeliverySource
 	state       *deliveryState
 	dbURL       string
+	conns       *connCounter // Nil when the pool has none
 	releaseWait time.Duration
 }
 
 // NewDeliverer creates a deliverer that reads events from source, saves progress through pool and locks on connections to dbURL.
-// Only a run and its subscriber may use pool while the run is going.
+// Only a run and its subscriber may use pool while the run is going. Run refuses a pool whose config CountPoolConns did not change.
 func NewDeliverer(source DeliverySource, pool *pgxpool.Pool, dbURL string) *Deliverer {
-	return &Deliverer{source: source, state: &deliveryState{pool: pool}, dbURL: dbURL, releaseWait: connReleaseWait}
+	return &Deliverer{source: source, state: &deliveryState{pool: pool}, dbURL: dbURL, conns: connCounterOf(pool), releaseWait: connReleaseWait}
 }
 
 // Run retries the subscriber's parked events, then delivers its new ones.
@@ -112,6 +112,9 @@ func (d *Deliverer) Run(ctx context.Context, sub Subscriber) (report DeliveryRep
 	report.Subscriber = sub.Name
 	if sub.Name == "" || len(sub.Categories) == 0 || sub.Handle == nil {
 		return report, fmt.Errorf("delivery: subscriber %q needs a name, a category and a Handle function", sub.Name)
+	}
+	if d.conns == nil {
+		return report, errors.New("delivery: the run's pool does not count its connections, so nothing was run")
 	}
 	release, granted, err := tryDeliveryLock(ctx, d.dbURL, sub.Name)
 	if err != nil {
@@ -238,12 +241,12 @@ func (d *Deliverer) hand(ctx context.Context, sub Subscriber, e Event) (ParkedSt
 	for {
 		// Read before the count, so a pause between the two cannot end the wait early.
 		waited := time.Since(ended)
-		inUse := d.state.pool.Stat().AcquiredConns()
-		if inUse == 0 {
+		held := d.conns.heldFrom(d.state.pool)
+		if held == 0 {
 			return state, text, nil
 		}
 		if waited >= d.releaseWait {
-			return "", "", &UnreleasedConnError{Subscriber: sub.Name, EventID: e.ID, Count: inUse, Waited: waited.Round(time.Millisecond), State: state, Text: text}
+			return "", "", &UnreleasedConnError{Subscriber: sub.Name, EventID: e.ID, Count: held, Waited: waited.Round(time.Millisecond), State: state, Text: text}
 		}
 		time.Sleep(time.Millisecond)
 	}

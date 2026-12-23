@@ -72,8 +72,8 @@ is the point to decide how the walk should treat it, not to delete the walk.
 
 Exit 0 and exit 3 both mean it was performed. Exit 0 does not say whether
 everything downstream of the operation succeeded. Exit 3 says one downstream
-step was not observed to finish. Exit 4 means the operation was refused with a
-code that is stored, and the refusal was not confirmed as stored.
+step was not observed to finish. Exit 4 means a refusal was not confirmed as
+stored. Only a refusal whose code is one that is stored can exit 4.
 
 1. `mlmforge tree bogus` exits 1. The operation asked for does not exist (HEU-834).
 2. A run can succeed and still fail to release the worker and pool. That run exits 0. The release failure goes to stderr. A write command whose tree lock release failed does the same.
@@ -87,6 +87,6 @@ code that is stored, and the refusal was not confirmed as stored.
 
    A rerun that finds a rejection already in the stream still requires `--admin-id` and `--reason`. It records neither.
 5. `tree show-person` exits 0 when it showed the person, even when the stored tree is behind its saved events. The operation asked for is the lookup. It ran. Its output says how the two versions differ. It exits 1 when the tree does not exist, when the person is not in the tree, and on any other failure (MLM-1316).
-6. `tree place`, `tree place-from-tank` and `tree remove` store some refusals as events (MLM-1312). The change asked for was not made, so a stored refusal exits 1. Stdout names the event and its stream. When the command cannot confirm that the refusal was stored, it exits 4. Stderr then gives the refusal and why it was not confirmed.
+6. `tree place`, `tree place-from-tank` and `tree remove` store some refusals as events (MLM-1312). The change asked for was not made. So a stored refusal exits 1. Stdout names the event and its stream. When the command cannot confirm that the refusal was stored, it exits 4. Stderr then gives the refusal and why it was not confirmed.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

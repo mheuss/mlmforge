@@ -19,7 +19,7 @@ type refusedWrite struct {
 	want PlacementRefusedPayload // Message aside
 }
 
-// refusedWrites holds a setup for each write a recorded refusal stops, by name.
+// refusedWrites holds setups for writes a recorded refusal stops, by name.
 var refusedWrites = map[string]func(t *testing.T, env *writerEnv) refusedWrite{
 	"place with a parent": func(t *testing.T, env *writerEnv) refusedWrite {
 		mustAddRoot(t, env, treeTypeUnilevel)

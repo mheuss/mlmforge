@@ -20,7 +20,7 @@ const (
 	RefusedRemove        = "remove"
 )
 
-// RefusalStreamName returns the EventStore stream name for a tree's refusals.
+// RefusalStreamName returns the stream name for a tree's refusals.
 func RefusalStreamName(treeID string) string {
 	return "refusal-" + treeID
 }

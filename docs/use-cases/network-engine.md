@@ -1600,7 +1600,7 @@ return showPlace(place.Placed)
 
 **Problem:** An admin has to be able to find a placement or removal that was refused, after the command that asked for it has ended.
 
-**Solution:** `TreeWriter` stores three refusals as a `placement.refused` event on the stream `RefusalStreamName` returns, before it releases the tree lock. The event's ID is the request ID, so one request leaves at most one refusal. The write still returns the refusal as its error.
+**Solution:** `TreeWriter` stores three refusals as a `placement.refused` event on the stream `RefusalStreamName` returns, before it releases the tree lock. The event's ID is the request ID. So one request leaves at most one refusal. The write still returns the refusal as its error.
 
 **Usage:**
 ```go

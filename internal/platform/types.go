@@ -64,7 +64,7 @@ type NewEvent struct {
 // DuplicateEventIDError reports an event whose ID another event already has.
 type DuplicateEventIDError struct {
 	Index   int    // the event's place in the append, from 0
-	EventID string // the ID as the caller gave it
+	EventID string // the ID as given
 }
 
 // Error names the event whose ID is taken.

@@ -70,20 +70,24 @@ func (s *placeReadFailingStore) GetNode(ctx context.Context, treeID, userID stri
 }
 
 func TestTreeWriterPlace_AFailedReadOfTheUserOrSponsorIsNotARefusal(t *testing.T) {
-	for _, unread := range []string{writerChild, writerAbsentSponsor} {
-		t.Run(unread, func(t *testing.T) {
-			env := newWriterEnv()
-			mustAddRoot(t, env, treeTypeUnilevel)
-			store := &placeReadFailingStore{MemoryTreeStore: env.store, user: unread, err: errors.New("connection reset by peer")}
-			w := NewTreeWriter(env.events, store, env.snapshots, newFakeWriterEngine(), env.locker)
-			r := placeRequest(writerChild, nil)
-			r.SponsorID = writerAbsentSponsor
+	for name, req := range map[string]PlaceRequest{
+		"with a parent": placeRequest(writerChild, intPtr(0)),
+		"by spillover":  spillRequest(writerChild, writerAbsentSponsor),
+	} {
+		for _, unread := range []string{writerChild, writerAbsentSponsor} {
+			t.Run(name+", "+unread, func(t *testing.T) {
+				env := newWriterEnv()
+				mustAddRoot(t, env, treeTypeMatrix)
+				store := &placeReadFailingStore{MemoryTreeStore: env.store, user: unread, err: errors.New("connection reset by peer")}
+				w := NewTreeWriter(env.events, store, env.snapshots, newFakeWriterEngine(), env.locker)
+				req.SponsorID = writerAbsentSponsor
 
-			_, err := w.Place(context.Background(), r)
+				_, err := w.Place(context.Background(), req)
 
-			require.EqualError(t, err, "place "+writerChild+" in tree "+writerTree+": read whether "+unread+
-				" is in the tree: connection reset by peer; nothing was appended")
-			assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 1)
-		})
+				require.EqualError(t, err, "place "+writerChild+" in tree "+writerTree+": read whether "+unread+
+					" is in the tree: connection reset by peer; nothing was appended")
+				assert.Len(t, streamEvents(t, env.events, TreeStreamName(writerTree)), 1)
+			})
+		}
 	}
 }

@@ -1117,6 +1117,37 @@ The read after a failed save loads every event on the tree's refusal stream, whi
 
 Nobody has measured how many refusals that takes. The fix would be a lookup by event ID. That would change `EventStore`.
 
+### Refusal codes
+
+A request that the writer refuses because of what it asks returns an error that holds a `*RefusedError` (MLM-1317). Match it with `errors.As`. `Code` names the reason. The text and the wrapped error are the same as without the code. A refusal with no code is a fault in the tree, the engine or the plan.
+
+**Do not set a code while a tree loads or catches up.**
+
+A failed load can carry the same engine code as a refusal. A code there would blame the caller for a broken tree. `TestTreeWriter_AFailedLoadOrCatchUpCarriesNoCode` checks each method that loads a tree.
+
+- `codePolicyRefusal` gives a policy refusal its code. `write` calls it on an error from the plan or the check.
+- A refused step gets a code only when the request gave the refused value. Each write passes `checkChange` the rules its request can break. `nil` means none. A removal passes `nil`, because its steps come from the policy.
+- `POSITION_REQUIRED` has no entry in `policyRefusalCodes`. A policy returns it when it finds no slot, and that request named none. `checkPlaceRequest` codes a request that lacks a parent or a position.
+- `stepRule` reads the rule out of a `CHANGE_STEP_REFUSED` message. The engine protocol contract promises that format. A message that does not parse gets no code. Neither does a rule with no entry in `stepRuleCodes`.
+- `engine/testdata/contracts/lists/change_step_rules.json` lists every rule a step can break. A Rust test compares it with the engine's rules. A Go test compares it with `stepRuleCodes`. Add a new rule to the list and to that map. Which `TreeError` values a step can raise is set by hand in the Rust test.
+- A plain `USER_NOT_FOUND` answer gets a code in two places. One is where the writer reads the person to remove or move. The other is where it reads the sponsor of a `Place` with no parent.
+- The replay and the consumer share some ID and shape checks with the writer. Those checks return no code. The writer adds one where it calls them on a request.
+- A spillover sponsor the engine lacks gets a code only when the store lacks them too. If the store holds them, the two disagree, and that is a fault.
+- The writer does not compare the store with the engine before it gives some codes. `Place` gives `person_already_in_tree` when the engine holds the person, even if the store does not. `Remove` and `Move` give `person_not_in_tree` when the engine does not hold the person, and they do not ask the store.
+- `RefusalNotRecordedError` wraps the refusal, so `errors.As` finds the refusal's code through it.
+
+These carry no code.
+
+| Error | Why |
+|---|---|
+| `SPONSORLESS_WITH_RECRUITS` | A broken invariant (MLM-1297) |
+| A refused step or slot that the policy or the store chose | The request did not give the refused value, so the caller cannot fix it |
+| `CHANGE_FINAL_STATE_REFUSED`, `SPONSORLESS_NON_ROOT` | No plan the v1 policy makes leads to them. They mean a bug in the plan or the policy |
+| `TREE_UNUSABLE`, `TREE_EXISTS` | A fault in the engine or in the caller's use of it |
+| A refused `Load` | An operator runs it and reads the text. Some refusals are a `TreeLoadRejectedError` |
+| A refused `RecordedShape` | It reads a tree for a matrix commission. It changes nothing |
+| `Reject`, apart from a bad request or a tree with no events | An operator runs it and reads the text |
+
 ### Three outcomes for an append
 
 `Append` can commit and still return an error. On any append error other than a concurrency conflict or a validation refusal, the writer reads the version it tried. The read runs on a context detached from the caller's. What it finds decides the outcome:

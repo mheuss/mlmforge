@@ -50,6 +50,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-044: Recording which admin changed a tree, and why](#uc-net-044-recording-which-admin-changed-a-tree-and-why)
 - [UC-NET-045: Showing where one person sits in a tree](#uc-net-045-showing-where-one-person-sits-in-a-tree)
 - [UC-NET-046: Storing a refused placement or removal](#uc-net-046-storing-a-refused-placement-or-removal)
+- [UC-NET-047: Reading why a tree change was refused](#uc-net-047-reading-why-a-tree-change-was-refused)
 
 ---
 
@@ -1626,4 +1627,34 @@ if err != nil {
 - Suppose an event on another stream already holds the request ID, and the write is refused with a stored code. The write then returns a `RefusalNotRecordedError` that wraps `DuplicateEventIDError`. Only a retry with a new request ID can store the refusal.
 - No command lists stored refusals. Read them with `EventStore.ReadStream` on the stream `RefusalStreamName` returns.
 - `SponsorID` in the payload is absent when no sponsor is recorded for the person.
-- Related: UC-NET-028, UC-NET-040, UC-NET-041, UC-NET-044.
+- Related: UC-NET-028, UC-NET-040, UC-NET-041, UC-NET-044, UC-NET-047.
+
+### UC-NET-047: Reading why a tree change was refused
+
+**Added:** Unreleased (MLM-1317)
+**Files:** `internal/networkengine/refusal_code.go`, `internal/networkengine/tree_writer.go`
+
+**Problem:** A program that changes a tree has to tell a refused request from a broken tree. It also has to tell one refusal from another. It should not have to read the error's text.
+
+**Solution:** A request that `TreeWriter` refuses because of what it asks returns an error that holds a `*RefusedError`. Its `Code` is one of the `Refusal…` constants. The error's text is unchanged.
+
+**Usage:**
+```go
+_, err := writer.Move(ctx, networkengine.MoveRequest{TreeID: tree, UserID: user, ParentID: parent, Actor: actor, Reason: reason})
+var refused *networkengine.RefusedError
+switch {
+case errors.As(err, &refused) && refused.Code == networkengine.RefusalAlreadyThere:
+	return nil // nothing to do
+case errors.As(err, &refused):
+	return showRefusal(refused.Code, err)
+case err != nil:
+	return fmt.Errorf("move %s: %w", user, err) // not the caller's fault
+}
+```
+
+**Notes:**
+- An error with no code is not a refusal the caller can fix. Treat it as a fault.
+- Do not search the error for an engine code. A failed load can carry the same one.
+- `RefusalPersonNotInTree` can mean the person or the parent. The engine does not say which.
+- `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored.
+- Related: UC-NET-028, UC-NET-040, UC-NET-046.

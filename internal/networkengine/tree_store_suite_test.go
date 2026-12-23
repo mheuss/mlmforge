@@ -656,6 +656,10 @@ func runTreeStoreSuite(
 				_, err := s.InHoldingTank(ctx, tree, user)
 				return err
 			}},
+			{"TankedBy", func() error {
+				_, err := s.TankedBy(ctx, tree, testNodeUUID(9))
+				return err
+			}},
 			{"SponsorOf", func() error {
 				_, _, err := s.SponsorOf(ctx, tree, user)
 				return err
@@ -1052,6 +1056,10 @@ func runTreeStoreSuite(
 		require.NoError(t, err)
 		assert.True(t, found)
 		assert.Equal(t, sponsor, got)
+
+		tanked, err := s.TankedBy(ctx, up(tree), up(row.enteredByEventID))
+		require.NoError(t, err)
+		assert.Equal(t, []TankedUser{{UserID: user, SponsorID: ptr(sponsor), EnrolledAt: row.enrolledAt}}, tanked)
 	})
 
 	t.Run("an uppercase id removes the same row and reads its tombstone", func(t *testing.T) {

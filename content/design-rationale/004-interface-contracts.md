@@ -97,7 +97,7 @@ Each context below provides its own interfaces. Portals is a pure consumer with 
 | Financial | PaymentProcessor, WalletManager, InvoiceProvider |
 | Commerce | ProductCatalog, AutoshipManager |
 | Engagement | MessageSender |
-| Operations | TicketManager, ReportRunner, ContentManager |
+| Operations | TicketManager, CaseManager, ReportRunner, ContentManager |
 
 Plus 10 domain events: 7 from Commerce (order and autoship lifecycle), 1 from Engagement (prospect creation), and 2 deferred until their features are built.
 

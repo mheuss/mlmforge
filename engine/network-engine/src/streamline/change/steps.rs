@@ -535,6 +535,26 @@ mod tests {
     }
 
     #[test]
+    fn a_join_seats_the_person_in_the_stream_it_names() {
+        let mut engine = three_streams();
+        engine.apply_stream_change(&[join(4, 3, Some(1))]).unwrap();
+
+        let people: Vec<_> = lines(&engine).into_iter().map(|line| line.3).collect();
+        assert_eq!(people, vec![vec![1, 2, 3], vec![1], vec![2, 4]]);
+        assert_eq!(sponsors(&engine), vec![(2, 1), (3, 2), (4, 1)]);
+    }
+
+    #[test]
+    fn set_sponsor_records_the_sponsor_it_names() {
+        let mut engine = three_streams();
+        engine
+            .apply_stream_change(&[set_sponsor(&[3], Some(1))])
+            .unwrap();
+
+        assert_eq!(sponsors(&engine), vec![(2, 1), (3, 1)]);
+    }
+
+    #[test]
     fn a_refused_set_puts_back_both_owners_of_a_stream() {
         let mut engine = three_streams();
         let before = snapshot(&engine);

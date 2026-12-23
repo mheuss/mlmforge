@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use network_engine::streamline::StreamlineEngine;
 use network_engine::streamline::change::StreamStep;
 use network_engine::streamline::change::refusal::{FinalRefusal, StreamChangeError};
+use network_engine::streamline::reads::{SeatState, SponsorRecord, StreamState, StreamlineState};
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::{TestCaseError, TestRunner};
@@ -15,22 +16,25 @@ type Pick = (u8, usize, usize, usize);
 
 const PEOPLE: usize = 16;
 
+/// The kinds of pick whose change set must apply.
+const VALID: std::ops::RangeInclusive<u8> = 4..=9;
+
 fn picks() -> impl Strategy<Value = Vec<Pick>> {
-    prop::collection::vec((0u8..11, 0usize..1024, 0usize..1024, 0usize..1024), 1..60)
+    prop::collection::vec((0u8..14, 0usize..1024, 0usize..1024, 0usize..1024), 1..60)
 }
 
 fn person(n: usize) -> Uuid {
     Uuid::from_u128(n as u128 + 1)
 }
 
-/// Plans one change set. Most are ones a caller would plan. The rest break a rule on purpose.
+/// Plans one change set, valid or not.
 fn plan(engine: &StreamlineEngine, (kind, a, b, c): Pick, at: i64) -> Vec<StreamStep> {
     let state = engine.state();
     let next = state.next_stream_id;
     let mut members: Vec<Uuid> = engine.member_ids().collect();
     members.sort_unstable();
     let someone = person(a % PEOPLE);
-    if members.is_empty() && kind != 10 {
+    if members.is_empty() && kind < 12 {
         return vec![open(next, 1 + (c % 2) as u32, someone, at)];
     }
     let member = members.get(a % members.len().max(1)).copied();
@@ -48,33 +52,65 @@ fn plan(engine: &StreamlineEngine, (kind, a, b, c): Pick, at: i64) -> Vec<Stream
         }
         4 | 5 => removal(engine, member),
         6 => vec![open(next, 1 + (c % 3) as u32, member, at)],
-        7 => {
-            let owned: Vec<_> = state
+        7 | 8 => {
+            let owned = |frozen: bool| -> Vec<u32> {
+                state
+                    .streams
+                    .iter()
+                    .filter(|s| s.owner_id == Some(member) && s.frozen == frozen)
+                    .map(|s| s.id)
+                    .collect()
+            };
+            let (mut active, frozen) = (owned(false), owned(true));
+            if c % 2 == 0 && !active.is_empty() {
+                let keep = b % active.len();
+                return vec![StreamStep::Freeze {
+                    stream_ids: active.split_off(keep),
+                }];
+            }
+            let mut steps = Vec::new();
+            if !frozen.is_empty() {
+                steps.push(StreamStep::Unfreeze { stream_ids: frozen });
+            }
+            steps.push(open(next, 1, member, at));
+            steps
+        }
+        9 => {
+            let unowned: Vec<_> = state
                 .streams
                 .iter()
-                .filter(|s| s.owner_id.is_some())
+                .filter(|s| s.owner_id.is_none())
                 .collect();
-            let Some(stream) = owned.get(b % owned.len().max(1)) else {
+            let Some(stream) = unowned.get(b % unowned.len().max(1)) else {
                 return removal(engine, member);
             };
-            let stream_ids = vec![stream.id];
-            if stream.frozen {
-                vec![StreamStep::Unfreeze { stream_ids }]
-            } else {
-                vec![StreamStep::Freeze { stream_ids }]
-            }
+            let top = stream.people[0].user_id;
+            vec![StreamStep::SetOwner {
+                stream_ids: unowned
+                    .iter()
+                    .filter(|s| s.people[0].user_id == top)
+                    .map(|s| s.id)
+                    .collect(),
+                owner_id: Some(top),
+            }]
         }
-        8 => {
+        10 => {
             let mut steps = removal(engine, member);
+            if steps.len() == 1 {
+                let stream = &state.streams[b % state.streams.len()];
+                return vec![StreamStep::Freeze {
+                    stream_ids: vec![stream.id],
+                }];
+            }
             steps.remove(c % steps.len());
             steps
         }
-        9 => vec![StreamStep::SetSponsor {
+        11 => vec![StreamStep::SetSponsor {
             user_ids: vec![member],
             sponsor_id: Some(members[b % members.len()]),
         }],
         _ => (0..1 + b % 3)
-            .map(|i| raw_step(a + 23 * i, b + i, c + 3 * i, next, at))
+            .map(|i| raw_step(a + 23 * i, b + i / 2, c + 3 * i, next, at))
             .collect(),
     }
 }
@@ -137,7 +173,7 @@ fn raw_step(a: usize, b: usize, c: usize, next: u32, at: i64) -> StreamStep {
         person(a % PEOPLE)
     };
     let other = (c % 3 != 0).then_some(person(b % PEOPLE));
-    let stream_id = 1 + (b % 8) as u32;
+    let stream_id = if c % 4 == 1 { next } else { 1 + (b % 8) as u32 };
     let stream_ids = match c % 7 {
         0 => vec![],
         1 => vec![stream_id, stream_id],
@@ -170,6 +206,97 @@ fn raw_step(a: usize, b: usize, c: usize, next: u32, at: i64) -> StreamStep {
     }
 }
 
+/// Carries out one accepted step on `state`.
+fn expect(state: &mut StreamlineState, step: &StreamStep) {
+    let mut sponsors: BTreeMap<Uuid, Uuid> = state
+        .sponsors
+        .iter()
+        .map(|r| (r.user_id, r.sponsor_id))
+        .collect();
+    let mut set_sponsor = |user_id: Uuid, sponsor_id: Option<Uuid>| match sponsor_id {
+        Some(sponsor_id) => sponsors.insert(user_id, sponsor_id),
+        None => sponsors.remove(&user_id),
+    };
+    let named = |s: &StreamState, ids: &[u32]| ids.contains(&s.id);
+    let streams = &mut state.streams;
+    match step {
+        StreamStep::OpenStreams {
+            count,
+            owner_id,
+            created_at,
+            ..
+        } => {
+            for _ in 0..*count {
+                streams.push(StreamState {
+                    id: state.next_stream_id,
+                    owner_id: Some(*owner_id),
+                    frozen: false,
+                    created_at: *created_at,
+                    people: vec![SeatState {
+                        user_id: *owner_id,
+                        enrolled_at: *created_at,
+                    }],
+                });
+                state.next_stream_id += 1;
+            }
+        }
+        StreamStep::Join {
+            user_id,
+            stream_id,
+            sponsor_id,
+            enrolled_at,
+        } => {
+            for stream in streams.iter_mut().filter(|s| s.id == *stream_id) {
+                stream.people.push(SeatState {
+                    user_id: *user_id,
+                    enrolled_at: *enrolled_at,
+                });
+            }
+            set_sponsor(*user_id, *sponsor_id);
+        }
+        StreamStep::Leave { user_id } => {
+            for stream in streams.iter_mut() {
+                stream.people.retain(|seat| seat.user_id != *user_id);
+            }
+            set_sponsor(*user_id, None);
+        }
+        StreamStep::SetSponsor {
+            user_ids,
+            sponsor_id,
+        } => {
+            for user_id in user_ids {
+                set_sponsor(*user_id, *sponsor_id);
+            }
+        }
+        StreamStep::SetOwner {
+            stream_ids,
+            owner_id,
+        } => {
+            for stream in streams.iter_mut().filter(|s| named(s, stream_ids)) {
+                stream.owner_id = *owner_id;
+            }
+        }
+        StreamStep::Freeze { stream_ids } => {
+            for stream in streams.iter_mut().filter(|s| named(s, stream_ids)) {
+                stream.frozen = true;
+            }
+        }
+        StreamStep::Unfreeze { stream_ids } => {
+            for stream in streams.iter_mut().filter(|s| named(s, stream_ids)) {
+                stream.frozen = false;
+            }
+        }
+        StreamStep::CloseStreams { stream_ids } => streams.retain(|s| !named(s, stream_ids)),
+    }
+    state.sponsors = sponsors
+        .into_iter()
+        .map(|(user_id, sponsor_id)| SponsorRecord {
+            user_id,
+            sponsor_id,
+        })
+        .collect();
+}
+
 fn snapshot(engine: &StreamlineEngine) -> serde_json::Value {
     serde_json::to_value(engine).unwrap()
 }
@@ -195,29 +322,56 @@ fn assert_restores(engine: &StreamlineEngine) -> Result<(), TestCaseError> {
 
 proptest! {
     #[test]
-    fn a_check_or_refusal_changes_nothing_and_what_applies_restores(picks in picks()) {
+    fn a_change_set_does_what_its_steps_say_or_nothing(picks in picks()) {
         let mut engine = StreamlineEngine::without_settings();
         for (at, pick) in (1i64..).zip(picks) {
             let steps = plan(&engine, pick, at);
             let before = snapshot(&engine);
-            let next_before = engine.state().next_stream_id;
+            let mut expected = engine.state();
 
             let checked = engine.check_stream_change(&steps);
             prop_assert_eq!(&snapshot(&engine), &before, "after checking {:?}", steps);
 
             let applied = engine.apply_stream_change(&steps);
             prop_assert_eq!(&applied, &checked, "{:?}", steps);
+            if VALID.contains(&pick.0) {
+                prop_assert_eq!(&applied, &Ok(()), "{:?}", steps);
+            }
             if applied.is_err() {
                 prop_assert_eq!(&snapshot(&engine), &before, "after refusing {:?}", steps);
                 continue;
             }
-            prop_assert!(engine.state().next_stream_id >= next_before);
+            steps.iter().for_each(|step| expect(&mut expected, step));
+            prop_assert_eq!(engine.state(), expected, "{:?}", steps);
             assert_restores(&engine)?;
         }
     }
 }
 
-/// Fails when the generator stops reaching a case in the list below.
+/// Names what an applied change set reached.
+fn applied_names(steps: &[StreamStep]) -> Vec<String> {
+    let mut names = Vec::new();
+    for (i, step) in steps.iter().enumerate() {
+        names.push(format!("applied {}", step.kind()));
+        match step {
+            StreamStep::SetOwner {
+                owner_id: Some(_), ..
+            } => names.push("applied set_owner to a person".into()),
+            StreamStep::Freeze { stream_ids } if stream_ids.len() > 1 => {
+                names.push("applied freeze of several".into());
+            }
+            StreamStep::OpenStreams { .. }
+                if i > 0 && matches!(steps[i - 1], StreamStep::Unfreeze { .. }) =>
+            {
+                names.push("applied unfreeze then open".into());
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
+/// Fails when the generator rarely reaches a case in the list below.
 #[test]
 fn the_generator_reaches_each_listed_case() {
     let mut runner = TestRunner::deterministic();
@@ -228,12 +382,13 @@ fn the_generator_reaches_each_listed_case() {
         for (at, pick) in (1i64..).zip(sequence) {
             let steps = plan(&engine, pick, at);
             let names: Vec<String> = match engine.apply_stream_change(&steps) {
-                Ok(()) => steps
-                    .iter()
-                    .map(|step| format!("applied {}", step.kind()))
-                    .collect(),
-                Err(StreamChangeError::StepRefused { reason, .. }) => {
-                    vec![format!("refused {}", reason.rule_code())]
+                Ok(()) => applied_names(&steps),
+                Err(StreamChangeError::StepRefused { index, reason, .. }) => {
+                    let mut names = vec![format!("refused {}", reason.rule_code())];
+                    if index > 0 {
+                        names.push("refused after another step".into());
+                    }
+                    names
                 }
                 Err(StreamChangeError::FinalStateRefused(refusal)) => {
                     vec![format!(
@@ -264,6 +419,10 @@ fn the_generator_reaches_each_listed_case() {
         "applied freeze",
         "applied unfreeze",
         "applied close_streams",
+        "applied set_owner to a person",
+        "applied freeze of several",
+        "applied unfreeze then open",
+        "refused after another step",
         "refused NIL_USER_ID",
         "refused USER_ALREADY_EXISTS",
         "refused USER_NOT_FOUND",
@@ -283,6 +442,7 @@ fn the_generator_reaches_each_listed_case() {
         "final frozen without owner",
         "final leaver still sponsors",
     ] {
-        assert!(reached.contains_key(name), "never reached: {name}");
+        let count = reached.get(name).copied().unwrap_or(0);
+        assert!(count >= 20, "reached {count} times: {name}");
     }
 }

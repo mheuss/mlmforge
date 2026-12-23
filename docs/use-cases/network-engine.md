@@ -1439,7 +1439,7 @@ if _, err := client.ApplyChange(ctx, structure, steps, eventID); err != nil {
 
 **Problem:** A user in the holding tank has to go back into the tree. Their recorded sponsor may have left it.
 
-**Solution:** `TreeWriter.PlaceFromTank` plans after catch-up. The policy's `TankSponsors` seam climbs `SponsorHistory` to the first sponsor with an active row. It refuses if it first reaches a sponsor who is in the tank. The slot is the request's parent and position, or the `Slots` seam's choice below that sponsor. The write appends an ordinary `tree.node_placed`. Replay and the tank projection need nothing new.
+**Solution:** `TreeWriter.PlaceFromTank` plans after catch-up. The policy's `TankSponsors` seam climbs `SponsorHistory` to the first sponsor with an active row. It refuses if it first reaches a sponsor who is in the tank, unless `SkipWaitingSponsor` is set. The slot is the request's parent and position, or the `Slots` seam's choice below that sponsor. The write appends an ordinary `tree.node_placed`. Replay and the tank projection need nothing new.
 
 **Usage:**
 ```go
@@ -1459,7 +1459,7 @@ if res.ProjectionErr != nil {
 **Notes:**
 - The user keeps the `enrolled_at` their tank entry holds.
 - A refusal appends nothing. The user stays in the tank.
-- `SkipWaitingSponsor` climbs past every sponsor who is in the tank. Without it, placing the sponsor first puts the user under them.
+- `SkipWaitingSponsor` climbs past every sponsor who is in the tank. To keep the user's own sponsor, place that sponsor first.
 - A history that loops is a plain error, not a `PolicyRefusal`. It names the users walked, in order.
 - `TreeWriter.Place` still refuses a user with an active tank entry, with `USER_IN_HOLDING_TANK`.
 - Related: UC-NET-040.

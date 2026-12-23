@@ -285,7 +285,7 @@ func TestTreePlaceFromTankCmd_HelpNamesTheSponsorRule(t *testing.T) {
 	require.NotNil(t, flag, "flag --skip-waiting-sponsor")
 	assert.Equal(t, "Skip every sponsor up the line who is in the holding tank, not only the direct one", flag.Usage)
 	assert.Equal(t, "false", flag.DefValue)
-	assert.Contains(t, cmd.Long, "When nobody up that history is in the tree, it refuses with NO_SURVIVING_SPONSOR and the user stays in the tank.")
+	assert.Contains(t, cmd.Long, "When the climb runs out of recorded sponsors, it refuses with NO_SURVIVING_SPONSOR. A refused user stays in the tank.")
 	assert.Contains(t, cmd.Long, "The user keeps the enrollment time their tank entry holds.")
 	assert.Contains(t, cmd.Long, "The tree must be a matrix. Give --parent-id and --position together, or neither. Slots count from 0.")
 	assert.Contains(t, cmd.Long, "With neither, the user takes the first open slot below their new sponsor, searched breadth-first.")

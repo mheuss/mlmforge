@@ -160,13 +160,13 @@ func subtreeFrom(entries []subtreeNodeWire) ([]SubtreeNode, error) {
 
 // CheckChange asks whether apply_change would accept steps, changing nothing.
 func (c *EngineClient) CheckChange(ctx context.Context, structure string, steps []ChangeStep) error {
-	_, err := c.call(ctx, "check_change", map[string]any{"structure": structure, "steps": nonNilSteps(steps)})
+	_, err := c.call(ctx, "check_change", map[string]any{"structure": structure, "steps": nonNilList(steps)})
 	return err
 }
 
 // ApplyChange applies steps whole, or returns the engine's refusal.
 func (c *EngineClient) ApplyChange(ctx context.Context, structure string, steps []ChangeStep, eventID string) (ApplyChangeResult, error) {
-	w, err := callInto[applyChangeWire](c, ctx, "apply_change", map[string]any{"structure": structure, "steps": nonNilSteps(steps), "event_id": eventID})
+	w, err := callInto[applyChangeWire](c, ctx, "apply_change", map[string]any{"structure": structure, "steps": nonNilList(steps), "event_id": eventID})
 	if err != nil {
 		return ApplyChangeResult{}, err
 	}
@@ -238,12 +238,4 @@ func detachedFrom(entries []detachedSubtreeWire) ([]DetachedSubtree, error) {
 		out = append(out, DetachedSubtree{StepIndex: *e.StepIndex, ToTank: *e.ToTank, Members: members})
 	}
 	return out, nil
-}
-
-// nonNilSteps returns steps, or an empty slice when steps is nil.
-func nonNilSteps(steps []ChangeStep) []ChangeStep {
-	if steps == nil {
-		return []ChangeStep{}
-	}
-	return steps
 }

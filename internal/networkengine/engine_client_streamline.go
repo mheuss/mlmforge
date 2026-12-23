@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 // Step kinds for StreamStep.Kind.
@@ -23,8 +25,8 @@ type StreamStep struct {
 	Kind          string
 	UserID        string
 	UserIDs       []string
-	SponsorID     *string // nil means no sponsor
-	OwnerID       *string // set_owner: nil means no owner. open_streams needs one.
+	SponsorID     *string // nil is sent as null
+	OwnerID       *string // nil is sent as null
 	StreamID      uint32
 	StreamIDs     []uint32
 	FirstStreamID uint32
@@ -33,34 +35,89 @@ type StreamStep struct {
 	CreatedAt     int64
 }
 
-// MarshalJSON writes the fields the step's kind takes, null ones included.
-func (s StreamStep) MarshalJSON() ([]byte, error) {
-	fields := map[string]any{"kind": s.Kind}
+// streamStepField is one key a step kind takes, and the field that holds its value.
+type streamStepField struct {
+	name     string
+	value    any
+	nullable bool
+}
+
+// wireFields lists the keys the step's kind takes, besides kind itself.
+func (s *StreamStep) wireFields() ([]streamStepField, error) {
 	switch s.Kind {
 	case StreamStepOpenStreams:
-		fields["first_stream_id"] = s.FirstStreamID
-		fields["count"] = s.Count
-		fields["owner_id"] = s.OwnerID
-		fields["created_at"] = s.CreatedAt
+		return []streamStepField{
+			{"first_stream_id", &s.FirstStreamID, false},
+			{"count", &s.Count, false},
+			{"owner_id", &s.OwnerID, true},
+			{"created_at", &s.CreatedAt, false},
+		}, nil
 	case StreamStepJoin:
-		fields["user_id"] = s.UserID
-		fields["stream_id"] = s.StreamID
-		fields["sponsor_id"] = s.SponsorID
-		fields["enrolled_at"] = s.EnrolledAt
+		return []streamStepField{
+			{"user_id", &s.UserID, false},
+			{"stream_id", &s.StreamID, false},
+			{"sponsor_id", &s.SponsorID, true},
+			{"enrolled_at", &s.EnrolledAt, false},
+		}, nil
 	case StreamStepLeave:
-		fields["user_id"] = s.UserID
+		return []streamStepField{{"user_id", &s.UserID, false}}, nil
 	case StreamStepSetSponsor:
-		fields["user_ids"] = nonNilList(s.UserIDs)
-		fields["sponsor_id"] = s.SponsorID
+		return []streamStepField{{"user_ids", &s.UserIDs, false}, {"sponsor_id", &s.SponsorID, true}}, nil
 	case StreamStepSetOwner:
-		fields["stream_ids"] = nonNilList(s.StreamIDs)
-		fields["owner_id"] = s.OwnerID
+		return []streamStepField{{"stream_ids", &s.StreamIDs, false}, {"owner_id", &s.OwnerID, true}}, nil
 	case StreamStepFreeze, StreamStepUnfreeze, StreamStepCloseStreams:
-		fields["stream_ids"] = nonNilList(s.StreamIDs)
+		return []streamStepField{{"stream_ids", &s.StreamIDs, false}}, nil
 	default:
 		return nil, fmt.Errorf("stream step kind %q is unknown", s.Kind)
 	}
-	return json.Marshal(fields)
+}
+
+// MarshalJSON writes the fields the step's kind takes, null ones included.
+func (s StreamStep) MarshalJSON() ([]byte, error) {
+	s.UserIDs, s.StreamIDs = nonNilList(s.UserIDs), nonNilList(s.StreamIDs)
+	fields, err := s.wireFields()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"kind": s.Kind}
+	for _, f := range fields {
+		out[f.name] = f.value
+	}
+	return json.Marshal(out)
+}
+
+// UnmarshalJSON reads a step, and refuses one whose keys are not those its kind takes.
+func (s *StreamStep) UnmarshalJSON(data []byte) error {
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(data, &sent); err != nil {
+		return err
+	}
+	var step StreamStep
+	if raw, ok := sent["kind"]; ok {
+		if err := json.Unmarshal(raw, &step.Kind); err != nil {
+			return fmt.Errorf("stream step \"kind\": %w", err)
+		}
+	}
+	fields, err := step.wireFields()
+	if err != nil {
+		return err
+	}
+	delete(sent, "kind")
+	for _, f := range fields {
+		raw, ok := sent[f.name]
+		if !ok || (!f.nullable && string(raw) == "null") {
+			return fmt.Errorf("stream step %q has no value for %q", step.Kind, f.name)
+		}
+		if err := json.Unmarshal(raw, f.value); err != nil {
+			return fmt.Errorf("stream step %q %q: %w", step.Kind, f.name, err)
+		}
+		delete(sent, f.name)
+	}
+	if len(sent) > 0 {
+		return fmt.Errorf("stream step %q does not take %q", step.Kind, slices.Sorted(maps.Keys(sent))[0])
+	}
+	*s = step
+	return nil
 }
 
 // nonNilList returns list, or an empty slice when list is nil.
@@ -201,7 +258,7 @@ type wireKey struct {
 	sent bool
 }
 
-// requireKeys refuses the first key that is absent, or null where a value is needed.
+// requireKeys refuses the first key that came without a value the caller can use.
 func requireKeys(where string, keys ...wireKey) error {
 	for _, k := range keys {
 		if !k.sent {
@@ -211,31 +268,40 @@ func requireKeys(where string, keys ...wireKey) error {
 	return nil
 }
 
-// CreateEmptyStreamline creates a streamline with no streams and no settings.
-func (c *EngineClient) CreateEmptyStreamline(ctx context.Context, structure string) error {
-	_, err := c.call(ctx, "create_streamline", map[string]string{"structure": structure})
-	return err
+// isID says whether an ID came with a value.
+func isID(id *string) bool {
+	return id != nil && *id != ""
 }
 
-// CheckStreamChange asks whether ApplyStreamChange would accept steps, changing nothing.
+// isIDOrNull says whether a key came with an ID or with null.
+func isIDOrNull(k nullableKey[string]) bool {
+	return k.sent && (k.value == nil || *k.value != "")
+}
+
+// CreateEmptyStreamline creates a streamline with no streams and no settings.
+func (c *EngineClient) CreateEmptyStreamline(ctx context.Context, structure string) error {
+	return c.callConfirmed(ctx, "create_streamline", "created", map[string]any{"structure": structure})
+}
+
+// CheckStreamChange sends steps to be checked and not applied.
 func (c *EngineClient) CheckStreamChange(ctx context.Context, structure string, steps []StreamStep) error {
-	return c.streamChange(ctx, "check_stream_change", "checked", map[string]any{
+	return c.callConfirmed(ctx, "check_stream_change", "checked", map[string]any{
 		"structure": structure,
 		"steps":     nonNilList(steps),
 	})
 }
 
-// ApplyStreamChange applies steps whole, or returns the engine's refusal.
+// ApplyStreamChange sends steps to be applied.
 func (c *EngineClient) ApplyStreamChange(ctx context.Context, structure string, steps []StreamStep, eventID string) error {
-	return c.streamChange(ctx, "apply_stream_change", "applied", map[string]any{
+	return c.callConfirmed(ctx, "apply_stream_change", "applied", map[string]any{
 		"structure": structure,
 		"steps":     nonNilList(steps),
 		"event_id":  eventID,
 	})
 }
 
-// streamChange sends one change op and requires a true answer.
-func (c *EngineClient) streamChange(ctx context.Context, op, answer string, params map[string]any) error {
+// callConfirmed sends op and requires its answer key to be true.
+func (c *EngineClient) callConfirmed(ctx context.Context, op, answer string, params map[string]any) error {
 	got, err := callInto[map[string]any](c, ctx, op, params)
 	if err != nil {
 		return err
@@ -246,7 +312,7 @@ func (c *EngineClient) streamChange(ctx context.Context, op, answer string, para
 	return nil
 }
 
-// GetStreamlineView describes each of userIDs who is in the structure, in the order given.
+// GetStreamlineView asks about userIDs.
 func (c *EngineClient) GetStreamlineView(ctx context.Context, structure string, userIDs []string, includeRecruits bool) (*StreamlineView, error) {
 	const op = "get_streamline_view"
 	w, err := callInto[streamlineViewWire](c, ctx, op, map[string]any{
@@ -278,8 +344,8 @@ func (c *EngineClient) GetStreamlineView(ctx context.Context, structure string, 
 // person checks one decoded people entry and returns it.
 func (p streamlinePersonWire) person(where string, includeRecruits bool) (StreamlinePerson, error) {
 	if err := requireKeys(where,
-		wireKey{"user_id", p.UserID != nil},
-		wireKey{"sponsor_id", p.SponsorID.sent},
+		wireKey{"user_id", isID(p.UserID)},
+		wireKey{"sponsor_id", isIDOrNull(p.SponsorID)},
 		wireKey{"recruits", p.Recruits.sent && (p.Recruits.value != nil || !includeRecruits)},
 		wireKey{"streams", p.Streams != nil},
 	); err != nil {
@@ -288,6 +354,9 @@ func (p streamlinePersonWire) person(where string, includeRecruits bool) (Stream
 	out := StreamlinePerson{UserID: *p.UserID, SponsorID: p.SponsorID.value, Streams: make([]StreamSeat, 0, len(*p.Streams))}
 	if includeRecruits {
 		out.Recruits = *p.Recruits.value
+		if i := slices.Index(out.Recruits, ""); i >= 0 {
+			return StreamlinePerson{}, fmt.Errorf("%s recruits entry %d is empty or null", where, i)
+		}
 	}
 	for i, s := range *p.Streams {
 		if err := requireKeys(fmt.Sprintf("%s stream %d", where, i),
@@ -332,8 +401,8 @@ func (c *EngineClient) GetStreamline(ctx context.Context, structure string) (*St
 	}
 	for i, s := range *w.Sponsors {
 		if err := requireKeys(fmt.Sprintf("%s: sponsors entry %d", op, i),
-			wireKey{"user_id", s.UserID != nil},
-			wireKey{"sponsor_id", s.SponsorID != nil},
+			wireKey{"user_id", isID(s.UserID)},
+			wireKey{"sponsor_id", isID(s.SponsorID)},
 		); err != nil {
 			return nil, err
 		}
@@ -346,7 +415,7 @@ func (c *EngineClient) GetStreamline(ctx context.Context, structure string) (*St
 func (s streamStateWire) stream(where string) (StreamState, error) {
 	if err := requireKeys(where,
 		wireKey{"id", s.ID != nil},
-		wireKey{"owner_id", s.OwnerID.sent},
+		wireKey{"owner_id", isIDOrNull(s.OwnerID)},
 		wireKey{"frozen", s.Frozen != nil},
 		wireKey{"created_at", s.CreatedAt != nil},
 		wireKey{"people", s.People != nil},
@@ -356,7 +425,7 @@ func (s streamStateWire) stream(where string) (StreamState, error) {
 	out := StreamState{ID: *s.ID, OwnerID: s.OwnerID.value, Frozen: *s.Frozen, CreatedAt: *s.CreatedAt, People: make([]StreamPerson, 0, len(*s.People))}
 	for i, p := range *s.People {
 		if err := requireKeys(fmt.Sprintf("%s person %d", where, i),
-			wireKey{"user_id", p.UserID != nil},
+			wireKey{"user_id", isID(p.UserID)},
 			wireKey{"enrolled_at", p.EnrolledAt != nil},
 		); err != nil {
 			return StreamState{}, err

@@ -446,6 +446,55 @@ func TestMigrations_HoldingTankDownUp(t *testing.T) {
 	require.True(t, tableExists(), "table absent after migrating up to 13")
 }
 
+func TestMigrations_EventDeliveryDownUp(t *testing.T) {
+	m := migrateShared(t)
+	tables := func() []bool {
+		var present []bool
+		for _, name := range []string{"event_subscriptions", "event_deliveries_parked"} {
+			present = append(present, sharedRowExists(t, `SELECT 1 FROM information_schema.tables
+				WHERE table_schema = 'public' AND table_name = $1`, name))
+		}
+		return present
+	}
+
+	require.Equal(t, []bool{true, true}, tables(), "tables present at head")
+	require.NoError(t, m.Migrate(15), "migrate down to version 15 (drops 000016)")
+	require.Equal(t, []bool{false, false}, tables(), "tables present after migrating down to 15")
+	require.NoError(t, m.Migrate(16), "migrate back up to version 16")
+	require.Equal(t, []bool{true, true}, tables(), "tables present after migrating up to 16")
+}
+
+func TestMigrations_ParkedEventsIndexCoversOnlyUnresolvedRows(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	assert.True(t, sharedRowExists(t, `SELECT 1 FROM pg_indexes WHERE indexname = 'idx_event_deliveries_parked_open'
+		AND indexdef LIKE '%(subscriber) WHERE (state <> ''resolved''::text)'`))
+}
+
+func TestPostgresContainer_NewPool_TruncatesEventDelivery(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	seedPool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+	require.NoError(t, err)
+	defer seedPool.Close()
+	_, err = seedPool.Exec(context.Background(), `INSERT INTO event_subscriptions (subscriber, position) VALUES ('seeded-by-the-test', 1)`)
+	require.NoError(t, err)
+	_, err = seedPool.Exec(context.Background(), `INSERT INTO event_deliveries_parked
+		(subscriber, event_id, ordering_key, position, state, last_error)
+		VALUES ('seeded-by-the-test', gen_random_uuid(), 'a', 1, 'failed', 'boom')`)
+	require.NoError(t, err)
+
+	freshPool := migrationContainer.NewPool(t)
+
+	for _, table := range []string{"event_subscriptions", "event_deliveries_parked"} {
+		var count int
+		require.NoError(t, freshPool.QueryRow(context.Background(), "SELECT count(*) FROM "+table).Scan(&count))
+		assert.Equal(t, 0, count, "%s rows after NewPool", table)
+	}
+}
+
 // TestMigrations_TreeNodesVersionsDownUp checks that the version columns are added going up and dropped going down.
 func TestMigrations_TreeNodesVersionsDownUp(t *testing.T) {
 	m := migrateShared(t)

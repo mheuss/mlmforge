@@ -88,5 +88,10 @@ stored. Only a refusal whose code is one that is stored can exit 4.
    A rerun that finds a rejection already in the stream still requires `--admin-id` and `--reason`. It records neither.
 5. `tree show-person` exits 0 when it showed the person, even when the stored tree is behind its saved events. The operation asked for is the lookup. It ran. Its output says how the two versions differ. It exits 1 when the tree does not exist, when the person is not in the tree, and on any other failure (MLM-1316).
 6. `tree place`, `tree place-from-tank` and `tree remove` store some refusals as events (MLM-1312). The change asked for was not made. So a stored refusal exits 1. Stdout names the event and its stream. When the command cannot confirm that the refusal was stored, it exits 4. Stderr then gives the refusal and why it was not confirmed.
+7. `events deliver` hands saved events to each subscriber (MLM-1313).
+   - It exits 0 when each subscriber was skipped, or was run to its end with no parked event in `failed`.
+   - It skips a subscriber whose lock another run holds. That does not change the exit code.
+   - It exits 0 when no subscriber is registered, and says so.
+   - It exits 1 when a subscriber it ran has a parked event in `failed`, when that run stopped early, or on any other error.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

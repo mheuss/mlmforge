@@ -10,7 +10,8 @@
 > `PeriodInputProvider`, and `EvaluateRanksOption`. `RecordVolume` in the
 > Signatures Use Domain Types example does not exist either. The domain events
 > are declared as structs, but no event bus has been built, so nothing emits or
-> consumes them.
+> consumes them. ADR-028 in `DEVELOPMENT.md` covers how saved events are
+> delivered.
 
 ## The Problem
 

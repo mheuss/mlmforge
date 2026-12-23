@@ -56,7 +56,7 @@ func (r *timeoutRecord) afterConnect(ctx context.Context, conn *pgx.Conn) error 
 func (r *timeoutRecord) resolve(ctx context.Context, conn *pgx.Conn) error {
 	rows, err := conn.Query(ctx, readTimeoutsSQL)
 	if err != nil {
-		return fmt.Errorf("read session timeouts on a new tree connection: %w", err)
+		return fmt.Errorf("read session timeouts on a new database connection: %w", err)
 	}
 	type current struct{ source, value string }
 	found := map[string]current{}
@@ -65,17 +65,17 @@ func (r *timeoutRecord) resolve(ctx context.Context, conn *pgx.Conn) error {
 		var c current
 		if err := rows.Scan(&name, &c.source, &c.value); err != nil {
 			rows.Close()
-			return fmt.Errorf("read session timeouts on a new tree connection: %w", err)
+			return fmt.Errorf("read session timeouts on a new database connection: %w", err)
 		}
 		found[name] = c
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read session timeouts on a new tree connection: %w", err)
+		return fmt.Errorf("read session timeouts on a new database connection: %w", err)
 	}
 	for _, s := range sessionTimeoutSettings {
 		if _, ok := found[s.name]; !ok {
-			return fmt.Errorf("pg_settings returned no row for %s on a new tree connection", s.name)
+			return fmt.Errorf("pg_settings returned no row for %s on a new database connection", s.name)
 		}
 	}
 
@@ -111,9 +111,9 @@ func (r *timeoutRecord) resolve(ctx context.Context, conn *pgx.Conn) error {
 		}
 		if err := conn.QueryRow(ctx, q, args...).Scan(dest...); err != nil {
 			if len(envNotes) == 0 {
-				return fmt.Errorf("apply session timeouts on a new tree connection: %w", err)
+				return fmt.Errorf("apply session timeouts on a new database connection: %w", err)
 			}
-			return fmt.Errorf("apply session timeouts on a new tree connection, writing %s: %w", strings.Join(envNotes, ", "), err)
+			return fmt.Errorf("apply session timeouts on a new database connection, writing %s: %w", strings.Join(envNotes, ", "), err)
 		}
 	}
 	for i, s := range sessionTimeoutSettings {

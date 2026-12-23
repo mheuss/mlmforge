@@ -464,6 +464,14 @@ func TestMigrations_EventDeliveryDownUp(t *testing.T) {
 	require.Equal(t, []bool{true, true}, tables(), "tables present after migrating up to 16")
 }
 
+func TestMigrations_ParkedEventsIndexCoversOnlyUnresolvedRows(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	assert.True(t, sharedRowExists(t, `SELECT 1 FROM pg_indexes WHERE indexname = 'idx_event_deliveries_parked_open'
+		AND indexdef LIKE '%(subscriber, ordering_key, "position") WHERE (state <> ''resolved''::text)'`))
+}
+
 func TestPostgresContainer_NewPool_TruncatesEventDelivery(t *testing.T) {
 	if migrationContainer == nil {
 		t.Skip("Postgres container not available")

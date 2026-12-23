@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -232,6 +233,48 @@ func TestDeliveryState_ACallQueuedBehindANewerSaveIsOvertaken(t *testing.T) {
 
 				require.ErrorIs(t, receiveWithin(t, done, 10*time.Second, "the queued call"), ErrDeliveryOvertaken)
 			})
+		})
+	}
+}
+
+func TestDeliveryState_AdvanceParksInsideItsTransaction(t *testing.T) {
+	_, base := startedState(t)
+	cfg := base.Config()
+	cfg.MaxConns = 1
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	require.NoError(t, err)
+	defer pool.Close()
+
+	// The transaction holds the only connection, so a park sent outside it waits until ctx ends.
+	require.NoError(t, (&deliveryState{pool: pool}).advance(ctx, testSubscriber, 0, 1, parkedAt(1, ParkedFailed, "boom")))
+}
+
+func TestParkedEventsTable_HasAResolvedTimeOnlyWhenResolved(t *testing.T) {
+	_, pool := startedState(t)
+	tests := []struct {
+		state    ParkedState
+		resolved bool
+		refused  bool
+	}{
+		{ParkedFailed, false, false},
+		{ParkedFailed, true, true},
+		{ParkedResolved, true, false},
+		{ParkedResolved, false, true},
+	}
+	for _, tc := range tests {
+		t.Run(fmt.Sprintf("%s with a resolved time %t", tc.state, tc.resolved), func(t *testing.T) {
+			_, err := pool.Exec(context.Background(), `INSERT INTO event_deliveries_parked
+				(subscriber, event_id, ordering_key, position, state, last_error, resolved_at)
+				VALUES ($1, $2, 'a', 1, $3, '', CASE WHEN $4::boolean THEN clock_timestamp() END)`,
+				testSubscriber, uuid.NewString(), tc.state, tc.resolved)
+
+			if tc.refused {
+				require.ErrorContains(t, err, "violates check constraint")
+				return
+			}
+			require.NoError(t, err)
 		})
 	}
 }

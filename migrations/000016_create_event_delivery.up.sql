@@ -6,7 +6,8 @@ CREATE TABLE event_subscriptions (
 );
 
 -- One row per event a subscriber did not handle at first. ordering_key is the
--- stream name after its first hyphen.
+-- stream name after its first hyphen. An empty last_error means no failure was
+-- recorded.
 CREATE TABLE event_deliveries_parked (
     subscriber   TEXT NOT NULL REFERENCES event_subscriptions (subscriber),
     event_id     UUID NOT NULL,

@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn a_person_below_the_top_twice_is_refused() {
-        // No step can seat a person twice, so the second seat is written by hand.
+        // The second seat below the top is written by hand.
         let mut engine = three_streams();
         let stream = engine.streams.get_mut(&3).unwrap();
         stream.tree.add_node(u(3), u(2), u(2), 1).unwrap();

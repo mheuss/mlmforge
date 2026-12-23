@@ -381,6 +381,7 @@ mod tests {
     use super::super::fixtures::*;
     use super::super::refusal::StreamChangeError;
     use super::super::{MAX_STREAMS_OPENED_PER_CHANGE, StreamStep};
+    use super::{StreamJournal, run_step};
     use crate::streamline::engine::StreamlineEngine;
 
     #[test]
@@ -502,6 +503,7 @@ mod tests {
             (three_streams(), leave(3)),
             (three_streams(), set_sponsor(&[3], Some(1))),
             (three_streams(), set_sponsor(&[3], None)),
+            (three_streams(), set_owner(&[1], None)),
             (three_streams(), freeze(&[1])),
             (three_streams(), unfreeze(&[2])),
         ] {
@@ -513,6 +515,23 @@ mod tests {
             assert_eq!(snapshot(&engine), before, "{step:?}");
             assert_sound(&engine);
         }
+    }
+
+    #[test]
+    fn undoing_a_close_alone_puts_the_empty_stream_back() {
+        let mut engine = three_streams();
+        let mut setup = StreamJournal::start(&engine);
+        for step in [open(4, 1, 9), leave(9)] {
+            run_step(&mut engine, &mut setup, &step).unwrap();
+        }
+        let before = snapshot(&engine);
+
+        let mut j = StreamJournal::start(&engine);
+        run_step(&mut engine, &mut j, &close(&[4])).unwrap();
+        assert_ne!(snapshot(&engine), before);
+        j.restore(&mut engine);
+
+        assert_eq!(snapshot(&engine), before);
     }
 
     #[test]

@@ -59,7 +59,7 @@ var policyRefusalCodes = map[string]RefusalCode{
 	policyCodeSponsorInHoldingTank:      RefusalSponsorInTank,
 }
 
-// stepRuleCodes gives the code for each rule a refused step can name.
+// stepRuleCodes gives step rules their refusal codes.
 var stepRuleCodes = map[string]RefusalCode{
 	"USER_ALREADY_EXISTS":            RefusalPersonAlreadyInTree,
 	"ROOT_ALREADY_EXISTS":            RefusalRootAlreadyExists,
@@ -100,7 +100,7 @@ func refusedAs(code RefusalCode, err error) error {
 }
 
 // codePolicyRefusal returns err with the code of the policy refusal it carries.
-// It returns err unchanged when it finds no code, or has one.
+// It returns err unchanged when it finds no code, or when err already has one.
 func codePolicyRefusal(err error) error {
 	var coded *RefusedError
 	var policy *PolicyRefusal
@@ -110,8 +110,8 @@ func codePolicyRefusal(err error) error {
 	return refusedAs(policyRefusalCodes[policy.Code], err)
 }
 
-// codeStepRefusal returns err with the code that codes gives the rule its
-// refused step broke. It returns err unchanged when codes gives none.
+// codeStepRefusal returns err with the code its refused step has in codes. It
+// returns err unchanged when there is none.
 func codeStepRefusal(err error, codes map[string]RefusalCode) error {
 	var engine *EngineError
 	if !errors.As(err, &engine) || engine.Code != engineCodeChangeStepRefused {
@@ -145,8 +145,8 @@ func absentAs(code RefusalCode, err error) error {
 	return err
 }
 
-// positionCode returns the code for a position treeType does not take, or ""
-// when it has none.
+// positionCode returns the code for refusing position on treeType, or "" when
+// no code applies.
 func positionCode(treeType string, position *int) RefusalCode {
 	top, slotted := topSlots[treeType]
 	switch {

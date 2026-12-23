@@ -231,7 +231,7 @@ func TestTreeWriter_ARefusalTheRequestDidNotCauseCarriesNoCode(t *testing.T) {
 			case errors.As(err, &step):
 				require.Equal(t, tc.cause, stepRule(step.Message), "%v", err)
 			default:
-				require.Fail(t, "err holds no refusal", "%v", err)
+				require.Fail(t, "err holds neither a *PolicyRefusal nor an *EngineError", "%v", err)
 			}
 			requireCode(t, err, "")
 			assert.Equal(t, before, streamEvents(t, env.events, TreeStreamName(writerTree)), "the tree's stream")
@@ -686,7 +686,7 @@ func TestTreeWriter_AFailedLoadOrCatchUpCarriesNoCode(t *testing.T) {
 
 					require.ErrorIs(t, err, answer)
 					var failed *CatchUpFailedError
-					assert.Equal(t, stage == "catch-up", errors.As(err, &failed), "a catch-up failure: %v", err)
+					assert.Equal(t, stage == "catch-up", errors.As(err, &failed), "whether err is a *CatchUpFailedError: %v", err)
 					requireCode(t, err, "")
 				})
 			}

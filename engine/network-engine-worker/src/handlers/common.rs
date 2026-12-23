@@ -740,7 +740,7 @@ mod tests {
         }};
     }
 
-    /// Whether a change step can break this tree rule. Set by hand.
+    /// Whether a change step can break this tree rule.
     fn a_step_can_raise(e: &TreeError) -> bool {
         match e {
             TreeError::UserNotFound(_)
@@ -829,7 +829,7 @@ mod tests {
                 step_rules
                     .iter()
                     .filter(|r| !matches!(r, StepRefusal::Tree(_)))
-                    .map(|r| r.rule_code().expect("a step rule has a code")),
+                    .map(|r| r.rule_code().expect("rule_code() returned None")),
             )
             .collect();
 

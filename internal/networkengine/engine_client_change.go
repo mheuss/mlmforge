@@ -16,7 +16,7 @@ const (
 	StepSetSponsor    = "set_sponsor"
 )
 
-// Engine refusal codes for change sets.
+// Engine refusal codes.
 const (
 	engineCodeChangeStepRefused       = "CHANGE_STEP_REFUSED"
 	engineCodeChangeFinalStateRefused = "CHANGE_FINAL_STATE_REFUSED"

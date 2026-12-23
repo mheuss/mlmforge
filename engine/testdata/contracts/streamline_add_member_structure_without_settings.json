@@ -1,5 +1,5 @@
 {
-    "description": "a streamline made without settings refuses the old mutation ops",
+    "description": "a streamline made without settings refuses streamline_add_member",
     "setup": [
         {"id": "s-1", "op": "create_streamline", "params": {"structure": "S"}}
     ],

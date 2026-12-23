@@ -1220,6 +1220,52 @@ mod tests {
     }
 
     #[test]
+    fn a_badly_formed_number_or_id_inside_a_stream_step_is_malformed() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        let before = streamline_data(&mut state);
+        let open = serde_json::json!({
+            "kind": "open_streams", "first_stream_id": 2, "count": 1, "owner_id": ROOT, "created_at": 1,
+        });
+        assert_ok(&stream_op(
+            &mut state,
+            "check_stream_change",
+            serde_json::json!([open.clone()]),
+        ));
+
+        for (field, value) in [
+            ("count", serde_json::json!(-1)),
+            ("count", serde_json::json!(4_294_967_296_u64)),
+            ("count", serde_json::json!(1.5)),
+            ("count", serde_json::json!("1")),
+            ("first_stream_id", serde_json::json!(-1)),
+            ("first_stream_id", serde_json::json!(4_294_967_296_u64)),
+            ("created_at", serde_json::json!(1.5)),
+            ("created_at", serde_json::json!("1")),
+            ("owner_id", serde_json::json!("x")),
+            ("owner_id", serde_json::json!(null)),
+        ] {
+            let mut step = open.clone();
+            step[field] = value.clone();
+            for op in ["check_stream_change", "apply_stream_change"] {
+                let resp = stream_op(&mut state, op, serde_json::json!([step.clone()]));
+                assert_eq!(
+                    code(&resp),
+                    "INVALID_PARAMS",
+                    "{op} {field} {value}: {}",
+                    message(&resp)
+                );
+                assert!(
+                    message(&resp).contains("steps[0]"),
+                    "{op} {field} {value}: {}",
+                    message(&resp)
+                );
+            }
+        }
+        assert_eq!(streamline_data(&mut state), before);
+    }
+
+    #[test]
     fn old_streamline_ops_refuse_a_change_set_structure_and_change_nothing() {
         let mut state = WorkerState::default();
         two_person_streamline(&mut state);

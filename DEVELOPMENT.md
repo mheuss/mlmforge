@@ -177,7 +177,7 @@ Significant technical decisions with context and rationale.
 
 ### ADR-012: Compensation Plan Configuration Storage
 
-**Status:** Accepted
+**Status:** Accepted. The amendment at the end supersedes part 1.
 
 **Context:** Compensation plan configuration is the primary customization surface for MLMForge. Plans define commission structures, rank hierarchies, bonus programs, qualification rules, and dozens of plan-type-specific options. This configuration surface will grow significantly as new plan types, bonus types, and options are added. The design principles commit to "configuration over code" where 90% of companies customize through data, not programming.
 
@@ -190,6 +190,8 @@ Significant technical decisions with context and rationale.
 3. **Go application layer owns the config pipeline.** YAML file (or admin UI input) → validate against schema → store in PostgreSQL → load from PostgreSQL → deserialize to Rust struct → pass across the subprocess boundary (StdioTransport). Validation, versioning, and persistence are Go responsibilities. The engine is a pure function of config + events.
 
 **Database schema shape:**
+
+Superseded. None of these tables was built. See the amendment at the end.
 
 | Table | Relational columns | JSONB |
 |-------|-------------------|-------|
@@ -219,6 +221,29 @@ Significant technical decisions with context and rationale.
 - Admin UI forms map to the relational entities. Detail editing works against JSONB within each entity.
 - Draft versions can be simulated against historical or synthetic data before activation
 - Trade-off: some config lives in JSONB without relational constraints. Validation must happen in the Go layer before storage.
+
+#### Amendment, 2026-12-23: a plan is one document
+
+This supersedes part 1 and its table. Parts 2 and 3 stand.
+
+The four tables were never built, and they are not planned. A plan is one document. `schemas/compensation-plan.schema.json` defines it. The Go pipeline checks it as a whole, and in the engine `CompensationPlan::validate` rechecks the rules that affect money. The plan hash covers all of the JSON that Go sends to `load_plan`.
+
+Nothing stores a plan yet. When something does, it stores the whole document. The reasons:
+
+- Active and archived versions are immutable. For one document, that is one rule about one value. For four tables, every write to a structure, rank or bonus row has to follow it.
+- A commission run pins its plan by hash. A plan kept in four tables has to be put back together in a fixed order before it can be hashed. Row order and key order would then decide whether two hashes match.
+- The schema, the wire format, `load_plan` and both validators already take the plan as one value.
+
+Part 1 wanted tables so that a query could ask which plans use a binary structure. Data derived from the documents could answer that later. None has been built.
+
+A structure in a document has no primary key. Each one carries its identity in the document instead, as a required `id`. References inside the plan use the structure's name, and the Go rules refuse a name that the plan does not have.
+
+Two consequences above no longer hold:
+
+- The relational shell answers queries without parsing JSONB.
+- Admin UI forms map to the relational entities, with detail editing in JSONB.
+
+Where another consequence says JSONB, read it as the plan document.
 
 ### ADR-013: Commission Run Integrity and Mid-Period Plan Changes
 

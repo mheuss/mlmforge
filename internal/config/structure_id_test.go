@@ -103,7 +103,13 @@ func TestAStructureIDHasToBeACanonicalUUID(t *testing.T) {
 		{"all zeros", "00000000-0000-0000-0000-000000000000", "has `id` \"00000000-0000-0000-0000-000000000000\"" + accepted},
 		{"empty text", `""`, "has `id` \"\"" + accepted},
 		{"a number", "7", "has `id` 7" + accepted},
-		{"a list", "[a]", "has `id` [\"a\"]" + accepted},
+		{"a boolean", "true", "has `id` true" + accepted},
+		{"text longer than an error quotes", strings.Repeat("a", 100), "has `id` \"" + strings.Repeat("a", 64) + "\"... (100 bytes)" + accepted},
+		{"a list", "[a]", "has a list as its `id`" + accepted},
+		{"a list that repeats a long value", "[&a " + strings.Repeat("a", 1000) + strings.Repeat(", *a", 1000) + "]", "has a list as its `id`" + accepted},
+		{"a mapping", "{a: b}", "has a mapping as its `id`" + accepted},
+		{"a date", "2026-01-01", "has a date as its `id`" + accepted},
+		{"a date with an offset JSON cannot hold", "2001-12-14T21:59:43+24:00", "has a date as its `id`" + accepted},
 		{"null", "null", "has no `id`. If an earlier version of this plan has this structure, copy its `id`. If the structure is new, give it a new UUID."},
 	}
 	for _, tc := range cases {
@@ -133,4 +139,28 @@ func TestAStructureCannotHoldTheIDKeyTwice(t *testing.T) {
 		assert.Equal(t, SeverityError, e.Severity)
 		assert.Contains(t, e.Message, "already defined")
 	}
+}
+
+func TestAStructureWhoseNameIsNotTextIsReportedByPosition(t *testing.T) {
+	doc := replaceInYAML(t, readFixture(t, "valid/minimal-unilevel.yaml"),
+		"  - name: Primary\n    id: "+firstStructureID+"\n", "  - name: 7\n")
+
+	_, errs := loadPlan(t, doc)
+
+	require.Len(t, errs, 2, "errors: %v", errs)
+	var messages []string
+	for _, e := range errs {
+		messages = append(messages, e.Message)
+	}
+	assert.Contains(t, strings.Join(messages, "\n"), "structures[0] has no `id`. ")
+}
+
+func TestAStructureThatIsNotAMappingGetsNoIDMessage(t *testing.T) {
+	doc := replaceInYAML(t, readFixture(t, "valid/hybrid-plan.yaml"), "\nstructures:\n", "\nstructures:\n  - 5\n")
+
+	_, errs := loadPlan(t, doc)
+
+	require.Len(t, errs, 1, "errors: %v", errs)
+	assert.Equal(t, "/structures/0", errs[0].Path)
+	assert.NotContains(t, errs[0].Message, "`id`")
 }

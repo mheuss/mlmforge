@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mlmforge/mlmforge/internal/dec"
@@ -105,15 +106,7 @@ func structureIDMessages(ve *jsonschema.ValidationError, doc any) ([]string, boo
 		if id == nil {
 			return []string{missingStructureID(structure)}, true
 		}
-		const accepted = "it takes a lowercase hyphenated UUID that is not all zeros"
-		if text, ok := id.(string); ok {
-			return []string{fmt.Sprintf("%s has `id` %s; %s", structure, quoteKey(text), accepted)}, true
-		}
-		given, err := json.Marshal(id)
-		if err != nil {
-			return nil, false
-		}
-		return []string{fmt.Sprintf("%s has `id` %s; %s", structure, given, accepted)}, true
+		return []string{fmt.Sprintf("%s has %s; it takes a lowercase hyphenated UUID that is not all zeros", structure, givenID(id))}, true
 	}
 
 	required, ok := ve.ErrorKind.(*kind.Required)
@@ -129,6 +122,25 @@ func structureIDMessages(ve *jsonschema.ValidationError, doc any) ([]string, boo
 		messages = append(messages, rest.Error())
 	}
 	return messages, true
+}
+
+// givenID describes a refused structure id for a message.
+func givenID(id any) string {
+	switch v := id.(type) {
+	case string:
+		return "`id` " + quoteKey(v)
+	case json.Number, bool:
+		return fmt.Sprintf("`id` %v", v)
+	case []any:
+		// Aliases can make a short list very long when it is written out.
+		return "a list as its `id`"
+	case map[string]any:
+		return "a mapping as its `id`"
+	case time.Time:
+		return "a date as its `id`"
+	default:
+		return "an `id` that is not text"
+	}
 }
 
 func missingStructureID(structure string) string {

@@ -102,7 +102,7 @@ type Deliverer struct {
 }
 
 // NewDeliverer creates a deliverer that reads events from source, saves progress through pool and locks on connections to dbURL.
-// Only a run and its subscriber may use pool while the run is going. Run refuses a pool that does not count its connections.
+// Only a run and its subscriber may use pool while the run is going. Run refuses a pool whose config holds no counter.
 func NewDeliverer(source DeliverySource, pool *pgxpool.Pool, dbURL string) *Deliverer {
 	return &Deliverer{source: source, state: &deliveryState{pool: pool}, dbURL: dbURL, conns: connCounterOf(pool), releaseWait: connReleaseWait}
 }

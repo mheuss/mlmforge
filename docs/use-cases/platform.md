@@ -150,7 +150,7 @@ func caseSubscriber(pool *pgxpool.Pool) platform.Subscriber {
 **Notes:**
 - `Handle` must accept the same event twice.
 - `Handle` must release every connection it takes from the pool, on every path, a panic included. `pgx.BeginFunc` does this for a transaction. A run that finds one not released stops with an `UnreleasedConnError`. See ADR-028.
-- Don't share the run's pool with anything but the subscriber. Open it from a config passed to `CountPoolConns`. Without that, the run refuses it. The check after each call counts every connection that was taken and not released. A goroutine `Handle` starts must give back its connection before `Handle` ends. The function that builds the subscriber must keep none.
+- Don't share the run's pool with anything but the subscriber. Pass its config to `CountPoolConns` before you open it. The run refuses a pool whose config holds no counter. If you call it after the pool is open, the run reports no leak. The check after each call counts every connection that was taken and not released. A goroutine `Handle` starts must give back its connection before `Handle` ends. The function that builds the subscriber must keep none.
 - A panic in `Handle` parks the event as `failed`. The stack trace is in `event_deliveries_parked.last_error`. The command prints only the first line.
 - Return `ErrNotReady` only when the event will become ready without a fix. It does not change the exit code. Its text is not saved. Return a failed read as its own error.
 - `Handle` receives every event type in its categories. Return nil for a type it does not use.

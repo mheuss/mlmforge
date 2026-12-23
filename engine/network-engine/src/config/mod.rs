@@ -26,6 +26,7 @@ pub mod placement;
 pub mod rank;
 pub mod stairstep;
 pub mod streamline;
+pub mod structure_id;
 pub mod volume;
 
 mod minor_units;
@@ -48,6 +49,7 @@ pub use placement::PlacementConfig;
 pub use rank::{RankDefinition, RankFeaturesConfig, RankTrackingConfig};
 pub use stairstep::BreakawayConfig;
 pub use streamline::StreamlineCommissionConfig;
+pub use structure_id::PlanStructureId;
 pub use volume::VolumeConfig;
 
 // ---------------------------------------------------------------------------

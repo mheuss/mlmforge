@@ -336,6 +336,7 @@ mod tests {
     fn a_loaded_plan_names_a_bool_freeze_on_demotion() {
         let json = r#"{
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "S",
                 "streamline_commission": {
                     "volume_to_dollar_multiplier": 1.0,

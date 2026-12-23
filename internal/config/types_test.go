@@ -49,6 +49,7 @@ commission_eligibility:
   active_leg_tiers: []
 structures:
   - name: Primary
+    id: 5a000000-0000-4000-8000-000000000001
     type: unilevel
     commission:
       broad_commission_percent: 0.40
@@ -183,6 +184,7 @@ rank_features: {constraints_enabled: false, overrides_enabled: false}
 commission_eligibility: {eligible_statuses: [active]}
 structures:
   - name: Primary
+    id: 5a000000-0000-4000-8000-000000000001
     type: unilevel
     commission:
       broad_commission_percent: 0.40
@@ -499,6 +501,7 @@ rank_features: {constraints_enabled: false, overrides_enabled: false}
 commission_eligibility: {eligible_statuses: [active]}
 structures:
   - name: BinaryTree
+    id: 5a000000-0000-4000-8000-000000000001
     type: binary
     commission:
       mode: pairing
@@ -542,6 +545,7 @@ rank_features: {constraints_enabled: false, overrides_enabled: false}
 commission_eligibility: {eligible_statuses: [active]}
 structures:
   - name: StreamlineTree
+    id: 5a000000-0000-4000-8000-000000000001
     type: streamline
     commission:
       commissionable_depth: 10
@@ -585,6 +589,7 @@ rank_features: {constraints_enabled: false, overrides_enabled: false}
 commission_eligibility: {eligible_statuses: [active]}
 structures:
   - name: GenTree
+    id: 5a000000-0000-4000-8000-000000000001
     type: generation
     commission:
       level_commissions_enabled: true
@@ -638,6 +643,7 @@ rank_features: {constraints_enabled: false, overrides_enabled: false}
 commission_eligibility: {eligible_statuses: [active]}
 structures:
   - name: StairstepTree
+    id: 5a000000-0000-4000-8000-000000000001
     type: stairstep
     commission:
       commissionable_depth: 6
@@ -839,6 +845,7 @@ rank_features: {constraints_enabled: false, overrides_enabled: false}
 commission_eligibility: {eligible_statuses: [active]}
 structures:
   - name: Matrix
+    id: 5a000000-0000-4000-8000-000000000001
     type: matrix
     structure:
       width: 3
@@ -917,6 +924,7 @@ rank_features: {constraints_enabled: false, overrides_enabled: false}
 commission_eligibility: {eligible_statuses: [active]}
 structures:
   - name: Sales Board
+    id: 5a000000-0000-4000-8000-000000000001
     type: board_plan
     structure:
       width: 2

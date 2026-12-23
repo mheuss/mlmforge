@@ -31,6 +31,7 @@ const windowedRankPlanJSON = `{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Test",
                 "level_commission": {
                     "broad_commission_percent": 0.40,

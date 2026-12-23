@@ -401,6 +401,7 @@ const TEST_PLAN_JSON: &str = r#"{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Test",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -1834,6 +1835,7 @@ const BINARY_PLAN_JSON: &str = r#"{
         {
             "type": "binary",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "BinaryCalc",
                 "binary_commission": {
                     "volume_to_dollar_multiplier": null,
@@ -2440,6 +2442,7 @@ const MP_BINARY_PLAN_JSON: &str = r#"{
         {
             "type": "binary",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "MPBinary",
                 "binary_commission": {
                     "volume_to_dollar_multiplier": null,
@@ -2724,6 +2727,7 @@ const PASS_UP_PLAN_JSON: &str = r#"{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "PassUpTest",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -2991,6 +2995,7 @@ const STREAMLINE_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "streamline",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "TestStreamline",
                 "streamline_commission": {
                     "volume_to_dollar_multiplier": 1.0,
@@ -3005,6 +3010,7 @@ const STREAMLINE_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000002",
                 "name": "TestUnilevel",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -3375,6 +3381,7 @@ const BOARD_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "TestUnilevel",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -3388,6 +3395,7 @@ const BOARD_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "board_plan",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000002",
                 "name": "BoardTest",
                 "width": 2,
                 "height": 2,
@@ -4415,6 +4423,7 @@ fn load_plan_rejects_duplicate_structure_names() {
         r#"{
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000003",
                 "name": "TestStreamline",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -4890,6 +4899,7 @@ const RANK_TEST_PLAN_JSON: &str = r#"{
     "version": 2,
     "structures": [
         {"type": "unilevel", "config": {
+            "id": "5a000000-0000-4000-8000-000000000001",
             "name": "Test",
             "level_commission": {
                 "broad_commission_percent": 0.4,
@@ -5187,6 +5197,7 @@ fn load_plan_refuses_a_base_rank_with_a_requirement() {
 fn base_only_structure_plan() -> String {
     let mut plan: serde_json::Value = serde_json::from_str(RANK_TEST_PLAN_JSON).unwrap();
     let mut other = plan["structures"][0].clone();
+    other["config"]["id"] = serde_json::json!("5a000000-0000-4000-8000-000000000002");
     other["config"]["name"] = serde_json::json!("Other");
     plan["structures"].as_array_mut().unwrap().push(other);
     plan["ranks"][0]["qualification"]["structures"][0]["structure"] = serde_json::json!("Other");
@@ -5345,6 +5356,7 @@ const WINDOWED_RANK_TEST_PLAN_JSON: &str = r#"{
     "version": 2,
     "structures": [
         {"type": "unilevel", "config": {
+            "id": "5a000000-0000-4000-8000-000000000001",
             "name": "Test",
             "level_commission": {
                 "broad_commission_percent": 0.4,
@@ -5627,6 +5639,7 @@ const MATRIX_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "matrix",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Test",
                 "matrix_params": { "width": 3, "height": 3, "spillover_direction": "breadth_first" },
                 "level_commission": {
@@ -6017,6 +6030,7 @@ const STAIRSTEP_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "stairstep",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Test",
                 "level_commission": {
                     "broad_commission_percent": 0.40,

@@ -65,6 +65,7 @@ commission_eligibility:
 
 structures:
   - name: GenTree
+    id: 5a000000-0000-4000-8000-000000000001
     type: generation
     commission:
       level_commissions_enabled: true

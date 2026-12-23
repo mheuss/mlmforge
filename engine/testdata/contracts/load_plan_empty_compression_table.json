@@ -10,6 +10,7 @@
                 {
                     "type": "unilevel",
                     "config": {
+                        "id": "5a000000-0000-4000-8000-000000000001",
                         "name": "Test",
                         "level_commission": {
                             "broad_commission_percent": 0.4,
@@ -29,6 +30,7 @@
                 {
                     "type": "streamline",
                     "config": {
+                        "id": "5a000000-0000-4000-8000-000000000002",
                         "name": "StreamTest",
                         "streamline_commission": {
                             "volume_to_dollar_multiplier": 1.0,

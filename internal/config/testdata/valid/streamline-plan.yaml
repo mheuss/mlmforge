@@ -57,6 +57,7 @@ commission_eligibility:
 
 structures:
   - name: PrimaryUnilevel
+    id: 5a000000-0000-4000-8000-000000000001
     type: unilevel
     commission:
       commissionable_depth: 5
@@ -73,6 +74,7 @@ structures:
           "2": 0.07
 
   - name: StreamlineTree
+    id: 5a000000-0000-4000-8000-000000000002
     type: streamline
     commission:
       commissionable_depth: 10

@@ -60,7 +60,7 @@ type CaseActor struct {
 
 // CaseNotice is one fact about a person's wait for a place in a tree.
 type CaseNotice struct {
-	Kind          CaseEntryKind // Handle takes any kind but EntryWithdrawn
+	Kind          CaseEntryKind // any kind but EntryWithdrawn
 	TreeID        string
 	UserID        string    // empty for EntryUndone
 	SponsorID     string    // the sponsor the fact names, or empty

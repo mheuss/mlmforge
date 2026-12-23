@@ -500,7 +500,7 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 - A person has at most one open case per tree. A case closes when the person is placed, added as the tree's root or dropped, or when an admin withdraws it. Only a case that a refused placement opened can be withdrawn.
 - Rejecting the event that closed a case opens it again, unless the person has a newer open case in that tree.
 - A placement, a new root or a drop closes only a case that an earlier event opened. Events delivered again from the start leave later cases alone.
-- A first placement that is later rejected opens no case. The person is then in no tree and on no list.
+- A person placed at the first try has no case. If that placement is later rejected, they are in no tree and on no list.
 - Withdrawals exist only in the case tables, so those tables cannot be rebuilt from events. Nothing deletes a case. MLM-781 decides how long to keep them.
 
 ---

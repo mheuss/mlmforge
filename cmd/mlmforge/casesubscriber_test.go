@@ -225,7 +225,7 @@ func TestEventsDeliver_AnUnknownEventTypeParksAndIsTriedAgainOnEachRun(t *testin
 		assert.Contains(t, stdout, "  failed event "+unknown+",", "run %d", run)
 		assert.Contains(t, stdout, `knows no event type \"refusal.from_a_newer_version\"`, "run %d", run)
 		assert.Contains(t, stdout, "  blocked event "+later.ID+",", "run %d", run)
-		// Only a run that tries the event again puts its error back.
+		// With the error overwritten, the next check fails unless the run writes it again.
 		_, err = pool.Exec(t.Context(), `UPDATE event_deliveries_parked SET last_error = 'overwritten' WHERE event_id = $1`, unknown)
 		require.NoError(t, err)
 	}

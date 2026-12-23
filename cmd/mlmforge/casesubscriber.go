@@ -10,8 +10,8 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// caseSubscriberName is the name the subscriber's progress is saved under. A
-// new name starts again from the first saved event.
+// caseSubscriberName is the name the subscriber's progress is saved under.
+// Changing it delivers every saved event again.
 const caseSubscriberName = "operations-cases"
 
 // caseEntryKinds maps each kind of notice to the case entry that records it.

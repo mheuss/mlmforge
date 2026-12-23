@@ -177,7 +177,6 @@ func (r *NoticeReader) fromTree(ctx context.Context, tree string, e platform.Eve
 }
 
 // unknownEventType returns the error for an event whose type has no rule here.
-// Giving no notice instead would lose the event for good.
 func unknownEventType(e platform.Event) error {
 	return fmt.Errorf("the notice reader knows no event type %q in this stream", e.Type)
 }

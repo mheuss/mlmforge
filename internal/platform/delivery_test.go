@@ -1,0 +1,410 @@
+package platform
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// recorder is a subscriber's Handle that lists each event it is given and answers with respond.
+type recorder struct {
+	seen    []string // "stream@position", in the order received
+	respond func(e Event) error
+}
+
+func (r *recorder) handle(_ context.Context, e Event) error {
+	r.seen = append(r.seen, fmt.Sprintf("%s@%d", e.Stream, e.GlobalPosition))
+	if r.respond == nil {
+		return nil
+	}
+	return r.respond(e)
+}
+
+// subscriber returns the test subscriber over tree events, handled by r.
+func (r *recorder) subscriber() Subscriber {
+	return Subscriber{Name: testSubscriber, Categories: []string{"tree"}, Handle: r.handle}
+}
+
+// refuseStream answers err for events on stream and nil for the rest.
+func refuseStream(stream string, err error) func(Event) error {
+	return func(e Event) error {
+		if e.Stream == stream {
+			return err
+		}
+		return nil
+	}
+}
+
+// newTestDeliverer returns a deliverer over a truncated database, its store and its pool.
+func newTestDeliverer(t *testing.T) (*Deliverer, *PostgresEventStore, *pgxpool.Pool) {
+	t.Helper()
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	pool := pgContainer.NewPool(t)
+	store := NewPostgresEventStore(pool)
+	return NewDeliverer(store, pool, pgContainer.DSN), store, pool
+}
+
+func TestDeliverer_DeliversEachMatchingEventOnceInOrder(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a", "order-a", "tree-b", "tree-a", "order-b")
+	r := &recorder{}
+
+	report, err := d.Run(context.Background(), r.subscriber())
+
+	require.NoError(t, err)
+	require.NoError(t, report.ReleaseErr)
+	assert.Equal(t, DeliveryReport{Subscriber: testSubscriber, Handled: 3, Open: []ParkedEvent{}}, report)
+	assert.Equal(t, []string{"tree-a@1", "tree-b@3", "tree-a@4"}, r.seen)
+	position, finished := savedPosition(t, pool)
+	assert.Equal(t, int64(4), position)
+	assert.True(t, finished, "last_finished_at is null")
+
+	again, err := d.Run(context.Background(), r.subscriber())
+
+	require.NoError(t, err)
+	assert.Equal(t, 0, again.Handled)
+	assert.Len(t, r.seen, 3, "events handed over across both runs")
+
+	appendTestEvents(t, store, "tree-c")
+	_, err = d.Run(context.Background(), r.subscriber())
+
+	require.NoError(t, err)
+	assert.Equal(t, "tree-c@6", r.seen[len(r.seen)-1])
+	assert.Len(t, r.seen, 4, "events handed over across three runs")
+}
+
+func TestDeliverer_ReadsPastOnePage(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	total := 2*deliveryPageSize + 1
+	events := make([]NewEvent, total)
+	for i := range events {
+		events[i] = testEvent()
+	}
+	require.NoError(t, store.Append(context.Background(), "tree-a", 0, events))
+	var positions []int64
+	sub := Subscriber{Name: testSubscriber, Categories: []string{"tree"}, Handle: func(_ context.Context, e Event) error {
+		positions = append(positions, e.GlobalPosition)
+		return nil
+	}}
+
+	report, err := d.Run(context.Background(), sub)
+
+	require.NoError(t, err)
+	assert.Equal(t, total, report.Handled)
+	require.Len(t, positions, total)
+	for i, p := range positions {
+		require.Equal(t, int64(i+1), p, "position of the event handed over at index %d", i)
+	}
+	position, _ := savedPosition(t, pool)
+	assert.Equal(t, int64(total), position)
+}
+
+func TestDeliverer_DeliversBothOverlappingAppends(t *testing.T) {
+	onEachIsolation(t, func(t *testing.T, base *pgxpool.Pool, isolation string) {
+		ctx := context.Background()
+		finish := holdAppend(t, base, isolation, "tree-low")
+		later, _ := isolationPool(t, isolation)
+		require.NoError(t, receiveWithin(t, startAppend(t, later, "tree-high", 0), 10*time.Second, "an append while another is open"))
+		runPool, runApp := isolationPool(t, isolation)
+		r := &recorder{}
+		done := make(chan error, 1)
+		go func() {
+			_, err := NewDeliverer(NewPostgresEventStore(runPool), runPool, pgContainer.DSN).Run(ctx, r.subscriber())
+			done <- err
+		}()
+		waitForAppLockWaiters(t, base, runApp, 1)
+		finish()
+
+		require.NoError(t, receiveWithin(t, done, 10*time.Second, "the delivery run"))
+		var streams []string
+		for _, s := range r.seen {
+			stream, _, _ := strings.Cut(s, "@")
+			streams = append(streams, stream)
+		}
+		assert.Equal(t, []string{"tree-low", "tree-high"}, streams)
+	})
+}
+
+func TestDeliverer_AStuckKeyParksItsLaterEventsAndLetsOthersThrough(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a", "tree-b", "tree-a", "tree-b")
+	r := &recorder{respond: refuseStream("tree-a", errors.New("boom"))}
+
+	report, err := d.Run(context.Background(), r.subscriber())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"tree-a@1", "tree-b@2", "tree-b@4"}, r.seen)
+	assert.Equal(t, []string{"a@1 failed boom", "a@3 blocked"}, parkedRows(t, pool))
+	assert.Equal(t, 2, report.Handled)
+	assert.Equal(t, 2, report.Parked)
+	require.Len(t, report.Open, 2)
+	assert.Equal(t, "boom", report.Open[0].LastError)
+	assert.Equal(t, ParkedBlocked, report.Open[1].State)
+	position, finished := savedPosition(t, pool)
+	assert.Equal(t, int64(4), position)
+	assert.True(t, finished, "last_finished_at is null")
+}
+
+func TestDeliverer_APanicParksItsKeyAndLetsOthersThrough(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a", "tree-b", "tree-a")
+	r := &recorder{respond: func(e Event) error {
+		if e.Stream == "tree-a" {
+			panic("boom")
+		}
+		return nil
+	}}
+
+	report, err := d.Run(context.Background(), r.subscriber())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"tree-a@1", "tree-b@2"}, r.seen)
+	assert.Equal(t, 1, report.Handled)
+	assert.Equal(t, []string{"a@1 failed the subscriber panicked: boom", "a@3 blocked"}, parkedRows(t, pool))
+}
+
+func TestDeliverer_AKeySpansCategories(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a", "refusal-a", "refusal-b")
+	r := &recorder{respond: refuseStream("tree-a", ErrNotReady)}
+	sub := r.subscriber()
+	sub.Categories = []string{"tree", "refusal"}
+
+	_, err := d.Run(context.Background(), sub)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"tree-a@1", "refusal-b@3"}, r.seen)
+	assert.Equal(t, []string{"a@1 not_ready", "a@2 blocked"}, parkedRows(t, pool))
+}
+
+func TestDeliverer_ParkedEventsSurviveARestartAndResolveInOrder(t *testing.T) {
+	first, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a", "tree-a", "tree-a")
+	refusing := &recorder{respond: refuseStream("tree-a", fmt.Errorf("tree a: %w", ErrNotReady))}
+	_, err := first.Run(context.Background(), refusing.subscriber())
+	require.NoError(t, err)
+	require.Equal(t, []string{"a@1 not_ready", "a@2 blocked", "a@3 blocked"}, parkedRows(t, pool))
+
+	// Still blocked by a row an earlier process wrote.
+	appendTestEvents(t, store, "tree-a")
+	restarted := NewDeliverer(NewPostgresEventStore(pool), pool, pgContainer.DSN)
+	_, err = restarted.Run(context.Background(), refusing.subscriber())
+	require.NoError(t, err)
+	require.Equal(t, []string{"tree-a@1", "tree-a@1"}, refusing.seen)
+	require.Equal(t, []string{"a@1 not_ready", "a@2 blocked", "a@3 blocked", "a@4 blocked"}, parkedRows(t, pool))
+
+	accepting := &recorder{}
+	report, err := NewDeliverer(NewPostgresEventStore(pool), pool, pgContainer.DSN).Run(context.Background(), accepting.subscriber())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"tree-a@1", "tree-a@2", "tree-a@3", "tree-a@4"}, accepting.seen)
+	assert.Equal(t, 4, report.Resolved)
+	assert.Empty(t, report.Open)
+	assert.Equal(t, []string{"a@1 resolved", "a@2 resolved", "a@3 resolved", "a@4 resolved"}, parkedRows(t, pool))
+}
+
+func TestDeliverer_ARetryStopsItsKeyAtTheFirstFailure(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a", "tree-a", "tree-a", "tree-b", "tree-b")
+	_, err := d.Run(context.Background(), (&recorder{respond: func(Event) error { return errors.New("down") }}).subscriber())
+	require.NoError(t, err)
+	r := &recorder{respond: func(e Event) error {
+		if e.GlobalPosition == 2 {
+			return errors.New("second")
+		}
+		return nil
+	}}
+
+	report, err := d.Run(context.Background(), r.subscriber())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"tree-a@1", "tree-a@2", "tree-b@4", "tree-b@5"}, r.seen)
+	assert.Equal(t, 3, report.Resolved)
+	assert.Equal(t, []string{"a@1 resolved down", "a@2 failed second", "a@3 blocked", "b@4 resolved down", "b@5 resolved"},
+		parkedRows(t, pool))
+}
+
+func TestDeliverer_ASecondRunDuringTheFirstDeliversNothing(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a")
+	second := &recorder{}
+	var report DeliveryReport
+	var secondErr error
+	first := &recorder{respond: func(Event) error {
+		report, secondErr = NewDeliverer(store, pool, pgContainer.DSN).Run(context.Background(), second.subscriber())
+		return nil
+	}}
+
+	_, err := d.Run(context.Background(), first.subscriber())
+
+	require.NoError(t, err)
+	require.NoError(t, secondErr)
+	assert.Equal(t, DeliveryReport{Subscriber: testSubscriber, LockHeld: true}, report)
+	assert.Empty(t, second.seen)
+	assert.Equal(t, []string{"tree-a@1"}, first.seen)
+}
+
+// overtake ends the running delivery's lock session, then runs a whole second delivery with second's Handle.
+func overtake(pool *pgxpool.Pool, second *recorder) error {
+	ctx := context.Background()
+	var terminated int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE pg_terminate_backend(pid, 5000)) FROM pg_stat_activity
+		WHERE application_name = $1 AND datname = current_database()`, deliveryLockApplicationName).Scan(&terminated); err != nil {
+		return err
+	}
+	if terminated != 1 {
+		return fmt.Errorf("terminated %d lock sessions, want 1", terminated)
+	}
+	report, err := NewDeliverer(NewPostgresEventStore(pool), pool, pgContainer.DSN).Run(ctx, second.subscriber())
+	if err == nil && report.LockHeld {
+		return errors.New("the second run found the subscriber lock held")
+	}
+	return err
+}
+
+func TestDeliverer_ARunThatLostItsLockConnectionCannotMoveThePositionBack(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a", "tree-b", "tree-c")
+	first, second := &recorder{}, &recorder{}
+	var overtakeErr error
+	first.respond = func(Event) error {
+		if len(first.seen) == 1 {
+			overtakeErr = overtake(pool, second)
+		}
+		return nil
+	}
+
+	report, err := d.Run(context.Background(), first.subscriber())
+
+	require.NoError(t, overtakeErr)
+	require.ErrorIs(t, err, ErrDeliveryOvertaken)
+	assert.Error(t, report.ReleaseErr)
+	assert.Equal(t, []string{"tree-a@1"}, first.seen)
+	assert.Equal(t, []string{"tree-a@1", "tree-b@2", "tree-c@3"}, second.seen)
+	position, _ := savedPosition(t, pool)
+	assert.Equal(t, int64(3), position)
+}
+
+func TestDeliverer_ARunThatLostItsLockConnectionCannotReopenAResolvedEvent(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a")
+	_, err := d.Run(context.Background(), (&recorder{respond: func(Event) error { return ErrNotReady }}).subscriber())
+	require.NoError(t, err)
+	var overtakeErr error
+	late := &recorder{respond: func(Event) error {
+		overtakeErr = overtake(pool, &recorder{})
+		return errors.New("boom")
+	}}
+
+	_, err = d.Run(context.Background(), late.subscriber())
+
+	require.NoError(t, overtakeErr)
+	require.ErrorIs(t, err, ErrDeliveryOvertaken)
+	assert.Equal(t, []string{"a@1 resolved"}, parkedRows(t, pool))
+}
+
+func TestDeliverer_WithoutTheAppendLockItRetriesParkedEventsAndDeliversNothingNew(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	ctx := context.Background()
+	appendTestEvents(t, store, "tree-a", "tree-b")
+	_, err := d.Run(ctx, (&recorder{respond: func(Event) error { return errors.New("down") }}).subscriber())
+	require.NoError(t, err)
+	appendTestEvents(t, store, "tree-c")
+	finish := holdAppend(t, pool, "read committed", "tree-d")
+	r := &recorder{respond: refuseStream("tree-b", errors.New("still down"))}
+
+	report, err := d.Run(ctx, r.subscriber())
+
+	require.ErrorContains(t, err, "find the safe position: take the append lock with lock_timeout 2s")
+	assert.Equal(t, []string{"tree-a@1", "tree-b@2"}, r.seen)
+	assert.Equal(t, 1, report.Resolved)
+	require.Len(t, report.Open, 1)
+	assert.Equal(t, "still down", report.Open[0].LastError)
+	position, _ := savedPosition(t, pool)
+	assert.Equal(t, int64(2), position)
+	finish()
+}
+
+func TestDeliverer_ACancelledRunParksNothing(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a", "tree-b")
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &recorder{respond: func(Event) error {
+		cancel()
+		return ctx.Err()
+	}}
+
+	_, err := d.Run(ctx, r.subscriber())
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, []string{"tree-a@1"}, r.seen)
+	assert.Empty(t, parkedRows(t, pool))
+	position, finished := savedPosition(t, pool)
+	assert.Equal(t, int64(0), position)
+	assert.False(t, finished, "last_finished_at is set")
+}
+
+func TestDeliverer_StoresFailureTextPostgresWouldRefuse(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a")
+
+	_, err := d.Run(context.Background(), (&recorder{respond: func(Event) error { return errors.New("a\x00b\xffc") }}).subscriber())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a@1 failed a\uFFFDb\uFFFDc"}, parkedRows(t, pool))
+}
+
+func TestDeliverer_AParkedEventItCannotReadBackIsFailed(t *testing.T) {
+	d, store, pool := newTestDeliverer(t)
+	appendTestEvents(t, store, "tree-a")
+	_, err := d.Run(context.Background(), (&recorder{respond: func(Event) error { return ErrNotReady }}).subscriber())
+	require.NoError(t, err)
+	r := &recorder{}
+	sub := r.subscriber()
+	sub.Categories = []string{"refusal"}
+
+	report, err := d.Run(context.Background(), sub)
+
+	require.NoError(t, err)
+	assert.Empty(t, r.seen)
+	require.Len(t, report.Open, 1)
+	assert.Equal(t, ParkedFailed, report.Open[0].State)
+	assert.Contains(t, report.Open[0].LastError, `a read of position 1 in categories ["refusal"] did not return event`)
+	assert.Len(t, parkedRows(t, pool), 1)
+}
+
+func TestDeliverer_RefusesAnIncompleteSubscriber(t *testing.T) {
+	d, _, pool := newTestDeliverer(t)
+	complete := (&recorder{}).subscriber()
+	tests := map[string]func(*Subscriber){
+		"no name":       func(s *Subscriber) { s.Name = "" },
+		"no categories": func(s *Subscriber) { s.Categories = nil },
+		"no Handle":     func(s *Subscriber) { s.Handle = nil },
+	}
+	for name, remove := range tests {
+		t.Run(name, func(t *testing.T) {
+			sub := complete
+			remove(&sub)
+
+			_, err := d.Run(context.Background(), sub)
+
+			require.ErrorContains(t, err, "needs a name, a category and a Handle function")
+			var rows int
+			require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM event_subscriptions`).Scan(&rows))
+			assert.Equal(t, 0, rows, "event_subscriptions rows")
+		})
+	}
+}
+
+func TestOrderingKey(t *testing.T) {
+	assert.Equal(t, "550e8400-e29b-41d4", orderingKey("tree-550e8400-e29b-41d4"))
+}

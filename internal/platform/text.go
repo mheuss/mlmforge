@@ -16,3 +16,9 @@ func TextProblem(s string) string {
 	}
 	return ""
 }
+
+// storableText returns s with each run of invalid UTF-8, and each NUL byte,
+// replaced by U+FFFD.
+func storableText(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "\uFFFD")
+}

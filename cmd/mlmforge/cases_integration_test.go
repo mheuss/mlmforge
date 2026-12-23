@@ -294,6 +294,12 @@ func TestCases_ARefusedPersonAddedAsRootIsNoLongerWaiting(t *testing.T) {
 	shown := show(t, id)
 	assert.Contains(t, shown, "state: closed as placed\n")
 	assert.Contains(t, shown, "closed by event: "+root.ID+"\n")
+
+	rejection := appendUnprojected(t, env.events, env.tree, root.Version, networkengine.EventTypeEventRejected, networkengine.EventRejectedPayload{
+		TreeID: env.tree, RejectedEventID: root.ID, RejectedVersion: root.Version, RejectedType: root.Type, Reason: "command test"})
+	require.NoError(t, networkengine.NewPostgresTreeStore(env.pool).ProjectRejection(t.Context(), env.tree, root.ID, rejection.ID, rejection.Version))
+	deliver(t)
+	assert.Contains(t, show(t, id), "state: open\n", "after the root was rejected")
 }
 
 // closedOutput refuses every write.

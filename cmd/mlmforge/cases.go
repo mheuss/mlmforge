@@ -114,7 +114,7 @@ func newCasesWithdrawCmd(dbURL *string) *cobra.Command {
 			"It refuses a tank case. That person stays in the holding tank until they are placed or dropped.\n\n" +
 			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n" +
 			"Exits 0 when it closed the case. Exits 1 on any failure, including a case that is already closed. " +
-			"When the connection is lost while it saves, or a pipe it prints to is closed, it fails and the case may be closed all the same. Check with mlmforge cases show.",
+			"When the connection is lost while it saves, the case may be closed all the same. When a pipe it prints to is closed, a signal can end it after it closed the case. Check with mlmforge cases show.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {

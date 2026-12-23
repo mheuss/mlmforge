@@ -1702,10 +1702,10 @@ if err := engine.CheckStreamChange(ctx, structure, steps); err != nil {
 ```
 
 **Notes:**
-- Create the structure with `CreateEmptyStreamline`. A streamline made with settings refuses these calls, and one made without them refuses the older mutation calls.
+- Create the structure with `CreateEmptyStreamline`. A streamline made with settings refuses `CheckStreamChange` and `ApplyStreamChange`. One made without them refuses the older mutation calls. The two reads work on both.
 - `SponsorID` is the person's true sponsor. Nil means they have none. Their seat does not follow from it.
 - The first person joins through `open_streams`. It seats the owner at the top of each new stream.
-- Before a `leave` step, give the leaver's recruits another sponsor. After it, close the streams the leaver sat in alone and give the others an owner or none.
+- A change set with a `leave` step also gives the leaver's recruits another sponsor or none. It closes the streams the leaver sat in alone. It gives the other streams the leaver owned a new owner or none.
 - `FirstStreamID` has to be the view's `NextStreamID`. A closed stream's ID is not used again.
 - A `StreamStep` read from JSON has exactly the keys its kind takes, or the read fails.
 - After `TREE_UNUSABLE`, drop the structure and build it again (UC-NET-039).

@@ -1505,19 +1505,19 @@ below-the-top seat is the first entry in their `user_streams` list. When
 `freeze_on_demotion` is `no_effect`, no stream is frozen. No frozen stream lacks
 an owner (MLM-1301).
 
-That list is for a streamline snapshot with a `config` key. A structure built by
-stream change sets has none (MLM-1234). For it, restore skips three of those
-checks. They are the frozen flag under `no_effect`, a true sponsor's place above
-their recruit, and the join order. The frozen check needs a setting the
+This gap is recorded rather than fixed.
+
+The streamline checks above are for a snapshot with a `config` key. A structure
+built by stream change sets has none (MLM-1234). For it, restore skips three of
+those checks. They are the frozen flag under `no_effect`, a true sponsor's place
+above their recruit, and the join order. The frozen check needs a setting the
 structure does not hold. The other two follow from where a caller seats people,
-and the engine does not choose seats there. Two checks are stricter. Each person's
-sponsor inside a stream is the person directly above them. An empty stream with
-no owner is always refused.
+and the engine does not choose seats there. Two checks are stricter. Each
+person's sponsor inside a stream is the person directly above them. An empty
+stream with no owner is always refused.
 
 For every streamline, restore refuses a next stream ID of 0 and a stream whose
 own ID is 0.
-
-This gap is recorded rather than fixed.
 
 A restored board that is already full is accepted. A cascade that reaches
 `max_cascade_depth` leaves a full board standing until a later operation

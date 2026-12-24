@@ -37,7 +37,7 @@ pub(super) struct ChangeCall<'a> {
 pub(super) fn run_change_set<S, T, E: ChangeSetError>(
     state: &mut WorkerState,
     call: ChangeCall<'_>,
-    find: impl FnOnce(&mut WorkerState) -> Result<&mut S, Response>,
+    find: impl for<'a> FnOnce(&'a mut WorkerState, &str) -> Result<&'a mut S, Response>,
     change: impl FnOnce(&mut S) -> Result<T, E>,
 ) -> Result<T, Response> {
     let ChangeCall {
@@ -46,7 +46,7 @@ pub(super) fn run_change_set<S, T, E: ChangeSetError>(
         structure,
         event_id,
     } = call;
-    let target = find(state)?;
+    let target = find(state, structure)?;
     // A panic can leave the structure changed. It is marked unusable, not restored.
     let (cause, phase) = match panic::catch_unwind(AssertUnwindSafe(|| change(target))) {
         Ok(Ok(result)) => return Ok(result),

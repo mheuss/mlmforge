@@ -75,7 +75,7 @@ fn run_change(
     let outcome = run_change_set(
         state,
         call,
-        |state| get_streamline_mut(state, structure, &request.id),
+        |state, structure| get_streamline_mut(state, structure, &request.id),
         |engine| {
             if apply {
                 engine.apply_stream_change(steps)

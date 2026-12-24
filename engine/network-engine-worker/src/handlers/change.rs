@@ -119,7 +119,7 @@ fn run_change(
     let outcome = run_change_set(
         state,
         call,
-        |state| {
+        |state, structure| {
             state.trees.get_mut(structure).ok_or_else(|| {
                 Response::error(
                     request.id.clone(),

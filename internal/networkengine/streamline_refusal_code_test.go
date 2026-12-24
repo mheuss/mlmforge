@@ -54,6 +54,20 @@ func TestStreamStepCodesFor_KeepsOnlyTheRulesNamed(t *testing.T) {
 }
 
 func TestBrokenStepRule(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(contractFixtureDir, "apply_stream_change_step_refused.json"))
+	require.NoError(t, err)
+	var fixture struct {
+		ExpectedResponse struct {
+			Error struct {
+				Code            string `json:"code"`
+				MessageContains string `json:"message_contains"`
+			} `json:"error"`
+		} `json:"expected_response"`
+	}
+	require.NoError(t, json.Unmarshal(data, &fixture))
+	refused := fixture.ExpectedResponse.Error
+
+	require.Equal(t, "STREAM_ID_NOT_NEXT", brokenStepRule(&EngineError{Code: refused.Code, Message: refused.MessageContains}))
 	require.Equal(t, "STREAM_NOT_FOUND", brokenStepRule(stepRefused("STREAM_NOT_FOUND")))
 	require.Empty(t, brokenStepRule(&EngineError{Code: "STREAM_NOT_FOUND", Message: "why"}))
 	require.Empty(t, brokenStepRule(nil))

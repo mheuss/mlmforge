@@ -24,7 +24,8 @@ type StreamlineSettings struct {
 
 // StreamChooser picks the stream a new person joins.
 type StreamChooser interface {
-	// ChooseStream picks from sponsor's streams. chosen is the stream the request names, or nil.
+	// ChooseStream picks from sponsor's streams, which must be in the order the sponsor was seated.
+	// chosen is the stream the request names, or nil.
 	ChooseStream(sponsor StreamlinePerson, chosen *uint32, held StreamLookup) (uint32, error)
 }
 

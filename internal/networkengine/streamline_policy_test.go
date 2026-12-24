@@ -50,11 +50,12 @@ func TestResolveStreamlinePolicy_RefusesASettingItDoesNotKnow(t *testing.T) {
 
 func TestV1StreamChooser(t *testing.T) {
 	id := func(n uint32) *uint32 { return &n }
+	// Seated out of ID order, so a pick by ID gives another answer.
 	seats := []StreamSeat{
 		{ID: 4, Owned: true, Frozen: true, MemberCount: 1},
-		{ID: 2, Frozen: true, MemberCount: 5},
-		{ID: 7, Owned: true, MemberCount: 3},
+		{ID: 8, Frozen: true, MemberCount: 5},
 		{ID: 9, Owned: true, MemberCount: 3},
+		{ID: 7, Owned: true, MemberCount: 3},
 	}
 	for name, tc := range map[string]struct {
 		mode     string
@@ -64,17 +65,17 @@ func TestV1StreamChooser(t *testing.T) {
 		want     uint32
 		code     RefusalCode
 	}{
-		"sponsor_stream takes the first open seat":         {AssignmentSponsorStream, false, seats, nil, 2, ""},
-		"round_robin takes the smallest, earlier on a tie": {AssignmentRoundRobin, false, seats, nil, 7, ""},
+		"sponsor_stream takes the first open seat":         {AssignmentSponsorStream, false, seats, nil, 8, ""},
+		"round_robin takes the smallest, earlier on a tie": {AssignmentRoundRobin, false, seats, nil, 9, ""},
 		"every seat is withheld":                           {AssignmentSponsorStream, false, seats[:1], nil, 0, "no_stream_available"},
-		"a chosen stream the sponsor sits in":              {AssignmentSponsorStream, false, seats, id(9), 9, ""},
-		"a chosen stream another owner has frozen":         {AssignmentRoundRobin, false, seats, id(2), 2, ""},
+		"a chosen stream the sponsor sits in":              {AssignmentSponsorStream, false, seats, id(7), 7, ""},
+		"a chosen stream another owner has frozen":         {AssignmentRoundRobin, false, seats, id(8), 8, ""},
 		"a chosen stream frozen for the sponsor":           {AssignmentSponsorStream, false, seats, id(4), 0, "stream_frozen_for_sponsor"},
 		"a chosen stream the sponsor is not in":            {AssignmentSponsorStream, false, seats, id(3), 0, "sponsor_not_in_stream"},
 		"a chosen stream the structure lacks":              {AssignmentSponsorStream, false, seats, id(50), 0, "stream_not_found"},
-		"a choice when the settings allow none":            {AssignmentSponsorStream, true, seats, id(2), 0, "stream_choice_not_allowed"},
+		"a choice when the settings allow none":            {AssignmentSponsorStream, true, seats, id(8), 0, "stream_choice_not_allowed"},
 		"an unknown choice when the settings allow none":   {AssignmentSponsorStream, true, seats, id(50), 0, "stream_choice_not_allowed"},
-		"no choice when the settings allow none":           {AssignmentSponsorStream, true, seats, nil, 2, ""},
+		"no choice when the settings allow none":           {AssignmentSponsorStream, true, seats, nil, 8, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := streamlineSettings()
@@ -85,6 +86,7 @@ func TestV1StreamChooser(t *testing.T) {
 
 			if tc.code != "" {
 				requireCode(t, err, tc.code)
+				require.Zero(t, got)
 				return
 			}
 			require.NoError(t, err)

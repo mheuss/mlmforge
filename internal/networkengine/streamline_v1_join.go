@@ -14,7 +14,10 @@ type v1StreamChooser struct {
 
 func (c v1StreamChooser) ChooseStream(sponsor StreamlinePerson, chosen *uint32, held StreamLookup) (uint32, error) {
 	if chosen != nil {
-		return *chosen, c.checkChosen(sponsor, *chosen, held)
+		if err := c.checkChosen(sponsor, *chosen, held); err != nil {
+			return 0, err
+		}
+		return *chosen, nil
 	}
 	seats := slices.DeleteFunc(slices.Clone(sponsor.Streams), StreamSeat.withheld)
 	if len(seats) == 0 {

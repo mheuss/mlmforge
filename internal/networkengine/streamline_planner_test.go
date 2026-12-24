@@ -215,6 +215,8 @@ func TestStreamlinePlanner_RefusesWithACode(t *testing.T) {
 	requireCode(t, err, "invalid_request")
 	_, err = p.allow(absent, 1, 50)
 	requireCode(t, err, "person_not_in_streamline")
+	_, err = p.allow("x", 65_537, 50)
+	requireCode(t, err, "allowance_above_limit")
 	_, err = p.allow(one, 65_537, 50)
 	requireCode(t, err, "allowance_above_limit")
 	require.Zero(t, p.engine.views+p.engine.checks, "engine calls for a total above the limit")

@@ -157,7 +157,7 @@ A refused set leaves the structure as it was.
 | `CHANGE_STEP_REFUSED` | A step was refused. The message names the step's index and kind, then the rule or tree code, such as `ROOT_CANNOT_DETACH` |
 | `CHANGE_FINAL_STATE_REFUSED` | Every step ran, but the final state failed a check. The message names the check, and the users or streams involved |
 | `SPONSORLESS_NON_ROOT` | Trees only. A user other than the root is left with no live sponsor. The message names the user and the step |
-| `TREE_UNUSABLE` | A change set panicked or failed to restore the structure, and later ops on that structure answer it until `drop_structure` removes it. An op that would create a structure under that name answers `TREE_EXISTS` instead |
+| `TREE_UNUSABLE` | A change set panicked or failed to restore the structure. Later ops on that structure answer it until `drop_structure` removes it. An op that would create a structure under that name answers `TREE_EXISTS` instead |
 
 **Protocol.**
 
@@ -168,7 +168,7 @@ A refused set leaves the structure as it was.
 | `MISSING_PARAM` | A required parameter is absent |
 | `INVALID_UUID` | A user ID is not a valid UUID |
 | `UNKNOWN_OP` | Unrecognized operation name |
-| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type. A streamline made with settings takes no stream change sets, and one made without them takes none of the four older mutation ops (MLM-1234) |
+| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type. A streamline made with settings takes no stream change sets. One made without them takes none of the four older mutation ops (MLM-1234) |
 | `INTERNAL_ERROR` | Handler panicked unexpectedly |
 
 The codes grew more specific during implementation. The original design used

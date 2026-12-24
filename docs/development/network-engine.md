@@ -1536,8 +1536,8 @@ The streamline checks above are for a snapshot with a `config` key. A structure
 built by stream change sets has none (MLM-1234). For it, restore skips three of
 those checks. They are the frozen flag under `no_effect`, a true sponsor's place
 above their recruit, and the join order. The frozen check needs a setting the
-structure does not hold. The other two follow from where a caller seats people,
-and the engine does not choose seats there. Two checks are stricter. Each
+structure does not hold. The other two follow from where a caller seats people.
+The engine does not choose seats there. Two checks are stricter. Each
 person's sponsor inside a stream is the person directly above them. An empty
 stream with no owner is always refused.
 

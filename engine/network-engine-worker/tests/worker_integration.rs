@@ -4265,7 +4265,7 @@ fn create_streamline_refuses_some_settings_and_names_them() {
         assert_eq!(
             parsed["error"]["message"],
             format!(
-                "create_streamline takes all four settings or none; sent: {}; not sent: {}",
+                "create_streamline takes all four settings or none; with a value: {}; without a value: {}",
                 sent.join(", "),
                 missing.join(", ")
             ),
@@ -4291,7 +4291,7 @@ fn create_streamline_counts_a_null_setting_as_not_sent() {
         r#"{"id":"c","op":"create_streamline","params":{"structure":"OneNull","assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner","timestamp":null}}"#,
     );
     assert!(resp.contains("INVALID_PARAMS"), "{resp}");
-    assert!(resp.contains("; not sent: timestamp\""), "{resp}");
+    assert!(resp.contains("; without a value: timestamp\""), "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();

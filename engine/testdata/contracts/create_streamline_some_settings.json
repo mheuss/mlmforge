@@ -10,7 +10,7 @@
         "ok": false,
         "error": {
             "code": "INVALID_PARAMS",
-            "message_contains": "takes all four settings or none; sent: assignment_mode, timestamp; not sent: enrollment_stream_choice, freeze_on_demotion"
+            "message_contains": "takes all four settings or none; with a value: assignment_mode, timestamp; without a value: enrollment_stream_choice, freeze_on_demotion"
         }
     }
 }

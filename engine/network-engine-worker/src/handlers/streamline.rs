@@ -192,7 +192,7 @@ pub(crate) fn handle_create_streamline(state: &mut WorkerState, request: &Reques
                 request.id.clone(),
                 "INVALID_PARAMS",
                 format!(
-                    "create_streamline takes all four settings or none; sent: {}; not sent: {}",
+                    "create_streamline takes all four settings or none; with a value: {}; without a value: {}",
                     named(true),
                     named(false)
                 ),

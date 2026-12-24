@@ -152,7 +152,8 @@ func (d *boardDraft) cycleFullBoards(ctx context.Context) error {
 	return nil
 }
 
-// cycle cycles b if it is still there and full, then the boards that fills. depth is b's place in its chain.
+// cycle cycles b if it is still there, full and under the cascade limit, then the boards that fills.
+// depth is b's place in its chain.
 func (d *boardDraft) cycle(ctx context.Context, b *draftBoard, depth uint32) error {
 	if b.gone || !d.full(b) || depth >= d.policy.MaxCascadeDepth {
 		return nil
@@ -183,7 +184,7 @@ func (d *boardDraft) cycle(ctx context.Context, b *draftBoard, depth uint32) err
 	return nil
 }
 
-// split replaces b with new boards, and leaves its top person without a seat.
+// split replaces b with new boards, and leaves its top person off all of them.
 func (d *boardDraft) split(b *draftBoard) ([]*draftBoard, error) {
 	d.remove(b)
 	step := BoardStep{Kind: BoardStepSplit, BoardID: b.id, CycledUserID: b.people[0]}
@@ -222,7 +223,7 @@ func (d *boardDraft) seatAndCycle(ctx context.Context, person string) error {
 	return d.cycle(ctx, b, 0)
 }
 
-// takeOff cycles person's board once if it is full, then takes them off the board they are on.
+// takeOff cycles person's board once if it is full, then takes them off every board they are on.
 func (d *boardDraft) takeOff(ctx context.Context, person string) error {
 	for _, b := range d.boardsOf(person) {
 		if err := d.cycle(ctx, b, 0); err != nil {

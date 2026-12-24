@@ -18,7 +18,7 @@ type SponsorLine struct {
 // SponsorLines gives people's sponsor lines for one change.
 type SponsorLines interface {
 	// JoinerLine returns the line of a person who is joining. It starts at the sponsor the tree holds.
-	// It is an error for a person LinesOf already gave a line. The ID must be canonical.
+	// It is an error for a person whose line LinesOf gave from their recorded sponsor. The ID must be canonical.
 	JoinerLine(ctx context.Context, person string) (SponsorLine, error)
 	// LinesOf returns each person's line, in the order given. A line starts at the recorded sponsor.
 	// Anyone with no recorded entry is an error, unless JoinerLine gave their line first. IDs must be canonical.

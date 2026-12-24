@@ -21,7 +21,7 @@ type BoardSettings struct {
 
 // SeatChooser picks the board a person sits on next.
 type SeatChooser interface {
-	// Prepare reads, in one read, what seating people will need.
+	// Prepare reads what seating people will need, for all of them at once.
 	Prepare(ctx context.Context, people []string, lines SponsorLines) error
 	// ChooseBoard returns nil when no board has an open seat for person.
 	ChooseBoard(ctx context.Context, person string, boards *boardDraft, lines SponsorLines) (*draftBoard, error)

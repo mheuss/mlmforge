@@ -551,7 +551,7 @@ func (c *yamlConverter) convertKey(k *yaml.Node, path *yamlPath) (string, bool) 
 	}
 	var v any
 	if err := k.Decode(&v); err != nil {
-		c.fail(k, path, "invalid_key", err.Error())
+		c.fail(k, path, "invalid_key", shortText(err.Error()))
 		return "", false
 	}
 	return stringifyKey(v), true

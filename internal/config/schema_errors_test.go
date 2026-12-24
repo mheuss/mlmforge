@@ -115,14 +115,20 @@ func TestAYAMLParseErrorIsCut(t *testing.T) {
 	assert.Less(t, len(errs[0].Message), 1100)
 }
 
-func TestAValueTheYAMLLibraryCannotDecodeIsCut(t *testing.T) {
-	doc := "m: {k: 1, <<: {k: !!bool " + strings.Repeat("a", 100_000) + "}}\n"
+func TestTextTheYAMLLibraryCannotDecodeIsCut(t *testing.T) {
+	cases := []struct{ name, doc, code, end string }{
+		{"a value", "m: {k: 1, <<: {k: !!bool " + strings.Repeat("a", 100_000) + "}}\n", "yaml_parse_error", "... (100040 bytes)"},
+		{"a key", "m: {k: 1, <<: {k: {? !!bool " + strings.Repeat("a", 1024) + " : 1}}}\n", "invalid_key", "... (1064 bytes)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, errs := loadPlan(t, []byte(tc.doc))
 
-	_, errs := loadPlan(t, []byte(doc))
-
-	require.Len(t, errs, 1)
-	assert.Equal(t, "/m/k", errs[0].Path)
-	assert.Equal(t, "yaml_parse_error", errs[0].Code)
-	assert.Less(t, len(errs[0].Message), 1100)
-	assert.True(t, strings.HasSuffix(errs[0].Message, "... (100040 bytes)"))
+			require.Len(t, errs, 1)
+			assert.Equal(t, "/m/k", errs[0].Path)
+			assert.Equal(t, tc.code, errs[0].Code)
+			assert.Len(t, errs[0].Message, 1000+len(tc.end))
+			assert.True(t, strings.HasSuffix(errs[0].Message, tc.end))
+		})
+	}
 }

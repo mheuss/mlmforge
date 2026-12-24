@@ -21,7 +21,7 @@ type ValidationError struct {
 	Severity string `json:"severity"`
 }
 
-// maxPlanErrors bounds how many entries of a list are kept before the one that counts the rest.
+// maxPlanErrors bounds how many entries an error list holds before its closing entry.
 const maxPlanErrors = 100
 
 // leftOut is the entry that ends a list cut at maxPlanErrors.

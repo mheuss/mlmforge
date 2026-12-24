@@ -594,8 +594,9 @@ Built now:
 - Two plan structures may use one saved structure. The plan's settings decide which ones pay there.
 - `StructureLinker` reads what a saved structure is from its events. The kind is stored on the link. A saved structure never changes kind.
 - `StructureResolver` finds the saved structure for each structure of a plan. It refuses a kind that the plan structure's type cannot use.
-- **A pay run takes its set from `ForRun`, and never from `Linked()`.** Both return the same type. A run over `Linked()` can skip a plan structure and report no error.
-- Rank evaluation takes `Linked()`. No other code may build a set. A test fails when another non-test file names the set's constructor or its field.
+- **A pay run takes its set from `ForRun`, and never from `Linked()`.** Both return the same type. `Linked()` can leave out a structure. A run that skips the missing entries pays the rest and reports no error.
+- Rank evaluation takes `Linked()`.
+- Only the resolver may build a set. A test fails when another non-test file names the set's constructor or its field.
 - A plan with a streamline or a board plan structure cannot start a run yet. The linker reads trees only.
 - Nothing can tell that a link names the wrong tree of the right kind. The stored person and reason are the record of who chose it.
 - No command and no API makes a link yet.

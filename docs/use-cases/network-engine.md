@@ -1861,7 +1861,7 @@ return savePay(result) // the caller's own step
 ```
 
 **Notes:**
-- **A pay run never uses `Linked()`.** It would skip a structure with no usable link and report no error.
+- **A pay run never uses `Linked()`.** It can leave out a structure. A run that skips the missing entries pays the rest and reports no error.
 - The worker must already hold the plan and each linked tree. `Resolve` loads neither.
 - A rename keeps the link, because the plan structure's `id` stays. A new `id` has no link, even when it takes an old name.
 - Two plans that share an `id` share its link. Give a copied plan new IDs (UC-NET-050).

@@ -132,7 +132,7 @@ func TestALoadErrorCutsALongStructureName(t *testing.T) {
 		fmt.Fprintf(&table, "\"%d\": 0.0001, ", level)
 	}
 	table.WriteString("}\n")
-	// The YAML library refuses to decode a row that is shared this many times.
+	// Share one row enough times to make the decode fail.
 	for rank := range 175 {
 		fmt.Fprintf(&table, "        R%d: *row\n", rank)
 	}
@@ -144,9 +144,9 @@ func TestALoadErrorCutsALongStructureName(t *testing.T) {
 
 	engineJSON, errs, err := p.LoadAndValidate(plan)
 
+	require.Error(t, err, "expected the shared row to make the load fail")
 	assert.Nil(t, engineJSON)
 	assert.Empty(t, errs)
-	require.Error(t, err)
 	require.Less(t, len(err.Error()), 1000)
 	assert.Contains(t, err.Error(), `structure "`+name[:64]+`"... (100000 bytes) commission: `)
 }

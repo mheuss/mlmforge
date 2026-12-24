@@ -1273,7 +1273,7 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 
 ## Streamline Rules Live In Go
 
-Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The engine's structure holds none, so create it with `CreateEmptyStreamline`. Nothing saves the settings yet.
+Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The planner needs an engine structure that holds none, so create it with `CreateEmptyStreamline`. Nothing saves the settings yet.
 
 `resolveStreamlinePolicy` returns the rules for those settings. `streamlinePlanner` turns a join, a removal or an allowance change into steps. It reads at most one view and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
 
@@ -1306,7 +1306,7 @@ The parity tests, `TestStreamlineParity_*`, compare the policy with the engine's
 - `streamStepRuleCodes` has a code for each rule in `stream_step_rules.json`. A test compares the two.
 - The planner gives a refused step a code only when the request can cause that refusal. An allowance change or a first join can cause `STREAM_IDS_EXHAUSTED`. A join that names a closed stream can cause `STREAM_NOT_FOUND`. Any other refused step keeps no code, because the request did not cause it.
 - The planner also has a code ready for `TOO_MANY_STREAMS_OPENED` on an allowance change. `maxStreamAllowance` refuses the request before that can happen.
-- `plan_not_accepted` is the code for most rules that only a wrong plan can break. Nothing returns it yet.
+- `plan_not_accepted` is the code for step rules such as `EMPTY_LIST` and `STREAM_ID_NOT_NEXT`, which no request can break. Nothing returns it yet.
 
 ## Looking Up One Person
 

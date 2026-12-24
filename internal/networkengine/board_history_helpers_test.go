@@ -118,7 +118,7 @@ func (g *boardGenerator) crowdedBoards(shape boardShape) *BoardPlanState {
 }
 
 // startOf returns the shape of a seed's history, the boards it starts from, and how many requests it runs.
-// One history in four starts from one empty board, which has no boards here.
+// The boards are nil for a history that starts from one empty board.
 func (g *boardGenerator) startOf(seed uint64) (boardShape, *BoardPlanState, int) {
 	shape := boardShapes[seed%4]
 	if seed/4%4 == 0 {
@@ -285,6 +285,7 @@ type fixedBoardHistory struct {
 	settings BoardSettings
 	shape    boardShape
 	company  map[int]int // each person's sponsor
+	moved    map[int]int // the sponsors that change after the start
 	start    []testBoard // or none, for one empty board
 	requests []boardRequest
 	boards   []string
@@ -327,38 +328,65 @@ func fixedBoardHistories() map[string]fixedBoardHistory {
 	finishing.ReEntryEnabled = false
 	return map[string]fixedBoardHistory{
 		"the first board fills and its top person returns": {
-			bottomBoards(), boardShape{2, 1}, underOne(), nil, joins(1000, 1, 2, 3),
+			bottomBoards(), boardShape{2, 1}, underOne(), nil, nil, joins(1000, 1, 2, 3),
 			[]string{"#1[2 1]", "#2[3]"}, []string{"#0 1 reentered #1"}},
 		"seven people on a board of two rows": {
-			bottomBoards(), boardShape{2, 2}, underOne(), nil, joins(1000, 1, 2, 3, 4, 5, 6, 7),
+			bottomBoards(), boardShape{2, 2}, underOne(), nil, nil, joins(1000, 1, 2, 3, 4, 5, 6, 7),
 			[]string{"#1[2 4 5 1]", "#2[3 6 7]"}, []string{"#0 1 reentered #1"}},
 		"four people on a board three wide": {
-			bottomBoards(), boardShape{3, 1}, underOne(), nil, joins(1000, 1, 2, 3, 4),
+			bottomBoards(), boardShape{3, 1}, underOne(), nil, nil, joins(1000, 1, 2, 3, 4),
 			[]string{"#1[2 1]", "#2[3]", "#3[4]"}, []string{"#0 1 reentered #1"}},
 		"people finish when re-entry is off": {
-			finishing, boardShape{2, 1}, underOne(), nil, joins(1000, 1, 2, 3, 4, 5),
+			finishing, boardShape{2, 1}, underOne(), nil, nil, joins(1000, 1, 2, 3, 4, 5),
 			[]string{"#2[3]", "#3[4]", "#4[5]"}, []string{"#0 1 finished", "#1 2 finished"}},
 		"a joiner sits with the nearest person above who has a seat": {
-			sponsorBoards(), boardShape{2, 1}, map[int]int{1: 0, 2: 1, 3: 1, 9: 3, 4: 9}, nil,
+			sponsorBoards(), boardShape{2, 1}, map[int]int{1: 0, 2: 1, 3: 1, 9: 3, 4: 9}, nil, nil,
 			joins(1000, 1, 2, 3, 4),
 			[]string{"#1[2 1]", "#2[3 4]"}, []string{"#0 1 reentered #1"}},
 		"boards made later can be older": {
-			bottomBoards(), boardShape{2, 1}, underOne(), nil,
+			bottomBoards(), boardShape{2, 1}, underOne(), nil, nil,
 			slices.Concat(joins(1000, 1, 2), joins(980, 3), joins(970, 4), joins(960, 5)),
 			[]string{"#5[2 1]", "#6[5]", "#4[4]", "#2[3]"}, []string{"#0 1 reentered #1", "#1 2 reentered #3", "#3 1 reentered #5"}},
 		"a chain stops at a limit of one, and the next request goes on": {
-			limited(bottomBoards(), 1), boardShape{2, 1}, underOne(), []testBoard{{0, 10, []int{1, 2}}, {1, 20, []int{4, 5}}},
+			limited(bottomBoards(), 1), boardShape{2, 1}, underOne(), nil, []testBoard{{0, 10, []int{1, 2}}, {1, 20, []int{4, 5}}},
 			append(joins(100, 3), boardRequest{op: boardLeave, people: users(5), at: 110}),
 			[]string{"#2[2 4]", "#3[3]", "#4[]", "#5[1]"}, []string{"#0 1 reentered #1", "#1 4 reentered #2"}},
 		fullSponsorBoard: {
-			limited(sponsorBoards(), 1), boardShape{2, 1}, map[int]int{1: 0, 3: 1, 7: 1, 2: 7, 4: 3, 8: 3, 5: 1, 6: 1, 9: 1},
+			limited(sponsorBoards(), 1), boardShape{2, 1}, map[int]int{1: 0, 3: 1, 7: 1, 2: 7, 4: 3, 8: 3, 5: 1, 6: 1, 9: 1}, nil,
 			[]testBoard{{0, 10, []int{2, 5, 6}}, {1, 20, []int{3, 7}}, {2, 30, []int{1}}, {3, 5, []int{8, 9}}}, joins(100, 4),
 			[]string{"#1[3 7 2]", "#2[1 8]", "#4[5]", "#5[6]", "#6[9]", "#7[4]"},
 			[]string{"#0 2 reentered #1", "#3 8 reentered #2"}},
 		"a compression takes several people off": {
-			bottomBoards(), boardShape{2, 1}, underOne(), nil,
+			bottomBoards(), boardShape{2, 1}, underOne(), nil, nil,
 			append(joins(1000, 1, 2, 3), boardRequest{op: boardCompress, people: users(1, 7, 3, 1), at: 1010}),
 			[]string{"#1[2]", "#2[]"}, []string{"#0 1 reentered #1"}},
+	}
+}
+
+// goOnlyBoardHistories lists fixed histories for cycle one, dissolves and returning people.
+func goOnlyBoardHistories() map[string]fixedBoardHistory {
+	cycleOne := []boardRequest{{op: boardCycleOne, at: 100}}
+	return map[string]fixedBoardHistory{
+		"cycle one leaves the other full board alone": {
+			settings: bottomBoards(), shape: boardShape{2, 1}, company: underOne(),
+			start:    []testBoard{{0, 10, []int{1, 2, 3}}, {1, 20, []int{4, 5, 6}}},
+			requests: cycleOne,
+			boards:   []string{"#1[4 5 6]", "#2[2 1]", "#3[3]"}, cycles: []string{"#0 1 reentered #2"}},
+		"dissolved people are seated in the same change": {
+			settings: bottomBoards(), shape: boardShape{2, 1}, company: underOne(),
+			start:    []testBoard{{0, 10, []int{1, 2}}, {1, 20, []int{3}}},
+			requests: []boardRequest{{op: boardDissolve, boardID: numberedBoard(0), at: 100}},
+			boards:   []string{"#2[1 3]", "#3[2]"}, cycles: []string{"#1 3 reentered #2"}},
+		"a returning person climbs past a sponsor with no seat": {
+			settings: sponsorBoards(), shape: boardShape{2, 1}, company: map[int]int{1: 0, 2: 1, 3: 2, 4: 1, 5: 1},
+			start:    []testBoard{{0, 10, nil}, {1, 20, []int{3, 4, 5}}, {2, 30, []int{1}}},
+			requests: cycleOne,
+			boards:   []string{"#0[]", "#2[1 3]", "#3[4]", "#4[5]"}, cycles: []string{"#1 3 reentered #2"}},
+		"a returning person whose sponsor changed goes to the one they joined with": {
+			settings: sponsorBoards(), shape: boardShape{2, 1}, company: map[int]int{1: 0, 2: 1, 3: 1, 4: 1, 5: 1}, moved: map[int]int{3: 2},
+			start:    []testBoard{{0, 10, nil}, {1, 20, []int{3, 4, 5}}, {2, 30, []int{1}}, {3, 40, []int{2}}},
+			requests: cycleOne,
+			boards:   []string{"#0[]", "#2[1 3]", "#3[2]", "#4[4]", "#5[5]"}, cycles: []string{"#1 3 reentered #2"}},
 	}
 }
 

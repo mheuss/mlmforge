@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
@@ -10,18 +11,21 @@ import (
 
 func TestBoardHistories_EndWithTheExpectedBoards(t *testing.T) {
 	findWorkerBinary(t)
-	for name, tc := range fixedBoardHistories() {
+	histories := fixedBoardHistories()
+	maps.Copy(histories, goOnlyBoardHistories())
+	for name, tc := range histories {
 		t.Run(name, func(t *testing.T) {
 			h := newPlannedBoards(startWorker(t), boardPolicyFor(t, tc.settings))
 			require.NoError(t, h.start(tc.shape, sponsoredBy(tc.company), tc.startBoards()))
-			names := map[string]string{}
+			for person, sponsor := range tc.moved {
+				row := h.sponsors.rows[testUserUUID(person)]
+				row.sponsorID = testUserUUID(sponsor)
+				h.sponsors.rows[row.userID] = row
+			}
 			var cycles []string
 			for _, r := range tc.requests {
 				before, err := h.state()
 				require.NoError(t, err)
-				for _, b := range before.Boards {
-					names[b.BoardID] = fmt.Sprintf("#%d", b.Seq)
-				}
 				change, err := h.run(r)
 				require.NoError(t, err, "%s", r)
 				_, made := inNumbers(t, before, change)
@@ -81,11 +85,21 @@ func TestBoardHistories_KeepEveryoneSeatedOnce(t *testing.T) {
 						require.Equal(t, want, after, at)
 						require.Equal(t, seatedAfter(state, r, change), seatedPeople(after), at)
 						require.Less(t, len(fullBoardsIn(after)), len(after.Boards), "no board has an open seat: %s", at)
+						var splits []BoardStep
 						for _, s := range change.Steps {
+							if s.Kind == BoardStepSplit {
+								splits = append(splits, s)
+							}
 							for _, n := range s.NewBoards {
 								require.False(t, ids[n.BoardID], "board ID %s was used before: %s", n.BoardID, at)
 								ids[n.BoardID] = true
 							}
+						}
+						require.Len(t, change.Cycles, len(splits), at)
+						for i, c := range change.Cycles {
+							require.Equal(t, splits[i].BoardID, c.BoardID, at)
+							require.Equal(t, splits[i].CycledUserID, c.UserID, at)
+							require.Equal(t, settings.ReEntryEnabled, c.Outcome == CycledMemberReentered, "%s: %s", c.Outcome, at)
 						}
 						for person, times := range h.sponsors.reads {
 							require.Equal(t, 1, times, "reads of %s: %s", person, at)

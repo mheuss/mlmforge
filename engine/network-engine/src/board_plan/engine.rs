@@ -60,20 +60,7 @@ impl BoardPlanEngine {
         config: BoardPlanConfig,
         timestamp: i64,
     ) -> Result<Self, BoardPlanError> {
-        if !(2..=5).contains(&width) {
-            return Err(BoardPlanError::InvalidDimensions {
-                width,
-                height,
-                reason: format!("width must be 2-5 (got {width})"),
-            });
-        }
-        if !(1..=4).contains(&height) {
-            return Err(BoardPlanError::InvalidDimensions {
-                width,
-                height,
-                reason: format!("height must be 1-4 (got {height})"),
-            });
-        }
+        board::check_dimensions(width, height)?;
 
         let total_positions = board::total_positions(width, height);
         let initial_board = Board::new(total_positions, timestamp, None, 0);

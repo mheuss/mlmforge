@@ -120,7 +120,8 @@ fn board_plan_error_to_response(
         }
         network_engine::board_plan::BoardPlanError::BoardNotFound(_) => "BOARD_NOT_FOUND",
         network_engine::board_plan::BoardPlanError::MemberNotFound(_) => "MEMBER_NOT_FOUND",
-        network_engine::board_plan::BoardPlanError::NilSponsor(_)
+        network_engine::board_plan::BoardPlanError::NilBoardId
+        | network_engine::board_plan::BoardPlanError::NilSponsor(_)
         | network_engine::board_plan::BoardPlanError::UplineWithoutSponsor { .. }
         | network_engine::board_plan::BoardPlanError::InvalidUpline { .. } => "INVALID_PARAMS",
         network_engine::board_plan::BoardPlanError::NoBoardsAvailable => "NO_BOARDS_AVAILABLE",

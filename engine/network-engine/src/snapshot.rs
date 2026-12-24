@@ -236,6 +236,15 @@ pub enum SnapshotConsistencyError {
     #[error("the boards map files board {board_id} under key {key}")]
     BoardIdMismatch { key: Uuid, board_id: Uuid },
 
+    #[error("the boards map files a board under the nil UUID")]
+    BoardIdNil,
+
+    #[error("board {board_id} seats the nil UUID")]
+    BoardOccupantNil { board_id: Uuid },
+
+    #[error("member_boards lists no boards for {user_id}")]
+    MemberBoardsEntryEmpty { user_id: Uuid },
+
     #[error("board {board_id} seats {user_id}; member_boards does not put them on that board")]
     OccupantNotIndexed { user_id: Uuid, board_id: Uuid },
 

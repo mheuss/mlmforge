@@ -6,10 +6,10 @@ import (
 	"regexp"
 )
 
-// RefusalCode names why the tree writer refused a request.
+// RefusalCode names why a request was refused.
 type RefusalCode string
 
-// The codes a refused request can carry.
+// Refusal codes.
 const (
 	RefusalAlreadyThere          RefusalCode = "already_there"
 	RefusalDownlineDoesNotFit    RefusalCode = "downline_does_not_fit"
@@ -38,7 +38,7 @@ const (
 	RefusalWrongTreeType         RefusalCode = "wrong_tree_type"
 )
 
-// RefusedError is a request the tree writer refused. Its text is Err's text.
+// RefusedError is a refused request. Its text is Err's text.
 type RefusedError struct {
 	Code RefusalCode
 	Err  error
@@ -113,11 +113,16 @@ func codePolicyRefusal(err error) error {
 // codeStepRefusal returns err with the code its refused step has in codes. It
 // returns err unchanged when there is none.
 func codeStepRefusal(err error, codes map[string]RefusalCode) error {
+	return refusedAs(codes[brokenStepRule(err)], err)
+}
+
+// brokenStepRule returns the rule err's refused step broke, or "" when it finds none.
+func brokenStepRule(err error) string {
 	var engine *EngineError
 	if !errors.As(err, &engine) || engine.Code != engineCodeChangeStepRefused {
-		return err
+		return ""
 	}
-	return refusedAs(codes[stepRule(engine.Message)], err)
+	return stepRule(engine.Message)
 }
 
 // stepCodesWithout returns stepRuleCodes without rule.
@@ -129,9 +134,14 @@ func stepCodesWithout(rule string) map[string]RefusalCode {
 
 // stepCodesFor returns the entries of stepRuleCodes for rules.
 func stepCodesFor(rules ...string) map[string]RefusalCode {
+	return codesFor(stepRuleCodes, rules...)
+}
+
+// codesFor returns the entries of from for rules.
+func codesFor(from map[string]RefusalCode, rules ...string) map[string]RefusalCode {
 	codes := make(map[string]RefusalCode, len(rules))
 	for _, rule := range rules {
-		codes[rule] = stepRuleCodes[rule]
+		codes[rule] = from[rule]
 	}
 	return codes
 }

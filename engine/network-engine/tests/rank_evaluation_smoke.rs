@@ -23,6 +23,7 @@ fn build_seven_rank_plan() -> CompensationPlan {
             active_leg_tiers: vec![],
         },
         StructureConfig::Unilevel(UnilevelStructureConfig {
+            id: network_engine::test_support::plan_structure_id(1),
             name: "Test".to_string(),
             level_commission: network_engine::config::commission::LevelCommissionConfig {
                 broad_commission_percent: d!(0.4),

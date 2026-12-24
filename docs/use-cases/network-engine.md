@@ -51,7 +51,9 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-045: Showing where one person sits in a tree](#uc-net-045-showing-where-one-person-sits-in-a-tree)
 - [UC-NET-046: Storing a refused placement or removal](#uc-net-046-storing-a-refused-placement-or-removal)
 - [UC-NET-047: Reading why a tree change was refused](#uc-net-047-reading-why-a-tree-change-was-refused)
+- [UC-NET-048: Telling another context what a tree event means for a person](#uc-net-048-telling-another-context-what-a-tree-event-means-for-a-person)
 - [UC-NET-049: Changing a streamline whole or not at all](#uc-net-049-changing-a-streamline-whole-or-not-at-all)
+- [UC-NET-050: Giving a plan structure a permanent identity](#uc-net-050-giving-a-plan-structure-a-permanent-identity)
 
 ---
 
@@ -1626,9 +1628,9 @@ if err != nil {
 - A retry with the same request ID tries the write again. It can succeed. If it is refused again, the first refusal stands.
 - Use one request ID for one request. Suppose a second request reuses it on the same tree and is refused with a stored code. It then reports the first request's refusal as its own.
 - Suppose an event on another stream already holds the request ID, and the write is refused with a stored code. The write then returns a `RefusalNotRecordedError` that wraps `DuplicateEventIDError`. Only a retry with a new request ID can store the refusal.
-- No command lists stored refusals. Read them with `EventStore.ReadStream` on the stream `RefusalStreamName` returns.
+- A stored `SPONSOR_NOT_IN_TREE` or `NO_SURVIVING_SPONSOR` refusal leaves a person waiting. `mlmforge cases list` shows them after the next delivery. Read any stored refusal with `EventStore.ReadStream` on the stream `RefusalStreamName` returns.
 - `SponsorID` in the payload is absent when no sponsor is recorded for the person.
-- Related: UC-NET-028, UC-NET-040, UC-NET-041, UC-NET-044, UC-NET-047.
+- Related: UC-NET-028, UC-NET-040, UC-NET-041, UC-NET-044, UC-NET-047, UC-NET-048.
 
 ### UC-NET-047: Reading why a tree change was refused
 
@@ -1674,6 +1676,41 @@ if res.ProjectionErr != nil {
 - `RefusalNotRecordedError` also holds the refusal's code. Check for it first when the caller has to know whether the refusal was stored. `WriteResult.Refusal` names a stored one.
 - Related: UC-NET-028, UC-NET-040, UC-NET-046.
 
+### UC-NET-048: Telling another context what a tree event means for a person
+
+**Added:** Unreleased (MLM-1314)
+**Files:** `internal/networkengine/notices.go`, `internal/networkengine/tree_store.go` (`TankedBy`)
+
+**Problem:** Another context has to react when a person starts or stops waiting for a place, without reading tree payloads or tree tables.
+
+**Solution:** `NoticeReader.Notices` takes one saved event and returns a `Notice` for each person it affects. A removal does not list who it sent to the holding tank. The reader gets them from the `holding_tank` rows that the event made.
+
+**Usage:**
+```go
+reader := networkengine.NewNoticeReader(platform.NewPostgresEventStore(pool), networkengine.NewPostgresTreeStore(pool))
+sub := platform.Subscriber{
+	Name:       "engagement-waiting-list",
+	Categories: networkengine.NoticeCategories(),
+	Handle: func(ctx context.Context, e platform.Event) error {
+		notices, err := reader.Notices(ctx, e)
+		if err != nil {
+			return err // wraps platform.ErrNotReady when the stored tree has not reached e
+		}
+		return send(ctx, notices)
+	},
+}
+```
+
+**Notes:**
+- Pass the error on as it is. The delivery loop can then see `platform.ErrNotReady`.
+- An event that the next event on its stream rejects gives no notice. A rejection gives `NoticeUndone`, which names the rejected event and no person.
+- An event type the reader does not know is an error. When you add a type, decide what notice it gives, or that it gives none.
+- A person added as a tree's root gets `NoticePlaced` too.
+- `NoticePlaced` names the sponsor the person was placed under. That can be someone other than the sponsor they waited for.
+- `Actor` is nil for an event saved before events recorded who asked.
+- Notices are worked out again on each delivery. The caller has to accept the same one twice.
+- Related: UC-PLATFORM-005, UC-NET-044, UC-NET-046, UC-OPS-001.
+
 ### UC-NET-049: Changing a streamline whole or not at all
 
 **Added:** Unreleased (MLM-1234)
@@ -1712,3 +1749,24 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 - A `StreamStep` read from JSON has exactly the keys its kind takes, or the read fails.
 - After `TREE_UNUSABLE`, drop the structure and build it again (UC-NET-039).
 - Related: UC-NET-037, UC-NET-039.
+
+### UC-NET-050: Giving a plan structure a permanent identity
+
+**Added:** Unreleased (MLM-774)
+**Files:** `schemas/compensation-plan.schema.json`, `internal/config/rules.go`, `engine/network-engine/src/config/structure_id.rs`
+
+**Problem:** A name cannot say whether a plan structure was renamed or replaced. A renamed structure has a new name. A new structure can reuse an old one.
+
+**Solution:** Every plan structure carries a required `id`. Go holds it as `config.PlanStructureID` and Rust as `PlanStructureId`. Neither is a plain UUID. This stops code from passing a saved tree's UUID in its place by mistake.
+
+**Usage:**
+```yaml
+structures:
+  - name: Team Bonus   # was "Primary"
+    id: 3f0c6a52-8d1e-4b7a-9c35-6e2f1a4d7b08   # unchanged by the rename
+    type: unilevel
+```
+
+**Notes:**
+- Nothing compares IDs between versions of a plan yet. Worker requests, saved results and carried volume still use the structure's name.
+- Keep the `id` in a rename and in a new version of the plan. A different plan started from a copy needs a new `id` for every structure.

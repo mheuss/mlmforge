@@ -544,8 +544,16 @@
     "StructureConfig": {
       "type": "object",
       "description": "A compensation structure definition. The type field determines which commission shape and additional fields are required.",
-      "required": ["name", "type"],
+      "required": ["id", "name", "type"],
       "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          },
+          "description": "Permanent identity of this structure. A lowercase hyphenated UUID, not all zeros, unique in the plan. Keep it when you rename the structure or write a new version of the plan. Give a new structure a new one. A different plan started from a copy needs a new one for every structure."
+        },
         "name": {
           "type": "string",
           "minLength": 1,

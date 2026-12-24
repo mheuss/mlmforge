@@ -103,6 +103,7 @@
       "type": "unilevel",
       "config": {
         "compression": null,
+        "id": "5a000000-0000-4000-8000-000000000001",
         "level_commission": {
           "broad_commission_percent": 0,
           "commissionable_depth": 5,
@@ -138,6 +139,7 @@
           "inactive_compression": true
         },
         "height": 2,
+        "id": "5a000000-0000-4000-8000-000000000002",
         "name": "Sales Board",
         "width": 2
       }

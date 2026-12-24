@@ -177,7 +177,7 @@ Significant technical decisions with context and rationale.
 
 ### ADR-012: Compensation Plan Configuration Storage
 
-**Status:** Accepted
+**Status:** Accepted. The amendment at the end supersedes part 1.
 
 **Context:** Compensation plan configuration is the primary customization surface for MLMForge. Plans define commission structures, rank hierarchies, bonus programs, qualification rules, and dozens of plan-type-specific options. This configuration surface will grow significantly as new plan types, bonus types, and options are added. The design principles commit to "configuration over code" where 90% of companies customize through data, not programming.
 
@@ -190,6 +190,8 @@ Significant technical decisions with context and rationale.
 3. **Go application layer owns the config pipeline.** YAML file (or admin UI input) → validate against schema → store in PostgreSQL → load from PostgreSQL → deserialize to Rust struct → pass across the subprocess boundary (StdioTransport). Validation, versioning, and persistence are Go responsibilities. The engine is a pure function of config + events.
 
 **Database schema shape:**
+
+Superseded. None of these tables was built. See the amendment at the end.
 
 | Table | Relational columns | JSONB |
 |-------|-------------------|-------|
@@ -208,7 +210,7 @@ Significant technical decisions with context and rationale.
 
 **Period binding:** New version activation takes effect at the next period boundary by default. An explicit `activate_immediately` override exists for corrections, requires admin confirmation, and leaves an audit trail.
 
-**Consequences:**
+**Consequences:** The amendment below changes four of these.
 - Adding new config options requires updating the Rust struct and YAML schema, not a database migration
 - Relational shell enables queries like "which plans use binary structures?" without parsing JSONB
 - Plan versioning is a new row with a bumped version number. JSONB configs are immutable snapshots.
@@ -219,6 +221,34 @@ Significant technical decisions with context and rationale.
 - Admin UI forms map to the relational entities. Detail editing works against JSONB within each entity.
 - Draft versions can be simulated against historical or synthetic data before activation
 - Trade-off: some config lives in JSONB without relational constraints. Validation must happen in the Go layer before storage.
+
+#### Amendment, 2026-12-23: a plan is one document
+
+This supersedes part 1 and its table. Parts 2 and 3 stand.
+
+The four tables were never built. None is planned. A plan is one document. `schemas/compensation-plan.schema.json` defines it. The Go pipeline checks it as a whole. In the engine, `CompensationPlan::validate` rechecks the rules that affect money. The plan hash covers all of the JSON that Go sends to `load_plan`.
+
+Nothing stores a plan yet. When something does, it stores the whole document. The reasons:
+
+- Active and archived versions are immutable. For one document, that is one rule about one value. For four tables, every write to a structure, rank or bonus row has to follow it.
+- A commission run pins its plan by hash. A plan kept in four tables has to be put back together in a fixed order before it can be hashed. Row order would then decide whether two hashes match.
+- The schema, the wire format, `load_plan` and both validators already take the plan as one value.
+
+A plan's status and its activation and archive dates do not go in the document. They change when a version is activated or archived. The document must stay the same then, because its hash identifies it. The document has no field for the plan's own version number either. Its `version` field is the schema version. Where the version number, status and dates are kept is not decided.
+
+Part 1 wanted tables so that a query could ask which plans use a binary structure. Data derived from the documents could answer that later. None has been built.
+
+A structure in a document has no primary key. Each one carries its identity in the document instead, as a required `id`. References inside the plan use the structure's name. The Go rules refuse a name that the plan does not have.
+
+Three consequences above no longer hold:
+
+- The relational shell answers queries without parsing JSONB.
+- Admin UI forms map to the relational entities, with detail editing in JSONB.
+- Plan versioning is a new row with a bumped version number. Each version is still its own immutable document. How its number is kept is not decided.
+
+The trade-off now covers the whole plan. No database constraint checks any part of it. Validation must therefore happen before storage.
+
+Where another consequence says JSONB, read it as the plan document.
 
 ### ADR-013: Commission Run Integrity and Mid-Period Plan Changes
 
@@ -484,6 +514,29 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 - `last_error` holds the text of the last failure. A row that moves from `failed` to `not_ready` keeps it.
 - The lock connection turns off `idle_session_timeout`. That setting needs Postgres 14 or later. The lock connection must be direct or session-pooled. A pooler must accept that startup parameter.
 
+**Cases (MLM-1314):** `operations-cases` is the first subscriber. It keeps one case for each person waiting for a place in a tree. Three contexts each own one part.
+
+| Context | Part |
+|---|---|
+| Platform | Delivers the events and says when a subscriber's last run finished |
+| Network Engine | Turns one saved event into notices. A notice says that a person was tanked, refused, placed or dropped, or that an earlier event was rejected |
+| Operations | Keeps cases and their history |
+
+- **Operations must never read tree payloads or tree tables.** `cmd/mlmforge` hands it notices.
+- A notice is worked out each time its event is delivered. No event is saved for it.
+- An event the stored tree has not reached is `not_ready`. An event that the next event on its stream rejects gives no notice.
+- An event type the notice reader does not know is an error. The event parks as `failed`. Later events for its tree wait behind it. Each run tries it again.
+- The case and its history entry are saved in one transaction. The history allows one entry per event, person and kind of notice. A notice handled twice changes nothing.
+- A person has at most one open case per tree. A case closes when the person is placed, added as the tree's root or dropped. It also closes when an admin withdraws it. Only a case that a refused placement opened can be withdrawn.
+- Rejecting the event that closed a case opens it again. It stays closed if the person has a newer open case in that tree.
+- An event that is handled after its own rejection closes no case. `case_events` holds the ID of each rejected event. A run that lost its lock can hand over a placement after another run handled its rejection. That placement then changes nothing. Handling a placement, drop or rejection notice locks the event's row before it reads any case. A placement and its rejection therefore wait for each other.
+- A placement, a new root or a drop closes only a case that an earlier event opened. Events delivered again from the start leave later cases alone.
+- A person placed at the first try has no case. If that placement is later rejected, they are in no tree and on no list.
+- Withdrawals exist only in the case tables.
+- **Rolling back migration 000017 loses every withdrawal.**
+- The rollback also deletes the saved position of `operations-cases`. After the migration is applied again, the next delivery makes the cases again from the saved events. They get new IDs. A case that an admin withdrew is open again, unless a later saved event closes it.
+- Nothing deletes a case. MLM-781 decides how long to keep them.
+
 ---
 
 ### ADR-029: HTTP API and Refusal Codes
@@ -560,7 +613,7 @@ Common patterns used in this codebase.
 | Financial | Go | `financial` | Payments, billing, wallet, accounting |
 | Identity & Access | Go | `identity` | Users, enrollment, RBAC |
 | Engagement | Go | `engagement` | Communications, events, CRM, media |
-| Operations | Go | `operations` | Reporting, CS, CMS, config, i18n |
+| Operations | Go | `operations` | Reporting, CS, CMS, config, i18n, cases of people waiting for a place |
 | Portals | Go | `portals` | Admin UI, distributor back office (thin API consumers) |
 | Platform | Go | `platform` | Runtime, jobs, config, event persistence, encryption, sessions, audit |
 

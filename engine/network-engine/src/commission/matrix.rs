@@ -141,6 +141,7 @@ mod tests {
 
     fn test_matrix_structure(width: u8, height: u8, max_depth: u8) -> MatrixStructureConfig {
         MatrixStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Matrix".to_string(),
             matrix_params: MatrixStructureParams {
                 width,

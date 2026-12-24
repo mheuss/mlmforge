@@ -3,8 +3,10 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/mlmforge/mlmforge/internal/dec"
@@ -59,35 +61,110 @@ func (p *Pipeline) validateSchema(yamlBytes []byte) []ValidationError {
 		}}
 	}
 
-	return flattenValidationErrors(verr)
+	return flattenValidationErrors(verr, doc)
 }
 
 // flattenValidationErrors walks the ValidationError tree and collects
 // leaf errors (those with no causes). Leaf nodes represent actual
 // constraint violations rather than intermediate groupings.
-func flattenValidationErrors(root *jsonschema.ValidationError) []ValidationError {
+func flattenValidationErrors(root *jsonschema.ValidationError, doc any) []ValidationError {
 	var result []ValidationError
-	collectLeafErrors(root, &result)
+	collectLeafErrors(root, doc, &result)
 	return result
 }
 
 // collectLeafErrors recursively walks the error tree. Errors with no
 // causes are leaf violations. Errors with causes are groupings that
 // wrap the real problems.
-func collectLeafErrors(ve *jsonschema.ValidationError, out *[]ValidationError) {
+func collectLeafErrors(ve *jsonschema.ValidationError, doc any, out *[]ValidationError) {
 	if len(ve.Causes) == 0 {
 		path := buildInstancePath(ve.InstanceLocation)
-		*out = append(*out, ValidationError{
-			Path:     path,
-			Code:     "schema_violation",
-			Message:  leafMessage(ve),
-			Severity: SeverityError,
-		})
+		messages, isID := structureIDMessages(ve, doc)
+		if !isID {
+			messages = []string{leafMessage(ve)}
+		}
+		for _, message := range messages {
+			*out = append(*out, ValidationError{
+				Path:     path,
+				Code:     "schema_violation",
+				Message:  message,
+				Severity: SeverityError,
+			})
+		}
 		return
 	}
 	for _, cause := range ve.Causes {
-		collectLeafErrors(cause, out)
+		collectLeafErrors(cause, doc, out)
 	}
+}
+
+// structureIDMessages returns the messages for a leaf violation of a plan
+// structure's id. It reports false for any other leaf.
+func structureIDMessages(ve *jsonschema.ValidationError, doc any) ([]string, bool) {
+	if strings.HasSuffix(ve.SchemaURL, "#/$defs/StructureConfig/properties/id") {
+		structure, id := structureAt(doc, ve.InstanceLocation)
+		if id == nil {
+			return []string{missingStructureID(structure)}, true
+		}
+		return []string{fmt.Sprintf("%s has %s; it takes a lowercase hyphenated UUID that is not all zeros", structure, givenID(id))}, true
+	}
+
+	required, ok := ve.ErrorKind.(*kind.Required)
+	if !ok || !strings.HasSuffix(ve.SchemaURL, "#/$defs/StructureConfig") || !slices.Contains(required.Missing, "id") {
+		return nil, false
+	}
+	structure, _ := structureAt(doc, ve.InstanceLocation)
+	messages := []string{missingStructureID(structure)}
+	others := slices.DeleteFunc(slices.Clone(required.Missing), func(name string) bool { return name == "id" })
+	if len(others) > 0 {
+		rest := *ve
+		rest.ErrorKind = &kind.Required{Missing: others}
+		messages = append(messages, rest.Error())
+	}
+	return messages, true
+}
+
+// givenID describes a refused structure id for a message.
+func givenID(id any) string {
+	switch v := id.(type) {
+	case string:
+		return "`id` " + quoteKey(v)
+	case json.Number, bool:
+		return fmt.Sprintf("`id` %v", v)
+	case []any:
+		// Aliases can make a short list very long when it is written out.
+		return "a list as its `id`"
+	case map[string]any:
+		return "a mapping as its `id`"
+	case time.Time:
+		return "a date as its `id`"
+	default:
+		return "an `id` that is not text"
+	}
+}
+
+func missingStructureID(structure string) string {
+	return structure + " has no `id`. If an earlier version of this plan has this structure, copy its `id`. If the structure is new, give it a new UUID."
+}
+
+// structureAt describes the plan structure a location points into, by name
+// when it has one and by position when it does not. It also returns its id.
+func structureAt(doc any, location []string) (string, any) {
+	if len(location) < 2 {
+		return "a structure", nil
+	}
+	described := fmt.Sprintf("structures[%s]", location[1])
+	plan, _ := doc.(map[string]any)
+	structures, _ := plan["structures"].([]any)
+	i, err := strconv.Atoi(location[1])
+	if err != nil || i >= len(structures) {
+		return described, nil
+	}
+	structure, _ := structures[i].(map[string]any)
+	if name, _ := structure["name"].(string); name != "" {
+		described = "structure " + quoteKey(name)
+	}
+	return described, structure["id"]
 }
 
 // leafMessage returns the message to report for a leaf schema violation.

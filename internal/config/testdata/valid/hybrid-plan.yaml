@@ -80,6 +80,7 @@ commission_eligibility:
 
 structures:
   - name: UniTeam
+    id: 5a000000-0000-4000-8000-000000000001
     type: unilevel
     commission:
       commissionable_depth: 5
@@ -99,6 +100,7 @@ structures:
           "5": 0.02
 
   - name: PowerLeg
+    id: 5a000000-0000-4000-8000-000000000002
     type: binary
     commission:
       mode: pairing

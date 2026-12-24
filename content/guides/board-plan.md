@@ -16,6 +16,7 @@ Board plan is a cycling variant of matrix. Small fixed-size matrices fill with d
 ```yaml
 structures:
   - name: Sales Board
+    id: 3f0c6a52-8d1e-4b7a-9c35-6e2f1a4d7b08
     type: board_plan
     structure:
       width: 2
@@ -30,9 +31,14 @@ structures:
         stall_threshold_periods: 3
         inactive_compression: true
   - name: Sponsor Tree
+    id: b7e94d10-52c6-4f3b-8a1d-0c9e7f6a2d41
     type: unilevel
     # ... unilevel config required
 ```
+
+Each structure has a permanent `id`. Keep it when you rename the structure or write a new version of the plan. Give a new structure a new UUID. When you copy a plan to start a different one, give every structure a new UUID.
+
+Saved results and carried volume are still stored under the structure's name. A rename does not move them yet, even when the `id` stays the same.
 
 ### Dimension Caps
 

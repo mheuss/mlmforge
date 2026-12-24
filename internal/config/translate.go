@@ -102,13 +102,13 @@ func translateStructureConfig(s *StructureConfig) (map[string]any, error) {
 }
 
 // translateUnilevelConfig builds the config for a unilevel structure.
-// Rust expects: name, level_commission, compression, pass_up.
 func translateUnilevelConfig(s *StructureConfig) (map[string]any, error) {
 	c, ok := s.resolvedCommission.(*UnilevelCommission)
 	if !ok {
 		return nil, fmt.Errorf("expected *UnilevelCommission, got %T", s.resolvedCommission)
 	}
 	return map[string]any{
+		"id":               s.ID,
 		"name":             s.Name,
 		"level_commission": buildLevelCommission(c.BroadCommissionPercent, c.VolumeToDollarMultiplier, c.CommissionableDepth, c.RateTable),
 		"compression":      c.Compression,
@@ -117,7 +117,6 @@ func translateUnilevelConfig(s *StructureConfig) (map[string]any, error) {
 }
 
 // translateBinaryConfig builds the config for a binary structure.
-// Rust expects: name, binary_commission (with externally tagged mode).
 func translateBinaryConfig(s *StructureConfig) (map[string]any, error) {
 	c, ok := s.resolvedCommission.(*BinaryCommission)
 	if !ok {
@@ -128,6 +127,7 @@ func translateBinaryConfig(s *StructureConfig) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{
+		"id":                s.ID,
 		"name":              s.Name,
 		"binary_commission": bc,
 	}, nil
@@ -160,13 +160,13 @@ func translateBinaryCommission(c *BinaryCommission) (map[string]any, error) {
 }
 
 // translateMatrixConfig builds the config for a matrix structure.
-// Rust expects: name, matrix_params, level_commission, compression, pruning.
 func translateMatrixConfig(s *StructureConfig) (map[string]any, error) {
 	c, ok := s.resolvedCommission.(*MatrixCommission)
 	if !ok {
 		return nil, fmt.Errorf("expected *MatrixCommission, got %T", s.resolvedCommission)
 	}
 	return map[string]any{
+		"id":               s.ID,
 		"name":             s.Name,
 		"matrix_params":    s.Structure,
 		"level_commission": buildLevelCommission(c.BroadCommissionPercent, c.VolumeToDollarMultiplier, c.CommissionableDepth, c.RateTable),
@@ -176,13 +176,13 @@ func translateMatrixConfig(s *StructureConfig) (map[string]any, error) {
 }
 
 // translateStairstepConfig builds the config for a stairstep structure.
-// Rust expects: name, level_commission, compression, breakaway.
 func translateStairstepConfig(s *StructureConfig) (map[string]any, error) {
 	c, ok := s.resolvedCommission.(*StairstepCommission)
 	if !ok {
 		return nil, fmt.Errorf("expected *StairstepCommission, got %T", s.resolvedCommission)
 	}
 	return map[string]any{
+		"id":               s.ID,
 		"name":             s.Name,
 		"level_commission": buildLevelCommission(c.BroadCommissionPercent, c.VolumeToDollarMultiplier, c.CommissionableDepth, c.RateTable),
 		"compression":      c.Compression,
@@ -191,8 +191,6 @@ func translateStairstepConfig(s *StructureConfig) (map[string]any, error) {
 }
 
 // translateGenerationConfig builds the config for a generation structure.
-// Rust expects: name, level_commission (optional), compression, generation_commission,
-// level_commissions_enabled.
 func translateGenerationConfig(s *StructureConfig) (map[string]any, error) {
 	c, ok := s.resolvedCommission.(*GenerationCommission)
 	if !ok {
@@ -205,6 +203,7 @@ func translateGenerationConfig(s *StructureConfig) (map[string]any, error) {
 	}
 
 	return map[string]any{
+		"id":                        s.ID,
 		"name":                      s.Name,
 		"level_commission":          levelCommission,
 		"compression":               c.Compression,
@@ -214,7 +213,6 @@ func translateGenerationConfig(s *StructureConfig) (map[string]any, error) {
 }
 
 // translateStreamlineConfig builds the config for a streamline structure.
-// Rust expects: name, streamline_commission (with dynamic_compression as Vec).
 func translateStreamlineConfig(s *StructureConfig) (map[string]any, error) {
 	c, ok := s.resolvedCommission.(*StreamlineCommission)
 	if !ok {
@@ -225,13 +223,13 @@ func translateStreamlineConfig(s *StructureConfig) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{
+		"id":                    s.ID,
 		"name":                  s.Name,
 		"streamline_commission": sc,
 	}, nil
 }
 
 // translateBoardPlanConfig builds the config for a board plan structure.
-// Rust expects: name, width, height, board_cycling.
 func translateBoardPlanConfig(s *StructureConfig) (map[string]any, error) {
 	c, ok := s.resolvedCommission.(*BoardPlanCommission)
 	if !ok {
@@ -241,6 +239,7 @@ func translateBoardPlanConfig(s *StructureConfig) (map[string]any, error) {
 		return nil, fmt.Errorf("board plan structure %q requires width and height but Structure is nil", s.Name)
 	}
 	cfg := map[string]any{
+		"id":            s.ID,
 		"name":          s.Name,
 		"width":         s.Structure.Width,
 		"height":        s.Structure.Height,

@@ -791,6 +791,21 @@ func (s *MemoryTreeStore) TankEnrollment(ctx context.Context, treeID, userID str
 	return time.Time{}, false, nil
 }
 
+func (s *MemoryTreeStore) TankedBy(ctx context.Context, treeID, eventID string) ([]TankedUser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	treeID, eventID = uuidKey(treeID), uuidKey(eventID)
+	var out []TankedUser
+	for _, row := range s.tank {
+		if row.treeID == treeID && row.enteredByEventID == eventID {
+			out = append(out, TankedUser{UserID: row.userID, SponsorID: copyPointer(row.sponsorID), EnrolledAt: row.enrolledAt.UTC()})
+		}
+	}
+	slices.SortFunc(out, func(a, b TankedUser) int { return strings.Compare(a.UserID, b.UserID) })
+	return out, nil
+}
+
 func (s *MemoryTreeStore) SponsorOf(ctx context.Context, treeID, userID string) (string, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return "", false, err

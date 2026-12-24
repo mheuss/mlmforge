@@ -20,7 +20,7 @@ type subscriberFor func(pool *pgxpool.Pool) platform.Subscriber
 
 // newEventsCmd builds the events command group with every subscriber this binary delivers to.
 func newEventsCmd() *cobra.Command {
-	return newEventsCmdWith(nil)
+	return newEventsCmdWith([]subscriberFor{newCaseSubscriber})
 }
 
 // newEventsCmdWith builds the events command group over a list of subscribers.
@@ -42,13 +42,13 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 	return &cobra.Command{
 		Use:   "deliver",
 		Short: "Run one delivery of saved events for each subscriber, then exit",
-		Long: "Retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
+		Long: "The subscriber is " + caseSubscriberName + ". It opens and closes the cases that mlmforge cases lists.\n\n" +
+			"The command retries each subscriber's parked events, hands it the saved events it has not reached yet, and exits. Run it from cron.\n\n" +
 			"An event a subscriber cannot handle is parked, and later events for the same tree are parked behind it. " +
 			"Other trees continue. For each subscriber whose run finishes, it prints every event still parked, with the first line of its last error. A skipped subscriber prints none. " +
 			"The whole error is in event_deliveries_parked.last_error. After a panic it holds the stack trace.\n\n" +
 			"Exits 1 when a subscriber it ran has a parked event in the failed state, when that subscriber's run could not finish, or on any other error. " +
-			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code. " +
-			"With no subscriber registered, it delivers nothing and exits 0.\n\n" +
+			"Exits 0 otherwise. A subscriber that another run is working on is skipped, which does not change the exit code.\n\n" +
 			"The first SIGINT or SIGTERM asks the run to stop and prints a notice on stderr. The next run continues from the saved position. " +
 			"A signal sent after the notice ends the process at once, even when a subscriber has not returned. One sent before it can be lost. " +
 			"When a script runs the command in the background, use SIGTERM both times. A second SIGINT can do nothing there.\n\n" +
@@ -61,10 +61,6 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if len(subscribers) == 0 {
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No subscriber is registered. Nothing was delivered.")
-				return nil
-			}
 			target, err := resolveDBURL(*dbURL)
 			if err != nil {
 				return err
@@ -78,7 +74,7 @@ func newEventsDeliverCmd(dbURL *string, subscribers []subscriberFor) *cobra.Comm
 
 // deliverEvents runs one delivery per subscriber until ctx ends, and prints what each run did.
 func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarget, subscribers []subscriberFor) error {
-	pool, err := openTreePool(ctx, target.url, nil, platform.CountPoolConns)
+	pool, err := connectPool(ctx, target, platform.CountPoolConns)
 	if err != nil {
 		return err
 	}
@@ -89,9 +85,6 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarge
 			pool.Close()
 		}
 	}()
-	if err := platform.TimeConnect(ctx, target.url, func() error { return pool.Ping(ctx) }); err != nil {
-		return connectError(fmt.Errorf("connect to the database: %w", err), target)
-	}
 	deliverer := platform.NewDeliverer(platform.NewPostgresEventStore(pool), pool, target.url)
 	subs := make([]platform.Subscriber, 0, len(subscribers))
 	names := make(map[string]bool, len(subscribers))
@@ -124,6 +117,20 @@ func deliverEvents(ctx context.Context, stdout, stderr io.Writer, target dbTarge
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// connectPool opens a pool to target and checks that it can reach the database.
+// configure can change the pool's settings.
+func connectPool(ctx context.Context, target dbTarget, configure ...func(*pgxpool.Config)) (*pgxpool.Pool, error) {
+	pool, err := openTreePool(ctx, target.url, nil, configure...)
+	if err != nil {
+		return nil, err
+	}
+	if err := platform.TimeConnect(ctx, target.url, func() error { return pool.Ping(ctx) }); err != nil {
+		pool.Close()
+		return nil, connectError(fmt.Errorf("connect to the database: %w", err), target)
+	}
+	return pool, nil
 }
 
 // printDelivery prints what one run reported.

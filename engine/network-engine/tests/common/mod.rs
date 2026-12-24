@@ -83,6 +83,7 @@ pub fn build_unilevel_plan_with_eligibility(
     rate_table.insert("member".to_string(), rates);
 
     let structure = UnilevelStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test".to_string(),
         level_commission: LevelCommissionConfig {
             broad_commission_percent: d!(0.40),
@@ -120,6 +121,7 @@ pub fn build_unilevel_plan_with_pass_up(
     rate_table.insert("member".to_string(), rates);
 
     let structure = UnilevelStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test".to_string(),
         level_commission: LevelCommissionConfig {
             broad_commission_percent: d!(0.40),
@@ -145,6 +147,7 @@ pub fn build_unilevel_plan_with_pass_up(
 /// Build a binary plan with default pairing config for property tests.
 pub fn build_binary_plan(pairing: PairingConfig) -> (CompensationPlan, BinaryStructureConfig) {
     let structure = BinaryStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test Binary".to_string(),
         binary_commission: BinaryCommissionConfig {
             volume_to_dollar_multiplier: None,
@@ -182,6 +185,7 @@ pub fn build_binary_cycle_step_plan(
     config: CycleStepConfig,
 ) -> (CompensationPlan, BinaryStructureConfig) {
     let structure = BinaryStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test Binary".to_string(),
         binary_commission: BinaryCommissionConfig {
             volume_to_dollar_multiplier: None,
@@ -218,6 +222,7 @@ pub fn build_two_rank_unilevel_plan(
     }
 
     let structure = UnilevelStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test".to_string(),
         level_commission: LevelCommissionConfig {
             broad_commission_percent: d!(0.40),
@@ -278,6 +283,7 @@ pub fn build_stairstep_plan_with_eligibility(
     }
 
     let structure = StairstepStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test".to_string(),
         level_commission: LevelCommissionConfig {
             broad_commission_percent: d!(0.40),
@@ -339,6 +345,7 @@ pub fn build_multi_tier_stairstep_plan(
     }
 
     let structure = StairstepStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test".to_string(),
         level_commission: LevelCommissionConfig {
             broad_commission_percent: d!(0.40),
@@ -407,6 +414,7 @@ pub fn build_generation_plan_with_eligibility(
     }
 
     let structure = GenerationStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Generation".to_string(),
         level_commission: None,
         compression: None,
@@ -463,6 +471,7 @@ pub fn build_same_rank_generation_plan(
     }
 
     let structure = GenerationStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Generation".to_string(),
         level_commission: None,
         compression: None,
@@ -533,6 +542,7 @@ pub fn build_matrix_plan_with_eligibility(
     rate_table.insert("member".to_string(), rates);
 
     let structure = MatrixStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test".to_string(),
         matrix_params: MatrixStructureParams {
             width,
@@ -582,6 +592,7 @@ pub fn build_two_rank_matrix_plan(
     }
 
     let structure = MatrixStructureConfig {
+        id: network_engine::test_support::plan_structure_id(1),
         name: "Test".to_string(),
         matrix_params: MatrixStructureParams {
             width,

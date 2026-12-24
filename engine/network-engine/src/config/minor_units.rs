@@ -170,6 +170,7 @@ mod tests {
 
     fn usd_plan() -> CompensationPlan {
         let structure = StructureConfig::Unilevel(UnilevelStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "U".to_string(),
             level_commission: LevelCommissionConfig {
                 broad_commission_percent: d!(0.40),
@@ -243,6 +244,7 @@ mod tests {
 
     fn pairing(cap: Option<AuthoredDec>) -> StructureConfig {
         StructureConfig::Binary(BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "B".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -260,6 +262,7 @@ mod tests {
 
     fn cycle_step(cap: Option<AuthoredDec>, amount: AuthoredDec) -> StructureConfig {
         StructureConfig::Binary(BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "B".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -279,6 +282,7 @@ mod tests {
 
     fn board(cycle_commission: AuthoredDec) -> StructureConfig {
         StructureConfig::BoardPlan(BoardPlanStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "P".to_string(),
             width: 2,
             height: 2,
@@ -296,6 +300,7 @@ mod tests {
 
     fn stairstep(min_override: MinOverride) -> StructureConfig {
         StructureConfig::Stairstep(StairstepStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "S".to_string(),
             level_commission: level(),
             compression: None,

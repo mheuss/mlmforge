@@ -94,4 +94,4 @@ Users can qualify for additional structures after enrollment. If a distributor l
 - **Single place for enrollment logic.** The entire workflow lives in one orchestrator. No tracing events across contexts to understand what happens.
 - **Policy as configuration.** Adding a new enrollment policy (like a free trial with 30-day deferred payment) is a configuration change, not a code change to Financial or Network Engine.
 - **Qualification gates are extensible.** New placement requirements (like completing a training module) can be added as new requirement types without changing the placement interface.
-- **Holding tank UX.** Sponsors and admins manage pending placements through their dashboard. `GetPendingPlacements` returns all pending placements across all structures for a sponsor.
+- **Holding tank UX.** For now, only site admins see pending placements, through `mlmforge cases list`. Sponsors get a list of their own later. `GetPendingPlacements` returns all pending placements across all structures for a sponsor.

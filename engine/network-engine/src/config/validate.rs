@@ -15,8 +15,8 @@
 //! multipliers positive, per-period caps and per-leg rank caps non-negative,
 //! breakaway tiers non-empty and `<= 255`, matrix
 //! parameters the engine can actually run (`width >= 2`, breadth-first
-//! spillover only), and structure names unique across the plan so name-based
-//! lookup is unambiguous.
+//! spillover only), structure names unique across the plan so name-based
+//! lookup is unambiguous, and structure IDs unique across the plan.
 //!
 //! Streamline `dynamic_compression` is checked too: non-empty, a contiguous
 //! ascending run from 1, and no longer than `commissionable_depth` (HEU-612).
@@ -41,7 +41,7 @@ use super::rank::{LegPredicate, RankQualification, StructureQualification};
 use super::stairstep::{BreakawayConfig, MinOverride, OverrideMode, OverrideStrategy};
 use super::streamline::StreamlineCommissionConfig;
 use super::volume::VolumeConfig;
-use super::{CompensationPlan, StructureConfig};
+use super::{CompensationPlan, PlanStructureId, StructureConfig};
 use crate::decimal::{AuthoredDec, Dec};
 
 // --- numeric helpers ------------------------------------------------------
@@ -124,6 +124,7 @@ impl CompensationPlan {
         self.check_base_rank_requires_nothing()?;
         self.check_per_leg_caps()?;
         self.check_unique_structure_names()?;
+        self.check_unique_structure_ids()?;
         for structure in &mut self.structures {
             structure.validate()?;
         }
@@ -337,6 +338,20 @@ impl CompensationPlan {
         }
         Ok(())
     }
+
+    /// Reject a plan whose structures do not have distinct IDs.
+    fn check_unique_structure_ids(&self) -> Result<(), String> {
+        let mut names = HashMap::with_capacity(self.structures.len());
+        for structure in &self.structures {
+            let (id, name) = (structure.id(), structure.name());
+            if let Some(first) = names.insert(id, name) {
+                return Err(format!(
+                    "structures: '{first}' and '{name}' have the same id, {id}"
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl StructureConfig {
@@ -385,6 +400,18 @@ impl StructureConfig {
             StructureConfig::Generation(c) => &c.name,
             StructureConfig::Streamline(c) => &c.name,
             StructureConfig::BoardPlan(c) => &c.name,
+        }
+    }
+
+    fn id(&self) -> PlanStructureId {
+        match self {
+            StructureConfig::Unilevel(c) => c.id,
+            StructureConfig::Binary(c) => c.id,
+            StructureConfig::Matrix(c) => c.id,
+            StructureConfig::Stairstep(c) => c.id,
+            StructureConfig::Generation(c) => c.id,
+            StructureConfig::Streamline(c) => c.id,
+            StructureConfig::BoardPlan(c) => c.id,
         }
     }
 }
@@ -1049,6 +1076,7 @@ mod tests {
 
     fn named_streamline(name: &str) -> StructureConfig {
         StructureConfig::Streamline(StreamlineStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: name.to_string(),
             streamline_commission: StreamlineCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -1065,6 +1093,7 @@ mod tests {
 
     fn named_unilevel(name: &str) -> StructureConfig {
         StructureConfig::Unilevel(UnilevelStructureConfig {
+            id: crate::test_support::plan_structure_id(2),
             name: name.to_string(),
             level_commission: level_config(d!(0.40), None, d!(0.05)),
             compression: None,
@@ -1085,6 +1114,7 @@ mod tests {
         level: Option<LevelCommissionConfig>,
     ) -> StructureConfig {
         StructureConfig::Generation(GenerationStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: name.to_string(),
             level_commission: level,
             compression: None,
@@ -1249,6 +1279,22 @@ mod tests {
         // the Go pipeline loads an ambiguous plan.
         let mut plan = plan_with_structures(vec![named_streamline("main"), named_unilevel("main")]);
         assert!(plan.validate().is_err());
+    }
+
+    #[test]
+    fn plan_rejects_two_structures_sharing_an_id() {
+        let mut plan = plan_with_structures(vec![
+            named_streamline("stream"),
+            named_unilevel("uni"),
+            named_unilevel("copy"),
+        ]);
+        assert_eq!(
+            plan.validate(),
+            Err(
+                "structures: 'uni' and 'copy' have the same id, 5a000000-0000-4000-8000-000000000002"
+                    .to_string()
+            )
+        );
     }
 
     #[test]

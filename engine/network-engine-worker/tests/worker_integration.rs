@@ -401,6 +401,7 @@ const TEST_PLAN_JSON: &str = r#"{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Test",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -813,6 +814,219 @@ fn load_plan_rejects_unsupported_version() {
     );
     drop(worker.stdin.take());
     worker.wait().unwrap();
+}
+
+/// `TEST_PLAN_JSON` with the structure's `id` entry replaced by `entry`.
+fn plan_with_id_entry(entry: &str) -> String {
+    let plan = TEST_PLAN_JSON.replace(r#""id": "5a000000-0000-4000-8000-000000000001","#, entry);
+    assert_ne!(
+        plan, TEST_PLAN_JSON,
+        "replacing the id entry left the plan unchanged"
+    );
+    plan
+}
+
+/// Loads `plan` in a new worker and returns the refusal's code and message.
+fn load_plan_refusal(plan: &str) -> (String, String) {
+    let mut worker = common::spawn_worker();
+    let resp = send_load_plan(&mut worker, plan);
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["ok"], false, "response: {resp}");
+    let text = |key: &str| parsed["error"][key].as_str().unwrap().to_string();
+    (text("code"), text("message"))
+}
+
+#[test]
+fn load_plan_names_the_structure_that_has_no_id() {
+    for entry in ["", r#""id": null,"#] {
+        let (code, message) = load_plan_refusal(&plan_with_id_entry(entry));
+        assert_eq!(code, "INVALID_PLAN");
+        assert_eq!(
+            message,
+            "plan failed validation: structure \"Test\" has no `id`. If an earlier version of \
+             this plan has this structure, copy its `id`. If the structure is new, give it a new \
+             UUID."
+        );
+    }
+}
+
+#[test]
+fn load_plan_gives_the_position_of_a_structure_with_no_id_and_no_name() {
+    let mut plan: serde_json::Value = serde_json::from_str(STREAMLINE_TEST_PLAN_JSON).unwrap();
+    let config = plan["structures"][1]["config"].as_object_mut().unwrap();
+    config.remove("id");
+    config.remove("name");
+    let (code, message) = load_plan_refusal(&plan.to_string());
+    assert_eq!(code, "INVALID_PLAN");
+    assert!(
+        message.starts_with("plan failed validation: structures[1] has no `id`. "),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn load_plan_quotes_an_id_that_is_not_a_canonical_uuid() {
+    for id in [
+        r#""5A000000-0000-4000-8000-00000000000B""#,
+        r#""5a00000000004000800000000000000b""#,
+        r#""{5a000000-0000-4000-8000-00000000000b}""#,
+        r#""urn:uuid:5a000000-0000-4000-8000-00000000000b""#,
+        r#""00000000-0000-0000-0000-000000000000""#,
+        r#""""#,
+        "7",
+    ] {
+        let (code, message) = load_plan_refusal(&plan_with_id_entry(&format!(r#""id": {id},"#)));
+        assert_eq!(code, "INVALID_PLAN");
+        assert_eq!(
+            message,
+            format!(
+                "plan failed validation: structure \"Test\" has `id` {id}; it takes a lowercase \
+                 hyphenated UUID that is not all zeros"
+            )
+        );
+    }
+}
+
+#[test]
+fn load_plan_shows_an_invisible_character_in_an_id() {
+    let (code, message) = load_plan_refusal(&plan_with_id_entry(
+        "\"id\": \"5a000000-0000-4000-8000-000000000001\u{200b}\",",
+    ));
+    assert_eq!(code, "INVALID_PLAN");
+    assert!(
+        message.contains(r#"has `id` "5a000000-0000-4000-8000-000000000001\u{200b}"; it takes"#),
+        "message: {message}"
+    );
+}
+
+/// `STREAMLINE_TEST_PLAN_JSON` as a value, with the `id` of each structure
+/// removed.
+fn two_structures_without_ids() -> serde_json::Value {
+    let mut plan: serde_json::Value = serde_json::from_str(STREAMLINE_TEST_PLAN_JSON).unwrap();
+    for structure in plan["structures"].as_array_mut().unwrap() {
+        structure["config"].as_object_mut().unwrap().remove("id");
+    }
+    plan
+}
+
+#[test]
+fn load_plan_names_the_first_of_two_structures_with_no_id() {
+    let (_, message) = load_plan_refusal(&two_structures_without_ids().to_string());
+    assert!(
+        message.starts_with("plan failed validation: structure \"TestStreamline\" has no `id`. "),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn load_plan_gives_the_position_of_a_structure_whose_name_is_empty() {
+    let mut plan = two_structures_without_ids();
+    plan["structures"][0]["config"]["name"] = "".into();
+    let (_, message) = load_plan_refusal(&plan.to_string());
+    assert!(
+        message.starts_with("plan failed validation: structures[0] has no `id`. "),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn load_plan_names_a_structure_with_no_id_before_another_fault() {
+    let mut plan = two_structures_without_ids();
+    assert!(plan.as_object_mut().unwrap().remove("period").is_some());
+    let (_, message) = load_plan_refusal(&plan.to_string());
+    assert!(
+        message.contains("structure \"TestStreamline\" has no `id`"),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn load_plan_still_refuses_a_missing_id_beside_a_structure_it_cannot_read() {
+    let mut plan = two_structures_without_ids();
+    plan["structures"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("config");
+    let (code, message) = load_plan_refusal(&plan.to_string());
+    assert_eq!(code, "INVALID_PLAN");
+    assert!(
+        message.contains("structures[0]") && message.contains("missing field `id`"),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn load_plan_says_it_takes_a_plan_when_given_something_else() {
+    for params in ["null", "[]"] {
+        let (code, message) = load_plan_refusal(params);
+        assert_eq!(code, "INVALID_PLAN");
+        assert!(
+            message.contains("expected a compensation plan"),
+            "message: {message}"
+        );
+    }
+}
+
+#[test]
+fn load_plan_refuses_a_structure_that_holds_the_id_key_twice() {
+    let (code, message) = load_plan_refusal(&plan_with_id_entry(
+        r#""id": "5a000000-0000-4000-8000-000000000001", "id": "5a000000-0000-4000-8000-000000000002","#,
+    ));
+    assert_eq!(code, "INVALID_PLAN");
+    assert!(
+        message.contains("duplicate field `id`"),
+        "message: {message}"
+    );
+}
+
+#[test]
+fn load_plan_refuses_two_structures_with_one_id() {
+    let plan = STREAMLINE_TEST_PLAN_JSON.replace(
+        "5a000000-0000-4000-8000-000000000002",
+        "5a000000-0000-4000-8000-000000000001",
+    );
+    let (code, message) = load_plan_refusal(&plan);
+    assert_eq!(code, "INVALID_PLAN");
+    assert_eq!(
+        message,
+        "plan failed validation: structures: 'TestStreamline' and 'TestUnilevel' have the same \
+         id, 5a000000-0000-4000-8000-000000000001"
+    );
+}
+
+#[test]
+fn load_plan_reports_the_version_of_a_later_plan_that_has_no_id() {
+    let plan = plan_with_id_entry("").replace(r#""version": 2"#, r#""version": 3"#);
+    let (code, message) = load_plan_refusal(&plan);
+    assert_eq!(code, "UNSUPPORTED_PLAN_VERSION");
+    assert!(message.contains("version 3"), "message: {message}");
+}
+
+#[test]
+fn load_plan_reports_an_unreadable_version_before_a_missing_id() {
+    for (version, problem) in [
+        ("", "missing field `version`"),
+        (r#""version": "3","#, "version: invalid type: string \"3\""),
+        (
+            r#""version": 3.0,"#,
+            "version: invalid type: floating point `3.0`",
+        ),
+    ] {
+        let without_id = plan_with_id_entry("");
+        let plan = without_id.replace(r#""version": 2,"#, version);
+        assert_ne!(
+            plan, without_id,
+            "replacing the version entry left the plan unchanged"
+        );
+        let (code, message) = load_plan_refusal(&plan);
+        assert_eq!(code, "INVALID_PLAN");
+        assert!(
+            message.starts_with(&format!("failed to deserialize plan: {problem}")),
+            "message: {message}"
+        );
+    }
 }
 
 #[test]
@@ -1834,6 +2048,7 @@ const BINARY_PLAN_JSON: &str = r#"{
         {
             "type": "binary",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "BinaryCalc",
                 "binary_commission": {
                     "volume_to_dollar_multiplier": null,
@@ -2440,6 +2655,7 @@ const MP_BINARY_PLAN_JSON: &str = r#"{
         {
             "type": "binary",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "MPBinary",
                 "binary_commission": {
                     "volume_to_dollar_multiplier": null,
@@ -2724,6 +2940,7 @@ const PASS_UP_PLAN_JSON: &str = r#"{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "PassUpTest",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -2991,6 +3208,7 @@ const STREAMLINE_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "streamline",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "TestStreamline",
                 "streamline_commission": {
                     "volume_to_dollar_multiplier": 1.0,
@@ -3005,6 +3223,7 @@ const STREAMLINE_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000002",
                 "name": "TestUnilevel",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -3375,6 +3594,7 @@ const BOARD_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "TestUnilevel",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -3388,6 +3608,7 @@ const BOARD_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "board_plan",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000002",
                 "name": "BoardTest",
                 "width": 2,
                 "height": 2,
@@ -4545,6 +4766,7 @@ fn load_plan_rejects_duplicate_structure_names() {
         r#"{
             "type": "unilevel",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000003",
                 "name": "TestStreamline",
                 "level_commission": {
                     "broad_commission_percent": 0.40,
@@ -5020,6 +5242,7 @@ const RANK_TEST_PLAN_JSON: &str = r#"{
     "version": 2,
     "structures": [
         {"type": "unilevel", "config": {
+            "id": "5a000000-0000-4000-8000-000000000001",
             "name": "Test",
             "level_commission": {
                 "broad_commission_percent": 0.4,
@@ -5319,6 +5542,7 @@ fn load_plan_refuses_a_base_rank_with_a_requirement() {
 fn base_only_structure_plan() -> String {
     let mut plan: serde_json::Value = serde_json::from_str(RANK_TEST_PLAN_JSON).unwrap();
     let mut other = plan["structures"][0].clone();
+    other["config"]["id"] = serde_json::json!("5a000000-0000-4000-8000-000000000002");
     other["config"]["name"] = serde_json::json!("Other");
     plan["structures"].as_array_mut().unwrap().push(other);
     plan["ranks"][0]["qualification"]["structures"][0]["structure"] = serde_json::json!("Other");
@@ -5477,6 +5701,7 @@ const WINDOWED_RANK_TEST_PLAN_JSON: &str = r#"{
     "version": 2,
     "structures": [
         {"type": "unilevel", "config": {
+            "id": "5a000000-0000-4000-8000-000000000001",
             "name": "Test",
             "level_commission": {
                 "broad_commission_percent": 0.4,
@@ -5759,6 +5984,7 @@ const MATRIX_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "matrix",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Test",
                 "matrix_params": { "width": 3, "height": 3, "spillover_direction": "breadth_first" },
                 "level_commission": {
@@ -6149,6 +6375,7 @@ const STAIRSTEP_TEST_PLAN_JSON: &str = r#"{
         {
             "type": "stairstep",
             "config": {
+                "id": "5a000000-0000-4000-8000-000000000001",
                 "name": "Test",
                 "level_commission": {
                     "broad_commission_percent": 0.40,

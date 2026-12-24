@@ -743,6 +743,7 @@ mod tests {
         let plan = crate::commission::test_helpers::build_test_plan(
             crate::commission::test_helpers::default_eligibility(),
             crate::config::StructureConfig::Unilevel(crate::config::UnilevelStructureConfig {
+                id: crate::test_support::plan_structure_id(1),
                 name: "Test".to_string(),
                 level_commission: crate::config::commission::LevelCommissionConfig {
                     broad_commission_percent: d!(0.40),
@@ -766,6 +767,7 @@ mod tests {
         let mut plan = crate::commission::test_helpers::build_test_plan(
             crate::commission::test_helpers::default_eligibility(),
             crate::config::StructureConfig::Unilevel(crate::config::UnilevelStructureConfig {
+                id: crate::test_support::plan_structure_id(1),
                 name: "Test".to_string(),
                 level_commission: crate::config::commission::LevelCommissionConfig {
                     broad_commission_percent: d!(0.40),

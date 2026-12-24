@@ -678,6 +678,7 @@ mod tests {
 
     fn test_binary_structure() -> BinaryStructureConfig {
         BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -959,6 +960,7 @@ mod tests {
 
     fn volume_ratio_structure() -> BinaryStructureConfig {
         BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -1055,6 +1057,7 @@ mod tests {
 
     fn capped_structure(cap: AuthoredDec) -> BinaryStructureConfig {
         BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -1186,6 +1189,7 @@ mod tests {
 
     fn net_off_structure() -> BinaryStructureConfig {
         BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -1281,6 +1285,7 @@ mod tests {
 
     fn carry_forward_structure() -> BinaryStructureConfig {
         BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -1375,6 +1380,7 @@ mod tests {
     #[test]
     fn carry_forward_cap_clamps_excess() {
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -1960,6 +1966,7 @@ mod tests {
         volume_after_cycle: VolumeAfterPayout,
     ) -> BinaryStructureConfig {
         BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -2807,6 +2814,7 @@ mod tests {
             },
         ];
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -3001,6 +3009,7 @@ mod tests {
             },
         ];
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -3078,6 +3087,7 @@ mod tests {
             },
         ];
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -3178,6 +3188,7 @@ mod tests {
             },
         ];
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -3520,6 +3531,7 @@ mod tests {
             .unwrap();
 
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -3653,6 +3665,7 @@ mod tests {
         let tree = multi_position_tree();
 
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -3741,6 +3754,7 @@ mod tests {
     ) -> Result<BinaryCalculationResult, CalculationError> {
         let tree = multi_position_tree();
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: Some(d!(0.33333333)),
@@ -3858,6 +3872,7 @@ mod tests {
         let tree = multi_position_tree();
 
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -3945,6 +3960,7 @@ mod tests {
         let tree = multi_position_tree();
 
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -4049,6 +4065,7 @@ mod tests {
         let tree = three_node_tree();
 
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -4249,6 +4266,7 @@ mod tests {
             ) {
                 let cap = d!(500.0);
                 let structure = BinaryStructureConfig {
+                    id: crate::test_support::plan_structure_id(1),
                     name: "Test Binary".to_string(),
                     binary_commission: BinaryCommissionConfig {
                         volume_to_dollar_multiplier: None,
@@ -4538,6 +4556,7 @@ mod tests {
     #[test]
     fn pairing_of_one_hundred_at_seven_percent_does_not_exceed_a_seven_cap() {
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -4743,6 +4762,7 @@ mod tests {
 
     fn one_third_ratio_payout(cap: Option<AuthoredDec>) -> BinaryCalculationResult {
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -5074,6 +5094,7 @@ mod tests {
         right: AuthoredDec,
     ) -> Dec {
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: multiplier,
@@ -5117,6 +5138,7 @@ mod tests {
     #[test]
     fn pairing_names_the_same_failing_position_on_every_run() {
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: Some(d!(20)),
@@ -5324,6 +5346,7 @@ mod tests {
     fn a_negative_aggregate_cap_is_refused() {
         let tree = multi_position_tree();
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -5415,6 +5438,7 @@ mod tests {
     #[test]
     fn aggregate_total_of_one_hundred_at_seven_percent_does_not_exceed_a_seven_cap() {
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,
@@ -5470,6 +5494,7 @@ mod tests {
     #[test]
     fn two_non_terminating_volume_ratio_payouts_add_under_one_aggregate_owner() {
         let structure = BinaryStructureConfig {
+            id: crate::test_support::plan_structure_id(1),
             name: "Test Binary".to_string(),
             binary_commission: BinaryCommissionConfig {
                 volume_to_dollar_multiplier: None,

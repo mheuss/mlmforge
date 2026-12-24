@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -113,6 +114,21 @@ func (s *deliveryState) recordRetry(ctx context.Context, subscriber, eventID str
 		return fmt.Errorf("save the retry of event %s: %w", eventID, err)
 	}
 	return nil
+}
+
+// LastDelivery returns when a run last reached its end for the subscriber, or
+// nil when none has.
+func LastDelivery(ctx context.Context, pool *pgxpool.Pool, subscriber string) (*time.Time, error) {
+	var at *time.Time
+	err := pool.QueryRow(ctx, `SELECT last_finished_at FROM event_subscriptions WHERE subscriber = $1`, subscriber).Scan(&at)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("read when events were last delivered to %s: %w", subscriber, err)
+	}
+	if at != nil {
+		utc := at.UTC()
+		at = &utc
+	}
+	return at, nil
 }
 
 // finish records that a run reached its end.

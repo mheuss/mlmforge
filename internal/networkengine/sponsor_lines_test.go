@@ -219,6 +219,14 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		joinerLinesOf(t, lines, 3)
 		require.Equal(t, []SponsorLine{in(2, 2, 1)}, linesOf(t, lines, 3))
 	})
+	t.Run("a person with a line from their recorded sponsor cannot join", func(t *testing.T) {
+		lines := company(t).lines(tree, map[string]string{testUserUUID(4): testUserUUID(1)})
+		defer lines.Close(ctx)
+		require.Equal(t, []SponsorLine{in(1, 1)}, linesOf(t, lines, 4))
+		_, err := lines.JoinerLine(ctx, testUserUUID(4))
+		require.EqualError(t, err, "read sponsor lines: person "+testUserUUID(4)+" already has a line from their recorded sponsor")
+		require.Equal(t, []SponsorLine{in(1, 1)}, linesOf(t, lines, 4))
+	})
 	t.Run("a line passes the person it is for", func(t *testing.T) {
 		lines := company(t).lines(tree, map[string]string{testUserUUID(2): testUserUUID(4)})
 		defer lines.Close(ctx)
@@ -267,10 +275,12 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		lines := company(t).lines(tree, map[string]string{testUserUUID(2): testUserUUID(1), testUserUUID(4): testUserUUID(3)})
 		linesOf(t, lines, 2)
 		lines.Close(ctx)
-		_, err := lines.LinesOf(ctx, testUserUUID(4))
-		require.EqualError(t, err, "read sponsor lines: the lines are closed")
-		_, err = lines.JoinerLine(ctx, testUserUUID(3))
-		require.EqualError(t, err, "read sponsor lines: the lines are closed")
+		for _, person := range users(2, 4) { // 2 was read before the close, and 4 was not
+			_, err := lines.LinesOf(ctx, person)
+			require.EqualError(t, err, "read sponsor lines: the lines are closed")
+			_, err = lines.JoinerLine(ctx, person)
+			require.EqualError(t, err, "read sponsor lines: the lines are closed")
+		}
 	})
 	t.Run("lines nobody asked for can be closed", func(t *testing.T) {
 		newStore(t).lines(tree, nil).Close(ctx)

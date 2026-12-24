@@ -75,7 +75,7 @@ func (p streamlinePlanner) hasStream(ctx context.Context, view *StreamlineView, 
 	if id == 0 || id >= view.NextStreamID {
 		return false, nil
 	}
-	// The view lists only the streams of the people asked for.
+	// Checking a join into the stream shows whether it exists.
 	join.StreamID = id
 	err := p.engine.CheckStreamChange(ctx, p.structure, []StreamStep{join})
 	if brokenStepRule(err) == stepRuleStreamNotFound {

@@ -101,8 +101,7 @@ func (g *boardGenerator) next(state *BoardPlanState) boardRequest {
 	return r
 }
 
-// crowdedBoards returns boards that are full or nearly full. Histories that start
-// from one empty board seldom leave a board full.
+// crowdedBoards returns a few boards. Most are full or nearly full while people last, and some can be empty.
 func (g *boardGenerator) crowdedBoards(shape boardShape) *BoardPlanState {
 	seats := boardSeats(int(shape.width), int(shape.height))
 	people := slices.Clone(g.people)
@@ -119,8 +118,7 @@ func (g *boardGenerator) crowdedBoards(shape boardShape) *BoardPlanState {
 }
 
 // startOf returns the shape of a seed's history, the boards it starts from, and how many requests it runs.
-// One history in four starts from one empty board, which has no boards here. Splits leave
-// more and more boards that are nearly empty, so the crowded histories are short.
+// One history in four starts from one empty board, which has no boards here.
 func (g *boardGenerator) startOf(seed uint64) (boardShape, *BoardPlanState, int) {
 	shape := boardShapes[seed%4]
 	if seed/4%4 == 0 {
@@ -309,7 +307,7 @@ func (h fixedBoardHistory) startBoards() *BoardPlanState {
 	return boardState(h.shape.width, h.shape.height, h.start...)
 }
 
-const fullSponsorBoard = "a full sponsor board sends people to the oldest board"
+const fullSponsorBoard = "a full sponsor board sends people to the oldest board with room"
 
 // underOne is a company where person 1 sponsors 2 to 20.
 func underOne() map[int]int {

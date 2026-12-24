@@ -86,9 +86,9 @@ func (g *historyGenerator) chance(n int) bool { return g.rng.IntN(100) < n }
 
 func pickOne[T any](g *historyGenerator, from []T) T { return from[g.rng.IntN(len(from))] }
 
-// next makes the request that follows state. Two requests in a row can have the same time.
+// next makes the request that follows state. Its time can be the same as the last one, or earlier.
 func (g *historyGenerator) next(state *StreamlineState) historyRequest {
-	g.now += int64(g.rng.IntN(3))
+	g.now += int64(g.rng.IntN(21)) - 9
 	seats := seatsByPerson(state)
 	in := slices.Sorted(maps.Keys(seats))
 	out := slices.DeleteFunc(slices.Clone(g.people), func(p string) bool { _, seated := seats[p]; return seated })
@@ -278,6 +278,7 @@ var policySituations = []string{
 	"a raise only unfreezes", "a raise only opens", "a raise unfreezes and opens",
 	"a lower freezes some owned streams", "a lower freezes every owned stream and a joined seat stays",
 	"a lower under no_effect", "a lower for a person who owns nothing", "a total equal to the count",
+	"a lower freezes by created time, not by ID", "a raise unfreezes by created time, not by ID",
 }
 
 var policyCodes = []string{
@@ -347,12 +348,38 @@ func situationsOf(s StreamlineSettings, before *StreamlineState, left map[string
 			note("a lower freezes some owned streams", now < owned)
 			note("a lower freezes every owned stream and a joined seat stays", now == owned && joined > 0)
 		}
+		for _, step := range steps {
+			switch step.Kind {
+			case StreamStepFreeze:
+				open := ownedStreams(person, false)
+				note("a lower freezes by created time, not by ID", !sameStreams(step.StreamIDs, open[len(open)-len(step.StreamIDs):]))
+			case StreamStepUnfreeze:
+				note("a raise unfreezes by created time, not by ID", !sameStreams(step.StreamIDs, ownedStreams(person, true)[:len(step.StreamIDs)]))
+			}
+		}
 		lower := int(r.total) < counted
 		note("a lower under no_effect", lower && owned > frozen && s.FreezeOnDemotion == config.FreezeOnDemotionNoEffect)
 		note("a lower for a person who owns nothing", lower && owned == 0)
 		note("a total equal to the count", int(r.total) == counted)
 	}
 	return met
+}
+
+// ownedStreams lists the streams person owns that are frozen, or that are not, in ID order.
+func ownedStreams(person StreamlinePerson, frozen bool) []uint32 {
+	var ids []uint32
+	for _, seat := range person.Streams {
+		if seat.Owned && seat.Frozen == frozen {
+			ids = append(ids, seat.ID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// sameStreams reports whether a and b hold the same streams in any order.
+func sameStreams(a, b []uint32) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
 func requireStreamline(t *testing.T, engine StreamlineEngine) *StreamlineState {

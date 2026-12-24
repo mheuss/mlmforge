@@ -120,7 +120,7 @@ func TestStreamlineHistories_KeepTheRulesTheEngineDoesNotCheck(t *testing.T) {
 		}
 	})
 	if !t.Failed() {
-		require.Empty(t, reached.missing(5, slices.Concat(policySituations, policyCodes)...))
+		require.Empty(t, reached.missing(5, slices.Concat(policySituations, policyCodes)...), "counted over every settings combination")
 	}
 }
 

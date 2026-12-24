@@ -367,9 +367,12 @@ const (
 // newParityRun returns a run on two new workers. wrong replaces parts of the subject's policy when it is not nil.
 func newParityRun(t *testing.T, settings StreamlineSettings, reached *reachedSituations, wrong func(*StreamlinePolicy)) *parityRun {
 	t.Helper()
+	plan := parityPlanJSON()
+	require.Contains(t, plan, `"level": 3`)
+	require.Contains(t, plan, `"min_personal_volume": 50.0`)
 	worker := func() (*EngineClient, error) {
 		engine := startWorker(t)
-		return engine, engine.LoadPlan(context.Background(), json.RawMessage(parityPlanJSON()))
+		return engine, engine.LoadPlan(context.Background(), json.RawMessage(plan))
 	}
 	oracle, err := worker()
 	require.NoError(t, err)
@@ -415,7 +418,7 @@ func (p *parityRun) history(seed, variant uint64, requests int) (string, error) 
 		if d != "" {
 			return at + ": " + d, nil
 		}
-		if g.chance(3) {
+		if i < requests-1 && g.chance(3) {
 			if err := p.restart(g.chance(50)); err != nil {
 				return "", fmt.Errorf("restart after %s: %w", at, err)
 			}

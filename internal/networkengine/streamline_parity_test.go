@@ -35,7 +35,7 @@ func TestStreamlineParity_ThePolicyMatchesTheOldOps(t *testing.T) {
 			parityPaid, parityFromSnapshot, parityFromSteps,
 			firstJoinChose(false, RefusalStreamChoiceNotAllowed), firstJoinChose(false, RefusalStreamNotFound),
 			firstJoinChose(true, RefusalSponsorNotInStreamline),
-		})...))
+		})...), "counted over every settings combination")
 	}
 }
 
@@ -63,6 +63,9 @@ func TestStreamlineParity_CatchesAWrongPolicy(t *testing.T) {
 		"a lower freezes nothing": {streamlineSettings(), func(p *StreamlinePolicy) {
 			p.Allowance = v1StreamAllowance{limit: maxStreamAllowance}
 		}, "changed: oracle true, subject false"},
+		"streams freeze and unfreeze in ID order": {streamlineSettings(), func(p *StreamlinePolicy) {
+			p.Allowance = inIDOrder{p.Allowance}
+		}, "structure:"},
 		"a lower limit": {streamlineSettings(), func(p *StreamlinePolicy) {
 			p.Allowance = v1StreamAllowance{limit: 3, freezes: true}
 		}, `code: oracle "", subject "allowance_above_limit"`},
@@ -111,6 +114,17 @@ type frozenExit struct{}
 
 func (frozenExit) PlanExit(leaver StreamlinePerson) []StreamStep {
 	return slices.DeleteFunc(v1StreamExit{}.PlanExit(leaver), func(s StreamStep) bool { return s.Kind == StreamStepUnfreeze })
+}
+
+// inIDOrder plans an allowance as if every stream had the same created time.
+type inIDOrder struct{ StreamAllowance }
+
+func (a inIDOrder) PlanTotal(person StreamlinePerson, total, nextStreamID uint32, at int64) []StreamStep {
+	person.Streams = slices.Clone(person.Streams)
+	for i := range person.Streams {
+		person.Streams[i].CreatedAt = 0
+	}
+	return a.StreamAllowance.PlanTotal(person, total, nextStreamID, at)
 }
 
 // noSponsors leaves a leaver's recruits with no sponsor.
@@ -241,6 +255,22 @@ func TestStreamlineParity_CatchesAWrongKnownDifference(t *testing.T) {
 		})
 	}
 	require.Empty(t, unjoinedDifference(unjoinedOracle(at), unjoinedSubject(), at))
+}
+
+func TestStreamlineParity_ForANilPerson(t *testing.T) {
+	p := newParityRun(t, streamlineSettings(), &reachedSituations{}, nil)
+	const nobody = "00000000-0000-0000-0000-000000000000"
+	for _, r := range []historyRequest{
+		{op: historyJoin, user: p.people[0], at: 1000},
+		{op: historyJoin, user: nobody, sponsor: p.people[0], at: 1001},
+		{op: historyRemove, user: nobody, at: 1002},
+		{op: historyAllow, user: nobody, total: 1, at: 1003},
+	} {
+		d, err := p.step(r)
+		require.NoError(t, err)
+		require.Empty(t, d, "%s", r)
+	}
+	require.Equal(t, 1, p.reached.counts["invalid_request"])
 }
 
 func TestStreamlineParity_OnlyStreamOnesCreatedTimeDiffersWhenTheOracleIsOlder(t *testing.T) {

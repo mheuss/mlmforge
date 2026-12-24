@@ -150,6 +150,9 @@ a name, such as `POSITION_REQUIRED`. The engine's refusals arrive inside
 `handlers/change.rs`, through `change_error_to_response` and
 `unusable_response` in `handlers/common.rs`. Raised for a streamline by
 `apply_stream_change` and `check_stream_change` in `handlers/stream_change.rs`.
+Raised for a board plan by `apply_board_change` and `check_board_change` in
+`handlers/board_change.rs`. Every check and apply op runs through `run_change_set` in
+`handlers/change_set.rs`, which marks a structure unusable.
 A refused set leaves the structure as it was.
 
 | Code | Meaning |
@@ -168,7 +171,7 @@ A refused set leaves the structure as it was.
 | `MISSING_PARAM` | A required parameter is absent |
 | `INVALID_UUID` | A user ID is not a valid UUID |
 | `UNKNOWN_OP` | Unrecognized operation name |
-| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type. A streamline made with settings takes no stream change sets. One made without them takes none of the four older mutation ops (MLM-1234) |
+| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type. A streamline made with settings takes no stream change sets. One made without them takes none of the four older mutation ops (MLM-1234). A board plan with settings and one without take different ops, and each answers this to the other's (MLM-1235) |
 | `INTERNAL_ERROR` | Handler panicked unexpectedly |
 
 The codes grew more specific during implementation. The original design used
@@ -185,11 +188,11 @@ match on specific codes without parsing error message strings.
 
 ### Panic Recovery
 
-The worker's main loop wraps each `dispatch` call in `panic::catch_unwind`. If a handler panics, the worker returns an `INTERNAL_ERROR` response and continues processing the next request. `check_change`, `apply_change`, `check_stream_change` and `apply_stream_change` are the exception, described below.
+The worker's main loop wraps each `dispatch` call in `panic::catch_unwind`. If a handler panics, the worker returns an `INTERNAL_ERROR` response and continues processing the next request. The check and apply ops for change sets are the exception, described below.
 
 Without this, a panic in any handler would crash the process. The Go side would see EOF on stdout and need to restart the worker. With catch_unwind, one bad request does not break the connection. The Go caller gets a typed error and can decide whether to retry or surface it.
 
-`AssertUnwindSafe` is used because the handler takes `&mut WorkerState`. `check_change`, `apply_change`, `check_stream_change` and `apply_stream_change` catch their own panics first. A panic there can leave the tree half-changed. A journal restore that fails leaves it the same way. Either way the worker marks that structure unusable. That call and every later op on it answer `TREE_UNUSABLE` until `drop_structure` removes it. A create under that name answers `TREE_EXISTS`.
+`AssertUnwindSafe` is used because the handler takes `&mut WorkerState`. The check and apply ops for change sets catch their own panics first. A panic there can leave the tree half-changed. A journal restore that fails leaves it the same way. Either way the worker marks that structure unusable. That call and every later op on it answer `TREE_UNUSABLE` until `drop_structure` removes it. A create under that name answers `TREE_EXISTS`.
 
 ### Context Cancellation
 

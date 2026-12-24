@@ -84,7 +84,7 @@ let ctx = walk::build_pass_up_context(tree, &pass_up_config, &participant_ids);
 
 **Problem:** Board plan engines manage many small boards with cycling history. Full event replay becomes expensive over time. All tree-layer data structures must support serialization for snapshot persistence.
 
-**Solution:** All types in the tree layer (Arena, Node, UnilevelTree, BinaryTree, MatrixTree, BoardPlanEngine, Board) derive `serde::Serialize` and `serde::Deserialize`. Snapshot persistence uses `serde_json`. Go stores one snapshot per tree in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
+**Solution:** All types in the tree layer (Arena, Node, UnilevelTree, BinaryTree, MatrixTree, BoardPlanEngine, BoardSet, Board) derive `serde::Serialize` and `serde::Deserialize`. Snapshot persistence uses `serde_json`. Go stores one snapshot per tree in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
 
 **Usage:**
 ```rust
@@ -1374,7 +1374,7 @@ for _, n := range nodes {
 ### UC-NET-039: Refusing every call on a tree that failed mid-change
 
 **Added:** Unreleased (MLM-1249)
-**Files:** `engine/network-engine-worker/src/handlers/common.rs`, `engine/network-engine-worker/src/handlers/change.rs`, `engine/network-engine-worker/src/state.rs`, `engine/network-engine-worker/src/handlers/tree.rs`
+**Files:** `engine/network-engine-worker/src/handlers/common.rs`, `engine/network-engine-worker/src/handlers/change.rs`, `engine/network-engine-worker/src/handlers/change_set.rs`, `engine/network-engine-worker/src/state.rs`, `engine/network-engine-worker/src/handlers/tree.rs`
 
 **Problem:** A panic or failed journal restore mid-change can leave a tree half-changed, so calls served from it would return wrong state.
 
@@ -1394,7 +1394,7 @@ if errors.As(err, &ee) && ee.Code == "TREE_UNUSABLE" {
 
 **Notes:**
 - Every op on the existing structure answers `TREE_UNUSABLE`, board plan and streamline ops included. `drop_structure` is the exception. A handler that reads or changes an existing structure refuses an unusable tree before it touches the tree.
-- Every op that creates or restores a structure under that name answers `TREE_EXISTS`. `create_tree`, `create_streamline` and `restore_snapshot` say an unusable tree holds the name. `create_board_plan` does not.
+- Every op that creates or restores a structure under that name answers `TREE_EXISTS`. The message says that an unusable tree holds the name.
 - The process stays up. Only the one structure stops serving calls.
 - A panic does not attempt a restore. The tree is left as the steps left it.
 

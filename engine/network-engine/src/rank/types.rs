@@ -105,8 +105,8 @@ pub enum EvaluationError {
     #[error("rank '{rank}' has a time gate but no history_window was supplied")]
     TimeGateWithoutHistory { rank: String },
 
-    /// An input distributor is not present in a tree the evaluator must walk.
-    #[error("distributor {0} not found in tree '{1}'")]
+    /// A tree walk made to evaluate this distributor failed in the named tree.
+    #[error("a walk in tree '{1}' failed while evaluating distributor {0}")]
     DistributorNotInTree(Uuid, String),
 
     /// A tree member that rank evaluation needs has no entry in the inputs.
@@ -210,6 +210,15 @@ mod tests {
         assert_eq!(
             err.to_string(),
             "rank 'QD' references unknown threshold rank 'Director'"
+        );
+    }
+
+    #[test]
+    fn distributor_not_in_tree_displays_the_failed_walk() {
+        let err = EvaluationError::DistributorNotInTree(Uuid::from_u128(7), "Test".to_string());
+        assert_eq!(
+            err.to_string(),
+            "a walk in tree 'Test' failed while evaluating distributor 00000000-0000-0000-0000-000000000007"
         );
     }
 

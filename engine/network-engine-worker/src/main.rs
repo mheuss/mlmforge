@@ -59,6 +59,7 @@ fn dispatch(state: &mut WorkerState, request: &Request) -> Response {
         "board_calculate_commissions" => {
             handlers::board_plan::handle_board_calculate_commissions(state, request)
         }
+        "get_board_plan" => handlers::board_plan::handle_get_board_plan(state, request),
         // Streamline operations
         "create_streamline" => handlers::streamline::handle_create_streamline(state, request),
         "check_stream_change" => {
@@ -332,10 +333,14 @@ mod tests {
         let restore =
             serde_json::json!({"structure": "t", "tree_type": "unilevel", "format": 2, "data": {}});
         let streamline = serde_json::json!({"structure": "t"});
+        let board_plan = serde_json::json!({
+            "structure": "t", "width": 2, "height": 1, "first_board_id": ROOT, "timestamp": 1,
+        });
         for (op, params) in [
             ("create_tree", create),
             ("restore_snapshot", restore),
             ("create_streamline", streamline),
+            ("create_board_plan", board_plan),
         ] {
             let resp = dispatch(&mut state, &req(op, params));
             assert_eq!(code(&resp), "TREE_EXISTS", "op {op}: {}", message(&resp));
@@ -443,6 +448,7 @@ mod tests {
             "board_get_state",
             "board_get_member",
             "board_list",
+            "get_board_plan",
             "streamline_add_member",
             "streamline_remove_member",
             "streamline_expand_streams",
@@ -1739,6 +1745,284 @@ mod tests {
                     assert_eq!(message(&resp), expected, "{op}, then {later}");
                 }
             }
+        }
+    }
+
+    const FIRST: &str = "00000000-0000-0000-0000-000000000101";
+    const LEFT: &str = "00000000-0000-0000-0000-000000000102";
+    const RIGHT: &str = "00000000-0000-0000-0000-000000000103";
+
+    fn legacy_board_config() -> serde_json::Value {
+        serde_json::json!({
+            "cycle_commission": 500.0, "re_entry_enabled": true,
+            "re_entry_position": "bottom", "max_cycles_per_period": 4,
+            "max_cascade_depth": 10, "stall_threshold_periods": 3,
+            "inactive_compression": false
+        })
+    }
+
+    fn legacy_board_plan(state: &mut WorkerState) {
+        assert_ok(&dispatch(
+            state,
+            &req(
+                "create_board_plan",
+                serde_json::json!({
+                    "structure": "old", "width": 2, "height": 1, "config": legacy_board_config(), "timestamp": 1,
+                }),
+            ),
+        ));
+    }
+
+    /// A structure whose board LEFT holds A and B, and whose board RIGHT holds B.
+    fn two_board_data() -> serde_json::Value {
+        let board = |id: &str, seq: u64, positions: serde_json::Value| {
+            serde_json::json!({
+                "id": id, "seq": seq, "positions": positions, "created_at": 20,
+                "last_activity_at": 30, "parent_board_id": FIRST,
+            })
+        };
+        serde_json::json!({
+            "width": 2, "height": 1, "next_board_seq": 3,
+            "boards": {
+                LEFT: board(LEFT, 1, serde_json::json!([A, B, null])),
+                RIGHT: board(RIGHT, 2, serde_json::json!([B, null, null])),
+            },
+            "member_boards": {A: [LEFT], B: [LEFT, RIGHT]},
+        })
+    }
+
+    fn restore_boards(state: &mut WorkerState, name: &str, data: &serde_json::Value) -> Response {
+        let params = serde_json::json!({
+            "structure": name, "format": 2, "tree_type": "board_plan", "data": data,
+        });
+        dispatch(state, &req("restore_snapshot", params))
+    }
+
+    fn board_data(state: &mut WorkerState, structure: &str) -> serde_json::Value {
+        let resp = dispatch(
+            state,
+            &req("take_snapshot", serde_json::json!({"structure": structure})),
+        );
+        assert_ok(&resp);
+        assert_eq!(wire(&resp)["result"]["tree_type"], "board_plan");
+        wire(&resp)["result"]["data"].clone()
+    }
+
+    #[test]
+    fn create_board_plan_takes_settings_or_a_first_board_id() {
+        let mut state = WorkerState::default();
+        let nil = uuid::Uuid::nil().to_string();
+        for (sent, expected, part) in [
+            (
+                serde_json::json!({"timestamp": 1}),
+                "INVALID_PARAMS",
+                "create_board_plan got neither config nor first_board_id",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "config": null, "first_board_id": null}),
+                "INVALID_PARAMS",
+                "create_board_plan got neither config nor first_board_id",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "config": legacy_board_config(), "first_board_id": FIRST}),
+                "INVALID_PARAMS",
+                "create_board_plan got both config and first_board_id",
+            ),
+            (
+                serde_json::json!({"first_board_id": FIRST}),
+                "INVALID_PARAMS",
+                "create_board_plan got first_board_id without timestamp",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "first_board_id": nil}),
+                "INVALID_PARAMS",
+                "the first board id is the nil UUID",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "first_board_id": "x"}),
+                "INVALID_PARAMS",
+                "first_board_id",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "first_board_id": FIRST, "width": 9}),
+                "INVALID_DIMENSIONS",
+                "width must be 2-5 (got 9)",
+            ),
+        ] {
+            let mut params = serde_json::json!({"structure": "b", "width": 2, "height": 1});
+            params
+                .as_object_mut()
+                .unwrap()
+                .extend(sent.as_object().unwrap().clone());
+            let resp = dispatch(&mut state, &req("create_board_plan", params.clone()));
+            assert_eq!(code(&resp), expected, "{params}: {}", message(&resp));
+            assert!(
+                message(&resp).contains(part),
+                "{params}: {}",
+                message(&resp)
+            );
+            assert!(state.trees.is_empty(), "{params}");
+        }
+
+        let no_settings = serde_json::json!({
+            "structure": "b", "width": 2, "height": 1, "config": null, "first_board_id": FIRST, "timestamp": 1,
+        });
+        assert_ok(&dispatch(
+            &mut state,
+            &req("create_board_plan", no_settings.clone()),
+        ));
+        assert_eq!(
+            board_data(&mut state, "b")["boards"][FIRST]["created_at"],
+            1
+        );
+        let no_timestamp = serde_json::json!({
+            "structure": "old", "width": 2, "height": 1, "config": legacy_board_config(),
+        });
+        assert_ok(&dispatch(
+            &mut state,
+            &req("create_board_plan", no_timestamp),
+        ));
+        assert!(board_data(&mut state, "old").get("config").is_some());
+
+        let again = dispatch(&mut state, &req("create_board_plan", no_settings));
+        assert_eq!(code(&again), "TREE_EXISTS");
+        assert_eq!(message(&again), "structure 'b' already exists");
+    }
+
+    #[test]
+    fn old_board_ops_refuse_a_change_set_structure_and_new_ones_refuse_a_legacy_one() {
+        let mut state = WorkerState::default();
+        assert_ok(&restore_boards(&mut state, "b", &two_board_data()));
+        legacy_board_plan(&mut state);
+        let params = |structure: &str| {
+            serde_json::json!({
+                "structure": structure, "user_id": C, "sponsor_id": ROOT, "board_id": FIRST,
+                "member_ids": [A], "timestamp": 3, "cutoff_timestamp": 3,
+                "steps": [], "changed_at": 3, "event_id": "e-3",
+            })
+        };
+        for (structure, ops, expected) in [
+            (
+                "b",
+                &[
+                    "board_add_member",
+                    "board_remove_member",
+                    "board_compress_inactive",
+                    "board_dissolve",
+                    "board_detect_stalled",
+                    "board_get_state",
+                    "board_get_member",
+                    "board_list",
+                ][..],
+                "structure 'b' is a board plan with no settings",
+            ),
+            (
+                "old",
+                &["get_board_plan"][..],
+                "structure 'old' is a board plan with settings",
+            ),
+        ] {
+            let before = board_data(&mut state, structure);
+            for op in ops {
+                let resp = dispatch(&mut state, &req(op, params(structure)));
+                assert_eq!(code(&resp), "UNSUPPORTED_OP", "{op}: {}", message(&resp));
+                assert_eq!(message(&resp), expected, "{op}");
+                assert_eq!(board_data(&mut state, structure), before, "{op}");
+            }
+        }
+    }
+
+    #[test]
+    fn get_board_plan_answers_every_board_with_its_people_in_order() {
+        let mut state = WorkerState::default();
+        assert_ok(&restore_boards(&mut state, "b", &two_board_data()));
+
+        let read = dispatch(
+            &mut state,
+            &req("get_board_plan", serde_json::json!({"structure": "b"})),
+        );
+
+        assert_ok(&read);
+        let board = |id: &str, seq: u64, user_ids: serde_json::Value| {
+            serde_json::json!({
+                "board_id": id, "seq": seq, "parent_board_id": FIRST,
+                "created_at": 20, "last_activity_at": 30, "user_ids": user_ids,
+            })
+        };
+        assert_eq!(
+            wire(&read)["result"],
+            serde_json::json!({
+                "width": 2, "height": 1, "next_board_seq": 3,
+                "boards": [
+                    board(LEFT, 1, serde_json::json!([A, B])),
+                    board(RIGHT, 2, serde_json::json!([B])),
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn get_board_plan_refuses_a_bad_request() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+        for (params, expected, part) in [
+            (
+                serde_json::json!({}),
+                "MISSING_PARAM",
+                "missing structure name",
+            ),
+            (
+                serde_json::json!({"structure": "gone"}),
+                "STRUCTURE_NOT_FOUND",
+                "structure 'gone' not found",
+            ),
+            (
+                serde_json::json!({"structure": "t"}),
+                "INVALID_PARAMS",
+                "structure 't' is not a board plan",
+            ),
+        ] {
+            let resp = dispatch(&mut state, &req("get_board_plan", params));
+            assert_eq!(code(&resp), expected, "{}", message(&resp));
+            assert_eq!(message(&resp), part);
+        }
+    }
+
+    #[test]
+    fn a_board_snapshot_restores_as_the_kind_that_wrote_it() {
+        let mut state = WorkerState::default();
+        legacy_board_plan(&mut state);
+        let old = board_data(&mut state, "old");
+        let changed = two_board_data();
+
+        assert_ok(&restore_boards(&mut state, "b", &changed));
+        assert_ok(&restore_boards(&mut state, "old2", &old));
+        assert_eq!(board_data(&mut state, "b"), changed);
+        assert_eq!(board_data(&mut state, "old2"), old);
+        for (op, name) in [("get_board_plan", "b"), ("board_list", "old2")] {
+            let read = dispatch(&mut state, &req(op, serde_json::json!({"structure": name})));
+            assert_ok(&read);
+        }
+
+        let mut twice = changed.clone();
+        twice["boards"][LEFT]["positions"][1] = A.into();
+        let mut no_settings = old.clone();
+        no_settings.as_object_mut().unwrap().remove("config");
+        let mut null_settings = changed.clone();
+        null_settings["config"] = serde_json::Value::Null;
+        for (data, expected, part) in [
+            (
+                twice,
+                "INCONSISTENT_SNAPSHOT",
+                format!("board {LEFT} seats {A} in more than one position"),
+            ),
+            (no_settings, "INVALID_PARAMS", "unknown field".to_string()),
+            (null_settings, "INVALID_PARAMS", "null".to_string()),
+        ] {
+            let resp = restore_boards(&mut state, "bad", &data);
+            assert_eq!(code(&resp), expected, "{}", message(&resp));
+            assert!(message(&resp).contains(&part), "{}", message(&resp));
+            assert!(!state.trees.contains_key("bad"));
         }
     }
 }

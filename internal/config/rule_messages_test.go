@@ -112,15 +112,51 @@ func TestEveryRuleMessageCutsLongNames(t *testing.T) {
 		}
 	}
 	// Fewer means the plans above stopped reaching some rules.
-	assert.GreaterOrEqual(t, reached, 65, "messages that name a long name")
+	assert.GreaterOrEqual(t, reached, 66, "messages that name a long name")
 }
 
-func TestNoRuleQuotesPlanTextWithoutCuttingIt(t *testing.T) {
-	for _, file := range []string{"rules.go", "rules_money.go"} {
+func TestNoMessageQuotesPlanTextWithoutCuttingIt(t *testing.T) {
+	for _, file := range []string{"rules.go", "rules_money.go", "translate.go", "types.go"} {
 		source, err := os.ReadFile(file)
 		require.NoError(t, err)
 		assert.NotContains(t, string(source), "%q", "%s contains %%q; quote plan text with quoteKey", file)
 	}
+}
+
+func TestALoadErrorCutsALongStructureName(t *testing.T) {
+	const size = 100_000
+	name := strings.Repeat("a", size)
+	var table strings.Builder
+	table.WriteString("      rate_table:\n        Associate: &row {")
+	for level := range 256 {
+		fmt.Fprintf(&table, "\"%d\": 0.0001, ", level)
+	}
+	table.WriteString("}\n")
+	// The YAML library refuses to decode a row that is shared this many times.
+	for rank := range 175 {
+		fmt.Fprintf(&table, "        R%d: *row\n", rank)
+	}
+	plan := replaceInYAML(t, readFixture(t, "valid/minimal-unilevel.yaml"),
+		"      rate_table:\n        Associate:\n", table.String()+"        Unused:\n")
+	plan = []byte(strings.ReplaceAll(string(plan), "Primary", name))
+	p, err := NewPipeline(schemaPath(t))
+	require.NoError(t, err)
+
+	engineJSON, errs, err := p.LoadAndValidate(plan)
+
+	assert.Nil(t, engineJSON)
+	assert.Empty(t, errs)
+	require.Error(t, err)
+	require.Less(t, len(err.Error()), 1000)
+	assert.Contains(t, err.Error(), `structure "`+name[:64]+`"... (100000 bytes) commission: `)
+}
+
+func TestAMissingCommissionErrorCutsALongStructureName(t *testing.T) {
+	name := longNamed("Primary")
+
+	err := resolveCommissions(&CompensationPlan{Structures: []StructureConfig{{Name: name}}})
+
+	require.EqualError(t, err, `structure "`+name[:64]+`"... (1000 bytes) has no commission block`)
 }
 
 func TestAMissingRanksWarningLimitsItsList(t *testing.T) {

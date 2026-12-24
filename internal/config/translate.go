@@ -71,7 +71,7 @@ func translateStructures(structures []StructureConfig) ([]any, error) {
 	for _, s := range structures {
 		cfg, err := translateStructureConfig(&s)
 		if err != nil {
-			return nil, fmt.Errorf("structure %q: %w", s.Name, err)
+			return nil, fmt.Errorf("structure %s: %w", quoteKey(s.Name), err)
 		}
 		result = append(result, taggedStructure{Type: s.Type, Config: cfg})
 	}
@@ -236,7 +236,7 @@ func translateBoardPlanConfig(s *StructureConfig) (map[string]any, error) {
 		return nil, fmt.Errorf("expected *BoardPlanCommission, got %T", s.resolvedCommission)
 	}
 	if s.Structure == nil {
-		return nil, fmt.Errorf("board plan structure %q requires width and height but Structure is nil", s.Name)
+		return nil, fmt.Errorf("board plan structure %s requires width and height but Structure is nil", quoteKey(s.Name))
 	}
 	cfg := map[string]any{
 		"id":            s.ID,
@@ -281,7 +281,7 @@ func sortStreamlineLevels(levels map[string]StreamlineLevel) ([]map[string]any, 
 	for k, v := range levels {
 		n, err := strconv.Atoi(k)
 		if err != nil {
-			return nil, fmt.Errorf("dynamic_compression key %q is not a valid level number: %w", k, err)
+			return nil, fmt.Errorf("dynamic_compression key %s is not a valid level number", quoteKey(k))
 		}
 		if n < 1 || n > 255 {
 			return nil, fmt.Errorf("dynamic_compression level %d is out of range [1, 255]", n)

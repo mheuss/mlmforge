@@ -114,3 +114,15 @@ func TestAYAMLParseErrorIsCut(t *testing.T) {
 	assert.Regexp(t, `\.\.\. \(\d+ bytes\)$`, errs[0].Message)
 	assert.Less(t, len(errs[0].Message), 1100)
 }
+
+func TestAValueTheYAMLLibraryCannotDecodeIsCut(t *testing.T) {
+	doc := "m: {k: 1, <<: {k: !!bool " + strings.Repeat("a", 100_000) + "}}\n"
+
+	_, errs := loadPlan(t, []byte(doc))
+
+	require.Len(t, errs, 1)
+	assert.Equal(t, "/m/k", errs[0].Path)
+	assert.Equal(t, "yaml_parse_error", errs[0].Code)
+	assert.Less(t, len(errs[0].Message), 1100)
+	assert.True(t, strings.HasSuffix(errs[0].Message, "... (100040 bytes)"))
+}

@@ -590,7 +590,7 @@ func (c *yamlConverter) convertScalar(n *yaml.Node, path *yamlPath) any {
 	}
 	var v any
 	if err := n.Decode(&v); err != nil {
-		c.fail(n, path, "yaml_parse_error", err.Error())
+		c.fail(n, path, "yaml_parse_error", shortText(err.Error()))
 		return nil
 	}
 	return v

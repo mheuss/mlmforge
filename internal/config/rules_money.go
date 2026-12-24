@@ -18,7 +18,7 @@ func validateCurrency(plan *CompensationPlan) []ValidationError {
 	return []ValidationError{{
 		Path:     "/volume/base_currency",
 		Code:     "unknown_currency",
-		Message:  fmt.Sprintf("volume base_currency %q is not in the minor-unit table", code),
+		Message:  fmt.Sprintf("volume base_currency %s is not in the minor-unit table", quoteKey(code)),
 		Severity: SeverityError,
 	}}
 }

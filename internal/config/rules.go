@@ -2,8 +2,10 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,6 +42,7 @@ func validateBusinessRules(plan *CompensationPlan) []ValidationError {
 	errs = append(errs, validateRankThresholds(plan)...)
 	errs = append(errs, validateDistributorCountFields(plan)...)
 	errs = append(errs, validateStructureRefs(plan, ranks)...)
+	errs = append(errs, validateCompression(plan, ranks)...)
 	errs = append(errs, validateBonuses(plan, ranks)...)
 	errs = append(errs, validateRateKeyWidths(plan)...)
 	errs = append(errs, validatePlacement(plan, structs)...)
@@ -49,7 +52,7 @@ func validateBusinessRules(plan *CompensationPlan) []ValidationError {
 	errs = append(errs, validateStreamlineCompanion(plan)...)
 	errs = append(errs, validateStreamlineCommission(plan)...)
 	errs = append(errs, validateCrossFieldRules(plan, ranks)...)
-	return errs
+	return limitErrors(errs)
 }
 
 // validatePeriod checks that start_date is present and is a valid YYYY-MM-DD
@@ -67,7 +70,7 @@ func validatePeriod(plan *CompensationPlan) []ValidationError {
 		return []ValidationError{{
 			Path:     "/period/start_date",
 			Code:     "invalid_value",
-			Message:  fmt.Sprintf("start_date %q is not a valid YYYY-MM-DD date", *plan.Period.StartDate),
+			Message:  fmt.Sprintf("start_date %s is not a valid YYYY-MM-DD date", quoteKey(*plan.Period.StartDate)),
 			Severity: SeverityError,
 		}}
 	}
@@ -136,7 +139,7 @@ func validateU8MapKeys(m map[string]dec.Amount, path string) []ValidationError {
 			errs = append(errs, ValidationError{
 				Path:     path + "/" + key,
 				Code:     "invalid_value",
-				Message:  fmt.Sprintf("rate key %q must be an integer in [0, 255] to fit the Rust u8 map key", key),
+				Message:  fmt.Sprintf("rate key %s must be an integer in [0, 255]", quoteKey(key)),
 				Severity: SeverityError,
 			})
 			continue
@@ -151,7 +154,7 @@ func validateU8MapKeys(m map[string]dec.Amount, path string) []ValidationError {
 			errs = append(errs, ValidationError{
 				Path:     path,
 				Code:     "duplicate_value",
-				Message:  fmt.Sprintf("rate keys %q and %q both mean level %d; use one spelling", prev, key, n),
+				Message:  fmt.Sprintf("rate keys %s and %s both mean level %d; use one spelling", quoteKey(prev), quoteKey(key), n),
 				Severity: SeverityError,
 			})
 			continue
@@ -166,8 +169,8 @@ func validateU8MapKeys(m map[string]dec.Amount, path string) []ValidationError {
 // and are not checked here.
 func validateRateTableU8Keys(rt map[string]map[string]dec.Amount, path string) []ValidationError {
 	var errs []ValidationError
-	for rank, inner := range rt {
-		errs = append(errs, validateU8MapKeys(inner, path+"/"+rank)...)
+	for _, rank := range slices.Sorted(maps.Keys(rt)) {
+		errs = append(errs, validateU8MapKeys(rt[rank], path+"/"+rank)...)
 	}
 	return errs
 }
@@ -244,7 +247,7 @@ func validateRankNames(plan *CompensationPlan) []ValidationError {
 			errs = append(errs, ValidationError{
 				Path:     "/ranks",
 				Code:     "duplicate_rank_name",
-				Message:  fmt.Sprintf("duplicate rank name: %q", r.Name),
+				Message:  fmt.Sprintf("duplicate rank name: %s", quoteKey(r.Name)),
 				Severity: SeverityError,
 			})
 		}
@@ -262,7 +265,7 @@ func validateStructureNames(plan *CompensationPlan) []ValidationError {
 			errs = append(errs, ValidationError{
 				Path:     "/structures",
 				Code:     "duplicate_structure_name",
-				Message:  fmt.Sprintf("duplicate structure name: %q", s.Name),
+				Message:  fmt.Sprintf("duplicate structure name: %s", quoteKey(s.Name)),
 				Severity: SeverityError,
 			})
 		}
@@ -308,7 +311,7 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 			errs = append(errs, ValidationError{
 				Path:     fmt.Sprintf("/ranks/%d/ordinal", i),
 				Code:     "value_out_of_range",
-				Message:  fmt.Sprintf("rank %q has ordinal %d; ordinals start at 1", r.Name, r.Ordinal),
+				Message:  fmt.Sprintf("rank %s has ordinal %d; ordinals start at 1", quoteKey(r.Name), r.Ordinal),
 				Severity: SeverityError,
 			})
 		}
@@ -316,14 +319,14 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 			errs = append(errs, ValidationError{
 				Path:     fmt.Sprintf("/ranks/%d/ordinal", i),
 				Code:     "ordering_violation",
-				Message:  fmt.Sprintf("rank %q has duplicate ordinal %d (same as %q)", r.Name, r.Ordinal, existing),
+				Message:  fmt.Sprintf("rank %s has duplicate ordinal %d (same as %s)", quoteKey(r.Name), r.Ordinal, quoteKey(existing)),
 				Severity: SeverityError,
 			})
 		} else if hasPrev && r.Ordinal <= prevOrdinal {
 			errs = append(errs, ValidationError{
 				Path:     fmt.Sprintf("/ranks/%d/ordinal", i),
 				Code:     "ordering_violation",
-				Message:  fmt.Sprintf("rank %q ordinal %d is not ascending (previous was %d)", r.Name, r.Ordinal, prevOrdinal),
+				Message:  fmt.Sprintf("rank %s ordinal %d is not ascending (previous was %d)", quoteKey(r.Name), r.Ordinal, prevOrdinal),
 				Severity: SeverityError,
 			})
 		}
@@ -337,7 +340,7 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/ranks/%d/qualified_structures/%d", i, j),
 					Code:     "undefined_reference",
-					Message:  fmt.Sprintf("rank %q references undefined structure %q in qualified_structures", r.Name, qs),
+					Message:  fmt.Sprintf("rank %s references undefined structure %s in qualified_structures", quoteKey(r.Name), quoteKey(qs)),
 					Severity: SeverityError,
 				})
 			}
@@ -349,7 +352,7 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/ranks/%d/qualification/structures/%d/structure", i, j),
 					Code:     "undefined_reference",
-					Message:  fmt.Sprintf("rank %q qualification references undefined structure %q", r.Name, sq.Structure),
+					Message:  fmt.Sprintf("rank %s qualification references undefined structure %s", quoteKey(r.Name), quoteKey(sq.Structure)),
 					Severity: SeverityError,
 				})
 			}
@@ -361,14 +364,14 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     capPath,
 					Code:     "value_out_of_range",
-					Message:  fmt.Sprintf("rank %q structure %q max_group_volume_per_leg must be non-negative, got %v", r.Name, sq.Structure, sq.MaxGroupVolumePerLeg),
+					Message:  fmt.Sprintf("rank %s structure %s max_group_volume_per_leg must be non-negative, got %v", quoteKey(r.Name), quoteKey(sq.Structure), sq.MaxGroupVolumePerLeg),
 					Severity: SeverityError,
 				})
 			} else if sq.MaxGroupVolumePerLeg.IsPositive() && sq.GroupVolume.IsPositive() && sq.MaxGroupVolumePerLeg.GreaterThanOrEqual(sq.GroupVolume.Decimal) {
 				errs = append(errs, ValidationError{
 					Path:     capPath,
 					Code:     "cross_field_dependency",
-					Message:  fmt.Sprintf("rank %q structure %q max_group_volume_per_leg (%v) is at or above group_volume (%v)", r.Name, sq.Structure, sq.MaxGroupVolumePerLeg, sq.GroupVolume),
+					Message:  fmt.Sprintf("rank %s structure %s max_group_volume_per_leg (%v) is at or above group_volume (%v)", quoteKey(r.Name), quoteKey(sq.Structure), sq.MaxGroupVolumePerLeg, sq.GroupVolume),
 					Severity: SeverityWarning,
 				})
 			}
@@ -376,7 +379,7 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     fractionPath,
 					Code:     "value_out_of_range",
-					Message:  fmt.Sprintf("rank %q structure %q max_group_volume_per_leg_fraction must be a fraction in [0, 1], got %v", r.Name, sq.Structure, fraction),
+					Message:  fmt.Sprintf("rank %s structure %s max_group_volume_per_leg_fraction must be a fraction in [0, 1], got %v", quoteKey(r.Name), quoteKey(sq.Structure), fraction),
 					Severity: SeverityError,
 				})
 			}
@@ -384,7 +387,7 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     fractionPath,
 					Code:     "cross_field_dependency",
-					Message:  fmt.Sprintf("rank %q structure %q sets both max_group_volume_per_leg and max_group_volume_per_leg_fraction", r.Name, sq.Structure),
+					Message:  fmt.Sprintf("rank %s structure %s sets both max_group_volume_per_leg and max_group_volume_per_leg_fraction", quoteKey(r.Name), quoteKey(sq.Structure)),
 					Severity: SeverityError,
 				})
 			}
@@ -396,14 +399,14 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 					errs = append(errs, ValidationError{
 						Path:     fmt.Sprintf("/ranks/%d/qualification/structures/%d/distributor_count/min_rank", i, j),
 						Code:     "undefined_reference",
-						Message:  fmt.Sprintf("rank %q distributor_count references undefined rank %q", r.Name, sq.DistributorCount.MinRank),
+						Message:  fmt.Sprintf("rank %s distributor_count references undefined rank %s", quoteKey(r.Name), quoteKey(sq.DistributorCount.MinRank)),
 						Severity: SeverityError,
 					})
 				} else if refOrd >= r.Ordinal {
 					errs = append(errs, ValidationError{
 						Path:     fmt.Sprintf("/ranks/%d/qualification/structures/%d/distributor_count/min_rank", i, j),
 						Code:     "ordering_violation",
-						Message:  fmt.Sprintf("rank %q distributor_count.min_rank %q must be lower ordinal than %d", r.Name, sq.DistributorCount.MinRank, r.Ordinal),
+						Message:  fmt.Sprintf("rank %s distributor_count.min_rank %s must be lower ordinal than %d", quoteKey(r.Name), quoteKey(sq.DistributorCount.MinRank), r.Ordinal),
 						Severity: SeverityError,
 					})
 				}
@@ -427,14 +430,14 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 					errs = append(errs, ValidationError{
 						Path:     fmt.Sprintf("/ranks/%d/qualification/structures/%d/leg_quality/%d/predicate/min_rank", i, j, k),
 						Code:     "undefined_reference",
-						Message:  fmt.Sprintf("rank %q leg_quality references undefined rank %q", r.Name, lq.Predicate.MinRank),
+						Message:  fmt.Sprintf("rank %s leg_quality references undefined rank %s", quoteKey(r.Name), quoteKey(lq.Predicate.MinRank)),
 						Severity: SeverityError,
 					})
 				} else if refOrd >= r.Ordinal {
 					errs = append(errs, ValidationError{
 						Path:     fmt.Sprintf("/ranks/%d/qualification/structures/%d/leg_quality/%d/predicate/min_rank", i, j, k),
 						Code:     "ordering_violation",
-						Message:  fmt.Sprintf("rank %q leg_quality.min_rank %q must be lower ordinal than %d", r.Name, lq.Predicate.MinRank, r.Ordinal),
+						Message:  fmt.Sprintf("rank %s leg_quality.min_rank %s must be lower ordinal than %d", quoteKey(r.Name), quoteKey(lq.Predicate.MinRank), r.Ordinal),
 						Severity: SeverityError,
 					})
 				}
@@ -447,7 +450,7 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/ranks/%d/qualification/window/threshold_rank", i),
 					Code:     "undefined_reference",
-					Message:  fmt.Sprintf("rank %q window references undefined rank %q", r.Name, w.ThresholdRank),
+					Message:  fmt.Sprintf("rank %s window references undefined rank %s", quoteKey(r.Name), quoteKey(w.ThresholdRank)),
 					Severity: SeverityError,
 				})
 			}
@@ -455,14 +458,14 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/ranks/%d/qualification/window", i),
 					Code:     "cross_field_dependency",
-					Message:  fmt.Sprintf("rank %q window qualifying_periods and window_periods must each be >= 1", r.Name),
+					Message:  fmt.Sprintf("rank %s window qualifying_periods and window_periods must each be >= 1", quoteKey(r.Name)),
 					Severity: SeverityError,
 				})
 			} else if w.QualifyingPeriods > w.WindowPeriods {
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/ranks/%d/qualification/window", i),
 					Code:     "cross_field_dependency",
-					Message:  fmt.Sprintf("rank %q qualifying_periods (%d) exceeds window_periods (%d)", r.Name, w.QualifyingPeriods, w.WindowPeriods),
+					Message:  fmt.Sprintf("rank %s qualifying_periods (%d) exceeds window_periods (%d)", quoteKey(r.Name), w.QualifyingPeriods, w.WindowPeriods),
 					Severity: SeverityError,
 				})
 			}
@@ -474,7 +477,7 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/ranks/%d/qualification/tenure/threshold_rank", i),
 					Code:     "undefined_reference",
-					Message:  fmt.Sprintf("rank %q tenure references undefined rank %q", r.Name, t.ThresholdRank),
+					Message:  fmt.Sprintf("rank %s tenure references undefined rank %s", quoteKey(r.Name), quoteKey(t.ThresholdRank)),
 					Severity: SeverityError,
 				})
 			}
@@ -482,7 +485,7 @@ func validateRanks(plan *CompensationPlan, structs map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/ranks/%d/qualification/tenure", i),
 					Code:     "cross_field_dependency",
-					Message:  fmt.Sprintf("rank %q tenure periods must be >= 1", r.Name),
+					Message:  fmt.Sprintf("rank %s tenure periods must be >= 1", quoteKey(r.Name)),
 					Severity: SeverityError,
 				})
 			}
@@ -511,12 +514,12 @@ func validateBaseRank(plan *CompensationPlan) []ValidationError {
 		errs = append(errs, ValidationError{
 			Path:     fmt.Sprintf("/ranks/%d/qualification", baseIdx) + path,
 			Code:     "base_rank_has_requirements",
-			Message:  fmt.Sprintf("base rank %q %s; the lowest rank must require nothing", base.Name, what),
+			Message:  fmt.Sprintf("base rank %s %s; the lowest rank must require nothing", quoteKey(base.Name), what),
 			Severity: SeverityError,
 		})
 	}
 	if len(q.RequiredProducts) > 0 {
-		refuse("/required_products", fmt.Sprintf("requires products %v", q.RequiredProducts))
+		refuse("/required_products", fmt.Sprintf("requires products %s", listNames(q.RequiredProducts)))
 	}
 	if q.Window != nil {
 		refuse("/window", "has a window")
@@ -535,14 +538,14 @@ func validateBaseRank(plan *CompensationPlan) []ValidationError {
 			{"min_retail_volume", sq.MinRetailVolume},
 		} {
 			if !f.value.IsZero() {
-				refuse(at+"/"+f.name, fmt.Sprintf("sets %s %v on structure %q", f.name, f.value, sq.Structure))
+				refuse(at+"/"+f.name, fmt.Sprintf("sets %s %v on structure %s", f.name, f.value, quoteKey(sq.Structure)))
 			}
 		}
 		if sq.DistributorCount != nil {
-			refuse(at+"/distributor_count", fmt.Sprintf("sets distributor_count on structure %q", sq.Structure))
+			refuse(at+"/distributor_count", fmt.Sprintf("sets distributor_count on structure %s", quoteKey(sq.Structure)))
 		}
 		if len(sq.LegQuality) > 0 {
-			refuse(at+"/leg_quality", fmt.Sprintf("sets leg_quality on structure %q", sq.Structure))
+			refuse(at+"/leg_quality", fmt.Sprintf("sets leg_quality on structure %s", quoteKey(sq.Structure)))
 		}
 	}
 	return errs
@@ -561,7 +564,7 @@ func validateRankThresholds(plan *CompensationPlan) []ValidationError {
 				errs = append(errs, ValidationError{
 					Path:     at + path,
 					Code:     "value_out_of_range",
-					Message:  fmt.Sprintf("rank %q structure %q %s must be non-negative, got %v", r.Name, sq.Structure, field, v),
+					Message:  fmt.Sprintf("rank %s structure %s %s must be non-negative, got %v", quoteKey(r.Name), quoteKey(sq.Structure), field, v),
 					Severity: SeverityError,
 				})
 			}
@@ -604,7 +607,7 @@ func validateDistributorCountFields(plan *CompensationPlan) []ValidationError {
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/ranks/%d/qualification/structures/%d/distributor_count/%s", i, j, f.name),
 					Code:     "missing_required_field",
-					Message:  fmt.Sprintf("rank %q structure %q distributor_count.%s is required", r.Name, sq.Structure, f.name),
+					Message:  fmt.Sprintf("rank %s structure %s distributor_count.%s is required", quoteKey(r.Name), quoteKey(sq.Structure), f.name),
 					Severity: SeverityError,
 				})
 			}
@@ -633,16 +636,16 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/structures/%d/commission/generation/boundary_rank", i),
 					Code:     "undefined_reference",
-					Message:  fmt.Sprintf("structure %q generation boundary_rank references undefined rank %q", s.Name, rc.Generation.BoundaryRank),
+					Message:  fmt.Sprintf("structure %s generation boundary_rank references undefined rank %s", quoteKey(s.Name), quoteKey(rc.Generation.BoundaryRank)),
 					Severity: SeverityError,
 				})
 			}
-			for rankName := range rc.Generation.MaxGenerationsPerRank {
+			for _, rankName := range slices.Sorted(maps.Keys(rc.Generation.MaxGenerationsPerRank)) {
 				if !ranks[rankName] {
 					errs = append(errs, ValidationError{
 						Path:     fmt.Sprintf("/structures/%d/commission/generation/max_generations_per_rank", i),
 						Code:     "undefined_reference",
-						Message:  fmt.Sprintf("structure %q generation max_generations_per_rank references undefined rank %q", s.Name, rankName),
+						Message:  fmt.Sprintf("structure %s generation max_generations_per_rank references undefined rank %s", quoteKey(s.Name), quoteKey(rankName)),
 						Severity: SeverityError,
 					})
 				}
@@ -653,17 +656,17 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 					errs = append(errs, ValidationError{
 						Path:     fmt.Sprintf("/structures/%d/commission/breakaway/threshold_rank", i),
 						Code:     "undefined_reference",
-						Message:  fmt.Sprintf("structure %q breakaway threshold_rank references undefined rank %q", s.Name, rc.Breakaway.ThresholdRank),
+						Message:  fmt.Sprintf("structure %s breakaway threshold_rank references undefined rank %s", quoteKey(s.Name), quoteKey(rc.Breakaway.ThresholdRank)),
 						Severity: SeverityError,
 					})
 				}
 				if rc.Breakaway.Overrides.Differential != nil {
-					for rankName := range rc.Breakaway.Overrides.Differential.RankRates {
+					for _, rankName := range slices.Sorted(maps.Keys(rc.Breakaway.Overrides.Differential.RankRates)) {
 						if !ranks[rankName] {
 							errs = append(errs, ValidationError{
 								Path:     fmt.Sprintf("/structures/%d/commission/breakaway/overrides/differential/rank_rates", i),
 								Code:     "undefined_reference",
-								Message:  fmt.Sprintf("structure %q breakaway differential rank_rates references undefined rank %q", s.Name, rankName),
+								Message:  fmt.Sprintf("structure %s breakaway differential rank_rates references undefined rank %s", quoteKey(s.Name), quoteKey(rankName)),
 								Severity: SeverityError,
 							})
 						}
@@ -677,7 +680,7 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 							errs = append(errs, ValidationError{
 								Path:     path,
 								Code:     "out_of_range",
-								Message:  fmt.Sprintf("structure %q breakaway differential min_override is a rate, so it must be in [0, 1], got %v", s.Name, diff.MinOverride.Value),
+								Message:  fmt.Sprintf("structure %s breakaway differential min_override is a rate, so it must be in [0, 1], got %v", quoteKey(s.Name), diff.MinOverride.Value),
 								Severity: SeverityError,
 							})
 						}
@@ -686,7 +689,7 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 							errs = append(errs, ValidationError{
 								Path:     path,
 								Code:     "out_of_range",
-								Message:  fmt.Sprintf("structure %q breakaway differential min_override is currency, so it must be non-negative, got %v", s.Name, diff.MinOverride.Value),
+								Message:  fmt.Sprintf("structure %s breakaway differential min_override is currency, so it must be non-negative, got %v", quoteKey(s.Name), diff.MinOverride.Value),
 								Severity: SeverityError,
 							})
 						}
@@ -694,18 +697,18 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 						errs = append(errs, ValidationError{
 							Path:     path,
 							Code:     "undefined_reference",
-							Message:  fmt.Sprintf("structure %q breakaway differential min_override type is %q, want \"rate\" or \"currency\"", s.Name, diff.MinOverride.Type),
+							Message:  fmt.Sprintf("structure %s breakaway differential min_override type is %s, want \"rate\" or \"currency\"", quoteKey(s.Name), quoteKey(diff.MinOverride.Type)),
 							Severity: SeverityError,
 						})
 					}
 				}
 				if rc.Breakaway.Overrides.FixedOverride != nil {
-					for rankName := range rc.Breakaway.Overrides.FixedOverride.RankRates {
+					for _, rankName := range slices.Sorted(maps.Keys(rc.Breakaway.Overrides.FixedOverride.RankRates)) {
 						if !ranks[rankName] {
 							errs = append(errs, ValidationError{
 								Path:     fmt.Sprintf("/structures/%d/commission/breakaway/overrides/fixed_override/rank_rates", i),
 								Code:     "undefined_reference",
-								Message:  fmt.Sprintf("structure %q breakaway fixed_override rank_rates references undefined rank %q", s.Name, rankName),
+								Message:  fmt.Sprintf("structure %s breakaway fixed_override rank_rates references undefined rank %s", quoteKey(s.Name), quoteKey(rankName)),
 								Severity: SeverityError,
 							})
 						}
@@ -724,7 +727,7 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 						errs = append(errs, ValidationError{
 							Path:     fmt.Sprintf("/structures/%d/commission/breakaway/overrides/generation/boundary_rank", i),
 							Code:     "undefined_reference",
-							Message:  fmt.Sprintf("structure %q breakaway generation boundary_rank references undefined rank %q", s.Name, rc.Breakaway.Overrides.Generation.BoundaryRank),
+							Message:  fmt.Sprintf("structure %s breakaway generation boundary_rank references undefined rank %s", quoteKey(s.Name), quoteKey(rc.Breakaway.Overrides.Generation.BoundaryRank)),
 							Severity: SeverityError,
 						})
 					}
@@ -740,7 +743,7 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 						errs = append(errs, ValidationError{
 							Path:     fmt.Sprintf("/structures/%d/commission/breakaway/overrides/tiers", i),
 							Code:     "invalid_value",
-							Message:  fmt.Sprintf("structure %q breakaway multi_tier overrides must have at least one tier", s.Name),
+							Message:  fmt.Sprintf("structure %s breakaway multi_tier overrides must have at least one tier", quoteKey(s.Name)),
 							Severity: SeverityError,
 						})
 					}
@@ -748,7 +751,7 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 						errs = append(errs, ValidationError{
 							Path:     fmt.Sprintf("/structures/%d/commission/breakaway/overrides/tiers", i),
 							Code:     "invalid_value",
-							Message:  fmt.Sprintf("structure %q breakaway multi_tier overrides has %d tiers; at most 255 are allowed", s.Name, tierCount),
+							Message:  fmt.Sprintf("structure %s breakaway multi_tier overrides has %d tiers; at most 255 are allowed", quoteKey(s.Name), tierCount),
 							Severity: SeverityError,
 						})
 					}
@@ -757,7 +760,7 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 							errs = append(errs, ValidationError{
 								Path:     fmt.Sprintf("/structures/%d/commission/breakaway/overrides/tiers/%d/rate", i, k),
 								Code:     "invalid_value",
-								Message:  fmt.Sprintf("structure %q breakaway tier %d rate %s must be in [0, 1]", s.Name, k, tier.Rate),
+								Message:  fmt.Sprintf("structure %s breakaway tier %d rate %s must be in [0, 1]", quoteKey(s.Name), k, tier.Rate),
 								Severity: SeverityError,
 							})
 						}
@@ -765,12 +768,13 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 				}
 			}
 		case *StreamlineCommission:
-			for level, sl := range rc.DynamicCompression {
+			for _, level := range slices.Sorted(maps.Keys(rc.DynamicCompression)) {
+				sl := rc.DynamicCompression[level]
 				if sl.MinRank != "" && !ranks[sl.MinRank] {
 					errs = append(errs, ValidationError{
 						Path:     fmt.Sprintf("/structures/%d/commission/dynamic_compression/%s/min_rank", i, level),
 						Code:     "undefined_reference",
-						Message:  fmt.Sprintf("structure %q dynamic_compression level %s references undefined rank %q", s.Name, level, sl.MinRank),
+						Message:  fmt.Sprintf("structure %s dynamic_compression level %s references undefined rank %s", quoteKey(s.Name), quoteKey(level), quoteKey(sl.MinRank)),
 						Severity: SeverityError,
 					})
 				}
@@ -780,16 +784,16 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 					errs = append(errs, ValidationError{
 						Path:     fmt.Sprintf("/structures/%d/commission/streams/additional_per_rank", i),
 						Code:     "missing_required_field",
-						Message:  fmt.Sprintf("structure %q streams block is missing required additional_per_rank (use {} for none; a nil map serializes to null, which the engine rejects)", s.Name),
+						Message:  fmt.Sprintf("structure %s streams block is missing required additional_per_rank (use {} for none)", quoteKey(s.Name)),
 						Severity: SeverityError,
 					})
 				}
-				for rankName := range rc.Streams.AdditionalPerRank {
+				for _, rankName := range slices.Sorted(maps.Keys(rc.Streams.AdditionalPerRank)) {
 					if !ranks[rankName] {
 						errs = append(errs, ValidationError{
 							Path:     fmt.Sprintf("/structures/%d/commission/streams/additional_per_rank", i),
 							Code:     "undefined_reference",
-							Message:  fmt.Sprintf("additional_per_rank references unknown rank %q", rankName),
+							Message:  fmt.Sprintf("additional_per_rank references unknown rank %s", quoteKey(rankName)),
 							Severity: SeverityError,
 						})
 					}
@@ -800,13 +804,61 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/structures/%d/commission/pairing/carry_forward_cap", i),
 					Code:     "cross_field_dependency",
-					Message:  fmt.Sprintf("structure %q has carry_forward_cap set but volume_after_payout is %q, not \"carry_forward\"", s.Name, rc.Pairing.VolumeAfterPayout),
+					Message:  fmt.Sprintf("structure %s has carry_forward_cap set but volume_after_payout is %s, not \"carry_forward\"", quoteKey(s.Name), quoteKey(rc.Pairing.VolumeAfterPayout)),
 					Severity: SeverityError,
 				})
 			}
 		}
 	}
 
+	return errs
+}
+
+// compressionOf extracts the compression config from a resolved commission config.
+// Returns nil if the commission has none.
+func compressionOf(commission Commission) *CompressionConfig {
+	switch rc := commission.(type) {
+	case *UnilevelCommission:
+		return rc.Compression
+	case *MatrixCommission:
+		return rc.Compression
+	case *StairstepCommission:
+		return rc.Compression
+	case *GenerationCommission:
+		return rc.Compression
+	default:
+		return nil
+	}
+}
+
+// validateCompression checks that a skip_below_rank block names a defined rank,
+// enabled or not.
+func validateCompression(plan *CompensationPlan, ranks map[string]bool) []ValidationError {
+	var errs []ValidationError
+	for i, s := range plan.Structures {
+		c := compressionOf(s.resolvedCommission)
+		if c == nil || c.Mode != compressionModeSkipBelowRank {
+			continue
+		}
+		path := fmt.Sprintf("/structures/%d/commission/compression/rank_threshold", i)
+		if c.RankThreshold == nil {
+			errs = append(errs, ValidationError{
+				Path:     path,
+				Code:     "missing_required_field",
+				Message:  fmt.Sprintf("structure %s compression rank_threshold is required when mode is %s", quoteKey(s.Name), c.Mode),
+				Severity: SeverityError,
+			})
+			continue
+		}
+		if !ranks[*c.RankThreshold] {
+			errs = append(errs, ValidationError{
+				Path:     path,
+				Code:     "undefined_reference",
+				Message:  fmt.Sprintf("structure %s compression rank_threshold references undefined rank %s", quoteKey(s.Name), quoteKey(*c.RankThreshold)),
+				Severity: SeverityError,
+			})
+		}
+	}
 	return errs
 }
 
@@ -844,7 +896,7 @@ func validateBonuses(plan *CompensationPlan, ranks map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     "/bonuses/matching/matched_commission_types",
 					Code:     "undefined_reference",
-					Message:  fmt.Sprintf("matched_commission_types references unknown structure type %q (valid types: %v)", ct, validTypes),
+					Message:  fmt.Sprintf("matched_commission_types references unknown structure type %s (valid types: %s)", quoteKey(ct), listNames(validTypes)),
 					Severity: SeverityError,
 				})
 			}
@@ -853,12 +905,12 @@ func validateBonuses(plan *CompensationPlan, ranks map[string]bool) []Validation
 
 	// rank_advancement amounts must reference defined ranks.
 	if plan.Bonuses.RankAdvancement != nil {
-		for rankName := range plan.Bonuses.RankAdvancement.Amounts {
+		for _, rankName := range slices.Sorted(maps.Keys(plan.Bonuses.RankAdvancement.Amounts)) {
 			if !ranks[rankName] {
 				errs = append(errs, ValidationError{
 					Path:     "/bonuses/rank_advancement/amounts",
 					Code:     "undefined_reference",
-					Message:  fmt.Sprintf("rank_advancement references undefined rank %q", rankName),
+					Message:  fmt.Sprintf("rank_advancement references undefined rank %s", quoteKey(rankName)),
 					Severity: SeverityError,
 				})
 			}
@@ -872,7 +924,7 @@ func validateBonuses(plan *CompensationPlan, ranks map[string]bool) []Validation
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/bonuses/lifestyle/tiers/%d/min_rank", i),
 					Code:     "undefined_reference",
-					Message:  fmt.Sprintf("lifestyle tier references undefined rank %q", tier.MinRank),
+					Message:  fmt.Sprintf("lifestyle tier references undefined rank %s", quoteKey(tier.MinRank)),
 					Severity: SeverityError,
 				})
 			}
@@ -885,7 +937,7 @@ func validateBonuses(plan *CompensationPlan, ranks map[string]bool) []Validation
 			errs = append(errs, ValidationError{
 				Path:     fmt.Sprintf("/bonuses/pool/%d/qualification/min_rank", i),
 				Code:     "undefined_reference",
-				Message:  fmt.Sprintf("pool %q qualification references undefined rank %q", pool.Name, *pool.Qualification.MinRank),
+				Message:  fmt.Sprintf("pool %s qualification references undefined rank %s", quoteKey(pool.Name), quoteKey(*pool.Qualification.MinRank)),
 				Severity: SeverityError,
 			})
 		}
@@ -918,7 +970,7 @@ func validatePlacement(plan *CompensationPlan, structs map[string]bool) []Valida
 				errs = append(errs, ValidationError{
 					Path:     "/placement/holding_tank/applicable_structures",
 					Code:     "undefined_reference",
-					Message:  fmt.Sprintf("applicable_structures references unknown structure %q", name),
+					Message:  fmt.Sprintf("applicable_structures references unknown structure %s", quoteKey(name)),
 					Severity: SeverityError,
 				})
 			}
@@ -1131,13 +1183,13 @@ func validateStreamlineCommission(plan *CompensationPlan) []ValidationError {
 
 		// Sort level keys to check sequentiality.
 		var levelNums []int
-		for key := range c.DynamicCompression {
+		for _, key := range slices.Sorted(maps.Keys(c.DynamicCompression)) {
 			n, err := strconv.Atoi(key)
 			if err != nil || n < 1 {
 				errs = append(errs, ValidationError{
 					Path:     path + "/dynamic_compression/" + key,
 					Code:     "invalid_level_key",
-					Message:  fmt.Sprintf("level key %q must be a positive integer", key),
+					Message:  fmt.Sprintf("level key %s must be a positive integer", quoteKey(key)),
 					Severity: SeverityError,
 				})
 				continue
@@ -1149,10 +1201,14 @@ func validateStreamlineCommission(plan *CompensationPlan) []ValidationError {
 		// Check sequential from 1.
 		for j, n := range levelNums {
 			if n != j+1 {
+				problem := fmt.Sprintf("got level %d where level %d belongs", n, j+1)
+				if n <= j {
+					problem = fmt.Sprintf("but level %d is given more than once", n)
+				}
 				errs = append(errs, ValidationError{
 					Path:     path + "/dynamic_compression",
 					Code:     "non_sequential_levels",
-					Message:  fmt.Sprintf("levels must be sequential starting from 1, got %v", levelNums),
+					Message:  "levels must be sequential starting from 1, " + problem,
 					Severity: SeverityError,
 				})
 				break
@@ -1161,7 +1217,8 @@ func validateStreamlineCommission(plan *CompensationPlan) []ValidationError {
 
 		// Check percent values. Rank references are already validated
 		// by validateStructureRefs, so no duplicate check here.
-		for key, level := range c.DynamicCompression {
+		for _, key := range slices.Sorted(maps.Keys(c.DynamicCompression)) {
+			level := c.DynamicCompression[key]
 			levelPath := path + "/dynamic_compression/" + key
 			if level.Percent.IsNegative() || level.Percent.GreaterThan(one) {
 				errs = append(errs, ValidationError{
@@ -1219,7 +1276,7 @@ func validateCrossFieldRules(plan *CompensationPlan, ranks map[string]bool) []Va
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/structures/%d/commission/rate_table", i),
 					Code:     "incomplete_rate_table",
-					Message:  fmt.Sprintf("structure %q rate_table is missing ranks: %s", s.Name, strings.Join(missing, ", ")),
+					Message:  fmt.Sprintf("structure %s rate_table is missing ranks: %s", quoteKey(s.Name), listNames(missing)),
 					Severity: SeverityWarning,
 				})
 			}
@@ -1235,7 +1292,7 @@ func validateCrossFieldRules(plan *CompensationPlan, ranks map[string]bool) []Va
 			errs = append(errs, ValidationError{
 				Path:     fmt.Sprintf("/structures/%d/structure/spillover_direction", i),
 				Code:     "invalid_value",
-				Message:  fmt.Sprintf("matrix %q spillover_direction %q is not supported; only \"breadth_first\" is allowed", s.Name, sd),
+				Message:  fmt.Sprintf("matrix %s spillover_direction %s is not supported; only \"breadth_first\" is allowed", quoteKey(s.Name), quoteKey(sd)),
 				Severity: SeverityError,
 			})
 		}
@@ -1246,7 +1303,7 @@ func validateCrossFieldRules(plan *CompensationPlan, ranks map[string]bool) []Va
 				errs = append(errs, ValidationError{
 					Path:     fmt.Sprintf("/structures/%d/structure", i),
 					Code:     "large_matrix",
-					Message:  fmt.Sprintf("matrix %q has width^height = %.0f, which exceeds 1,000,000", s.Name, size),
+					Message:  fmt.Sprintf("matrix %s has width^height = %.0f, which exceeds 1,000,000", quoteKey(s.Name), size),
 					Severity: SeverityWarning,
 				})
 			}
@@ -1268,7 +1325,7 @@ func validateCrossFieldRules(plan *CompensationPlan, ranks map[string]bool) []Va
 					errs = append(errs, ValidationError{
 						Path:     fmt.Sprintf("/ranks/%d/qualification/structures/%d/distributor_count/search_depth", i, j),
 						Code:     "missing_search_depth",
-						Message:  fmt.Sprintf("rank %q distributor_count uses search_mode \"first_levels\" but %s", r.Name, observed),
+						Message:  fmt.Sprintf("rank %s distributor_count uses search_mode \"first_levels\" but %s", quoteKey(r.Name), observed),
 						Severity: SeverityError,
 					})
 				}
@@ -1281,7 +1338,7 @@ func validateCrossFieldRules(plan *CompensationPlan, ranks map[string]bool) []Va
 		errs = append(errs, ValidationError{
 			Path:     "/payout/base_currency",
 			Code:     "currency_mismatch",
-			Message:  fmt.Sprintf("payout base_currency %q does not match volume base_currency %q", plan.Payout.BaseCurrency, plan.Volume.BaseCurrency),
+			Message:  fmt.Sprintf("payout base_currency %s does not match volume base_currency %s", quoteKey(plan.Payout.BaseCurrency), quoteKey(plan.Volume.BaseCurrency)),
 			Severity: SeverityError,
 		})
 	}

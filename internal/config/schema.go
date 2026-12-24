@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -25,7 +26,7 @@ func (p *Pipeline) validateSchema(yamlBytes []byte) []ValidationError {
 		return []ValidationError{{
 			Path:     "",
 			Code:     "yaml_parse_error",
-			Message:  err.Error(),
+			Message:  shortText(err.Error()),
 			Severity: SeverityError,
 		}}
 	}
@@ -34,7 +35,7 @@ func (p *Pipeline) validateSchema(yamlBytes []byte) []ValidationError {
 		return []ValidationError{{
 			Path:     "",
 			Code:     "yaml_parse_error",
-			Message:  err.Error(),
+			Message:  shortText(err.Error()),
 			Severity: SeverityError,
 		}}
 	}
@@ -56,7 +57,7 @@ func (p *Pipeline) validateSchema(yamlBytes []byte) []ValidationError {
 		return []ValidationError{{
 			Path:     "",
 			Code:     "schema_error",
-			Message:  err.Error(),
+			Message:  shortText(err.Error()),
 			Severity: SeverityError,
 		}}
 	}
@@ -64,33 +65,57 @@ func (p *Pipeline) validateSchema(yamlBytes []byte) []ValidationError {
 	return flattenValidationErrors(verr, doc)
 }
 
-// flattenValidationErrors walks the ValidationError tree and collects
-// leaf errors (those with no causes). Leaf nodes represent actual
-// constraint violations rather than intermediate groupings.
-func flattenValidationErrors(root *jsonschema.ValidationError, doc any) []ValidationError {
-	var result []ValidationError
-	collectLeafErrors(root, doc, &result)
-	return result
+// schemaFinding is one leaf error of a ValidationError tree, ready to report.
+type schemaFinding struct {
+	location []string
+	messages []string
 }
 
-// collectLeafErrors recursively walks the error tree. Errors with no
-// causes are leaf violations. Errors with causes are groupings that
-// wrap the real problems.
-func collectLeafErrors(ve *jsonschema.ValidationError, doc any, out *[]ValidationError) {
-	if len(ve.Causes) == 0 {
-		path := buildInstancePath(ve.InstanceLocation)
-		messages, isID := structureIDMessages(ve, doc)
-		if !isID {
-			messages = []string{leafMessage(ve)}
+// flattenValidationErrors reports the leaf errors of a ValidationError tree in
+// a fixed order, up to maxPlanErrors.
+func flattenValidationErrors(root *jsonschema.ValidationError, doc any) []ValidationError {
+	var findings []schemaFinding
+	collectLeafErrors(root, doc, &findings)
+	// Without this sort, the order changes between runs.
+	slices.SortFunc(findings, func(a, b schemaFinding) int {
+		return cmp.Or(
+			slices.CompareFunc(a.location, b.location, compareTokens),
+			slices.Compare(a.messages, b.messages),
+		)
+	})
+
+	var result []ValidationError
+	for i, f := range findings {
+		if len(result)+len(f.messages) > maxPlanErrors {
+			return append(result, leftOut(len(result), SeverityError, fmt.Sprintf("%d schema violations", len(findings)-i)))
 		}
-		for _, message := range messages {
-			*out = append(*out, ValidationError{
-				Path:     path,
+		for _, message := range f.messages {
+			result = append(result, ValidationError{
+				Path:     buildInstancePath(f.location),
 				Code:     "schema_violation",
 				Message:  message,
 				Severity: SeverityError,
 			})
 		}
+	}
+	return result
+}
+
+// compareTokens puts a shorter token first, so list positions sort as numbers.
+func compareTokens(a, b string) int {
+	return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+}
+
+// collectLeafErrors recursively walks the error tree. Errors with no
+// causes are leaf violations. Errors with causes are groupings that
+// wrap the real problems.
+func collectLeafErrors(ve *jsonschema.ValidationError, doc any, out *[]schemaFinding) {
+	if len(ve.Causes) == 0 {
+		messages, isID := structureIDMessages(ve, doc)
+		if !isID {
+			messages = []string{leafMessage(ve)}
+		}
+		*out = append(*out, schemaFinding{location: ve.InstanceLocation, messages: messages})
 		return
 	}
 	for _, cause := range ve.Causes {
@@ -180,10 +205,22 @@ func leafMessage(ve *jsonschema.ValidationError) string {
 		case *kind.Type:
 			return fmt.Sprintf("freeze_on_demotion is JSON type %s; %s", k.Got, accepted)
 		case *kind.Enum:
-			return fmt.Sprintf("freeze_on_demotion is %q; %s", fmt.Sprint(k.Got), accepted)
+			return fmt.Sprintf("freeze_on_demotion is %s; %s", quoteKey(fmt.Sprint(k.Got)), accepted)
 		}
 	}
-	return ve.Error()
+	// A workaround: the library prints the plan's own text in full for these two.
+	switch k := ve.ErrorKind.(type) {
+	case *kind.Pattern:
+		return fmt.Sprintf("%s does not match pattern %s", quoteKey(k.Got), k.Want)
+	case *kind.AdditionalProperties:
+		return fmt.Sprintf("additional properties %s not allowed", listNames(slices.Sorted(slices.Values(k.Properties))))
+	}
+	short := *ve
+	short.InstanceLocation = make([]string, len(ve.InstanceLocation))
+	for i, token := range ve.InstanceLocation {
+		short.InstanceLocation[i] = shortKey(token)
+	}
+	return short.Error()
 }
 
 // buildInstancePath joins instance location tokens into a JSON Pointer path.
@@ -200,9 +237,6 @@ const maxYAMLNodes = 1_000_000
 
 // maxYAMLDepth bounds nesting.
 const maxYAMLDepth = 64
-
-// maxYAMLErrors bounds how many errors conversion records before it stops.
-const maxYAMLErrors = 100
 
 type yamlConverter struct {
 	errs     []ValidationError
@@ -262,11 +296,11 @@ func (c *yamlConverter) record(path *yamlPath, code, message string) {
 	if c.stopped {
 		return
 	}
-	if len(c.errs) == maxYAMLErrors {
+	if len(c.errs) == maxPlanErrors {
 		c.errs = append(c.errs, ValidationError{
 			Path:     path.String(),
 			Code:     "too_many_errors",
-			Message:  fmt.Sprintf("conversion stopped after %d errors", maxYAMLErrors),
+			Message:  fmt.Sprintf("conversion stopped after %d errors", maxPlanErrors),
 			Severity: SeverityError,
 		})
 		c.stopped = true
@@ -411,16 +445,27 @@ func (c *yamlConverter) fill(n *yaml.Node, path *yamlPath, out map[string]any) {
 // maxPathKey bounds how much of a key a path or message repeats.
 const maxPathKey = 64
 
-// keyPrefix cuts a long key to its first maxPathKey bytes, on a rune boundary.
-func keyPrefix(key string) string {
-	if len(key) <= maxPathKey {
-		return key
+// cutText cuts text to its first limit bytes, on a rune boundary.
+func cutText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
 	}
-	cut := maxPathKey
-	for cut > 0 && !utf8.RuneStart(key[cut]) {
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
 		cut--
 	}
-	return key[:cut]
+	return text[:cut]
+}
+
+// maxErrorText bounds how much of a library's error text a message repeats.
+const maxErrorText = 1000
+
+// shortText is a library's error text for a message, stating the full length when it was cut.
+func shortText(text string) string {
+	if len(text) <= maxErrorText {
+		return text
+	}
+	return fmt.Sprintf("%s... (%d bytes)", cutText(text, maxErrorText), len(text))
 }
 
 // shortKey is a path segment for key, marked with "..." when it was cut.
@@ -428,7 +473,7 @@ func shortKey(key string) string {
 	if len(key) <= maxPathKey {
 		return key
 	}
-	return keyPrefix(key) + "..."
+	return cutText(key, maxPathKey) + "..."
 }
 
 // quoteKey quotes a key for a message, stating the full length outside the
@@ -437,7 +482,7 @@ func quoteKey(key string) string {
 	if len(key) <= maxPathKey {
 		return strconv.Quote(key)
 	}
-	return fmt.Sprintf("%q... (%d bytes)", keyPrefix(key), len(key))
+	return fmt.Sprintf("%q... (%d bytes)", cutText(key, maxPathKey), len(key))
 }
 
 func (c *yamlConverter) merge(m *yaml.Node, path *yamlPath, out map[string]any) {
@@ -505,7 +550,7 @@ func (c *yamlConverter) convertKey(k *yaml.Node, path *yamlPath) (string, bool) 
 	}
 	var v any
 	if err := k.Decode(&v); err != nil {
-		c.fail(k, path, "invalid_key", err.Error())
+		c.fail(k, path, "invalid_key", shortText(err.Error()))
 		return "", false
 	}
 	return stringifyKey(v), true
@@ -544,7 +589,7 @@ func (c *yamlConverter) convertScalar(n *yaml.Node, path *yamlPath) any {
 	}
 	var v any
 	if err := n.Decode(&v); err != nil {
-		c.fail(n, path, "yaml_parse_error", err.Error())
+		c.fail(n, path, "yaml_parse_error", shortText(err.Error()))
 		return nil
 	}
 	return v

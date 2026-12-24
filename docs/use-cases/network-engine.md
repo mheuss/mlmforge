@@ -212,7 +212,7 @@ let result = network_engine::rank::evaluate_ranks(&plan, &trees, &inputs)?;
 //   - Unranked, only for a plan with no ranks
 
 // Go-side via EngineClient
-result, err := client.EvaluateRanks(ctx, networkengine.EvaluateRanksRequest{...})
+result, err := client.EvaluateRanks(ctx, structures, networkengine.EvaluateRanksRequest{...})
 // result.Ranks: map[string]EvaluatedRankDTO with kind-tagged JSON
 ```
 
@@ -349,7 +349,7 @@ serde edge covered by UC-NET-017.
 **Usage:**
 ```go
 store := networkengine.NewPostgresQualificationHistoryStore(pool)
-result, err := client.EvaluateRanks(ctx, req,
+result, err := client.EvaluateRanks(ctx, structures, req,
     networkengine.WithPersistence("2026-05", store))
 ```
 
@@ -375,7 +375,7 @@ result, err := client.EvaluateRanks(ctx, req,
 ```go
 // axis is most-recent-first (period_id DESC); BuildHistoryWindow pivots store rows to per-distributor history.
 _, hist, _ := networkengine.BuildHistoryWindow(ctx, store, []uuid.UUID{u}, axis)
-res, _ := client.EvaluateRanks(ctx, networkengine.EvaluateRanksRequest{ /* ... */ HistoryWindow: axis, History: hist })
+res, _ := client.EvaluateRanks(ctx, structures, networkengine.EvaluateRanksRequest{ /* ... */ HistoryWindow: axis, History: hist })
 ```
 
 **When to use this pattern:**
@@ -401,9 +401,9 @@ res, _ := client.EvaluateRanks(ctx, networkengine.EvaluateRanksRequest{ /* ... *
 ```go
 driver, _ := networkengine.NewRankDriver(client, store, plan, provider)
 // One period (asOf falls anywhere inside it):
-_, _ = driver.EvaluatePeriod(ctx, time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
+_, _ = driver.EvaluatePeriod(ctx, structures, time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
 // Backfill a contiguous range, oldest-first, accumulating history:
-_ = driver.Backfill(ctx, from, to)
+_ = driver.Backfill(ctx, structures, from, to)
 ```
 
 **When to use this pattern:**
@@ -1753,11 +1753,13 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 ### UC-NET-050: Giving a plan structure a permanent identity
 
 **Added:** Unreleased (MLM-774)
-**Files:** `schemas/compensation-plan.schema.json`, `internal/config/rules.go`, `engine/network-engine/src/config/structure_id.rs`
+**Files:** `schemas/compensation-plan.schema.json`, `internal/config/rules.go`, `engine/network-engine/src/config/structure_id.rs`, `internal/networkengine/resolved_structures.go`
 
 **Problem:** A name cannot say whether a plan structure was renamed or replaced. A renamed structure has a new name. A new structure can reuse an old one.
 
 **Solution:** Every plan structure carries a required `id`. Go holds it as `config.PlanStructureID` and Rust as `PlanStructureId`. Neither is a plain UUID. This stops code from passing a saved tree's UUID in its place by mistake.
+
+A `ResolvedStructures` pairs each plan structure's ID with the saved tree, streamline or board it uses. Every commission call takes the set and one ID. `EvaluateRanks` and `RankDriver` take the set.
 
 **Usage:**
 ```yaml
@@ -1766,7 +1768,15 @@ structures:
     id: 3f0c6a52-8d1e-4b7a-9c35-6e2f1a4d7b08   # unchanged by the rename
     type: unilevel
 ```
+```go
+structures, err := networkengine.NewResolvedStructures(networkengine.ResolvedStructure{
+    PlanID: teamBonusID, Name: "Team Bonus", SavedID: treeID, SavedKind: networkengine.SavedUnilevelTree,
+})
+result, err := client.CalculateUnilevel(ctx, structures, teamBonusID, req)
+```
 
 **Notes:**
-- Nothing compares IDs between versions of a plan yet. Worker requests, saved results and carried volume still use the structure's name.
+- The caller builds the set. The worker checks the tree's kind and the plan structure's type. It does not check that the two belong together.
+- `PLAN_STRUCTURE_NOT_FOUND` means the loaded plan does not have the ID, or has it under another type. `STRUCTURE_NOT_FOUND` means the worker does not hold the tree.
+- Nothing compares IDs between versions of a plan yet. Saved results and carried volume still use the structure's name.
 - Keep the `id` in a rename and in a new version of the plan. A different plan started from a copy needs a new `id` for every structure.

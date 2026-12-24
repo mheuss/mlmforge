@@ -427,7 +427,11 @@ Assert it explicitly in round-trip tests. HEU-534 shipped a matrix reload where 
 
 ## Rank Evaluation: Empty `qualification.structures`
 
-The `evaluate_ranks` worker handler registers tree navigators only for structures that a rank above the lowest names in its `qualification.structures`. The lowest rank's structures are not read, so a structure only it names needs no tree. A distributor in none of the registered trees is not evaluated. It holds the plan's lowest rank.
+The `evaluate_ranks` worker handler registers tree navigators only for structures that a rank above the lowest names in its `qualification.structures`. The lowest rank's structures are not read, so a structure only it names needs no tree.
+
+The request's `structures` map says where each plan structure is held. A key is a plan structure ID. Its value is the name the worker holds the tree under. A structure that a higher rank names must have an entry. An entry that no higher rank needs is ignored, and its tree does not have to be loaded. In Go, `EvaluateRanks` and `RankDriver` take the map as a `ResolvedStructures` (MLM-774).
+
+A distributor in none of the registered trees is not evaluated. It holds the plan's lowest rank.
 
 So a plan whose higher ranks name no structure gives every distributor the lowest rank. No higher rank is reached. A test that needs a higher rank must create a structure and place the distributor in it. A rank above the lowest must name that structure.
 
@@ -846,8 +850,8 @@ separate matter; HEU-632 tracks the three that remain, listed below.
 - `board_calculate_commissions` — fixed both ways (HEU-603). `cycle_events` is
   required and null-tolerant; `period_cycle_counts` is optional, null-tolerant,
   and carries `omitempty` on the Go side.
-- `evaluate_ranks` — `distributors`, `volume_sources`, and each distributor's
-  `active_products` are required and null-tolerant. `RankDriver.EvaluatePeriod`
+- `evaluate_ranks` — `structures`, `distributors`, `volume_sources`, and each
+  distributor's `active_products` are required and null-tolerant. `RankDriver.EvaluatePeriod`
   still normalizes nil to empty before the call; that is now belt and braces
   rather than the thing keeping it working, and it only ever bound Go callers.
   A real `PeriodInputProvider` (HEU-505) may hand over nils without an

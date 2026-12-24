@@ -73,7 +73,7 @@ which maps every `TreeError` variant, plus a few handler-level checks.
 
 | Code | Meaning |
 |------|---------|
-| `STRUCTURE_NOT_FOUND` | Named structure does not exist in the loaded plan, or no tree has been created |
+| `STRUCTURE_NOT_FOUND` | The worker holds no structure under this name |
 | `USER_NOT_FOUND` | Referenced user does not exist in the tree |
 | `USER_ALREADY_EXISTS` | User already exists in the tree |
 | `ROOT_ALREADY_EXISTS` | Tree already has a root node |
@@ -102,14 +102,15 @@ Those refusals are Go errors and never cross the wire. Some engine rules share
 a name, such as `POSITION_REQUIRED`. The engine's refusals arrive inside
 `CHANGE_STEP_REFUSED`.
 
-**Plan loading.** Raised by `handle_load_plan` and by the commission handlers'
-`require_plan` gate. See [028](028-commission-config-from-validated-state.md).
+**Plan loading and lookup.** Raised by `handle_load_plan`, and by the commission
+and rank handlers when they read the loaded plan. See [028](028-commission-config-from-validated-state.md).
 
 | Code | Meaning |
 |------|---------|
 | `INVALID_PLAN` | Plan failed to deserialize, or failed validation |
 | `UNSUPPORTED_PLAN_VERSION` | Plan `version` is not supported by this engine build. The version is read before the rest of the plan. A plan of another version therefore gets this code even when its other fields would not load |
 | `NO_PLAN` | The operation requires a loaded plan and `load_plan` has not been called |
+| `PLAN_STRUCTURE_NOT_FOUND` | The loaded plan has no structure with this ID, or has one of another type. `evaluate_ranks` also returns it when a rank names a structure the plan does not have. Loading a tree does not fix it |
 
 **Board plan.** Mapped from `BoardPlanError` in `handlers/board_plan.rs`.
 

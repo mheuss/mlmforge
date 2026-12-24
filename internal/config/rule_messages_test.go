@@ -111,6 +111,7 @@ func TestEveryRuleMessageCutsLongNames(t *testing.T) {
 			}
 		}
 	}
+	// Fewer means the plans above stopped reaching some rules.
 	assert.GreaterOrEqual(t, reached, 65, "messages that name a long name")
 }
 
@@ -118,7 +119,7 @@ func TestNoRuleQuotesPlanTextWithoutCuttingIt(t *testing.T) {
 	for _, file := range []string{"rules.go", "rules_money.go"} {
 		source, err := os.ReadFile(file)
 		require.NoError(t, err)
-		assert.NotContains(t, string(source), "%q", "%s: a name in a message goes through quoteKey", file)
+		assert.NotContains(t, string(source), "%q", "%s contains %%q; quote plan text with quoteKey", file)
 	}
 }
 

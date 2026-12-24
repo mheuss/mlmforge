@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// compressedPlans maps each structure type that takes compression to a valid
-// plan whose first structure has that type, and one of the plan's ranks.
+// compressedPlans holds one plan per structure type, with the name of its first
+// structure and one of its ranks.
 var compressedPlans = map[string]struct{ fixture, structure, rank string }{
 	"unilevel":   {"valid/minimal-unilevel.yaml", "Primary", "Associate"},
 	"matrix":     {"valid/matrix-plan.yaml", "Matrix", "Builder"},

@@ -71,9 +71,8 @@ type schemaFinding struct {
 	messages []string
 }
 
-// flattenValidationErrors reports the leaf errors of a ValidationError tree
-// (those with no causes) in a fixed order, up to maxPlanErrors. Leaf nodes
-// represent actual constraint violations rather than intermediate groupings.
+// flattenValidationErrors reports the leaf errors of a ValidationError tree in
+// a fixed order, up to maxPlanErrors.
 func flattenValidationErrors(root *jsonschema.ValidationError, doc any) []ValidationError {
 	var findings []schemaFinding
 	collectLeafErrors(root, doc, &findings)

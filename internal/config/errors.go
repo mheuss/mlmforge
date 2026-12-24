@@ -62,7 +62,7 @@ func limitErrors(errs []ValidationError) []ValidationError {
 		}
 	}
 
-	// An error here would refuse a plan whose only findings are warnings.
+	// The closing entry is no more severe than what it leaves out.
 	severity := SeverityWarning
 	if errorsLeft > 0 {
 		severity = SeverityError

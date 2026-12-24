@@ -42,7 +42,7 @@ This provides compile-time safety. Adding a new commission type requires impleme
 
 This matters because some validation checks are advisory. A matrix structure with `width^height > 1,000,000` positions is probably wrong but not definitively invalid. A `payout_lag_days` above 30 is unusual but might be intentional. These produce warnings. Missing required references and type mismatches produce errors.
 
-The caller receives at most 100 entries, in the same order on every run. When a check finds more, one more entry with the code `too_many_errors` says that the list stopped early. A rule check drops warnings before errors. Dropped warnings alone never block a plan. The caller can display warnings to plan authors, log them, or ignore them. The pipeline does not make that decision.
+The caller receives at most 100 findings. Their order is the same on every run. When a check finds more, a closing entry with the code `too_many_errors` says that the list stopped early. A rule check drops warnings before errors. Dropped warnings alone never block a plan. The caller can display warnings to plan authors, log them, or ignore them. The pipeline does not make that decision.
 
 ### Union Types
 

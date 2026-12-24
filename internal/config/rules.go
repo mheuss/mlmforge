@@ -139,7 +139,7 @@ func validateU8MapKeys(m map[string]dec.Amount, path string) []ValidationError {
 			errs = append(errs, ValidationError{
 				Path:     path + "/" + key,
 				Code:     "invalid_value",
-				Message:  fmt.Sprintf("rate key %s must be an integer in [0, 255] to fit the Rust u8 map key", quoteKey(key)),
+				Message:  fmt.Sprintf("rate key %s must be an integer in [0, 255]", quoteKey(key)),
 				Severity: SeverityError,
 			})
 			continue
@@ -784,7 +784,7 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 					errs = append(errs, ValidationError{
 						Path:     fmt.Sprintf("/structures/%d/commission/streams/additional_per_rank", i),
 						Code:     "missing_required_field",
-						Message:  fmt.Sprintf("structure %s streams block is missing required additional_per_rank (use {} for none; a nil map serializes to null, which the engine rejects)", quoteKey(s.Name)),
+						Message:  fmt.Sprintf("structure %s streams block is missing required additional_per_rank (use {} for none)", quoteKey(s.Name)),
 						Severity: SeverityError,
 					})
 				}

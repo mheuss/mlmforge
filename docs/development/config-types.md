@@ -244,4 +244,4 @@ Put `"type": "number"` beside each keyword inside the `not`. Then the `not` matc
 - A field inside a `oneOf` with null reports a second error at its parent. A test should find its error by path, not assume the plan gets one error (MLM-1264).
 - An override can name what the error is about. `structureIDMessages` reads the structure's name from the converted plan at `ve.InstanceLocation`. A leaf that reports several missing fields needs one message for the overridden field and one for the rest (MLM-774).
 - Limit what an override prints of the author's value. Cut long text with `quoteKey`. Name a list or a mapping by its kind. YAML aliases can make a short plan hold a very long list (MLM-774).
-- Check what the library prints before you add a new schema keyword. Its messages for `pattern` and `additionalProperties` print the plan's own text in full, so `leafMessage` replaces both (MLM-1329).
+- Check what the library prints before you add a new schema keyword. Its messages for `pattern` and `additionalProperties` print the plan's own text in full. `leafMessage` replaces both (MLM-1329).

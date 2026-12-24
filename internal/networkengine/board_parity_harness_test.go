@@ -425,7 +425,7 @@ func (s *boardParitySide) numberOf(boardID *string) *int64 {
 	return &n
 }
 
-// readBoards reads the boards from a snapshot, which both kinds of structure can give.
+// readBoards reads the boards the side holds. A snapshot tells which kind of structure it is.
 func (s *boardParitySide) readBoards(turn *boardTurn) error {
 	snap, err := s.engine.TakeSnapshot(context.Background(), boardStructure)
 	if err != nil {
@@ -582,7 +582,7 @@ func (p *boardParityRun) situations(before *BoardPlanState, r boardRequest, chan
 	return met
 }
 
-// history runs one seeded history that ends with a dissolve, and returns the first difference, or "".
+// history runs one seeded history, whose last request is a dissolve, and returns the first difference, or "".
 func (p *boardParityRun) history(seed, variant uint64) (string, error) {
 	g := newBoardGenerator(seed, variant)
 	shape, boards, requests := g.startOf(seed)

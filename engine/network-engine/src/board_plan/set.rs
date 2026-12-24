@@ -134,13 +134,13 @@ impl BoardSet {
         if board_id.is_nil() {
             return Some(SnapshotConsistencyError::BoardIdNil);
         }
-        if let Some(parent_board_id) = board.parent_board_id
-            && (parent_board_id.is_nil() || parent_board_id == board_id)
-        {
-            return Some(SnapshotConsistencyError::BoardParentInvalid {
-                board_id,
-                parent_board_id,
-            });
+        if let Some(parent_board_id) = board.parent_board_id {
+            if parent_board_id.is_nil() || parent_board_id == board_id {
+                return Some(SnapshotConsistencyError::BoardParentInvalid {
+                    board_id,
+                    parent_board_id,
+                });
+            }
         }
         let (found, expected) = (board.positions.len(), self.seats_per_board());
         if found != expected {

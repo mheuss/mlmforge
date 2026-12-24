@@ -611,7 +611,7 @@ fn evaluate_ranks_gives_the_base_rank_to_a_distributor_outside_the_tree_a_rank_n
     nav.insert("Test".to_string(), &test_tree);
     nav.insert("Other".to_string(), &other_tree);
 
-    // Enough volume for silver, so only the missing tree holds them back.
+    // Do not lower this volume. The missing tree must be all that holds them back.
     let mut distributors = HashMap::new();
     distributors.insert(uuid_from_index(1), primitives(d!(250.0)));
 
@@ -632,8 +632,8 @@ fn evaluate_ranks_gives_the_base_rank_to_a_distributor_outside_the_tree_a_rank_n
     );
 }
 
-/// `linear_plan`, with a third rank, gold, that names each of `structures` in
-/// order and needs the same volume as silver.
+/// `linear_plan` plus a gold rank. Gold names each of `structures` in order
+/// and needs the same volume as silver.
 fn gold_names(structures: [&str; 2]) -> CompensationPlan {
     let mut plan = linear_plan();
     let mut gold = plan.ranks[1].clone();

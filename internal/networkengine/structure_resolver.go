@@ -3,6 +3,7 @@ package networkengine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mlmforge/mlmforge/internal/config"
@@ -25,7 +26,8 @@ type PlanResolution struct {
 	unresolved []UnresolvedStructure
 }
 
-// UnresolvedStructure is a plan structure that no saved structure can serve now.
+// UnresolvedStructure is a plan structure with no link, or with a link to the
+// wrong kind of saved structure.
 type UnresolvedStructure struct {
 	PlanID config.PlanStructureID
 	Name   string
@@ -50,13 +52,13 @@ func (e *UnresolvedStructuresError) Error() string {
 func (r PlanResolution) Linked() ResolvedStructures { return r.linked }
 
 // Unresolved returns the structures that did not resolve, in plan order.
-func (r PlanResolution) Unresolved() []UnresolvedStructure { return r.unresolved }
+func (r PlanResolution) Unresolved() []UnresolvedStructure { return slices.Clone(r.unresolved) }
 
 // ForRun returns every structure of the plan, or an *UnresolvedStructuresError
 // when one did not resolve.
 func (r PlanResolution) ForRun() (ResolvedStructures, error) {
 	if len(r.unresolved) > 0 {
-		return ResolvedStructures{}, &UnresolvedStructuresError{Structures: r.unresolved}
+		return ResolvedStructures{}, &UnresolvedStructuresError{Structures: r.Unresolved()}
 	}
 	return r.linked, nil
 }

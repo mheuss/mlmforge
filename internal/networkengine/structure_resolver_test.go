@@ -3,6 +3,7 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/mlmforge/mlmforge/internal/config"
@@ -72,6 +73,8 @@ func TestStructureResolver_ARunNeedsEveryStructure(t *testing.T) {
 	var missing *UnresolvedStructuresError
 	require.ErrorAs(t, err, &missing)
 	assert.Equal(t, got.Unresolved(), missing.Structures)
+	got.Unresolved()[0].Name, missing.Structures[1].Name = "changed", "changed"
+	_, err = got.ForRun()
 	assert.EqualError(t, err, `plan structures that did not resolve: "Team" (`+string(firstPlanID)+`) has no link; "Pairs" (`+thirdPlanID+`) has no link`)
 
 	mustLink(t, links, linkTo(firstPlanID, firstTree))
@@ -133,6 +136,51 @@ func TestStructureResolver_RefusesAPlanItCannotRead(t *testing.T) {
 
 			assert.EqualError(t, err, tc.want)
 			assert.Empty(t, got)
+		})
+	}
+}
+
+func TestStructureResolver_KeepsTheCauseOfAFailedRead(t *testing.T) {
+	broken := errors.New("connection lost")
+
+	_, err := NewStructureResolver(unreadableLinks{err: broken}).Resolve(context.Background(), planWith())
+
+	assert.ErrorIs(t, err, broken)
+}
+
+// unreadableLinks is a link store whose active links cannot be read.
+type unreadableLinks struct {
+	StructureLinkStore
+	err error
+}
+
+func (l unreadableLinks) ActiveLinks(context.Context, []config.PlanStructureID) (map[config.PlanStructureID]StructureLink, error) {
+	return nil, l.err
+}
+
+func TestStructureResolver_ARunRefusesARepeatedIDThatDoesNotResolveTwice(t *testing.T) {
+	linked := NewMemoryStructureLinkStore()
+	mustLink(t, linked, linkTo(firstPlanID, firstTree))
+	plan := planWith(
+		config.StructureConfig{ID: firstPlanID, Name: "Team", Type: "unilevel"},
+		config.StructureConfig{ID: firstPlanID, Name: "Pairs", Type: "binary"},
+	)
+	for name, tc := range map[string]struct {
+		links      StructureLinkStore
+		unresolved int
+	}{
+		"no link":                     {NewMemoryStructureLinkStore(), 2},
+		"a link that serves only one": {linked, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := mustResolve(t, tc.links, plan)
+			assert.Len(t, got.Unresolved(), tc.unresolved)
+
+			set, err := got.ForRun()
+
+			var missing *UnresolvedStructuresError
+			assert.ErrorAs(t, err, &missing)
+			assert.Empty(t, set)
 		})
 	}
 }

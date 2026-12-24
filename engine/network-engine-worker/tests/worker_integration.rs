@@ -5172,6 +5172,9 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
     );
     assert!(resp.contains(r#""ok":true"#), "load_plan failed: {}", resp);
 
+    create_tree(&mut child, "Test");
+    seed(&mut child, "Test", &[root_step(ROOT, 100)]);
+
     let req = format!(
         r#"{{"id":"2","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"absent"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
         ROOT
@@ -5200,7 +5203,7 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
 }
 
 /// Returns the `evaluate_ranks` reply after loading the rank test plan and
-/// sending `create`, which holds a structure under "held".
+/// sending `create`. The request maps the plan's structure to "held".
 fn evaluate_ranks_with_held_structure(create: serde_json::Value) -> serde_json::Value {
     let mut child = common::spawn_worker();
     let resp = send_load_plan(&mut child, RANK_TEST_PLAN_JSON);
@@ -5421,7 +5424,7 @@ fn evaluate_ranks_gives_the_base_rank_to_a_distributor_only_in_a_base_only_struc
     assert_eq!(parsed["result"]["ranks"][CHILD], base, "got: {}", parsed);
 }
 
-/// Evaluates ROOT against `plan` with `structures` as the request's raw map.
+/// Evaluates ROOT against `plan`, with `structures` as raw text at the start of the params.
 fn evaluate_with_structures(plan: &str, structures: &str) -> serde_json::Value {
     let mut child = common::spawn_worker();
     let resp = send_load_plan(&mut child, plan);
@@ -8921,4 +8924,66 @@ fn board_add_member_refuses_a_malformed_upline() {
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
+}
+
+#[test]
+fn evaluate_ranks_reads_each_ranked_structure_from_its_own_tree() {
+    let mut plan: serde_json::Value = serde_json::from_str(RANK_TEST_PLAN_JSON).unwrap();
+    let mut other = plan["structures"][0].clone();
+    other["config"]["id"] = "5a000000-0000-4000-8000-000000000002".into();
+    other["config"]["name"] = "Other".into();
+    plan["structures"].as_array_mut().unwrap().push(other);
+    let ranked = plan["ranks"][1]["qualification"]["structures"]
+        .as_array_mut()
+        .unwrap();
+    let mut on_other = ranked[0].clone();
+    on_other["structure"] = "Other".into();
+    on_other["group_volume"] = 100.0.into();
+    ranked.push(on_other);
+
+    let mut child = common::spawn_worker();
+    let resp = send_load_plan(&mut child, &plan.to_string());
+    assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+
+    // Each tree is held under the other plan structure's name. CHILD is below
+    // ROOT only in the tree that serves "Other".
+    create_tree(&mut child, "Other");
+    seed(
+        &mut child,
+        "Other",
+        &[root_step(CHILD, 100), child_step(ROOT, CHILD, CHILD, 200)],
+    );
+    create_tree(&mut child, "Test");
+    seed(
+        &mut child,
+        "Test",
+        &[root_step(ROOT, 100), child_step(CHILD, ROOT, ROOT, 200)],
+    );
+
+    let person = |volume: f64| {
+        serde_json::json!({
+            "personal_volume": volume, "retail_volume": 0.0, "status": "active",
+            "has_order_in_period": false, "active_products": []
+        })
+    };
+    let request = serde_json::json!({
+        "id": "ev", "op": "evaluate_ranks",
+        "params": {
+            "structures": {
+                "5a000000-0000-4000-8000-000000000001": "Other",
+                "5a000000-0000-4000-8000-000000000002": "Test"
+            },
+            "distributors": {ROOT: person(60.0), CHILD: person(0.0)},
+            "volume_sources": [{"source_id": CHILD, "cv_amount": 100.0}]
+        }
+    });
+    let resp = common::send_receive(&mut child, &request.to_string());
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(
+        parsed["result"]["ranks"][ROOT]["rank"], "silver",
+        "got: {resp}"
+    );
+
+    drop(child.stdin.take());
+    child.wait().unwrap();
 }

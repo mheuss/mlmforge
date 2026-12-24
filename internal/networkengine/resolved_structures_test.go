@@ -184,6 +184,25 @@ func TestEvaluateRanks_SendsAnEmptySetAsAnEmptyMap(t *testing.T) {
 	assert.Contains(t, string(mock.lastParams), `"structures":{}`)
 }
 
+func TestEvaluateRanks_SendsEachPlanStructuresOwnSavedID(t *testing.T) {
+	const otherTree = "7e000000-0000-4000-8000-000000000002"
+	set, err := NewResolvedStructures(
+		ResolvedStructure{PlanID: firstPlanID, Name: "Test", SavedID: uuid.MustParse(savedTree), SavedKind: SavedUnilevelTree},
+		ResolvedStructure{PlanID: secondPlanID, Name: "Other", SavedID: uuid.MustParse(otherTree), SavedKind: SavedUnilevelTree},
+	)
+	require.NoError(t, err)
+	mock := &mockTransport{response: json.RawMessage(`{"ranks":{}}`)}
+
+	_, err = newEngineClientWithTransport(mock).EvaluateRanks(context.Background(), set, EvaluateRanksRequest{})
+
+	require.NoError(t, err)
+	var sent struct {
+		Structures map[string]string `json:"structures"`
+	}
+	require.NoError(t, json.Unmarshal(mock.lastParams, &sent))
+	assert.Equal(t, map[string]string{string(firstPlanID): savedTree, string(secondPlanID): otherTree}, sent.Structures)
+}
+
 func TestEvaluateRanks_ReturnsTheWorkersRefusalOfAPlanStructureID(t *testing.T) {
 	client, err := NewEngineClient(context.Background(), findWorkerBinary(t))
 	require.NoError(t, err)

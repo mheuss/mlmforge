@@ -1271,6 +1271,40 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 - The writer test fakes never marshal, so a unit test over them cannot show this. HEU-297's snapshot restore hit it: a stored snapshot whose bytes were not JSON failed every load of the tree with no fallback.
 - Validate the bytes with `json.Valid` before the call when they come from storage. The load treats a snapshot that fails the check as unusable and deletes it.
 
+## Streamline Rules Live In Go
+
+`resolveStreamlinePolicy` returns the rules for a streamline's recorded settings (MLM-1234). `streamlinePlanner` turns a join, a removal or an allowance change into steps. It reads one view and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
+
+| Seam | What it decides |
+|---|---|
+| `StreamChooser` | Which stream a new person joins |
+| `StreamExit` | What happens to a leaver's streams |
+| `RecruitSponsors` | Who sponsors a leaver's recruits |
+| `StreamAllowance` | Which streams freeze, unfreeze or open when a person's total changes |
+
+**On a streamline created without settings, the engine does not check three of the rules Go keeps.**
+
+- A true sponsor sits above their recruit in every stream that holds both.
+- One join order fits every stream at once.
+- A streamline whose setting is `no_effect` has no frozen stream.
+
+`TestStreamlineHistories_KeepTheRulesTheEngineDoesNotCheck` runs random requests. It checks the first two on the engine's own state. For the third it requires that no `freeze` step is planned. A new rule for a seam has to keep all three.
+
+A frozen stream is withheld only from its owner. Another person who sits in it still counts that seat and can still recruit into it.
+
+`resolveStreamlinePolicy` refuses a setting it does not know. A new value for a setting needs a case there.
+
+`maxStreamAllowance` is a business limit. The engine has a separate guard on how many streams one change set opens. `stream_change_limits.json` holds the guard. A Rust test compares it with the engine. A Go test fails when the limit is above it.
+
+The parity tests, `TestStreamlineParity_*`, compare the policy with the engine's old streamline ops. They go when those ops go.
+
+### Streamline refusal codes
+
+- A refusal the policy or the planner makes carries its code from where it refuses.
+- `streamStepRuleCodes` has a code for each rule in `stream_step_rules.json`. A test compares the two.
+- The planner gives a refused step a code only when the request can cause that refusal. An allowance change can cause `STREAM_IDS_EXHAUSTED` and `TOO_MANY_STREAMS_OPENED`. A first join can cause `STREAM_IDS_EXHAUSTED`. A join that names a closed stream can cause `STREAM_NOT_FOUND`. Any other refused step keeps no code, because the plan was wrong and not the request.
+- `plan_not_accepted` is the code for rules that no request can break. The planner never returns it. Seeing it means a planner bug.
+
 ## Looking Up One Person
 
 `LookUpPerson` reads one person's place with no tree lock and no engine (MLM-1316). `mlmforge tree show-person` prints what it returns.
@@ -1537,7 +1571,8 @@ built by stream change sets has none (MLM-1234). For it, restore skips three of
 those checks. They are the frozen flag under `no_effect`, a true sponsor's place
 above their recruit, and the join order. The frozen check needs a setting the
 structure does not hold. The other two follow from where a caller seats people.
-The engine does not choose seats there. Two checks are stricter. Each
+The engine does not choose seats there. "Streamline Rules Live In Go" names the
+test for all three rules. Two checks are stricter. Each
 person's sponsor inside a stream is the person directly above them. An empty
 stream with no owner is always refused.
 

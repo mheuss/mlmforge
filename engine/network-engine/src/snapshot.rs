@@ -239,6 +239,12 @@ pub enum SnapshotConsistencyError {
     #[error("the boards map files a board under the nil UUID")]
     BoardIdNil,
 
+    #[error("board {board_id} names {parent_board_id} as its parent board")]
+    BoardParentInvalid {
+        board_id: Uuid,
+        parent_board_id: Uuid,
+    },
+
     #[error("board {board_id} seats the nil UUID")]
     BoardOccupantNil { board_id: Uuid },
 

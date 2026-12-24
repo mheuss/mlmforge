@@ -134,6 +134,14 @@ impl BoardSet {
         if board_id.is_nil() {
             return Some(SnapshotConsistencyError::BoardIdNil);
         }
+        if let Some(parent_board_id) = board.parent_board_id
+            && (parent_board_id.is_nil() || parent_board_id == board_id)
+        {
+            return Some(SnapshotConsistencyError::BoardParentInvalid {
+                board_id,
+                parent_board_id,
+            });
+        }
         let (found, expected) = (board.positions.len(), self.seats_per_board());
         if found != expected {
             return Some(SnapshotConsistencyError::BoardPositionCountMismatch {
@@ -392,6 +400,20 @@ mod tests {
                         .insert(Uuid::nil(), Board::with_id(Uuid::nil(), 3, 1, None, 0));
                 },
                 Fault::BoardIdNil,
+            ),
+            (
+                |s| s.boards.get_mut(&u(102)).unwrap().parent_board_id = Some(Uuid::nil()),
+                Fault::BoardParentInvalid {
+                    board_id: u(102),
+                    parent_board_id: Uuid::nil(),
+                },
+            ),
+            (
+                |s| s.boards.get_mut(&u(102)).unwrap().parent_board_id = Some(u(102)),
+                Fault::BoardParentInvalid {
+                    board_id: u(102),
+                    parent_board_id: u(102),
+                },
             ),
             (
                 |s| s.boards.get_mut(&u(102)).unwrap().positions.truncate(2),

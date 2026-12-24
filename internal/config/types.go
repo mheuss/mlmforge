@@ -321,6 +321,8 @@ type BoardPlanCommission struct {
 
 // --- Shared commission sub-types ---
 
+const compressionModeSkipBelowRank = "skip_below_rank"
+
 // CompressionConfig controls skipping inactive distributors in commission calculations.
 type CompressionConfig struct {
 	Enabled       bool    `yaml:"enabled" json:"enabled"`
@@ -713,7 +715,7 @@ func resolveCommissions(plan *CompensationPlan) error {
 	for i := range plan.Structures {
 		s := &plan.Structures[i]
 		if s.CommissionRaw.Kind == 0 || s.CommissionRaw.ShortTag() == "!!null" {
-			return fmt.Errorf("structure %q has no commission block", s.Name)
+			return fmt.Errorf("structure %s has no commission block", quoteKey(s.Name))
 		}
 		var err error
 		switch s.Type {
@@ -749,7 +751,7 @@ func resolveCommissions(plan *CompensationPlan) error {
 			err = fmt.Errorf("unknown structure type: %s", s.Type)
 		}
 		if err != nil {
-			return fmt.Errorf("structure %q commission: %w", s.Name, err)
+			return fmt.Errorf("structure %s commission: %w", quoteKey(s.Name), err)
 		}
 	}
 	return nil

@@ -2117,7 +2117,7 @@ func TestBaseRankRequirementRejected(t *testing.T) {
 			}
 		}, at + "/structures/0/leg_quality", `base rank "Associate" sets leg_quality on structure "Primary"`, ""},
 		{"required products", func(r *RankDefinition) { r.Qualification.RequiredProducts = []string{"starter-kit"} },
-			at + "/required_products", `base rank "Associate" requires products [starter-kit]`, ""},
+			at + "/required_products", `base rank "Associate" requires products "starter-kit"`, ""},
 		{"window", func(r *RankDefinition) {
 			r.Qualification.Window = &RankQualificationWindow{ThresholdRank: "Associate", QualifyingPeriods: 1, WindowPeriods: 1}
 		}, at + "/window", `base rank "Associate" has a window`, ""},

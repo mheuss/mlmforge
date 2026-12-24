@@ -36,6 +36,9 @@ func TestResolvedStructures_GetReturnsTheEntryForAnID(t *testing.T) {
 	got, ok := set.Get(secondPlanID)
 	assert.True(t, ok)
 	assert.Equal(t, stairstep, got)
+	got, ok = set.Get(firstPlanID)
+	assert.True(t, ok)
+	assert.Equal(t, unilevel, got)
 	_, ok = set.Get("5a000000-0000-4000-8000-000000000003")
 	assert.False(t, ok)
 	_, ok = ResolvedStructures{}.Get(firstPlanID)
@@ -71,13 +74,13 @@ func TestNewResolvedStructures_RefusesABadEntry(t *testing.T) {
 		want    string
 	}{
 		{"an all-zero saved ID", []ResolvedStructure{{PlanID: firstPlanID, Name: "First", SavedKind: SavedUnilevelTree}},
-			`resolved structure "First" (` + string(firstPlanID) + `): the saved structure ID is all zeros`},
+			`resolved structure "First" ("` + string(firstPlanID) + `"): the saved structure ID is all zeros`},
 		{"no kind", []ResolvedStructure{{PlanID: firstPlanID, Name: "First", SavedID: good.SavedID}},
-			`resolved structure "First" (` + string(firstPlanID) + `): unknown saved kind ""`},
+			`resolved structure "First" ("` + string(firstPlanID) + `"): unknown saved kind ""`},
 		{"an unknown kind", []ResolvedStructure{{PlanID: firstPlanID, Name: "First", SavedID: good.SavedID, SavedKind: "bogus"}},
-			`resolved structure "First" (` + string(firstPlanID) + `): unknown saved kind "bogus"`},
+			`resolved structure "First" ("` + string(firstPlanID) + `"): unknown saved kind "bogus"`},
 		{"a repeated plan structure ID", []ResolvedStructure{good, {PlanID: firstPlanID, Name: "Second", SavedID: uuid.New(), SavedKind: SavedBoard}},
-			`resolved structures "First" and "Second" have the same plan structure ID, ` + string(firstPlanID)},
+			`resolved structures "First" and "Second" have the same plan structure ID, "` + string(firstPlanID) + `"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			set, err := NewResolvedStructures(tc.entries...)

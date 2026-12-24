@@ -45,13 +45,13 @@ func NewResolvedStructures(structures ...ResolvedStructure) (ResolvedStructures,
 	byPlanID := make(map[config.PlanStructureID]ResolvedStructure, len(structures))
 	for _, s := range structures {
 		if s.SavedID == uuid.Nil {
-			return ResolvedStructures{}, fmt.Errorf("resolved structure %q (%s): the saved structure ID is all zeros", s.Name, s.PlanID)
+			return ResolvedStructures{}, fmt.Errorf("resolved structure %q (%q): the saved structure ID is all zeros", s.Name, s.PlanID)
 		}
 		if !s.SavedKind.known() {
-			return ResolvedStructures{}, fmt.Errorf("resolved structure %q (%s): unknown saved kind %q", s.Name, s.PlanID, s.SavedKind)
+			return ResolvedStructures{}, fmt.Errorf("resolved structure %q (%q): unknown saved kind %q", s.Name, s.PlanID, s.SavedKind)
 		}
 		if first, ok := byPlanID[s.PlanID]; ok {
-			return ResolvedStructures{}, fmt.Errorf("resolved structures %q and %q have the same plan structure ID, %s", first.Name, s.Name, s.PlanID)
+			return ResolvedStructures{}, fmt.Errorf("resolved structures %q and %q have the same plan structure ID, %q", first.Name, s.Name, s.PlanID)
 		}
 		byPlanID[s.PlanID] = s
 	}

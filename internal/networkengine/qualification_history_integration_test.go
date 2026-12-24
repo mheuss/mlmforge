@@ -26,9 +26,9 @@ func TestQualificationHistoryPersistence_EndToEnd(t *testing.T) {
 	childID := "00000000-0000-0000-0000-000000000002"
 
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
-	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
-	require.NoError(t, seedNode(ctx, client, structureName, childID, rootID, rootID, 200))
+	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
+	require.NoError(t, seedRoot(ctx, client, savedTree, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, savedTree, childID, rootID, rootID, 200))
 
 	req := EvaluateRanksRequest{
 		Distributors: map[string]DistributorPrimitivesDTO{
@@ -39,13 +39,13 @@ func TestQualificationHistoryPersistence_EndToEnd(t *testing.T) {
 	}
 
 	// Period 2026-05: both users qualify and persist.
-	result, err := client.EvaluateRanks(ctx, req, WithPersistence("2026-05", store))
+	result, err := client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), req, WithPersistence("2026-05", store))
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Len(t, result.Ranks, 2)
 
 	// Period 2026-06: same distributors, different period_id.
-	result, err = client.EvaluateRanks(ctx, req, WithPersistence("2026-06", store))
+	result, err = client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), req, WithPersistence("2026-06", store))
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Len(t, result.Ranks, 2)
@@ -77,7 +77,7 @@ func TestQualificationHistoryPersistence_EndToEnd(t *testing.T) {
 	reqRootOnly.Distributors = map[string]DistributorPrimitivesDTO{
 		rootID: req.Distributors[rootID],
 	}
-	_, err = client.EvaluateRanks(ctx, reqRootOnly, WithPersistence("2026-05", store))
+	_, err = client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), reqRootOnly, WithPersistence("2026-05", store))
 	require.NoError(t, err)
 
 	after05, err := store.GetByPeriod(ctx, "2026-05")
@@ -111,8 +111,8 @@ func TestQualificationHistoryPersistence_PersistsTheBaseRankForADistributorInNoT
 	outsiderID := "00000000-0000-0000-0000-000000000099"
 
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
-	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
+	require.NoError(t, seedRoot(ctx, client, savedTree, rootID, 100))
 
 	primitives := DistributorPrimitivesDTO{PersonalVolume: dec.MustParse("0.0"), Status: "active", ActiveProducts: []string{}}
 	req := EvaluateRanksRequest{
@@ -120,7 +120,7 @@ func TestQualificationHistoryPersistence_PersistsTheBaseRankForADistributorInNoT
 		VolumeSources: []VolumeSourceDTO{},
 	}
 
-	result, err := client.EvaluateRanks(ctx, req, WithPersistence("2026-05", store))
+	result, err := client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), req, WithPersistence("2026-05", store))
 
 	require.NoError(t, err)
 	require.Contains(t, result.Ranks, outsiderID)
@@ -148,8 +148,8 @@ func TestQualificationHistoryPersistence_NoOptionLeavesStoreEmpty(t *testing.T) 
 	rootID := "00000000-0000-0000-0000-000000000001"
 
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
-	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
+	require.NoError(t, seedRoot(ctx, client, savedTree, rootID, 100))
 
 	req := EvaluateRanksRequest{
 		Distributors: map[string]DistributorPrimitivesDTO{
@@ -158,7 +158,7 @@ func TestQualificationHistoryPersistence_NoOptionLeavesStoreEmpty(t *testing.T) 
 		VolumeSources: []VolumeSourceDTO{},
 	}
 
-	_, err = client.EvaluateRanks(ctx, req) // no options
+	_, err = client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), req) // no options
 	require.NoError(t, err)
 
 	rows, err := store.GetByPeriod(ctx, "2026-05")

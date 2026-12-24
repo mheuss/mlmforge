@@ -481,13 +481,14 @@ mod tests {
             let setup: Request = serde_json::from_str(line.as_str().unwrap()).unwrap();
             assert_ok(&dispatch(&mut state, &setup));
         }
-        state.unusable.insert("Test".into(), unusable());
+        let held = "7e000000-0000-4000-8000-000000000001";
+        state.unusable.insert(held.into(), unusable());
 
         let request: Request = serde_json::from_value(fixture["request"].clone()).unwrap();
         let resp = dispatch(&mut state, &request);
 
         assert_eq!(code(&resp), "TREE_UNUSABLE", "{}", message(&resp));
-        assert!(message(&resp).contains("'Test'"), "{}", message(&resp));
+        assert!(message(&resp).contains(held), "{}", message(&resp));
     }
 
     #[test]

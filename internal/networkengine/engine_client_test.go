@@ -1857,7 +1857,7 @@ func TestEngineClient_EvaluateRanks_MockParams(t *testing.T) {
 		VolumeSources: []VolumeSourceDTO{},
 	}
 
-	result, err := client.EvaluateRanks(context.Background(), req)
+	result, err := client.EvaluateRanks(context.Background(), resolvedAs(t, SavedUnilevelTree), req)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	assert.Equal(t, "evaluate_ranks", mock.lastOp)
@@ -1880,7 +1880,7 @@ func TestEngineClient_EvaluateRanks_VariadicSignature_AcceptsWithPersistence(t *
 
 	store := NewMemoryQualificationHistoryStore()
 	// The compile-only assertion: WithPersistence must be a valid option type.
-	_, err := client.EvaluateRanks(context.Background(), req, WithPersistence("2026-05", store))
+	_, err := client.EvaluateRanks(context.Background(), resolvedAs(t, SavedUnilevelTree), req, WithPersistence("2026-05", store))
 	require.NoError(t, err)
 }
 
@@ -1996,9 +1996,9 @@ func TestEngineClient_EvaluateRanks(t *testing.T) {
 	childID := "00000000-0000-0000-0000-000000000002"
 
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
-	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
-	require.NoError(t, seedNode(ctx, client, structureName, childID, rootID, rootID, 200))
+	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
+	require.NoError(t, seedRoot(ctx, client, savedTree, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, savedTree, childID, rootID, rootID, 200))
 
 	req := EvaluateRanksRequest{
 		Distributors: map[string]DistributorPrimitivesDTO{
@@ -2020,7 +2020,7 @@ func TestEngineClient_EvaluateRanks(t *testing.T) {
 		VolumeSources: []VolumeSourceDTO{},
 	}
 
-	result, err := client.EvaluateRanks(ctx, req)
+	result, err := client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), req)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Len(t, result.Ranks, 2)
@@ -2053,7 +2053,7 @@ func TestEngineClient_EvaluateRanks_WithPersistence_WritesEntries(t *testing.T) 
 		VolumeSources: []VolumeSourceDTO{},
 	}
 
-	result, err := client.EvaluateRanks(ctx, req, WithPersistence("2026-05", store))
+	result, err := client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), req, WithPersistence("2026-05", store))
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Len(t, result.Ranks, 2)
@@ -2091,7 +2091,7 @@ func TestEngineClient_EvaluateRanks_WithPersistence_NilStoreReturnsResultAndErro
 		VolumeSources: []VolumeSourceDTO{},
 	}
 
-	result, err := client.EvaluateRanks(context.Background(), req, WithPersistence("2026-05", nil))
+	result, err := client.EvaluateRanks(context.Background(), resolvedAs(t, SavedUnilevelTree), req, WithPersistence("2026-05", nil))
 	require.Error(t, err)
 	require.NotNil(t, result, "engine result must be returned even when persistence rejects nil store")
 	assert.Contains(t, err.Error(), "non-nil store")
@@ -2109,7 +2109,7 @@ func TestEngineClient_EvaluateRanks_WithPersistence_EmptyPeriodIDReturnsResultAn
 		VolumeSources: []VolumeSourceDTO{},
 	}
 
-	result, err := client.EvaluateRanks(context.Background(), req, WithPersistence("", store))
+	result, err := client.EvaluateRanks(context.Background(), resolvedAs(t, SavedUnilevelTree), req, WithPersistence("", store))
 	require.Error(t, err)
 	require.NotNil(t, result)
 	assert.Contains(t, err.Error(), "non-empty period_id")
@@ -2134,7 +2134,7 @@ func TestEngineClient_EvaluateRanks_WithPersistence_BothInvalidReturnsResultAndE
 		VolumeSources: []VolumeSourceDTO{},
 	}
 
-	result, err := client.EvaluateRanks(context.Background(), req, WithPersistence("", nil))
+	result, err := client.EvaluateRanks(context.Background(), resolvedAs(t, SavedUnilevelTree), req, WithPersistence("", nil))
 	require.Error(t, err, "WithPersistence('', nil) must error rather than no-op")
 	require.NotNil(t, result, "engine result must still be returned")
 	assert.Contains(t, err.Error(), "non-empty period_id")
@@ -2906,13 +2906,14 @@ func TestEngineClient_EvaluateRanks_NilCollections(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"ranks":{}}`)}
 	client := newEngineClientWithTransport(mock)
 
-	_, err := client.EvaluateRanks(context.Background(), EvaluateRanksRequest{
+	_, err := client.EvaluateRanks(context.Background(), resolvedAs(t, SavedUnilevelTree), EvaluateRanksRequest{
 		Distributors:  nil,
 		VolumeSources: nil,
 	})
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{
+		"structures": {"5a000000-0000-4000-8000-000000000001": "7e000000-0000-4000-8000-000000000001"},
 		"distributors": null,
 		"volume_sources": null
 	}`, string(mock.lastParams))
@@ -2926,7 +2927,7 @@ func TestEngineClient_EvaluateRanks_NilActiveProducts(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"ranks":{}}`)}
 	client := newEngineClientWithTransport(mock)
 
-	_, err := client.EvaluateRanks(context.Background(), EvaluateRanksRequest{
+	_, err := client.EvaluateRanks(context.Background(), resolvedAs(t, SavedUnilevelTree), EvaluateRanksRequest{
 		Distributors: map[string]DistributorPrimitivesDTO{
 			"00000000-0000-0000-0000-000000000001": {
 				PersonalVolume: dec.MustParse("0.0"),
@@ -2939,6 +2940,7 @@ func TestEngineClient_EvaluateRanks_NilActiveProducts(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{
+		"structures": {"5a000000-0000-4000-8000-000000000001": "7e000000-0000-4000-8000-000000000001"},
 		"distributors": {
 			"00000000-0000-0000-0000-000000000001": {
 				"personal_volume": 0,
@@ -2960,7 +2962,7 @@ func TestEngineClient_EvaluateRanks_OmitsEmptyHistory(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"ranks":{}}`)}
 	client := newEngineClientWithTransport(mock)
 
-	_, err := client.EvaluateRanks(context.Background(), EvaluateRanksRequest{
+	_, err := client.EvaluateRanks(context.Background(), resolvedAs(t, SavedUnilevelTree), EvaluateRanksRequest{
 		Distributors:  map[string]DistributorPrimitivesDTO{},
 		VolumeSources: []VolumeSourceDTO{},
 		HistoryWindow: nil,
@@ -2969,6 +2971,7 @@ func TestEngineClient_EvaluateRanks_OmitsEmptyHistory(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{
+		"structures": {"5a000000-0000-4000-8000-000000000001": "7e000000-0000-4000-8000-000000000001"},
 		"distributors": {},
 		"volume_sources": []
 	}`, string(mock.lastParams))

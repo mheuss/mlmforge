@@ -171,3 +171,43 @@ func TestCalculateUnilevel_ReturnsTheWorkersRefusalOfAPlanStructureID(t *testing
 		})
 	}
 }
+
+// sentStructures is the structures map of a resolvedAs set, as evaluate_ranks sends it.
+const sentStructures = `"structures":{"` + string(firstPlanID) + `":"` + savedTree + `"}`
+
+func TestEvaluateRanks_SendsAnEmptySetAsAnEmptyMap(t *testing.T) {
+	mock := &mockTransport{response: json.RawMessage(`{"ranks":{}}`)}
+
+	_, err := newEngineClientWithTransport(mock).EvaluateRanks(context.Background(), ResolvedStructures{}, EvaluateRanksRequest{})
+
+	require.NoError(t, err)
+	assert.Contains(t, string(mock.lastParams), `"structures":{}`)
+}
+
+func TestEvaluateRanks_ReturnsTheWorkersRefusalOfAPlanStructureID(t *testing.T) {
+	client, err := NewEngineClient(context.Background(), findWorkerBinary(t))
+	require.NoError(t, err)
+	defer func() { _ = client.Stop() }()
+	require.NoError(t, client.LoadPlan(context.Background(), json.RawMessage(rankIntegrationPlanJSON)))
+
+	for id, want := range map[config.PlanStructureID]EngineError{
+		"Test": {Code: "INVALID_PARAMS",
+			Message: `"Test" is not a plan structure id; it takes a lowercase hyphenated UUID that is not all zeros`},
+		secondPlanID: {Code: "PLAN_STRUCTURE_NOT_FOUND",
+			Message: "`structures` has plan structure " + string(secondPlanID) + ", and the loaded plan does not"},
+	} {
+		t.Run(string(id), func(t *testing.T) {
+			set, err := NewResolvedStructures(ResolvedStructure{
+				PlanID: id, Name: "Test", SavedID: uuid.MustParse(savedTree), SavedKind: SavedUnilevelTree,
+			})
+			require.NoError(t, err)
+
+			_, err = client.EvaluateRanks(context.Background(), set, EvaluateRanksRequest{})
+
+			var refusal *EngineError
+			require.ErrorAs(t, err, &refusal)
+			assert.Equal(t, want.Code, refusal.Code)
+			assert.Contains(t, refusal.Message, want.Message)
+		})
+	}
+}

@@ -73,6 +73,15 @@ func (r ResolvedStructures) resolve(op string, id config.PlanStructureID) (Resol
 	return s, nil
 }
 
+// savedIDs maps each plan structure ID to its saved structure. It is never nil.
+func (r ResolvedStructures) savedIDs() map[config.PlanStructureID]uuid.UUID {
+	ids := make(map[config.PlanStructureID]uuid.UUID, len(r.byPlanID))
+	for id, s := range r.byPlanID {
+		ids[id] = s.SavedID
+	}
+	return ids
+}
+
 // structureRef names a structure in a calculation request.
 type structureRef struct {
 	Structure       uuid.UUID              `json:"structure"`

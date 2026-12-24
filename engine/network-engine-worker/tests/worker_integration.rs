@@ -5156,10 +5156,6 @@ fn evaluate_ranks_returns_the_base_rank_for_a_zero_pv_distributor() {
 
 #[test]
 fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
-    // The rank ladder references structure "Test" but we deliberately skip
-    // create_tree, so the handler must surface STRUCTURE_NOT_FOUND. This
-    // exercises the wire contract for the error path Task 21's Go DTOs need
-    // to mirror.
     let mut child = common::spawn_worker();
 
     let minified_plan: String = RANK_TEST_PLAN_JSON
@@ -5176,10 +5172,8 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
     );
     assert!(resp.contains(r#""ok":true"#), "load_plan failed: {}", resp);
 
-    // No create_tree("Test") here.
-
     let req = format!(
-        r#"{{"id":"2","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+        r#"{{"id":"2","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"absent"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5196,7 +5190,7 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
         resp
     );
     assert_eq!(
-        parsed["error"]["message"], "structure 'Test' not found",
+        parsed["error"]["message"], "structure 'absent' not found, for plan structure 'Test'",
         "got: {}",
         resp
     );
@@ -5206,7 +5200,7 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
 }
 
 /// Returns the `evaluate_ranks` reply after loading the rank test plan and
-/// sending `create`.
+/// sending `create`, which holds a structure under "held".
 fn evaluate_ranks_with_held_structure(create: serde_json::Value) -> serde_json::Value {
     let mut child = common::spawn_worker();
     let resp = send_load_plan(&mut child, RANK_TEST_PLAN_JSON);
@@ -5215,7 +5209,7 @@ fn evaluate_ranks_with_held_structure(create: serde_json::Value) -> serde_json::
     assert!(resp.contains(r#""ok":true"#), "create failed: {}", resp);
 
     let req = format!(
-        r#"{{"id":"ev","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+        r#"{{"id":"ev","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"held"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5229,7 +5223,7 @@ fn evaluate_ranks_refuses_a_held_board_plan_as_unsupported() {
     let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
         "id": "bp", "op": "create_board_plan",
         "params": {
-            "structure": "Test", "width": 2, "height": 2,
+            "structure": "held", "width": 2, "height": 2,
             "config": {
                 "cycle_commission": 500.0, "re_entry_enabled": true,
                 "re_entry_position": "bottom", "max_cycles_per_period": 4,
@@ -5243,7 +5237,7 @@ fn evaluate_ranks_refuses_a_held_board_plan_as_unsupported() {
     assert_eq!(parsed["error"]["code"], "UNSUPPORTED_OP", "got: {}", parsed);
     assert_eq!(
         parsed["error"]["message"],
-        "rank ladder references structure 'Test', a board plan structure, which rank evaluation does not support",
+        "rank ladder references structure 'Test', held as 'held', a board plan structure, which rank evaluation does not support",
         "got: {}",
         parsed
     );
@@ -5254,7 +5248,7 @@ fn evaluate_ranks_refuses_a_held_streamline_as_unsupported() {
     let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
         "id": "sl", "op": "create_streamline",
         "params": {
-            "structure": "Test", "assignment_mode": "sponsor_stream",
+            "structure": "held", "assignment_mode": "sponsor_stream",
             "enrollment_stream_choice": false,
             "freeze_on_demotion": "no_effect", "timestamp": 1000
         }
@@ -5263,7 +5257,7 @@ fn evaluate_ranks_refuses_a_held_streamline_as_unsupported() {
     assert_eq!(parsed["error"]["code"], "UNSUPPORTED_OP", "got: {}", parsed);
     assert_eq!(
         parsed["error"]["message"],
-        "rank ladder references structure 'Test', a streamline structure, which rank evaluation does not support",
+        "rank ladder references structure 'Test', held as 'held', a streamline structure, which rank evaluation does not support",
         "got: {}",
         parsed
     );
@@ -5425,6 +5419,98 @@ fn evaluate_ranks_gives_the_base_rank_to_a_distributor_only_in_a_base_only_struc
     let base = serde_json::json!({"kind": "qualified", "rank": "associate", "ordinal": 1});
     assert_eq!(parsed["result"]["ranks"][ROOT], base, "got: {}", parsed);
     assert_eq!(parsed["result"]["ranks"][CHILD], base, "got: {}", parsed);
+}
+
+/// Evaluates ROOT against `plan` with `structures` as the request's raw map.
+fn evaluate_with_structures(plan: &str, structures: &str) -> serde_json::Value {
+    let mut child = common::spawn_worker();
+    let resp = send_load_plan(&mut child, plan);
+    assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+    create_tree(&mut child, "held");
+    seed(&mut child, "held", &[root_step(ROOT, 100)]);
+    let resp = common::send_receive(
+        &mut child,
+        &format!(
+            r#"{{"id":"ev","op":"evaluate_ranks","params":{{{structures}"distributors":{{"{ROOT}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#
+        ),
+    );
+    drop(child.stdin.take());
+    child.wait().unwrap();
+    serde_json::from_str(&resp).unwrap()
+}
+
+#[test]
+fn evaluate_ranks_refuses_a_structures_map_it_cannot_use() {
+    let no_entry = "rank ladder references structure 'Test', and `structures` has no entry for \
+                    its id, 5a000000-0000-4000-8000-000000000001";
+    for (structures, code, message) in [
+        ("", "INVALID_PARAMS", "missing field `structures`"),
+        (r#""structures":null,"#, "INVALID_PARAMS", no_entry),
+        (
+            r#""structures":{"5a000000-0000-4000-8000-000000000002":"held"},"#,
+            "INVALID_PARAMS",
+            no_entry,
+        ),
+        (
+            r#""structures":{"Test":"held"},"#,
+            "INVALID_PARAMS",
+            r#""Test" is not a plan structure id"#,
+        ),
+        (
+            r#""structures":{"5a000000-0000-4000-8000-000000000001":"held","5a000000-0000-4000-8000-000000000001":"held"},"#,
+            "INVALID_PARAMS",
+            "plan structure 5a000000-0000-4000-8000-000000000001 is in the map twice",
+        ),
+        (
+            r#""structures":{"5a000000-0000-4000-8000-000000000001":"held","5a000000-0000-4000-8000-0000000000ff":"held"},"#,
+            "PLAN_STRUCTURE_NOT_FOUND",
+            "`structures` has plan structure 5a000000-0000-4000-8000-0000000000ff, and the loaded plan does not",
+        ),
+        (
+            r#""structures":{"5a000000-0000-4000-8000-000000000001":"absent","5a000000-0000-4000-8000-0000000000ff":"held"},"#,
+            "PLAN_STRUCTURE_NOT_FOUND",
+            "`structures` has plan structure 5a000000-0000-4000-8000-0000000000ff, and the loaded plan does not",
+        ),
+    ] {
+        let parsed = evaluate_with_structures(&base_only_structure_plan(), structures);
+        assert_eq!(parsed["error"]["code"], code, "{structures}: {parsed}");
+        let got = parsed["error"]["message"].as_str().unwrap();
+        assert!(got.contains(message), "{structures}: {got}");
+    }
+}
+
+#[test]
+fn evaluate_ranks_ignores_an_entry_the_ladder_does_not_need() {
+    let parsed = evaluate_with_structures(
+        &base_only_structure_plan(),
+        r#""structures":{"5a000000-0000-4000-8000-000000000001":"held","5a000000-0000-4000-8000-000000000002":"absent"},"#,
+    );
+
+    assert_eq!(
+        parsed["result"]["ranks"][ROOT]["rank"], "associate",
+        "got: {parsed}"
+    );
+}
+
+#[test]
+fn evaluate_ranks_refuses_a_ladder_that_names_a_structure_the_plan_does_not_have() {
+    let mut plan: serde_json::Value = serde_json::from_str(RANK_TEST_PLAN_JSON).unwrap();
+    plan["ranks"][1]["qualification"]["structures"][0]["structure"] = "Gone".into();
+
+    let parsed = evaluate_with_structures(
+        &plan.to_string(),
+        r#""structures":{"5a000000-0000-4000-8000-000000000001":"held"},"#,
+    );
+
+    assert_eq!(
+        parsed["error"]["code"], "PLAN_STRUCTURE_NOT_FOUND",
+        "got: {parsed}"
+    );
+    assert_eq!(
+        parsed["error"]["message"],
+        "rank ladder references structure 'Gone', which the loaded plan does not have",
+        "got: {parsed}"
+    );
 }
 
 #[test]

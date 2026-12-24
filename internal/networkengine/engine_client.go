@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
 )
 
@@ -568,6 +569,7 @@ func (c *EngineClient) CalculateBinaryPairing(ctx context.Context, structures Re
 //     wrapped error). No write attempted.
 func (c *EngineClient) EvaluateRanks(
 	ctx context.Context,
+	structures ResolvedStructures,
 	req EvaluateRanksRequest,
 	opts ...EvaluateRanksOption,
 ) (*EvaluationResultDTO, error) {
@@ -575,7 +577,10 @@ func (c *EngineClient) EvaluateRanks(
 	for _, opt := range opts {
 		opt.apply(&cfg)
 	}
-	r, err := callInto[EvaluationResultDTO](c, ctx, "evaluate_ranks", req)
+	r, err := callInto[EvaluationResultDTO](c, ctx, "evaluate_ranks", struct {
+		Structures map[config.PlanStructureID]uuid.UUID `json:"structures"`
+		EvaluateRanksRequest
+	}{structures.savedIDs(), req})
 	if err != nil {
 		return nil, err
 	}

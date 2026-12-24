@@ -436,7 +436,7 @@ A change set is a list of `seat`, `unseat`, `split` and `dissolve` steps. Each s
 
 A split is refused when it would raise `next_board_seq` past `MAX_RESTORED_BOARD_SEQ`. Without that rule, `apply_board_change` could accept a state that `restore_snapshot` refuses.
 
-All tree-layer types (including BoardPlanEngine) must remain serde-serializable. See design-rationale 023.
+All tree-layer types (including BoardPlanEngine and BoardSet) must remain serde-serializable. See design-rationale 023.
 
 ## Timestamps
 

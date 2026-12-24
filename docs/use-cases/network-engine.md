@@ -1307,7 +1307,7 @@ err = store.RecordAttempt(recordCtx, networkengine.SnapshotAttempt{
 ### UC-NET-037: Applying an ordered change set all at once or not at all
 
 **Added:** Unreleased (MLM-1249)
-**Files:** `engine/network-engine/src/tree/change/mod.rs`, `engine/network-engine/src/tree/change/steps.rs`, `engine/network-engine/src/tree/change/checks.rs`, `engine/network-engine/src/tree/change/journal.rs`, `engine/network-engine-worker/src/handlers/change.rs`, `internal/networkengine/engine_client_change.go`
+**Files:** `engine/network-engine/src/tree/change/mod.rs`, `engine/network-engine/src/tree/change/steps.rs`, `engine/network-engine/src/tree/change/checks.rs`, `engine/network-engine/src/tree/change/journal.rs`, `engine/network-engine-worker/src/handlers/change.rs`, `engine/network-engine-worker/src/handlers/change_set.rs`, `internal/networkengine/engine_client_change.go`
 
 **Problem:** One event can place, move, detach and re-sponsor several users, and the tree has to take all of it or none of it.
 
@@ -1714,7 +1714,7 @@ sub := platform.Subscriber{
 ### UC-NET-049: Changing a streamline whole or not at all
 
 **Added:** Unreleased (MLM-1234)
-**Files:** `internal/networkengine/engine_client_streamline.go`, `engine/network-engine/src/streamline/change/`, `engine/network-engine/src/streamline/reads.rs`, `engine/network-engine-worker/src/handlers/stream_change.rs`
+**Files:** `internal/networkengine/engine_client_streamline.go`, `engine/network-engine/src/streamline/change/`, `engine/network-engine/src/streamline/reads.rs`, `engine/network-engine-worker/src/handlers/stream_change.rs`, `engine/network-engine-worker/src/handlers/change_set.rs`
 
 **Problem:** A caller that decides a streamline change has to know that the engine took all of it or none of it.
 

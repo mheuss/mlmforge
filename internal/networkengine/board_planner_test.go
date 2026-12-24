@@ -43,7 +43,7 @@ func TestBoardPlanner_OrdersEachOperation(t *testing.T) {
 			[]string{"split #1 without 4 into #4[5] #5[1]", "seat 4 on #2", "seat 6 on #2", "split #2 without 2 into #6[4] #7[6]", "seat 2 on #3"},
 			[]string{"#1 4 reentered #2", "#2 2 reentered #3"},
 			[]string{"#3[3 2]", "#4[5]", "#5[1]", "#6[4]", "#7[6]"}},
-		"a new board that fills cycles too": {bottomBoards(),
+		"cycle one can seat the cycled person on a new board": {bottomBoards(),
 			[]testBoard{{0, 10, []int{1, 2, 3}}, {1, 20, []int{4, 5, 6}}}, boardRequest{op: boardCycleOne},
 			[]string{"split #0 without 1 into #2[2] #3[3]", "seat 1 on #2"},
 			[]string{"#0 1 reentered #2"},

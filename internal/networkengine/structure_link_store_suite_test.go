@@ -54,8 +54,8 @@ func asJSON(t *testing.T, v any) string {
 	return string(data)
 }
 
-// runStructureLinkStoreSuite is the behavior both stores share. newStore returns
-// an empty store on each call.
+// runStructureLinkStoreSuite checks the behavior of a StructureLinkStore. newStore
+// returns an empty store on each call.
 func runStructureLinkStoreSuite(t *testing.T, newStore func(t *testing.T) StructureLinkStore) {
 	ctx := context.Background()
 
@@ -70,6 +70,7 @@ func runStructureLinkStoreSuite(t *testing.T, newStore func(t *testing.T) Struct
 
 		assert.NotEqual(t, uuid.Nil, got.ID)
 		assert.WithinRange(t, got.LinkedAt, before, time.Now().Add(time.Minute))
+		assert.Equal(t, got.LinkedAt.Truncate(time.Microsecond), got.LinkedAt)
 		assert.Equal(t, StructureLink{ID: got.ID, PlanID: firstPlanID, SavedID: firstTree, SavedKind: SavedUnilevelTree,
 			Actor: testActor, Reason: "first link", LinkedAt: got.LinkedAt}, got)
 		assert.Equal(t, []StructureLink{got}, historyOf(t, s, firstPlanID))
@@ -126,7 +127,7 @@ func runStructureLinkStoreSuite(t *testing.T, newStore func(t *testing.T) Struct
 		other := mustLink(t, s, linkTo(secondPlanID, firstTree))
 		ask := replaceWith(firstTree, secondTree)
 		ask.SavedKind = SavedBinaryTree
-		ask.Actor.ID = testUserUUID(901)
+		ask.Actor.ID, ask.Actor.Verified = testUserUUID(901), true
 
 		second, err := s.ReplaceLink(ctx, ask)
 		require.NoError(t, err)
@@ -136,12 +137,27 @@ func runStructureLinkStoreSuite(t *testing.T, newStore func(t *testing.T) Struct
 		assert.Equal(t, StructureLink{ID: second.ID, PlanID: firstPlanID, SavedID: secondTree, SavedKind: SavedBinaryTree,
 			Replaces: &first.ID, Actor: ask.Actor, Reason: ask.Reason, LinkedAt: second.LinkedAt}, second)
 		assert.False(t, second.LinkedAt.Before(first.LinkedAt))
+		assert.Equal(t, second.LinkedAt.Truncate(time.Microsecond), second.LinkedAt)
 		assert.Equal(t, &second.ID, third.Replaces)
 		first.EndedAt, second.EndedAt = &second.LinkedAt, &third.LinkedAt
 		assert.Equal(t, []StructureLink{first, second, third}, historyOf(t, s, firstPlanID))
 		active, err := s.ActiveLinks(ctx, []config.PlanStructureID{firstPlanID, secondPlanID})
 		require.NoError(t, err)
 		assert.Equal(t, map[config.PlanStructureID]StructureLink{firstPlanID: third, secondPlanID: other}, active)
+	})
+
+	t.Run("Link after a replacement answers with the active link", func(t *testing.T) {
+		s := newStore(t)
+		mustLink(t, s, linkTo(firstPlanID, firstTree))
+		second, err := s.ReplaceLink(ctx, replaceWith(firstTree, secondTree))
+		require.NoError(t, err)
+
+		assert.Equal(t, second, mustLink(t, s, linkTo(firstPlanID, secondTree)))
+		_, err = s.Link(ctx, linkTo(firstPlanID, firstTree))
+
+		var exists *LinkExistsError
+		require.ErrorAs(t, err, &exists)
+		assert.Equal(t, second, exists.Current)
 	})
 
 	t.Run("a replacement that expects another saved structure is refused and names the current one", func(t *testing.T) {
@@ -223,6 +239,18 @@ func runStructureLinkStoreSuite(t *testing.T, newStore func(t *testing.T) Struct
 
 		*second.Replaces = uuid.Nil
 		assert.Equal(t, want, stored(), "after a change to the link ReplaceLink returned")
+		*mustLink(t, s, linkTo(firstPlanID, secondTree)).Replaces = uuid.Nil
+		assert.Equal(t, want, stored(), "after a change to the link Link returned")
+		_, err = s.Link(ctx, linkTo(firstPlanID, firstTree))
+		var exists *LinkExistsError
+		require.ErrorAs(t, err, &exists)
+		*exists.Current.Replaces = uuid.Nil
+		assert.Equal(t, want, stored(), "after a change to the link in a LinkExistsError")
+		_, err = s.ReplaceLink(ctx, replaceWith(uuid.New(), firstTree))
+		var changed *LinkChangedError
+		require.ErrorAs(t, err, &changed)
+		*changed.Current.Replaces = uuid.Nil
+		assert.Equal(t, want, stored(), "after a change to the link in a LinkChangedError")
 		active, err := s.ActiveLinks(ctx, []config.PlanStructureID{firstPlanID})
 		require.NoError(t, err)
 		*active[firstPlanID].Replaces = uuid.Nil

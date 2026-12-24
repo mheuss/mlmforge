@@ -23,7 +23,8 @@ type StructureLinkStore interface {
 
 	// ReplaceLink ends the active link and stores the new one, or does neither. It
 	// returns a *LinkChangedError when the active link does not name Expected, and
-	// a *LinkNotFoundError when the plan structure has no link.
+	// a *LinkNotFoundError when the plan structure has no link. It refuses a
+	// replacement that names Expected as its own saved structure.
 	ReplaceLink(ctx context.Context, replacement LinkReplacement) (StructureLink, error)
 
 	// ActiveLinks returns the active link of each plan structure that has one.

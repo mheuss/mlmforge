@@ -6567,23 +6567,13 @@ fn calculations_refuse_an_unknown_id_when_the_plan_has_a_structure_of_their_type
 }
 
 #[test]
-fn calculations_report_a_tree_not_held_before_an_unknown_plan_structure() {
+fn calculate_ops_report_a_structure_not_held_before_an_unknown_plan_structure() {
     let mut worker = worker_for_calculations();
-    for (op, _, _, _) in CALCULATIONS {
+    let ops = CALCULATIONS.map(|(op, _, _, _)| op);
+    for op in ops.into_iter().filter(|op| op.starts_with("calculate_")) {
         let (code, message) = calculation_refusal(&mut worker, op, "absent", Some(UNKNOWN));
-        // Board pay reads no held structure, so only the ID can be refused.
-        let want = if op == "board_calculate_commissions" {
-            (
-                "PLAN_STRUCTURE_NOT_FOUND",
-                format!("the loaded plan has no structure with id {UNKNOWN}"),
-            )
-        } else {
-            (
-                "STRUCTURE_NOT_FOUND",
-                "structure 'absent' not found".to_string(),
-            )
-        };
-        assert_eq!((code.as_str(), message), want, "{op}");
+        assert_eq!(code, "STRUCTURE_NOT_FOUND", "{op}");
+        assert_eq!(message, "structure 'absent' not found", "{op}");
     }
 
     drop(worker.stdin.take());

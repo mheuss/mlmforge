@@ -22,17 +22,25 @@ func leaveCompany(rows map[string]sponsorRow, people ...int) map[string]sponsorR
 
 // heldBoards is a BoardEngine over a state a test can set. It notes its calls in calls.
 type heldBoards struct {
-	state  *BoardPlanState
-	calls  *[]string
-	refuse error
+	state     *BoardPlanState
+	calls     *[]string
+	refuse    error
+	checkedAt int64 // the time the last check was given
 }
 
-func (h *heldBoards) GetBoardPlan(context.Context, string) (*BoardPlanState, error) {
+func (h *heldBoards) GetBoardPlan(_ context.Context, structure string) (*BoardPlanState, error) {
+	if structure != boardStructure {
+		return nil, fmt.Errorf("no board plan %q", structure)
+	}
 	*h.calls = append(*h.calls, "read the boards")
 	return copyBoards(h.state), nil
 }
 
-func (h *heldBoards) CheckBoardChange(_ context.Context, _ string, steps []BoardStep, at int64) error {
+func (h *heldBoards) CheckBoardChange(_ context.Context, structure string, steps []BoardStep, at int64) error {
+	if structure != boardStructure {
+		return fmt.Errorf("no board plan %q", structure)
+	}
+	h.checkedAt = at
 	*h.calls = append(*h.calls, "check")
 	return errors.Join(h.refuse, applyBoardSteps(copyBoards(h.state), steps, at))
 }

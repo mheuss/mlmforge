@@ -278,6 +278,9 @@ func TestBoardPlanner_RefusesARequest(t *testing.T) {
 				requireCode(t, err, tc.want)
 				require.Empty(t, change)
 				require.NotContains(t, r.calls, "check")
+				if len(r.calls) > 0 {
+					require.Equal(t, "close the sponsors", r.calls[len(r.calls)-1])
+				}
 			})
 		}
 	}
@@ -304,9 +307,11 @@ func TestBoardPlanner_ReadsOnceAndClosesTheSponsorsBeforeItChecks(t *testing.T) 
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newBoardRig(t, tc.settings, boardState(2, 1, boards...), company)
+			tc.request.at = r.at
 			_, err := planBoardRequest(context.Background(), r.planner, tc.request)
 			require.NoError(t, err)
 			require.Equal(t, tc.calls, r.calls)
+			require.Equal(t, r.at, r.boards.checkedAt)
 			for person, times := range r.sponsors.reads {
 				require.Equal(t, 1, times, "reads of %s", person)
 			}
@@ -409,6 +414,7 @@ func TestBoardPlanner_AFaultCarriesNoCode(t *testing.T) {
 		r.planner.policy.MaxCascadeDepth = 0
 		_, err := r.planner.PlanJoin(context.Background(), testUserUUID(1), 50)
 		require.EqualError(t, err, "no board has an open seat for person "+testUserUUID(1))
+		requireCode(t, err, "")
 	})
 	t.Run("the sponsors cannot be read", func(t *testing.T) {
 		r := newBoardRig(t, bottomBoards(), boardState(2, 1, testBoard{0, 10, nil}), company)

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2185 (Rust), 2431 (Go)
+**Test count:** 2186 (Rust), 2462 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)

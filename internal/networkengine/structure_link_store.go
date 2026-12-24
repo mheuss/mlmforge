@@ -16,9 +16,9 @@ import (
 // StructureLinkStore keeps the saved structure that serves each plan structure.
 // It offers no delete.
 type StructureLinkStore interface {
-	// Link stores a plan structure's first link. A plan structure already linked
-	// to the same saved structure gets that link back. One linked to another gets
-	// a *LinkExistsError.
+	// Link stores a plan structure's first link. If the plan structure has an
+	// active link with the same saved ID and kind, Link returns it. If the ID or
+	// the kind differs, Link returns a *LinkExistsError.
 	Link(ctx context.Context, link NewStructureLink) (StructureLink, error)
 
 	// ReplaceLink ends the active link and stores the new one, or does neither. It
@@ -70,7 +70,7 @@ type StructureLink struct {
 }
 
 // LinkExistsError reports a first link refused because the plan structure has
-// one to another saved structure.
+// one with another saved ID or kind.
 type LinkExistsError struct {
 	Current StructureLink
 }
@@ -159,7 +159,8 @@ func planStructureUUID(id config.PlanStructureID) (uuid.UUID, error) {
 	return parsed, nil
 }
 
-// planStructureUUIDs is planStructureUUID for a list. It never returns nil.
+// planStructureUUIDs is planStructureUUID for a list. With no error,
+// the list is never nil.
 func planStructureUUIDs(ids []config.PlanStructureID) ([]uuid.UUID, error) {
 	parsed := make([]uuid.UUID, 0, len(ids))
 	for _, id := range ids {

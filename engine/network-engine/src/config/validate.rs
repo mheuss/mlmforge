@@ -313,9 +313,6 @@ impl CompensationPlan {
 
     /// Reject two structures that share a name.
     ///
-    /// A rank refers to a structure by name, so a name has to pick out one
-    /// structure in the whole plan, whatever the two structures' types.
-    ///
     /// Runs before the per-structure loop so that every later error, which
     /// names the structure it came from, points at exactly one structure.
     fn check_unique_structure_names(&self) -> Result<(), String> {

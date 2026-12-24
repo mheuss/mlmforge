@@ -578,20 +578,14 @@ pub(crate) fn handle_board_list(state: &WorkerState, request: &Request) -> Respo
 }
 
 /// Calculates board cycle commissions for a set of cycle events.
-///
-/// Params: structure, plan_structure_id, cycle_events, period_cycle_counts.
-/// The board_cycling config comes from the loaded plan.
 pub(crate) fn handle_board_calculate_commissions(
     state: &WorkerState,
     request: &Request,
 ) -> Response {
     // Config comes from the loaded plan, never from request params (HEU-603).
     //
-    // This does not look up the board structure. Cycle events arrive on the
-    // request, so a lookup would add a precondition without adding a guarantee,
-    // and would break replay of events from a board that has since dissolved.
-    // Nothing here checks that the structure in the request made the events.
-    // HEU-614 tracks it.
+    // Do not require the held board. Events can be replayed after it dissolves.
+    // Nothing checks that this structure made them (HEU-614).
     let plan = match require_plan(state, &request.id) {
         Ok(p) => p,
         Err(resp) => return resp,

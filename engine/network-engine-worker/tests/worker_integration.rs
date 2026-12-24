@@ -3152,8 +3152,7 @@ const SL_USER3: &str = "00000000-0000-0000-0000-000000000013";
 const SL_STRUCTURE: &str = "TestStreamline";
 
 /// Minimal plan carrying a streamline structure named `TestStreamline` and a
-/// companion unilevel. Its level-1 `percent` of 0.10 is the value mutated to
-/// exercise the load-time gate.
+/// companion unilevel.
 ///
 /// The unilevel is required, not decoration. Go's `validateStreamlineCompanion`
 /// (`internal/config/rules.go:839`) requires every streamline structure to have

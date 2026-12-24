@@ -158,7 +158,7 @@ func TestQualificationHistoryPersistence_NoOptionLeavesStoreEmpty(t *testing.T) 
 		VolumeSources: []VolumeSourceDTO{},
 	}
 
-	_, err = client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), req) // no options
+	_, err = client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), req)
 	require.NoError(t, err)
 
 	rows, err := store.GetByPeriod(ctx, "2026-05")

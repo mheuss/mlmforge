@@ -17,7 +17,7 @@ A handler finds its structure's config in the loaded plan by the plan structure'
 - `structure` is the name the worker holds the tree, streamline or board structure under. For a saved tree, that is its UUID.
 - `plan_structure_id` is the `id` of the plan entry that holds the settings.
 
-The worker does not store which one goes with which. The caller says so on every request. A plan entry's name plays no part in the lookup, so renaming it changes nothing here.
+The worker does not store which one goes with which. The caller says so on every request. A plan entry's name plays no part in the lookup. Renaming it changes nothing here.
 
 Request params carry only per-calculation data, such as those two values, the distributor snapshots, and the volume. Binary pairing also takes `carry_forward` and `ownership`, neither of which is policy config.
 
@@ -63,8 +63,8 @@ A second trigger: if a genuine what-if or preview use case appears, where a call
 
 - All seven commission handlers call `require_plan` before reading params.
 - Each has a `find_*_structure` helper that finds its structure's config in the loaded plan by ID.
-- A missing plan returns `NO_PLAN`. An ID that the plan does not have, or has under another type, returns `PLAN_STRUCTURE_NOT_FOUND`. So does a rank above the lowest that names a structure the plan does not have. A tree or streamline that the worker does not hold returns `STRUCTURE_NOT_FOUND`. Decision 019 lists all three.
-- When the tree and the ID are both wrong, a `calculate_*` operation reports the tree. `evaluate_ranks` reports the ID, even when the tree is unusable. `board_calculate_commissions` does not look the board up, so it reports the ID. The one exception is a `structure` that the worker has marked unusable. It gets `TREE_UNUSABLE` first.
+- A missing plan returns `NO_PLAN`. `PLAN_STRUCTURE_NOT_FOUND` is the code for an ID that the plan does not have, or has under another type. A rank above the lowest that names a structure the plan does not have gets it too. A tree or streamline that the worker does not hold returns `STRUCTURE_NOT_FOUND`. Decision 019 lists all three.
+- When the tree and the ID are both wrong, a `calculate_*` operation reports the tree. `evaluate_ranks` reports the ID, even when the tree is unusable. `board_calculate_commissions` does not look the board up. It reports the ID. That operation makes one exception. A `structure` that the worker has marked unusable gets `TREE_UNUSABLE` first.
 - Callers call `load_plan` before any `calculate_*` operation.
 - No `calculate_*` request carries a plan or a structure config.
 - Go has no per-structure config DTOs. The plan travels once, as raw JSON, through `LoadPlan`.

@@ -796,8 +796,7 @@ func (c *EngineClient) BoardListBoards(ctx context.Context, structure string) ([
 }
 
 // CalculateBoardCommissions computes cycle commissions for a set of board cycle events.
-// The structure's cycling config comes from the loaded plan, so LoadPlan
-// must run first. Pass cycle events and prior counts.
+// LoadPlan must run first. Pass cycle events and prior counts.
 func (c *EngineClient) CalculateBoardCommissions(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
 	req CalculateBoardCommissionsRequest) (*BoardCommissionResultDTO, error) {
 	const op = "board_calculate_commissions"

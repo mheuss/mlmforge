@@ -310,8 +310,7 @@ type BoardCommissionResultDTO struct {
 }
 
 // CalculateBoardCommissionsRequest is the input for board cycle commission calculation.
-// The structure's board_cycling config comes from the loaded plan (HEU-603),
-// so LoadPlan must run first.
+// LoadPlan must run first.
 type CalculateBoardCommissionsRequest struct {
 	CycleEvents []CycleEventDTO `json:"cycle_events"`
 	// omitempty because a first period legitimately has no prior counts, and the
@@ -409,8 +408,6 @@ type StreamSummaryDTO struct {
 }
 
 // CalculateStreamlineRequest is the input for streamline commission calculation.
-// The plan and structure config come from the worker's loaded plan, not the
-// request (HEU-583).
 type CalculateStreamlineRequest struct {
 	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
 	Volume    []VolumeSourceDTO                 `json:"volume"`

@@ -1646,7 +1646,7 @@ func TestEngineClient_CalculateStreamline(t *testing.T) {
 	defer func() { _ = client.Stop() }()
 
 	ctx := context.Background()
-	structure := "StreamTest"
+	structure := savedTree
 	member1 := "00000000-0000-0000-0000-000000000001"
 	member2 := "00000000-0000-0000-0000-000000000002"
 
@@ -1681,7 +1681,6 @@ func TestEngineClient_CalculateStreamline(t *testing.T) {
 		HasOrderInPeriod: true,
 	}
 	req := CalculateStreamlineRequest{
-		StructureName: structure,
 		Snapshots: map[string]DistributorSnapshotDTO{
 			member1: snap,
 			member2: snap,
@@ -1691,7 +1690,7 @@ func TestEngineClient_CalculateStreamline(t *testing.T) {
 		},
 	}
 
-	result, err := client.CalculateStreamline(ctx, req)
+	result, err := client.CalculateStreamline(ctx, resolvedAs(t, SavedStreamline), firstPlanID, req)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	require.Len(t, earnings, 1, "expected 1 earning: member1 at level 1")
@@ -1719,7 +1718,6 @@ func TestEngineClient_CalculateStreamline_MockParams(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateStreamlineRequest{
-		StructureName: "StreamTest",
 		Snapshots: map[string]DistributorSnapshotDTO{
 			"00000000-0000-0000-0000-000000000001": {
 				Rank:             "member",
@@ -1733,7 +1731,7 @@ func TestEngineClient_CalculateStreamline_MockParams(t *testing.T) {
 		},
 	}
 
-	result, err := client.CalculateStreamline(context.Background(), req)
+	result, err := client.CalculateStreamline(context.Background(), resolvedAs(t, SavedStreamline), firstPlanID, req)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	require.Len(t, earnings, 1)
@@ -1742,7 +1740,8 @@ func TestEngineClient_CalculateStreamline_MockParams(t *testing.T) {
 	// The plan and structure config no longer cross the wire (HEU-583).
 	// Asserting the exact param set is what makes their removal stick.
 	assert.JSONEq(t, `{
-		"structure": "StreamTest",
+		"structure": "7e000000-0000-4000-8000-000000000001",
+		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
 		"snapshots": {"00000000-0000-0000-0000-000000000001": {"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}},
 		"volume": [{"source_id":"00000000-0000-0000-0000-000000000002","cv_amount":100.0}]
 	}`, string(mock.lastParams))
@@ -1767,7 +1766,7 @@ func TestCalculateStreamlineReturnsTheSharedResult(t *testing.T) {
 	raw := `{"earnings":[],"walks":[],"plan":{"name":"p","version":2,"hash":"sha256:x"}}`
 	client := newEngineClientWithTransport(&mockTransport{response: json.RawMessage(raw)})
 
-	got, err := client.CalculateStreamline(context.Background(), CalculateStreamlineRequest{})
+	got, err := client.CalculateStreamline(context.Background(), resolvedAs(t, SavedStreamline), firstPlanID, CalculateStreamlineRequest{})
 	require.NoError(t, err)
 	assert.Equal(t, "p", got.Plan.Name)
 }
@@ -2450,7 +2449,6 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateBoardCommissionsRequest{
-		StructureName: "BoardTest",
 		CycleEvents: []CycleEventDTO{
 			{
 				BoardID:             "board-001",
@@ -2465,7 +2463,7 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 		},
 	}
 
-	result, err := client.CalculateBoardCommissions(context.Background(), req)
+	result, err := client.CalculateBoardCommissions(context.Background(), resolvedAs(t, SavedBoard), firstPlanID, req)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -2473,7 +2471,8 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 	// The board cycling config no longer crosses the wire (HEU-603).
 	// Asserting the exact param set is what makes its removal stick.
 	assert.JSONEq(t, `{
-		"structure": "BoardTest",
+		"structure": "7e000000-0000-4000-8000-000000000001",
+		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
 		"cycle_events": [{
 			"board_id": "board-001",
 			"cycled_member": "00000000-0000-0000-0000-000000000001",
@@ -2534,18 +2533,18 @@ func TestEngineClient_CalculateBoardCommissions_NilCollections(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateBoardCommissionsRequest{
-		StructureName:     "BoardTest",
 		CycleEvents:       nil,
 		PeriodCycleCounts: nil,
 	}
 
-	_, err := client.CalculateBoardCommissions(context.Background(), req)
+	_, err := client.CalculateBoardCommissions(context.Background(), resolvedAs(t, SavedBoard), firstPlanID, req)
 	require.NoError(t, err)
 
 	// Positive on the whole param set, matching the _MockParams sibling. A
 	// NotContains on one key would also pass if the field were renamed away.
 	assert.JSONEq(t, `{
-		"structure": "BoardTest",
+		"structure": "7e000000-0000-4000-8000-000000000001",
+		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
 		"cycle_events": null
 	}`, string(mock.lastParams))
 }
@@ -2861,15 +2860,15 @@ func TestEngineClient_CalculateStreamline_NilCollections(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"earnings":[],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}`)}
 	client := newEngineClientWithTransport(mock)
 
-	_, err := client.CalculateStreamline(context.Background(), CalculateStreamlineRequest{
-		StructureName: "TestStreamline",
-		Snapshots:     nil,
-		Volume:        nil,
+	_, err := client.CalculateStreamline(context.Background(), resolvedAs(t, SavedStreamline), firstPlanID, CalculateStreamlineRequest{
+		Snapshots: nil,
+		Volume:    nil,
 	})
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{
-		"structure": "TestStreamline",
+		"structure": "7e000000-0000-4000-8000-000000000001",
+		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
 		"snapshots": null,
 		"volume": null
 	}`, string(mock.lastParams))

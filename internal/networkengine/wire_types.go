@@ -310,12 +310,10 @@ type BoardCommissionResultDTO struct {
 }
 
 // CalculateBoardCommissionsRequest is the input for board cycle commission calculation.
-// The named structure's board_cycling config comes from the loaded plan (HEU-603),
+// The structure's board_cycling config comes from the loaded plan (HEU-603),
 // so LoadPlan must run first.
-// Wire field "structure" matches the Rust Params serde rename.
 type CalculateBoardCommissionsRequest struct {
-	StructureName string          `json:"structure"`
-	CycleEvents   []CycleEventDTO `json:"cycle_events"`
+	CycleEvents []CycleEventDTO `json:"cycle_events"`
 	// omitempty because a first period legitimately has no prior counts, and the
 	// Rust side pairs serde default with null_as_empty here, so absent and null
 	// both mean "no counts". The engine has read null fine since HEU-603 — this
@@ -413,12 +411,9 @@ type StreamSummaryDTO struct {
 // CalculateStreamlineRequest is the input for streamline commission calculation.
 // The plan and structure config come from the worker's loaded plan, not the
 // request (HEU-583).
-// Wire field "structure" matches the serde rename on handle_calculate_streamline's
-// local Params struct (engine/network-engine-worker/src/handlers/streamline.rs).
 type CalculateStreamlineRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
+	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume    []VolumeSourceDTO                 `json:"volume"`
 }
 
 // SnapshotResultDTO is the wire format for a take_snapshot response.

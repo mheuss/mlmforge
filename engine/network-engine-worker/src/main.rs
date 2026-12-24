@@ -419,6 +419,7 @@ mod tests {
         );
         let params = serde_json::json!({
             "structure": "u",
+            "plan_structure_id": "5a000000-0000-4000-8000-000000000001",
             "user_id": ROOT,
             "sponsor_id": ROOT,
             "board_id": ROOT,

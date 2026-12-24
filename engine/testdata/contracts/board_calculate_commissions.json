@@ -7,7 +7,7 @@
         "id": "bd-1",
         "op": "board_calculate_commissions",
         "params": {
-            "structure": "BoardTest",
+            "structure": "7e000000-0000-4000-8000-000000000001",
             "plan_structure_id": "5a000000-0000-4000-8000-000000000002",
             "cycle_events": [
                 {

@@ -3,13 +3,15 @@ use std::collections::HashMap;
 use network_engine::board_plan::BoardPlanEngine;
 use network_engine::commission::{CalculationError, calculate_board_commissions};
 use network_engine::config::board_plan::BoardPlanConfig;
-use network_engine::config::{BoardPlanStructureConfig, CompensationPlan, StructureConfig};
+use network_engine::config::{
+    BoardPlanStructureConfig, CompensationPlan, PlanStructureId, StructureConfig,
+};
 use network_engine::serde_helpers::null_as_empty;
 use uuid::Uuid;
 
 use super::common::{
-    extract_structure_name, parse_params, parse_params_as, parse_uuid, refuse_unusable,
-    require_plan,
+    extract_structure_name, parse_params, parse_params_as, parse_uuid, plan_structure_not_found,
+    refuse_unusable, require_plan,
 };
 use crate::protocol::{Request, Response};
 use crate::state::{TreeInstance, WorkerState};
@@ -60,22 +62,13 @@ fn get_board_plan<'a>(
     }
 }
 
-/// Resolves a board plan structure by name from a validated plan.
-///
-/// Co-located with its only caller, matching `find_streamline_structure`
-/// (`handlers/streamline.rs:421`) rather than the five lookups private to
-/// `commission.rs`.
-///
-/// The `StructureConfig::BoardPlan` variant guard cannot be defeated by a
-/// same-named structure of another type: `check_unique_structure_names`
-/// (HEU-605, `config/validate.rs:136`) rejects duplicate names across the
-/// whole plan. The guard is what makes the return type work, not a filter.
-fn find_board_plan_structure<'a>(
-    plan: &'a CompensationPlan,
-    name: &str,
-) -> Option<&'a BoardPlanStructureConfig> {
+/// Finds a board plan structure in a plan by its ID.
+fn find_board_plan_structure(
+    plan: &CompensationPlan,
+    id: PlanStructureId,
+) -> Option<&BoardPlanStructureConfig> {
     plan.structures.iter().find_map(|s| match s {
-        StructureConfig::BoardPlan(c) if c.name == name => Some(c),
+        StructureConfig::BoardPlan(c) if c.id == id => Some(c),
         _ => None,
     })
 }
@@ -502,20 +495,19 @@ pub(crate) fn handle_board_list(state: &WorkerState, request: &Request) -> Respo
 
 /// Calculates board cycle commissions for a set of cycle events.
 ///
-/// Params: structure, cycle_events, period_cycle_counts. The named
-/// structure's board_cycling config comes from the loaded plan.
+/// Params: structure, plan_structure_id, cycle_events, period_cycle_counts.
+/// The board_cycling config comes from the loaded plan.
 pub(crate) fn handle_board_calculate_commissions(
     state: &WorkerState,
     request: &Request,
 ) -> Response {
-    // Config comes from the plan validated by handle_load_plan, never from
-    // request params (HEU-603).
+    // Config comes from the loaded plan, never from request params (HEU-603).
     //
-    // Unlike the six sibling handlers this one never reads state.trees. Cycle
-    // events arrive on the request, so a tree lookup would add a precondition
-    // without adding a guarantee, and would break replay of events from a
-    // board that has since dissolved. That also means nothing checks the events
-    // were produced by the structure named here. HEU-614 tracks it.
+    // This does not look up the board structure. Cycle events arrive on the
+    // request, so a lookup would add a precondition without adding a guarantee,
+    // and would break replay of events from a board that has since dissolved.
+    // Nothing here checks that the structure in the request made the events.
+    // HEU-614 tracks it.
     let plan = match require_plan(state, &request.id) {
         Ok(p) => p,
         Err(resp) => return resp,
@@ -523,8 +515,8 @@ pub(crate) fn handle_board_calculate_commissions(
 
     #[derive(serde::Deserialize)]
     struct Params {
-        #[serde(rename = "structure")]
-        structure_name: String,
+        structure: String,
+        plan_structure_id: PlanStructureId,
         // Required, but tolerant of an explicit null: a nil Go slice marshals
         // to null rather than []. Deliberately not `default` — an absent
         // cycle_events is a caller bug, and on a money path a loud
@@ -541,19 +533,14 @@ pub(crate) fn handle_board_calculate_commissions(
         Ok(p) => p,
         Err(e) => return Response::error(request.id.clone(), "INVALID_PARAMS", e),
     };
-    if let Err(resp) = refuse_unusable(state, &params.structure_name, &request.id) {
+    if let Err(resp) = refuse_unusable(state, &params.structure, &request.id) {
         return resp;
     }
 
-    let structure = match find_board_plan_structure(plan, &params.structure_name) {
+    let id = params.plan_structure_id;
+    let structure = match find_board_plan_structure(plan, id) {
         Some(s) => s,
-        None => {
-            return Response::error(
-                request.id.clone(),
-                "STRUCTURE_NOT_FOUND",
-                format!("no board plan structure named '{}'", params.structure_name),
-            );
-        }
+        None => return plan_structure_not_found(plan, id, "board plan", &request.id),
     };
 
     let Some(minor_units) = network_engine::currency::minor_units(&plan.volume.base_currency)
@@ -596,7 +583,7 @@ mod tests {
 
     fn calculate_request() -> Request {
         serde_json::from_str(
-            r#"{"id":"bp-1","op":"board_calculate_commissions","params":{"structure":"BoardTest","cycle_events":[],"period_cycle_counts":{}}}"#,
+            r#"{"id":"bp-1","op":"board_calculate_commissions","params":{"structure":"BoardTest","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{}}}"#,
         )
         .unwrap()
     }
@@ -627,7 +614,7 @@ mod tests {
     #[test]
     fn calculate_refuses_an_event_without_an_outcome() {
         let request: Request = serde_json::from_str(
-            r#"{"id":"bp-2","op":"board_calculate_commissions","params":{"structure":"BoardTest","cycle_events":[{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-000000000001","new_boards":[],"re_entry_board":null}],"period_cycle_counts":{}}}"#,
+            r#"{"id":"bp-2","op":"board_calculate_commissions","params":{"structure":"BoardTest","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-000000000001","new_boards":[],"re_entry_board":null}],"period_cycle_counts":{}}}"#,
         )
         .unwrap();
 

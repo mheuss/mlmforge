@@ -3152,9 +3152,7 @@ const SL_USER3: &str = "00000000-0000-0000-0000-000000000013";
 const SL_STRUCTURE: &str = "TestStreamline";
 
 /// Minimal plan carrying a streamline structure named `TestStreamline` and a
-/// companion unilevel. The streamline name matches `SL_STRUCTURE` so the plan
-/// and `create_streamline` agree when a test needs both a loaded plan and a
-/// live engine (HEU-583). Its level-1 `percent` of 0.10 is the value mutated to
+/// companion unilevel. Its level-1 `percent` of 0.10 is the value mutated to
 /// exercise the load-time gate.
 ///
 /// The unilevel is required, not decoration. Go's `validateStreamlineCompanion`
@@ -3522,10 +3520,6 @@ const SL_MIXED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream"
 
 // --- Board plan commission integration tests ---
 
-/// The board structure's name. Must match the `board_plan` structure inside
-/// `BOARD_TEST_PLAN_JSON`, the way `SL_STRUCTURE` matches its streamline twin.
-/// `load_plan_accepts_valid_board_plan` asserts the two agree, so drift fails
-/// there rather than surfacing later as a confusing STRUCTURE_NOT_FOUND.
 const BP_STRUCTURE: &str = "BoardTest";
 
 /// Board plan test plan.
@@ -3617,21 +3611,8 @@ fn load_board_test_plan(worker: &mut std::process::Child) {
 /// mutated value rather than to drift in the constant. Mirrors
 /// `load_plan_accepts_valid_streamline_plan`, which does the same job for the
 /// streamline constant.
-///
-/// Also pins `BP_STRUCTURE` to the name inside the JSON. Nothing else ties the
-/// two together, and a silent drift would surface later as a confusing
-/// STRUCTURE_NOT_FOUND rather than a failure here.
 #[test]
 fn load_plan_accepts_valid_board_plan() {
-    assert!(
-        BOARD_TEST_PLAN_JSON.contains(&format!(r#""name": "{}""#, BP_STRUCTURE)),
-        "BP_STRUCTURE ({}) does not appear as a structure name in \
-         BOARD_TEST_PLAN_JSON. Either the name drifted, or the JSON was \
-         reformatted away from the `\"name\": \"value\"` spacing this \
-         substring match depends on.",
-        BP_STRUCTURE
-    );
-
     let mut worker = common::spawn_worker();
     load_board_test_plan(&mut worker);
     drop(worker.stdin.take());
@@ -3779,33 +3760,6 @@ fn board_calculate_still_requires_cycle_events() {
     worker.wait().unwrap();
 }
 
-/// The structure gate. A plan IS loaded, so the error cannot come from
-/// `require_plan`. Written without `load_board_test_plan` this test returns
-/// NO_PLAN, passes, and proves nothing — the same trap HEU-583 hit with
-/// `get_streamline_ref`. The load call is the point of the test.
-#[test]
-fn board_calculate_unknown_structure_returns_not_found() {
-    let mut worker = common::spawn_worker();
-    load_board_test_plan(&mut worker);
-
-    let request = r#"{"id":"bp-nostruct","op":"board_calculate_commissions","params":{"structure":"NoSuchBoard","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{}}}"#;
-    let resp = common::send_receive(&mut worker, request);
-    assert!(
-        resp.contains(r#""ok":false"#) && resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    assert_eq!(
-        parsed["error"]["message"], "no board plan structure named 'NoSuchBoard'",
-        "response: {}",
-        resp
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
 /// The money path. A negative cycle_commission must be rejected at load_plan,
 /// which is the only gate now that the handler sources config from the plan.
 /// The request-scoped `config` param has since been deleted from the wire.
@@ -3915,26 +3869,18 @@ fn load_plan_rejects_a_zero_cascade_bound() {
     worker.wait().unwrap();
 }
 
-/// The exact legacy shape: config, no structure. An unmigrated caller must
-/// fail, not silently continue. This is the case that proves the compatibility
-/// requirement; the hybrid test below does not, because it supplies `structure`.
+/// A request with the old `config` and no `structure` is refused.
 #[test]
 fn board_calculate_rejects_legacy_shape_without_structure() {
     let mut worker = common::spawn_worker();
     load_board_test_plan(&mut worker);
 
-    let request = r#"{"id":"bp-legacy","op":"board_calculate_commissions","params":{"cycle_events":[],"period_cycle_counts":{},"config":{"cycle_commission":999999.0,"re_entry_enabled":true,"re_entry_position":"bottom","max_cycles_per_period":99,"max_cascade_depth":10,"stall_threshold_periods":3,"inactive_compression":false}}}"#;
+    let request = r#"{"id":"bp-legacy","op":"board_calculate_commissions","params":{"plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{},"config":{"cycle_commission":999999.0,"re_entry_enabled":true,"re_entry_position":"bottom","max_cycles_per_period":99,"max_cascade_depth":10,"stall_threshold_periods":3,"inactive_compression":false}}}"#;
     let resp = common::send_receive(&mut worker, request);
-    // Asserts the field name, not just the code. Every deserialize failure in
-    // this handler returns INVALID_PARAMS, so a code-only check cannot tell a
-    // missing `structure` from any other malformed param. The legacy `config`
-    // is an unknown field now and is ignored, which leaves the missing
-    // `structure` as the only thing under test. Same reasoning as the
-    // money-path test above.
     assert!(
         resp.contains(r#""ok":false"#)
             && resp.contains("INVALID_PARAMS")
-            && resp.contains("structure"),
+            && resp.contains("missing field `structure`"),
         "a request with no structure must be rejected, naming the missing \
          field, got: {}",
         resp
@@ -5073,16 +5019,8 @@ fn calculate_streamline_still_requires_volume() {
     worker.wait().unwrap();
 }
 
-/// The engine-side miss, twin of `calculate_streamline_unknown_structure_returns_not_found`.
-/// The plan has the structure; no engine was created. Both misses return
-/// STRUCTURE_NOT_FOUND and differ only by message, so pinning both messages is
-/// what makes the pair meaningful. Mirrors
-/// `calculate_unilevel_without_tree_returns_structure_not_found`.
-///
-/// This pair does NOT pin the order of the two lookups: each test arranges for
-/// exactly one of them to miss, so the same one misses either way. Swapping them
-/// leaves both green. `calculate_streamline_both_lookups_miss_reports_the_engine`
-/// is the test that locks the order.
+/// A plan structure whose streamline the worker does not hold is refused as
+/// `STRUCTURE_NOT_FOUND`.
 #[test]
 fn calculate_streamline_without_engine_returns_not_found() {
     let mut worker = common::spawn_worker();
@@ -5103,11 +5041,8 @@ fn calculate_streamline_without_engine_returns_not_found() {
         "expected failure, got: {}",
         resp
     );
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
     assert!(
         resp.contains(&format!("structure '{}' not found", SL_STRUCTURE)),
         "expected the get_streamline_ref miss message, got: {}",
@@ -5118,80 +5053,23 @@ fn calculate_streamline_without_engine_returns_not_found() {
     worker.wait().unwrap();
 }
 
-/// Locks the order of the two lookups, which the single-miss pair above cannot.
-///
-/// Neither the engine nor the plan knows "Nowhere", so both lookups miss and the
-/// response reports whichever ran first. `get_streamline_ref` runs first, so the
-/// engine-side message wins. Swap the two lookups in the handler and only this
-/// test fails.
-///
-/// The order matters because it decides which error a caller sees for a wholly
-/// unknown structure, and it matches all five sibling commission handlers, which
-/// resolve the tree before the structure.
+/// When the worker does not hold the structure and the plan does not have the
+/// ID, the refusal is about the structure.
 #[test]
 fn calculate_streamline_both_lookups_miss_reports_the_engine() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
-    // No engine, and "Nowhere" is not in the plan either.
-
-    let params = r#"{"structure":"Nowhere","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Nowhere","plan_structure_id":"5a000000-0000-4000-8000-0000000000ff","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-sl-both","op":"calculate_streamline","params":{}}}"#,
         params
     );
     let resp = common::send_receive(&mut worker, &request);
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    assert!(
-        resp.contains("structure 'Nowhere' not found"),
-        "expected get_streamline_ref to answer first, got: {}",
-        resp
-    );
-    assert!(
-        !resp.contains("no streamline structure named"),
-        "find_streamline_structure answered first; the lookups are out of order: {}",
-        resp
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-/// T4: the plan-side miss, distinguished from the engine-side miss. A "Ghost"
-/// streamline engine exists, but the plan's only streamline structure is
-/// "TestStreamline". `get_streamline_ref` hits; `find_streamline_structure`
-/// misses.
-#[test]
-fn calculate_streamline_unknown_structure_returns_not_found() {
-    let mut worker = common::spawn_worker();
-    load_streamline_test_plan(&mut worker);
-    create_streamline_named(&mut worker, "Ghost");
-
-    let params = r#"{"structure":"Ghost","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
-    let request = format!(
-        r#"{{"id":"calc-sl-us","op":"calculate_streamline","params":{}}}"#,
-        params
-    );
-    let resp = common::send_receive(&mut worker, &request);
-    assert!(
-        resp.contains(r#""ok":false"#),
-        "expected failure, got: {}",
-        resp
-    );
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    // Distinct from the no-engine case: this is the find_streamline_structure
-    // miss. get_streamline_ref's message is "structure 'Ghost' not found".
-    assert!(
-        resp.contains("no streamline structure named 'Ghost'"),
-        "expected the find_streamline_structure miss message, got: {}",
-        resp
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
+    assert_eq!(
+        parsed["error"]["message"], "structure 'Nowhere' not found",
+        "{resp}"
     );
 
     drop(worker.stdin.take());
@@ -6581,25 +6459,34 @@ fn calculate_stairstep_still_requires_volume() {
 
 // --- Plan structure IDs in calculation requests ---
 
-/// Each calculation, the tree it reads, the type it pays, and a structure it does not pay.
-const CALCULATIONS: [(&str, &str, &str, &str); 5] = [
+/// Each calculation, the structure it names, the type it pays, and a structure it does not pay.
+const CALCULATIONS: [(&str, &str, &str, &str); 7] = [
     ("calculate_unilevel", "unilevel", "unilevel", BOARD),
     ("calculate_generation", "unilevel", "generation", UNILEVEL),
     ("calculate_stairstep", "unilevel", "stairstep", UNILEVEL),
     ("calculate_binary_pairing", "binary", "binary", UNILEVEL),
     ("calculate_matrix", "matrix", "matrix", UNILEVEL),
+    ("calculate_streamline", "streamline", "streamline", UNILEVEL),
+    (
+        "board_calculate_commissions",
+        "board",
+        "board plan",
+        UNILEVEL,
+    ),
 ];
 
 const UNILEVEL: &str = "5a000000-0000-4000-8000-000000000001";
 const BOARD: &str = "5a000000-0000-4000-8000-000000000002";
+const UNKNOWN: &str = "5a000000-0000-4000-8000-0000000000ff";
 
-/// A worker with a plan loaded and every structure in `CALCULATIONS` held.
+/// A worker with a plan loaded and a tree and a streamline of each kind held.
 fn worker_for_calculations() -> std::process::Child {
     let mut worker = common::spawn_worker();
     load_board_test_plan(&mut worker);
     create_tree(&mut worker, "unilevel");
     create_binary_tree(&mut worker, "binary");
     create_matrix_tree(&mut worker, "matrix");
+    create_streamline_named(&mut worker, "streamline");
     worker
 }
 
@@ -6627,13 +6514,12 @@ fn calculation_refusal(
 #[test]
 fn calculations_refuse_a_plan_structure_they_do_not_pay() {
     let mut worker = worker_for_calculations();
-    let unknown = "5a000000-0000-4000-8000-0000000000ff";
     for (op, structure, pays, other) in CALCULATIONS {
-        let (code, message) = calculation_refusal(&mut worker, op, structure, Some(unknown));
+        let (code, message) = calculation_refusal(&mut worker, op, structure, Some(UNKNOWN));
         assert_eq!(code, "PLAN_STRUCTURE_NOT_FOUND", "{op}");
         assert_eq!(
             message,
-            format!("the loaded plan has no structure with id {unknown}"),
+            format!("the loaded plan has no structure with id {UNKNOWN}"),
             "{op}"
         );
 
@@ -6658,8 +6544,7 @@ fn calculations_refuse_a_plan_structure_they_do_not_pay() {
 #[test]
 fn calculations_refuse_an_unknown_id_when_the_plan_has_a_structure_of_their_type() {
     let mut worker = worker_for_calculations();
-    let unknown = "5a000000-0000-4000-8000-0000000000ff";
-    let plans: [(&str, &str, fn(&mut std::process::Child)); 5] = [
+    let plans: [(&str, &str, fn(&mut std::process::Child)); 7] = [
         ("calculate_unilevel", "unilevel", load_test_plan),
         (
             "calculate_generation",
@@ -6669,14 +6554,20 @@ fn calculations_refuse_an_unknown_id_when_the_plan_has_a_structure_of_their_type
         ("calculate_stairstep", "unilevel", load_stairstep_test_plan),
         ("calculate_binary_pairing", "binary", load_binary_test_plan),
         ("calculate_matrix", "matrix", load_matrix_test_plan),
+        (
+            "calculate_streamline",
+            "streamline",
+            load_streamline_test_plan,
+        ),
+        ("board_calculate_commissions", "board", load_board_test_plan),
     ];
     for (op, structure, load) in plans {
         load(&mut worker);
-        let (code, message) = calculation_refusal(&mut worker, op, structure, Some(unknown));
+        let (code, message) = calculation_refusal(&mut worker, op, structure, Some(UNKNOWN));
         assert_eq!(code, "PLAN_STRUCTURE_NOT_FOUND", "{op}");
         assert_eq!(
             message,
-            format!("the loaded plan has no structure with id {unknown}"),
+            format!("the loaded plan has no structure with id {UNKNOWN}"),
             "{op}"
         );
     }
@@ -6688,11 +6579,21 @@ fn calculations_refuse_an_unknown_id_when_the_plan_has_a_structure_of_their_type
 #[test]
 fn calculations_report_a_tree_not_held_before_an_unknown_plan_structure() {
     let mut worker = worker_for_calculations();
-    let unknown = "5a000000-0000-4000-8000-0000000000ff";
     for (op, _, _, _) in CALCULATIONS {
-        let (code, message) = calculation_refusal(&mut worker, op, "absent", Some(unknown));
-        assert_eq!(code, "STRUCTURE_NOT_FOUND", "{op}");
-        assert_eq!(message, "structure 'absent' not found", "{op}");
+        let (code, message) = calculation_refusal(&mut worker, op, "absent", Some(UNKNOWN));
+        // Board pay reads no held structure, so only the ID can be refused.
+        let want = if op == "board_calculate_commissions" {
+            (
+                "PLAN_STRUCTURE_NOT_FOUND",
+                format!("the loaded plan has no structure with id {UNKNOWN}"),
+            )
+        } else {
+            (
+                "STRUCTURE_NOT_FOUND",
+                "structure 'absent' not found".to_string(),
+            )
+        };
+        assert_eq!((code.as_str(), message), want, "{op}");
     }
 
     drop(worker.stdin.take());

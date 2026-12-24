@@ -115,6 +115,14 @@ var calculations = map[string]func(*EngineClient, ResolvedStructures, config.Pla
 		_, err := c.CalculateBinaryPairing(context.Background(), s, id, CalculateBinaryPairingRequest{})
 		return err
 	},
+	"calculate_streamline": func(c *EngineClient, s ResolvedStructures, id config.PlanStructureID) error {
+		_, err := c.CalculateStreamline(context.Background(), s, id, CalculateStreamlineRequest{})
+		return err
+	},
+	"board_calculate_commissions": func(c *EngineClient, s ResolvedStructures, id config.PlanStructureID) error {
+		_, err := c.CalculateBoardCommissions(context.Background(), s, id, CalculateBoardCommissionsRequest{})
+		return err
+	},
 }
 
 func TestCalculations_RefuseAPlanStructureTheSetDoesNotHold(t *testing.T) {

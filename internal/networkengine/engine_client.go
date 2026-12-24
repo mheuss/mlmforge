@@ -791,10 +791,19 @@ func (c *EngineClient) BoardListBoards(ctx context.Context, structure string) ([
 }
 
 // CalculateBoardCommissions computes cycle commissions for a set of board cycle events.
-// The named structure's cycling config comes from the loaded plan, so LoadPlan
+// The structure's cycling config comes from the loaded plan, so LoadPlan
 // must run first. Pass cycle events and prior counts.
-func (c *EngineClient) CalculateBoardCommissions(ctx context.Context, req CalculateBoardCommissionsRequest) (*BoardCommissionResultDTO, error) {
-	r, err := callInto[BoardCommissionResultDTO](c, ctx, "board_calculate_commissions", req)
+func (c *EngineClient) CalculateBoardCommissions(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateBoardCommissionsRequest) (*BoardCommissionResultDTO, error) {
+	const op = "board_calculate_commissions"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return nil, err
+	}
+	r, err := callInto[BoardCommissionResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateBoardCommissionsRequest
+	}{s.ref(), req})
 	if err != nil {
 		return nil, err
 	}
@@ -908,8 +917,17 @@ func (c *EngineClient) StreamlineGetStream(ctx context.Context, structure string
 // CalculateStreamline runs streamline commission calculation.
 // Requires LoadPlan first: the plan and structure config come from worker state,
 // not the request (HEU-583). Without a loaded plan the worker returns NO_PLAN.
-func (c *EngineClient) CalculateStreamline(ctx context.Context, req CalculateStreamlineRequest) (CommissionCalculationResultDTO, error) {
-	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_streamline", req)
+func (c *EngineClient) CalculateStreamline(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateStreamlineRequest) (CommissionCalculationResultDTO, error) {
+	const op = "calculate_streamline"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
+	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateStreamlineRequest
+	}{s.ref(), req})
 }
 
 // TakeSnapshot serializes a structure's state for persistence.

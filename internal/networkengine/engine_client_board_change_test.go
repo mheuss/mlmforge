@@ -48,6 +48,8 @@ func TestBoardStep_SendsTheFieldsItsKindHas(t *testing.T) {
 			`{"kind":"unseat","board_id":"` + testBoard1 + `","user_id":"` + testUserUUID(1) + `"}`},
 		{BoardStep{Kind: BoardStepSplit, BoardID: testBoard1, CycledUserID: testUserUUID(1), NewBoards: []NewBoard{{BoardID: testBoard2, Seq: 0, UserIDs: []string{}}}},
 			`{"kind":"split","board_id":"` + testBoard1 + `","cycled_user_id":"` + testUserUUID(1) + `","new_boards":[{"board_id":"` + testBoard2 + `","seq":0,"user_ids":[]}]}`},
+		{BoardStep{Kind: BoardStepSplit, BoardID: testBoard1, CycledUserID: testUserUUID(1), NewBoards: []NewBoard{}},
+			`{"kind":"split","board_id":"` + testBoard1 + `","cycled_user_id":"` + testUserUUID(1) + `","new_boards":[]}`},
 		{BoardStep{Kind: BoardStepDissolve, BoardID: testBoard1, UserIDs: []string{}},
 			`{"kind":"dissolve","board_id":"` + testBoard1 + `","user_ids":[]}`},
 	} {
@@ -93,6 +95,7 @@ func TestEngineClient_GetBoardPlan_RefusesAnIncompleteAnswer(t *testing.T) {
 		{`{"width":2,"height":1,"boards":[]}`, `response has no value for "next_board_seq"`},
 		{`{"width":2,"height":1,"next_board_seq":1,"boards":null}`, `response has no value for "boards"`},
 		{plan(board + `,{}`), `boards entry 1 has no value for "board_id"`},
+		{plan(`{"board_id":""}`), `boards entry 0 has no value for "board_id"`},
 		{plan(`{"board_id":"x"}`), `boards entry 0 has no value for "seq"`},
 		{plan(`{"board_id":"x","seq":0,"created_at":0,"last_activity_at":0,"user_ids":[]}`), `boards entry 0 has no value for "parent_board_id"`},
 		{plan(`{"board_id":"x","seq":0,"parent_board_id":""}`), `boards entry 0 has no value for "parent_board_id"`},

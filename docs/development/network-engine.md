@@ -146,7 +146,7 @@ Where the cost lands, read on 2026-10-19:
 
 Rerun both measurements before changing these asserts back.
 
-When this assert panics inside `check_change`, `apply_change`, `check_stream_change` or `apply_stream_change`, the change handler catches the panic. It marks the tree unusable and answers `TREE_UNUSABLE`. A journal restore that fails does the same. Later ops on that tree answer `TREE_UNUSABLE` until `drop_structure` clears it. A create under that name answers `TREE_EXISTS`. A panic in any other op reaches the worker's `catch_unwind` and answers `INTERNAL_ERROR`. After a panic, nothing restores the engine's state. A freed-slot read is a bug. A loud failure beats a silently wrong payout.
+When this assert panics inside a check or apply op for change sets, the change handler catches the panic. It marks the tree unusable and answers `TREE_UNUSABLE`. A journal restore that fails does the same. Later ops on that tree answer `TREE_UNUSABLE` until `drop_structure` clears it. A create under that name answers `TREE_EXISTS`. A panic in any other op reaches the worker's `catch_unwind` and answers `INTERNAL_ERROR`. After a panic, nothing restores the engine's state. A freed-slot read is a bug. A loud failure beats a silently wrong payout.
 
 ## Testing Conventions
 
@@ -428,7 +428,7 @@ Each `CycleEvent` names what happened to the cycled member in `cycled_member_out
 | Board IDs | Random | Sent by the caller |
 | Snapshot | Has a `config` key | Has no `config` key |
 
-Each op in the "Changed by" and "Read by" rows answers `UNSUPPORTED_OP` on the other kind. So does `check_board_change` on a `BoardPlanEngine`. Both kinds snapshot with the `tree_type` `board_plan`. `restore_snapshot` tells them apart by the `config` key.
+Each op in the "Changed by" and "Read by" rows answers `UNSUPPORTED_OP` on the other kind. So does `check_board_change` on a `BoardPlanEngine`. `board_calculate_commissions` reads the loaded plan and not the structure, so it does not check the kind. Both kinds snapshot with the `tree_type` `board_plan`. `restore_snapshot` tells them apart by the `config` key.
 
 A change set is a list of `seat`, `unseat`, `split` and `dissolve` steps. Each step is checked against the boards as the steps before it left them. A refused step undoes the whole set. A `split` takes the cycled person off the board and seats them nowhere. A `seat` step after it puts them on a new one. A `seat` that fills a board does not cycle it.
 
@@ -1679,7 +1679,7 @@ fixture pins is the message, by substring.
 | 1 | Dimensions | The width or height out of range |
 | 2 | Each board: its key against its ID, a nil ID, a parent that is nil or the board itself, its seat count, a gap, then each occupant for a nil ID, a second seat and a missing `member_boards` entry | The first fault on the faulty board with the lowest key |
 | 3 | Each `member_boards` entry: an empty list, a board that does not exist, a board that does not seat them | The first fault for the lowest user ID |
-| 4 | Board `seq`: the counter's range, a `seq` at or above the counter, a repeated `seq` | The counter, if it is out of range. Otherwise the lowest faulty `seq` |
+| 4 | Board `seq`: the counter's range, a `seq` at or above the counter, a repeated `seq` | The counter, if it is out of range. Then the lowest `seq` at or above it. Then the lowest repeated `seq` |
 
 The maps iterate in hash order. Steps 2 and 3 look at every entry and name the lowest, so one payload always gets the same answer.
 

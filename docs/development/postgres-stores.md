@@ -520,6 +520,19 @@ serializable checks, not run. MLM-1046, 2026-12-01.
 Append also matches a `23505` that names `events_id_key`. For a repeated event
 ID it returns a `DuplicateEventIDError` (MLM-1312).
 
+## A row that stops matching drops out of a queued FOR UPDATE
+
+MLM-774, 2026-12-24. Measured on Postgres 16.
+
+`SELECT ... WHERE ended_at IS NULL FOR UPDATE` waits when another transaction
+holds the row. If that transaction sets `ended_at` and commits, the waiting
+statement checks its condition again and skips the row. It does not look for the
+row that took its place. It returns nothing, as if the row had never been there.
+
+`ReplaceLink` met this. The second of two callers got no active link, although
+one existed. Queue on a row that keeps matching. Then read the active row in a
+second statement, which sees what the first caller committed.
+
 ## A test of an isolation pin needs a pool that defaults to the other level
 
 HEU-1113, 2026-11-25.

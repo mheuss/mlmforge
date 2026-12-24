@@ -17,20 +17,23 @@ const (
 
 // BoardStep is one step of a board change set. Kind decides which fields are sent.
 type BoardStep struct {
-	Kind         string     `json:"kind"`
-	BoardID      string     `json:"board_id"`
-	UserID       string     `json:"user_id"`
-	Position     *uint32    `json:"position"`
-	CycledUserID string     `json:"cycled_user_id"`
-	NewBoards    []NewBoard `json:"new_boards"`
-	UserIDs      []string   `json:"user_ids"`
+	Kind         string
+	BoardID      string
+	UserID       string
+	Position     *uint32 // nil is refused on seat
+	CycledUserID string
+	NewBoards    []NewBoard
+	UserIDs      []string
 }
 
-// MarshalJSON writes the fields the step's kind takes, and a nil list as an empty one.
+// MarshalJSON writes the fields the step's kind takes, and a nil list as an empty one. It refuses a seat step with no position.
 func (s BoardStep) MarshalJSON() ([]byte, error) {
 	out := map[string]any{"kind": s.Kind, "board_id": s.BoardID}
 	switch s.Kind {
 	case BoardStepSeat:
+		if s.Position == nil {
+			return nil, fmt.Errorf("board step %q has no value for %q", s.Kind, "position")
+		}
 		out["user_id"], out["position"] = s.UserID, s.Position
 	case BoardStepUnseat:
 		out["user_id"] = s.UserID

@@ -89,9 +89,26 @@ func TestBoardStep_LeavesOutTheFieldsOfOtherKinds(t *testing.T) {
 			assert.ElementsMatch(t, want, slices.Collect(maps.Keys(sent)))
 		})
 	}
-	every.Kind = "teleport"
-	_, err := json.Marshal(every)
-	assert.ErrorContains(t, err, `board step kind "teleport" is unknown`)
+}
+
+func TestEngineClient_BoardChangeCalls_SendNothingForABadStep(t *testing.T) {
+	good := BoardStep{Kind: BoardStepUnseat, BoardID: testBoard1, UserID: testUserUUID(1)}
+	for _, tc := range []struct {
+		bad  BoardStep
+		want string
+	}{
+		{BoardStep{Kind: "teleport", BoardID: testBoard1}, `board step kind "teleport" is unknown`},
+		{BoardStep{Kind: BoardStepSeat, BoardID: testBoard1, UserID: testUserUUID(1)}, `board step "seat" has no value for "position"`},
+	} {
+		t.Run(tc.bad.Kind, func(t *testing.T) {
+			mock := &mockTransport{response: json.RawMessage(`{"checked":true,"applied":true}`)}
+			client := newEngineClientWithTransport(mock)
+			steps := []BoardStep{good, tc.bad}
+			require.ErrorContains(t, client.CheckBoardChange(context.Background(), "b", steps, 7), tc.want)
+			require.ErrorContains(t, client.ApplyBoardChange(context.Background(), "b", steps, 7, "e-1"), tc.want)
+			assert.Empty(t, mock.lastOp)
+		})
+	}
 }
 
 func TestEngineClient_BoardChangeCalls_SendTheChangeTimeAndEvent(t *testing.T) {

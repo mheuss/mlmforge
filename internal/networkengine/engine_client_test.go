@@ -919,7 +919,6 @@ func TestEngineClient_StopClosesTransport(t *testing.T) {
 
 // --- Integration tests (real binary) ---
 
-// structureName is used by all integration tests that need a named tree.
 const structureName = "Test"
 
 func TestEngineClient_TreeOperations(t *testing.T) {

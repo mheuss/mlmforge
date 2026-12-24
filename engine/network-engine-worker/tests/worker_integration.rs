@@ -5164,7 +5164,7 @@ fn calculate_streamline_both_lookups_miss_reports_the_engine() {
 /// T4: the plan-side miss, distinguished from the engine-side miss. A "Ghost"
 /// streamline engine exists, but the plan's only streamline structure is
 /// "TestStreamline". `get_streamline_ref` hits; `find_streamline_structure`
-/// misses. Mirrors `calculate_matrix_unknown_structure_returns_not_found`.
+/// misses.
 #[test]
 fn calculate_streamline_unknown_structure_returns_not_found() {
     let mut worker = common::spawn_worker();

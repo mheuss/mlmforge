@@ -3,6 +3,8 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,6 +54,12 @@ func TestBoardStep_SendsTheFieldsItsKindHas(t *testing.T) {
 			`{"kind":"split","board_id":"` + testBoard1 + `","cycled_user_id":"` + testUserUUID(1) + `","new_boards":[]}`},
 		{BoardStep{Kind: BoardStepDissolve, BoardID: testBoard1, UserIDs: []string{}},
 			`{"kind":"dissolve","board_id":"` + testBoard1 + `","user_ids":[]}`},
+		{BoardStep{Kind: BoardStepSplit, BoardID: testBoard1, CycledUserID: testUserUUID(1), NewBoards: []NewBoard{{BoardID: testBoard2, Seq: 1}}},
+			`{"kind":"split","board_id":"` + testBoard1 + `","cycled_user_id":"` + testUserUUID(1) + `","new_boards":[{"board_id":"` + testBoard2 + `","seq":1,"user_ids":[]}]}`},
+		{BoardStep{Kind: BoardStepSplit, BoardID: testBoard1, CycledUserID: testUserUUID(1)},
+			`{"kind":"split","board_id":"` + testBoard1 + `","cycled_user_id":"` + testUserUUID(1) + `","new_boards":[]}`},
+		{BoardStep{Kind: BoardStepDissolve, BoardID: testBoard1},
+			`{"kind":"dissolve","board_id":"` + testBoard1 + `","user_ids":[]}`},
 	} {
 		t.Run(tc.step.Kind, func(t *testing.T) {
 			got, err := json.Marshal(tc.step)
@@ -59,6 +67,31 @@ func TestBoardStep_SendsTheFieldsItsKindHas(t *testing.T) {
 			assert.JSONEq(t, tc.want, string(got))
 		})
 	}
+}
+
+func TestBoardStep_LeavesOutTheFieldsOfOtherKinds(t *testing.T) {
+	position := uint32(2)
+	every := BoardStep{BoardID: testBoard1, UserID: testUserUUID(1), Position: &position, CycledUserID: testUserUUID(2),
+		NewBoards: []NewBoard{{BoardID: testBoard2, UserIDs: []string{testUserUUID(3)}}}, UserIDs: []string{testUserUUID(4)}}
+	for kind, want := range map[string][]string{
+		BoardStepSeat:     {"kind", "board_id", "user_id", "position"},
+		BoardStepUnseat:   {"kind", "board_id", "user_id"},
+		BoardStepSplit:    {"kind", "board_id", "cycled_user_id", "new_boards"},
+		BoardStepDissolve: {"kind", "board_id", "user_ids"},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			step := every
+			step.Kind = kind
+			raw, err := json.Marshal(step)
+			require.NoError(t, err)
+			var sent map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(raw, &sent))
+			assert.ElementsMatch(t, want, slices.Collect(maps.Keys(sent)))
+		})
+	}
+	every.Kind = "teleport"
+	_, err := json.Marshal(every)
+	assert.ErrorContains(t, err, `board step kind "teleport" is unknown`)
 }
 
 func TestEngineClient_BoardChangeCalls_SendTheChangeTimeAndEvent(t *testing.T) {

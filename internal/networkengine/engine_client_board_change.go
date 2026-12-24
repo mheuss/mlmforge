@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 )
@@ -14,16 +15,38 @@ const (
 	BoardStepDissolve = "dissolve"
 )
 
-// BoardStep is one step of a board change set, in its wire shape.
-// A nil NewBoards or UserIDs is left out. An empty one is sent.
+// BoardStep is one step of a board change set. Kind decides which fields are sent.
 type BoardStep struct {
 	Kind         string     `json:"kind"`
 	BoardID      string     `json:"board_id"`
-	UserID       string     `json:"user_id,omitempty"`
-	Position     *uint32    `json:"position,omitempty"`
-	CycledUserID string     `json:"cycled_user_id,omitempty"`
-	NewBoards    []NewBoard `json:"new_boards,omitzero"`
-	UserIDs      []string   `json:"user_ids,omitzero"`
+	UserID       string     `json:"user_id"`
+	Position     *uint32    `json:"position"`
+	CycledUserID string     `json:"cycled_user_id"`
+	NewBoards    []NewBoard `json:"new_boards"`
+	UserIDs      []string   `json:"user_ids"`
+}
+
+// MarshalJSON writes the fields the step's kind takes, and a nil list as an empty one.
+func (s BoardStep) MarshalJSON() ([]byte, error) {
+	out := map[string]any{"kind": s.Kind, "board_id": s.BoardID}
+	switch s.Kind {
+	case BoardStepSeat:
+		out["user_id"], out["position"] = s.UserID, s.Position
+	case BoardStepUnseat:
+		out["user_id"] = s.UserID
+	case BoardStepSplit:
+		boards := make([]NewBoard, 0, len(s.NewBoards))
+		for _, b := range s.NewBoards {
+			b.UserIDs = nonNilList(b.UserIDs)
+			boards = append(boards, b)
+		}
+		out["cycled_user_id"], out["new_boards"] = s.CycledUserID, boards
+	case BoardStepDissolve:
+		out["user_ids"] = nonNilList(s.UserIDs)
+	default:
+		return nil, fmt.Errorf("board step kind %q is unknown", s.Kind)
+	}
+	return json.Marshal(out)
 }
 
 // NewBoard is one board a split makes, with its people in seat order.

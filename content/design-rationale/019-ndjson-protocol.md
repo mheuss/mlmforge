@@ -110,7 +110,7 @@ and rank handlers when they read the loaded plan. See [028](028-commission-confi
 | `INVALID_PLAN` | Plan failed to deserialize, or failed validation |
 | `UNSUPPORTED_PLAN_VERSION` | Plan `version` is not supported by this engine build. The version is read before the rest of the plan. A plan of another version therefore gets this code even when its other fields would not load |
 | `NO_PLAN` | The operation requires a loaded plan and `load_plan` has not been called |
-| `PLAN_STRUCTURE_NOT_FOUND` | The loaded plan has no structure with this ID, or has one of another type. `evaluate_ranks` also returns it when a rank names a structure the plan does not have. Loading a tree does not fix it |
+| `PLAN_STRUCTURE_NOT_FOUND` | The loaded plan has no structure with this ID, or has one of another type. `evaluate_ranks` also returns it when a rank above the lowest names a structure the plan does not have. Loading a tree does not fix it |
 
 **Board plan.** Mapped from `BoardPlanError` in `handlers/board_plan.rs`.
 

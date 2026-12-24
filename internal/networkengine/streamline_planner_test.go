@@ -50,7 +50,8 @@ func (p *plannedStreamline) seed(steps ...StreamStep) {
 	require.NoError(p.t, p.engine.ApplyStreamChange(context.Background(), "s", steps, "seed"))
 }
 
-// plan runs one planner call, and requires one view and at most one check.
+// plan runs one planner call, and requires at most one view and one check. A plan
+// with steps needs exactly one of each.
 func (p *plannedStreamline) plan(call func(streamlinePlanner) ([]StreamStep, error)) ([]StreamStep, error) {
 	p.t.Helper()
 	p.engine.views, p.engine.checks = 0, 0

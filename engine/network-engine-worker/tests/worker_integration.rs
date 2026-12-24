@@ -1522,7 +1522,6 @@ fn calculate_unilevel_still_requires_volume() {
 const GENERATION_TEST_PLAN_JSON: &str =
     include_str!("../../testdata/config_contract/fixtures/generation.json");
 
-/// The name the generation tests hold their tree under.
 const GEN_STRUCTURE: &str = "GenTree";
 
 /// Loads `GENERATION_TEST_PLAN_JSON` and asserts it took.
@@ -6648,6 +6647,36 @@ fn calculations_refuse_a_plan_structure_they_do_not_pay() {
         assert_eq!(
             message,
             format!("plan structure {other} {found}, not a {pays} structure"),
+            "{op}"
+        );
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn calculations_refuse_an_unknown_id_when_the_plan_has_a_structure_of_their_type() {
+    let mut worker = worker_for_calculations();
+    let unknown = "5a000000-0000-4000-8000-0000000000ff";
+    let plans: [(&str, &str, fn(&mut std::process::Child)); 5] = [
+        ("calculate_unilevel", "unilevel", load_test_plan),
+        (
+            "calculate_generation",
+            "unilevel",
+            load_generation_test_plan,
+        ),
+        ("calculate_stairstep", "unilevel", load_stairstep_test_plan),
+        ("calculate_binary_pairing", "binary", load_binary_test_plan),
+        ("calculate_matrix", "matrix", load_matrix_test_plan),
+    ];
+    for (op, structure, load) in plans {
+        load(&mut worker);
+        let (code, message) = calculation_refusal(&mut worker, op, structure, Some(unknown));
+        assert_eq!(code, "PLAN_STRUCTURE_NOT_FOUND", "{op}");
+        assert_eq!(
+            message,
+            format!("the loaded plan has no structure with id {unknown}"),
             "{op}"
         );
     }

@@ -211,8 +211,8 @@ func evaluateWithHistory(t *testing.T, store QualificationHistoryStore, userID u
 
 	userStr := userID.String()
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(planJSON)))
-	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, seedRoot(ctx, client, structureName, userStr, 100))
+	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
+	require.NoError(t, seedRoot(ctx, client, savedTree, userStr, 100))
 
 	_, hist, err := BuildHistoryWindow(ctx, store, []uuid.UUID{userID}, axis)
 	require.NoError(t, err)
@@ -231,7 +231,7 @@ func evaluateWithHistory(t *testing.T, store QualificationHistoryStore, userID u
 		History:       hist,
 	}
 
-	result, err := client.EvaluateRanks(ctx, req)
+	result, err := client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), req)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -290,9 +290,9 @@ func TestWindowedEvaluation_BackwardCompat_EmptyHistoryEqualsOmitted(t *testing.
 
 	// rankIntegrationPlanJSON has a single "member" rank and no window gate.
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(rankIntegrationPlanJSON)))
-	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
-	require.NoError(t, seedNode(ctx, client, structureName, childID, rootID, rootID, 200))
+	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
+	require.NoError(t, seedRoot(ctx, client, savedTree, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, savedTree, childID, rootID, rootID, 200))
 
 	distributors := map[string]DistributorPrimitivesDTO{
 		rootID:  {PersonalVolume: dec.MustParse("100.0"), Status: "active", HasOrderInPeriod: true, ActiveProducts: []string{}},
@@ -304,7 +304,7 @@ func TestWindowedEvaluation_BackwardCompat_EmptyHistoryEqualsOmitted(t *testing.
 		Distributors:  distributors,
 		VolumeSources: []VolumeSourceDTO{},
 	}
-	omittedResult, err := client.EvaluateRanks(ctx, omitted)
+	omittedResult, err := client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), omitted)
 	require.NoError(t, err)
 	require.NotNil(t, omittedResult)
 
@@ -315,7 +315,7 @@ func TestWindowedEvaluation_BackwardCompat_EmptyHistoryEqualsOmitted(t *testing.
 		HistoryWindow: []string{},
 		History:       map[string]map[string]*uint16{},
 	}
-	emptyResult, err := client.EvaluateRanks(ctx, empty)
+	emptyResult, err := client.EvaluateRanks(ctx, resolvedAs(t, SavedUnilevelTree), empty)
 	require.NoError(t, err)
 	require.NotNil(t, emptyResult)
 

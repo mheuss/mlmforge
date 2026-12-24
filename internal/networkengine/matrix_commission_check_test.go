@@ -37,7 +37,7 @@ func TestEngineClient_CalculateMatrix_RefusesASpilloverTheTreeDoesNotRecord(t *t
 			mock := &mockTransport{response: json.RawMessage(`{"earnings":[]}`)}
 			client := newEngineClientWithTransport(mock)
 
-			res, err := client.CalculateMatrix(context.Background(), CalculateMatrixRequest{StructureName: "Test"}, tc.recorded, tc.plan)
+			res, err := client.CalculateMatrix(context.Background(), resolvedAs(t, SavedMatrixTree), firstPlanID, CalculateMatrixRequest{}, tc.recorded, tc.plan)
 
 			require.EqualError(t, err, tc.want)
 			assert.Empty(t, res)
@@ -50,18 +50,18 @@ func TestEngineClient_CalculateMatrix_SendsTheRequestWhenTheSpilloversMatch(t *t
 	mock := &mockTransport{response: json.RawMessage(`{"earnings":[],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:00"}}`)}
 	client := newEngineClientWithTransport(mock)
 	req := CalculateMatrixRequest{
-		StructureName: "Test",
-		Snapshots:     map[string]DistributorSnapshotDTO{writerRoot: {Rank: "member", Status: "active"}},
-		Volume:        []VolumeSourceDTO{{SourceID: writerRoot, CVAmount: dec.MustParse("100.0")}},
+		Snapshots: map[string]DistributorSnapshotDTO{writerRoot: {Rank: "member", Status: "active"}},
+		Volume:    []VolumeSourceDTO{{SourceID: writerRoot, CVAmount: dec.MustParse("100.0")}},
 	}
 
-	_, err := client.CalculateMatrix(context.Background(), req, breadthFirstShape, breadthFirstPlan)
+	_, err := client.CalculateMatrix(context.Background(), resolvedAs(t, SavedMatrixTree), firstPlanID, req, breadthFirstShape, breadthFirstPlan)
 
 	require.NoError(t, err)
 	assert.Equal(t, "calculate_matrix", mock.lastOp)
 	want, err := json.Marshal(req)
 	require.NoError(t, err)
-	assert.JSONEq(t, string(want), string(mock.lastParams))
+	ref := `{"structure":"` + savedTree + `","plan_structure_id":"` + string(firstPlanID) + `",`
+	assert.JSONEq(t, strings.Replace(string(want), "{", ref, 1), string(mock.lastParams))
 }
 
 func TestTreeWriter_RecordedShapeIsTheShapeVersionOneRecords(t *testing.T) {

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2231 (Rust), 2438 (Go)
+**Test count:** 2231 (Rust), 2460 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -153,6 +153,8 @@
 - `restore_snapshot` checks a streamline snapshot with no `config` key by different rules. It does not check the frozen flag against a setting, a true sponsor's place above their recruit, or join order. It requires each person's sponsor inside a stream to be the person directly above. It refuses an empty stream 1. A snapshot with no `config` key used to be refused outright. (MLM-1234)
 - `restore_snapshot` refuses a streamline snapshot whose next stream ID is 0, or that holds a stream with ID 0. (MLM-1234)
 - `create_streamline` on a name that an unusable structure holds says so, as `create_tree` does. The code is still `TREE_EXISTS`. (MLM-1234)
+- A plan with compression mode `skip_below_rank` is refused when its `rank_threshold` is not one of the plan's ranks. The code is `undefined_reference`. The check runs even when `enabled` is false. Such a plan used to load. The engine has not changed. With compression on, a level walk that gets such a plan logs a warning and applies no compression. (MLM-1330)
+- A plan check returns at most 100 entries, then one more with the code `too_many_errors` that says the list stopped early. Rule checks drop warnings before errors. The same plan gives the same list on every run. A message cuts a name longer than 64 bytes and gives its full length. A list of names in a message stops at 10 and counts the rest. (MLM-1329)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

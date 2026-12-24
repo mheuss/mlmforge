@@ -52,7 +52,7 @@ Compression changes who earns when someone in the upline does not qualify. Witho
 |--------|--------|-----------------|
 | **Enabled** | boolean | Whether compression is active on this structure. |
 | **Mode** | `skip_inactive` or `skip_below_rank` | What makes someone "unqualified." Skip inactive: skip anyone not in the eligible statuses set. Skip below rank: skip anyone below a specified rank threshold. |
-| **Skip below rank** | rank ref | The rank threshold for skip_below_rank mode. Anyone below this rank is skipped. |
+| **Skip below rank** | rank ref | The rank threshold for skip_below_rank mode. Anyone below this rank is skipped. A plan is refused when its threshold is not one of its ranks. |
 
 **Critical behavior: skipping does not consume a level.** If levels 3, 4, and 5 are all unqualified, the next qualified person earns at level 3's rate, not level 6. Compression preserves the full commissionable depth.
 

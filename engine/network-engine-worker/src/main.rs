@@ -2314,6 +2314,12 @@ mod tests {
                 "unknown variant `teleport`",
             ),
             (
+                "no steps, blank event",
+                serde_json::json!({"structure": "b", "changed_at": 1, "event_id": " "}),
+                "INVALID_PARAMS",
+                "missing field `steps`",
+            ),
+            (
                 "no changed_at, refused step",
                 serde_json::json!({"structure": "b", "steps": refused, "event_id": "e"}),
                 "INVALID_PARAMS",

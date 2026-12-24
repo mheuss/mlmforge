@@ -72,6 +72,7 @@ func outsideAJoinOrder(state *StreamlineState) []string {
 }
 
 func TestStreamlineHistories_KeepTheRulesTheEngineDoesNotCheck(t *testing.T) {
+	findWorkerBinary(t)
 	const seeds, requests = 25, 60
 	reached := &reachedSituations{}
 	t.Run("histories", func(t *testing.T) {

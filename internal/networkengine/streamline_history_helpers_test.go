@@ -16,10 +16,8 @@ import (
 	"github.com/mlmforge/mlmforge/internal/config"
 )
 
-// historyStructure is the structure every random history runs on.
 const historyStructure = "StreamTest"
 
-// absentSponsor is a person the histories do not add.
 var absentSponsor = testUserUUID(9999)
 
 type historyOp string
@@ -271,7 +269,6 @@ func (s *reachedSituations) missing(least int, names ...string) []string {
 	return short
 }
 
-// policySituations are the cases the histories have to reach.
 var policySituations = []string{
 	"the first person joins", "a person joins after everyone left", "a person rejoins",
 	"a chosen stream is accepted", "round_robin passes over the first open seat", "round_robin breaks a tie",
@@ -283,7 +280,6 @@ var policySituations = []string{
 	"a lower under no_effect", "a lower for a person who owns nothing", "a total equal to the count",
 }
 
-// policyCodes are the refusals the histories have to reach.
 var policyCodes = []string{
 	"allowance_above_limit", "no_stream_available", "person_already_in_streamline", "person_not_in_streamline",
 	"sponsor_not_in_stream", "sponsor_not_in_streamline", "sponsor_required", "stream_choice_not_allowed",

@@ -1,0 +1,129 @@
+{
+    "description": "get_board_plan lists each board with its people in seat order. One person sits on both boards",
+    "setup": [
+        {
+            "id": "s-1",
+            "op": "create_board_plan",
+            "params": {
+                "structure": "boards",
+                "width": 2,
+                "height": 1,
+                "first_board_id": "00000000-0000-0000-0000-000000000101",
+                "timestamp": 1000
+            }
+        },
+        {
+            "id": "s-2",
+            "op": "apply_board_change",
+            "params": {
+                "structure": "boards",
+                "changed_at": 2000,
+                "event_id": "s-2",
+                "steps": [
+                    {
+                        "kind": "seat",
+                        "board_id": "00000000-0000-0000-0000-000000000101",
+                        "user_id": "00000000-0000-0000-0000-000000000001",
+                        "position": 0
+                    },
+                    {
+                        "kind": "seat",
+                        "board_id": "00000000-0000-0000-0000-000000000101",
+                        "user_id": "00000000-0000-0000-0000-000000000002",
+                        "position": 1
+                    },
+                    {
+                        "kind": "seat",
+                        "board_id": "00000000-0000-0000-0000-000000000101",
+                        "user_id": "00000000-0000-0000-0000-000000000003",
+                        "position": 2
+                    }
+                ]
+            }
+        },
+        {
+            "id": "s-3",
+            "op": "apply_board_change",
+            "params": {
+                "structure": "boards",
+                "changed_at": 3000,
+                "event_id": "s-3",
+                "steps": [
+                    {
+                        "kind": "split",
+                        "board_id": "00000000-0000-0000-0000-000000000101",
+                        "cycled_user_id": "00000000-0000-0000-0000-000000000001",
+                        "new_boards": [
+                            {
+                                "board_id": "00000000-0000-0000-0000-000000000102",
+                                "seq": 1,
+                                "user_ids": [
+                                    "00000000-0000-0000-0000-000000000002"
+                                ]
+                            },
+                            {
+                                "board_id": "00000000-0000-0000-0000-000000000103",
+                                "seq": 2,
+                                "user_ids": [
+                                    "00000000-0000-0000-0000-000000000003"
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "kind": "seat",
+                        "board_id": "00000000-0000-0000-0000-000000000102",
+                        "user_id": "00000000-0000-0000-0000-000000000001",
+                        "position": 1
+                    },
+                    {
+                        "kind": "seat",
+                        "board_id": "00000000-0000-0000-0000-000000000103",
+                        "user_id": "00000000-0000-0000-0000-000000000001",
+                        "position": 1
+                    }
+                ]
+            }
+        }
+    ],
+    "request": {
+        "id": "gbp-1",
+        "op": "get_board_plan",
+        "params": {
+            "structure": "boards"
+        }
+    },
+    "expected_response": {
+        "id": "gbp-1",
+        "ok": true,
+        "result": {
+            "width": 2,
+            "height": 1,
+            "next_board_seq": 3,
+            "boards": [
+                {
+                    "board_id": "00000000-0000-0000-0000-000000000102",
+                    "seq": 1,
+                    "parent_board_id": "00000000-0000-0000-0000-000000000101",
+                    "created_at": 3000,
+                    "last_activity_at": 3000,
+                    "user_ids": [
+                        "00000000-0000-0000-0000-000000000002",
+                        "00000000-0000-0000-0000-000000000001"
+                    ]
+                },
+                {
+                    "board_id": "00000000-0000-0000-0000-000000000103",
+                    "seq": 2,
+                    "parent_board_id": "00000000-0000-0000-0000-000000000101",
+                    "created_at": 3000,
+                    "last_activity_at": 3000,
+                    "user_ids": [
+                        "00000000-0000-0000-0000-000000000003",
+                        "00000000-0000-0000-0000-000000000001"
+                    ]
+                }
+            ]
+        }
+    }
+}

@@ -1,0 +1,21 @@
+{
+    "description": "create_board_plan refuses a request with neither config nor first_board_id",
+    "request": {
+        "id": "cbp-none",
+        "op": "create_board_plan",
+        "params": {
+            "structure": "boards",
+            "width": 2,
+            "height": 1,
+            "timestamp": 1000
+        }
+    },
+    "expected_response": {
+        "id": "cbp-none",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "create_board_plan got neither config nor first_board_id"
+        }
+    }
+}

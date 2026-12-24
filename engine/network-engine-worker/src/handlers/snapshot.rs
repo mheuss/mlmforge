@@ -1,4 +1,4 @@
-use network_engine::board_plan::BoardPlanEngine;
+use network_engine::board_plan::{BoardPlanEngine, BoardSet};
 use network_engine::streamline::StreamlineEngine;
 use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::matrix::MatrixTree;
@@ -64,6 +64,7 @@ pub(crate) fn handle_take_snapshot(state: &WorkerState, request: &Request) -> Re
         TreeInstance::Binary(t) => serde_json::value::to_raw_value(t),
         TreeInstance::Matrix(t) => serde_json::value::to_raw_value(t),
         TreeInstance::BoardPlan(e) => serde_json::value::to_raw_value(e),
+        TreeInstance::BoardSet(e) => serde_json::value::to_raw_value(e),
         TreeInstance::Streamline(e) => serde_json::value::to_raw_value(e),
     };
 
@@ -73,7 +74,7 @@ pub(crate) fn handle_take_snapshot(state: &WorkerState, request: &Request) -> Re
                 TreeInstance::Unilevel(_) => "unilevel",
                 TreeInstance::Binary(_) => "binary",
                 TreeInstance::Matrix(_) => "matrix",
-                TreeInstance::BoardPlan(_) => "board_plan",
+                TreeInstance::BoardPlan(_) | TreeInstance::BoardSet(_) => "board_plan",
                 TreeInstance::Streamline(_) => "streamline",
             };
             Response::success(
@@ -116,14 +117,24 @@ fn tree_fields(tree_type: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// Returns the top-level fields of `data`, or None when it is not a JSON object.
+fn top_level_fields(
+    data: &serde_json::value::RawValue,
+) -> Option<std::collections::BTreeMap<String, serde::de::IgnoredAny>> {
+    serde_json::from_str(data.get()).ok()
+}
+
+/// Whether board plan snapshot data holds a structure's settings.
+fn holds_board_settings(data: &serde_json::value::RawValue) -> bool {
+    top_level_fields(data).is_some_and(|fields| fields.contains_key("config"))
+}
+
 /// Names the fields in `data` that another tree type's snapshot carries and a `tree_type` snapshot does not.
 fn foreign_tree_fields(tree_type: &str, data: &serde_json::value::RawValue) -> Vec<&'static str> {
     let Some(own) = tree_fields(tree_type) else {
         return Vec::new();
     };
-    let Ok(keys) = serde_json::from_str::<std::collections::BTreeMap<String, serde::de::IgnoredAny>>(
-        data.get(),
-    ) else {
+    let Some(keys) = top_level_fields(data) else {
         return Vec::new();
     };
     let mut foreign: Vec<&'static str> = [UNILEVEL_FIELDS, BINARY_FIELDS, MATRIX_FIELDS]
@@ -279,6 +290,27 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
                 );
             }
         },
+        "board_plan" if !holds_board_settings(&params.data) => {
+            match serde_json::from_str::<BoardSet>(params.data.get()) {
+                Ok(set) => match set.validate_restored() {
+                    Ok(()) => TreeInstance::BoardSet(set),
+                    Err(err) => {
+                        return Response::error(
+                            request.id.clone(),
+                            "INCONSISTENT_SNAPSHOT",
+                            err.to_string(),
+                        );
+                    }
+                },
+                Err(e) => {
+                    return Response::error(
+                        request.id.clone(),
+                        "INVALID_PARAMS",
+                        format!("failed to deserialize board plan snapshot: {e} {POSITION_NOTE}"),
+                    );
+                }
+            }
+        }
         "board_plan" => match serde_json::from_str::<BoardPlanEngine>(params.data.get()) {
             Ok(e) => match e.validate_restored() {
                 Ok(()) => TreeInstance::BoardPlan(e),
@@ -358,6 +390,9 @@ mod tests {
             TreeInstance::BoardPlan(
                 BoardPlanEngine::new(2, 2, board_config, 0).expect("a 2x2 board plan builds"),
             ),
+            TreeInstance::BoardSet(
+                BoardSet::new(2, 2, uuid::Uuid::from_u128(1), 0).expect("a 2x2 board set builds"),
+            ),
             TreeInstance::Streamline(StreamlineEngine::new(streamline_config, 0)),
         ];
         for structure in &structures {
@@ -367,6 +402,7 @@ mod tests {
                 | TreeInstance::Binary(_)
                 | TreeInstance::Matrix(_)
                 | TreeInstance::BoardPlan(_)
+                | TreeInstance::BoardSet(_)
                 | TreeInstance::Streamline(_) => {}
             }
         }

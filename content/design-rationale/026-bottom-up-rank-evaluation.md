@@ -48,6 +48,11 @@ so a distributor who satisfies rank N+1 but not rank N still reaches N+1. A
 distributor in none of the trees passed to `evaluate_ranks` is not evaluated
 and holds the lowest rank (HEU-761).
 
+A distributor who is missing from a tree that a rank above the lowest names does
+not meet that rank. The evaluation goes on. They still get the highest rank they
+do meet, and everyone else is ranked as usual (MLM-1338). If a tree contains the
+distributor and a walk in it fails, the whole evaluation still fails.
+
 ## The Reasoning
 
 **Why fixpoint iteration.** A predicate that reads descendant ranks has a data

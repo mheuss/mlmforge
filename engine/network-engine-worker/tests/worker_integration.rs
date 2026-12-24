@@ -9051,6 +9051,53 @@ fn evaluate_ranks_reads_one_tree_for_two_ranked_structures() {
 }
 
 #[test]
+fn evaluate_ranks_ranks_everyone_when_one_person_is_missing_from_a_ranked_tree() {
+    for (child_in_other, child_rank) in [(false, "associate"), (true, "silver")] {
+        let mut child = common::spawn_worker();
+        let resp = send_load_plan(
+            &mut child,
+            &plan_with_two_ranked_structures(0.0).to_string(),
+        );
+        assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+        for (tree, holds_child) in [("held-test", true), ("held-other", child_in_other)] {
+            create_tree(&mut child, tree);
+            let mut steps = vec![root_step(ROOT, 100)];
+            if holds_child {
+                steps.push(child_step(CHILD, ROOT, ROOT, 200));
+            }
+            seed(&mut child, tree, &steps);
+        }
+
+        let person = serde_json::json!({
+            "personal_volume": 60.0, "retail_volume": 0.0, "status": "active",
+            "has_order_in_period": false, "active_products": []
+        });
+        let request = serde_json::json!({
+            "id": "ev", "op": "evaluate_ranks",
+            "params": {
+                "structures": {
+                    "5a000000-0000-4000-8000-000000000001": "held-test",
+                    "5a000000-0000-4000-8000-000000000002": "held-other"
+                },
+                "distributors": {ROOT: person, CHILD: person},
+                "volume_sources": []
+            }
+        });
+        let resp = common::send_receive(&mut child, &request.to_string());
+        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+        let ranks = &parsed["result"]["ranks"];
+        assert_eq!(
+            (&ranks[ROOT]["rank"], &ranks[CHILD]["rank"]),
+            (&"silver".into(), &child_rank.into()),
+            "CHILD in Other: {child_in_other}, got: {resp}"
+        );
+
+        drop(child.stdin.take());
+        child.wait().unwrap();
+    }
+}
+
+#[test]
 fn evaluate_ranks_reads_each_ranked_structure_from_its_own_tree() {
     let plan = plan_with_two_ranked_structures(100.0);
 

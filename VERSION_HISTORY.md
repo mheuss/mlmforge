@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2239 (Rust), 2471 (Go)
+**Test count:** 2242 (Rust), 2471 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -206,6 +206,7 @@
 - `tree add-root`, `place`, `place-from-tank`, `drop-from-tank`, `remove` and `move` refuse an all-zero tree ID, and save nothing. So does `TreeWriter.HoldingTank`, which also refuses an all-zero sponsor ID. The code is `invalid_request`. `tree add-root` used to create a tree with that ID. With no such tree saved, the other changes used to say that the tree has no events. A saved tree with that ID still loads, and `tree reject-event` can still repair it. (MLM-1323)
 - The tree lock stays held when the database is set to close idle connections. The server could close the lock's connection while a command was still working. A second command could then change the same tree. The lock connection now turns off `idle_session_timeout`. That setting needs Postgres 14 or later. (MLM-1320)
 - Some stream names are too long for the database index. Saving an event to one at expected version -1 or 0 now returns the database's error. At -1 the save used to retry until its context ended. At 0 it used to return a `ConcurrencyError` that was not true. (MLM-1321)
+- One person missing from one tree no longer makes the whole rank run fail. A person who is not in a tree that a rank above the lowest names does not meet that rank. They get the highest rank they do meet, and everyone else is ranked as usual. The run could fail with `EVALUATION_ERROR`, and then nobody got a rank. (MLM-1338)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

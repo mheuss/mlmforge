@@ -600,10 +600,7 @@ fn evaluate_ranks_errors_on_unknown_structure() {
 }
 
 #[test]
-fn evaluate_ranks_errors_on_distributor_not_in_referenced_tree() {
-    // Rank references structure "Test"; distributor is in a different
-    // structure "Other" so they're in the evaluation order, but
-    // satisfies() reports them as not-in-tree for "Test".
+fn evaluate_ranks_gives_the_base_rank_to_a_distributor_outside_the_tree_a_rank_names() {
     let test_tree = UnilevelTree::new();
     let mut other_tree = UnilevelTree::new();
     other_tree.add_root(uuid_from_index(1), 0).unwrap();
@@ -614,8 +611,9 @@ fn evaluate_ranks_errors_on_distributor_not_in_referenced_tree() {
     nav.insert("Test".to_string(), &test_tree);
     nav.insert("Other".to_string(), &other_tree);
 
+    // Enough volume for silver, so only the missing tree holds them back.
     let mut distributors = HashMap::new();
-    distributors.insert(uuid_from_index(1), primitives(d!(0.0)));
+    distributors.insert(uuid_from_index(1), primitives(d!(250.0)));
 
     let inputs = EvaluationInputs {
         distributors,
@@ -624,11 +622,172 @@ fn evaluate_ranks_errors_on_distributor_not_in_referenced_tree() {
         history: HashMap::new(),
     };
 
-    let err = evaluate_ranks(&plan, &nav, &inputs).unwrap_err();
+    let result = evaluate_ranks(&plan, &nav, &inputs).unwrap();
     assert_eq!(
-        err,
-        EvaluationError::DistributorNotInTree(uuid_from_index(1), "Test".to_string(),)
+        result.ranks.get(&uuid_from_index(1)),
+        Some(&EvaluatedRank::Qualified {
+            rank: "associate".to_string(),
+            ordinal: 1
+        })
     );
+}
+
+/// `linear_plan`, with a third rank, gold, that names each of `structures` in
+/// order and needs the same volume as silver.
+fn gold_names(structures: [&str; 2]) -> CompensationPlan {
+    let mut plan = linear_plan();
+    let mut gold = plan.ranks[1].clone();
+    gold.name = "gold".to_string();
+    gold.ordinal = 3;
+    let on_test = gold.qualification.structures[0].clone();
+    gold.qualification.structures = structures
+        .iter()
+        .map(|name| StructureQualification {
+            structure: name.to_string(),
+            ..on_test.clone()
+        })
+        .collect();
+    plan.ranks.push(gold);
+    plan
+}
+
+#[test]
+fn a_distributor_missing_from_one_ranked_tree_gets_the_best_rank_they_meet() {
+    let test_tree = root_and_child();
+    let mut other_tree = UnilevelTree::new();
+    other_tree.add_root(uuid_from_index(1), 0).unwrap();
+
+    let mut nav: HashMap<String, &dyn TreeNavigator> = HashMap::new();
+    nav.insert("Test".to_string(), &test_tree);
+    nav.insert("Other".to_string(), &other_tree);
+
+    let inputs = EvaluationInputs {
+        distributors: HashMap::from([
+            (uuid_from_index(1), primitives(d!(250.0))),
+            (uuid_from_index(2), primitives(d!(250.0))),
+        ]),
+        volume_sources: vec![],
+        history_window: Vec::new(),
+        history: HashMap::new(),
+    };
+
+    for structures in [["Other", "Test"], ["Test", "Other"]] {
+        let result = evaluate_ranks(&gold_names(structures), &nav, &inputs)
+            .unwrap_or_else(|e| panic!("gold names {structures:?}: {e}"));
+        assert_eq!(
+            result.ranks.get(&uuid_from_index(1)),
+            Some(&EvaluatedRank::Qualified {
+                rank: "gold".to_string(),
+                ordinal: 3
+            }),
+            "in both trees, gold names {structures:?}"
+        );
+        assert_eq!(
+            result.ranks.get(&uuid_from_index(2)),
+            Some(&EvaluatedRank::Qualified {
+                rank: "silver".to_string(),
+                ordinal: 2
+            }),
+            "only in Test, gold names {structures:?}"
+        );
+    }
+}
+
+/// The walk a `BrokenWalk` refuses.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Walk {
+    Children,
+    Downline,
+}
+
+/// A unilevel tree that contains its members and refuses one walk from them.
+struct BrokenWalk(UnilevelTree, Walk);
+
+impl TreeNavigator for BrokenWalk {
+    fn contains(&self, user_id: Uuid) -> bool {
+        self.0.contains(user_id)
+    }
+    fn get_parent(&self, user_id: Uuid) -> Result<Option<&Node>, TreeError> {
+        self.0.get_parent(user_id)
+    }
+    fn get_children(&self, user_id: Uuid) -> Result<Vec<&Node>, TreeError> {
+        if self.1 == Walk::Children {
+            return Err(TreeError::UserNotFound(user_id));
+        }
+        self.0.get_children(user_id)
+    }
+    fn get_upline(&self, user_id: Uuid, depth: u32) -> Result<Vec<&Node>, TreeError> {
+        self.0.get_upline(user_id, depth)
+    }
+    fn get_downline(&self, user_id: Uuid, depth: u32) -> Result<Vec<&Node>, TreeError> {
+        if self.1 == Walk::Downline {
+            return Err(TreeError::UserNotFound(user_id));
+        }
+        self.0.get_downline(user_id, depth)
+    }
+    fn get_position(&self, user_id: Uuid) -> Result<TreePosition, TreeError> {
+        self.0.get_position(user_id)
+    }
+    fn get_branch(&self, user_id: Uuid, position: usize) -> Result<Vec<&Node>, TreeError> {
+        self.0.get_branch(user_id, position)
+    }
+    fn count_downline(&self, user_id: Uuid, depth: u32) -> Result<usize, TreeError> {
+        self.0.count_downline(user_id, depth)
+    }
+    fn count_branch(&self, user_id: Uuid, position: usize) -> Result<usize, TreeError> {
+        self.0.count_branch(user_id, position)
+    }
+    fn is_descendant_of(&self, user_id: Uuid, ancestor_id: Uuid) -> Result<bool, TreeError> {
+        self.0.is_descendant_of(user_id, ancestor_id)
+    }
+    fn get_sponsor(&self, user_id: Uuid) -> Result<Option<&Node>, TreeError> {
+        self.0.get_sponsor(user_id)
+    }
+    fn get_sponsor_upline(&self, user_id: Uuid, depth: u32) -> Result<Vec<&Node>, TreeError> {
+        self.0.get_sponsor_upline(user_id, depth)
+    }
+    fn get_sponsored(&self, user_id: Uuid) -> Result<Vec<&Node>, TreeError> {
+        self.0.get_sponsored(user_id)
+    }
+    fn user_ids(&self) -> Vec<Uuid> {
+        self.0.user_ids()
+    }
+}
+
+#[test]
+fn evaluate_ranks_errors_when_a_walk_fails_from_a_distributor_the_tree_contains() {
+    use network_engine::config::rank::{DistributorCountRequirement, SearchMode};
+
+    let mut plan = linear_plan();
+    plan.ranks[1].qualification.structures[0].distributor_count =
+        Some(DistributorCountRequirement {
+            count: 0,
+            min_rank: "associate".to_string(),
+            search_mode: SearchMode::AnyLevel,
+            search_depth: None,
+            total_count: 0,
+            min_leg_group_volume: d!(0.0),
+        });
+    let inputs = EvaluationInputs {
+        distributors: HashMap::from([(uuid_from_index(1), primitives(d!(250.0)))]),
+        volume_sources: vec![],
+        history_window: Vec::new(),
+        history: HashMap::new(),
+    };
+
+    for walk in [Walk::Children, Walk::Downline] {
+        let mut tree = UnilevelTree::new();
+        tree.add_root(uuid_from_index(1), 0).unwrap();
+        let tree = BrokenWalk(tree, walk);
+        let mut nav: HashMap<String, &dyn TreeNavigator> = HashMap::new();
+        nav.insert("Test".to_string(), &tree);
+
+        assert_eq!(
+            evaluate_ranks(&plan, &nav, &inputs).unwrap_err(),
+            EvaluationError::DistributorNotInTree(uuid_from_index(1), "Test".to_string()),
+            "{walk:?}"
+        );
+    }
 }
 
 #[test]

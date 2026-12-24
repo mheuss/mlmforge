@@ -105,7 +105,7 @@ pub enum EvaluationError {
     #[error("rank '{rank}' has a time gate but no history_window was supplied")]
     TimeGateWithoutHistory { rank: String },
 
-    /// An input distributor is not present in a tree the evaluator must walk.
+    /// A tree walk made to evaluate this distributor failed in the named tree.
     #[error("distributor {0} not found in tree '{1}'")]
     DistributorNotInTree(Uuid, String),
 

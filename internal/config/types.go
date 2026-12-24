@@ -321,6 +321,9 @@ type BoardPlanCommission struct {
 
 // --- Shared commission sub-types ---
 
+// compressionModeSkipBelowRank is the compression mode that needs a rank threshold.
+const compressionModeSkipBelowRank = "skip_below_rank"
+
 // CompressionConfig controls skipping inactive distributors in commission calculations.
 type CompressionConfig struct {
 	Enabled       bool    `yaml:"enabled" json:"enabled"`

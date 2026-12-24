@@ -40,6 +40,7 @@ func validateBusinessRules(plan *CompensationPlan) []ValidationError {
 	errs = append(errs, validateRankThresholds(plan)...)
 	errs = append(errs, validateDistributorCountFields(plan)...)
 	errs = append(errs, validateStructureRefs(plan, ranks)...)
+	errs = append(errs, validateCompression(plan, ranks)...)
 	errs = append(errs, validateBonuses(plan, ranks)...)
 	errs = append(errs, validateRateKeyWidths(plan)...)
 	errs = append(errs, validatePlacement(plan, structs)...)
@@ -807,6 +808,54 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 		}
 	}
 
+	return errs
+}
+
+// compressionOf extracts the compression config from a resolved commission config.
+// Returns nil if the commission has none.
+func compressionOf(commission Commission) *CompressionConfig {
+	switch rc := commission.(type) {
+	case *UnilevelCommission:
+		return rc.Compression
+	case *MatrixCommission:
+		return rc.Compression
+	case *StairstepCommission:
+		return rc.Compression
+	case *GenerationCommission:
+		return rc.Compression
+	default:
+		return nil
+	}
+}
+
+// validateCompression checks that a skip_below_rank block names a defined rank,
+// enabled or not.
+func validateCompression(plan *CompensationPlan, ranks map[string]bool) []ValidationError {
+	var errs []ValidationError
+	for i, s := range plan.Structures {
+		c := compressionOf(s.resolvedCommission)
+		if c == nil || c.Mode != compressionModeSkipBelowRank {
+			continue
+		}
+		path := fmt.Sprintf("/structures/%d/commission/compression/rank_threshold", i)
+		if c.RankThreshold == nil {
+			errs = append(errs, ValidationError{
+				Path:     path,
+				Code:     "missing_required_field",
+				Message:  fmt.Sprintf("structure %s compression rank_threshold is required when mode is %s", quoteKey(s.Name), c.Mode),
+				Severity: SeverityError,
+			})
+			continue
+		}
+		if !ranks[*c.RankThreshold] {
+			errs = append(errs, ValidationError{
+				Path:     path,
+				Code:     "undefined_reference",
+				Message:  fmt.Sprintf("structure %s compression rank_threshold references undefined rank %s", quoteKey(s.Name), quoteKey(*c.RankThreshold)),
+				Severity: SeverityError,
+			})
+		}
+	}
 	return errs
 }
 

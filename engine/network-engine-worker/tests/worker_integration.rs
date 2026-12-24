@@ -6623,7 +6623,8 @@ fn calculations_refuse_a_plan_structure_they_do_not_pay() {
 #[test]
 fn calculations_refuse_an_unknown_id_when_the_plan_has_a_structure_of_their_type() {
     let mut worker = worker_for_calculations();
-    let plans: [(&str, &str, fn(&mut std::process::Child)); 7] = [
+    type LoadPlan = fn(&mut std::process::Child);
+    let plans: [(&str, &str, LoadPlan); 7] = [
         ("calculate_unilevel", "unilevel", load_test_plan),
         (
             "calculate_generation",

@@ -182,8 +182,11 @@ pub(crate) fn handle_create_board_plan(state: &mut WorkerState, request: &Reques
         width: u8,
         height: u8,
         config: Option<BoardPlanConfig>,
-        first_board_id: Option<Uuid>,
+        // Params sent as a JSON array are read in field order, so a new field goes last.
+        #[serde(default)]
         timestamp: Option<i64>,
+        #[serde(default)]
+        first_board_id: Option<Uuid>,
     }
 
     let params: Params = match parse_params_as(&request.params) {

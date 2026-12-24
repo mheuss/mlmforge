@@ -1848,6 +1848,16 @@ mod tests {
                 "INVALID_DIMENSIONS",
                 "width must be 2-5 (got 9)",
             ),
+            (
+                serde_json::json!({"timestamp": 1, "width": 9}),
+                "INVALID_PARAMS",
+                "create_board_plan got neither config nor first_board_id",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "first_board_id": nil, "width": 9}),
+                "INVALID_DIMENSIONS",
+                "width must be 2-5 (got 9)",
+            ),
         ] {
             let mut params = serde_json::json!({"structure": "b", "width": 2, "height": 1});
             params
@@ -1882,11 +1892,51 @@ mod tests {
             &mut state,
             &req("create_board_plan", no_timestamp),
         ));
-        assert!(board_data(&mut state, "old").get("config").is_some());
+        let null_timestamp = serde_json::json!({
+            "structure": "null", "width": 2, "height": 1, "config": legacy_board_config(), "timestamp": null,
+        });
+        assert_ok(&dispatch(
+            &mut state,
+            &req("create_board_plan", null_timestamp),
+        ));
+        for name in ["old", "null"] {
+            let data = board_data(&mut state, name);
+            assert!(data.get("config").is_some(), "{name}");
+            let boards = data["boards"].as_object().unwrap();
+            assert_eq!(boards.len(), 1, "{name}");
+            for board in boards.values() {
+                assert_eq!(board["created_at"], 0, "{name}");
+            }
+        }
 
-        let again = dispatch(&mut state, &req("create_board_plan", no_settings));
-        assert_eq!(code(&again), "TREE_EXISTS");
-        assert_eq!(message(&again), "structure 'b' already exists");
+        let no_kind = serde_json::json!({"structure": "b", "width": 2, "height": 1});
+        for taken in [no_settings, no_kind] {
+            let again = dispatch(&mut state, &req("create_board_plan", taken));
+            assert_eq!(code(&again), "TREE_EXISTS");
+            assert_eq!(message(&again), "structure 'b' already exists");
+        }
+        let malformed = serde_json::json!({
+            "structure": "b", "width": 2, "height": 1, "first_board_id": "x",
+        });
+        let resp = dispatch(&mut state, &req("create_board_plan", malformed));
+        assert_eq!(code(&resp), "INVALID_PARAMS", "{}", message(&resp));
+    }
+
+    #[test]
+    fn create_board_plan_takes_its_params_as_a_list() {
+        let mut state = WorkerState::default();
+        for params in [
+            serde_json::json!(["dated", 2, 1, legacy_board_config(), 7]),
+            serde_json::json!(["undated", 2, 1, legacy_board_config()]),
+        ] {
+            assert_ok(&dispatch(&mut state, &req("create_board_plan", params)));
+        }
+        for (name, created_at) in [("dated", 7), ("undated", 0)] {
+            let data = board_data(&mut state, name);
+            for board in data["boards"].as_object().unwrap().values() {
+                assert_eq!(board["created_at"], created_at, "{name}");
+            }
+        }
     }
 
     #[test]

@@ -86,7 +86,6 @@ fn unseat(
     };
 
     j.edit_board(set, board_id, |board| {
-        // Everyone behind moves up one, and the open seat goes to the end.
         board.positions.remove(position);
         board.positions.push(None);
         board.last_activity_at = changed_at;
@@ -382,6 +381,29 @@ mod tests {
         assert_eq!(lines(&left), vec![(102, 1, vec![]), (103, 2, vec![3, 4])]);
         assert_eq!(left.validate_restored(), Ok(()));
 
+        let mut dissolved = set.clone();
+        dissolved
+            .apply_board_change(&[dissolve(103, &[3, 4])], 40)
+            .unwrap();
+        assert_eq!(lines(&dissolved), vec![(102, 1, vec![4])]);
+        assert_eq!(dissolved.validate_restored(), Ok(()));
+
+        let mut cycled = set.clone();
+        cycled
+            .apply_board_change(
+                &[
+                    seat(103, 5, 2),
+                    split(103, 4, &[(104, 3, &[3]), (105, 4, &[5])]),
+                ],
+                40,
+            )
+            .unwrap();
+        assert_eq!(
+            lines(&cycled),
+            vec![(102, 1, vec![4]), (104, 3, vec![3]), (105, 4, vec![5])]
+        );
+        assert_eq!(cycled.validate_restored(), Ok(()));
+
         set.apply_board_change(
             &[
                 seat(103, 5, 2),
@@ -580,10 +602,8 @@ mod tests {
         }
     }
 
-    /// The new boards of a valid split of `full_board`.
     const GOOD: &[(u128, u64, &[u128])] = &[(102, 1, &[2]), (103, 2, &[3])];
 
-    /// `full_board`, with no board numbers left.
     fn out_of_numbers() -> BoardSet {
         let mut set = full_board();
         set.next_board_seq = MAX_RESTORED_BOARD_SEQ;

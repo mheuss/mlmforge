@@ -53,10 +53,9 @@ func StartPostgres() (*PostgresContainer, error) {
 
 // runContainer starts the Postgres container.
 //
-// Workaround: the container library panics rather than returning an error when
-// it cannot resolve a Docker host, and a panic reaches no guard (HEU-682). The
-// recover is scoped to this call alone so that a panic raised anywhere else
-// still crashes the run.
+// Workaround: some of the container library's Docker lookups panic rather than
+// return an error, and a panic reaches no guard (HEU-682). The recover is scoped
+// to this call alone so that a panic raised anywhere else still crashes the run.
 func runContainer(ctx context.Context) (c *postgres.PostgresContainer, err error) {
 	// c is still nil here. A panic in the call below never completes the
 	// return, so the named result is never assigned.

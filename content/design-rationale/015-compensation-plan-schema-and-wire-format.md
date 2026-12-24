@@ -100,7 +100,7 @@ Each structure carries a required `id`. It says which structure this is. The `na
 - A new structure gets a new `id`, even when it reuses an old name.
 - A different plan started from a copy gives every structure a new `id`.
 
-Commission and rank requests use the `id` to find a structure's settings. Nothing compares IDs between versions of a plan yet. Saved results and carried volume still use the structure's name.
+Commission requests use the `id` to find a structure's settings. Rank requests use it to say which tree the worker holds for that structure. Nothing compares IDs between versions of a plan yet. Saved results and carried volume still use the structure's name.
 
 Nothing fills in a missing `id`. A filled-in value would differ on each load.
 

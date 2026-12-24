@@ -429,7 +429,7 @@ Assert it explicitly in round-trip tests. HEU-534 shipped a matrix reload where 
 
 The `evaluate_ranks` worker handler registers tree navigators only for structures that a rank above the lowest names in its `qualification.structures`. The lowest rank's structures are not read, so a structure only it names needs no tree.
 
-The request's `structures` map says where each plan structure is held. A key is a plan structure ID. Its value is the name the worker holds the tree under. A structure that a higher rank names must have an entry. An entry that no higher rank needs is ignored, and its tree does not have to be loaded. In Go, `EvaluateRanks` and `RankDriver` take the map as a `ResolvedStructures` (MLM-774).
+The request's `structures` map says where each plan structure is held. A key is a plan structure ID. Its value is the name the worker holds the tree under. A structure that a higher rank names must have an entry. An entry for a plan structure that no higher rank needs is ignored, and its tree does not have to be loaded. An ID that the loaded plan does not have is refused. In Go, `EvaluateRanks` and `RankDriver` take the map as a `ResolvedStructures` (MLM-774).
 
 A distributor in none of the registered trees is not evaluated. It holds the plan's lowest rank.
 

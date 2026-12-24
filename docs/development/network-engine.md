@@ -1273,7 +1273,9 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 
 ## Streamline Rules Live In Go
 
-`resolveStreamlinePolicy` returns the rules for a streamline's recorded settings (MLM-1234). `streamlinePlanner` turns a join, a removal or an allowance change into steps. It reads at most one view and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
+Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The engine's structure holds none, so create it with `CreateEmptyStreamline`. Nothing saves the settings yet.
+
+`resolveStreamlinePolicy` returns the rules for those settings. `streamlinePlanner` turns a join, a removal or an allowance change into steps. It reads at most one view and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
 
 | Seam | What it decides |
 |---|---|
@@ -1282,29 +1284,29 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 | `RecruitSponsors` | Who sponsors a leaver's recruits |
 | `StreamAllowance` | Which streams freeze, unfreeze or open when a person's total changes |
 
-**On a streamline created without settings, the engine skips three checks on the finished structure. Go has to keep them true.**
+**On a streamline created without settings, the engine does not check these three rules. Go has to keep them.**
 
 - A true sponsor sits above their recruit in every stream that holds both.
 - One join order fits every stream at once.
-- A streamline whose setting is `no_effect` has no frozen stream.
+- When `FreezeOnDemotion` is `no_effect`, no stream is frozen.
 
-`TestStreamlineHistories_KeepTheRulesTheEngineDoesNotCheck` runs random requests. It checks the first two on the engine's own state. For the third it requires that no `freeze` step is planned. A new rule for a seam has to keep all three.
+`TestStreamlineHistories_KeepTheRulesTheEngineDoesNotCheck` runs random requests. It checks all three on the engine's own state. Under `no_effect` it also requires that no `freeze` step is planned. A new rule for a seam has to keep all three.
 
-A frozen stream is withheld only from its owner. Another person who sits in it still counts that seat and can still recruit into it.
+A frozen stream is withheld only from its owner. The owner cannot recruit into it, is not paid from it, and does not count it toward their total. Another person who sits in it still counts that seat and can still recruit into it.
 
-`resolveStreamlinePolicy` refuses a setting it does not know. A new value for a setting needs a case there.
+`resolveStreamlinePolicy` refuses a setting it does not know. A new value for a setting needs a case there. Add the value to `everyStreamlineSettings` too, or the rules test never runs it. The parity test reads the same list. Keep a value the old ops lack out of the parity test.
 
 `maxStreamAllowance` is a business limit. The engine has a separate guard on how many streams one change set opens. `stream_change_limits.json` holds the guard. A Rust test compares it with the engine. A Go test fails when the limit is above it.
 
-The parity tests, `TestStreamlineParity_*`, compare the policy with the engine's old streamline ops. They go when those ops go.
+The parity tests, `TestStreamlineParity_*`, compare the policy with the engine's old streamline ops. The two differ on purpose in a few places. For example, only the old ops accept a first join that names a sponsor. The harness holds each of those as an exact expectation. Any other change to what a v1 rule answers should fail these tests. They go when the old ops go.
 
 ### Streamline refusal codes
 
 - A refusal the policy or the planner makes carries its code from where it refuses.
 - `streamStepRuleCodes` has a code for each rule in `stream_step_rules.json`. A test compares the two.
-- The planner gives a refused step a code only when the request can cause that refusal. An allowance change or a first join can cause `STREAM_IDS_EXHAUSTED`. A join that names a closed stream can cause `STREAM_NOT_FOUND`. Any other refused step keeps no code, because the plan was wrong and not the request.
+- The planner gives a refused step a code only when the request can cause that refusal. An allowance change or a first join can cause `STREAM_IDS_EXHAUSTED`. A join that names a closed stream can cause `STREAM_NOT_FOUND`. Any other refused step keeps no code, because the request did not cause it.
 - The planner also has a code ready for `TOO_MANY_STREAMS_OPENED` on an allowance change. `maxStreamAllowance` refuses the request before that can happen.
-- `plan_not_accepted` is the code for rules that no request can break. Nothing returns it yet.
+- `plan_not_accepted` is the code for most rules that only a wrong plan can break. Nothing returns it yet.
 
 ## Looking Up One Person
 

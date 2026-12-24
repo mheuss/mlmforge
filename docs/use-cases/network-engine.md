@@ -1779,7 +1779,7 @@ structures:
 
 **Problem:** Streamline seating rules have to follow a company's settings, and change without a change to the engine.
 
-**Solution:** `resolveStreamlinePolicy` returns a `StreamlinePolicy` for the streamline's recorded settings. `streamlinePlanner` reads one view, plans `StreamStep` values with the policy, and has the engine check them. The caller applies them.
+**Solution:** `resolveStreamlinePolicy` returns a `StreamlinePolicy` for the streamline's settings. `streamlinePlanner` reads one view, plans `StreamStep` values with the policy, and has the engine check them. The caller applies them.
 
 **Usage:**
 ```go
@@ -1797,13 +1797,15 @@ if err != nil {
 	return err
 }
 if len(steps) == 0 {
-	return nil // the total asks for nothing new
+	return nil // nothing has to change
 }
 return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 ```
 
 **Notes:**
 - Nothing outside tests calls the planner yet.
+- Create the structure with `CreateEmptyStreamline`. The engine refuses the planner's check on a streamline made with settings.
+- A plan fits only the structure it was read from. Let nothing else change the structure between the plan and the apply.
 - Times are Unix seconds. Cut a time to whole seconds before the call.
 - The first person joins with no sponsor and gets a stream of their own. A stream chosen on that join is refused, because none is open yet. Everyone later must name a sponsor.
 - The first person can leave. Their recruits then have no sponsor. On a tree that removal is refused.

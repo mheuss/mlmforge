@@ -1,0 +1,72 @@
+{
+    "description": "apply_board_change refuses a dissolve that leaves one person out and names the rule",
+    "setup": [
+        {
+            "id": "s-1",
+            "op": "create_board_plan",
+            "params": {
+                "structure": "boards",
+                "width": 2,
+                "height": 1,
+                "first_board_id": "00000000-0000-0000-0000-000000000101",
+                "timestamp": 1000
+            }
+        },
+        {
+            "id": "s-2",
+            "op": "apply_board_change",
+            "params": {
+                "structure": "boards",
+                "changed_at": 2000,
+                "event_id": "s-2",
+                "steps": [
+                    {
+                        "kind": "seat",
+                        "board_id": "00000000-0000-0000-0000-000000000101",
+                        "user_id": "00000000-0000-0000-0000-000000000001",
+                        "position": 0
+                    },
+                    {
+                        "kind": "seat",
+                        "board_id": "00000000-0000-0000-0000-000000000101",
+                        "user_id": "00000000-0000-0000-0000-000000000002",
+                        "position": 1
+                    },
+                    {
+                        "kind": "seat",
+                        "board_id": "00000000-0000-0000-0000-000000000101",
+                        "user_id": "00000000-0000-0000-0000-000000000003",
+                        "position": 2
+                    }
+                ]
+            }
+        }
+    ],
+    "request": {
+        "id": "abc-sr",
+        "op": "apply_board_change",
+        "params": {
+            "structure": "boards",
+            "changed_at": 3000,
+            "event_id": "abc-sr",
+            "steps": [
+                {
+                    "kind": "dissolve",
+                    "board_id": "00000000-0000-0000-0000-000000000101",
+                    "user_ids": [
+                        "00000000-0000-0000-0000-000000000001",
+                        "00000000-0000-0000-0000-000000000002"
+                    ]
+                }
+            ]
+        }
+    },
+    "expected_response": {
+        "id": "abc-sr",
+        "ok": false,
+        "error": {
+            "code": "CHANGE_STEP_REFUSED",
+            "message_contains": "step 0 (dissolve) refused: USER_IDS_MISMATCH: "
+        }
+    }
+}

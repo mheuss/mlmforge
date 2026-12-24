@@ -1,0 +1,56 @@
+{
+    "description": "restore_snapshot accepts a board plan snapshot with no config that seats one person on two boards",
+    "request": {
+        "id": "rs-two",
+        "op": "restore_snapshot",
+        "params": {
+            "structure": "boards",
+            "format": 2,
+            "tree_type": "board_plan",
+            "data": {
+                "width": 2,
+                "height": 1,
+                "next_board_seq": 2,
+                "boards": {
+                    "00000000-0000-0000-0000-000000000101": {
+                        "id": "00000000-0000-0000-0000-000000000101",
+                        "positions": [
+                            "00000000-0000-0000-0000-000000000001",
+                            null,
+                            null
+                        ],
+                        "created_at": 100,
+                        "seq": 0,
+                        "last_activity_at": 100,
+                        "parent_board_id": null
+                    },
+                    "00000000-0000-0000-0000-000000000102": {
+                        "id": "00000000-0000-0000-0000-000000000102",
+                        "positions": [
+                            "00000000-0000-0000-0000-000000000001",
+                            null,
+                            null
+                        ],
+                        "created_at": 100,
+                        "seq": 1,
+                        "last_activity_at": 100,
+                        "parent_board_id": null
+                    }
+                },
+                "member_boards": {
+                    "00000000-0000-0000-0000-000000000001": [
+                        "00000000-0000-0000-0000-000000000101",
+                        "00000000-0000-0000-0000-000000000102"
+                    ]
+                }
+            }
+        }
+    },
+    "expected_response": {
+        "id": "rs-two",
+        "ok": true,
+        "result": {
+            "restored": true
+        }
+    }
+}

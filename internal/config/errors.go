@@ -1,5 +1,10 @@
 package config
 
+import (
+	"fmt"
+	"strings"
+)
+
 // Severity constants for ValidationError.
 const (
 	SeverityError   = "error"
@@ -14,4 +19,21 @@ type ValidationError struct {
 	Code     string `json:"code"`
 	Message  string `json:"message"`
 	Severity string `json:"severity"`
+}
+
+// maxListedNames bounds how many names of a list a message repeats.
+const maxListedNames = 10
+
+// listNames quotes the names of a list for a message, and counts the ones it leaves out.
+func listNames(names []string) string {
+	shown := min(len(names), maxListedNames)
+	quoted := make([]string, shown)
+	for i, name := range names[:shown] {
+		quoted[i] = quoteKey(name)
+	}
+	list := strings.Join(quoted, ", ")
+	if left := len(names) - shown; left > 0 {
+		list += fmt.Sprintf(" and %d more", left)
+	}
+	return list
 }

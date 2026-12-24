@@ -16,7 +16,7 @@ const (
 	RefusalStreamNotFound            RefusalCode = "stream_not_found"
 )
 
-// Stream step rules that a value in a request can break.
+// Names of stream step rules.
 const (
 	stepRuleStreamIDsExhausted   = "STREAM_IDS_EXHAUSTED"
 	stepRuleStreamNotFound       = "STREAM_NOT_FOUND"

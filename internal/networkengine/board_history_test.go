@@ -86,9 +86,17 @@ func TestBoardHistories_KeepEveryoneSeatedOnce(t *testing.T) {
 						require.Equal(t, seatedAfter(state, r, change), seatedPeople(after), at)
 						require.Less(t, len(fullBoardsIn(after)), len(after.Boards), "no board has an open seat: %s", at)
 						var splits []BoardStep
-						for _, s := range change.Steps {
+						var returns []*string
+						for i, s := range change.Steps {
 							if s.Kind == BoardStepSplit {
 								splits = append(splits, s)
+								var seat *string
+								if settings.ReEntryEnabled {
+									require.Less(t, i+1, len(change.Steps), at)
+									require.Equal(t, s.CycledUserID, change.Steps[i+1].UserID, at)
+									seat = &change.Steps[i+1].BoardID
+								}
+								returns = append(returns, seat)
 							}
 							for _, n := range s.NewBoards {
 								require.False(t, ids[n.BoardID], "board ID %s was used before: %s", n.BoardID, at)
@@ -100,6 +108,7 @@ func TestBoardHistories_KeepEveryoneSeatedOnce(t *testing.T) {
 							require.Equal(t, splits[i].BoardID, c.BoardID, at)
 							require.Equal(t, splits[i].CycledUserID, c.UserID, at)
 							require.Equal(t, settings.ReEntryEnabled, c.Outcome == CycledMemberReentered, "%s: %s", c.Outcome, at)
+							require.Equal(t, returns[i], c.ReEntryBoardID, at)
 						}
 						for person, times := range h.sponsors.reads {
 							require.Equal(t, 1, times, "reads of %s: %s", person, at)

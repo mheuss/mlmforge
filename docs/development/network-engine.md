@@ -452,7 +452,7 @@ The `evaluate_ranks` worker handler registers tree navigators only for structure
 
 The request's `structures` map says where each plan structure is held. A key is a plan structure ID. Its value is the name the worker holds the tree under. A structure that a higher rank names must have an entry. An entry for a plan structure that no higher rank needs is ignored. Its tree does not have to be loaded. An ID that the loaded plan does not have is refused. In Go, `EvaluateRanks` and `RankDriver` take the map as a `ResolvedStructures` (MLM-774).
 
-A distributor in none of the registered trees is not evaluated. It holds the plan's lowest rank.
+A distributor in none of the registered trees is not evaluated. It holds the plan's lowest rank. [Design rationale 026](../../content/design-rationale/026-bottom-up-rank-evaluation.md) covers a distributor in some of them and not others.
 
 So a plan whose higher ranks name no structure gives every distributor the lowest rank. No higher rank is reached. A test that needs a higher rank must create a structure and place the distributor in it. A rank above the lowest must name that structure.
 

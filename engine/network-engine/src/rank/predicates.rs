@@ -314,12 +314,13 @@ fn node_matches(
 }
 
 /// Pass when every structure qualification on `rank` passes for `user_id`
-/// and the `required_products` clause passes.
+/// and the `required_products` clause passes. Returns false when a tree the
+/// rank references does not contain the user.
 ///
 /// Errors:
 /// - `UnknownStructure` if the rank references a structure not in `trees`.
 /// - `UnknownMinRank` if a `DistributorCountRequirement.min_rank` is not in `rank_ordinals`.
-/// - `DistributorNotInTree` if the user is not present in a tree the rank references.
+/// - `DistributorNotInTree` if a tree that contains the user fails a walk.
 pub(crate) fn satisfies(
     rank: &RankDefinition,
     user_id: Uuid,
@@ -347,10 +348,7 @@ pub(crate) fn satisfies(
                 })?;
 
         if !tree.contains(user_id) {
-            return Err(EvaluationError::DistributorNotInTree(
-                user_id,
-                sq.structure.clone(),
-            ));
+            return Ok(false);
         }
 
         if !pv_meets(sq.personal_volume, primitives) {

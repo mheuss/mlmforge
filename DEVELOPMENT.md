@@ -422,6 +422,7 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 - The evaluator never evaluates the lowest rank. Every distributor in the inputs holds at least that rank, including a distributor in no registered tree. `Unranked` is unreachable from `evaluate_ranks` for a plan with any rank. The variant stays, and Go still sends an Unranked history period as a nil ordinal.
 - `evaluate_ranks` takes `structures`, a map from plan structure ID to the name the worker holds that structure under. It refuses a map that leaves out a structure a rank above the lowest names. It also refuses an ID the loaded plan does not have (MLM-774).
 - `evaluate_ranks` refuses inputs that leave out a member of any tree a rank above the lowest names. The error names the lowest missing user ID. Distributors outside those trees are allowed (HEU-965).
+- A distributor missing from a tree that a rank names does not make the evaluation fail. Design-rationale 026 has the rule (MLM-1338).
 - The `DistributorSnapshot.rank` override path does not accept "unranked". Every calculator that takes snapshots refuses a snapshot rank the plan does not define. A caller that builds commission snapshots from rank evaluation must use the evaluated rank's name. Every evaluated distributor has one.
 
 ---

@@ -68,11 +68,14 @@ func TestStructureLinker_RefusesASavedStructureItCannotRead(t *testing.T) {
 			assert.EqualError(t, err, `link plan structure "`+string(firstPlanID)+`": `+tc.want)
 			var notFound *SavedStructureNotFoundError
 			assert.Equal(t, tc.want == missing, errors.As(err, &notFound))
+			assert.Equal(t, name == "a read that fails", errors.Is(err, broken))
 			assert.Empty(t, historyOf(t, links, firstPlanID))
 
 			first := mustLink(t, links, linkTo(firstPlanID, firstTree))
 			_, err = linker.ReplaceLink(ctx, askFor(tc.saved), firstTree)
 			assert.EqualError(t, err, `replace the link of plan structure "`+string(firstPlanID)+`": `+tc.want)
+			assert.Equal(t, tc.want == missing, errors.As(err, &notFound))
+			assert.Equal(t, name == "a read that fails", errors.Is(err, broken))
 			assert.Equal(t, []StructureLink{first}, historyOf(t, links, firstPlanID))
 		})
 	}

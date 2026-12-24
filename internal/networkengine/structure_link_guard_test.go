@@ -15,7 +15,7 @@ import (
 )
 
 // linkNames gives each guarded name the non-test files of internal/networkengine
-// that may use it.
+// that use it, in name order. No other non-test file may.
 var linkNames = map[string][]string{
 	"NewResolvedStructures": {"resolved_structures.go", "structure_resolver.go"},
 	"byPlanID":              {"resolved_structures.go"},

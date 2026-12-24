@@ -647,7 +647,7 @@ fn calculate_unilevel_with_cv(cv: &str) -> String {
     let mut worker = common::spawn_worker();
     load_test_plan(&mut worker);
     let request = format!(
-        r#"{{"id":"u-path","op":"calculate_unilevel","params":{{"structure":"Test","snapshots":{{}},"volume":[{{"source_id":"{GRANDCHILD}","cv_amount":{cv}}}]}}}}"#
+        r#"{{"id":"u-path","op":"calculate_unilevel","params":{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[{{"source_id":"{GRANDCHILD}","cv_amount":{cv}}}]}}}}"#
     );
     let resp = common::send_receive(&mut worker, &request);
     drop(worker.stdin.take());
@@ -775,7 +775,7 @@ fn a_rejected_plan_leaves_the_previous_identity_in_place() {
     let probe = common::send_receive(
         &mut worker,
         &format!(
-            r#"{{"id":"identity-probe","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{{}},"volume":[]}}}}"#,
+            r#"{{"id":"identity-probe","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[]}}}}"#,
             SL_STRUCTURE
         ),
     );
@@ -1114,7 +1114,7 @@ fn a_calculate_response_carries_earnings_walks_and_plan() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
         root = ROOT,
         child = CHILD,
         gc = GRANDCHILD,
@@ -1186,7 +1186,7 @@ fn calculate_unilevel_three_node_chain() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
         root = ROOT,
         child = CHILD,
         gc = GRANDCHILD,
@@ -1241,7 +1241,7 @@ fn calculate_unilevel_rounds_a_half_cent_earning_up_to_a_cent() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":0.25}}]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":0.25}}]}}"#,
         root = ROOT,
         child = CHILD,
         gc = GRANDCHILD,
@@ -1275,7 +1275,7 @@ fn calculate_unilevel_without_plan_returns_no_plan() {
     // Build a tree but don't load a plan
     build_three_node_chain(&mut worker);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-err","op":"calculate_unilevel","params":{}}}"#,
         params
@@ -1295,42 +1295,36 @@ fn calculate_unilevel_without_tree_returns_structure_not_found() {
     // Load a plan but don't build a tree
     load_test_plan(&mut worker);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-err","op":"calculate_unilevel","params":{}}}"#,
         params
     );
     let resp = common::send_receive(&mut worker, &request);
     assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
 }
 
 #[test]
-fn calculate_unilevel_unknown_structure_returns_not_found() {
+fn calculate_unilevel_with_only_another_tree_held_returns_structure_not_found() {
     let mut worker = common::spawn_worker();
 
     load_test_plan(&mut worker);
     build_three_node_chain(&mut worker);
 
-    let params = r#"{"structure":"Nonexistent","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Nonexistent","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-err","op":"calculate_unilevel","params":{}}}"#,
         params
     );
     let resp = common::send_receive(&mut worker, &request);
     assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -1380,7 +1374,7 @@ fn calculate_unilevel_empty_volume_returns_empty_earnings() {
     build_three_node_chain(&mut worker);
 
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{},"volume":[]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}}"#,
         snapshots_json("member", &[ROOT, CHILD, GRANDCHILD])
     );
     let request = format!(
@@ -1413,7 +1407,7 @@ fn calculate_unilevel_accepts_a_null_volume() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"u-null","op":"calculate_unilevel","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"u-null","op":"calculate_unilevel","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         TREE_NAME,
         snapshots_json("member", &[ROOT, CHILD, GRANDCHILD])
     );
@@ -1442,7 +1436,7 @@ fn calculate_unilevel_still_requires_snapshots() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"u-nosnap","op":"calculate_unilevel","params":{{"structure":"{}","volume":[]}}}}"#,
+        r#"{{"id":"u-nosnap","op":"calculate_unilevel","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1469,7 +1463,7 @@ fn calculate_unilevel_refuses_null_snapshots_for_a_populated_tree() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"u-null-snap","op":"calculate_unilevel","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
+        r#"{{"id":"u-null-snap","op":"calculate_unilevel","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1489,7 +1483,7 @@ fn calculate_unilevel_still_requires_volume() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"u-novol","op":"calculate_unilevel","params":{{"structure":"{}","snapshots":{{}}}}}}"#,
+        r#"{{"id":"u-novol","op":"calculate_unilevel","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1528,44 +1522,15 @@ fn calculate_unilevel_still_requires_volume() {
 const GENERATION_TEST_PLAN_JSON: &str =
     include_str!("../../testdata/config_contract/fixtures/generation.json");
 
-/// Matches the generation structure inside `GENERATION_TEST_PLAN_JSON`, the way
-/// `SL_STRUCTURE` matches its streamline twin.
 const GEN_STRUCTURE: &str = "GenTree";
 
 /// Loads `GENERATION_TEST_PLAN_JSON` and asserts it took.
-///
-/// The structure-name check is the one thing `load_plan` returning ok does not
-/// give us. The fixture is generated from Go and promises deserializability,
-/// not that its structure stays named `GEN_STRUCTURE`. Rename it there and
-/// every caller below would still load fine, then fail its own assertion —
-/// reporting a null-handling regression that never happened. Assert the name
-/// here so the rename names itself.
 fn load_generation_test_plan(worker: &mut std::process::Child) {
     let resp = send_load_plan(worker, GENERATION_TEST_PLAN_JSON);
     assert!(
         resp.contains(r#""ok":true"#),
         "generation plan should load, got: {}",
         resp
-    );
-    let plan: serde_json::Value = serde_json::from_str(GENERATION_TEST_PLAN_JSON)
-        .expect("generation fixture should be valid JSON");
-    let names: Vec<&str> = plan["structures"]
-        .as_array()
-        .expect("fixture should carry a structures array")
-        .iter()
-        // Scoped to the generation structure. Collecting names across every
-        // type would let a second structure named GenTree mask a rename of
-        // this one, which is the failure this assertion exists to catch.
-        .filter(|s| s["type"] == "generation")
-        .filter_map(|s| s["config"]["name"].as_str())
-        .collect();
-    assert!(
-        names.contains(&GEN_STRUCTURE),
-        "fixture has no generation structure named {} (found {:?}) — the \
-         Go-side fixture was renamed, so update GEN_STRUCTURE rather than \
-         chasing the assertion failures this causes downstream",
-        GEN_STRUCTURE,
-        names
     );
 }
 
@@ -1614,7 +1579,7 @@ fn calculate_generation_accepts_a_null_volume() {
     seed(&mut worker, GEN_STRUCTURE, &[root_step(ROOT, 100)]);
 
     let request = format!(
-        r#"{{"id":"g-null","op":"calculate_generation","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"g-null","op":"calculate_generation","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         GEN_STRUCTURE,
         snapshots_json("Associate", &[ROOT])
     );
@@ -1647,7 +1612,7 @@ fn calculate_generation_rejects_volume_with_no_snapshot() {
     seed(&mut worker, GEN_STRUCTURE, &[root_step(ROOT, 100)]);
 
     let request = format!(
-        r#"{{"id":"g-nosnap-vol","op":"calculate_generation","params":{{"structure":"{}","snapshots":{{}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
+        r#"{{"id":"g-nosnap-vol","op":"calculate_generation","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
         GEN_STRUCTURE, ROOT
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1675,7 +1640,7 @@ fn calculate_generation_still_requires_snapshots() {
     create_tree(&mut worker, GEN_STRUCTURE);
 
     let request = format!(
-        r#"{{"id":"g-nosnap","op":"calculate_generation","params":{{"structure":"{}","volume":[]}}}}"#,
+        r#"{{"id":"g-nosnap","op":"calculate_generation","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
         GEN_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1703,7 +1668,7 @@ fn calculate_generation_refuses_null_snapshots_for_a_populated_tree() {
     seed(&mut worker, GEN_STRUCTURE, &[root_step(ROOT, 100)]);
 
     let request = format!(
-        r#"{{"id":"g-null-snap","op":"calculate_generation","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
+        r#"{{"id":"g-null-snap","op":"calculate_generation","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
         GEN_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1723,7 +1688,7 @@ fn calculate_generation_still_requires_volume() {
     create_tree(&mut worker, GEN_STRUCTURE);
 
     let request = format!(
-        r#"{{"id":"g-novol","op":"calculate_generation","params":{{"structure":"{}","snapshots":{{}}}}}}"#,
+        r#"{{"id":"g-novol","op":"calculate_generation","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
         GEN_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -2175,7 +2140,7 @@ fn binary_pairing_with(
 ) -> String {
     let snap = r#"{"rank":"associate","personal_volume":150.0,"status":"active","has_order_in_period":true}"#;
     let request = format!(
-        r#"{{"id":"bp-n8","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":{volume},"carry_forward":{carry_forward}}}}}"#,
+        r#"{{"id":"bp-n8","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":{volume},"carry_forward":{carry_forward}}}}}"#,
         a = NODE_A,
         b = NODE_B,
         c = NODE_C,
@@ -2278,7 +2243,7 @@ fn an_over_precise_carry_forward_value_is_refused() {
 fn calculate_binary_pairing_writes_the_same_bytes_in_every_worker() {
     let snap = r#"{"rank":"associate","personal_volume":150.0,"status":"active","has_order_in_period":true}"#;
     let request = format!(
-        r#"{{"id":"bp-1","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{b}","cv_amount":500.0}},{{"source_id":"{c}","cv_amount":300.0}}]}}}}"#,
+        r#"{{"id":"bp-1","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{b}","cv_amount":500.0}},{{"source_id":"{c}","cv_amount":300.0}}]}}}}"#,
         a = NODE_A,
         b = NODE_B,
         c = NODE_C,
@@ -2315,7 +2280,7 @@ fn calculate_binary_pairing_balanced_legs() {
     //    Earning: 500 * 0.10 * 1.0 * 1.0 = 50.0
     let snap = r#"{"rank":"associate","personal_volume":150.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"BinaryCalc","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{b}","cv_amount":500.0}},{{"source_id":"{c}","cv_amount":500.0}}]}}"#,
+        r#"{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{b}","cv_amount":500.0}},{{"source_id":"{c}","cv_amount":500.0}}]}}"#,
         a = NODE_A,
         b = NODE_B,
         c = NODE_C,
@@ -2365,7 +2330,7 @@ fn calculate_binary_pairing_without_plan_returns_no_plan() {
     // Build a tree but don't load a plan.
     build_binary_calc_tree(&mut worker);
 
-    let params = r#"{"structure":"BinaryCalc","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"bp-err","op":"calculate_binary_pairing","params":{}}}"#,
         params
@@ -2384,10 +2349,9 @@ fn calculate_binary_pairing_wrong_tree_type_returns_error() {
 
     load_binary_test_plan(&mut worker);
 
-    // Create a unilevel tree with the binary structure name.
     create_tree(&mut worker, "BinaryCalc");
 
-    let params = r#"{"structure":"BinaryCalc","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"bp-type","op":"calculate_binary_pairing","params":{}}}"#,
         params
@@ -2426,7 +2390,7 @@ fn calculate_binary_pairing_accepts_a_null_volume() {
     build_binary_calc_tree(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-null","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"bp-null","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         snapshots_json("associate", &[NODE_A, NODE_B, NODE_C])
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -2467,7 +2431,7 @@ fn calculate_binary_pairing_still_requires_snapshots() {
     load_binary_test_plan(&mut worker);
     build_binary_calc_tree(&mut worker);
 
-    let request = r#"{"id":"bp-nosnap","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","volume":[]}}"#;
+    let request = r#"{"id":"bp-nosnap","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}"#;
     let resp = common::send_receive(&mut worker, request);
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
@@ -2491,7 +2455,7 @@ fn calculate_binary_pairing_refuses_null_snapshots_for_a_populated_tree() {
     load_binary_test_plan(&mut worker);
     build_binary_calc_tree(&mut worker);
 
-    let request = r#"{"id":"bp-null-snap","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","snapshots":null,"volume":[]}}"#;
+    let request = r#"{"id":"bp-null-snap","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}"#;
     let resp = common::send_receive(&mut worker, request);
     assert_refuses_missing_snapshot(&resp, NODE_A);
 
@@ -2508,7 +2472,7 @@ fn calculate_binary_pairing_still_requires_volume() {
     load_binary_test_plan(&mut worker);
     build_binary_calc_tree(&mut worker);
 
-    let request = r#"{"id":"bp-novol","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","snapshots":{}}}"#;
+    let request = r#"{"id":"bp-novol","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{}}}"#;
     let resp = common::send_receive(&mut worker, request);
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
@@ -2539,7 +2503,7 @@ fn calculate_binary_pairing_accepts_null_carry_forward() {
     build_binary_calc_tree(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-nullcarry","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","snapshots":{},"volume":[],"carry_forward":null}}}}"#,
+        r#"{{"id":"bp-nullcarry","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[],"carry_forward":null}}}}"#,
         snapshots_json("associate", &[NODE_A, NODE_B, NODE_C])
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -2578,7 +2542,7 @@ fn calculate_binary_pairing_applies_populated_carry_forward() {
 
     let snap = r#"{"rank":"associate","personal_volume":150.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"BinaryCalc","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[],"carry_forward":{{"{a}":{{"left":500.0,"right":500.0}}}}}}"#,
+        r#"{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[],"carry_forward":{{"{a}":{{"left":500.0,"right":500.0}}}}}}"#,
         a = NODE_A,
         b = NODE_B,
         c = NODE_C,
@@ -2802,7 +2766,7 @@ fn calculate_binary_pairing_multi_position_ownership() {
     // pos2 unbalanced (left2=3000 vs pos3 subtree=6000), pos3 balanced (3000/3000).
     let params = format!(
         concat!(
-            r#"{{"structure":"MPBinary","snapshots":{{"{owner_a}":{snap},"{owner_b}":{snap},"#,
+            r#"{{"structure":"MPBinary","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{owner_a}":{snap},"{owner_b}":{snap},"#,
             r#""{root}":{snap},"{left1}":{snap},"{right1}":{snap},"{left2}":{snap},"#,
             r#""{left3}":{snap},"{right3}":{snap}}},"#,
             r#""volume":[{{"source_id":"{left1}","cv_amount":3000.0}},"#,
@@ -3089,7 +3053,7 @@ fn calculate_unilevel_pass_up_skips_first_recruits() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"{tree}","snapshots":{{"{s}":{snap},"{a}":{snap},"{r1}":{snap},"{r2}":{snap},"{r3}":{snap}}},"volume":[{{"source_id":"{r1}","cv_amount":100.0}},{{"source_id":"{r3}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"{tree}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{s}":{snap},"{a}":{snap},"{r1}":{snap},"{r2}":{snap},"{r3}":{snap}}},"volume":[{{"source_id":"{r1}","cv_amount":100.0}},{{"source_id":"{r3}","cv_amount":100.0}}]}}"#,
         tree = PU_TREE,
         s = PU_S,
         a = PU_A,
@@ -3188,10 +3152,7 @@ const SL_USER3: &str = "00000000-0000-0000-0000-000000000013";
 const SL_STRUCTURE: &str = "TestStreamline";
 
 /// Minimal plan carrying a streamline structure named `TestStreamline` and a
-/// companion unilevel. The streamline name matches `SL_STRUCTURE` so the plan
-/// and `create_streamline` agree when a test needs both a loaded plan and a
-/// live engine (HEU-583). Its level-1 `percent` of 0.10 is the value mutated to
-/// exercise the load-time gate.
+/// companion unilevel.
 ///
 /// The unilevel is required, not decoration. Go's `validateStreamlineCompanion`
 /// (`internal/config/rules.go:839`) requires every streamline structure to have
@@ -3249,9 +3210,7 @@ const STREAMLINE_TEST_PLAN_JSON: &str = r#"{
     "placement": { "donated_placement": null, "holding_tank": null, "binary_placement": null }
 }"#;
 
-/// Creates a streamline engine under an arbitrary name. Tests that need the
-/// engine and the plan to disagree use this directly; everything else uses
-/// `create_streamline`, which pins the name to `SL_STRUCTURE`.
+/// Creates a streamline under the given name.
 fn create_streamline_named(worker: &mut std::process::Child, name: &str) {
     let resp = common::send_receive(
         worker,
@@ -3427,7 +3386,7 @@ fn streamline_snapshots_json() -> String {
 
 fn calculate_streamline_for(worker: &mut std::process::Child, source: &str, cv: f64) -> String {
     let request = format!(
-        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{},"volume":[{{"source_id":"{}","cv_amount":{}}}]}}}}"#,
+        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[{{"source_id":"{}","cv_amount":{}}}]}}}}"#,
         SL_STRUCTURE,
         streamline_snapshots_json(),
         source,
@@ -3451,7 +3410,7 @@ fn calculate_streamline_pays_non_owners_in_a_frozen_stream() {
     let snapshot =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let request = format!(
-        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{s}","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{c}","cv_amount":100.0}},{{"source_id":"{b}","cv_amount":100.0}}]}}}}"#,
+        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{s}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{c}","cv_amount":100.0}},{{"source_id":"{b}","cv_amount":100.0}}]}}}}"#,
         s = SL_STRUCTURE,
         a = SL_USER1,
         b = SL_USER2,
@@ -3524,7 +3483,7 @@ fn calculate_streamline_rejects_volume_with_no_stream() {
 
     // SL_USER3 is never added, so no stream holds it.
     let request = format!(
-        r#"{{"id":"sl-nostream","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
+        r#"{{"id":"sl-nostream","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
         SL_STRUCTURE,
         streamline_snapshots_json(),
         SL_USER3
@@ -3558,10 +3517,6 @@ const SL_MIXED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream"
 
 // --- Board plan commission integration tests ---
 
-/// The board structure's name. Must match the `board_plan` structure inside
-/// `BOARD_TEST_PLAN_JSON`, the way `SL_STRUCTURE` matches its streamline twin.
-/// `load_plan_accepts_valid_board_plan` asserts the two agree, so drift fails
-/// there rather than surfacing later as a confusing STRUCTURE_NOT_FOUND.
 const BP_STRUCTURE: &str = "BoardTest";
 
 /// Board plan test plan.
@@ -3653,21 +3608,8 @@ fn load_board_test_plan(worker: &mut std::process::Child) {
 /// mutated value rather than to drift in the constant. Mirrors
 /// `load_plan_accepts_valid_streamline_plan`, which does the same job for the
 /// streamline constant.
-///
-/// Also pins `BP_STRUCTURE` to the name inside the JSON. Nothing else ties the
-/// two together, and a silent drift would surface later as a confusing
-/// STRUCTURE_NOT_FOUND rather than a failure here.
 #[test]
 fn load_plan_accepts_valid_board_plan() {
-    assert!(
-        BOARD_TEST_PLAN_JSON.contains(&format!(r#""name": "{}""#, BP_STRUCTURE)),
-        "BP_STRUCTURE ({}) does not appear as a structure name in \
-         BOARD_TEST_PLAN_JSON. Either the name drifted, or the JSON was \
-         reformatted away from the `\"name\": \"value\"` spacing this \
-         substring match depends on.",
-        BP_STRUCTURE
-    );
-
     let mut worker = common::spawn_worker();
     load_board_test_plan(&mut worker);
     drop(worker.stdin.take());
@@ -3684,7 +3626,7 @@ fn board_calculate_without_plan_returns_no_plan() {
     let mut worker = common::spawn_worker();
 
     let request = format!(
-        r#"{{"id":"bp-noplan","op":"board_calculate_commissions","params":{{"structure":"{}","cycle_events":[],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-noplan","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{{}}}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -3715,7 +3657,7 @@ fn board_calculate_accepts_null_collections() {
     load_board_test_plan(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-nullevents","op":"board_calculate_commissions","params":{{"structure":"{}","cycle_events":null,"period_cycle_counts":null}}}}"#,
+        r#"{{"id":"bp-nullevents","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":null,"period_cycle_counts":null}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -3749,7 +3691,7 @@ fn board_calculate_accepts_absent_period_cycle_counts() {
     load_board_test_plan(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-nocounts","op":"board_calculate_commissions","params":{{"structure":"{}","cycle_events":[]}}}}"#,
+        r#"{{"id":"bp-nocounts","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[]}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -3758,6 +3700,44 @@ fn board_calculate_accepts_absent_period_cycle_counts() {
         "an absent period_cycle_counts must default to empty, got: {}",
         resp
     );
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn board_calculate_pays_from_the_plan_when_the_held_board_has_no_settings() {
+    let mut worker = common::spawn_worker();
+    load_board_test_plan(&mut worker);
+    let create = serde_json::json!({
+        "id": "bs", "op": "create_board_plan",
+        "params": {
+            "structure": "held", "width": 2, "height": 2,
+            "first_board_id": "aaaaaaaa-0000-0000-0000-000000000001",
+            "timestamp": 0
+        }
+    });
+    let resp = common::send_receive(&mut worker, &create.to_string());
+    assert!(resp.contains(r#""ok":true"#), "create failed: {resp}");
+
+    let request = serde_json::json!({
+        "id": "pay", "op": "board_calculate_commissions",
+        "params": {
+            "structure": "held",
+            "plan_structure_id": "5a000000-0000-4000-8000-000000000002",
+            "cycle_events": [{
+                "board_id": "aaaaaaaa-0000-0000-0000-000000000001",
+                "cycled_member": ROOT, "new_boards": [],
+                "re_entry_board": null, "cycled_member_outcome": "finished"
+            }],
+            "period_cycle_counts": {}
+        }
+    });
+    let resp = common::send_receive(&mut worker, &request.to_string());
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    let earnings = parsed["result"]["earnings"].as_array().expect(&resp);
+    assert_eq!(earnings.len(), 1, "{resp}");
+    assert_eq!(earnings[0]["dollar_amount"].as_f64(), Some(500.0), "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -3774,7 +3754,7 @@ fn board_calculate_writes_the_same_bytes_in_every_worker() {
         .collect::<Vec<_>>()
         .join(",");
     let request = format!(
-        r#"{{"id":"bp-bytes","op":"board_calculate_commissions","params":{{"structure":"{}","cycle_events":[{}],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-bytes","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{}],"period_cycle_counts":{{}}}}}}"#,
         BP_STRUCTURE, events
     );
     let mut seen = std::collections::BTreeSet::new();
@@ -3801,40 +3781,13 @@ fn board_calculate_still_requires_cycle_events() {
     load_board_test_plan(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-noevents","op":"board_calculate_commissions","params":{{"structure":"{}","period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-noevents","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","period_cycle_counts":{{}}}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
         "a missing cycle_events must still fail, got: {}",
-        resp
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-/// The structure gate. A plan IS loaded, so the error cannot come from
-/// `require_plan`. Written without `load_board_test_plan` this test returns
-/// NO_PLAN, passes, and proves nothing — the same trap HEU-583 hit with
-/// `get_streamline_ref`. The load call is the point of the test.
-#[test]
-fn board_calculate_unknown_structure_returns_not_found() {
-    let mut worker = common::spawn_worker();
-    load_board_test_plan(&mut worker);
-
-    let request = r#"{"id":"bp-nostruct","op":"board_calculate_commissions","params":{"structure":"NoSuchBoard","cycle_events":[],"period_cycle_counts":{}}}"#;
-    let resp = common::send_receive(&mut worker, request);
-    assert!(
-        resp.contains(r#""ok":false"#) && resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    assert_eq!(
-        parsed["error"]["message"], "no board plan structure named 'NoSuchBoard'",
-        "response: {}",
         resp
     );
 
@@ -3883,7 +3836,7 @@ fn load_plan_rejects_board_cycle_commission_negative() {
     // only assigned after validation passes. That is why this assertion is only
     // meaningful on a worker that never loaded a good plan.
     let request = format!(
-        r#"{{"id":"bp-after-reject","op":"board_calculate_commissions","params":{{"structure":"{}","cycle_events":[],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-after-reject","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{{}}}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -3951,26 +3904,18 @@ fn load_plan_rejects_a_zero_cascade_bound() {
     worker.wait().unwrap();
 }
 
-/// The exact legacy shape: config, no structure. An unmigrated caller must
-/// fail, not silently continue. This is the case that proves the compatibility
-/// requirement; the hybrid test below does not, because it supplies `structure`.
+/// A request with the old `config` and no `structure` is refused.
 #[test]
 fn board_calculate_rejects_legacy_shape_without_structure() {
     let mut worker = common::spawn_worker();
     load_board_test_plan(&mut worker);
 
-    let request = r#"{"id":"bp-legacy","op":"board_calculate_commissions","params":{"cycle_events":[],"period_cycle_counts":{},"config":{"cycle_commission":999999.0,"re_entry_enabled":true,"re_entry_position":"bottom","max_cycles_per_period":99,"max_cascade_depth":10,"stall_threshold_periods":3,"inactive_compression":false}}}"#;
+    let request = r#"{"id":"bp-legacy","op":"board_calculate_commissions","params":{"plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{},"config":{"cycle_commission":999999.0,"re_entry_enabled":true,"re_entry_position":"bottom","max_cycles_per_period":99,"max_cascade_depth":10,"stall_threshold_periods":3,"inactive_compression":false}}}"#;
     let resp = common::send_receive(&mut worker, request);
-    // Asserts the field name, not just the code. Every deserialize failure in
-    // this handler returns INVALID_PARAMS, so a code-only check cannot tell a
-    // missing `structure` from any other malformed param. The legacy `config`
-    // is an unknown field now and is ignored, which leaves the missing
-    // `structure` as the only thing under test. Same reasoning as the
-    // money-path test above.
     assert!(
         resp.contains(r#""ok":false"#)
             && resp.contains("INVALID_PARAMS")
-            && resp.contains("structure"),
+            && resp.contains("missing field `structure`"),
         "a request with no structure must be rejected, naming the missing \
          field, got: {}",
         resp
@@ -4010,7 +3955,7 @@ fn board_calculate_ignores_request_scoped_config() {
         .collect::<Vec<_>>()
         .join(",");
     let request = format!(
-        r#"{{"id":"bp-hybrid","op":"board_calculate_commissions","params":{{{}"structure":"{}","cycle_events":[{}],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-hybrid","op":"board_calculate_commissions","params":{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{}],"period_cycle_counts":{{}}}}}}"#,
         hostile, BP_STRUCTURE, events
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -4087,7 +4032,7 @@ fn board_calculate_ignores_malformed_request_config() {
     // before changing this.
     let bogus = r#""config":42,"#;
     let request = format!(
-        r#"{{"id":"bp-bogus","op":"board_calculate_commissions","params":{{{}"structure":"{}","cycle_events":[{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-bogus","op":"board_calculate_commissions","params":{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}],"period_cycle_counts":{{}}}}}}"#,
         bogus, BP_STRUCTURE, ROOT
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -4630,7 +4575,7 @@ fn calculate_streamline_at_depth_255() {
         })
         .collect();
     let request = format!(
-        r#"{{"id":"sl-255","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{{{}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
+        r#"{{"id":"sl-255","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{{}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
         SL_STRUCTURE,
         snapshots.join(","),
         uid(257)
@@ -4744,16 +4689,8 @@ fn load_plan_accepts_valid_streamline_plan() {
     worker.wait().unwrap();
 }
 
-/// HEU-605: two structures sharing a name make the `find_*_structure` helpers,
-/// which take the first match, pick one commission config over another by plan
-/// order with no error anywhere. `CompensationPlan::validate` rejects that, and
-/// this pins the wiring: `handle_load_plan` has to surface it as `INVALID_PLAN`
-/// instead of storing an ambiguous plan.
-///
-/// The duplicate is cross-type on purpose. A unilevel and a streamline both
-/// named `TestStreamline` reach calculate time through separate lookup helpers,
-/// so nothing would collide there. The rule is uniqueness across the whole
-/// plan, matching Go's `duplicate_structure_name`.
+/// A plan in which two structures share a name is refused as `INVALID_PLAN`,
+/// including when the two are of different types.
 #[test]
 fn load_plan_rejects_duplicate_structure_names() {
     let mut worker = common::spawn_worker();
@@ -4819,7 +4756,7 @@ fn calculate_streamline_without_plan_returns_no_plan() {
     create_streamline(&mut worker);
 
     let params = format!(
-        r#"{{"structure":"{}","snapshots":{{}},"volume":[]}}"#,
+        r#"{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[]}}"#,
         SL_STRUCTURE
     );
     let request = format!(
@@ -4856,7 +4793,7 @@ fn calculate_streamline_after_rejected_plan_returns_no_plan() {
 
     create_streamline(&mut worker);
     let params = format!(
-        r#"{{"structure":"{}","snapshots":{{}},"volume":[]}}"#,
+        r#"{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[]}}"#,
         SL_STRUCTURE
     );
     let request = format!(
@@ -4892,7 +4829,7 @@ fn calculate_streamline_uses_the_loaded_plan_structure() {
     sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
 
     let params = format!(
-        r#"{{"structure":"{}","snapshots":{{"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}},"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}},"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}"#,
         SL_STRUCTURE, SL_USER1, SL_USER2, SL_USER2
     );
     let request = format!(
@@ -4966,7 +4903,7 @@ fn calculate_streamline_ignores_request_scoped_config() {
     // would be wildly larger than the plan's $10.
     let hostile_config = r#""structure_config":{"name":"TestStreamline","streamline_commission":{"volume_to_dollar_multiplier":1000.0,"commissionable_depth":5,"dynamic_compression":[{"level":1,"min_rank":"member","percent":5.0}],"streams":null}},"plan":{"bogus":true},"#;
     let params = format!(
-        r#"{{{}"structure":"{}","snapshots":{{"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}},"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}"#,
+        r#"{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}},"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}"#,
         hostile_config, SL_STRUCTURE, SL_USER1, SL_USER2, SL_USER2
     );
     let request = format!(
@@ -5010,7 +4947,7 @@ fn calculate_streamline_accepts_a_null_volume() {
     sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
 
     let request = format!(
-        r#"{{"id":"sl-null","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"sl-null","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         SL_STRUCTURE,
         streamline_snapshots_json()
     );
@@ -5040,7 +4977,7 @@ fn calculate_streamline_still_requires_snapshots() {
     sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
 
     let request = format!(
-        r#"{{"id":"sl-nosnap","op":"calculate_streamline","params":{{"structure":"{}","volume":[]}}}}"#,
+        r#"{{"id":"sl-nosnap","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
         SL_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -5069,7 +5006,7 @@ fn calculate_streamline_refuses_null_snapshots_for_a_populated_engine() {
     sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
 
     let request = format!(
-        r#"{{"id":"sl-null-snap","op":"calculate_streamline","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
+        r#"{{"id":"sl-null-snap","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
         SL_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -5090,7 +5027,7 @@ fn calculate_streamline_still_requires_volume() {
     sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
 
     let request = format!(
-        r#"{{"id":"sl-novol","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{{}}}}}}"#,
+        r#"{{"id":"sl-novol","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
         SL_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -5109,16 +5046,8 @@ fn calculate_streamline_still_requires_volume() {
     worker.wait().unwrap();
 }
 
-/// The engine-side miss, twin of `calculate_streamline_unknown_structure_returns_not_found`.
-/// The plan has the structure; no engine was created. Both misses return
-/// STRUCTURE_NOT_FOUND and differ only by message, so pinning both messages is
-/// what makes the pair meaningful. Mirrors
-/// `calculate_unilevel_without_tree_returns_structure_not_found`.
-///
-/// This pair does NOT pin the order of the two lookups: each test arranges for
-/// exactly one of them to miss, so the same one misses either way. Swapping them
-/// leaves both green. `calculate_streamline_both_lookups_miss_reports_the_engine`
-/// is the test that locks the order.
+/// A plan structure whose streamline the worker does not hold is refused as
+/// `STRUCTURE_NOT_FOUND`.
 #[test]
 fn calculate_streamline_without_engine_returns_not_found() {
     let mut worker = common::spawn_worker();
@@ -5126,7 +5055,7 @@ fn calculate_streamline_without_engine_returns_not_found() {
     // Deliberately no create_streamline.
 
     let params = format!(
-        r#"{{"structure":"{}","snapshots":{{}},"volume":[]}}"#,
+        r#"{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[]}}"#,
         SL_STRUCTURE
     );
     let request = format!(
@@ -5139,11 +5068,8 @@ fn calculate_streamline_without_engine_returns_not_found() {
         "expected failure, got: {}",
         resp
     );
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
     assert!(
         resp.contains(&format!("structure '{}' not found", SL_STRUCTURE)),
         "expected the get_streamline_ref miss message, got: {}",
@@ -5154,80 +5080,23 @@ fn calculate_streamline_without_engine_returns_not_found() {
     worker.wait().unwrap();
 }
 
-/// Locks the order of the two lookups, which the single-miss pair above cannot.
-///
-/// Neither the engine nor the plan knows "Nowhere", so both lookups miss and the
-/// response reports whichever ran first. `get_streamline_ref` runs first, so the
-/// engine-side message wins. Swap the two lookups in the handler and only this
-/// test fails.
-///
-/// The order matters because it decides which error a caller sees for a wholly
-/// unknown structure, and it matches all five sibling commission handlers, which
-/// resolve the tree before the structure.
+/// When the worker does not hold the structure and the plan does not have the
+/// ID, the refusal is about the structure.
 #[test]
 fn calculate_streamline_both_lookups_miss_reports_the_engine() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
-    // No engine, and "Nowhere" is not in the plan either.
-
-    let params = r#"{"structure":"Nowhere","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Nowhere","plan_structure_id":"5a000000-0000-4000-8000-0000000000ff","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-sl-both","op":"calculate_streamline","params":{}}}"#,
         params
     );
     let resp = common::send_receive(&mut worker, &request);
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    assert!(
-        resp.contains("structure 'Nowhere' not found"),
-        "expected get_streamline_ref to answer first, got: {}",
-        resp
-    );
-    assert!(
-        !resp.contains("no streamline structure named"),
-        "find_streamline_structure answered first; the lookups are out of order: {}",
-        resp
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-/// T4: the plan-side miss, distinguished from the engine-side miss. A "Ghost"
-/// streamline engine exists, but the plan's only streamline structure is
-/// "TestStreamline". `get_streamline_ref` hits; `find_streamline_structure`
-/// misses. Mirrors `calculate_matrix_unknown_structure_returns_not_found`.
-#[test]
-fn calculate_streamline_unknown_structure_returns_not_found() {
-    let mut worker = common::spawn_worker();
-    load_streamline_test_plan(&mut worker);
-    create_streamline_named(&mut worker, "Ghost");
-
-    let params = r#"{"structure":"Ghost","snapshots":{},"volume":[]}"#;
-    let request = format!(
-        r#"{{"id":"calc-sl-us","op":"calculate_streamline","params":{}}}"#,
-        params
-    );
-    let resp = common::send_receive(&mut worker, &request);
-    assert!(
-        resp.contains(r#""ok":false"#),
-        "expected failure, got: {}",
-        resp
-    );
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    // Distinct from the no-engine case: this is the find_streamline_structure
-    // miss. get_streamline_ref's message is "structure 'Ghost' not found".
-    assert!(
-        resp.contains("no streamline structure named 'Ghost'"),
-        "expected the find_streamline_structure miss message, got: {}",
-        resp
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
+    assert_eq!(
+        parsed["error"]["message"], "structure 'Nowhere' not found",
+        "{resp}"
     );
 
     drop(worker.stdin.take());
@@ -5298,7 +5167,7 @@ fn evaluate_ranks_returns_the_base_rank_for_a_zero_pv_distributor() {
     seed(&mut child, "Test", &[root_step(ROOT, 100)]);
 
     let req = format!(
-        r#"{{"id":"3","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+        r#"{{"id":"3","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5324,10 +5193,6 @@ fn evaluate_ranks_returns_the_base_rank_for_a_zero_pv_distributor() {
 
 #[test]
 fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
-    // The rank ladder references structure "Test" but we deliberately skip
-    // create_tree, so the handler must surface STRUCTURE_NOT_FOUND. This
-    // exercises the wire contract for the error path Task 21's Go DTOs need
-    // to mirror.
     let mut child = common::spawn_worker();
 
     let minified_plan: String = RANK_TEST_PLAN_JSON
@@ -5344,10 +5209,11 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
     );
     assert!(resp.contains(r#""ok":true"#), "load_plan failed: {}", resp);
 
-    // No create_tree("Test") here.
+    create_tree(&mut child, "Test");
+    seed(&mut child, "Test", &[root_step(ROOT, 100)]);
 
     let req = format!(
-        r#"{{"id":"2","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+        r#"{{"id":"2","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"absent"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5364,7 +5230,7 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
         resp
     );
     assert_eq!(
-        parsed["error"]["message"], "structure 'Test' not found",
+        parsed["error"]["message"], "structure 'absent' not found, for plan structure 'Test'",
         "got: {}",
         resp
     );
@@ -5374,7 +5240,7 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
 }
 
 /// Returns the `evaluate_ranks` reply after loading the rank test plan and
-/// sending `create`.
+/// sending `create`. The request maps the plan's structure to "held".
 fn evaluate_ranks_with_held_structure(create: serde_json::Value) -> serde_json::Value {
     let mut child = common::spawn_worker();
     let resp = send_load_plan(&mut child, RANK_TEST_PLAN_JSON);
@@ -5383,7 +5249,7 @@ fn evaluate_ranks_with_held_structure(create: serde_json::Value) -> serde_json::
     assert!(resp.contains(r#""ok":true"#), "create failed: {}", resp);
 
     let req = format!(
-        r#"{{"id":"ev","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+        r#"{{"id":"ev","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"held"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5397,7 +5263,7 @@ fn evaluate_ranks_refuses_a_held_board_plan_as_unsupported() {
     let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
         "id": "bp", "op": "create_board_plan",
         "params": {
-            "structure": "Test", "width": 2, "height": 2,
+            "structure": "held", "width": 2, "height": 2,
             "config": {
                 "cycle_commission": 500.0, "re_entry_enabled": true,
                 "re_entry_position": "bottom", "max_cycles_per_period": 4,
@@ -5411,7 +5277,27 @@ fn evaluate_ranks_refuses_a_held_board_plan_as_unsupported() {
     assert_eq!(parsed["error"]["code"], "UNSUPPORTED_OP", "got: {}", parsed);
     assert_eq!(
         parsed["error"]["message"],
-        "rank ladder references structure 'Test', a board plan structure, which rank evaluation does not support",
+        "rank ladder references structure 'Test', held as 'held', a board plan structure, which rank evaluation does not support",
+        "got: {}",
+        parsed
+    );
+}
+
+#[test]
+fn evaluate_ranks_refuses_a_held_board_with_no_settings_as_unsupported() {
+    let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
+        "id": "bs", "op": "create_board_plan",
+        "params": {
+            "structure": "held", "width": 2, "height": 2,
+            "first_board_id": "aaaaaaaa-0000-0000-0000-000000000001",
+            "timestamp": 0
+        }
+    }));
+    assert_eq!(parsed["ok"], false, "got: {}", parsed);
+    assert_eq!(parsed["error"]["code"], "UNSUPPORTED_OP", "got: {}", parsed);
+    assert_eq!(
+        parsed["error"]["message"],
+        "rank ladder references structure 'Test', held as 'held', a board plan structure, which rank evaluation does not support",
         "got: {}",
         parsed
     );
@@ -5422,7 +5308,7 @@ fn evaluate_ranks_refuses_a_held_streamline_as_unsupported() {
     let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
         "id": "sl", "op": "create_streamline",
         "params": {
-            "structure": "Test", "assignment_mode": "sponsor_stream",
+            "structure": "held", "assignment_mode": "sponsor_stream",
             "enrollment_stream_choice": false,
             "freeze_on_demotion": "no_effect", "timestamp": 1000
         }
@@ -5431,7 +5317,7 @@ fn evaluate_ranks_refuses_a_held_streamline_as_unsupported() {
     assert_eq!(parsed["error"]["code"], "UNSUPPORTED_OP", "got: {}", parsed);
     assert_eq!(
         parsed["error"]["message"],
-        "rank ladder references structure 'Test', a streamline structure, which rank evaluation does not support",
+        "rank ladder references structure 'Test', held as 'held', a streamline structure, which rank evaluation does not support",
         "got: {}",
         parsed
     );
@@ -5565,7 +5451,7 @@ fn evaluate_with_base_only_structure(trees: &[&str], roots: &[(&str, &str)]) -> 
     let resp = common::send_receive(
         &mut child,
         &format!(
-            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"distributors":{{"{}":{},"{}":{}}},"volume_sources":[]}}}}"#,
+            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{},"{}":{}}},"volume_sources":[]}}}}"#,
             ROOT, primitives, CHILD, primitives
         ),
     );
@@ -5593,6 +5479,98 @@ fn evaluate_ranks_gives_the_base_rank_to_a_distributor_only_in_a_base_only_struc
     let base = serde_json::json!({"kind": "qualified", "rank": "associate", "ordinal": 1});
     assert_eq!(parsed["result"]["ranks"][ROOT], base, "got: {}", parsed);
     assert_eq!(parsed["result"]["ranks"][CHILD], base, "got: {}", parsed);
+}
+
+/// Evaluates ROOT against `plan`, with `structures` as raw text at the start of the params.
+fn evaluate_with_structures(plan: &str, structures: &str) -> serde_json::Value {
+    let mut child = common::spawn_worker();
+    let resp = send_load_plan(&mut child, plan);
+    assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+    create_tree(&mut child, "held");
+    seed(&mut child, "held", &[root_step(ROOT, 100)]);
+    let resp = common::send_receive(
+        &mut child,
+        &format!(
+            r#"{{"id":"ev","op":"evaluate_ranks","params":{{{structures}"distributors":{{"{ROOT}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#
+        ),
+    );
+    drop(child.stdin.take());
+    child.wait().unwrap();
+    serde_json::from_str(&resp).unwrap()
+}
+
+#[test]
+fn evaluate_ranks_refuses_a_structures_map_it_cannot_use() {
+    let no_entry = "rank ladder references structure 'Test', and `structures` has no entry for \
+                    its id, 5a000000-0000-4000-8000-000000000001";
+    for (structures, code, message) in [
+        ("", "INVALID_PARAMS", "missing field `structures`"),
+        (r#""structures":null,"#, "INVALID_PARAMS", no_entry),
+        (
+            r#""structures":{"5a000000-0000-4000-8000-000000000002":"held"},"#,
+            "INVALID_PARAMS",
+            no_entry,
+        ),
+        (
+            r#""structures":{"Test":"held"},"#,
+            "INVALID_PARAMS",
+            r#""Test" is not a plan structure id"#,
+        ),
+        (
+            r#""structures":{"5a000000-0000-4000-8000-000000000001":"held","5a000000-0000-4000-8000-000000000001":"held"},"#,
+            "INVALID_PARAMS",
+            "plan structure 5a000000-0000-4000-8000-000000000001 is in the map twice",
+        ),
+        (
+            r#""structures":{"5a000000-0000-4000-8000-000000000001":"held","5a000000-0000-4000-8000-0000000000ff":"held"},"#,
+            "PLAN_STRUCTURE_NOT_FOUND",
+            "`structures` has plan structure 5a000000-0000-4000-8000-0000000000ff, and the loaded plan does not",
+        ),
+        (
+            r#""structures":{"5a000000-0000-4000-8000-000000000001":"absent","5a000000-0000-4000-8000-0000000000ff":"held"},"#,
+            "PLAN_STRUCTURE_NOT_FOUND",
+            "`structures` has plan structure 5a000000-0000-4000-8000-0000000000ff, and the loaded plan does not",
+        ),
+    ] {
+        let parsed = evaluate_with_structures(&base_only_structure_plan(), structures);
+        assert_eq!(parsed["error"]["code"], code, "{structures}: {parsed}");
+        let got = parsed["error"]["message"].as_str().unwrap();
+        assert!(got.contains(message), "{structures}: {got}");
+    }
+}
+
+#[test]
+fn evaluate_ranks_ignores_an_entry_the_ladder_does_not_need() {
+    let parsed = evaluate_with_structures(
+        &base_only_structure_plan(),
+        r#""structures":{"5a000000-0000-4000-8000-000000000001":"held","5a000000-0000-4000-8000-000000000002":"absent"},"#,
+    );
+
+    assert_eq!(
+        parsed["result"]["ranks"][ROOT]["rank"], "associate",
+        "got: {parsed}"
+    );
+}
+
+#[test]
+fn evaluate_ranks_refuses_a_ladder_that_names_a_structure_the_plan_does_not_have() {
+    let mut plan: serde_json::Value = serde_json::from_str(RANK_TEST_PLAN_JSON).unwrap();
+    plan["ranks"][1]["qualification"]["structures"][0]["structure"] = "Gone".into();
+
+    let parsed = evaluate_with_structures(
+        &plan.to_string(),
+        r#""structures":{"5a000000-0000-4000-8000-000000000001":"held"},"#,
+    );
+
+    assert_eq!(
+        parsed["error"]["code"], "PLAN_STRUCTURE_NOT_FOUND",
+        "got: {parsed}"
+    );
+    assert_eq!(
+        parsed["error"]["message"],
+        "rank ladder references structure 'Gone', which the loaded plan does not have",
+        "got: {parsed}"
+    );
 }
 
 #[test]
@@ -5635,7 +5613,7 @@ fn load_plan_accepts_a_rank_with_no_per_leg_cap() {
     let resp = common::send_receive(
         &mut child,
         &format!(
-            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":60.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}},"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
+            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":60.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}},"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
             ROOT, CHILD, CHILD
         ),
     );
@@ -5662,7 +5640,7 @@ fn evaluate_ranks_refuses_a_tree_member_with_no_inputs() {
     let resp = common::send_receive(
         &mut child,
         &format!(
-            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":60.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":60.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
             ROOT
         ),
     );
@@ -5761,7 +5739,7 @@ fn evaluate_ranks_honors_window_history() {
     // history: ROOT achieved ordinal 1 (associate) in every axis period →
     // 3/3 periods pass the threshold, satisfying the 2-of-3 window gate.
     let req = format!(
-        r#"{{"id":"3","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[],"history_window":["2026-05","2026-04","2026-03"],"history":{{"{}":{{"2026-05":1,"2026-04":1,"2026-03":1}}}}}}}}"#,
+        r#"{{"id":"3","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[],"history_window":["2026-05","2026-04","2026-03"],"history":{{"{}":{{"2026-05":1,"2026-04":1,"2026-03":1}}}}}}}}"#,
         ROOT, ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5817,7 +5795,7 @@ fn evaluate_ranks_accepts_null_collections() {
     let mut child = common::spawn_worker();
     load_rank_plan_with_root(&mut child);
 
-    let req = r#"{"id":"r-null","op":"evaluate_ranks","params":{"distributors":null,"volume_sources":null}}"#;
+    let req = r#"{"id":"r-null","op":"evaluate_ranks","params":{"structures":{"5a000000-0000-4000-8000-000000000001":"Test"},"distributors":null,"volume_sources":null}}"#;
     let resp = common::send_receive(&mut child, req);
     let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
     assert_eq!(
@@ -5849,7 +5827,7 @@ fn evaluate_ranks_accepts_null_nested_and_history() {
     load_rank_plan_with_root(&mut child);
 
     let req = format!(
-        r#"{{"id":"r-nested","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":null}}}},"volume_sources":[],"history_window":null,"history":null}}}}"#,
+        r#"{{"id":"r-nested","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":null}}}},"volume_sources":[],"history_window":null,"history":null}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5877,7 +5855,7 @@ fn evaluate_ranks_still_requires_distributors() {
     let mut child = common::spawn_worker();
     load_rank_plan_with_root(&mut child);
 
-    let req = r#"{"id":"r-nodist","op":"evaluate_ranks","params":{"volume_sources":[]}}"#;
+    let req = r#"{"id":"r-nodist","op":"evaluate_ranks","params":{"structures":{"5a000000-0000-4000-8000-000000000001":"Test"},"volume_sources":[]}}"#;
     let resp = common::send_receive(&mut child, req);
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
@@ -5900,7 +5878,7 @@ fn evaluate_ranks_still_requires_volume_sources() {
     let mut child = common::spawn_worker();
     load_rank_plan_with_root(&mut child);
 
-    let req = r#"{"id":"r-novol","op":"evaluate_ranks","params":{"distributors":{}}}"#;
+    let req = r#"{"id":"r-novol","op":"evaluate_ranks","params":{"structures":{"5a000000-0000-4000-8000-000000000001":"Test"},"distributors":{}}}"#;
     let resp = common::send_receive(&mut child, req);
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
@@ -5926,7 +5904,7 @@ fn evaluate_ranks_still_requires_active_products() {
     load_rank_plan_with_root(&mut child);
 
     let req = format!(
-        r#"{{"id":"r-noprod","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false}}}},"volume_sources":[]}}}}"#,
+        r#"{{"id":"r-noprod","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false}}}},"volume_sources":[]}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5952,7 +5930,7 @@ fn calculate_unilevel_wrong_tree_type_reports_expected_vs_actual() {
     // Create a binary tree under the name the unilevel op will target.
     create_binary_tree(&mut worker, TREE_NAME);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-wrong","op":"calculate_unilevel","params":{}}}"#,
         params
@@ -6079,7 +6057,7 @@ fn calculate_matrix_pays_upline() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{{"{root}":{snap},"{child}":{snap}}},"volume":[{{"source_id":"{child}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap}}},"volume":[{{"source_id":"{child}","cv_amount":100.0}}]}}"#,
         root = ROOT,
         child = CHILD,
         snap = snap,
@@ -6123,10 +6101,9 @@ fn calculate_matrix_pays_upline() {
 fn calculate_matrix_wrong_tree_type_returns_invalid_params() {
     let mut worker = common::spawn_worker();
     load_matrix_test_plan(&mut worker);
-    // A unilevel tree under the matrix structure's name.
     create_tree(&mut worker, TREE_NAME);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-m-wrong","op":"calculate_matrix","params":{}}}"#,
         params
@@ -6155,7 +6132,7 @@ fn calculate_matrix_topology_mismatch_returns_calculation_error() {
     // Plan's "Test" matrix is width 3; build the tree 2-wide to force a mismatch.
     create_matrix_tree_with_width(&mut worker, TREE_NAME, 2);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-m-mismatch","op":"calculate_matrix","params":{}}}"#,
         params
@@ -6189,7 +6166,7 @@ fn calculate_matrix_topology_mismatch_returns_calculation_error() {
 #[test]
 fn calculate_matrix_without_plan_returns_no_plan() {
     let mut worker = common::spawn_worker();
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-m-np","op":"calculate_matrix","params":{}}}"#,
         params
@@ -6207,49 +6184,15 @@ fn calculate_matrix_structure_not_found_when_no_tree() {
     let mut worker = common::spawn_worker();
     load_matrix_test_plan(&mut worker);
     // Plan loaded, but no tree created under "Test" -> require_matrix_tree misses.
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-m-nf","op":"calculate_matrix","params":{}}}"#,
         params
     );
     let resp = common::send_receive(&mut worker, &request);
     assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn calculate_matrix_unknown_structure_returns_not_found() {
-    let mut worker = common::spawn_worker();
-    load_matrix_test_plan(&mut worker);
-    // A matrix tree exists under "Ghost", but the plan's only matrix structure
-    // is named "Test". require_matrix_tree hits; find_matrix_structure misses.
-    create_matrix_tree(&mut worker, "Ghost");
-
-    let params = r#"{"structure":"Ghost","snapshots":{},"volume":[]}"#;
-    let request = format!(
-        r#"{{"id":"calc-m-us","op":"calculate_matrix","params":{}}}"#,
-        params
-    );
-    let resp = common::send_receive(&mut worker, &request);
-    assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    // Distinct from the no-tree case: this is the find_matrix_structure miss.
-    assert!(
-        resp.contains("no matrix structure named 'Ghost'"),
-        "expected the find_matrix_structure miss message, got: {}",
-        resp
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -6269,7 +6212,7 @@ fn calculate_matrix_accepts_a_null_volume() {
     seed(&mut worker, TREE_NAME, &[root_step(ROOT, 100)]);
 
     let request = format!(
-        r#"{{"id":"m-null","op":"calculate_matrix","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"m-null","op":"calculate_matrix","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         TREE_NAME,
         snapshots_json("member", &[ROOT])
     );
@@ -6298,7 +6241,7 @@ fn calculate_matrix_still_requires_snapshots() {
     create_matrix_tree(&mut worker, TREE_NAME);
 
     let request = format!(
-        r#"{{"id":"m-nosnap","op":"calculate_matrix","params":{{"structure":"{}","volume":[]}}}}"#,
+        r#"{{"id":"m-nosnap","op":"calculate_matrix","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6326,7 +6269,7 @@ fn calculate_matrix_refuses_null_snapshots_for_a_populated_tree() {
     seed(&mut worker, TREE_NAME, &[root_step(ROOT, 100)]);
 
     let request = format!(
-        r#"{{"id":"m-null-snap","op":"calculate_matrix","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
+        r#"{{"id":"m-null-snap","op":"calculate_matrix","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6346,7 +6289,7 @@ fn calculate_matrix_still_requires_volume() {
     create_matrix_tree(&mut worker, TREE_NAME);
 
     let request = format!(
-        r#"{{"id":"m-novol","op":"calculate_matrix","params":{{"structure":"{}","snapshots":{{}}}}}}"#,
+        r#"{{"id":"m-novol","op":"calculate_matrix","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6432,7 +6375,7 @@ fn calculate_stairstep_pays_upline() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
         root = ROOT,
         child = CHILD,
         gc = GRANDCHILD,
@@ -6485,10 +6428,9 @@ fn calculate_stairstep_pays_upline() {
 fn calculate_stairstep_wrong_tree_type_returns_invalid_params() {
     let mut worker = common::spawn_worker();
     load_stairstep_test_plan(&mut worker);
-    // A binary tree under the stairstep structure's name.
     create_binary_tree(&mut worker, TREE_NAME);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-s-wrong","op":"calculate_stairstep","params":{}}}"#,
         params
@@ -6513,7 +6455,7 @@ fn calculate_stairstep_wrong_tree_type_returns_invalid_params() {
 #[test]
 fn calculate_stairstep_without_plan_returns_no_plan() {
     let mut worker = common::spawn_worker();
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-s-np","op":"calculate_stairstep","params":{}}}"#,
         params
@@ -6531,50 +6473,15 @@ fn calculate_stairstep_structure_not_found_when_no_tree() {
     let mut worker = common::spawn_worker();
     load_stairstep_test_plan(&mut worker);
     // Plan loaded, but no tree created under "Test" -> require_unilevel_tree misses.
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-s-nf","op":"calculate_stairstep","params":{}}}"#,
         params
     );
     let resp = common::send_receive(&mut worker, &request);
     assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn calculate_stairstep_unknown_structure_returns_not_found() {
-    let mut worker = common::spawn_worker();
-    load_stairstep_test_plan(&mut worker);
-    // A unilevel tree exists under "Ghost", but the plan's only stairstep
-    // structure is named "Test". require_unilevel_tree hits;
-    // find_stairstep_structure misses.
-    create_tree(&mut worker, "Ghost");
-
-    let params = r#"{"structure":"Ghost","snapshots":{},"volume":[]}"#;
-    let request = format!(
-        r#"{{"id":"calc-s-us","op":"calculate_stairstep","params":{}}}"#,
-        params
-    );
-    let resp = common::send_receive(&mut worker, &request);
-    assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    // Distinct from the no-tree case: this is the find_stairstep_structure miss.
-    assert!(
-        resp.contains("no stairstep structure named 'Ghost'"),
-        "expected the find_stairstep_structure miss message, got: {}",
-        resp
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -6591,7 +6498,7 @@ fn calculate_stairstep_accepts_a_null_volume() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"s-null","op":"calculate_stairstep","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"s-null","op":"calculate_stairstep","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         TREE_NAME,
         snapshots_json("member", &[ROOT, CHILD, GRANDCHILD])
     );
@@ -6620,7 +6527,7 @@ fn calculate_stairstep_still_requires_snapshots() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"s-nosnap","op":"calculate_stairstep","params":{{"structure":"{}","volume":[]}}}}"#,
+        r#"{{"id":"s-nosnap","op":"calculate_stairstep","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6647,7 +6554,7 @@ fn calculate_stairstep_refuses_null_snapshots_for_a_populated_tree() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"s-null-snap","op":"calculate_stairstep","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
+        r#"{{"id":"s-null-snap","op":"calculate_stairstep","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6667,7 +6574,7 @@ fn calculate_stairstep_still_requires_volume() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"s-novol","op":"calculate_stairstep","params":{{"structure":"{}","snapshots":{{}}}}}}"#,
+        r#"{{"id":"s-novol","op":"calculate_stairstep","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6681,6 +6588,187 @@ fn calculate_stairstep_still_requires_volume() {
         "the error should be a missing-field error naming volume, got: {}",
         resp
     );
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+// --- Plan structure IDs in calculation requests ---
+
+/// Each calculation, the structure it names, the type it pays, and a structure it does not pay.
+const CALCULATIONS: [(&str, &str, &str, &str); 7] = [
+    ("calculate_unilevel", "unilevel", "unilevel", BOARD),
+    ("calculate_generation", "unilevel", "generation", UNILEVEL),
+    ("calculate_stairstep", "unilevel", "stairstep", UNILEVEL),
+    ("calculate_binary_pairing", "binary", "binary", UNILEVEL),
+    ("calculate_matrix", "matrix", "matrix", UNILEVEL),
+    ("calculate_streamline", "streamline", "streamline", UNILEVEL),
+    (
+        "board_calculate_commissions",
+        "board",
+        "board plan",
+        UNILEVEL,
+    ),
+];
+
+const UNILEVEL: &str = "5a000000-0000-4000-8000-000000000001";
+const BOARD: &str = "5a000000-0000-4000-8000-000000000002";
+const UNKNOWN: &str = "5a000000-0000-4000-8000-0000000000ff";
+
+/// A worker with a plan loaded, and a unilevel, binary, matrix and streamline structure held.
+fn worker_for_calculations() -> std::process::Child {
+    let mut worker = common::spawn_worker();
+    load_board_test_plan(&mut worker);
+    create_tree(&mut worker, "unilevel");
+    create_binary_tree(&mut worker, "binary");
+    create_matrix_tree(&mut worker, "matrix");
+    create_streamline_named(&mut worker, "streamline");
+    worker
+}
+
+/// The refusal of `op`, sent with empty inputs and `plan_structure_id`.
+fn calculation_refusal(
+    worker: &mut std::process::Child,
+    op: &str,
+    structure: &str,
+    plan_structure_id: Option<&str>,
+) -> (String, String) {
+    let mut params = serde_json::json!({
+        "structure": structure, "snapshots": {}, "volume": [], "cycle_events": [],
+    });
+    if let Some(id) = plan_structure_id {
+        params["plan_structure_id"] = id.into();
+    }
+    let request = serde_json::json!({"id": "calc", "op": op, "params": params});
+    let resp = common::send_receive(worker, &request.to_string());
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["ok"], false, "{op}: {resp}");
+    let text = |key: &str| parsed["error"][key].as_str().unwrap().to_string();
+    (text("code"), text("message"))
+}
+
+#[test]
+fn calculations_refuse_a_plan_structure_they_do_not_pay() {
+    let mut worker = worker_for_calculations();
+    for (op, structure, pays, other) in CALCULATIONS {
+        let (code, message) = calculation_refusal(&mut worker, op, structure, Some(UNKNOWN));
+        assert_eq!(code, "PLAN_STRUCTURE_NOT_FOUND", "{op}");
+        assert_eq!(
+            message,
+            format!("the loaded plan has no structure with id {UNKNOWN}"),
+            "{op}"
+        );
+
+        let (code, message) = calculation_refusal(&mut worker, op, structure, Some(other));
+        let found = if other == BOARD {
+            "('BoardTest') is a board plan structure"
+        } else {
+            "('TestUnilevel') is a unilevel structure"
+        };
+        assert_eq!(code, "PLAN_STRUCTURE_NOT_FOUND", "{op}");
+        assert_eq!(
+            message,
+            format!("plan structure {other} {found}, not a {pays} structure"),
+            "{op}"
+        );
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn calculations_refuse_an_unknown_id_when_the_plan_has_a_structure_of_their_type() {
+    let mut worker = worker_for_calculations();
+    type LoadPlan = fn(&mut std::process::Child);
+    let plans: [(&str, &str, LoadPlan); 7] = [
+        ("calculate_unilevel", "unilevel", load_test_plan),
+        (
+            "calculate_generation",
+            "unilevel",
+            load_generation_test_plan,
+        ),
+        ("calculate_stairstep", "unilevel", load_stairstep_test_plan),
+        ("calculate_binary_pairing", "binary", load_binary_test_plan),
+        ("calculate_matrix", "matrix", load_matrix_test_plan),
+        (
+            "calculate_streamline",
+            "streamline",
+            load_streamline_test_plan,
+        ),
+        ("board_calculate_commissions", "board", load_board_test_plan),
+    ];
+    for (op, structure, load) in plans {
+        load(&mut worker);
+        let (code, message) = calculation_refusal(&mut worker, op, structure, Some(UNKNOWN));
+        assert_eq!(code, "PLAN_STRUCTURE_NOT_FOUND", "{op}");
+        assert_eq!(
+            message,
+            format!("the loaded plan has no structure with id {UNKNOWN}"),
+            "{op}"
+        );
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn calculate_ops_report_a_structure_not_held_before_an_unknown_plan_structure() {
+    let mut worker = worker_for_calculations();
+    let ops = CALCULATIONS.map(|(op, _, _, _)| op);
+    for op in ops.into_iter().filter(|op| op.starts_with("calculate_")) {
+        let (code, message) = calculation_refusal(&mut worker, op, "absent", Some(UNKNOWN));
+        assert_eq!(code, "STRUCTURE_NOT_FOUND", "{op}");
+        assert_eq!(message, "structure 'absent' not found", "{op}");
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn calculations_refuse_a_request_with_no_plan_structure_id() {
+    let mut worker = worker_for_calculations();
+    for (op, structure, _, _) in CALCULATIONS {
+        let (code, message) = calculation_refusal(&mut worker, op, structure, None);
+        assert_eq!(code, "INVALID_PARAMS", "{op}");
+        assert!(
+            message.contains("missing field `plan_structure_id`"),
+            "{op}: {message}"
+        );
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn one_tree_is_paid_under_two_plan_structures() {
+    let mut plan: serde_json::Value = serde_json::from_str(TEST_PLAN_JSON).unwrap();
+    let mut second = plan["structures"][0].clone();
+    second["config"]["id"] = BOARD.into();
+    second["config"]["name"] = "Second".into();
+    second["config"]["level_commission"]["broad_commission_percent"] = serde_json::json!(0.2);
+    plan["structures"].as_array_mut().unwrap().push(second);
+    let mut worker = common::spawn_worker();
+    let resp = send_load_plan(&mut worker, &plan.to_string());
+    assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+    build_three_node_chain(&mut worker);
+
+    for (id, amount) in [(UNILEVEL, 2.0), (BOARD, 1.0)] {
+        let request = format!(
+            r#"{{"id":"two","op":"calculate_unilevel","params":{{"structure":"{TREE_NAME}","plan_structure_id":"{id}","snapshots":{},"volume":[{{"source_id":"{GRANDCHILD}","cv_amount":100.0}}]}}}}"#,
+            snapshots_json("member", &[ROOT, CHILD, GRANDCHILD])
+        );
+        let resp = common::send_receive(&mut worker, &request);
+        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+        let earnings = parsed["result"]["earnings"].as_array().expect(&resp);
+        assert_eq!(earnings.len(), 2, "{resp}");
+        for earning in earnings {
+            assert_eq!(earning["dollar_amount"].as_f64(), Some(amount), "{resp}");
+        }
+    }
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -8460,7 +8548,7 @@ fn drop_structure_leaves_the_loaded_plan_in_place() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"{tree}","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"{tree}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
         tree = TREE_NAME,
         root = ROOT,
         child = CHILD,
@@ -8894,4 +8982,121 @@ fn board_add_member_refuses_a_malformed_upline() {
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
+}
+
+/// Returns the rank test plan with a second ranked structure, "Other", that
+/// needs `group_volume`.
+fn plan_with_two_ranked_structures(group_volume: f64) -> serde_json::Value {
+    let mut plan: serde_json::Value = serde_json::from_str(RANK_TEST_PLAN_JSON).unwrap();
+    let mut other = plan["structures"][0].clone();
+    other["config"]["id"] = "5a000000-0000-4000-8000-000000000002".into();
+    other["config"]["name"] = "Other".into();
+    plan["structures"].as_array_mut().unwrap().push(other);
+    let ranked = plan["ranks"][1]["qualification"]["structures"]
+        .as_array_mut()
+        .unwrap();
+    let mut on_other = ranked[0].clone();
+    on_other["structure"] = "Other".into();
+    on_other["group_volume"] = group_volume.into();
+    ranked.push(on_other);
+    plan
+}
+
+#[test]
+fn evaluate_ranks_reads_one_tree_for_two_ranked_structures() {
+    for (on_test, on_other, rank) in [
+        (160.0, 160.0, "silver"),
+        (161.0, 160.0, "associate"),
+        (160.0, 161.0, "associate"),
+    ] {
+        let mut child = common::spawn_worker();
+        let mut plan = plan_with_two_ranked_structures(on_other);
+        plan["ranks"][1]["qualification"]["structures"][0]["group_volume"] = on_test.into();
+        let resp = send_load_plan(&mut child, &plan.to_string());
+        assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+        create_tree(&mut child, "held");
+        seed(
+            &mut child,
+            "held",
+            &[root_step(ROOT, 100), child_step(CHILD, ROOT, ROOT, 200)],
+        );
+
+        let person = |volume: f64| {
+            serde_json::json!({
+                "personal_volume": volume, "retail_volume": 0.0, "status": "active",
+                "has_order_in_period": false, "active_products": []
+            })
+        };
+        let request = serde_json::json!({
+            "id": "ev", "op": "evaluate_ranks",
+            "params": {
+                "structures": {
+                    "5a000000-0000-4000-8000-000000000001": "held",
+                    "5a000000-0000-4000-8000-000000000002": "held"
+                },
+                "distributors": {ROOT: person(60.0), CHILD: person(0.0)},
+                "volume_sources": [{"source_id": CHILD, "cv_amount": 100.0}]
+            }
+        });
+        let resp = common::send_receive(&mut child, &request.to_string());
+        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+        assert_eq!(
+            parsed["result"]["ranks"][ROOT]["rank"], rank,
+            "group volume {on_test} on Test, {on_other} on Other: {resp}"
+        );
+
+        drop(child.stdin.take());
+        child.wait().unwrap();
+    }
+}
+
+#[test]
+fn evaluate_ranks_reads_each_ranked_structure_from_its_own_tree() {
+    let plan = plan_with_two_ranked_structures(100.0);
+
+    let mut child = common::spawn_worker();
+    let resp = send_load_plan(&mut child, &plan.to_string());
+    assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+
+    // Each tree is held under the other plan structure's name. CHILD is below
+    // ROOT only in the tree that serves "Other".
+    create_tree(&mut child, "Other");
+    seed(
+        &mut child,
+        "Other",
+        &[root_step(CHILD, 100), child_step(ROOT, CHILD, CHILD, 200)],
+    );
+    create_tree(&mut child, "Test");
+    seed(
+        &mut child,
+        "Test",
+        &[root_step(ROOT, 100), child_step(CHILD, ROOT, ROOT, 200)],
+    );
+
+    let person = |volume: f64| {
+        serde_json::json!({
+            "personal_volume": volume, "retail_volume": 0.0, "status": "active",
+            "has_order_in_period": false, "active_products": []
+        })
+    };
+    let request = serde_json::json!({
+        "id": "ev", "op": "evaluate_ranks",
+        "params": {
+            "structures": {
+                "5a000000-0000-4000-8000-000000000001": "Other",
+                "5a000000-0000-4000-8000-000000000002": "Test"
+            },
+            "distributors": {ROOT: person(60.0), CHILD: person(0.0)},
+            "volume_sources": [{"source_id": CHILD, "cv_amount": 100.0}]
+        }
+    });
+    let resp = common::send_receive(&mut child, &request.to_string());
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(
+        parsed["result"]["ranks"][ROOT]["rank"], "silver",
+        "got: {resp}"
+    );
+
+    drop(child.stdin.take());
+    child.wait().unwrap();
 }

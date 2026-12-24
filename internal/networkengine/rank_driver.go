@@ -53,7 +53,7 @@ func (d *RankDriver) guardAfterStart(asOf time.Time) error {
 // the strictly-prior axis (sized by MaxHistoryDepth), fetches that history,
 // and evaluates with persistence. The axis is empty only when the plan has no
 // time gate (depth 0), so HEU-446's TimeGateWithoutHistory guard never trips.
-func (d *RankDriver) EvaluatePeriod(ctx context.Context, asOf time.Time) (*EvaluationResultDTO, error) {
+func (d *RankDriver) EvaluatePeriod(ctx context.Context, structures ResolvedStructures, asOf time.Time) (*EvaluationResultDTO, error) {
 	if err := d.guardAfterStart(asOf); err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func (d *RankDriver) EvaluatePeriod(ctx context.Context, asOf time.Time) (*Evalu
 		HistoryWindow: axis,
 		History:       hist,
 	}
-	result, err := d.client.EvaluateRanks(ctx, req, WithPersistence(periodID, d.store))
+	result, err := d.client.EvaluateRanks(ctx, structures, req, WithPersistence(periodID, d.store))
 	if err != nil {
 		return result, fmt.Errorf("rank driver: evaluate %s: %w", periodID, err)
 	}
@@ -115,7 +115,7 @@ func (d *RankDriver) EvaluatePeriod(ctx context.Context, asOf time.Time) (*Evalu
 // period stops the run and is named in the error. On failure, periods evaluated
 // before the failing one stay persisted; re-running re-evaluates and replaces
 // them (SaveResult is a full replacement), so partial progress is safe to retry.
-func (d *RankDriver) Backfill(ctx context.Context, from, to time.Time) error {
+func (d *RankDriver) Backfill(ctx context.Context, structures ResolvedStructures, from, to time.Time) error {
 	if err := d.guardAfterStart(from); err != nil {
 		return err
 	}
@@ -124,7 +124,7 @@ func (d *RankDriver) Backfill(ctx context.Context, from, to time.Time) error {
 		return fmt.Errorf("rank driver: empty backfill range from=%s to=%s", from.Format("2006-01-02"), to.Format("2006-01-02"))
 	}
 	for _, asOf := range starts {
-		if _, err := d.EvaluatePeriod(ctx, asOf); err != nil {
+		if _, err := d.EvaluatePeriod(ctx, structures, asOf); err != nil {
 			return fmt.Errorf("rank driver: backfill stopped at %s: %w", d.seq.Label(asOf), err)
 		}
 	}

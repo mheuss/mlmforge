@@ -1,5 +1,5 @@
 use network_engine::commission::PlanIdentity;
-use network_engine::config::{CompensationPlan, PlanStructureId};
+use network_engine::config::{CompensationPlan, PlanStructureId, StructureConfig};
 use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::change::{ChangeError, StepRefusal};
 use network_engine::tree::error::TreeError;
@@ -364,6 +364,37 @@ pub(crate) fn require_plan<'a>(
         .plan
         .as_ref()
         .ok_or_else(|| Response::error(request_id.to_string(), "NO_PLAN", "no plan loaded"))
+}
+
+/// The `PLAN_STRUCTURE_NOT_FOUND` answer for an ID that names no `wanted` structure in `plan`.
+pub(crate) fn plan_structure_not_found(
+    plan: &CompensationPlan,
+    id: PlanStructureId,
+    wanted: &str,
+    request_id: &str,
+) -> Response {
+    let message = match plan.structures.iter().find(|s| s.id() == id) {
+        Some(found) => format!(
+            "plan structure {id} ('{}') is a {} structure, not a {wanted} structure",
+            found.name(),
+            plan_type_name(found)
+        ),
+        None => format!("the loaded plan has no structure with id {id}"),
+    };
+    Response::error(request_id.to_string(), "PLAN_STRUCTURE_NOT_FOUND", message)
+}
+
+/// The type of a plan structure, in words an error message can use.
+fn plan_type_name(structure: &StructureConfig) -> &'static str {
+    match structure {
+        StructureConfig::Unilevel(_) => "unilevel",
+        StructureConfig::Binary(_) => "binary",
+        StructureConfig::Matrix(_) => "matrix",
+        StructureConfig::Stairstep(_) => "stairstep",
+        StructureConfig::Generation(_) => "generation",
+        StructureConfig::Streamline(_) => "streamline",
+        StructureConfig::BoardPlan(_) => "board plan",
+    }
 }
 
 /// Returns the wire name of a tree instance's structure type. Used to phrase

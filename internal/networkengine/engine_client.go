@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
 )
 
@@ -463,41 +464,85 @@ func (c *EngineClient) GetSponsored(ctx context.Context, structure, userID strin
 
 // CalculateUnilevel runs commission calculation for a unilevel structure.
 // Sends snapshots and volume to the engine and returns the earnings.
-func (c *EngineClient) CalculateUnilevel(ctx context.Context, req CalculateUnilevelRequest) (CommissionCalculationResultDTO, error) {
-	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_unilevel", req)
+func (c *EngineClient) CalculateUnilevel(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateUnilevelRequest) (CommissionCalculationResultDTO, error) {
+	const op = "calculate_unilevel"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
+	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateUnilevelRequest
+	}{s.ref(), req})
 }
 
 // CalculateGeneration runs commission calculation for a generation structure.
 // Sends snapshots and volume to the engine and returns the earnings.
 // Generation runs on a unilevel tree, so a tree-type mismatch error names
 // "unilevel" (e.g. "is a binary tree, not a unilevel tree").
-func (c *EngineClient) CalculateGeneration(ctx context.Context, req CalculateGenerationRequest) (CommissionCalculationResultDTO, error) {
-	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_generation", req)
+func (c *EngineClient) CalculateGeneration(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateGenerationRequest) (CommissionCalculationResultDTO, error) {
+	const op = "calculate_generation"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
+	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateGenerationRequest
+	}{s.ref(), req})
 }
 
 // CalculateMatrix runs commission calculation for a matrix structure.
 // Sends snapshots and volume to the engine and returns the earnings.
-func (c *EngineClient) CalculateMatrix(ctx context.Context, req CalculateMatrixRequest, recorded RecordedMatrixShape,
-	plan MatrixPlanParams) (CommissionCalculationResultDTO, error) {
-	if err := checkMatrixSpillover(req.StructureName, recorded, plan); err != nil {
+func (c *EngineClient) CalculateMatrix(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateMatrixRequest, recorded RecordedMatrixShape, plan MatrixPlanParams) (CommissionCalculationResultDTO, error) {
+	const op = "calculate_matrix"
+	s, err := structures.resolve(op, id)
+	if err != nil {
 		return CommissionCalculationResultDTO{}, err
 	}
-	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_matrix", req)
+	if err := checkMatrixSpillover(s.Name, recorded, plan); err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
+	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateMatrixRequest
+	}{s.ref(), req})
 }
 
 // CalculateStairstep runs commission calculation for a stairstep structure.
 // Sends snapshots and volume to the engine and returns the earnings.
 // Stairstep runs on a unilevel tree, so a tree-type mismatch error names
 // "unilevel" (e.g. "is a binary tree, not a unilevel tree").
-func (c *EngineClient) CalculateStairstep(ctx context.Context, req CalculateStairstepRequest) (CommissionCalculationResultDTO, error) {
-	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_stairstep", req)
+func (c *EngineClient) CalculateStairstep(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateStairstepRequest) (CommissionCalculationResultDTO, error) {
+	const op = "calculate_stairstep"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
+	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateStairstepRequest
+	}{s.ref(), req})
 }
 
 // CalculateBinaryPairing runs binary pairing commission calculation.
 // Sends snapshots, volume, and optional carry-forward state to the engine.
 // Returns earnings and updated carry-forward state.
-func (c *EngineClient) CalculateBinaryPairing(ctx context.Context, req CalculateBinaryPairingRequest) (*BinaryCalculationResultDTO, error) {
-	r, err := callInto[BinaryCalculationResultDTO](c, ctx, "calculate_binary_pairing", req)
+func (c *EngineClient) CalculateBinaryPairing(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateBinaryPairingRequest) (*BinaryCalculationResultDTO, error) {
+	const op = "calculate_binary_pairing"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return nil, err
+	}
+	r, err := callInto[BinaryCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateBinaryPairingRequest
+	}{s.ref(), req})
 	if err != nil {
 		return nil, err
 	}
@@ -524,6 +569,7 @@ func (c *EngineClient) CalculateBinaryPairing(ctx context.Context, req Calculate
 //     wrapped error). No write attempted.
 func (c *EngineClient) EvaluateRanks(
 	ctx context.Context,
+	structures ResolvedStructures,
 	req EvaluateRanksRequest,
 	opts ...EvaluateRanksOption,
 ) (*EvaluationResultDTO, error) {
@@ -531,7 +577,10 @@ func (c *EngineClient) EvaluateRanks(
 	for _, opt := range opts {
 		opt.apply(&cfg)
 	}
-	r, err := callInto[EvaluationResultDTO](c, ctx, "evaluate_ranks", req)
+	r, err := callInto[EvaluationResultDTO](c, ctx, "evaluate_ranks", struct {
+		Structures map[config.PlanStructureID]uuid.UUID `json:"structures"`
+		EvaluateRanksRequest
+	}{structures.savedIDs(), req})
 	if err != nil {
 		return nil, err
 	}
@@ -747,10 +796,18 @@ func (c *EngineClient) BoardListBoards(ctx context.Context, structure string) ([
 }
 
 // CalculateBoardCommissions computes cycle commissions for a set of board cycle events.
-// The named structure's cycling config comes from the loaded plan, so LoadPlan
-// must run first. Pass cycle events and prior counts.
-func (c *EngineClient) CalculateBoardCommissions(ctx context.Context, req CalculateBoardCommissionsRequest) (*BoardCommissionResultDTO, error) {
-	r, err := callInto[BoardCommissionResultDTO](c, ctx, "board_calculate_commissions", req)
+// LoadPlan must run first. Pass cycle events and prior counts.
+func (c *EngineClient) CalculateBoardCommissions(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateBoardCommissionsRequest) (*BoardCommissionResultDTO, error) {
+	const op = "board_calculate_commissions"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return nil, err
+	}
+	r, err := callInto[BoardCommissionResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateBoardCommissionsRequest
+	}{s.ref(), req})
 	if err != nil {
 		return nil, err
 	}
@@ -864,8 +921,17 @@ func (c *EngineClient) StreamlineGetStream(ctx context.Context, structure string
 // CalculateStreamline runs streamline commission calculation.
 // Requires LoadPlan first: the plan and structure config come from worker state,
 // not the request (HEU-583). Without a loaded plan the worker returns NO_PLAN.
-func (c *EngineClient) CalculateStreamline(ctx context.Context, req CalculateStreamlineRequest) (CommissionCalculationResultDTO, error) {
-	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_streamline", req)
+func (c *EngineClient) CalculateStreamline(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateStreamlineRequest) (CommissionCalculationResultDTO, error) {
+	const op = "calculate_streamline"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
+	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateStreamlineRequest
+	}{s.ref(), req})
 }
 
 // TakeSnapshot serializes a structure's state for persistence.

@@ -30,11 +30,9 @@ type EnginePosition struct {
 }
 
 // CalculateUnilevelRequest is the input for unilevel commission calculation.
-// Wire field "structure" matches the Rust CalculateUnilevelParams serde rename.
 type CalculateUnilevelRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
+	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume    []VolumeSourceDTO                 `json:"volume"`
 }
 
 // DistributorSnapshotDTO is the wire format for distributor period data.
@@ -118,37 +116,29 @@ type CommissionEarningDTO struct {
 }
 
 // CalculateGenerationRequest is the input for generation commission calculation.
-// Wire field "structure" matches the Rust CalculateGenerationParams serde rename.
 type CalculateGenerationRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
+	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume    []VolumeSourceDTO                 `json:"volume"`
 }
 
 // CalculateMatrixRequest is the input for matrix commission calculation.
-// Wire field "structure" matches the Rust CalculateMatrixParams serde rename.
 type CalculateMatrixRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
+	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume    []VolumeSourceDTO                 `json:"volume"`
 }
 
 // CalculateStairstepRequest is the input for stairstep commission calculation.
-// Wire field "structure" matches the Rust CalculateStairstepParams serde rename.
 type CalculateStairstepRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
+	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume    []VolumeSourceDTO                 `json:"volume"`
 }
 
 // CalculateBinaryPairingRequest is the input for binary pairing commission calculation.
-// Wire field "structure" matches the Rust CalculateBinaryPairingParams serde rename.
 type CalculateBinaryPairingRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
-	CarryForward  map[string]LegVolumesDTO          `json:"carry_forward,omitempty"`
-	Ownership     map[string]string                 `json:"ownership,omitempty"`
+	Snapshots    map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume       []VolumeSourceDTO                 `json:"volume"`
+	CarryForward map[string]LegVolumesDTO          `json:"carry_forward,omitempty"`
+	Ownership    map[string]string                 `json:"ownership,omitempty"`
 }
 
 // LegVolumesDTO is the wire format for binary carry-forward leg volumes.
@@ -320,12 +310,9 @@ type BoardCommissionResultDTO struct {
 }
 
 // CalculateBoardCommissionsRequest is the input for board cycle commission calculation.
-// The named structure's board_cycling config comes from the loaded plan (HEU-603),
-// so LoadPlan must run first.
-// Wire field "structure" matches the Rust Params serde rename.
+// LoadPlan must run first.
 type CalculateBoardCommissionsRequest struct {
-	StructureName string          `json:"structure"`
-	CycleEvents   []CycleEventDTO `json:"cycle_events"`
+	CycleEvents []CycleEventDTO `json:"cycle_events"`
 	// omitempty because a first period legitimately has no prior counts, and the
 	// Rust side pairs serde default with null_as_empty here, so absent and null
 	// both mean "no counts". The engine has read null fine since HEU-603 — this
@@ -421,14 +408,9 @@ type StreamSummaryDTO struct {
 }
 
 // CalculateStreamlineRequest is the input for streamline commission calculation.
-// The plan and structure config come from the worker's loaded plan, not the
-// request (HEU-583), so this mirrors CalculateUnilevelRequest exactly.
-// Wire field "structure" matches the serde rename on handle_calculate_streamline's
-// local Params struct (engine/network-engine-worker/src/handlers/streamline.rs).
 type CalculateStreamlineRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
+	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume    []VolumeSourceDTO                 `json:"volume"`
 }
 
 // SnapshotResultDTO is the wire format for a take_snapshot response.

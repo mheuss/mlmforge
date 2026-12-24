@@ -44,20 +44,13 @@ func TestPlanHashMatchesWorkerAcrossTheWire(t *testing.T) {
 	base, err := os.ReadFile(filepath.Join(root, "internal", "config", "testdata", "valid", "minimal-unilevel.yaml"))
 	require.NoError(t, err)
 
-	// All three come from minimal-unilevel.yaml, whose own header calls it a
-	// starting template for new plans. Every assertion against them lives in
-	// assertIdentityMatchesAcrossTheWire, not here. Renaming the plan or bumping
-	// its version there fails an assertion naming the value; renaming the
-	// structure surfaces as STRUCTURE_NOT_FOUND from the Rust worker, with
-	// nothing pointing back here.
 	const (
 		fixturePlanName    = "Starter Unilevel"
 		fixturePlanVersion = uint32(2)
-		structure          = "Primary"
 	)
 
 	t.Run("pipeline fixture", func(t *testing.T) {
-		assertIdentityMatchesAcrossTheWire(t, pipeline, base, fixturePlanName, fixturePlanVersion, structure)
+		assertIdentityMatchesAcrossTheWire(t, pipeline, base, fixturePlanName, fixturePlanVersion)
 	})
 
 	// The escaping half of that boundary is invisible to every fixture in
@@ -89,14 +82,14 @@ func TestPlanHashMatchesWorkerAcrossTheWire(t *testing.T) {
 		require.NotEqual(t, base, withEscapes,
 			"the fixture's plan name line moved, so this sub-case substituted nothing and would pass vacuously")
 
-		assertIdentityMatchesAcrossTheWire(t, pipeline, withEscapes, escapedName, fixturePlanVersion, structure)
+		assertIdentityMatchesAcrossTheWire(t, pipeline, withEscapes, escapedName, fixturePlanVersion)
 	})
 }
 
 // assertIdentityMatchesAcrossTheWire runs one plan through the real pipeline,
 // hashes it on the Go side, then loads it into a live worker and compares the
 // identity the worker reports back.
-func assertIdentityMatchesAcrossTheWire(t *testing.T, pipeline *config.Pipeline, yamlBytes []byte, wantPlanName string, wantPlanVersion uint32, structure string) {
+func assertIdentityMatchesAcrossTheWire(t *testing.T, pipeline *config.Pipeline, yamlBytes []byte, wantPlanName string, wantPlanVersion uint32) {
 	t.Helper()
 
 	engineJSON, goHash := hashPipelineOutput(t, pipeline, yamlBytes)
@@ -115,10 +108,10 @@ func assertIdentityMatchesAcrossTheWire(t *testing.T, pipeline *config.Pipeline,
 		midID  = "00000000-0000-0000-0000-000000000002"
 		leafID = "00000000-0000-0000-0000-000000000003"
 	)
-	require.NoError(t, client.CreateTree(ctx, structure, "unilevel"))
-	require.NoError(t, seedRoot(ctx, client, structure, rootID, 100))
-	require.NoError(t, seedNode(ctx, client, structure, midID, rootID, rootID, 200))
-	require.NoError(t, seedNode(ctx, client, structure, leafID, midID, midID, 300))
+	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
+	require.NoError(t, seedRoot(ctx, client, savedTree, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, savedTree, midID, rootID, rootID, 200))
+	require.NoError(t, seedNode(ctx, client, savedTree, leafID, midID, midID, 300))
 
 	snapshot := DistributorSnapshotDTO{
 		Rank:             "Associate",
@@ -126,8 +119,7 @@ func assertIdentityMatchesAcrossTheWire(t *testing.T, pipeline *config.Pipeline,
 		Status:           "active",
 		HasOrderInPeriod: true,
 	}
-	result, err := client.CalculateUnilevel(ctx, CalculateUnilevelRequest{
-		StructureName: structure,
+	result, err := client.CalculateUnilevel(ctx, resolvedAs(t, SavedUnilevelTree), firstPlanID, CalculateUnilevelRequest{
 		Snapshots: map[string]DistributorSnapshotDTO{
 			rootID: snapshot,
 			midID:  snapshot,

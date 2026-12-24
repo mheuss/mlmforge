@@ -146,10 +146,11 @@ flowchart TD
     calc["op: calculate_unilevel"]
     rp{"require_plan"}
     noplan["NO_PLAN"]
-    params["parse params:<br/>structure name,<br/>snapshots, volume"]
+    params["parse params:<br/>structure, plan_structure_id,<br/>snapshots, volume"]
     reqtree{"require_unilevel_tree"}
-    find{"find_unilevel_structure<br/>by name in the plan"}
     snf["STRUCTURE_NOT_FOUND"]
+    find{"find_unilevel_structure<br/>by ID in the plan"}
+    psnf["PLAN_STRUCTURE_NOT_FOUND"]
     cu["calculate_unilevel<br/>commission/unilevel.rs"]
     prep["prep: build_rank_ordinals,<br/>evaluate_eligibility,<br/>build_pass_up_context"]
     cfgw["LevelWalkConfig"]
@@ -165,8 +166,9 @@ flowchart TD
     rp -- "none loaded" --> noplan
     rp -- "found" --> params
     params --> reqtree
-    reqtree --> find
-    find -- "no match" --> snf
+    reqtree -- "not held" --> snf
+    reqtree -- "held, unilevel" --> find
+    find -- "no match" --> psnf
     find -- "match" --> cu
 
     store -.-> rp
@@ -182,7 +184,7 @@ flowchart TD
     classDef err fill:#7a2e2e,stroke:#521f1f,color:#fff
     classDef work fill:#2d6a4f,stroke:#1b4332,color:#fff
     class val,rp,reqtree,find gate
-    class perr,noplan,snf err
+    class perr,noplan,snf,psnf err
     class cu,prep,cfgw,walk,sort,out work
 ```
 

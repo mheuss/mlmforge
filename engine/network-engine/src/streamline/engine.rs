@@ -4577,7 +4577,6 @@ mod tests {
         }
         let user = test_uuid;
 
-        // Stream 1 holds 1, 2 and 3 from the top. Stream 2 holds 1.
         let sound = || {
             let mut engine = chain_of(&[(2, 1), (3, 2)]);
             engine.create_stream(test_uuid(1), 1010);

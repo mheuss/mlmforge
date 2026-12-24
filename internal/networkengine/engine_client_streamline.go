@@ -26,7 +26,7 @@ type StreamStep struct {
 	UserID        string
 	UserIDs       []string
 	SponsorID     *string // nil is sent as null
-	OwnerID       *string // nil is sent as null
+	OwnerID       *string // nil is sent as null on set_owner, and refused on open_streams
 	StreamID      uint32
 	StreamIDs     []uint32
 	FirstStreamID uint32
@@ -72,7 +72,7 @@ func (s *StreamStep) wireFields() ([]streamStepField, error) {
 	}
 }
 
-// MarshalJSON writes the fields the step's kind takes, null ones included, and refuses a missing ID that kind needs.
+// MarshalJSON writes the fields the step's kind takes, null ones included. It refuses an open_streams step with no owner.
 func (s StreamStep) MarshalJSON() ([]byte, error) {
 	s.UserIDs, s.StreamIDs = nonNilList(s.UserIDs), nonNilList(s.StreamIDs)
 	fields, err := s.wireFields()

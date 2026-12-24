@@ -3,6 +3,8 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::error::BoardPlanError;
+
 /// A single board in the board plan.
 ///
 /// Positions are stored as a flat BFS-ordered array. Index 0 is the
@@ -41,8 +43,25 @@ impl Board {
         parent_board_id: Option<Uuid>,
         seq: u64,
     ) -> Self {
+        Self::with_id(
+            Uuid::new_v4(),
+            total_positions,
+            timestamp,
+            parent_board_id,
+            seq,
+        )
+    }
+
+    /// Creates a new empty board with the given ID.
+    pub(super) fn with_id(
+        id: Uuid,
+        total_positions: usize,
+        timestamp: i64,
+        parent_board_id: Option<Uuid>,
+        seq: u64,
+    ) -> Self {
         Self {
-            id: Uuid::new_v4(),
+            id,
             positions: vec![None; total_positions],
             created_at: timestamp,
             seq,
@@ -72,6 +91,24 @@ impl Board {
     pub fn members(&self) -> Vec<Uuid> {
         self.positions.iter().filter_map(|p| *p).collect()
     }
+}
+
+/// Refuses a width outside 2-5 or a height outside 1-4.
+pub(super) fn check_dimensions(width: u8, height: u8) -> Result<(), BoardPlanError> {
+    let refuse = |reason: String| {
+        Err(BoardPlanError::InvalidDimensions {
+            width,
+            height,
+            reason,
+        })
+    };
+    if !(2..=5).contains(&width) {
+        return refuse(format!("width must be 2-5 (got {width})"));
+    }
+    if !(1..=4).contains(&height) {
+        return refuse(format!("height must be 1-4 (got {height})"));
+    }
+    Ok(())
 }
 
 /// Computes the total number of positions in a complete tree with

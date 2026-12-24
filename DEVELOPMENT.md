@@ -317,7 +317,7 @@ Full document: [`content/design-rationale/017-commission-calculation-architectur
 
 Full document: [`content/design-rationale/018-config-pipeline.md`](content/design-rationale/018-config-pipeline.md)
 
-**Summary:** The Go validation pipeline runs five stages in order: JSON Schema validation, YAML unmarshal, commission resolution (two-pass parsing by structure type), business-rule validation (with error/warning severity), and structural translation to Rust-compatible JSON. A `Commission` marker interface provides compile-time safety for the six commission types.
+**Summary:** The Go validation pipeline runs five stages in order: JSON Schema validation, YAML unmarshal, commission resolution (two-pass parsing by structure type), business-rule validation (with error/warning severity), and structural translation to Rust-compatible JSON. A `Commission` marker interface provides compile-time safety for the seven commission types.
 
 ### ADR-019: NDJSON Protocol
 

@@ -16,7 +16,7 @@ import (
 	"github.com/mlmforge/mlmforge/internal/config"
 )
 
-const historyStructure = "StreamTest"
+const historyStructure = savedTree
 
 var absentSponsor = testUserUUID(9999)
 

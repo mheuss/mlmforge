@@ -2,7 +2,9 @@ use std::collections::HashMap;
 
 use network_engine::commission::{DistributorSnapshot, VolumeSource, calculate_streamline};
 use network_engine::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
-use network_engine::config::{CompensationPlan, StreamlineStructureConfig, StructureConfig};
+use network_engine::config::{
+    CompensationPlan, PlanStructureId, StreamlineStructureConfig, StructureConfig,
+};
 use network_engine::serde_helpers::null_as_empty;
 use network_engine::streamline::StreamlineEngine;
 use network_engine::streamline::engine::{MAX_STREAM_ALLOWANCE, StreamlineConfig};
@@ -10,7 +12,8 @@ use uuid::Uuid;
 
 use super::common::{
     extract_structure_name, parse_params, parse_params_as, parse_u32_param, parse_uuid,
-    refuse_unusable, require_plan, require_plan_identity, tree_exists_message,
+    plan_structure_not_found, refuse_unusable, require_plan, require_plan_identity,
+    tree_exists_message,
 };
 use crate::protocol::{Request, Response};
 use crate::state::{TreeInstance, WorkerState};
@@ -487,17 +490,13 @@ pub(crate) fn handle_get_streamline(state: &WorkerState, request: &Request) -> R
     }
 }
 
-/// Resolves a streamline structure by name from a validated plan.
-///
-/// Co-located with its only caller, next to the other streamline lookups
-/// (`get_streamline_ref`, `get_streamline_mut`), rather than in `commission.rs`
-/// where its five siblings live private to that module.
-fn find_streamline_structure<'a>(
-    plan: &'a CompensationPlan,
-    name: &str,
-) -> Option<&'a StreamlineStructureConfig> {
+/// Finds a streamline structure in a plan by its ID.
+fn find_streamline_structure(
+    plan: &CompensationPlan,
+    id: PlanStructureId,
+) -> Option<&StreamlineStructureConfig> {
     plan.structures.iter().find_map(|s| match s {
-        StructureConfig::Streamline(c) if c.name == name => Some(c),
+        StructureConfig::Streamline(c) if c.id == id => Some(c),
         _ => None,
     })
 }
@@ -535,8 +534,8 @@ pub(crate) fn handle_calculate_streamline(state: &WorkerState, request: &Request
 
     #[derive(serde::Deserialize)]
     struct Params {
-        #[serde(rename = "structure")]
-        structure_name: String,
+        structure: String,
+        plan_structure_id: PlanStructureId,
         #[serde(deserialize_with = "null_as_empty")]
         snapshots: HashMap<Uuid, DistributorSnapshot>,
         #[serde(deserialize_with = "null_as_empty")]
@@ -550,20 +549,15 @@ pub(crate) fn handle_calculate_streamline(state: &WorkerState, request: &Request
         }
     };
 
-    let engine = match get_streamline_ref(state, &params.structure_name, &request.id) {
+    let engine = match get_streamline_ref(state, &params.structure, &request.id) {
         Ok(e) => e,
         Err(resp) => return resp,
     };
 
-    let structure = match find_streamline_structure(plan, &params.structure_name) {
+    let id = params.plan_structure_id;
+    let structure = match find_streamline_structure(plan, id) {
         Some(s) => s,
-        None => {
-            return Response::error(
-                request.id.clone(),
-                "STRUCTURE_NOT_FOUND",
-                format!("no streamline structure named '{}'", params.structure_name),
-            );
-        }
+        None => return plan_structure_not_found(plan, id, "streamline", &request.id),
     };
 
     match calculate_streamline(

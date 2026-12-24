@@ -72,7 +72,7 @@ func TestObservabilityEndToEnd(t *testing.T) {
 
 	ctx := context.Background()
 	const (
-		structure = "Test"
+		structure = savedTree
 		root      = "00000000-0000-0000-0000-000000000001"
 		mid       = "00000000-0000-0000-0000-000000000002"
 		leaf      = "00000000-0000-0000-0000-000000000003"
@@ -97,8 +97,7 @@ func TestObservabilityEndToEnd(t *testing.T) {
 	})
 	tracedCtx := trace.ContextWithSpanContext(ctx, sc)
 
-	result, err := client.CalculateUnilevel(tracedCtx, CalculateUnilevelRequest{
-		StructureName: structure,
+	result, err := client.CalculateUnilevel(tracedCtx, resolvedAs(t, SavedUnilevelTree), firstPlanID, CalculateUnilevelRequest{
 		Snapshots: map[string]DistributorSnapshotDTO{
 			root: {Rank: "member", PersonalVolume: dec.MustParse("100"), Status: "active", HasOrderInPeriod: true},
 			mid:  {Rank: "member", PersonalVolume: dec.MustParse("100"), Status: "active", HasOrderInPeriod: true},

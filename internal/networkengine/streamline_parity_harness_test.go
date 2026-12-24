@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mlmforge/mlmforge/internal/dec"
@@ -309,7 +310,7 @@ func (p *parityRun) read(engine *EngineClient) (*StreamlineState, CommissionCalc
 	if err != nil {
 		return nil, CommissionCalculationResultDTO{}, err
 	}
-	req := CalculateStreamlineRequest{StructureName: historyStructure, Snapshots: map[string]DistributorSnapshotDTO{}, Volume: []VolumeSourceDTO{}}
+	req := CalculateStreamlineRequest{Snapshots: map[string]DistributorSnapshotDTO{}, Volume: []VolumeSourceDTO{}}
 	seats := seatsByPerson(state)
 	for i, person := range p.people {
 		// Low volume keeps some people from qualifying.
@@ -322,7 +323,13 @@ func (p *parityRun) read(engine *EngineClient) (*StreamlineState, CommissionCalc
 			req.Volume = append(req.Volume, VolumeSourceDTO{SourceID: person, CVAmount: dec.MustParse(fmt.Sprint(100 + 7*i))})
 		}
 	}
-	pay, err := engine.CalculateStreamline(context.Background(), req)
+	structures, err := NewResolvedStructures(ResolvedStructure{
+		PlanID: firstPlanID, Name: "StreamTest", SavedID: uuid.MustParse(historyStructure), SavedKind: SavedStreamline,
+	})
+	if err != nil {
+		return nil, CommissionCalculationResultDTO{}, err
+	}
+	pay, err := engine.CalculateStreamline(context.Background(), structures, firstPlanID, req)
 	return state, pay, err
 }
 

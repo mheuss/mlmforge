@@ -7,66 +7,66 @@ use network_engine::commission::{
 };
 use network_engine::config::{
     BinaryStructureConfig, CompensationPlan, GenerationStructureConfig, MatrixStructureConfig,
-    StairstepStructureConfig, StructureConfig, UnilevelStructureConfig,
+    PlanStructureId, StairstepStructureConfig, StructureConfig, UnilevelStructureConfig,
 };
 use network_engine::serde_helpers::null_as_empty;
 use uuid::Uuid;
 
 use super::common::{
-    parse_params_as, require_binary_tree, require_matrix_tree, require_plan, require_plan_identity,
-    require_unilevel_tree,
+    parse_params_as, plan_structure_not_found, require_binary_tree, require_matrix_tree,
+    require_plan, require_plan_identity, require_unilevel_tree,
 };
 use crate::protocol::{Request, Response};
 use crate::state::WorkerState;
 
 // --- Structure config finders ---
 
-fn find_unilevel_structure<'a>(
-    plan: &'a CompensationPlan,
-    name: &str,
-) -> Option<&'a UnilevelStructureConfig> {
+fn find_unilevel_structure(
+    plan: &CompensationPlan,
+    id: PlanStructureId,
+) -> Option<&UnilevelStructureConfig> {
     plan.structures.iter().find_map(|s| match s {
-        StructureConfig::Unilevel(u) if u.name == name => Some(u),
+        StructureConfig::Unilevel(u) if u.id == id => Some(u),
         _ => None,
     })
 }
 
-fn find_generation_structure<'a>(
-    plan: &'a CompensationPlan,
-    name: &str,
-) -> Option<&'a GenerationStructureConfig> {
+fn find_generation_structure(
+    plan: &CompensationPlan,
+    id: PlanStructureId,
+) -> Option<&GenerationStructureConfig> {
     plan.structures.iter().find_map(|s| match s {
-        StructureConfig::Generation(g) if g.name == name => Some(g),
+        StructureConfig::Generation(g) if g.id == id => Some(g),
         _ => None,
     })
 }
 
-fn find_binary_structure<'a>(
-    plan: &'a CompensationPlan,
-    name: &str,
-) -> Option<&'a BinaryStructureConfig> {
+fn find_binary_structure(
+    plan: &CompensationPlan,
+    id: PlanStructureId,
+) -> Option<&BinaryStructureConfig> {
     plan.structures.iter().find_map(|s| match s {
-        StructureConfig::Binary(b) if b.name == name => Some(b),
+        StructureConfig::Binary(b) if b.id == id => Some(b),
         _ => None,
     })
 }
 
-fn find_matrix_structure<'a>(
-    plan: &'a CompensationPlan,
-    name: &str,
-) -> Option<&'a MatrixStructureConfig> {
+fn find_matrix_structure(
+    plan: &CompensationPlan,
+    id: PlanStructureId,
+) -> Option<&MatrixStructureConfig> {
     plan.structures.iter().find_map(|s| match s {
-        StructureConfig::Matrix(m) if m.name == name => Some(m),
+        StructureConfig::Matrix(m) if m.id == id => Some(m),
         _ => None,
     })
 }
 
-fn find_stairstep_structure<'a>(
-    plan: &'a CompensationPlan,
-    name: &str,
-) -> Option<&'a StairstepStructureConfig> {
+fn find_stairstep_structure(
+    plan: &CompensationPlan,
+    id: PlanStructureId,
+) -> Option<&StairstepStructureConfig> {
     plan.structures.iter().find_map(|s| match s {
-        StructureConfig::Stairstep(st) if st.name == name => Some(st),
+        StructureConfig::Stairstep(st) if st.id == id => Some(st),
         _ => None,
     })
 }
@@ -76,8 +76,8 @@ fn find_stairstep_structure<'a>(
 /// Request parameters for calculating unilevel commissions.
 #[derive(serde::Deserialize)]
 struct CalculateUnilevelParams {
-    #[serde(rename = "structure")]
-    structure_name: String,
+    structure: String,
+    plan_structure_id: PlanStructureId,
     #[serde(deserialize_with = "null_as_empty")]
     snapshots: HashMap<Uuid, DistributorSnapshot>,
     #[serde(deserialize_with = "null_as_empty")]
@@ -87,8 +87,8 @@ struct CalculateUnilevelParams {
 /// Request parameters for calculating generation commissions.
 #[derive(serde::Deserialize)]
 struct CalculateGenerationParams {
-    #[serde(rename = "structure")]
-    structure_name: String,
+    structure: String,
+    plan_structure_id: PlanStructureId,
     #[serde(deserialize_with = "null_as_empty")]
     snapshots: HashMap<Uuid, DistributorSnapshot>,
     #[serde(deserialize_with = "null_as_empty")]
@@ -98,8 +98,8 @@ struct CalculateGenerationParams {
 /// Request parameters for calculating binary pairing commissions.
 #[derive(serde::Deserialize)]
 struct CalculateBinaryPairingParams {
-    #[serde(rename = "structure")]
-    structure_name: String,
+    structure: String,
+    plan_structure_id: PlanStructureId,
     #[serde(deserialize_with = "null_as_empty")]
     snapshots: HashMap<Uuid, DistributorSnapshot>,
     #[serde(deserialize_with = "null_as_empty")]
@@ -113,8 +113,8 @@ struct CalculateBinaryPairingParams {
 /// Request parameters for calculating matrix commissions.
 #[derive(serde::Deserialize)]
 struct CalculateMatrixParams {
-    #[serde(rename = "structure")]
-    structure_name: String,
+    structure: String,
+    plan_structure_id: PlanStructureId,
     #[serde(deserialize_with = "null_as_empty")]
     snapshots: HashMap<Uuid, DistributorSnapshot>,
     #[serde(deserialize_with = "null_as_empty")]
@@ -124,8 +124,8 @@ struct CalculateMatrixParams {
 /// Request parameters for calculating stairstep commissions.
 #[derive(serde::Deserialize)]
 struct CalculateStairstepParams {
-    #[serde(rename = "structure")]
-    structure_name: String,
+    structure: String,
+    plan_structure_id: PlanStructureId,
     #[serde(deserialize_with = "null_as_empty")]
     snapshots: HashMap<Uuid, DistributorSnapshot>,
     #[serde(deserialize_with = "null_as_empty")]
@@ -156,19 +156,14 @@ pub(crate) fn handle_calculate_unilevel(state: &WorkerState, request: &Request) 
             return Response::error(request.id.clone(), "INVALID_PARAMS", e);
         }
     };
-    let tree = match require_unilevel_tree(state, &params.structure_name, &request.id) {
+    let tree = match require_unilevel_tree(state, &params.structure, &request.id) {
         Ok(t) => t,
         Err(resp) => return resp,
     };
-    let structure = match find_unilevel_structure(plan, &params.structure_name) {
+    let id = params.plan_structure_id;
+    let structure = match find_unilevel_structure(plan, id) {
         Some(s) => s,
-        None => {
-            return Response::error(
-                request.id.clone(),
-                "STRUCTURE_NOT_FOUND",
-                format!("no unilevel structure named '{}'", params.structure_name),
-            );
-        }
+        None => return plan_structure_not_found(plan, id, "unilevel", &request.id),
     };
 
     match calculate_unilevel(
@@ -199,19 +194,14 @@ pub(crate) fn handle_calculate_generation(state: &WorkerState, request: &Request
             return Response::error(request.id.clone(), "INVALID_PARAMS", e);
         }
     };
-    let tree = match require_unilevel_tree(state, &params.structure_name, &request.id) {
+    let tree = match require_unilevel_tree(state, &params.structure, &request.id) {
         Ok(t) => t,
         Err(resp) => return resp,
     };
-    let structure = match find_generation_structure(plan, &params.structure_name) {
+    let id = params.plan_structure_id;
+    let structure = match find_generation_structure(plan, id) {
         Some(s) => s,
-        None => {
-            return Response::error(
-                request.id.clone(),
-                "STRUCTURE_NOT_FOUND",
-                format!("no generation structure named '{}'", params.structure_name),
-            );
-        }
+        None => return plan_structure_not_found(plan, id, "generation", &request.id),
     };
 
     match calculate_generation(
@@ -238,19 +228,14 @@ pub(crate) fn handle_calculate_binary_pairing(state: &WorkerState, request: &Req
             return Response::error(request.id.clone(), "INVALID_PARAMS", e);
         }
     };
-    let tree = match require_binary_tree(state, &params.structure_name, &request.id) {
+    let tree = match require_binary_tree(state, &params.structure, &request.id) {
         Ok(t) => t,
         Err(resp) => return resp,
     };
-    let structure = match find_binary_structure(plan, &params.structure_name) {
+    let id = params.plan_structure_id;
+    let structure = match find_binary_structure(plan, id) {
         Some(s) => s,
-        None => {
-            return Response::error(
-                request.id.clone(),
-                "STRUCTURE_NOT_FOUND",
-                format!("no binary structure named '{}'", params.structure_name),
-            );
-        }
+        None => return plan_structure_not_found(plan, id, "binary", &request.id),
     };
 
     match calculate_binary_pairing(
@@ -292,19 +277,14 @@ pub(crate) fn handle_calculate_matrix(state: &WorkerState, request: &Request) ->
             return Response::error(request.id.clone(), "INVALID_PARAMS", e);
         }
     };
-    let tree = match require_matrix_tree(state, &params.structure_name, &request.id) {
+    let tree = match require_matrix_tree(state, &params.structure, &request.id) {
         Ok(t) => t,
         Err(resp) => return resp,
     };
-    let structure = match find_matrix_structure(plan, &params.structure_name) {
+    let id = params.plan_structure_id;
+    let structure = match find_matrix_structure(plan, id) {
         Some(s) => s,
-        None => {
-            return Response::error(
-                request.id.clone(),
-                "STRUCTURE_NOT_FOUND",
-                format!("no matrix structure named '{}'", params.structure_name),
-            );
-        }
+        None => return plan_structure_not_found(plan, id, "matrix", &request.id),
     };
 
     match calculate_matrix(
@@ -336,19 +316,14 @@ pub(crate) fn handle_calculate_stairstep(state: &WorkerState, request: &Request)
         }
     };
     // Stairstep operates on a unilevel tree, so reuse require_unilevel_tree.
-    let tree = match require_unilevel_tree(state, &params.structure_name, &request.id) {
+    let tree = match require_unilevel_tree(state, &params.structure, &request.id) {
         Ok(t) => t,
         Err(resp) => return resp,
     };
-    let structure = match find_stairstep_structure(plan, &params.structure_name) {
+    let id = params.plan_structure_id;
+    let structure = match find_stairstep_structure(plan, id) {
         Some(s) => s,
-        None => {
-            return Response::error(
-                request.id.clone(),
-                "STRUCTURE_NOT_FOUND",
-                format!("no stairstep structure named '{}'", params.structure_name),
-            );
-        }
+        None => return plan_structure_not_found(plan, id, "stairstep", &request.id),
     };
 
     match calculate_stairstep(

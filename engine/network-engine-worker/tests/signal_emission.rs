@@ -86,7 +86,7 @@ fn engine_warning_surfaces_as_signal_with_trace_context() {
     // Calculate with a trace context on the request. Empty volume still reaches
     // the compression-config warning during walk setup.
     let request = format!(
-        r#"{{"id":"calc","op":"calculate_unilevel","trace_id":"{}","span_id":"{}","params":{{"structure":"{}","snapshots":{{}},"volume":[]}}}}"#,
+        r#"{{"id":"calc","op":"calculate_unilevel","trace_id":"{}","span_id":"{}","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[]}}}}"#,
         TRACE_ID, SPAN_ID, STRUCTURE
     );
     let lines = common::send_collect(&mut child, &request);

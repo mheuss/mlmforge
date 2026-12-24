@@ -99,7 +99,7 @@ func TestRankDriver_GuardAfterStart(t *testing.T) {
 	require.NoError(t, err)
 
 	asOf := time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC)
-	_, err = driver.EvaluatePeriod(context.Background(), asOf)
+	_, err = driver.EvaluatePeriod(context.Background(), resolvedAs(t, SavedUnilevelTree), asOf)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "before the plan start")
 }
@@ -153,7 +153,7 @@ func TestRankDriver_EvaluatePeriod_BuildsAxisAndPersists(t *testing.T) {
 	driver, err := NewRankDriver(client, store, monthlyWindowPlan("2026-01-01", 2), provider)
 	require.NoError(t, err)
 
-	result, err := driver.EvaluatePeriod(ctx, time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
+	result, err := driver.EvaluatePeriod(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -162,6 +162,7 @@ func TestRankDriver_EvaluatePeriod_BuildsAxisAndPersists(t *testing.T) {
 	assert.Equal(t, []string{"2026-05", "2026-04"}, sent.HistoryWindow) // DESC
 	require.NotNil(t, sent.History[userA]["2026-05"])
 	assert.Equal(t, uint16(3), *sent.History[userA]["2026-05"])
+	assert.Contains(t, string(mock.lastParams), sentStructures)
 
 	rows, err := store.GetByPeriod(ctx, "2026-06")
 	require.NoError(t, err)
@@ -185,7 +186,7 @@ func TestRankDriver_EvaluatePeriod_NoGatePlanSendsNoHistory(t *testing.T) {
 	driver, err := NewRankDriver(client, store, monthlyNoGatePlan("2026-01-01"), provider)
 	require.NoError(t, err)
 
-	_, err = driver.EvaluatePeriod(ctx, time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
+	_, err = driver.EvaluatePeriod(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 
 	var sent EvaluateRanksRequest
@@ -223,7 +224,7 @@ func TestRankDriver_EvaluatePeriod_UnknownPeriodSendsEmptyNotNull(t *testing.T) 
 	driver, err := NewRankDriver(client, store, monthlyNoGatePlan("2026-01-01"), provider)
 	require.NoError(t, err)
 
-	_, err = driver.EvaluatePeriod(ctx, time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
+	_, err = driver.EvaluatePeriod(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 
 	// nil must normalize to empty {} / [], never null. Since HEU-626 the worker
@@ -258,7 +259,7 @@ func TestRankDriver_EvaluatePeriod_NilActiveProductsSendsEmptyNotNull(t *testing
 	driver, err := NewRankDriver(client, store, monthlyNoGatePlan("2026-01-01"), provider)
 	require.NoError(t, err)
 
-	_, err = driver.EvaluatePeriod(ctx, time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
+	_, err = driver.EvaluatePeriod(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 
 	params := string(mock.lastParams)
@@ -283,7 +284,7 @@ func TestRankDriver_EvaluatePeriod_DoesNotMutateProviderInputs(t *testing.T) {
 	driver, err := NewRankDriver(client, store, monthlyNoGatePlan("2026-01-01"), provider)
 	require.NoError(t, err)
 
-	_, err = driver.EvaluatePeriod(ctx, time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
+	_, err = driver.EvaluatePeriod(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 
 	// The driver normalizes a copy, not the provider's stored map. Re-fetch and
@@ -309,7 +310,7 @@ func TestRankDriver_EvaluatePeriod_BadDistributorIDErrors(t *testing.T) {
 	driver, err := NewRankDriver(client, store, monthlyNoGatePlan("2026-01-01"), provider)
 	require.NoError(t, err)
 
-	_, err = driver.EvaluatePeriod(ctx, time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
+	_, err = driver.EvaluatePeriod(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "nope")
 
@@ -373,7 +374,7 @@ func TestRankDriver_Backfill_Accumulates(t *testing.T) {
 	driver, err := NewRankDriver(client, store, monthlyWindowPlan("2026-01-01", 2), provider)
 	require.NoError(t, err)
 
-	err = driver.Backfill(ctx, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC))
+	err = driver.Backfill(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 
 	// lastParams holds the final (2026-03) request. Its axis is the two prior
@@ -384,6 +385,7 @@ func TestRankDriver_Backfill_Accumulates(t *testing.T) {
 	assert.Equal(t, []string{"2026-02", "2026-01"}, sent.HistoryWindow) // DESC
 	require.NotNil(t, sent.History[userA]["2026-02"])
 	require.NotNil(t, sent.History[userA]["2026-01"])
+	assert.Contains(t, string(mock.lastParams), sentStructures)
 
 	for _, periodID := range []string{"2026-01", "2026-02", "2026-03"} {
 		rows, err := store.GetByPeriod(ctx, periodID)
@@ -402,7 +404,7 @@ func TestRankDriver_Backfill_InvertedRangeErrors(t *testing.T) {
 	driver, err := NewRankDriver(client, store, monthlyWindowPlan("2026-01-01", 2), provider)
 	require.NoError(t, err)
 
-	err = driver.Backfill(ctx, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	err = driver.Backfill(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "empty backfill range")
 }
@@ -419,7 +421,7 @@ func TestRankDriver_Backfill_SamePeriodInvertedRangeErrors(t *testing.T) {
 
 	// from and to land in the same month, but from is the later civil date. The
 	// inverted range must be rejected, not silently evaluated as a single period.
-	err = driver.Backfill(ctx, time.Date(2026, 1, 25, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC))
+	err = driver.Backfill(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 1, 25, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "empty backfill range")
 }
@@ -434,7 +436,7 @@ func TestRankDriver_Backfill_PreStartErrors(t *testing.T) {
 	driver, err := NewRankDriver(client, store, monthlyWindowPlan("2026-03-01", 2), provider)
 	require.NoError(t, err)
 
-	err = driver.Backfill(ctx, time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC))
+	err = driver.Backfill(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "before the plan start")
 }
@@ -459,7 +461,7 @@ func TestRankDriver_Backfill_FailStop(t *testing.T) {
 	driver, err := NewRankDriver(client, store, monthlyWindowPlan("2026-01-01", 2), provider)
 	require.NoError(t, err)
 
-	err = driver.Backfill(ctx, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC))
+	err = driver.Backfill(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "2026-02")
 
@@ -483,7 +485,7 @@ func TestRankDriver_Backfill_SamePeriodEvaluatesOnce(t *testing.T) {
 	require.NoError(t, err)
 
 	// from and to land in the same month, so the range is exactly one period.
-	err = driver.Backfill(ctx, time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 25, 0, 0, 0, 0, time.UTC))
+	err = driver.Backfill(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 25, 0, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, transport.calls) // evaluated exactly once (design BR4)
@@ -512,7 +514,7 @@ func TestRankDriver_Backfill_FailStopOnStoreWrite(t *testing.T) {
 	// The engine call for 2026-02 succeeds but its persistence fails, so
 	// EvaluateRanks's partial-success contract surfaces an error and the run
 	// fail-stops before evaluating 2026-03 (design NFR3).
-	err = driver.Backfill(ctx, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC))
+	err = driver.Backfill(ctx, resolvedAs(t, SavedUnilevelTree), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "2026-02")
 

@@ -12,7 +12,14 @@ When this decision was made, five of the seven handlers read both from `WorkerSt
 
 Commission handlers read the plan and the structure config from `WorkerState`. Never from request params.
 
-A handler resolves its structure by name from the loaded plan. Request params carry only per-calculation data, such as the structure name, the distributor snapshots, and the volume. Binary pairing also takes `carry_forward` and `ownership`, neither of which is policy config.
+A handler finds its structure's config in the loaded plan by the plan structure's `id`. Each request names two things (MLM-774):
+
+- `structure` is the name the worker holds the tree, streamline or board structure under. For a saved tree, that is its UUID.
+- `plan_structure_id` is the `id` of the plan entry that holds the settings.
+
+The worker does not store which one goes with which. The caller says so on every request. A plan entry's name plays no part in the lookup. Renaming it changes nothing here.
+
+Request params carry only per-calculation data, such as those two values, the distributor snapshots, and the volume. Binary pairing also takes `carry_forward` and `ownership`, neither of which is policy config.
 
 ## The Reasoning
 
@@ -28,9 +35,11 @@ So "valid by construction" is a claim about the plan, not about all of `WorkerSt
 
 **The type system cannot help while config rides the request.** `StreamlineCommissionConfig::validate` is private to `network-engine`. The worker is a different crate. Validating a bare structure config from a handler would have required widening that API, which adds a second way to do the same thing.
 
-**Named lookup removes a whole error class.** When a handler resolves its structure by name from the plan, a mismatch between the requested structure and the supplied config cannot be expressed. The streamline handler previously carried an explicit equality check for exactly that case. Named lookup made the check unnecessary.
+**Lookup in the plan removes a whole error class.** A handler finds its config in the plan by ID. No calculation request supplies a config, so there is no supplied config to disagree with the structure. The streamline handler previously carried an explicit equality check for exactly that case. Lookup in the plan made the check unnecessary.
 
-The class it removes is config-versus-structure mismatch. It does not cover data-versus-structure mismatch. Board cycle events carry no structure or plan identity, so a caller can still submit events produced under one board structure while naming another, and get the second one's rates applied to the first one's events. HEU-614 tracks that.
+The class it removes is config-versus-structure mismatch. It does not cover a tree paired with the wrong plan structure. The worker checks that the tree is of a kind the calculation can walk. It cannot tell whether that tree belongs to that plan structure. In Go, the pairs come from one `ResolvedStructures` value.
+
+It does not cover data-versus-structure mismatch either. Board cycle events carry no structure or plan identity. A caller can still submit events produced under one board structure while naming another. The second one's rates then apply to the first one's events. HEU-614 tracks that.
 
 **The guard the gate restores is narrower than it sounds.** `BoardPlanConfig::validate` checks one thing: `cycle_commission` is non-negative. Decimal values cannot be NaN or infinite, so there is no non-finite case to check.
 
@@ -53,8 +62,9 @@ A second trigger: if a genuine what-if or preview use case appears, where a call
 ## What This Means
 
 - All seven commission handlers call `require_plan` before reading params.
-- Each has a `find_*_structure` helper that resolves its structure by name from the loaded plan.
-- Missing plan returns `NO_PLAN`. Missing structure returns `STRUCTURE_NOT_FOUND`. Both predate this decision and are already in decision 019.
+- Each has a `find_*_structure` helper that finds its structure's config in the loaded plan by ID.
+- A missing plan returns `NO_PLAN`. `PLAN_STRUCTURE_NOT_FOUND` is the code for an ID that the plan does not have, or has under another type. A rank above the lowest that names a structure the plan does not have gets it too. A tree or streamline that the worker does not hold returns `STRUCTURE_NOT_FOUND`. Decision 019 lists all three.
+- When the tree and the ID are both wrong, a `calculate_*` operation reports the tree. `evaluate_ranks` checks the IDs in `structures` first, even when the tree is unusable. `board_calculate_commissions` does not look the board up. It reports the ID. That operation makes one exception. A `structure` that the worker has marked unusable gets `TREE_UNUSABLE` first.
 - Callers call `load_plan` before any `calculate_*` operation.
 - No `calculate_*` request carries a plan or a structure config.
 - Go has no per-structure config DTOs. The plan travels once, as raw JSON, through `LoadPlan`.

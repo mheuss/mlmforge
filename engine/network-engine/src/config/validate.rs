@@ -313,19 +313,6 @@ impl CompensationPlan {
 
     /// Reject two structures that share a name.
     ///
-    /// Structure lookup is by name and takes the first match, so duplicate
-    /// names make the payout depend on plan ordering. Go already rejects this
-    /// in `validateStructureNames` (internal/config/rules.go). The engine
-    /// repeats the check because it is its own trust boundary: a direct caller
-    /// that skips the Go pipeline would otherwise load an ambiguous plan.
-    ///
-    /// The rule is uniqueness across the whole plan, not within a structure
-    /// type. Two structures named `X`, one unilevel and one streamline, each
-    /// resolve through their own lookup helper and would never collide at
-    /// calculate time, but Go rejects that pair and the two layers have to
-    /// agree on what a valid plan is. Names are compared exactly, also matching
-    /// Go.
-    ///
     /// Runs before the per-structure loop so that every later error, which
     /// names the structure it came from, points at exactly one structure.
     fn check_unique_structure_names(&self) -> Result<(), String> {
@@ -391,7 +378,8 @@ impl StructureConfig {
         result.map_err(|e| format!("structure '{name}': {e}"))
     }
 
-    fn name(&self) -> &str {
+    /// The structure's name in the plan.
+    pub fn name(&self) -> &str {
         match self {
             StructureConfig::Unilevel(c) => &c.name,
             StructureConfig::Binary(c) => &c.name,
@@ -403,7 +391,8 @@ impl StructureConfig {
         }
     }
 
-    fn id(&self) -> PlanStructureId {
+    /// The structure's permanent ID.
+    pub fn id(&self) -> PlanStructureId {
         match self {
             StructureConfig::Unilevel(c) => c.id,
             StructureConfig::Binary(c) => c.id,
@@ -1272,11 +1261,6 @@ mod tests {
 
     #[test]
     fn plan_rejects_duplicate_structure_names() {
-        // Structure lookup is by name and takes the first match, so two
-        // structures sharing a name make the payout depend on plan ordering.
-        // Go rejects this (validateStructureNames in internal/config/rules.go);
-        // the engine has to reject it too, or a direct engine caller that skips
-        // the Go pipeline loads an ambiguous plan.
         let mut plan = plan_with_structures(vec![named_streamline("main"), named_unilevel("main")]);
         assert!(plan.validate().is_err());
     }

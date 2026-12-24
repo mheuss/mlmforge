@@ -13,23 +13,16 @@ func (v1Sponsors) ChooseSponsor(v TreeView, _ SponsorHistory, recruitID string, 
 	if recruit.SponsorID == "" {
 		return "", fmt.Errorf("choose sponsor: recruit %s has no sponsor", recruitID)
 	}
-	var walked []string
-	seen := map[string]bool{recruitID: true}
-	for cur := recruit.SponsorID; cur != ""; {
-		if seen[cur] {
-			return "", fmt.Errorf("choose sponsor: the sponsor chain from %s reaches %s twice", recruitID, cur)
-		}
-		if !leaving[cur] {
-			return cur, nil
-		}
-		seen[cur] = true
-		walked = append(walked, cur)
-		n, ok := v.Node(cur)
-		if !ok {
-			return "", fmt.Errorf("choose sponsor: sponsor %s on the chain from %s is not in the view", cur, recruitID)
-		}
-		cur = n.SponsorID
+	sponsor, walked, err := nearestSurvivor(recruitID, recruit.SponsorID, leaving, func(id string) (string, bool) {
+		n, ok := v.Node(id)
+		return n.SponsorID, ok
+	})
+	if err != nil {
+		return "", err
 	}
-	return "", &PolicyRefusal{Code: policyCodeSponsorlessWithRecruits,
-		Message: fmt.Sprintf("recruit %s has no surviving sponsor; the leaving sponsors walked were %v", recruitID, walked)}
+	if sponsor == "" {
+		return "", &PolicyRefusal{Code: policyCodeSponsorlessWithRecruits,
+			Message: fmt.Sprintf("recruit %s has no surviving sponsor; the leaving sponsors walked were %v", recruitID, walked)}
+	}
+	return sponsor, nil
 }

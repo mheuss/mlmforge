@@ -52,7 +52,7 @@ func validateBusinessRules(plan *CompensationPlan) []ValidationError {
 	errs = append(errs, validateStreamlineCompanion(plan)...)
 	errs = append(errs, validateStreamlineCommission(plan)...)
 	errs = append(errs, validateCrossFieldRules(plan, ranks)...)
-	return errs
+	return limitErrors(errs)
 }
 
 // validatePeriod checks that start_date is present and is a valid YYYY-MM-DD

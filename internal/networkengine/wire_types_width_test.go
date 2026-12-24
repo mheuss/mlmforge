@@ -50,6 +50,9 @@ func TestWireTypesNarrowMirrors(t *testing.T) {
 		{"BoardCycleEarningDTO.CycleNumber", reflect.TypeFor[BoardCycleEarningDTO](), "CycleNumber", "uint32"},
 		{"BoardCommissionResultDTO.UpdatedCycleCounts", reflect.TypeFor[BoardCommissionResultDTO](), "UpdatedCycleCounts", "map[string]uint32"},
 		{"CalculateBoardCommissionsRequest.PeriodCycleCounts", reflect.TypeFor[CalculateBoardCommissionsRequest](), "PeriodCycleCounts", "map[string]uint32"},
+		{"BoardStep.Position", reflect.TypeFor[BoardStep](), "Position", "*uint32"},
+		{"boardPlanWire.Width", reflect.TypeFor[boardPlanWire](), "Width", "*uint8"},
+		{"boardPlanWire.Height", reflect.TypeFor[boardPlanWire](), "Height", "*uint8"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

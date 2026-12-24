@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use network_engine::board_plan::BoardPlanEngine;
+use network_engine::board_plan::{BoardPlanEngine, BoardSet};
 use network_engine::commission::{CalculationError, calculate_board_commissions};
 use network_engine::config::board_plan::BoardPlanConfig;
 use network_engine::config::{
@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::common::{
     extract_structure_name, parse_params, parse_params_as, parse_uuid, plan_structure_not_found,
-    refuse_unusable, require_plan,
+    refuse_unusable, require_plan, tree_exists_message,
 };
 use crate::protocol::{Request, Response};
 use crate::state::{TreeInstance, WorkerState};
@@ -27,6 +27,7 @@ fn get_board_plan_mut<'a>(
     refuse_unusable(state, structure, request_id)?;
     match state.trees.get_mut(structure) {
         Some(TreeInstance::BoardPlan(engine)) => Ok(engine),
+        Some(TreeInstance::BoardSet(_)) => Err(holds_no_settings(structure, request_id)),
         Some(_) => Err(Response::error(
             request_id.to_string(),
             "INVALID_PARAMS",
@@ -49,6 +50,7 @@ fn get_board_plan<'a>(
     refuse_unusable(state, structure, request_id)?;
     match state.trees.get(structure) {
         Some(TreeInstance::BoardPlan(engine)) => Ok(engine),
+        Some(TreeInstance::BoardSet(_)) => Err(holds_no_settings(structure, request_id)),
         Some(_) => Err(Response::error(
             request_id.to_string(),
             "INVALID_PARAMS",
@@ -60,6 +62,54 @@ fn get_board_plan<'a>(
             format!("structure '{}' not found", structure),
         )),
     }
+}
+
+fn holds_no_settings(structure: &str, request_id: &str) -> Response {
+    Response::error(
+        request_id.to_string(),
+        "UNSUPPORTED_OP",
+        format!("structure '{structure}' is a board plan with no settings"),
+    )
+}
+
+/// Reads the "structure" param and looks up the board plan with no settings that it names.
+pub(super) fn named_board_set<'a>(
+    state: &'a WorkerState,
+    request: &Request,
+) -> Result<&'a BoardSet, Response> {
+    let params = parse_params(request)?;
+    let structure = extract_structure_name(&params, &request.id)?;
+    refuse_unusable(state, &structure, &request.id)?;
+    match state.trees.get(&structure) {
+        Some(TreeInstance::BoardSet(set)) => Ok(set),
+        other => Err(not_a_board_set(other, &structure, &request.id)),
+    }
+}
+
+/// Looks up a board plan with no settings by structure name (mutable).
+pub(super) fn get_board_set_mut<'a>(
+    state: &'a mut WorkerState,
+    structure: &str,
+    request_id: &str,
+) -> Result<&'a mut BoardSet, Response> {
+    refuse_unusable(state, structure, request_id)?;
+    match state.trees.get_mut(structure) {
+        Some(TreeInstance::BoardSet(set)) => Ok(set),
+        other => Err(not_a_board_set(other.as_deref(), structure, request_id)),
+    }
+}
+
+fn not_a_board_set(found: Option<&TreeInstance>, structure: &str, request_id: &str) -> Response {
+    let (code, state) = match found {
+        Some(TreeInstance::BoardPlan(_)) => ("UNSUPPORTED_OP", "is a board plan with settings"),
+        Some(_) => ("INVALID_PARAMS", "is not a board plan"),
+        None => ("STRUCTURE_NOT_FOUND", "not found"),
+    };
+    Response::error(
+        request_id.to_string(),
+        code,
+        format!("structure '{structure}' {state}"),
+    )
 }
 
 /// Finds a board plan structure in a plan by its ID.
@@ -113,7 +163,8 @@ fn board_plan_error_to_response(
         }
         network_engine::board_plan::BoardPlanError::BoardNotFound(_) => "BOARD_NOT_FOUND",
         network_engine::board_plan::BoardPlanError::MemberNotFound(_) => "MEMBER_NOT_FOUND",
-        network_engine::board_plan::BoardPlanError::NilSponsor(_)
+        network_engine::board_plan::BoardPlanError::NilBoardId
+        | network_engine::board_plan::BoardPlanError::NilSponsor(_)
         | network_engine::board_plan::BoardPlanError::UplineWithoutSponsor { .. }
         | network_engine::board_plan::BoardPlanError::InvalidUpline { .. } => "INVALID_PARAMS",
         network_engine::board_plan::BoardPlanError::NoBoardsAvailable => "NO_BOARDS_AVAILABLE",
@@ -127,18 +178,21 @@ fn board_plan_error_to_response(
 
 // --- Board plan handlers ---
 
-/// Creates a `BoardPlanEngine` and stores it as a `TreeInstance::BoardPlan`.
+/// Creates a board plan, with settings or for change sets.
 ///
-/// Params: structure, width, height, config (BoardPlanConfig), timestamp.
+/// Params: structure, width, height, timestamp, and either config or first_board_id.
 pub(crate) fn handle_create_board_plan(state: &mut WorkerState, request: &Request) -> Response {
     #[derive(serde::Deserialize)]
     struct Params {
         structure: String,
         width: u8,
         height: u8,
-        config: BoardPlanConfig,
+        config: Option<BoardPlanConfig>,
+        // Params sent as a JSON array are read in field order, so a new field goes last.
         #[serde(default)]
-        timestamp: i64,
+        timestamp: Option<i64>,
+        #[serde(default)]
+        first_board_id: Option<Uuid>,
     }
 
     let params: Params = match parse_params_as(&request.params) {
@@ -148,22 +202,52 @@ pub(crate) fn handle_create_board_plan(state: &mut WorkerState, request: &Reques
         }
     };
 
-    if state.trees.contains_key(&params.structure) {
-        return Response::error(
-            request.id.clone(),
-            "TREE_EXISTS",
+    if state.trees.contains_key(&params.structure) || state.unusable.contains_key(&params.structure)
+    {
+        let message = tree_exists_message(
+            state,
+            &params.structure,
             format!("structure '{}' already exists", params.structure),
         );
+        return Response::error(request.id.clone(), "TREE_EXISTS", message);
     }
 
-    match BoardPlanEngine::new(params.width, params.height, params.config, params.timestamp) {
-        Ok(engine) => {
-            state
-                .trees
-                .insert(params.structure, TreeInstance::BoardPlan(engine));
+    let (width, height) = (params.width, params.height);
+    let created = match (params.config, params.first_board_id, params.timestamp) {
+        (Some(config), None, timestamp) => {
+            BoardPlanEngine::new(width, height, config, timestamp.unwrap_or(0))
+                .map(TreeInstance::BoardPlan)
+        }
+        (None, Some(first_board_id), Some(timestamp)) => {
+            BoardSet::new(width, height, first_board_id, timestamp).map(TreeInstance::BoardSet)
+        }
+        (config, first_board_id, _) => {
+            let found = match (config, first_board_id) {
+                (None, None) => "neither config nor first_board_id",
+                (None, Some(_)) => "first_board_id without timestamp",
+                (Some(_), _) => "both config and first_board_id",
+            };
+            return Response::error(
+                request.id.clone(),
+                "INVALID_PARAMS",
+                format!("create_board_plan got {found}"),
+            );
+        }
+    };
+    match created {
+        Ok(instance) => {
+            state.trees.insert(params.structure, instance);
             Response::success(request.id.clone(), serde_json::json!({"created": true}))
         }
         Err(e) => board_plan_error_to_response(&request.id, e),
+    }
+}
+
+/// Handle `get_board_plan`: every board, with its people in seat order.
+pub(crate) fn handle_get_board_plan(state: &WorkerState, request: &Request) -> Response {
+    match named_board_set(state, request) {
+        Ok(set) => Response::success(request.id.clone(), set.state()),
+        Err(resp) => resp,
     }
 }
 

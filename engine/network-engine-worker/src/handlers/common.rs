@@ -404,7 +404,7 @@ pub(crate) fn tree_type_name(tree: &TreeInstance) -> &'static str {
         TreeInstance::Unilevel(_) => "unilevel",
         TreeInstance::Binary(_) => "binary",
         TreeInstance::Matrix(_) => "matrix",
-        TreeInstance::BoardPlan(_) => "board plan",
+        TreeInstance::BoardPlan(_) | TreeInstance::BoardSet(_) => "board plan",
         TreeInstance::Streamline(_) => "streamline",
     }
 }

@@ -59,6 +59,9 @@ fn dispatch(state: &mut WorkerState, request: &Request) -> Response {
         "board_calculate_commissions" => {
             handlers::board_plan::handle_board_calculate_commissions(state, request)
         }
+        "check_board_change" => handlers::board_change::handle_check_board_change(state, request),
+        "apply_board_change" => handlers::board_change::handle_apply_board_change(state, request),
+        "get_board_plan" => handlers::board_plan::handle_get_board_plan(state, request),
         // Streamline operations
         "create_streamline" => handlers::streamline::handle_create_streamline(state, request),
         "check_stream_change" => {
@@ -332,10 +335,14 @@ mod tests {
         let restore =
             serde_json::json!({"structure": "t", "tree_type": "unilevel", "format": 2, "data": {}});
         let streamline = serde_json::json!({"structure": "t"});
+        let board_plan = serde_json::json!({
+            "structure": "t", "width": 2, "height": 1, "first_board_id": ROOT, "timestamp": 1,
+        });
         for (op, params) in [
             ("create_tree", create),
             ("restore_snapshot", restore),
             ("create_streamline", streamline),
+            ("create_board_plan", board_plan),
         ] {
             let resp = dispatch(&mut state, &req(op, params));
             assert_eq!(code(&resp), "TREE_EXISTS", "op {op}: {}", message(&resp));
@@ -447,6 +454,9 @@ mod tests {
             "board_get_state",
             "board_get_member",
             "board_list",
+            "check_board_change",
+            "apply_board_change",
+            "get_board_plan",
             "streamline_add_member",
             "streamline_remove_member",
             "streamline_expand_streams",
@@ -1705,6 +1715,693 @@ mod tests {
                 "{params}: {}",
                 message(&resp)
             );
+        }
+    }
+
+    #[test]
+    fn a_fault_in_a_tree_change_names_the_op_the_phase_and_the_event() {
+        use network_engine::tree::change::fault;
+
+        let steps = serde_json::json!([place(B, ROOT, 3), place(C, MISSING, 4)]);
+        let undone = format!(
+            "failed: the tree fails validation after restoring from step 1 (place): injected restore failure while undoing: step 1 (place) refused: user {MISSING} not found in tree at restore"
+        );
+        for (panics, detail) in [
+            (
+                true,
+                "panicked: injected panic before step 1 at step 1 (place)",
+            ),
+            (false, undone.as_str()),
+        ] {
+            for (op, event) in [("check_change", ""), ("apply_change", ", event e-2")] {
+                let mut state = WorkerState::default();
+                two_node_tree(&mut state);
+                let params =
+                    serde_json::json!({"structure": "t", "event_id": "e-2", "steps": steps});
+
+                fault::panic_at_step(panics.then_some(1));
+                fault::fail_restore(!panics);
+                let resp = dispatch(&mut state, &req(op, params.clone()));
+                fault::panic_at_step(None);
+                fault::fail_restore(false);
+
+                let expected = format!("structure 't' is unusable: {op} {detail}{event}");
+                assert_eq!(code(&resp), "TREE_UNUSABLE", "{op}");
+                assert_eq!(message(&resp), expected, "{op}");
+                for later in ["check_change", "apply_change"] {
+                    let resp = dispatch(&mut state, &req(later, params.clone()));
+                    assert_eq!(code(&resp), "TREE_UNUSABLE", "{op}, then {later}");
+                    assert_eq!(message(&resp), expected, "{op}, then {later}");
+                }
+            }
+        }
+    }
+
+    const FIRST: &str = "00000000-0000-0000-0000-000000000101";
+    const LEFT: &str = "00000000-0000-0000-0000-000000000102";
+    const RIGHT: &str = "00000000-0000-0000-0000-000000000103";
+
+    fn legacy_board_config() -> serde_json::Value {
+        serde_json::json!({
+            "cycle_commission": 500.0, "re_entry_enabled": true,
+            "re_entry_position": "bottom", "max_cycles_per_period": 4,
+            "max_cascade_depth": 10, "stall_threshold_periods": 3,
+            "inactive_compression": false
+        })
+    }
+
+    fn legacy_board_plan(state: &mut WorkerState) {
+        assert_ok(&dispatch(
+            state,
+            &req(
+                "create_board_plan",
+                serde_json::json!({
+                    "structure": "old", "width": 2, "height": 1, "config": legacy_board_config(), "timestamp": 1,
+                }),
+            ),
+        ));
+    }
+
+    /// A structure whose board LEFT holds A and B, and whose board RIGHT holds B.
+    fn two_board_data() -> serde_json::Value {
+        let board = |id: &str, seq: u64, positions: serde_json::Value| {
+            serde_json::json!({
+                "id": id, "seq": seq, "positions": positions, "created_at": 20,
+                "last_activity_at": 30, "parent_board_id": FIRST,
+            })
+        };
+        serde_json::json!({
+            "width": 2, "height": 1, "next_board_seq": 3,
+            "boards": {
+                LEFT: board(LEFT, 1, serde_json::json!([A, B, null])),
+                RIGHT: board(RIGHT, 2, serde_json::json!([B, null, null])),
+            },
+            "member_boards": {A: [LEFT], B: [LEFT, RIGHT]},
+        })
+    }
+
+    fn restore_boards(state: &mut WorkerState, name: &str, data: &serde_json::Value) -> Response {
+        let params = serde_json::json!({
+            "structure": name, "format": 2, "tree_type": "board_plan", "data": data,
+        });
+        dispatch(state, &req("restore_snapshot", params))
+    }
+
+    fn board_data(state: &mut WorkerState, structure: &str) -> serde_json::Value {
+        let resp = dispatch(
+            state,
+            &req("take_snapshot", serde_json::json!({"structure": structure})),
+        );
+        assert_ok(&resp);
+        assert_eq!(wire(&resp)["result"]["tree_type"], "board_plan");
+        wire(&resp)["result"]["data"].clone()
+    }
+
+    #[test]
+    fn create_board_plan_takes_settings_or_a_first_board_id() {
+        let mut state = WorkerState::default();
+        let nil = uuid::Uuid::nil().to_string();
+        for (sent, expected, part) in [
+            (
+                serde_json::json!({"timestamp": 1}),
+                "INVALID_PARAMS",
+                "create_board_plan got neither config nor first_board_id",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "config": null, "first_board_id": null}),
+                "INVALID_PARAMS",
+                "create_board_plan got neither config nor first_board_id",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "config": legacy_board_config(), "first_board_id": FIRST}),
+                "INVALID_PARAMS",
+                "create_board_plan got both config and first_board_id",
+            ),
+            (
+                serde_json::json!({"first_board_id": FIRST}),
+                "INVALID_PARAMS",
+                "create_board_plan got first_board_id without timestamp",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "first_board_id": nil}),
+                "INVALID_PARAMS",
+                "the first board id is the nil UUID",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "first_board_id": "x"}),
+                "INVALID_PARAMS",
+                "first_board_id",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "first_board_id": FIRST, "width": 9}),
+                "INVALID_DIMENSIONS",
+                "width must be 2-5 (got 9)",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "width": 9}),
+                "INVALID_PARAMS",
+                "create_board_plan got neither config nor first_board_id",
+            ),
+            (
+                serde_json::json!({"timestamp": 1, "first_board_id": nil, "width": 9}),
+                "INVALID_DIMENSIONS",
+                "width must be 2-5 (got 9)",
+            ),
+        ] {
+            let mut params = serde_json::json!({"structure": "b", "width": 2, "height": 1});
+            params
+                .as_object_mut()
+                .unwrap()
+                .extend(sent.as_object().unwrap().clone());
+            let resp = dispatch(&mut state, &req("create_board_plan", params.clone()));
+            assert_eq!(code(&resp), expected, "{params}: {}", message(&resp));
+            assert!(
+                message(&resp).contains(part),
+                "{params}: {}",
+                message(&resp)
+            );
+            assert!(state.trees.is_empty(), "{params}");
+        }
+
+        let no_settings = serde_json::json!({
+            "structure": "b", "width": 2, "height": 1, "config": null, "first_board_id": FIRST, "timestamp": 1,
+        });
+        assert_ok(&dispatch(
+            &mut state,
+            &req("create_board_plan", no_settings.clone()),
+        ));
+        assert_eq!(
+            board_data(&mut state, "b")["boards"][FIRST]["created_at"],
+            1
+        );
+        let no_timestamp = serde_json::json!({
+            "structure": "old", "width": 2, "height": 1, "config": legacy_board_config(),
+        });
+        assert_ok(&dispatch(
+            &mut state,
+            &req("create_board_plan", no_timestamp),
+        ));
+        let null_timestamp = serde_json::json!({
+            "structure": "null", "width": 2, "height": 1, "config": legacy_board_config(), "timestamp": null,
+        });
+        assert_ok(&dispatch(
+            &mut state,
+            &req("create_board_plan", null_timestamp),
+        ));
+        for name in ["old", "null"] {
+            let data = board_data(&mut state, name);
+            assert!(data.get("config").is_some(), "{name}");
+            let boards = data["boards"].as_object().unwrap();
+            assert_eq!(boards.len(), 1, "{name}");
+            for board in boards.values() {
+                assert_eq!(board["created_at"], 0, "{name}");
+            }
+        }
+
+        let no_kind = serde_json::json!({"structure": "b", "width": 2, "height": 1});
+        for taken in [no_settings, no_kind] {
+            let again = dispatch(&mut state, &req("create_board_plan", taken));
+            assert_eq!(code(&again), "TREE_EXISTS");
+            assert_eq!(message(&again), "structure 'b' already exists");
+        }
+        let malformed = serde_json::json!({
+            "structure": "b", "width": 2, "height": 1, "first_board_id": "x",
+        });
+        let resp = dispatch(&mut state, &req("create_board_plan", malformed));
+        assert_eq!(code(&resp), "INVALID_PARAMS", "{}", message(&resp));
+    }
+
+    #[test]
+    fn create_board_plan_takes_its_params_as_a_list() {
+        let mut state = WorkerState::default();
+        for params in [
+            serde_json::json!(["dated", 2, 1, legacy_board_config(), 7]),
+            serde_json::json!(["undated", 2, 1, legacy_board_config()]),
+        ] {
+            assert_ok(&dispatch(&mut state, &req("create_board_plan", params)));
+        }
+        for (name, created_at) in [("dated", 7), ("undated", 0)] {
+            let data = board_data(&mut state, name);
+            for board in data["boards"].as_object().unwrap().values() {
+                assert_eq!(board["created_at"], created_at, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn old_board_ops_refuse_a_change_set_structure_and_new_ones_refuse_a_legacy_one() {
+        let mut state = WorkerState::default();
+        assert_ok(&restore_boards(&mut state, "b", &two_board_data()));
+        legacy_board_plan(&mut state);
+        let params = |structure: &str| {
+            serde_json::json!({
+                "structure": structure, "user_id": C, "sponsor_id": ROOT, "board_id": FIRST,
+                "member_ids": [A], "timestamp": 3, "cutoff_timestamp": 3,
+                "steps": [], "changed_at": 3, "event_id": "e-3",
+            })
+        };
+        for (structure, ops, expected) in [
+            (
+                "b",
+                &[
+                    "board_add_member",
+                    "board_remove_member",
+                    "board_compress_inactive",
+                    "board_dissolve",
+                    "board_detect_stalled",
+                    "board_get_state",
+                    "board_get_member",
+                    "board_list",
+                ][..],
+                "structure 'b' is a board plan with no settings",
+            ),
+            (
+                "old",
+                &["check_board_change", "apply_board_change", "get_board_plan"][..],
+                "structure 'old' is a board plan with settings",
+            ),
+        ] {
+            let before = board_data(&mut state, structure);
+            for op in ops {
+                let resp = dispatch(&mut state, &req(op, params(structure)));
+                assert_eq!(code(&resp), "UNSUPPORTED_OP", "{op}: {}", message(&resp));
+                assert_eq!(message(&resp), expected, "{op}");
+                assert_eq!(board_data(&mut state, structure), before, "{op}");
+            }
+        }
+    }
+
+    #[test]
+    fn get_board_plan_answers_every_board_with_its_people_in_order() {
+        let mut state = WorkerState::default();
+        assert_ok(&restore_boards(&mut state, "b", &two_board_data()));
+
+        let read = dispatch(
+            &mut state,
+            &req("get_board_plan", serde_json::json!({"structure": "b"})),
+        );
+
+        assert_ok(&read);
+        let board = |id: &str, seq: u64, user_ids: serde_json::Value| {
+            serde_json::json!({
+                "board_id": id, "seq": seq, "parent_board_id": FIRST,
+                "created_at": 20, "last_activity_at": 30, "user_ids": user_ids,
+            })
+        };
+        assert_eq!(
+            wire(&read)["result"],
+            serde_json::json!({
+                "width": 2, "height": 1, "next_board_seq": 3,
+                "boards": [
+                    board(LEFT, 1, serde_json::json!([A, B])),
+                    board(RIGHT, 2, serde_json::json!([B])),
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn get_board_plan_refuses_a_bad_request() {
+        let mut state = WorkerState::default();
+        two_node_tree(&mut state);
+        for (params, expected, part) in [
+            (
+                serde_json::json!({}),
+                "MISSING_PARAM",
+                "missing structure name",
+            ),
+            (
+                serde_json::json!({"structure": "gone"}),
+                "STRUCTURE_NOT_FOUND",
+                "structure 'gone' not found",
+            ),
+            (
+                serde_json::json!({"structure": "t"}),
+                "INVALID_PARAMS",
+                "structure 't' is not a board plan",
+            ),
+        ] {
+            let resp = dispatch(&mut state, &req("get_board_plan", params));
+            assert_eq!(code(&resp), expected, "{}", message(&resp));
+            assert_eq!(message(&resp), part);
+        }
+    }
+
+    #[test]
+    fn a_board_snapshot_restores_as_the_kind_that_wrote_it() {
+        let mut state = WorkerState::default();
+        legacy_board_plan(&mut state);
+        let old = board_data(&mut state, "old");
+        let changed = two_board_data();
+
+        assert_ok(&restore_boards(&mut state, "b", &changed));
+        assert_ok(&restore_boards(&mut state, "old2", &old));
+        assert_eq!(board_data(&mut state, "b"), changed);
+        assert_eq!(board_data(&mut state, "old2"), old);
+        for (op, name) in [("get_board_plan", "b"), ("board_list", "old2")] {
+            let read = dispatch(&mut state, &req(op, serde_json::json!({"structure": name})));
+            assert_ok(&read);
+        }
+
+        let mut twice = changed.clone();
+        twice["boards"][LEFT]["positions"][1] = A.into();
+        let mut no_settings = old.clone();
+        no_settings.as_object_mut().unwrap().remove("config");
+        let mut null_settings = changed.clone();
+        null_settings["config"] = serde_json::Value::Null;
+        for (data, expected, part) in [
+            (
+                twice,
+                "INCONSISTENT_SNAPSHOT",
+                format!("board {LEFT} seats {A} in more than one position"),
+            ),
+            (no_settings, "INVALID_PARAMS", "unknown field".to_string()),
+            (null_settings, "INVALID_PARAMS", "null".to_string()),
+        ] {
+            let resp = restore_boards(&mut state, "bad", &data);
+            assert_eq!(code(&resp), expected, "{}", message(&resp));
+            assert!(message(&resp).contains(&part), "{}", message(&resp));
+            assert!(!state.trees.contains_key("bad"));
+        }
+    }
+
+    /// Board FIRST of `b` has three seats and holds ROOT, A and B.
+    fn full_board_plan(state: &mut WorkerState) {
+        assert_ok(&dispatch(
+            state,
+            &req(
+                "create_board_plan",
+                serde_json::json!({
+                    "structure": "b", "width": 2, "height": 1, "first_board_id": FIRST, "timestamp": 10,
+                }),
+            ),
+        ));
+        assert_ok(&board_op(
+            state,
+            "apply_board_change",
+            serde_json::json!([seat(FIRST, ROOT, 0), seat(FIRST, A, 1), seat(FIRST, B, 2)]),
+        ));
+    }
+
+    fn seat(board: &str, user: &str, position: u32) -> serde_json::Value {
+        serde_json::json!({"kind": "seat", "board_id": board, "user_id": user, "position": position})
+    }
+
+    /// Splits FIRST. LEFT gets A and RIGHT gets B.
+    fn split_first() -> serde_json::Value {
+        serde_json::json!({"kind": "split", "board_id": FIRST, "cycled_user_id": ROOT, "new_boards": [
+            {"board_id": LEFT, "seq": 1, "user_ids": [A]},
+            {"board_id": RIGHT, "seq": 2, "user_ids": [B]},
+        ]})
+    }
+
+    fn board_op(state: &mut WorkerState, op: &str, steps: serde_json::Value) -> Response {
+        let params = serde_json::json!({
+            "structure": "b", "steps": steps, "changed_at": 20, "event_id": "e-2",
+        });
+        dispatch(state, &req(op, params))
+    }
+
+    #[test]
+    fn a_board_change_is_checked_and_then_applied() {
+        let mut state = WorkerState::default();
+        full_board_plan(&mut state);
+        let before = board_data(&mut state, "b");
+        let steps = serde_json::json!([split_first(), seat(LEFT, ROOT, 1)]);
+
+        let checked = board_op(&mut state, "check_board_change", steps.clone());
+        assert_ok(&checked);
+        assert_eq!(
+            wire(&checked)["result"],
+            serde_json::json!({"checked": true})
+        );
+        assert_eq!(board_data(&mut state, "b"), before);
+
+        let applied = board_op(&mut state, "apply_board_change", steps);
+        assert_ok(&applied);
+        assert_eq!(
+            wire(&applied)["result"],
+            serde_json::json!({"applied": true})
+        );
+        let read = dispatch(
+            &mut state,
+            &req("get_board_plan", serde_json::json!({"structure": "b"})),
+        );
+        assert_ok(&read);
+        assert_eq!(
+            wire(&read)["result"],
+            serde_json::json!({
+                "width": 2, "height": 1, "next_board_seq": 3,
+                "boards": [
+                    {
+                        "board_id": LEFT, "seq": 1, "parent_board_id": FIRST,
+                        "created_at": 20, "last_activity_at": 20, "user_ids": [A, ROOT],
+                    },
+                    {
+                        "board_id": RIGHT, "seq": 2, "parent_board_id": FIRST,
+                        "created_at": 20, "last_activity_at": 20, "user_ids": [B],
+                    },
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn a_refused_board_change_names_the_rule_and_changes_nothing() {
+        let mut state = WorkerState::default();
+        full_board_plan(&mut state);
+        let before = board_data(&mut state, "b");
+
+        for op in ["check_board_change", "apply_board_change"] {
+            let resp = board_op(
+                &mut state,
+                op,
+                serde_json::json!([split_first(), seat(LEFT, C, 2)]),
+            );
+            assert_eq!(code(&resp), "CHANGE_STEP_REFUSED", "{op}");
+            assert_eq!(
+                message(&resp),
+                format!(
+                    "step 1 (seat) refused: POSITION_NOT_NEXT: position is 2; the next open position on board {LEFT} is 1"
+                ),
+                "{op}"
+            );
+            assert_eq!(board_data(&mut state, "b"), before, "{op}");
+        }
+    }
+
+    #[test]
+    fn a_fault_in_each_phase_marks_the_board_plan_unusable() {
+        use network_engine::board_plan::change::fault::{self, Fault};
+
+        let refused = serde_json::json!([split_first(), seat(LEFT, C, 2)]);
+        let failed = "failed: the boards fail validation after an undo: injected restore failure";
+        for (armed, detail) in [
+            (
+                Fault::PanicAtStep(1),
+                "panicked: injected fault: PanicAtStep(1) at step 1 (seat)".to_string(),
+            ),
+            (
+                Fault::PanicInRestore,
+                "panicked: injected fault: PanicInRestore at restore".to_string(),
+            ),
+            (
+                Fault::FailRestore,
+                format!(
+                    "{failed} while undoing: step 1 (seat) refused: position is 2; the next open position on board {LEFT} is 1 at restore"
+                ),
+            ),
+        ] {
+            for (op, event) in [
+                ("check_board_change", ""),
+                ("apply_board_change", ", event e-2"),
+            ] {
+                let mut state = WorkerState::default();
+                full_board_plan(&mut state);
+
+                fault::arm(Some(armed));
+                let resp = board_op(&mut state, op, refused.clone());
+                fault::arm(None);
+
+                let expected = format!("structure 'b' is unusable: {op} {detail}{event}");
+                assert_eq!(code(&resp), "TREE_UNUSABLE", "{op} {armed:?}");
+                assert_eq!(message(&resp), expected, "{op} {armed:?}");
+                for later in ["check_board_change", "apply_board_change", "get_board_plan"] {
+                    let resp = board_op(&mut state, later, serde_json::json!([]));
+                    assert_eq!(code(&resp), "TREE_UNUSABLE", "{op} {armed:?}, then {later}");
+                    assert_eq!(message(&resp), expected, "{op} {armed:?}, then {later}");
+                }
+
+                assert_ok(&dispatch(
+                    &mut state,
+                    &req("drop_structure", serde_json::json!({"structure": "b"})),
+                ));
+                full_board_plan(&mut state);
+            }
+        }
+    }
+
+    #[test]
+    fn a_passing_check_that_fails_its_restore_marks_the_board_plan_unusable() {
+        use network_engine::board_plan::change::fault::{self, Fault};
+
+        let mut state = WorkerState::default();
+        full_board_plan(&mut state);
+
+        fault::arm(Some(Fault::FailRestore));
+        let resp = board_op(
+            &mut state,
+            "check_board_change",
+            serde_json::json!([split_first()]),
+        );
+        fault::arm(None);
+
+        assert_eq!(code(&resp), "TREE_UNUSABLE");
+        assert_eq!(
+            message(&resp),
+            "structure 'b' is unusable: check_board_change failed: the boards fail validation after an undo: injected restore failure at restore"
+        );
+    }
+
+    /// Checks which refusal wins when a request breaks more than one rule.
+    #[test]
+    fn board_change_refusals_keep_their_order() {
+        let mut state = WorkerState::default();
+        full_board_plan(&mut state);
+        legacy_board_plan(&mut state);
+        two_node_tree(&mut state);
+        state.unusable.insert("held".into(), unusable());
+        let before = board_data(&mut state, "b");
+        let bad_step = serde_json::json!([{"kind": "teleport"}]);
+        let refused = serde_json::json!([seat(FIRST, C, 0)]);
+
+        for (both, params, expected, part) in [
+            (
+                "not an object, no structure",
+                serde_json::json!([]),
+                "INVALID_PARAMS",
+                "params must be a JSON object",
+            ),
+            (
+                "no structure, no steps",
+                serde_json::json!({"structure": 7}),
+                "MISSING_PARAM",
+                "missing structure name",
+            ),
+            (
+                "unusable, not found",
+                serde_json::json!({"structure": "held"}),
+                "TREE_UNUSABLE",
+                "structure 'held' is unusable",
+            ),
+            (
+                "not found, no steps",
+                serde_json::json!({"structure": "gone"}),
+                "STRUCTURE_NOT_FOUND",
+                "structure 'gone' not found",
+            ),
+            (
+                "not a board plan, malformed step",
+                serde_json::json!({"structure": "t", "steps": bad_step, "changed_at": 1, "event_id": "e"}),
+                "INVALID_PARAMS",
+                "structure 't' is not a board plan",
+            ),
+            (
+                "settings, malformed step",
+                serde_json::json!({"structure": "old", "steps": bad_step, "changed_at": 1, "event_id": "e"}),
+                "UNSUPPORTED_OP",
+                "structure 'old' is a board plan with settings",
+            ),
+            (
+                "malformed step, blank event",
+                serde_json::json!({"structure": "b", "steps": bad_step, "changed_at": 1, "event_id": " "}),
+                "INVALID_PARAMS",
+                "unknown variant `teleport`",
+            ),
+            (
+                "no steps, blank event",
+                serde_json::json!({"structure": "b", "changed_at": 1, "event_id": " "}),
+                "INVALID_PARAMS",
+                "missing field `steps`",
+            ),
+            (
+                "no changed_at, refused step",
+                serde_json::json!({"structure": "b", "steps": refused, "event_id": "e"}),
+                "INVALID_PARAMS",
+                "missing field `changed_at`",
+            ),
+            (
+                "refused step, then another",
+                serde_json::json!({"structure": "b", "steps": [split_first(), split_first(), seat(FIRST, C, 0)], "changed_at": 1, "event_id": "e"}),
+                "CHANGE_STEP_REFUSED",
+                "step 1 (split) refused: BOARD_NOT_FOUND",
+            ),
+        ] {
+            for op in ["check_board_change", "apply_board_change"] {
+                let resp = dispatch(&mut state, &req(op, params.clone()));
+                assert_eq!(code(&resp), expected, "{op}, {both}: {}", message(&resp));
+                assert!(
+                    message(&resp).contains(part),
+                    "{op}, {both}: {}",
+                    message(&resp)
+                );
+            }
+        }
+
+        let no_event = serde_json::json!({"structure": "b", "steps": refused, "changed_at": 1});
+        for (event_id, part) in [
+            (None, "missing field `event_id`"),
+            (
+                Some(""),
+                "apply_board_change got event_id \"\"; it must be non-empty",
+            ),
+            (
+                Some("  "),
+                "apply_board_change got event_id \"  \"; it must be non-empty",
+            ),
+        ] {
+            let mut params = no_event.clone();
+            if let Some(event_id) = event_id {
+                params["event_id"] = event_id.into();
+            }
+            let resp = dispatch(&mut state, &req("apply_board_change", params));
+            assert_eq!(code(&resp), "INVALID_PARAMS", "{event_id:?}");
+            assert!(
+                message(&resp).contains(part),
+                "{event_id:?}: {}",
+                message(&resp)
+            );
+        }
+        let checked = dispatch(&mut state, &req("check_board_change", no_event));
+        assert_eq!(
+            code(&checked),
+            "CHANGE_STEP_REFUSED",
+            "{}",
+            message(&checked)
+        );
+        assert_eq!(board_data(&mut state, "b"), before);
+    }
+
+    #[test]
+    fn a_null_list_of_board_steps_is_empty_and_one_inside_a_step_is_malformed() {
+        let mut state = WorkerState::default();
+        full_board_plan(&mut state);
+        let before = board_data(&mut state, "b");
+        let mut null_people = split_first();
+        null_people["new_boards"][0]["user_ids"] = serde_json::Value::Null;
+
+        for op in ["check_board_change", "apply_board_change"] {
+            assert_ok(&board_op(&mut state, op, serde_json::Value::Null));
+            for step in [
+                serde_json::json!({"kind": "dissolve", "board_id": FIRST, "user_ids": null}),
+                serde_json::json!({"kind": "split", "board_id": FIRST, "cycled_user_id": ROOT, "new_boards": null}),
+                null_people.clone(),
+            ] {
+                let resp = board_op(&mut state, op, serde_json::json!([step]));
+                assert_eq!(code(&resp), "INVALID_PARAMS", "{op}: {}", message(&resp));
+                assert!(message(&resp).contains("null"), "{}", message(&resp));
+            }
+            assert_eq!(board_data(&mut state, "b"), before, "{op}");
         }
     }
 }

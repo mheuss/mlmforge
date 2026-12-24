@@ -1319,7 +1319,7 @@ A frozen stream is withheld only from its owner. The owner cannot recruit into i
 
 `maxStreamAllowance` is a business limit. The engine has a separate guard on how many streams one change set opens. `stream_change_limits.json` holds the guard. A Rust test compares it with the engine. A Go test fails when the limit is above it.
 
-The `TestStreamlineParity_*` tests compare the policy with the engine's old streamline ops. The two differ on purpose in a few places. For example, only the old ops accept a first join that names a sponsor. The harness holds each of those as an exact expectation. Any other change to what a v1 rule answers should fail these tests. They go when the old ops go.
+The `TestStreamlineParity_*` tests compare the policy with the engine's old streamline ops. The two differ on purpose in a few places. For example, only the old ops accept a first join that names a sponsor. The harness holds each of those as an exact expectation. These tests try random requests, so they can miss a rare case. Add a fixed parity test for each rule you change. The parity tests go when the old ops go.
 
 ### Streamline refusal codes
 

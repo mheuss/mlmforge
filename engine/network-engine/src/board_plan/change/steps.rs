@@ -367,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn one_person_can_sit_on_two_boards_and_leave_or_split_one() {
+    fn one_person_on_two_boards_can_come_off_one_by_any_step() {
         let mut set = two_boards();
         set.apply_board_change(&[seat(103, 4, 1)], 30).unwrap();
         assert_eq!(lines(&set), vec![(102, 1, vec![4]), (103, 2, vec![3, 4])]);

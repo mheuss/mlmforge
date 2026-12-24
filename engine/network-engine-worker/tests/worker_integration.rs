@@ -647,7 +647,7 @@ fn calculate_unilevel_with_cv(cv: &str) -> String {
     let mut worker = common::spawn_worker();
     load_test_plan(&mut worker);
     let request = format!(
-        r#"{{"id":"u-path","op":"calculate_unilevel","params":{{"structure":"Test","snapshots":{{}},"volume":[{{"source_id":"{GRANDCHILD}","cv_amount":{cv}}}]}}}}"#
+        r#"{{"id":"u-path","op":"calculate_unilevel","params":{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[{{"source_id":"{GRANDCHILD}","cv_amount":{cv}}}]}}}}"#
     );
     let resp = common::send_receive(&mut worker, &request);
     drop(worker.stdin.take());
@@ -775,7 +775,7 @@ fn a_rejected_plan_leaves_the_previous_identity_in_place() {
     let probe = common::send_receive(
         &mut worker,
         &format!(
-            r#"{{"id":"identity-probe","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{{}},"volume":[]}}}}"#,
+            r#"{{"id":"identity-probe","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[]}}}}"#,
             SL_STRUCTURE
         ),
     );
@@ -1114,7 +1114,7 @@ fn a_calculate_response_carries_earnings_walks_and_plan() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
         root = ROOT,
         child = CHILD,
         gc = GRANDCHILD,
@@ -1186,7 +1186,7 @@ fn calculate_unilevel_three_node_chain() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
         root = ROOT,
         child = CHILD,
         gc = GRANDCHILD,
@@ -1241,7 +1241,7 @@ fn calculate_unilevel_rounds_a_half_cent_earning_up_to_a_cent() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":0.25}}]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":0.25}}]}}"#,
         root = ROOT,
         child = CHILD,
         gc = GRANDCHILD,
@@ -1275,7 +1275,7 @@ fn calculate_unilevel_without_plan_returns_no_plan() {
     // Build a tree but don't load a plan
     build_three_node_chain(&mut worker);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-err","op":"calculate_unilevel","params":{}}}"#,
         params
@@ -1295,7 +1295,7 @@ fn calculate_unilevel_without_tree_returns_structure_not_found() {
     // Load a plan but don't build a tree
     load_test_plan(&mut worker);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-err","op":"calculate_unilevel","params":{}}}"#,
         params
@@ -1319,7 +1319,7 @@ fn calculate_unilevel_unknown_structure_returns_not_found() {
     load_test_plan(&mut worker);
     build_three_node_chain(&mut worker);
 
-    let params = r#"{"structure":"Nonexistent","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Nonexistent","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-err","op":"calculate_unilevel","params":{}}}"#,
         params
@@ -1380,7 +1380,7 @@ fn calculate_unilevel_empty_volume_returns_empty_earnings() {
     build_three_node_chain(&mut worker);
 
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{},"volume":[]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}}"#,
         snapshots_json("member", &[ROOT, CHILD, GRANDCHILD])
     );
     let request = format!(
@@ -1413,7 +1413,7 @@ fn calculate_unilevel_accepts_a_null_volume() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"u-null","op":"calculate_unilevel","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"u-null","op":"calculate_unilevel","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         TREE_NAME,
         snapshots_json("member", &[ROOT, CHILD, GRANDCHILD])
     );
@@ -1442,7 +1442,7 @@ fn calculate_unilevel_still_requires_snapshots() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"u-nosnap","op":"calculate_unilevel","params":{{"structure":"{}","volume":[]}}}}"#,
+        r#"{{"id":"u-nosnap","op":"calculate_unilevel","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1469,7 +1469,7 @@ fn calculate_unilevel_refuses_null_snapshots_for_a_populated_tree() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"u-null-snap","op":"calculate_unilevel","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
+        r#"{{"id":"u-null-snap","op":"calculate_unilevel","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1489,7 +1489,7 @@ fn calculate_unilevel_still_requires_volume() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"u-novol","op":"calculate_unilevel","params":{{"structure":"{}","snapshots":{{}}}}}}"#,
+        r#"{{"id":"u-novol","op":"calculate_unilevel","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1614,7 +1614,7 @@ fn calculate_generation_accepts_a_null_volume() {
     seed(&mut worker, GEN_STRUCTURE, &[root_step(ROOT, 100)]);
 
     let request = format!(
-        r#"{{"id":"g-null","op":"calculate_generation","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"g-null","op":"calculate_generation","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         GEN_STRUCTURE,
         snapshots_json("Associate", &[ROOT])
     );
@@ -1647,7 +1647,7 @@ fn calculate_generation_rejects_volume_with_no_snapshot() {
     seed(&mut worker, GEN_STRUCTURE, &[root_step(ROOT, 100)]);
 
     let request = format!(
-        r#"{{"id":"g-nosnap-vol","op":"calculate_generation","params":{{"structure":"{}","snapshots":{{}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
+        r#"{{"id":"g-nosnap-vol","op":"calculate_generation","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
         GEN_STRUCTURE, ROOT
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1675,7 +1675,7 @@ fn calculate_generation_still_requires_snapshots() {
     create_tree(&mut worker, GEN_STRUCTURE);
 
     let request = format!(
-        r#"{{"id":"g-nosnap","op":"calculate_generation","params":{{"structure":"{}","volume":[]}}}}"#,
+        r#"{{"id":"g-nosnap","op":"calculate_generation","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
         GEN_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1703,7 +1703,7 @@ fn calculate_generation_refuses_null_snapshots_for_a_populated_tree() {
     seed(&mut worker, GEN_STRUCTURE, &[root_step(ROOT, 100)]);
 
     let request = format!(
-        r#"{{"id":"g-null-snap","op":"calculate_generation","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
+        r#"{{"id":"g-null-snap","op":"calculate_generation","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
         GEN_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -1723,7 +1723,7 @@ fn calculate_generation_still_requires_volume() {
     create_tree(&mut worker, GEN_STRUCTURE);
 
     let request = format!(
-        r#"{{"id":"g-novol","op":"calculate_generation","params":{{"structure":"{}","snapshots":{{}}}}}}"#,
+        r#"{{"id":"g-novol","op":"calculate_generation","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
         GEN_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -2175,7 +2175,7 @@ fn binary_pairing_with(
 ) -> String {
     let snap = r#"{"rank":"associate","personal_volume":150.0,"status":"active","has_order_in_period":true}"#;
     let request = format!(
-        r#"{{"id":"bp-n8","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":{volume},"carry_forward":{carry_forward}}}}}"#,
+        r#"{{"id":"bp-n8","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":{volume},"carry_forward":{carry_forward}}}}}"#,
         a = NODE_A,
         b = NODE_B,
         c = NODE_C,
@@ -2278,7 +2278,7 @@ fn an_over_precise_carry_forward_value_is_refused() {
 fn calculate_binary_pairing_writes_the_same_bytes_in_every_worker() {
     let snap = r#"{"rank":"associate","personal_volume":150.0,"status":"active","has_order_in_period":true}"#;
     let request = format!(
-        r#"{{"id":"bp-1","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{b}","cv_amount":500.0}},{{"source_id":"{c}","cv_amount":300.0}}]}}}}"#,
+        r#"{{"id":"bp-1","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{b}","cv_amount":500.0}},{{"source_id":"{c}","cv_amount":300.0}}]}}}}"#,
         a = NODE_A,
         b = NODE_B,
         c = NODE_C,
@@ -2315,7 +2315,7 @@ fn calculate_binary_pairing_balanced_legs() {
     //    Earning: 500 * 0.10 * 1.0 * 1.0 = 50.0
     let snap = r#"{"rank":"associate","personal_volume":150.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"BinaryCalc","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{b}","cv_amount":500.0}},{{"source_id":"{c}","cv_amount":500.0}}]}}"#,
+        r#"{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{b}","cv_amount":500.0}},{{"source_id":"{c}","cv_amount":500.0}}]}}"#,
         a = NODE_A,
         b = NODE_B,
         c = NODE_C,
@@ -2365,7 +2365,7 @@ fn calculate_binary_pairing_without_plan_returns_no_plan() {
     // Build a tree but don't load a plan.
     build_binary_calc_tree(&mut worker);
 
-    let params = r#"{"structure":"BinaryCalc","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"bp-err","op":"calculate_binary_pairing","params":{}}}"#,
         params
@@ -2387,7 +2387,7 @@ fn calculate_binary_pairing_wrong_tree_type_returns_error() {
     // Create a unilevel tree with the binary structure name.
     create_tree(&mut worker, "BinaryCalc");
 
-    let params = r#"{"structure":"BinaryCalc","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"bp-type","op":"calculate_binary_pairing","params":{}}}"#,
         params
@@ -2426,7 +2426,7 @@ fn calculate_binary_pairing_accepts_a_null_volume() {
     build_binary_calc_tree(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-null","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"bp-null","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         snapshots_json("associate", &[NODE_A, NODE_B, NODE_C])
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -2467,7 +2467,7 @@ fn calculate_binary_pairing_still_requires_snapshots() {
     load_binary_test_plan(&mut worker);
     build_binary_calc_tree(&mut worker);
 
-    let request = r#"{"id":"bp-nosnap","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","volume":[]}}"#;
+    let request = r#"{"id":"bp-nosnap","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}"#;
     let resp = common::send_receive(&mut worker, request);
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
@@ -2491,7 +2491,7 @@ fn calculate_binary_pairing_refuses_null_snapshots_for_a_populated_tree() {
     load_binary_test_plan(&mut worker);
     build_binary_calc_tree(&mut worker);
 
-    let request = r#"{"id":"bp-null-snap","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","snapshots":null,"volume":[]}}"#;
+    let request = r#"{"id":"bp-null-snap","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}"#;
     let resp = common::send_receive(&mut worker, request);
     assert_refuses_missing_snapshot(&resp, NODE_A);
 
@@ -2508,7 +2508,7 @@ fn calculate_binary_pairing_still_requires_volume() {
     load_binary_test_plan(&mut worker);
     build_binary_calc_tree(&mut worker);
 
-    let request = r#"{"id":"bp-novol","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","snapshots":{}}}"#;
+    let request = r#"{"id":"bp-novol","op":"calculate_binary_pairing","params":{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{}}}"#;
     let resp = common::send_receive(&mut worker, request);
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
@@ -2539,7 +2539,7 @@ fn calculate_binary_pairing_accepts_null_carry_forward() {
     build_binary_calc_tree(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-nullcarry","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","snapshots":{},"volume":[],"carry_forward":null}}}}"#,
+        r#"{{"id":"bp-nullcarry","op":"calculate_binary_pairing","params":{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[],"carry_forward":null}}}}"#,
         snapshots_json("associate", &[NODE_A, NODE_B, NODE_C])
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -2578,7 +2578,7 @@ fn calculate_binary_pairing_applies_populated_carry_forward() {
 
     let snap = r#"{"rank":"associate","personal_volume":150.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"BinaryCalc","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[],"carry_forward":{{"{a}":{{"left":500.0,"right":500.0}}}}}}"#,
+        r#"{{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[],"carry_forward":{{"{a}":{{"left":500.0,"right":500.0}}}}}}"#,
         a = NODE_A,
         b = NODE_B,
         c = NODE_C,
@@ -2802,7 +2802,7 @@ fn calculate_binary_pairing_multi_position_ownership() {
     // pos2 unbalanced (left2=3000 vs pos3 subtree=6000), pos3 balanced (3000/3000).
     let params = format!(
         concat!(
-            r#"{{"structure":"MPBinary","snapshots":{{"{owner_a}":{snap},"{owner_b}":{snap},"#,
+            r#"{{"structure":"MPBinary","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{owner_a}":{snap},"{owner_b}":{snap},"#,
             r#""{root}":{snap},"{left1}":{snap},"{right1}":{snap},"{left2}":{snap},"#,
             r#""{left3}":{snap},"{right3}":{snap}}},"#,
             r#""volume":[{{"source_id":"{left1}","cv_amount":3000.0}},"#,
@@ -3089,7 +3089,7 @@ fn calculate_unilevel_pass_up_skips_first_recruits() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"{tree}","snapshots":{{"{s}":{snap},"{a}":{snap},"{r1}":{snap},"{r2}":{snap},"{r3}":{snap}}},"volume":[{{"source_id":"{r1}","cv_amount":100.0}},{{"source_id":"{r3}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"{tree}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{s}":{snap},"{a}":{snap},"{r1}":{snap},"{r2}":{snap},"{r3}":{snap}}},"volume":[{{"source_id":"{r1}","cv_amount":100.0}},{{"source_id":"{r3}","cv_amount":100.0}}]}}"#,
         tree = PU_TREE,
         s = PU_S,
         a = PU_A,
@@ -3427,7 +3427,7 @@ fn streamline_snapshots_json() -> String {
 
 fn calculate_streamline_for(worker: &mut std::process::Child, source: &str, cv: f64) -> String {
     let request = format!(
-        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{},"volume":[{{"source_id":"{}","cv_amount":{}}}]}}}}"#,
+        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[{{"source_id":"{}","cv_amount":{}}}]}}}}"#,
         SL_STRUCTURE,
         streamline_snapshots_json(),
         source,
@@ -3451,7 +3451,7 @@ fn calculate_streamline_pays_non_owners_in_a_frozen_stream() {
     let snapshot =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let request = format!(
-        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{s}","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{c}","cv_amount":100.0}},{{"source_id":"{b}","cv_amount":100.0}}]}}}}"#,
+        r#"{{"id":"sl-calc","op":"calculate_streamline","params":{{"structure":"{s}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{a}":{snap},"{b}":{snap},"{c}":{snap}}},"volume":[{{"source_id":"{c}","cv_amount":100.0}},{{"source_id":"{b}","cv_amount":100.0}}]}}}}"#,
         s = SL_STRUCTURE,
         a = SL_USER1,
         b = SL_USER2,
@@ -3524,7 +3524,7 @@ fn calculate_streamline_rejects_volume_with_no_stream() {
 
     // SL_USER3 is never added, so no stream holds it.
     let request = format!(
-        r#"{{"id":"sl-nostream","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
+        r#"{{"id":"sl-nostream","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
         SL_STRUCTURE,
         streamline_snapshots_json(),
         SL_USER3
@@ -3684,7 +3684,7 @@ fn board_calculate_without_plan_returns_no_plan() {
     let mut worker = common::spawn_worker();
 
     let request = format!(
-        r#"{{"id":"bp-noplan","op":"board_calculate_commissions","params":{{"structure":"{}","cycle_events":[],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-noplan","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{{}}}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -3715,7 +3715,7 @@ fn board_calculate_accepts_null_collections() {
     load_board_test_plan(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-nullevents","op":"board_calculate_commissions","params":{{"structure":"{}","cycle_events":null,"period_cycle_counts":null}}}}"#,
+        r#"{{"id":"bp-nullevents","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":null,"period_cycle_counts":null}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -3749,7 +3749,7 @@ fn board_calculate_accepts_absent_period_cycle_counts() {
     load_board_test_plan(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-nocounts","op":"board_calculate_commissions","params":{{"structure":"{}","cycle_events":[]}}}}"#,
+        r#"{{"id":"bp-nocounts","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[]}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -3774,7 +3774,7 @@ fn board_calculate_writes_the_same_bytes_in_every_worker() {
         .collect::<Vec<_>>()
         .join(",");
     let request = format!(
-        r#"{{"id":"bp-bytes","op":"board_calculate_commissions","params":{{"structure":"{}","cycle_events":[{}],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-bytes","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{}],"period_cycle_counts":{{}}}}}}"#,
         BP_STRUCTURE, events
     );
     let mut seen = std::collections::BTreeSet::new();
@@ -3801,7 +3801,7 @@ fn board_calculate_still_requires_cycle_events() {
     load_board_test_plan(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-noevents","op":"board_calculate_commissions","params":{{"structure":"{}","period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-noevents","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","period_cycle_counts":{{}}}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -3824,7 +3824,7 @@ fn board_calculate_unknown_structure_returns_not_found() {
     let mut worker = common::spawn_worker();
     load_board_test_plan(&mut worker);
 
-    let request = r#"{"id":"bp-nostruct","op":"board_calculate_commissions","params":{"structure":"NoSuchBoard","cycle_events":[],"period_cycle_counts":{}}}"#;
+    let request = r#"{"id":"bp-nostruct","op":"board_calculate_commissions","params":{"structure":"NoSuchBoard","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{}}}"#;
     let resp = common::send_receive(&mut worker, request);
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("STRUCTURE_NOT_FOUND"),
@@ -3883,7 +3883,7 @@ fn load_plan_rejects_board_cycle_commission_negative() {
     // only assigned after validation passes. That is why this assertion is only
     // meaningful on a worker that never loaded a good plan.
     let request = format!(
-        r#"{{"id":"bp-after-reject","op":"board_calculate_commissions","params":{{"structure":"{}","cycle_events":[],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-after-reject","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{{}}}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -4010,7 +4010,7 @@ fn board_calculate_ignores_request_scoped_config() {
         .collect::<Vec<_>>()
         .join(",");
     let request = format!(
-        r#"{{"id":"bp-hybrid","op":"board_calculate_commissions","params":{{{}"structure":"{}","cycle_events":[{}],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-hybrid","op":"board_calculate_commissions","params":{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{}],"period_cycle_counts":{{}}}}}}"#,
         hostile, BP_STRUCTURE, events
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -4087,7 +4087,7 @@ fn board_calculate_ignores_malformed_request_config() {
     // before changing this.
     let bogus = r#""config":42,"#;
     let request = format!(
-        r#"{{"id":"bp-bogus","op":"board_calculate_commissions","params":{{{}"structure":"{}","cycle_events":[{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}],"period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-bogus","op":"board_calculate_commissions","params":{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}],"period_cycle_counts":{{}}}}}}"#,
         bogus, BP_STRUCTURE, ROOT
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -4630,7 +4630,7 @@ fn calculate_streamline_at_depth_255() {
         })
         .collect();
     let request = format!(
-        r#"{{"id":"sl-255","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{{{}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
+        r#"{{"id":"sl-255","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{{}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
         SL_STRUCTURE,
         snapshots.join(","),
         uid(257)
@@ -4819,7 +4819,7 @@ fn calculate_streamline_without_plan_returns_no_plan() {
     create_streamline(&mut worker);
 
     let params = format!(
-        r#"{{"structure":"{}","snapshots":{{}},"volume":[]}}"#,
+        r#"{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[]}}"#,
         SL_STRUCTURE
     );
     let request = format!(
@@ -4856,7 +4856,7 @@ fn calculate_streamline_after_rejected_plan_returns_no_plan() {
 
     create_streamline(&mut worker);
     let params = format!(
-        r#"{{"structure":"{}","snapshots":{{}},"volume":[]}}"#,
+        r#"{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[]}}"#,
         SL_STRUCTURE
     );
     let request = format!(
@@ -4892,7 +4892,7 @@ fn calculate_streamline_uses_the_loaded_plan_structure() {
     sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
 
     let params = format!(
-        r#"{{"structure":"{}","snapshots":{{"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}},"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}},"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}"#,
         SL_STRUCTURE, SL_USER1, SL_USER2, SL_USER2
     );
     let request = format!(
@@ -4966,7 +4966,7 @@ fn calculate_streamline_ignores_request_scoped_config() {
     // would be wildly larger than the plan's $10.
     let hostile_config = r#""structure_config":{"name":"TestStreamline","streamline_commission":{"volume_to_dollar_multiplier":1000.0,"commissionable_depth":5,"dynamic_compression":[{"level":1,"min_rank":"member","percent":5.0}],"streams":null}},"plan":{"bogus":true},"#;
     let params = format!(
-        r#"{{{}"structure":"{}","snapshots":{{"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}},"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}"#,
+        r#"{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}},"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}"#,
         hostile_config, SL_STRUCTURE, SL_USER1, SL_USER2, SL_USER2
     );
     let request = format!(
@@ -5010,7 +5010,7 @@ fn calculate_streamline_accepts_a_null_volume() {
     sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
 
     let request = format!(
-        r#"{{"id":"sl-null","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"sl-null","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         SL_STRUCTURE,
         streamline_snapshots_json()
     );
@@ -5040,7 +5040,7 @@ fn calculate_streamline_still_requires_snapshots() {
     sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
 
     let request = format!(
-        r#"{{"id":"sl-nosnap","op":"calculate_streamline","params":{{"structure":"{}","volume":[]}}}}"#,
+        r#"{{"id":"sl-nosnap","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
         SL_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -5069,7 +5069,7 @@ fn calculate_streamline_refuses_null_snapshots_for_a_populated_engine() {
     sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
 
     let request = format!(
-        r#"{{"id":"sl-null-snap","op":"calculate_streamline","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
+        r#"{{"id":"sl-null-snap","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
         SL_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -5090,7 +5090,7 @@ fn calculate_streamline_still_requires_volume() {
     sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
 
     let request = format!(
-        r#"{{"id":"sl-novol","op":"calculate_streamline","params":{{"structure":"{}","snapshots":{{}}}}}}"#,
+        r#"{{"id":"sl-novol","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
         SL_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -5126,7 +5126,7 @@ fn calculate_streamline_without_engine_returns_not_found() {
     // Deliberately no create_streamline.
 
     let params = format!(
-        r#"{{"structure":"{}","snapshots":{{}},"volume":[]}}"#,
+        r#"{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}},"volume":[]}}"#,
         SL_STRUCTURE
     );
     let request = format!(
@@ -5170,7 +5170,7 @@ fn calculate_streamline_both_lookups_miss_reports_the_engine() {
     load_streamline_test_plan(&mut worker);
     // No engine, and "Nowhere" is not in the plan either.
 
-    let params = r#"{"structure":"Nowhere","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Nowhere","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-sl-both","op":"calculate_streamline","params":{}}}"#,
         params
@@ -5206,7 +5206,7 @@ fn calculate_streamline_unknown_structure_returns_not_found() {
     load_streamline_test_plan(&mut worker);
     create_streamline_named(&mut worker, "Ghost");
 
-    let params = r#"{"structure":"Ghost","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Ghost","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-sl-us","op":"calculate_streamline","params":{}}}"#,
         params
@@ -5298,7 +5298,7 @@ fn evaluate_ranks_returns_the_base_rank_for_a_zero_pv_distributor() {
     seed(&mut child, "Test", &[root_step(ROOT, 100)]);
 
     let req = format!(
-        r#"{{"id":"3","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+        r#"{{"id":"3","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5347,7 +5347,7 @@ fn evaluate_ranks_returns_structure_not_found_when_tree_missing() {
     // No create_tree("Test") here.
 
     let req = format!(
-        r#"{{"id":"2","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+        r#"{{"id":"2","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5383,7 +5383,7 @@ fn evaluate_ranks_with_held_structure(create: serde_json::Value) -> serde_json::
     assert!(resp.contains(r#""ok":true"#), "create failed: {}", resp);
 
     let req = format!(
-        r#"{{"id":"ev","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+        r#"{{"id":"ev","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5565,7 +5565,7 @@ fn evaluate_with_base_only_structure(trees: &[&str], roots: &[(&str, &str)]) -> 
     let resp = common::send_receive(
         &mut child,
         &format!(
-            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"distributors":{{"{}":{},"{}":{}}},"volume_sources":[]}}}}"#,
+            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{},"{}":{}}},"volume_sources":[]}}}}"#,
             ROOT, primitives, CHILD, primitives
         ),
     );
@@ -5635,7 +5635,7 @@ fn load_plan_accepts_a_rank_with_no_per_leg_cap() {
     let resp = common::send_receive(
         &mut child,
         &format!(
-            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":60.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}},"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
+            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":60.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}},"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[{{"source_id":"{}","cv_amount":100.0}}]}}}}"#,
             ROOT, CHILD, CHILD
         ),
     );
@@ -5662,7 +5662,7 @@ fn evaluate_ranks_refuses_a_tree_member_with_no_inputs() {
     let resp = common::send_receive(
         &mut child,
         &format!(
-            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":60.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
+            r#"{{"id":"ev","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":60.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[]}}}}"#,
             ROOT
         ),
     );
@@ -5761,7 +5761,7 @@ fn evaluate_ranks_honors_window_history() {
     // history: ROOT achieved ordinal 1 (associate) in every axis period →
     // 3/3 periods pass the threshold, satisfying the 2-of-3 window gate.
     let req = format!(
-        r#"{{"id":"3","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[],"history_window":["2026-05","2026-04","2026-03"],"history":{{"{}":{{"2026-05":1,"2026-04":1,"2026-03":1}}}}}}}}"#,
+        r#"{{"id":"3","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":[]}}}},"volume_sources":[],"history_window":["2026-05","2026-04","2026-03"],"history":{{"{}":{{"2026-05":1,"2026-04":1,"2026-03":1}}}}}}}}"#,
         ROOT, ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5817,7 +5817,7 @@ fn evaluate_ranks_accepts_null_collections() {
     let mut child = common::spawn_worker();
     load_rank_plan_with_root(&mut child);
 
-    let req = r#"{"id":"r-null","op":"evaluate_ranks","params":{"distributors":null,"volume_sources":null}}"#;
+    let req = r#"{"id":"r-null","op":"evaluate_ranks","params":{"structures":{"5a000000-0000-4000-8000-000000000001":"Test"},"distributors":null,"volume_sources":null}}"#;
     let resp = common::send_receive(&mut child, req);
     let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
     assert_eq!(
@@ -5849,7 +5849,7 @@ fn evaluate_ranks_accepts_null_nested_and_history() {
     load_rank_plan_with_root(&mut child);
 
     let req = format!(
-        r#"{{"id":"r-nested","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":null}}}},"volume_sources":[],"history_window":null,"history":null}}}}"#,
+        r#"{{"id":"r-nested","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false,"active_products":null}}}},"volume_sources":[],"history_window":null,"history":null}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5877,7 +5877,7 @@ fn evaluate_ranks_still_requires_distributors() {
     let mut child = common::spawn_worker();
     load_rank_plan_with_root(&mut child);
 
-    let req = r#"{"id":"r-nodist","op":"evaluate_ranks","params":{"volume_sources":[]}}"#;
+    let req = r#"{"id":"r-nodist","op":"evaluate_ranks","params":{"structures":{"5a000000-0000-4000-8000-000000000001":"Test"},"volume_sources":[]}}"#;
     let resp = common::send_receive(&mut child, req);
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
@@ -5900,7 +5900,7 @@ fn evaluate_ranks_still_requires_volume_sources() {
     let mut child = common::spawn_worker();
     load_rank_plan_with_root(&mut child);
 
-    let req = r#"{"id":"r-novol","op":"evaluate_ranks","params":{"distributors":{}}}"#;
+    let req = r#"{"id":"r-novol","op":"evaluate_ranks","params":{"structures":{"5a000000-0000-4000-8000-000000000001":"Test"},"distributors":{}}}"#;
     let resp = common::send_receive(&mut child, req);
     assert!(
         resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
@@ -5926,7 +5926,7 @@ fn evaluate_ranks_still_requires_active_products() {
     load_rank_plan_with_root(&mut child);
 
     let req = format!(
-        r#"{{"id":"r-noprod","op":"evaluate_ranks","params":{{"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false}}}},"volume_sources":[]}}}}"#,
+        r#"{{"id":"r-noprod","op":"evaluate_ranks","params":{{"structures":{{"5a000000-0000-4000-8000-000000000001":"Test"}},"distributors":{{"{}":{{"personal_volume":0.0,"retail_volume":0.0,"status":"active","has_order_in_period":false}}}},"volume_sources":[]}}}}"#,
         ROOT
     );
     let resp = common::send_receive(&mut child, &req);
@@ -5952,7 +5952,7 @@ fn calculate_unilevel_wrong_tree_type_reports_expected_vs_actual() {
     // Create a binary tree under the name the unilevel op will target.
     create_binary_tree(&mut worker, TREE_NAME);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-wrong","op":"calculate_unilevel","params":{}}}"#,
         params
@@ -6079,7 +6079,7 @@ fn calculate_matrix_pays_upline() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{{"{root}":{snap},"{child}":{snap}}},"volume":[{{"source_id":"{child}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap}}},"volume":[{{"source_id":"{child}","cv_amount":100.0}}]}}"#,
         root = ROOT,
         child = CHILD,
         snap = snap,
@@ -6126,7 +6126,7 @@ fn calculate_matrix_wrong_tree_type_returns_invalid_params() {
     // A unilevel tree under the matrix structure's name.
     create_tree(&mut worker, TREE_NAME);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-m-wrong","op":"calculate_matrix","params":{}}}"#,
         params
@@ -6155,7 +6155,7 @@ fn calculate_matrix_topology_mismatch_returns_calculation_error() {
     // Plan's "Test" matrix is width 3; build the tree 2-wide to force a mismatch.
     create_matrix_tree_with_width(&mut worker, TREE_NAME, 2);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-m-mismatch","op":"calculate_matrix","params":{}}}"#,
         params
@@ -6189,7 +6189,7 @@ fn calculate_matrix_topology_mismatch_returns_calculation_error() {
 #[test]
 fn calculate_matrix_without_plan_returns_no_plan() {
     let mut worker = common::spawn_worker();
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-m-np","op":"calculate_matrix","params":{}}}"#,
         params
@@ -6207,7 +6207,7 @@ fn calculate_matrix_structure_not_found_when_no_tree() {
     let mut worker = common::spawn_worker();
     load_matrix_test_plan(&mut worker);
     // Plan loaded, but no tree created under "Test" -> require_matrix_tree misses.
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-m-nf","op":"calculate_matrix","params":{}}}"#,
         params
@@ -6232,7 +6232,7 @@ fn calculate_matrix_unknown_structure_returns_not_found() {
     // is named "Test". require_matrix_tree hits; find_matrix_structure misses.
     create_matrix_tree(&mut worker, "Ghost");
 
-    let params = r#"{"structure":"Ghost","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Ghost","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-m-us","op":"calculate_matrix","params":{}}}"#,
         params
@@ -6269,7 +6269,7 @@ fn calculate_matrix_accepts_a_null_volume() {
     seed(&mut worker, TREE_NAME, &[root_step(ROOT, 100)]);
 
     let request = format!(
-        r#"{{"id":"m-null","op":"calculate_matrix","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"m-null","op":"calculate_matrix","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         TREE_NAME,
         snapshots_json("member", &[ROOT])
     );
@@ -6298,7 +6298,7 @@ fn calculate_matrix_still_requires_snapshots() {
     create_matrix_tree(&mut worker, TREE_NAME);
 
     let request = format!(
-        r#"{{"id":"m-nosnap","op":"calculate_matrix","params":{{"structure":"{}","volume":[]}}}}"#,
+        r#"{{"id":"m-nosnap","op":"calculate_matrix","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6326,7 +6326,7 @@ fn calculate_matrix_refuses_null_snapshots_for_a_populated_tree() {
     seed(&mut worker, TREE_NAME, &[root_step(ROOT, 100)]);
 
     let request = format!(
-        r#"{{"id":"m-null-snap","op":"calculate_matrix","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
+        r#"{{"id":"m-null-snap","op":"calculate_matrix","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6346,7 +6346,7 @@ fn calculate_matrix_still_requires_volume() {
     create_matrix_tree(&mut worker, TREE_NAME);
 
     let request = format!(
-        r#"{{"id":"m-novol","op":"calculate_matrix","params":{{"structure":"{}","snapshots":{{}}}}}}"#,
+        r#"{{"id":"m-novol","op":"calculate_matrix","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6432,7 +6432,7 @@ fn calculate_stairstep_pays_upline() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"Test","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
         root = ROOT,
         child = CHILD,
         gc = GRANDCHILD,
@@ -6488,7 +6488,7 @@ fn calculate_stairstep_wrong_tree_type_returns_invalid_params() {
     // A binary tree under the stairstep structure's name.
     create_binary_tree(&mut worker, TREE_NAME);
 
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-s-wrong","op":"calculate_stairstep","params":{}}}"#,
         params
@@ -6513,7 +6513,7 @@ fn calculate_stairstep_wrong_tree_type_returns_invalid_params() {
 #[test]
 fn calculate_stairstep_without_plan_returns_no_plan() {
     let mut worker = common::spawn_worker();
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-s-np","op":"calculate_stairstep","params":{}}}"#,
         params
@@ -6531,7 +6531,7 @@ fn calculate_stairstep_structure_not_found_when_no_tree() {
     let mut worker = common::spawn_worker();
     load_stairstep_test_plan(&mut worker);
     // Plan loaded, but no tree created under "Test" -> require_unilevel_tree misses.
-    let params = r#"{"structure":"Test","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-s-nf","op":"calculate_stairstep","params":{}}}"#,
         params
@@ -6557,7 +6557,7 @@ fn calculate_stairstep_unknown_structure_returns_not_found() {
     // find_stairstep_structure misses.
     create_tree(&mut worker, "Ghost");
 
-    let params = r#"{"structure":"Ghost","snapshots":{},"volume":[]}"#;
+    let params = r#"{"structure":"Ghost","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
     let request = format!(
         r#"{{"id":"calc-s-us","op":"calculate_stairstep","params":{}}}"#,
         params
@@ -6591,7 +6591,7 @@ fn calculate_stairstep_accepts_a_null_volume() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"s-null","op":"calculate_stairstep","params":{{"structure":"{}","snapshots":{},"volume":null}}}}"#,
+        r#"{{"id":"s-null","op":"calculate_stairstep","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
         TREE_NAME,
         snapshots_json("member", &[ROOT, CHILD, GRANDCHILD])
     );
@@ -6620,7 +6620,7 @@ fn calculate_stairstep_still_requires_snapshots() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"s-nosnap","op":"calculate_stairstep","params":{{"structure":"{}","volume":[]}}}}"#,
+        r#"{{"id":"s-nosnap","op":"calculate_stairstep","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6647,7 +6647,7 @@ fn calculate_stairstep_refuses_null_snapshots_for_a_populated_tree() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"s-null-snap","op":"calculate_stairstep","params":{{"structure":"{}","snapshots":null,"volume":[]}}}}"#,
+        r#"{{"id":"s-null-snap","op":"calculate_stairstep","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -6667,7 +6667,7 @@ fn calculate_stairstep_still_requires_volume() {
     build_three_node_chain(&mut worker);
 
     let request = format!(
-        r#"{{"id":"s-novol","op":"calculate_stairstep","params":{{"structure":"{}","snapshots":{{}}}}}}"#,
+        r#"{{"id":"s-novol","op":"calculate_stairstep","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
         TREE_NAME
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -8460,7 +8460,7 @@ fn drop_structure_leaves_the_loaded_plan_in_place() {
     let snap =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
     let params = format!(
-        r#"{{"structure":"{tree}","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
+        r#"{{"structure":"{tree}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{root}":{snap},"{child}":{snap},"{gc}":{snap}}},"volume":[{{"source_id":"{gc}","cv_amount":100.0}}]}}"#,
         tree = TREE_NAME,
         root = ROOT,
         child = CHILD,

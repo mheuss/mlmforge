@@ -8,6 +8,7 @@
         "op": "board_calculate_commissions",
         "params": {
             "structure": "BoardTest",
+            "plan_structure_id": "5a000000-0000-4000-8000-000000000002",
             "cycle_events": [
                 {
                     "board_id": "00000000-0000-0000-0000-000000000010",

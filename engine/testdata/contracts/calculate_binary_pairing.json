@@ -12,6 +12,7 @@
         "op": "calculate_binary_pairing",
         "params": {
             "structure": "BinaryCalc",
+            "plan_structure_id": "5a000000-0000-4000-8000-000000000001",
             "snapshots": {
                 "00000000-0000-0000-0000-000000000001": {
                     "rank": "associate",

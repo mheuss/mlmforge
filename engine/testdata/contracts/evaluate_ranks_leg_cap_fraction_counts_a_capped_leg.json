@@ -11,6 +11,7 @@
         "id": "rk-1",
         "op": "evaluate_ranks",
         "params": {
+            "structures": {"5a000000-0000-4000-8000-000000000001": "Test"},
             "distributors": {
                 "00000000-0000-0000-0000-000000000001": {
                     "personal_volume": 0.0,

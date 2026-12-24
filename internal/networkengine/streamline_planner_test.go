@@ -3,9 +3,8 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
-	"maps"
+	"errors"
 	"math"
-	"slices"
 	"strings"
 	"testing"
 
@@ -297,7 +296,7 @@ func setNextStreamID(t *testing.T, engine StreamlineEngine, structure string, ne
 }
 
 func TestStreamlinePlanner_GivesAFaultNoCode(t *testing.T) {
-	one, two := testUserUUID(1), testUserUUID(2)
+	one, two, three, chosen := testUserUUID(1), testUserUUID(2), testUserUUID(3), uint32(2)
 	p := newPlannedStreamline(t, streamlineSettings())
 	missing := p.planner
 	missing.structure = "nowhere"
@@ -307,37 +306,51 @@ func TestStreamlinePlanner_GivesAFaultNoCode(t *testing.T) {
 	_, err = missing.PlanRemove(context.Background(), one)
 	requireCode(t, err, "")
 
-	p.seed(StreamStep{Kind: StreamStepOpenStreams, FirstStreamID: 1, Count: 1, OwnerID: &one, CreatedAt: 10})
-	for _, rule := range slices.Sorted(maps.Keys(streamStepRuleCodes)) {
-		t.Run(rule, func(t *testing.T) {
-			planner := p.planner
-			planner.engine = refusingStreamline{p.engine, rule}
+	p.seed(
+		StreamStep{Kind: StreamStepOpenStreams, FirstStreamID: 1, Count: 1, OwnerID: &one, CreatedAt: 10},
+		StreamStep{Kind: StreamStepOpenStreams, FirstStreamID: 2, Count: 1, OwnerID: &three, CreatedAt: 10},
+	)
+	empty := newPlannedStreamline(t, streamlineSettings())
+	faults := map[string]error{"no answer": errors.New("the engine did not answer")}
+	for rule := range streamStepRuleCodes {
+		faults[rule] = stepRefused(rule)
+	}
+	for name, fault := range faults {
+		t.Run(name, func(t *testing.T) {
+			planner, unjoined := p.planner, empty.planner
+			planner.engine, unjoined.engine = refusingStreamline{p.engine, fault}, refusingStreamline{empty.engine, fault}
+			var first, choice, allowance RefusalCode
+			switch name {
+			case "STREAM_IDS_EXHAUSTED":
+				first, allowance = "stream_ids_exhausted", "stream_ids_exhausted"
+			case "STREAM_NOT_FOUND":
+				choice = "stream_not_found"
+			case "TOO_MANY_STREAMS_OPENED":
+				allowance = "allowance_above_limit"
+			}
 
-			_, err := planner.PlanJoin(context.Background(), streamlineJoin{UserID: two, SponsorID: one, EnrolledAt: 20})
+			_, err := unjoined.PlanJoin(context.Background(), streamlineJoin{UserID: one, EnrolledAt: 20})
+			requireCode(t, err, first)
+			_, err = planner.PlanJoin(context.Background(), streamlineJoin{UserID: two, SponsorID: one, EnrolledAt: 20})
 			requireCode(t, err, "")
+			_, err = planner.PlanJoin(context.Background(), streamlineJoin{UserID: two, SponsorID: one, StreamID: &chosen, EnrolledAt: 20})
+			requireCode(t, err, choice)
 			_, err = planner.PlanRemove(context.Background(), one)
 			requireCode(t, err, "")
 			_, err = planner.PlanAllowance(context.Background(), one, 2, 20)
-			switch rule {
-			case "STREAM_IDS_EXHAUSTED":
-				requireCode(t, err, "stream_ids_exhausted")
-			case "TOO_MANY_STREAMS_OPENED":
-				requireCode(t, err, "allowance_above_limit")
-			default:
-				requireCode(t, err, "")
-			}
+			requireCode(t, err, allowance)
 		})
 	}
 }
 
-// refusingStreamline answers every check with a step refused under rule.
+// refusingStreamline answers every check with err.
 type refusingStreamline struct {
 	StreamlineEngine
-	rule string
+	err error
 }
 
 func (r refusingStreamline) CheckStreamChange(context.Context, string, []StreamStep) error {
-	return stepRefused(r.rule)
+	return r.err
 }
 
 // The four calls MLM-694 reported.

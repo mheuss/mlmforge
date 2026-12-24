@@ -70,12 +70,12 @@ func (p streamlinePlanner) PlanJoin(ctx context.Context, req streamlineJoin) ([]
 // noStreams looks up streams in a streamline nobody is in.
 var noStreams = streamLookupFunc(func(uint32) (bool, error) { return false, nil })
 
-// hasStream says whether the streamline holds stream id. It asks the engine only
-// when the next stream ID does not settle it, by checking join against the stream.
+// hasStream says whether the streamline holds stream id.
 func (p streamlinePlanner) hasStream(ctx context.Context, view *StreamlineView, join StreamStep, id uint32) (bool, error) {
 	if id == 0 || id >= view.NextStreamID {
 		return false, nil
 	}
+	// The view lists only the streams of the people asked for.
 	join.StreamID = id
 	err := p.engine.CheckStreamChange(ctx, p.structure, []StreamStep{join})
 	if brokenStepRule(err) == stepRuleStreamNotFound {

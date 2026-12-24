@@ -16,15 +16,22 @@ type Pick = (u8, usize, usize, usize);
 
 const PEOPLE: usize = 24;
 
-/// The kinds of pick whose change set applies while a board is left.
-const VALID: std::ops::RangeInclusive<u8> = 0..=9;
+/// Whether every change set planned for a kind of pick has to apply.
+fn is_valid(kind: u8) -> bool {
+    matches!(kind, 0..=9 | 16 | 17)
+}
+
+/// Whether every change set planned for a kind of pick has to be refused.
+fn is_broken(kind: u8) -> bool {
+    matches!(kind, 10 | 11 | 14 | 18)
+}
 
 fn shapes() -> impl Strategy<Value = (u8, u8)> {
     prop_oneof![Just((2u8, 1u8)), Just((3, 1)), Just((2, 2))]
 }
 
 fn picks() -> impl Strategy<Value = Vec<Pick>> {
-    prop::collection::vec((0u8..16, 0usize..1024, 0usize..1024, 0usize..1024), 1..50)
+    prop::collection::vec((0u8..19, 0usize..1024, 0usize..1024, 0usize..1024), 1..50)
 }
 
 fn person(n: usize) -> Uuid {
@@ -95,14 +102,15 @@ fn dissolve(board: &BoardState) -> BoardStep {
     }
 }
 
+/// A copy of `state` with accepted steps carried out on it.
+fn after(state: &BoardSetState, steps: &[BoardStep]) -> BoardSetState {
+    let mut state = state.clone();
+    steps.iter().for_each(|step| expect(&mut state, step, 0));
+    state
+}
+
 /// Plans one change set, valid or not.
 fn plan(state: &BoardSetState, (kind, a, b, c): Pick) -> Vec<BoardStep> {
-    if state.boards.is_empty() {
-        return vec![BoardStep::Unseat {
-            board_id: board_id(0),
-            user_id: person(a % PEOPLE),
-        }];
-    }
     let board = &state.boards[a % state.boards.len()];
     let someone = person(b % PEOPLE);
     match kind {
@@ -125,9 +133,7 @@ fn plan(state: &BoardSetState, (kind, a, b, c): Pick) -> Vec<BoardStep> {
         4..=9 => cycle(state, board, b, c),
         10 | 11 => {
             let mut steps = cycle(state, board, b, c);
-            let split = steps
-                .iter_mut()
-                .find(|step| matches!(step, BoardStep::Split { .. }));
+            let split = steps.iter_mut().find(|step| is_split(step));
             break_split(split.unwrap(), a, c);
             steps
         }
@@ -148,11 +154,39 @@ fn plan(state: &BoardSetState, (kind, a, b, c): Pick) -> Vec<BoardStep> {
             .collect(),
         14 => {
             let mut steps = cycle(state, board, b, c);
-            let split = steps
-                .iter()
-                .position(|s| matches!(s, BoardStep::Split { .. }));
+            let split = steps.iter().position(is_split);
             steps.truncate(split.unwrap());
             steps.push(seat(board, someone, seats(state)));
+            steps
+        }
+        16 => {
+            let mut steps = cycle(state, board, b, c);
+            let split_once = after(state, &steps);
+            let new_board = &split_once.boards[split_once.boards.len() - 1];
+            steps.extend(cycle(&split_once, new_board, c, b));
+            steps
+        }
+        17 => {
+            let mut steps = cycle(state, board, b, c);
+            let mut left = after(state, &steps);
+            let gone = left.boards[left.boards.len() - 1].clone();
+            steps.push(dissolve(&gone));
+            expect(&mut left, &dissolve(&gone), 0);
+            for user_id in gone.user_ids {
+                let open = left.boards.iter().find(|board| {
+                    board.user_ids.len() < seats(state) && !board.user_ids.contains(&user_id)
+                });
+                if let Some(board) = open {
+                    let reseat = seat(board, user_id, board.user_ids.len());
+                    expect(&mut left, &reseat, 0);
+                    steps.push(reseat);
+                }
+            }
+            steps
+        }
+        18 => {
+            let mut steps = cycle(state, board, b, c);
+            steps.push(seat(board, someone, 0));
             steps
         }
         _ => {
@@ -233,9 +267,12 @@ fn expect(state: &mut BoardSetState, step: &BoardStep, at: i64) {
     };
     match step {
         BoardStep::Seat {
-            board_id, user_id, ..
+            board_id,
+            user_id,
+            position,
         } => {
             let i = place(state, *board_id);
+            assert_eq!(*position as usize, state.boards[i].user_ids.len());
             state.boards[i].user_ids.push(*user_id);
             state.boards[i].last_activity_at = at;
         }
@@ -251,6 +288,7 @@ fn expect(state: &mut BoardSetState, step: &BoardStep, at: i64) {
         } => {
             state.boards.remove(place(state, *board_id));
             for new in new_boards {
+                assert_eq!(new.seq, state.next_board_seq);
                 state.boards.push(BoardState {
                     board_id: new.board_id,
                     seq: new.seq,
@@ -262,8 +300,9 @@ fn expect(state: &mut BoardSetState, step: &BoardStep, at: i64) {
                 state.next_board_seq += 1;
             }
         }
-        BoardStep::Dissolve { board_id, .. } => {
-            state.boards.remove(place(state, *board_id));
+        BoardStep::Dissolve { board_id, user_ids } => {
+            let board = state.boards.remove(place(state, *board_id));
+            assert_eq!(*user_ids, board.user_ids);
         }
     }
 }
@@ -288,8 +327,10 @@ proptest! {
         let mut set = new_set(shape);
         for (at, pick) in (1i64..).zip(picks) {
             let mut expected = set.state();
+            if expected.boards.is_empty() {
+                break;
+            }
             let steps = plan(&expected, pick);
-            let must_apply = VALID.contains(&pick.0) && !expected.boards.is_empty();
             let before = snapshot(&set);
 
             let checked = set.check_board_change(&steps, at);
@@ -297,9 +338,10 @@ proptest! {
 
             let applied = set.apply_board_change(&steps, at);
             prop_assert_eq!(&applied, &checked, "{:?}", steps);
-            if must_apply {
+            if is_valid(pick.0) {
                 prop_assert_eq!(&applied, &Ok(()), "{:?}", steps);
             }
+            prop_assert!(applied.is_err() || !is_broken(pick.0), "{:?}", steps);
             if applied.is_err() {
                 prop_assert_eq!(&snapshot(&set), &before, "after refusing {:?}", steps);
                 continue;
@@ -311,12 +353,12 @@ proptest! {
     }
 }
 
+fn is_split(step: &BoardStep) -> bool {
+    matches!(step, BoardStep::Split { .. })
+}
+
 /// Names what an applied change set reached.
-fn applied_names(
-    before: &BoardSetState,
-    after: &BoardSetState,
-    steps: &[BoardStep],
-) -> Vec<String> {
+fn applied_names(after: &BoardSetState, steps: &[BoardStep]) -> Vec<String> {
     let mut names: Vec<String> = steps
         .iter()
         .map(|step| format!("applied {}", step.kind()))
@@ -326,8 +368,15 @@ fn applied_names(
     if seated.any(|user_id| !seen.insert(user_id)) {
         names.push("one person on two boards".into());
     }
-    if after.boards.is_empty() && !before.boards.is_empty() {
+    if after.boards.is_empty() {
         names.push("applied dissolve of the last board".into());
+    }
+    if steps.iter().filter(|step| is_split(step)).count() > 1 {
+        names.push("applied two splits in one set".into());
+    }
+    let dissolves = |step| matches!(step, &BoardStep::Dissolve { .. });
+    if steps.len() > 1 && steps.iter().any(dissolves) {
+        names.push("applied dissolve with other steps".into());
     }
     names
 }
@@ -342,13 +391,19 @@ fn the_generator_reaches_each_listed_case() {
         let mut set = new_set(shape);
         for (at, pick) in (1i64..).zip(sequence) {
             let before = set.state();
+            if before.boards.is_empty() {
+                break;
+            }
             let steps = plan(&before, pick);
             let names = match set.apply_board_change(&steps, at) {
-                Ok(()) => applied_names(&before, &set.state(), &steps),
+                Ok(()) => applied_names(&set.state(), &steps),
                 Err(BoardChangeError::StepRefused { index, reason, .. }) => {
                     let mut names = vec![format!("refused {}", reason.rule_code())];
                     if index > 0 {
                         names.push("refused after another step".into());
+                    }
+                    if steps[..index].iter().any(is_split) {
+                        names.push("refused after a split".into());
                     }
                     names
                 }
@@ -366,8 +421,11 @@ fn the_generator_reaches_each_listed_case() {
         "applied split",
         "applied dissolve",
         "applied dissolve of the last board",
+        "applied two splits in one set",
+        "applied dissolve with other steps",
         "one person on two boards",
         "refused after another step",
+        "refused after a split",
         "refused NIL_USER_ID",
         "refused NIL_BOARD_ID",
         "refused BOARD_NOT_FOUND",

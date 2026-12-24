@@ -384,7 +384,10 @@ mod tests {
             ("calculate_binary_pairing", "b"),
             ("calculate_matrix", "m"),
         ] {
-            let params = serde_json::json!({"structure": name, "snapshots": null, "volume": null});
+            let params = serde_json::json!({
+                "structure": name, "plan_structure_id": "5a000000-0000-4000-8000-000000000001",
+                "snapshots": null, "volume": null,
+            });
             let resp = dispatch(&mut state, &req(op, params));
             assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
             assert_eq!(

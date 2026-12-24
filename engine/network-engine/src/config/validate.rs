@@ -391,7 +391,8 @@ impl StructureConfig {
         result.map_err(|e| format!("structure '{name}': {e}"))
     }
 
-    fn name(&self) -> &str {
+    /// The structure's name in the plan.
+    pub fn name(&self) -> &str {
         match self {
             StructureConfig::Unilevel(c) => &c.name,
             StructureConfig::Binary(c) => &c.name,
@@ -403,7 +404,8 @@ impl StructureConfig {
         }
     }
 
-    fn id(&self) -> PlanStructureId {
+    /// The structure's permanent ID.
+    pub fn id(&self) -> PlanStructureId {
         match self {
             StructureConfig::Unilevel(c) => c.id,
             StructureConfig::Binary(c) => c.id,

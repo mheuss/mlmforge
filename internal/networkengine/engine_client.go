@@ -463,41 +463,85 @@ func (c *EngineClient) GetSponsored(ctx context.Context, structure, userID strin
 
 // CalculateUnilevel runs commission calculation for a unilevel structure.
 // Sends snapshots and volume to the engine and returns the earnings.
-func (c *EngineClient) CalculateUnilevel(ctx context.Context, req CalculateUnilevelRequest) (CommissionCalculationResultDTO, error) {
-	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_unilevel", req)
+func (c *EngineClient) CalculateUnilevel(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateUnilevelRequest) (CommissionCalculationResultDTO, error) {
+	const op = "calculate_unilevel"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
+	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateUnilevelRequest
+	}{s.ref(), req})
 }
 
 // CalculateGeneration runs commission calculation for a generation structure.
 // Sends snapshots and volume to the engine and returns the earnings.
 // Generation runs on a unilevel tree, so a tree-type mismatch error names
 // "unilevel" (e.g. "is a binary tree, not a unilevel tree").
-func (c *EngineClient) CalculateGeneration(ctx context.Context, req CalculateGenerationRequest) (CommissionCalculationResultDTO, error) {
-	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_generation", req)
+func (c *EngineClient) CalculateGeneration(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateGenerationRequest) (CommissionCalculationResultDTO, error) {
+	const op = "calculate_generation"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
+	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateGenerationRequest
+	}{s.ref(), req})
 }
 
 // CalculateMatrix runs commission calculation for a matrix structure.
 // Sends snapshots and volume to the engine and returns the earnings.
-func (c *EngineClient) CalculateMatrix(ctx context.Context, req CalculateMatrixRequest, recorded RecordedMatrixShape,
-	plan MatrixPlanParams) (CommissionCalculationResultDTO, error) {
-	if err := checkMatrixSpillover(req.StructureName, recorded, plan); err != nil {
+func (c *EngineClient) CalculateMatrix(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateMatrixRequest, recorded RecordedMatrixShape, plan MatrixPlanParams) (CommissionCalculationResultDTO, error) {
+	const op = "calculate_matrix"
+	s, err := structures.resolve(op, id)
+	if err != nil {
 		return CommissionCalculationResultDTO{}, err
 	}
-	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_matrix", req)
+	if err := checkMatrixSpillover(s.Name, recorded, plan); err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
+	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateMatrixRequest
+	}{s.ref(), req})
 }
 
 // CalculateStairstep runs commission calculation for a stairstep structure.
 // Sends snapshots and volume to the engine and returns the earnings.
 // Stairstep runs on a unilevel tree, so a tree-type mismatch error names
 // "unilevel" (e.g. "is a binary tree, not a unilevel tree").
-func (c *EngineClient) CalculateStairstep(ctx context.Context, req CalculateStairstepRequest) (CommissionCalculationResultDTO, error) {
-	return callInto[CommissionCalculationResultDTO](c, ctx, "calculate_stairstep", req)
+func (c *EngineClient) CalculateStairstep(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateStairstepRequest) (CommissionCalculationResultDTO, error) {
+	const op = "calculate_stairstep"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return CommissionCalculationResultDTO{}, err
+	}
+	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateStairstepRequest
+	}{s.ref(), req})
 }
 
 // CalculateBinaryPairing runs binary pairing commission calculation.
 // Sends snapshots, volume, and optional carry-forward state to the engine.
 // Returns earnings and updated carry-forward state.
-func (c *EngineClient) CalculateBinaryPairing(ctx context.Context, req CalculateBinaryPairingRequest) (*BinaryCalculationResultDTO, error) {
-	r, err := callInto[BinaryCalculationResultDTO](c, ctx, "calculate_binary_pairing", req)
+func (c *EngineClient) CalculateBinaryPairing(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
+	req CalculateBinaryPairingRequest) (*BinaryCalculationResultDTO, error) {
+	const op = "calculate_binary_pairing"
+	s, err := structures.resolve(op, id)
+	if err != nil {
+		return nil, err
+	}
+	r, err := callInto[BinaryCalculationResultDTO](c, ctx, op, struct {
+		structureRef
+		CalculateBinaryPairingRequest
+	}{s.ref(), req})
 	if err != nil {
 		return nil, err
 	}

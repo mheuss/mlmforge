@@ -1184,7 +1184,6 @@ func TestEngineClient_CalculateUnilevel_MockParams(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateUnilevelRequest{
-		StructureName: "Test",
 		Snapshots: map[string]DistributorSnapshotDTO{
 			"00000000-0000-0000-0000-000000000001": {
 				Rank:             "member",
@@ -1198,7 +1197,7 @@ func TestEngineClient_CalculateUnilevel_MockParams(t *testing.T) {
 		},
 	}
 
-	result, err := client.CalculateUnilevel(context.Background(), req)
+	result, err := client.CalculateUnilevel(context.Background(), resolvedAs(t, SavedUnilevelTree), firstPlanID, req)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	require.Len(t, earnings, 1)
@@ -1220,12 +1219,11 @@ func TestEngineClient_CalculateUnilevel_EmptyEarnings(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateUnilevelRequest{
-		StructureName: "Test",
-		Snapshots:     map[string]DistributorSnapshotDTO{},
-		Volume:        []VolumeSourceDTO{},
+		Snapshots: map[string]DistributorSnapshotDTO{},
+		Volume:    []VolumeSourceDTO{},
 	}
 
-	result, err := client.CalculateUnilevel(context.Background(), req)
+	result, err := client.CalculateUnilevel(context.Background(), resolvedAs(t, SavedUnilevelTree), firstPlanID, req)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	assert.Empty(t, earnings)
@@ -1240,7 +1238,6 @@ func TestEngineClient_CalculateGeneration_MockParams(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateGenerationRequest{
-		StructureName: "GenTree",
 		Snapshots: map[string]DistributorSnapshotDTO{
 			"00000000-0000-0000-0000-000000000001": {
 				Rank:             "director",
@@ -1254,7 +1251,7 @@ func TestEngineClient_CalculateGeneration_MockParams(t *testing.T) {
 		},
 	}
 
-	result, err := client.CalculateGeneration(context.Background(), req)
+	result, err := client.CalculateGeneration(context.Background(), resolvedAs(t, SavedUnilevelTree), firstPlanID, req)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	require.Len(t, earnings, 1)
@@ -1276,12 +1273,11 @@ func TestEngineClient_CalculateGeneration_EmptyEarnings(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateGenerationRequest{
-		StructureName: "GenTree",
-		Snapshots:     map[string]DistributorSnapshotDTO{},
-		Volume:        []VolumeSourceDTO{},
+		Snapshots: map[string]DistributorSnapshotDTO{},
+		Volume:    []VolumeSourceDTO{},
 	}
 
-	result, err := client.CalculateGeneration(context.Background(), req)
+	result, err := client.CalculateGeneration(context.Background(), resolvedAs(t, SavedUnilevelTree), firstPlanID, req)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	assert.Empty(t, earnings)
@@ -1296,7 +1292,6 @@ func TestEngineClient_CalculateMatrix_MockParams(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateMatrixRequest{
-		StructureName: "Test",
 		Snapshots: map[string]DistributorSnapshotDTO{
 			"00000000-0000-0000-0000-000000000001": {
 				Rank:             "member",
@@ -1310,13 +1305,13 @@ func TestEngineClient_CalculateMatrix_MockParams(t *testing.T) {
 		},
 	}
 
-	result, err := client.CalculateMatrix(context.Background(), req, breadthFirstShape, breadthFirstPlan)
+	result, err := client.CalculateMatrix(context.Background(), resolvedAs(t, SavedMatrixTree), firstPlanID, req, breadthFirstShape, breadthFirstPlan)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	require.Len(t, earnings, 1)
 
 	assert.Equal(t, "calculate_matrix", mock.lastOp)
-	assert.JSONEq(t, `{"structure":"Test","snapshots":{"00000000-0000-0000-0000-000000000001":{"rank":"member","personal_volume":100,"status":"active","has_order_in_period":true}},"volume":[{"source_id":"00000000-0000-0000-0000-000000000002","cv_amount":100}]}`, string(mock.lastParams))
+	assert.JSONEq(t, `{"structure":"7e000000-0000-4000-8000-000000000001","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{"00000000-0000-0000-0000-000000000001":{"rank":"member","personal_volume":100,"status":"active","has_order_in_period":true}},"volume":[{"source_id":"00000000-0000-0000-0000-000000000002","cv_amount":100}]}`, string(mock.lastParams))
 	assert.Equal(t, "00000000-0000-0000-0000-000000000001", earnings[0].EarnerID)
 	assertAmountEqual(t, "2.0", earnings[0].DollarAmount)
 }
@@ -1326,12 +1321,11 @@ func TestEngineClient_CalculateMatrix_EmptyEarnings(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateMatrixRequest{
-		StructureName: "Test",
-		Snapshots:     map[string]DistributorSnapshotDTO{},
-		Volume:        []VolumeSourceDTO{},
+		Snapshots: map[string]DistributorSnapshotDTO{},
+		Volume:    []VolumeSourceDTO{},
 	}
 
-	result, err := client.CalculateMatrix(context.Background(), req, breadthFirstShape, breadthFirstPlan)
+	result, err := client.CalculateMatrix(context.Background(), resolvedAs(t, SavedMatrixTree), firstPlanID, req, breadthFirstShape, breadthFirstPlan)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	assert.Empty(t, earnings)
@@ -1346,7 +1340,6 @@ func TestEngineClient_CalculateStairstep_MockParams(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateStairstepRequest{
-		StructureName: "Test",
 		Snapshots: map[string]DistributorSnapshotDTO{
 			"00000000-0000-0000-0000-000000000001": {
 				Rank:             "member",
@@ -1360,13 +1353,13 @@ func TestEngineClient_CalculateStairstep_MockParams(t *testing.T) {
 		},
 	}
 
-	result, err := client.CalculateStairstep(context.Background(), req)
+	result, err := client.CalculateStairstep(context.Background(), resolvedAs(t, SavedUnilevelTree), firstPlanID, req)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	require.Len(t, earnings, 1)
 
 	assert.Equal(t, "calculate_stairstep", mock.lastOp)
-	assert.JSONEq(t, `{"structure":"Test","snapshots":{"00000000-0000-0000-0000-000000000001":{"rank":"member","personal_volume":100,"status":"active","has_order_in_period":true}},"volume":[{"source_id":"00000000-0000-0000-0000-000000000003","cv_amount":100}]}`, string(mock.lastParams))
+	assert.JSONEq(t, `{"structure":"7e000000-0000-4000-8000-000000000001","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{"00000000-0000-0000-0000-000000000001":{"rank":"member","personal_volume":100,"status":"active","has_order_in_period":true}},"volume":[{"source_id":"00000000-0000-0000-0000-000000000003","cv_amount":100}]}`, string(mock.lastParams))
 	assert.Equal(t, "00000000-0000-0000-0000-000000000001", earnings[0].EarnerID)
 	assertAmountEqual(t, "2.0", earnings[0].DollarAmount)
 }
@@ -1376,12 +1369,11 @@ func TestEngineClient_CalculateStairstep_EmptyEarnings(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateStairstepRequest{
-		StructureName: "Test",
-		Snapshots:     map[string]DistributorSnapshotDTO{},
-		Volume:        []VolumeSourceDTO{},
+		Snapshots: map[string]DistributorSnapshotDTO{},
+		Volume:    []VolumeSourceDTO{},
 	}
 
-	result, err := client.CalculateStairstep(context.Background(), req)
+	result, err := client.CalculateStairstep(context.Background(), resolvedAs(t, SavedUnilevelTree), firstPlanID, req)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	assert.Empty(t, earnings)
@@ -1558,12 +1550,12 @@ func TestEngineClient_CalculateUnilevel(t *testing.T) {
 	// 1. Load the compensation plan and create the tree instance.
 	err = client.LoadPlan(ctx, json.RawMessage(testPlanJSON))
 	require.NoError(t, err)
-	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
+	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
 
 	// 2. Build tree: root -> mid -> leaf.
-	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
-	require.NoError(t, seedNode(ctx, client, structureName, midID, rootID, rootID, 200))
-	require.NoError(t, seedNode(ctx, client, structureName, leafID, midID, midID, 300))
+	require.NoError(t, seedRoot(ctx, client, savedTree, rootID, 100))
+	require.NoError(t, seedNode(ctx, client, savedTree, midID, rootID, rootID, 200))
+	require.NoError(t, seedNode(ctx, client, savedTree, leafID, midID, midID, 300))
 
 	// 3. Calculate commissions.
 	//    Volume source: leaf generates 100 CV.
@@ -1576,7 +1568,6 @@ func TestEngineClient_CalculateUnilevel(t *testing.T) {
 		HasOrderInPeriod: true,
 	}
 	req := CalculateUnilevelRequest{
-		StructureName: "Test",
 		Snapshots: map[string]DistributorSnapshotDTO{
 			rootID: snap,
 			midID:  snap,
@@ -1587,7 +1578,7 @@ func TestEngineClient_CalculateUnilevel(t *testing.T) {
 		},
 	}
 
-	result, err := client.CalculateUnilevel(ctx, req)
+	result, err := client.CalculateUnilevel(ctx, resolvedAs(t, SavedUnilevelTree), firstPlanID, req)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	require.Len(t, earnings, 2, "expected 2 earnings from 3-node chain")
@@ -1630,18 +1621,17 @@ func TestEngineClient_CalculateUnilevel_EmptyVolume(t *testing.T) {
 
 	// Load plan, create tree, and build a minimal tree.
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(testPlanJSON)))
-	require.NoError(t, client.CreateTree(ctx, structureName, "unilevel"))
-	require.NoError(t, seedRoot(ctx, client, structureName, rootID, 100))
+	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
+	require.NoError(t, seedRoot(ctx, client, savedTree, rootID, 100))
 
 	req := CalculateUnilevelRequest{
-		StructureName: "Test",
 		Snapshots: map[string]DistributorSnapshotDTO{
 			rootID: {Rank: "member", PersonalVolume: dec.MustParse("100.0"), Status: "active", HasOrderInPeriod: true},
 		},
 		Volume: []VolumeSourceDTO{},
 	}
 
-	result, err := client.CalculateUnilevel(ctx, req)
+	result, err := client.CalculateUnilevel(ctx, resolvedAs(t, SavedUnilevelTree), firstPlanID, req)
 	require.NoError(t, err)
 	earnings := result.Earnings
 	assert.Empty(t, earnings)
@@ -1795,7 +1785,6 @@ func TestEngineClient_CalculateBinaryPairing_MockParams(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateBinaryPairingRequest{
-		StructureName: "BinaryCalc",
 		Snapshots: map[string]DistributorSnapshotDTO{
 			"00000000-0000-0000-0000-000000000001": {
 				Rank:             "associate",
@@ -1812,7 +1801,7 @@ func TestEngineClient_CalculateBinaryPairing_MockParams(t *testing.T) {
 		},
 	}
 
-	result, err := client.CalculateBinaryPairing(context.Background(), req)
+	result, err := client.CalculateBinaryPairing(context.Background(), resolvedAs(t, SavedBinaryTree), firstPlanID, req)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -1843,12 +1832,11 @@ func TestEngineClient_CalculateBinaryPairing_EmptyResult(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateBinaryPairingRequest{
-		StructureName: "BinaryCalc",
-		Snapshots:     map[string]DistributorSnapshotDTO{},
-		Volume:        []VolumeSourceDTO{},
+		Snapshots: map[string]DistributorSnapshotDTO{},
+		Volume:    []VolumeSourceDTO{},
 	}
 
-	result, err := client.CalculateBinaryPairing(context.Background(), req)
+	result, err := client.CalculateBinaryPairing(context.Background(), resolvedAs(t, SavedBinaryTree), firstPlanID, req)
 	require.NoError(t, err)
 	assert.Empty(t, result.Earnings)
 	assert.Empty(t, result.CarryForward)
@@ -2802,15 +2790,15 @@ func TestEngineClient_CalculateUnilevel_NilCollections(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"earnings":[],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}`)}
 	client := newEngineClientWithTransport(mock)
 
-	_, err := client.CalculateUnilevel(context.Background(), CalculateUnilevelRequest{
-		StructureName: "Test",
-		Snapshots:     nil,
-		Volume:        nil,
+	_, err := client.CalculateUnilevel(context.Background(), resolvedAs(t, SavedUnilevelTree), firstPlanID, CalculateUnilevelRequest{
+		Snapshots: nil,
+		Volume:    nil,
 	})
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{
-		"structure": "Test",
+		"structure": "7e000000-0000-4000-8000-000000000001",
+		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
 		"snapshots": null,
 		"volume": null
 	}`, string(mock.lastParams))
@@ -2820,15 +2808,15 @@ func TestEngineClient_CalculateGeneration_NilCollections(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"earnings":[],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}`)}
 	client := newEngineClientWithTransport(mock)
 
-	_, err := client.CalculateGeneration(context.Background(), CalculateGenerationRequest{
-		StructureName: "GenTree",
-		Snapshots:     nil,
-		Volume:        nil,
+	_, err := client.CalculateGeneration(context.Background(), resolvedAs(t, SavedUnilevelTree), firstPlanID, CalculateGenerationRequest{
+		Snapshots: nil,
+		Volume:    nil,
 	})
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{
-		"structure": "GenTree",
+		"structure": "7e000000-0000-4000-8000-000000000001",
+		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
 		"snapshots": null,
 		"volume": null
 	}`, string(mock.lastParams))
@@ -2838,15 +2826,15 @@ func TestEngineClient_CalculateMatrix_NilCollections(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"earnings":[],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}`)}
 	client := newEngineClientWithTransport(mock)
 
-	_, err := client.CalculateMatrix(context.Background(), CalculateMatrixRequest{
-		StructureName: "Test",
-		Snapshots:     nil,
-		Volume:        nil,
+	_, err := client.CalculateMatrix(context.Background(), resolvedAs(t, SavedMatrixTree), firstPlanID, CalculateMatrixRequest{
+		Snapshots: nil,
+		Volume:    nil,
 	}, breadthFirstShape, breadthFirstPlan)
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{
-		"structure": "Test",
+		"structure": "7e000000-0000-4000-8000-000000000001",
+		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
 		"snapshots": null,
 		"volume": null
 	}`, string(mock.lastParams))
@@ -2856,15 +2844,15 @@ func TestEngineClient_CalculateStairstep_NilCollections(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"earnings":[],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}`)}
 	client := newEngineClientWithTransport(mock)
 
-	_, err := client.CalculateStairstep(context.Background(), CalculateStairstepRequest{
-		StructureName: "Test",
-		Snapshots:     nil,
-		Volume:        nil,
+	_, err := client.CalculateStairstep(context.Background(), resolvedAs(t, SavedUnilevelTree), firstPlanID, CalculateStairstepRequest{
+		Snapshots: nil,
+		Volume:    nil,
 	})
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{
-		"structure": "Test",
+		"structure": "7e000000-0000-4000-8000-000000000001",
+		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
 		"snapshots": null,
 		"volume": null
 	}`, string(mock.lastParams))
@@ -2900,17 +2888,17 @@ func TestEngineClient_CalculateBinaryPairing_NilCollections(t *testing.T) {
 	}
 	client := newEngineClientWithTransport(mock)
 
-	_, err := client.CalculateBinaryPairing(context.Background(), CalculateBinaryPairingRequest{
-		StructureName: "BinaryCalc",
-		Snapshots:     nil,
-		Volume:        nil,
-		CarryForward:  nil,
-		Ownership:     nil,
+	_, err := client.CalculateBinaryPairing(context.Background(), resolvedAs(t, SavedBinaryTree), firstPlanID, CalculateBinaryPairingRequest{
+		Snapshots:    nil,
+		Volume:       nil,
+		CarryForward: nil,
+		Ownership:    nil,
 	})
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{
-		"structure": "BinaryCalc",
+		"structure": "7e000000-0000-4000-8000-000000000001",
+		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
 		"snapshots": null,
 		"volume": null
 	}`, string(mock.lastParams))

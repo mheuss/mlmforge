@@ -30,11 +30,9 @@ type EnginePosition struct {
 }
 
 // CalculateUnilevelRequest is the input for unilevel commission calculation.
-// Wire field "structure" matches the Rust CalculateUnilevelParams serde rename.
 type CalculateUnilevelRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
+	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume    []VolumeSourceDTO                 `json:"volume"`
 }
 
 // DistributorSnapshotDTO is the wire format for distributor period data.
@@ -118,37 +116,29 @@ type CommissionEarningDTO struct {
 }
 
 // CalculateGenerationRequest is the input for generation commission calculation.
-// Wire field "structure" matches the Rust CalculateGenerationParams serde rename.
 type CalculateGenerationRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
+	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume    []VolumeSourceDTO                 `json:"volume"`
 }
 
 // CalculateMatrixRequest is the input for matrix commission calculation.
-// Wire field "structure" matches the Rust CalculateMatrixParams serde rename.
 type CalculateMatrixRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
+	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume    []VolumeSourceDTO                 `json:"volume"`
 }
 
 // CalculateStairstepRequest is the input for stairstep commission calculation.
-// Wire field "structure" matches the Rust CalculateStairstepParams serde rename.
 type CalculateStairstepRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
+	Snapshots map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume    []VolumeSourceDTO                 `json:"volume"`
 }
 
 // CalculateBinaryPairingRequest is the input for binary pairing commission calculation.
-// Wire field "structure" matches the Rust CalculateBinaryPairingParams serde rename.
 type CalculateBinaryPairingRequest struct {
-	StructureName string                            `json:"structure"`
-	Snapshots     map[string]DistributorSnapshotDTO `json:"snapshots"`
-	Volume        []VolumeSourceDTO                 `json:"volume"`
-	CarryForward  map[string]LegVolumesDTO          `json:"carry_forward,omitempty"`
-	Ownership     map[string]string                 `json:"ownership,omitempty"`
+	Snapshots    map[string]DistributorSnapshotDTO `json:"snapshots"`
+	Volume       []VolumeSourceDTO                 `json:"volume"`
+	CarryForward map[string]LegVolumesDTO          `json:"carry_forward,omitempty"`
+	Ownership    map[string]string                 `json:"ownership,omitempty"`
 }
 
 // LegVolumesDTO is the wire format for binary carry-forward leg volumes.

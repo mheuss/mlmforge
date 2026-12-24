@@ -1,6 +1,8 @@
 package networkengine
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/google/uuid"
@@ -87,6 +89,77 @@ func TestNewResolvedStructures_RefusesABadEntry(t *testing.T) {
 
 			require.EqualError(t, err, tc.want)
 			assert.Empty(t, set)
+		})
+	}
+}
+
+// calculations calls each calculation with an empty request.
+var calculations = map[string]func(*EngineClient, ResolvedStructures, config.PlanStructureID) error{
+	"calculate_unilevel": func(c *EngineClient, s ResolvedStructures, id config.PlanStructureID) error {
+		_, err := c.CalculateUnilevel(context.Background(), s, id, CalculateUnilevelRequest{})
+		return err
+	},
+	"calculate_generation": func(c *EngineClient, s ResolvedStructures, id config.PlanStructureID) error {
+		_, err := c.CalculateGeneration(context.Background(), s, id, CalculateGenerationRequest{})
+		return err
+	},
+	"calculate_matrix": func(c *EngineClient, s ResolvedStructures, id config.PlanStructureID) error {
+		_, err := c.CalculateMatrix(context.Background(), s, id, CalculateMatrixRequest{}, breadthFirstShape, breadthFirstPlan)
+		return err
+	},
+	"calculate_stairstep": func(c *EngineClient, s ResolvedStructures, id config.PlanStructureID) error {
+		_, err := c.CalculateStairstep(context.Background(), s, id, CalculateStairstepRequest{})
+		return err
+	},
+	"calculate_binary_pairing": func(c *EngineClient, s ResolvedStructures, id config.PlanStructureID) error {
+		_, err := c.CalculateBinaryPairing(context.Background(), s, id, CalculateBinaryPairingRequest{})
+		return err
+	},
+}
+
+func TestCalculations_RefuseAPlanStructureTheSetDoesNotHold(t *testing.T) {
+	for op, calculate := range calculations {
+		t.Run(op, func(t *testing.T) {
+			mock := &mockTransport{}
+
+			err := calculate(newEngineClientWithTransport(mock), resolvedAs(t, SavedUnilevelTree), secondPlanID)
+
+			require.EqualError(t, err, op+`: no resolved structure has the plan structure ID "`+string(secondPlanID)+`"`)
+			assert.Empty(t, mock.lastOp, "the op sent")
+		})
+	}
+}
+
+func TestCalculateUnilevel_ReturnsTheWorkersRefusalOfAPlanStructureID(t *testing.T) {
+	client, err := NewEngineClient(context.Background(), findWorkerBinary(t))
+	require.NoError(t, err)
+	defer func() { _ = client.Stop() }()
+	require.NoError(t, client.LoadPlan(context.Background(), json.RawMessage(testPlanJSON)))
+	require.NoError(t, client.CreateTree(context.Background(), savedTree, "unilevel"))
+
+	for name, tc := range map[string]struct {
+		id            config.PlanStructureID
+		code, message string
+	}{
+		"text that is not a UUID": {"Test", "INVALID_PARAMS",
+			`"Test" is not a plan structure id; it takes a lowercase hyphenated UUID that is not all zeros`},
+		"an upper case UUID": {"5A000000-0000-4000-8000-000000000001", "INVALID_PARAMS",
+			`"5A000000-0000-4000-8000-000000000001" is not a plan structure id`},
+		"an ID the plan does not have": {secondPlanID, "PLAN_STRUCTURE_NOT_FOUND",
+			"the loaded plan has no structure with id " + string(secondPlanID)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			set, err := NewResolvedStructures(ResolvedStructure{
+				PlanID: tc.id, Name: "Test", SavedID: uuid.MustParse(savedTree), SavedKind: SavedUnilevelTree,
+			})
+			require.NoError(t, err)
+
+			_, err = client.CalculateUnilevel(context.Background(), set, tc.id, CalculateUnilevelRequest{})
+
+			var refusal *EngineError
+			require.ErrorAs(t, err, &refusal)
+			assert.Equal(t, tc.code, refusal.Code)
+			assert.Contains(t, refusal.Message, tc.message)
 		})
 	}
 }

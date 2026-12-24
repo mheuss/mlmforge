@@ -63,3 +63,22 @@ func (r ResolvedStructures) Get(id config.PlanStructureID) (ResolvedStructure, b
 	s, ok := r.byPlanID[id]
 	return s, ok
 }
+
+// resolve returns the entry for a plan structure ID, and its error names op.
+func (r ResolvedStructures) resolve(op string, id config.PlanStructureID) (ResolvedStructure, error) {
+	s, ok := r.Get(id)
+	if !ok {
+		return ResolvedStructure{}, fmt.Errorf("%s: no resolved structure has the plan structure ID %q", op, id)
+	}
+	return s, nil
+}
+
+// structureRef names a structure in a calculation request.
+type structureRef struct {
+	Structure       uuid.UUID              `json:"structure"`
+	PlanStructureID config.PlanStructureID `json:"plan_structure_id"`
+}
+
+func (s ResolvedStructure) ref() structureRef {
+	return structureRef{Structure: s.SavedID, PlanStructureID: s.PlanID}
+}

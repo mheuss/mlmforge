@@ -1302,18 +1302,15 @@ fn calculate_unilevel_without_tree_returns_structure_not_found() {
     );
     let resp = common::send_receive(&mut worker, &request);
     assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
 }
 
 #[test]
-fn calculate_unilevel_unknown_structure_returns_not_found() {
+fn calculate_unilevel_with_only_another_tree_held_returns_structure_not_found() {
     let mut worker = common::spawn_worker();
 
     load_test_plan(&mut worker);
@@ -1326,11 +1323,8 @@ fn calculate_unilevel_unknown_structure_returns_not_found() {
     );
     let resp = common::send_receive(&mut worker, &request);
     assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -1528,44 +1522,16 @@ fn calculate_unilevel_still_requires_volume() {
 const GENERATION_TEST_PLAN_JSON: &str =
     include_str!("../../testdata/config_contract/fixtures/generation.json");
 
-/// Matches the generation structure inside `GENERATION_TEST_PLAN_JSON`, the way
-/// `SL_STRUCTURE` matches its streamline twin.
+/// The name the generation tests hold their tree under.
 const GEN_STRUCTURE: &str = "GenTree";
 
 /// Loads `GENERATION_TEST_PLAN_JSON` and asserts it took.
-///
-/// The structure-name check is the one thing `load_plan` returning ok does not
-/// give us. The fixture is generated from Go and promises deserializability,
-/// not that its structure stays named `GEN_STRUCTURE`. Rename it there and
-/// every caller below would still load fine, then fail its own assertion —
-/// reporting a null-handling regression that never happened. Assert the name
-/// here so the rename names itself.
 fn load_generation_test_plan(worker: &mut std::process::Child) {
     let resp = send_load_plan(worker, GENERATION_TEST_PLAN_JSON);
     assert!(
         resp.contains(r#""ok":true"#),
         "generation plan should load, got: {}",
         resp
-    );
-    let plan: serde_json::Value = serde_json::from_str(GENERATION_TEST_PLAN_JSON)
-        .expect("generation fixture should be valid JSON");
-    let names: Vec<&str> = plan["structures"]
-        .as_array()
-        .expect("fixture should carry a structures array")
-        .iter()
-        // Scoped to the generation structure. Collecting names across every
-        // type would let a second structure named GenTree mask a rename of
-        // this one, which is the failure this assertion exists to catch.
-        .filter(|s| s["type"] == "generation")
-        .filter_map(|s| s["config"]["name"].as_str())
-        .collect();
-    assert!(
-        names.contains(&GEN_STRUCTURE),
-        "fixture has no generation structure named {} (found {:?}) — the \
-         Go-side fixture was renamed, so update GEN_STRUCTURE rather than \
-         chasing the assertion failures this causes downstream",
-        GEN_STRUCTURE,
-        names
     );
 }
 
@@ -2384,7 +2350,6 @@ fn calculate_binary_pairing_wrong_tree_type_returns_error() {
 
     load_binary_test_plan(&mut worker);
 
-    // Create a unilevel tree with the binary structure name.
     create_tree(&mut worker, "BinaryCalc");
 
     let params = r#"{"structure":"BinaryCalc","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
@@ -6123,7 +6088,6 @@ fn calculate_matrix_pays_upline() {
 fn calculate_matrix_wrong_tree_type_returns_invalid_params() {
     let mut worker = common::spawn_worker();
     load_matrix_test_plan(&mut worker);
-    // A unilevel tree under the matrix structure's name.
     create_tree(&mut worker, TREE_NAME);
 
     let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
@@ -6214,42 +6178,8 @@ fn calculate_matrix_structure_not_found_when_no_tree() {
     );
     let resp = common::send_receive(&mut worker, &request);
     assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn calculate_matrix_unknown_structure_returns_not_found() {
-    let mut worker = common::spawn_worker();
-    load_matrix_test_plan(&mut worker);
-    // A matrix tree exists under "Ghost", but the plan's only matrix structure
-    // is named "Test". require_matrix_tree hits; find_matrix_structure misses.
-    create_matrix_tree(&mut worker, "Ghost");
-
-    let params = r#"{"structure":"Ghost","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
-    let request = format!(
-        r#"{{"id":"calc-m-us","op":"calculate_matrix","params":{}}}"#,
-        params
-    );
-    let resp = common::send_receive(&mut worker, &request);
-    assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    // Distinct from the no-tree case: this is the find_matrix_structure miss.
-    assert!(
-        resp.contains("no matrix structure named 'Ghost'"),
-        "expected the find_matrix_structure miss message, got: {}",
-        resp
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -6485,7 +6415,6 @@ fn calculate_stairstep_pays_upline() {
 fn calculate_stairstep_wrong_tree_type_returns_invalid_params() {
     let mut worker = common::spawn_worker();
     load_stairstep_test_plan(&mut worker);
-    // A binary tree under the stairstep structure's name.
     create_binary_tree(&mut worker, TREE_NAME);
 
     let params = r#"{"structure":"Test","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
@@ -6538,43 +6467,8 @@ fn calculate_stairstep_structure_not_found_when_no_tree() {
     );
     let resp = common::send_receive(&mut worker, &request);
     assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn calculate_stairstep_unknown_structure_returns_not_found() {
-    let mut worker = common::spawn_worker();
-    load_stairstep_test_plan(&mut worker);
-    // A unilevel tree exists under "Ghost", but the plan's only stairstep
-    // structure is named "Test". require_unilevel_tree hits;
-    // find_stairstep_structure misses.
-    create_tree(&mut worker, "Ghost");
-
-    let params = r#"{"structure":"Ghost","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":[]}"#;
-    let request = format!(
-        r#"{{"id":"calc-s-us","op":"calculate_stairstep","params":{}}}"#,
-        params
-    );
-    let resp = common::send_receive(&mut worker, &request);
-    assert!(resp.contains(r#""ok":false"#));
-    assert!(
-        resp.contains("STRUCTURE_NOT_FOUND"),
-        "expected STRUCTURE_NOT_FOUND, got: {}",
-        resp
-    );
-    // Distinct from the no-tree case: this is the find_stairstep_structure miss.
-    assert!(
-        resp.contains("no stairstep structure named 'Ghost'"),
-        "expected the find_stairstep_structure miss message, got: {}",
-        resp
-    );
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "STRUCTURE_NOT_FOUND", "{resp}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -6681,6 +6575,143 @@ fn calculate_stairstep_still_requires_volume() {
         "the error should be a missing-field error naming volume, got: {}",
         resp
     );
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+// --- Plan structure IDs in calculation requests ---
+
+/// Each calculation, the tree it reads, the type it pays, and a structure it does not pay.
+const CALCULATIONS: [(&str, &str, &str, &str); 5] = [
+    ("calculate_unilevel", "unilevel", "unilevel", BOARD),
+    ("calculate_generation", "unilevel", "generation", UNILEVEL),
+    ("calculate_stairstep", "unilevel", "stairstep", UNILEVEL),
+    ("calculate_binary_pairing", "binary", "binary", UNILEVEL),
+    ("calculate_matrix", "matrix", "matrix", UNILEVEL),
+];
+
+const UNILEVEL: &str = "5a000000-0000-4000-8000-000000000001";
+const BOARD: &str = "5a000000-0000-4000-8000-000000000002";
+
+/// A worker with a plan loaded and every structure in `CALCULATIONS` held.
+fn worker_for_calculations() -> std::process::Child {
+    let mut worker = common::spawn_worker();
+    load_board_test_plan(&mut worker);
+    create_tree(&mut worker, "unilevel");
+    create_binary_tree(&mut worker, "binary");
+    create_matrix_tree(&mut worker, "matrix");
+    worker
+}
+
+/// The refusal of `op`, sent with empty inputs and `plan_structure_id`.
+fn calculation_refusal(
+    worker: &mut std::process::Child,
+    op: &str,
+    structure: &str,
+    plan_structure_id: Option<&str>,
+) -> (String, String) {
+    let mut params = serde_json::json!({
+        "structure": structure, "snapshots": {}, "volume": [], "cycle_events": [],
+    });
+    if let Some(id) = plan_structure_id {
+        params["plan_structure_id"] = id.into();
+    }
+    let request = serde_json::json!({"id": "calc", "op": op, "params": params});
+    let resp = common::send_receive(worker, &request.to_string());
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["ok"], false, "{op}: {resp}");
+    let text = |key: &str| parsed["error"][key].as_str().unwrap().to_string();
+    (text("code"), text("message"))
+}
+
+#[test]
+fn calculations_refuse_a_plan_structure_they_do_not_pay() {
+    let mut worker = worker_for_calculations();
+    let unknown = "5a000000-0000-4000-8000-0000000000ff";
+    for (op, structure, pays, other) in CALCULATIONS {
+        let (code, message) = calculation_refusal(&mut worker, op, structure, Some(unknown));
+        assert_eq!(code, "PLAN_STRUCTURE_NOT_FOUND", "{op}");
+        assert_eq!(
+            message,
+            format!("the loaded plan has no structure with id {unknown}"),
+            "{op}"
+        );
+
+        let (code, message) = calculation_refusal(&mut worker, op, structure, Some(other));
+        let found = if other == BOARD {
+            "('BoardTest') is a board plan structure"
+        } else {
+            "('TestUnilevel') is a unilevel structure"
+        };
+        assert_eq!(code, "PLAN_STRUCTURE_NOT_FOUND", "{op}");
+        assert_eq!(
+            message,
+            format!("plan structure {other} {found}, not a {pays} structure"),
+            "{op}"
+        );
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn calculations_report_a_tree_not_held_before_an_unknown_plan_structure() {
+    let mut worker = worker_for_calculations();
+    let unknown = "5a000000-0000-4000-8000-0000000000ff";
+    for (op, _, _, _) in CALCULATIONS {
+        let (code, message) = calculation_refusal(&mut worker, op, "absent", Some(unknown));
+        assert_eq!(code, "STRUCTURE_NOT_FOUND", "{op}");
+        assert_eq!(message, "structure 'absent' not found", "{op}");
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn calculations_refuse_a_request_with_no_plan_structure_id() {
+    let mut worker = worker_for_calculations();
+    for (op, structure, _, _) in CALCULATIONS {
+        let (code, message) = calculation_refusal(&mut worker, op, structure, None);
+        assert_eq!(code, "INVALID_PARAMS", "{op}");
+        assert!(
+            message.contains("missing field `plan_structure_id`"),
+            "{op}: {message}"
+        );
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn one_tree_is_paid_under_two_plan_structures() {
+    let mut plan: serde_json::Value = serde_json::from_str(TEST_PLAN_JSON).unwrap();
+    let mut second = plan["structures"][0].clone();
+    second["config"]["id"] = BOARD.into();
+    second["config"]["name"] = "Second".into();
+    second["config"]["level_commission"]["broad_commission_percent"] = serde_json::json!(0.2);
+    plan["structures"].as_array_mut().unwrap().push(second);
+    let mut worker = common::spawn_worker();
+    let resp = send_load_plan(&mut worker, &plan.to_string());
+    assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+    build_three_node_chain(&mut worker);
+
+    for (id, amount) in [(UNILEVEL, 2.0), (BOARD, 1.0)] {
+        let request = format!(
+            r#"{{"id":"two","op":"calculate_unilevel","params":{{"structure":"{TREE_NAME}","plan_structure_id":"{id}","snapshots":{},"volume":[{{"source_id":"{GRANDCHILD}","cv_amount":100.0}}]}}}}"#,
+            snapshots_json("member", &[ROOT, CHILD, GRANDCHILD])
+        );
+        let resp = common::send_receive(&mut worker, &request);
+        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+        let earnings = parsed["result"]["earnings"].as_array().expect(&resp);
+        assert_eq!(earnings.len(), 2, "{resp}");
+        for earning in earnings {
+            assert_eq!(earning["dollar_amount"].as_f64(), Some(amount), "{resp}");
+        }
+    }
 
     drop(worker.stdin.take());
     worker.wait().unwrap();

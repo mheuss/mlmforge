@@ -185,7 +185,7 @@ func runStructureLinkStoreSuite(t *testing.T, newStore func(t *testing.T) Struct
 		var missing *LinkNotFoundError
 		require.ErrorAs(t, err, &missing)
 		assert.EqualError(t, err, "plan structure "+string(firstPlanID)+" has no link to replace")
-		assert.Empty(t, historyOf(t, s, firstPlanID))
+		assert.Equal(t, []StructureLink{}, historyOf(t, s, firstPlanID))
 	})
 
 	t.Run("replacements that race leave one success and one refusal each", func(t *testing.T) {

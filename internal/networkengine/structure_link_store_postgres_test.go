@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -107,15 +108,16 @@ func TestPostgresStructureLinkStore_LinkNamesTheCurrentLinkWhicheverIndexAnswers
 		t.Skip("Postgres container not available")
 	}
 	// Postgres checks the older index first.
-	for answers, rebuild := range map[string]string{
-		firstLinkIndex: `DROP INDEX structure_links_active_idx;
-			CREATE UNIQUE INDEX structure_links_active_idx ON structure_links (plan_structure_id) WHERE ended_at IS NULL`,
-		activeLinkIndex: `DROP INDEX structure_links_first_idx;
-			CREATE UNIQUE INDEX structure_links_first_idx ON structure_links (plan_structure_id) WHERE replaces IS NULL`,
+	for answers, rebuilt := range map[string]string{
+		firstLinkIndex:  activeLinkIndex,
+		activeLinkIndex: firstLinkIndex,
 	} {
 		t.Run(answers, func(t *testing.T) {
 			pool := pgContainer.NewPool(t)
-			_, err := pool.Exec(ctx, rebuild)
+			var definition string
+			err := pool.QueryRow(ctx, `SELECT indexdef FROM pg_indexes WHERE indexname = $1`, rebuilt).Scan(&definition)
+			require.NoError(t, err)
+			_, err = pool.Exec(ctx, "DROP INDEX "+rebuilt+"; "+definition)
 			require.NoError(t, err)
 			s := NewPostgresStructureLinkStore(pool)
 			first := mustLink(t, s, linkTo(firstPlanID, firstTree))
@@ -212,6 +214,31 @@ func TestPostgresStructureLinkStore_ReadsDoNotDependOnRowOrderOrTheClock(t *test
 	require.Len(t, history, 2)
 	assert.Equal(t, []uuid.UUID{first.ID, second.ID}, []uuid.UUID{history[0].ID, history[1].ID})
 	assert.Equal(t, map[config.PlanStructureID]StructureLink{firstPlanID: second}, active)
+}
+
+func TestPostgresStructureLinkStore_AnEndedLinkWithNoSuccessorGetsAPlainError(t *testing.T) {
+	ctx := context.Background()
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	pool := pgContainer.NewPool(t)
+	s := NewPostgresStructureLinkStore(pool)
+	first := mustLink(t, s, linkTo(firstPlanID, firstTree))
+	_, err := pool.Exec(ctx, `UPDATE structure_links SET ended_at = now() WHERE id = $1`, first.ID)
+	require.NoError(t, err)
+
+	_, linkErr := s.Link(ctx, linkTo(firstPlanID, firstTree))
+	_, replaceErr := s.ReplaceLink(ctx, replaceWith(firstTree, secondTree))
+
+	require.ErrorContains(t, linkErr, "a read then found no active link")
+	require.ErrorContains(t, replaceErr, "lock the active link")
+	for _, err := range []error{linkErr, replaceErr} {
+		var exists *LinkExistsError
+		var missing *LinkNotFoundError
+		var changed *LinkChangedError
+		assert.False(t, errors.As(err, &exists) || errors.As(err, &missing) || errors.As(err, &changed), "typed error: %v", err)
+	}
+	assert.Len(t, historyOf(t, s, firstPlanID), 1)
 }
 
 func TestPostgresStructureLinkStore_AFailedReplacementKeepsTheOldLinkActive(t *testing.T) {

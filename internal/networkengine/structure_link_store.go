@@ -30,7 +30,8 @@ type StructureLinkStore interface {
 	// ActiveLinks returns the active link of each plan structure that has one.
 	ActiveLinks(ctx context.Context, ids []config.PlanStructureID) (map[config.PlanStructureID]StructureLink, error)
 
-	// LinkHistory returns every link a plan structure has had, oldest first.
+	// LinkHistory returns every link a plan structure has had, oldest first. With
+	// no links, the list is empty and not nil.
 	LinkHistory(ctx context.Context, id config.PlanStructureID) ([]StructureLink, error)
 }
 

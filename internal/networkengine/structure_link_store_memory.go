@@ -86,7 +86,7 @@ func (s *MemoryStructureLinkStore) LinkHistory(_ context.Context, id config.Plan
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var history []StructureLink
+	history := make([]StructureLink, 0, len(s.links[id]))
 	for _, link := range s.links[id] {
 		history = append(history, cloneLink(link))
 	}

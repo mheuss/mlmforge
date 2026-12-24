@@ -116,8 +116,7 @@ func codeStepRefusal(err error, codes map[string]RefusalCode) error {
 	return refusedAs(codes[brokenStepRule(err)], err)
 }
 
-// brokenStepRule returns the rule err's refused step broke, or "" when err
-// carries no refused step.
+// brokenStepRule returns the rule err's refused step broke, or "" when it finds none.
 func brokenStepRule(err error) string {
 	var engine *EngineError
 	if !errors.As(err, &engine) || engine.Code != engineCodeChangeStepRefused {

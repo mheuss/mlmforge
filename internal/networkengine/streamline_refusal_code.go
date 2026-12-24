@@ -1,6 +1,6 @@
 package networkengine
 
-// The codes a refused streamline request can carry, besides those of any request.
+// Refusal codes for streamline requests.
 const (
 	RefusalAllowanceAboveLimit       RefusalCode = "allowance_above_limit"
 	RefusalNoStreamAvailable         RefusalCode = "no_stream_available"

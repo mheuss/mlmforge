@@ -84,6 +84,19 @@ pub(super) fn named_board_set<'a>(
     }
 }
 
+/// Looks up a board plan with no settings by structure name (mutable).
+pub(super) fn get_board_set_mut<'a>(
+    state: &'a mut WorkerState,
+    structure: &str,
+    request_id: &str,
+) -> Result<&'a mut BoardSet, Response> {
+    refuse_unusable(state, structure, request_id)?;
+    match state.trees.get_mut(structure) {
+        Some(TreeInstance::BoardSet(set)) => Ok(set),
+        other => Err(not_a_board_set(other.as_deref(), structure, request_id)),
+    }
+}
+
 fn not_a_board_set(found: Option<&TreeInstance>, structure: &str, request_id: &str) -> Response {
     let (code, state) = match found {
         Some(TreeInstance::BoardPlan(_)) => ("UNSUPPORTED_OP", "is a board plan with settings"),

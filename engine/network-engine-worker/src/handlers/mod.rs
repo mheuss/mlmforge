@@ -1,3 +1,4 @@
+pub(crate) mod board_change;
 pub(crate) mod board_plan;
 pub(crate) mod change;
 pub(crate) mod change_set;

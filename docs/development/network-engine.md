@@ -146,7 +146,7 @@ Where the cost lands, read on 2026-10-19:
 
 Rerun both measurements before changing these asserts back.
 
-When this assert panics inside `check_change` or `apply_change`, the change handler catches the panic. It marks the tree unusable and answers `TREE_UNUSABLE`. A journal restore that fails does the same. Later ops on that tree answer `TREE_UNUSABLE` until `drop_structure` clears it. A create under that name answers `TREE_EXISTS`. A panic in any other op reaches the worker's `catch_unwind` and answers `INTERNAL_ERROR`. After a panic, nothing restores the engine's state. A freed-slot read is a bug. A loud failure beats a silently wrong payout.
+When this assert panics inside `check_change`, `apply_change`, `check_stream_change` or `apply_stream_change`, the change handler catches the panic. It marks the tree unusable and answers `TREE_UNUSABLE`. A journal restore that fails does the same. Later ops on that tree answer `TREE_UNUSABLE` until `drop_structure` clears it. A create under that name answers `TREE_EXISTS`. A panic in any other op reaches the worker's `catch_unwind` and answers `INTERNAL_ERROR`. After a panic, nothing restores the engine's state. A freed-slot read is a bug. A loud failure beats a silently wrong payout.
 
 ## Testing Conventions
 
@@ -1531,6 +1531,18 @@ below-the-top seat is the first entry in their `user_streams` list. When
 an owner (MLM-1301).
 
 This gap is recorded rather than fixed.
+
+The streamline checks above are for a snapshot with a `config` key. A structure
+built by stream change sets has none (MLM-1234). For it, restore skips three of
+those checks. They are the frozen flag under `no_effect`, a true sponsor's place
+above their recruit, and the join order. The frozen check needs a setting the
+structure does not hold. The other two follow from where a caller seats people.
+The engine does not choose seats there. Two checks are stricter. Each
+person's sponsor inside a stream is the person directly above them. An empty
+stream with no owner is always refused.
+
+For every streamline, restore refuses a next stream ID of 0 and a stream whose
+own ID is 0.
 
 A restored board that is already full is accepted. A cascade that reaches
 `max_cascade_depth` leaves a full board standing until a later operation

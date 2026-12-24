@@ -546,6 +546,26 @@ pub(crate) fn parse_u32_param(
     }
 }
 
+/// One sample of each listed variant.
+#[cfg(test)]
+macro_rules! every_variant {
+    ($($pattern:pat => $sample:expr),+ $(,)?) => {{
+        let samples = vec![$({
+            let sample = $sample;
+            assert!(matches!(&sample, $pattern), "row does not match its pattern: {sample:?}");
+            sample
+        }),+];
+        for sample in &samples {
+            match sample {
+                $($pattern => {})+
+            }
+        }
+        samples
+    }};
+}
+#[cfg(test)]
+pub(crate) use every_variant;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -792,23 +812,6 @@ mod tests {
             assert!(message.contains(&u.to_string()), "{expected}: {message}");
             assert!(seen.insert(expected), "{expected} appears twice");
         }
-    }
-
-    /// One sample of each listed variant.
-    macro_rules! every_variant {
-        ($($pattern:pat => $sample:expr),+ $(,)?) => {{
-            let samples = vec![$({
-                let sample = $sample;
-                assert!(matches!(&sample, $pattern), "row does not match its pattern: {sample:?}");
-                sample
-            }),+];
-            for sample in &samples {
-                match sample {
-                    $($pattern => {})+
-                }
-            }
-            samples
-        }};
     }
 
     /// Whether a change step can break this tree rule.

@@ -1,0 +1,26 @@
+{
+    "description": "a refused stream step names its index, its kind and the rule",
+    "setup": [
+        {"id": "s-1", "op": "create_streamline", "params": {"structure": "S"}}
+    ],
+    "request": {
+        "id": "sc-step",
+        "op": "apply_stream_change",
+        "params": {
+            "structure": "S",
+            "event_id": "e-1",
+            "steps": [
+                {"kind": "open_streams", "first_stream_id": 1, "count": 1, "owner_id": "00000000-0000-0000-0000-000000000001", "created_at": 1000},
+                {"kind": "open_streams", "first_stream_id": 1, "count": 1, "owner_id": "00000000-0000-0000-0000-000000000001", "created_at": 1000}
+            ]
+        }
+    },
+    "expected_response": {
+        "id": "sc-step",
+        "ok": false,
+        "error": {
+            "code": "CHANGE_STEP_REFUSED",
+            "message_contains": "step 1 (open_streams) refused: STREAM_ID_NOT_NEXT: first_stream_id is 1; the next stream id is 2"
+        }
+    }
+}

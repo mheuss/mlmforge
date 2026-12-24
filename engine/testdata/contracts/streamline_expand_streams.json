@@ -7,6 +7,7 @@
             "params": {
                 "structure": "StreamTest",
                 "assignment_mode": "sponsor_stream",
+                "enrollment_stream_choice": false,
                 "freeze_on_demotion": "freeze_owner",
                 "timestamp": 1000
             }

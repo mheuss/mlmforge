@@ -170,7 +170,7 @@ fn run_change(
 }
 
 /// The text a panic carried, when it carried text.
-fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+pub(super) fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
         .map(|s| s.to_string())

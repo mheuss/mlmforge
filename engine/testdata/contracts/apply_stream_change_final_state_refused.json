@@ -1,0 +1,24 @@
+{
+    "description": "a change set that leaves a stream empty is refused after its last step",
+    "setup": [
+        {"id": "s-1", "op": "create_streamline", "params": {"structure": "S"}},
+        {"id": "s-2", "op": "apply_stream_change", "params": {"structure": "S", "event_id": "e-1", "steps": [{"kind": "open_streams", "first_stream_id": 1, "count": 1, "owner_id": "00000000-0000-0000-0000-000000000001", "created_at": 1000}]}}
+    ],
+    "request": {
+        "id": "sc-final",
+        "op": "apply_stream_change",
+        "params": {
+            "structure": "S",
+            "event_id": "e-2",
+            "steps": [{"kind": "leave", "user_id": "00000000-0000-0000-0000-000000000001"}]
+        }
+    },
+    "expected_response": {
+        "id": "sc-final",
+        "ok": false,
+        "error": {
+            "code": "CHANGE_FINAL_STATE_REFUSED",
+            "message_contains": "the final state fails the empty stream check: stream 1 holds nobody"
+        }
+    }
+}

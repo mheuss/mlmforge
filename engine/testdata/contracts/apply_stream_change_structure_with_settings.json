@@ -1,0 +1,19 @@
+{
+    "description": "a streamline made with settings takes no stream change set",
+    "setup": [
+        {"id": "s-1", "op": "create_streamline", "params": {"structure": "S", "assignment_mode": "sponsor_stream", "enrollment_stream_choice": false, "freeze_on_demotion": "freeze_owner", "timestamp": 1000}}
+    ],
+    "request": {
+        "id": "sc-old",
+        "op": "apply_stream_change",
+        "params": {"structure": "S", "event_id": "e-1", "steps": []}
+    },
+    "expected_response": {
+        "id": "sc-old",
+        "ok": false,
+        "error": {
+            "code": "UNSUPPORTED_OP",
+            "message_contains": "this streamline holds settings; it takes no stream change sets"
+        }
+    }
+}

@@ -1,0 +1,12 @@
+{
+    "description": "create_streamline with no settings makes a structure with no streams, whose next stream ID is 1",
+    "setup": [
+        {"id": "s-1", "op": "create_streamline", "params": {"structure": "S"}}
+    ],
+    "request": {"id": "cs-none", "op": "get_streamline", "params": {"structure": "S"}},
+    "expected_response": {
+        "id": "cs-none",
+        "ok": true,
+        "result": {"next_stream_id": 1, "streams": [], "sponsors": []}
+    }
+}

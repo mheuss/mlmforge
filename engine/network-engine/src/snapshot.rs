@@ -77,6 +77,12 @@ pub enum SnapshotConsistencyError {
     )]
     StreamIdCursorExhausted { next_stream_id: u32 },
 
+    #[error("the engine will allocate stream {next_stream_id} next; stream ids start at 1")]
+    StreamIdCursorBelowFirst { next_stream_id: u32 },
+
+    #[error("the snapshot holds stream {stream_id}; stream ids start at 1")]
+    StreamIdBelowFirst { stream_id: u32 },
+
     #[error("node slot {slot} holds {user_id} at depth {depth} and names no parent")]
     NodeDepthNotZero {
         slot: usize,
@@ -346,6 +352,18 @@ pub enum SnapshotConsistencyError {
         depth: u32,
         sponsor_id: Uuid,
         sponsor_depth: u32,
+    },
+
+    #[error(
+        "stream {stream_id} holds {user_id} directly below {}; their sponsor in that stream is {}",
+        .above.map_or_else(|| "nobody".to_string(), |u| u.to_string()),
+        .sponsor.map_or_else(|| "nobody".to_string(), |u| u.to_string())
+    )]
+    SponsorNotDirectlyAbove {
+        stream_id: u32,
+        user_id: Uuid,
+        above: Option<Uuid>,
+        sponsor: Option<Uuid>,
     },
 
     #[error(

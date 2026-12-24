@@ -61,6 +61,14 @@ fn dispatch(state: &mut WorkerState, request: &Request) -> Response {
         }
         // Streamline operations
         "create_streamline" => handlers::streamline::handle_create_streamline(state, request),
+        "check_stream_change" => {
+            handlers::stream_change::handle_check_stream_change(state, request)
+        }
+        "apply_stream_change" => {
+            handlers::stream_change::handle_apply_stream_change(state, request)
+        }
+        "get_streamline_view" => handlers::streamline::handle_get_streamline_view(state, request),
+        "get_streamline" => handlers::streamline::handle_get_streamline(state, request),
         "streamline_add_member" => {
             handlers::streamline::handle_streamline_add_member(state, request)
         }
@@ -323,7 +331,12 @@ mod tests {
         let create = serde_json::json!({"structure": "t", "tree_type": "unilevel"});
         let restore =
             serde_json::json!({"structure": "t", "tree_type": "unilevel", "format": 2, "data": {}});
-        for (op, params) in [("create_tree", create), ("restore_snapshot", restore)] {
+        let streamline = serde_json::json!({"structure": "t"});
+        for (op, params) in [
+            ("create_tree", create),
+            ("restore_snapshot", restore),
+            ("create_streamline", streamline),
+        ] {
             let resp = dispatch(&mut state, &req(op, params));
             assert_eq!(code(&resp), "TREE_EXISTS", "op {op}: {}", message(&resp));
             assert_eq!(
@@ -414,6 +427,10 @@ mod tests {
             "snapshots": null,
             "volume": null,
             "cycle_events": [],
+            "steps": [],
+            "event_id": "e-2",
+            "user_ids": [],
+            "include_recruits": false,
         });
 
         for op in [
@@ -434,6 +451,10 @@ mod tests {
             "streamline_get_member",
             "streamline_get_stream",
             "calculate_streamline",
+            "check_stream_change",
+            "apply_stream_change",
+            "get_streamline_view",
+            "get_streamline",
         ] {
             let resp = dispatch(&mut state, &req(op, params.clone()));
             assert_eq!(code(&resp), "TREE_UNUSABLE", "op {op}: {}", message(&resp));
@@ -1009,6 +1030,675 @@ mod tests {
                 "STRUCTURE_NOT_FOUND",
                 "op {op}: {}",
                 message(&unknown)
+            );
+        }
+    }
+
+    /// Stream 1 of `s` holds ROOT and then A, whose sponsor is ROOT.
+    fn two_person_streamline(state: &mut WorkerState) {
+        assert_ok(&dispatch(
+            state,
+            &req("create_streamline", serde_json::json!({"structure": "s"})),
+        ));
+        assert_ok(&stream_op(
+            state,
+            "apply_stream_change",
+            serde_json::json!([
+                {"kind": "open_streams", "first_stream_id": 1, "count": 1, "owner_id": ROOT, "created_at": 1},
+                join(A, ROOT),
+            ]),
+        ));
+    }
+
+    fn join(user: &str, sponsor: &str) -> serde_json::Value {
+        serde_json::json!({"kind": "join", "user_id": user, "stream_id": 1, "sponsor_id": sponsor, "enrolled_at": 2})
+    }
+
+    fn stream_op(state: &mut WorkerState, op: &str, steps: serde_json::Value) -> Response {
+        let params = serde_json::json!({"structure": "s", "steps": steps, "event_id": "e-2"});
+        dispatch(state, &req(op, params))
+    }
+
+    fn streamline_data(state: &mut WorkerState) -> serde_json::Value {
+        let resp = dispatch(
+            state,
+            &req("take_snapshot", serde_json::json!({"structure": "s"})),
+        );
+        assert_ok(&resp);
+        wire(&resp)["result"]["data"].clone()
+    }
+
+    #[test]
+    fn a_stream_change_is_checked_and_then_applied() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        let before = streamline_data(&mut state);
+
+        let checked = stream_op(
+            &mut state,
+            "check_stream_change",
+            serde_json::json!([join(B, A)]),
+        );
+        assert_ok(&checked);
+        assert_eq!(
+            wire(&checked)["result"],
+            serde_json::json!({"checked": true})
+        );
+        assert_eq!(streamline_data(&mut state), before);
+
+        let applied = stream_op(
+            &mut state,
+            "apply_stream_change",
+            serde_json::json!([join(B, A)]),
+        );
+        assert_ok(&applied);
+        assert_eq!(
+            wire(&applied)["result"],
+            serde_json::json!({"applied": true})
+        );
+        assert_eq!(streamline_data(&mut state)["true_sponsors"][B], A);
+    }
+
+    #[test]
+    fn a_refused_stream_change_names_the_rule_and_changes_nothing() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        let before = streamline_data(&mut state);
+
+        for op in ["check_stream_change", "apply_stream_change"] {
+            let step = stream_op(
+                &mut state,
+                op,
+                serde_json::json!([join(B, A), join(C, MISSING)]),
+            );
+            assert_eq!(code(&step), "CHANGE_STEP_REFUSED", "{op}");
+            assert_eq!(
+                message(&step),
+                format!(
+                    "step 1 (join) refused: SPONSOR_NOT_FOUND: sponsor {MISSING} holds no seat"
+                ),
+                "{op}"
+            );
+            assert_eq!(streamline_data(&mut state), before, "{op}");
+
+            let end = stream_op(
+                &mut state,
+                op,
+                serde_json::json!([{"kind": "leave", "user_id": ROOT}]),
+            );
+            assert_eq!(code(&end), "CHANGE_FINAL_STATE_REFUSED", "{op}");
+            assert_eq!(
+                message(&end),
+                format!(
+                    "the final state fails the owner on top check: stream 1 is owned by {ROOT}; its top person is {A}"
+                ),
+                "{op}"
+            );
+            assert_eq!(streamline_data(&mut state), before, "{op}");
+        }
+    }
+
+    #[test]
+    fn stream_change_ops_refuse_a_bad_request_before_running_it() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        two_node_tree(&mut state);
+        let legacy = serde_json::json!({
+            "structure": "old", "assignment_mode": "sponsor_stream",
+            "enrollment_stream_choice": false, "freeze_on_demotion": "freeze_owner", "timestamp": 1,
+        });
+        assert_ok(&dispatch(&mut state, &req("create_streamline", legacy)));
+
+        for op in ["check_stream_change", "apply_stream_change"] {
+            for (params, expected, part) in [
+                (
+                    serde_json::json!([]),
+                    "INVALID_PARAMS",
+                    "params must be a JSON object",
+                ),
+                (
+                    serde_json::json!({}),
+                    "MISSING_PARAM",
+                    "missing structure name",
+                ),
+                (
+                    serde_json::json!({"structure": "gone"}),
+                    "STRUCTURE_NOT_FOUND",
+                    "structure 'gone' not found",
+                ),
+                (
+                    serde_json::json!({"structure": "t"}),
+                    "INVALID_PARAMS",
+                    "structure 't' is not a streamline",
+                ),
+                (
+                    serde_json::json!({"structure": "old"}),
+                    "INVALID_PARAMS",
+                    "missing field `steps`",
+                ),
+                (
+                    serde_json::json!({"structure": "s", "steps": [{"kind": "teleport"}], "event_id": "e"}),
+                    "INVALID_PARAMS",
+                    "unknown variant `teleport`",
+                ),
+                (
+                    serde_json::json!({"structure": "old", "steps": [], "event_id": "e"}),
+                    "UNSUPPORTED_OP",
+                    "this streamline holds settings",
+                ),
+            ] {
+                let resp = dispatch(&mut state, &req(op, params.clone()));
+                assert_eq!(code(&resp), expected, "{op} {params}: {}", message(&resp));
+                assert!(
+                    message(&resp).contains(part),
+                    "{op} {params}: {}",
+                    message(&resp)
+                );
+            }
+        }
+        for event_id in ["", "  "] {
+            let params = serde_json::json!({"structure": "s", "steps": [], "event_id": event_id});
+            let resp = dispatch(&mut state, &req("apply_stream_change", params));
+            assert_eq!(code(&resp), "INVALID_PARAMS");
+            assert_eq!(
+                message(&resp),
+                format!("apply_stream_change got event_id {event_id:?}; it must be non-empty")
+            );
+        }
+        let no_event = serde_json::json!({"structure": "s", "steps": []});
+        let resp = dispatch(&mut state, &req("apply_stream_change", no_event.clone()));
+        assert_eq!(code(&resp), "INVALID_PARAMS");
+        assert!(
+            message(&resp).contains("missing field `event_id`"),
+            "{}",
+            message(&resp)
+        );
+        assert_ok(&dispatch(&mut state, &req("check_stream_change", no_event)));
+        for op in ["check_stream_change", "apply_stream_change"] {
+            assert_ok(&stream_op(&mut state, op, serde_json::Value::Null));
+        }
+    }
+
+    #[test]
+    fn a_badly_formed_number_or_id_inside_a_stream_step_is_malformed() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        let before = streamline_data(&mut state);
+        let open = serde_json::json!({
+            "kind": "open_streams", "first_stream_id": 2, "count": 1, "owner_id": ROOT, "created_at": 1,
+        });
+        assert_ok(&stream_op(
+            &mut state,
+            "check_stream_change",
+            serde_json::json!([open.clone()]),
+        ));
+
+        for (field, value) in [
+            ("count", serde_json::json!(-1)),
+            ("count", serde_json::json!(4_294_967_296_u64)),
+            ("count", serde_json::json!(1.5)),
+            ("count", serde_json::json!("1")),
+            ("first_stream_id", serde_json::json!(-1)),
+            ("first_stream_id", serde_json::json!(4_294_967_296_u64)),
+            ("created_at", serde_json::json!(1.5)),
+            ("created_at", serde_json::json!("1")),
+            ("owner_id", serde_json::json!("x")),
+            ("owner_id", serde_json::json!(null)),
+        ] {
+            let mut step = open.clone();
+            step[field] = value.clone();
+            for op in ["check_stream_change", "apply_stream_change"] {
+                let resp = stream_op(&mut state, op, serde_json::json!([step.clone()]));
+                assert_eq!(
+                    code(&resp),
+                    "INVALID_PARAMS",
+                    "{op} {field} {value}: {}",
+                    message(&resp)
+                );
+                assert!(
+                    message(&resp).contains("steps[0]"),
+                    "{op} {field} {value}: {}",
+                    message(&resp)
+                );
+            }
+        }
+        assert_eq!(streamline_data(&mut state), before);
+    }
+
+    #[test]
+    fn old_streamline_ops_refuse_a_change_set_structure_and_change_nothing() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        let before = streamline_data(&mut state);
+        let params = serde_json::json!({
+            "structure": "s", "user_id": A, "sponsor_id": ROOT, "timestamp": 3, "total_allowed": 2,
+        });
+
+        for op in [
+            "streamline_add_member",
+            "streamline_remove_member",
+            "streamline_expand_streams",
+            "streamline_update_allowance",
+        ] {
+            let resp = dispatch(&mut state, &req(op, params.clone()));
+            assert_eq!(code(&resp), "UNSUPPORTED_OP", "{op}: {}", message(&resp));
+            assert_eq!(streamline_data(&mut state), before, "{op}");
+        }
+    }
+
+    #[test]
+    fn a_fault_in_each_phase_marks_the_streamline_unusable() {
+        use network_engine::streamline::change::fault::{self, Fault};
+
+        let joins = serde_json::json!([join(B, A), join(C, A)]);
+        let refused_step = serde_json::json!([{"kind": "leave", "user_id": MISSING}]);
+        let refused_end = serde_json::json!([{"kind": "leave", "user_id": ROOT}]);
+        let no_seat = format!("step 0 (leave) refused: user {MISSING} holds no seat");
+        let wrong_top = format!(
+            "the final state fails the owner on top check: stream 1 is owned by {ROOT}; its top person is {A}"
+        );
+        let failed = "failed: the streamline fails validation after restoring";
+        for (armed, steps, detail) in [
+            (
+                Fault::PanicAtStep(1),
+                &joins,
+                "panicked: injected fault: PanicAtStep(1) at step 1 (join)".to_string(),
+            ),
+            (
+                Fault::PanicInFinalChecks,
+                &joins,
+                "panicked: injected fault: PanicInFinalChecks at final checks".to_string(),
+            ),
+            (
+                Fault::PanicInRestore,
+                &refused_end,
+                "panicked: injected fault: PanicInRestore at restore".to_string(),
+            ),
+            (
+                Fault::FailRestore,
+                &refused_step,
+                format!(
+                    "{failed} from step 0 (leave): injected restore failure while undoing: {no_seat} at restore"
+                ),
+            ),
+            (
+                Fault::FailRestore,
+                &refused_end,
+                format!("{failed}: injected restore failure while undoing: {wrong_top} at restore"),
+            ),
+        ] {
+            for (op, event) in [
+                ("check_stream_change", ""),
+                ("apply_stream_change", ", event e-2"),
+            ] {
+                let mut state = WorkerState::default();
+                two_person_streamline(&mut state);
+
+                fault::arm(Some(armed));
+                let resp = stream_op(&mut state, op, steps.clone());
+                fault::arm(None);
+
+                let expected = format!("structure 's' is unusable: {op} {detail}{event}");
+                assert_eq!(
+                    code(&resp),
+                    "TREE_UNUSABLE",
+                    "{op} {armed:?}: {}",
+                    message(&resp)
+                );
+                assert_eq!(message(&resp), expected, "{op} {armed:?}");
+
+                for later in [
+                    "check_stream_change",
+                    "apply_stream_change",
+                    "streamline_list_streams",
+                ] {
+                    let resp = stream_op(&mut state, later, serde_json::json!([]));
+                    assert_eq!(code(&resp), "TREE_UNUSABLE", "{op} {armed:?}, then {later}");
+                    assert_eq!(message(&resp), expected, "{op} {armed:?}, then {later}");
+                }
+
+                let name = serde_json::json!({"structure": "s"});
+                assert_ok(&dispatch(&mut state, &req("drop_structure", name.clone())));
+                assert_ok(&dispatch(&mut state, &req("create_streamline", name)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_passing_check_that_fails_its_restore_marks_the_streamline_unusable() {
+        use network_engine::streamline::change::fault::{self, Fault};
+
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+
+        fault::arm(Some(Fault::FailRestore));
+        let resp = stream_op(
+            &mut state,
+            "check_stream_change",
+            serde_json::json!([join(B, A)]),
+        );
+        fault::arm(None);
+
+        assert_eq!(code(&resp), "TREE_UNUSABLE");
+        assert_eq!(
+            message(&resp),
+            "structure 's' is unusable: check_stream_change failed: the streamline fails validation after restoring: injected restore failure at restore"
+        );
+    }
+
+    /// Each request breaks two rules of `apply_stream_change`. The answer names the earlier one.
+    #[test]
+    fn stream_change_refusals_keep_their_order() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        two_node_tree(&mut state);
+        let legacy = serde_json::json!({
+            "structure": "old", "assignment_mode": "sponsor_stream",
+            "enrollment_stream_choice": false, "freeze_on_demotion": "freeze_owner", "timestamp": 1,
+        });
+        assert_ok(&dispatch(&mut state, &req("create_streamline", legacy)));
+        unusable_tree(
+            &mut state,
+            "u",
+            serde_json::json!({"structure": "u", "tree_type": "unilevel"}),
+        );
+        state.unusable.insert("held".into(), unusable());
+        let leave = |user: &str| serde_json::json!({"kind": "leave", "user_id": user});
+        let before = streamline_data(&mut state);
+
+        let not_streamline = "structure 't' is not a streamline";
+        let settings = "this streamline holds settings";
+        for (both, params, expected, part) in [
+            (
+                "not an object, no structure",
+                serde_json::json!([]),
+                "INVALID_PARAMS",
+                "params must be a JSON object",
+            ),
+            (
+                "no structure, no steps",
+                serde_json::json!({"structure": 7}),
+                "MISSING_PARAM",
+                "missing structure name",
+            ),
+            (
+                "unusable, not found",
+                serde_json::json!({"structure": "held"}),
+                "TREE_UNUSABLE",
+                "structure 'held' is unusable",
+            ),
+            (
+                "unusable, not a streamline",
+                serde_json::json!({"structure": "u"}),
+                "TREE_UNUSABLE",
+                "structure 'u' is unusable",
+            ),
+            (
+                "not found, no steps",
+                serde_json::json!({"structure": "gone"}),
+                "STRUCTURE_NOT_FOUND",
+                "structure 'gone' not found",
+            ),
+            (
+                "not a streamline, no steps",
+                serde_json::json!({"structure": "t"}),
+                "INVALID_PARAMS",
+                not_streamline,
+            ),
+            (
+                "not a streamline, malformed step",
+                serde_json::json!({"structure": "t", "steps": [{"kind": "teleport"}], "event_id": "e"}),
+                "INVALID_PARAMS",
+                not_streamline,
+            ),
+            (
+                "malformed step, blank event",
+                serde_json::json!({"structure": "s", "steps": [{"kind": "teleport"}], "event_id": " "}),
+                "INVALID_PARAMS",
+                "unknown variant `teleport`",
+            ),
+            (
+                "malformed step, settings",
+                serde_json::json!({"structure": "old", "steps": [{"kind": "teleport"}], "event_id": "e"}),
+                "INVALID_PARAMS",
+                "unknown variant `teleport`",
+            ),
+            (
+                "settings, refused step",
+                serde_json::json!({"structure": "old", "steps": [leave(MISSING)], "event_id": "e"}),
+                "UNSUPPORTED_OP",
+                settings,
+            ),
+            (
+                "refused step, refused final state",
+                serde_json::json!({"structure": "s", "steps": [leave(ROOT), leave(MISSING)], "event_id": "e"}),
+                "CHANGE_STEP_REFUSED",
+                "step 1 (leave) refused: USER_NOT_FOUND",
+            ),
+        ] {
+            for op in ["check_stream_change", "apply_stream_change"] {
+                let resp = dispatch(&mut state, &req(op, params.clone()));
+                assert_eq!(code(&resp), expected, "{op}, {both}: {}", message(&resp));
+                assert!(
+                    message(&resp).contains(part),
+                    "{op}, {both}: {}",
+                    message(&resp)
+                );
+            }
+        }
+
+        let blank = serde_json::json!({"structure": "old", "steps": [], "event_id": " "});
+        let resp = dispatch(&mut state, &req("apply_stream_change", blank));
+        assert_eq!(code(&resp), "INVALID_PARAMS", "blank event, settings");
+        assert!(
+            message(&resp).contains("must be non-empty"),
+            "{}",
+            message(&resp)
+        );
+        assert_eq!(streamline_data(&mut state), before);
+    }
+
+    #[test]
+    fn a_streamline_with_settings_refuses_a_valid_change_and_stays_the_same() {
+        let mut state = WorkerState::default();
+        let settings = serde_json::json!({
+            "structure": "s", "assignment_mode": "sponsor_stream",
+            "enrollment_stream_choice": false, "freeze_on_demotion": "freeze_owner", "timestamp": 1,
+        });
+        assert_ok(&dispatch(&mut state, &req("create_streamline", settings)));
+        let before = streamline_data(&mut state);
+        let next = before["next_stream_id"].clone();
+
+        for op in ["check_stream_change", "apply_stream_change"] {
+            let steps = serde_json::json!([
+                {"kind": "open_streams", "first_stream_id": next, "count": 1, "owner_id": ROOT, "created_at": 1}
+            ]);
+            let resp = stream_op(&mut state, op, steps);
+            assert_eq!(code(&resp), "UNSUPPORTED_OP", "{op}: {}", message(&resp));
+            assert_eq!(streamline_data(&mut state), before, "{op}");
+        }
+    }
+
+    #[test]
+    fn a_null_list_inside_a_stream_step_is_malformed_and_an_empty_one_is_refused() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+
+        for op in ["check_stream_change", "apply_stream_change"] {
+            for (kind, list) in [
+                ("set_sponsor", "user_ids"),
+                ("set_owner", "stream_ids"),
+                ("freeze", "stream_ids"),
+                ("unfreeze", "stream_ids"),
+                ("close_streams", "stream_ids"),
+            ] {
+                let step = |value: serde_json::Value| {
+                    serde_json::json!([
+                        {"kind": kind, list: value, "sponsor_id": null, "owner_id": null}
+                    ])
+                };
+                let null = stream_op(&mut state, op, step(serde_json::Value::Null));
+                assert_eq!(code(&null), "INVALID_PARAMS", "{op} {kind}");
+                assert!(message(&null).contains("null"), "{}", message(&null));
+
+                let empty = stream_op(&mut state, op, step(serde_json::json!([])));
+                assert_eq!(code(&empty), "CHANGE_STEP_REFUSED", "{op} {kind}");
+                assert!(
+                    message(&empty).contains("EMPTY_LIST"),
+                    "{}",
+                    message(&empty)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn get_streamline_view_answers_the_people_it_finds() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        let stream = |owned: bool| serde_json::json!([{"id": 1, "owned": owned, "frozen": false, "created_at": 1, "member_count": 2}]);
+
+        let mut view = |user_ids: serde_json::Value, include_recruits: bool| {
+            let params = serde_json::json!({
+                "structure": "s", "user_ids": user_ids, "include_recruits": include_recruits,
+            });
+            let resp = dispatch(&mut state, &req("get_streamline_view", params));
+            assert_ok(&resp);
+            wire(&resp)["result"].clone()
+        };
+
+        assert_eq!(
+            view(serde_json::json!([ROOT, MISSING, A]), true),
+            serde_json::json!({"next_stream_id": 2, "member_count": 2, "people": [
+                {"user_id": ROOT, "sponsor_id": null, "recruits": [A], "streams": stream(true)},
+                {"user_id": A, "sponsor_id": ROOT, "recruits": [], "streams": stream(false)},
+            ]})
+        );
+        assert_eq!(
+            view(serde_json::json!([ROOT]), false)["people"][0]["recruits"],
+            serde_json::json!(null)
+        );
+        assert_eq!(
+            view(serde_json::json!(null), false),
+            serde_json::json!({"next_stream_id": 2, "member_count": 2, "people": []})
+        );
+    }
+
+    #[test]
+    fn get_streamline_answers_the_whole_structure() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+
+        let resp = dispatch(
+            &mut state,
+            &req("get_streamline", serde_json::json!({"structure": "s"})),
+        );
+
+        assert_ok(&resp);
+        assert_eq!(
+            wire(&resp)["result"],
+            serde_json::json!({
+                "next_stream_id": 2,
+                "streams": [{"id": 1, "owner_id": ROOT, "frozen": false, "created_at": 1, "people": [
+                    {"user_id": ROOT, "enrolled_at": 1},
+                    {"user_id": A, "enrolled_at": 2},
+                ]}],
+                "sponsors": [{"user_id": A, "sponsor_id": ROOT}],
+            })
+        );
+    }
+
+    #[test]
+    fn streamline_reads_answer_for_a_structure_with_settings() {
+        let mut state = WorkerState::default();
+        let settings = serde_json::json!({
+            "structure": "s", "assignment_mode": "sponsor_stream",
+            "enrollment_stream_choice": false, "freeze_on_demotion": "freeze_owner", "timestamp": 1,
+        });
+        assert_ok(&dispatch(&mut state, &req("create_streamline", settings)));
+        for (user, sponsor) in [(ROOT, MISSING), (A, ROOT)] {
+            let params = serde_json::json!({
+                "structure": "s", "user_id": user, "sponsor_id": sponsor, "timestamp": 2,
+            });
+            assert_ok(&dispatch(&mut state, &req("streamline_add_member", params)));
+        }
+
+        let params =
+            serde_json::json!({"structure": "s", "user_ids": [ROOT], "include_recruits": true});
+        let view = dispatch(&mut state, &req("get_streamline_view", params));
+        assert_ok(&view);
+        assert_eq!(
+            wire(&view)["result"],
+            serde_json::json!({"next_stream_id": 2, "member_count": 2, "people": [
+                {"user_id": ROOT, "sponsor_id": null, "recruits": [A], "streams": [
+                    {"id": 1, "owned": true, "frozen": false, "created_at": 1, "member_count": 2},
+                ]},
+            ]})
+        );
+
+        let whole = dispatch(
+            &mut state,
+            &req("get_streamline", serde_json::json!({"structure": "s"})),
+        );
+        assert_ok(&whole);
+        assert_eq!(
+            wire(&whole)["result"],
+            serde_json::json!({
+                "next_stream_id": 2,
+                "streams": [{"id": 1, "owner_id": ROOT, "frozen": false, "created_at": 1, "people": [
+                    {"user_id": ROOT, "enrolled_at": 2},
+                    {"user_id": A, "enrolled_at": 2},
+                ]}],
+                "sponsors": [
+                    {"user_id": A, "sponsor_id": ROOT},
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn streamline_reads_refuse_a_bad_request() {
+        let mut state = WorkerState::default();
+        two_person_streamline(&mut state);
+        two_node_tree(&mut state);
+
+        for op in ["get_streamline_view", "get_streamline"] {
+            for (params, expected) in [
+                (serde_json::json!({}), "MISSING_PARAM"),
+                (
+                    serde_json::json!({"structure": "gone"}),
+                    "STRUCTURE_NOT_FOUND",
+                ),
+                (serde_json::json!({"structure": "t"}), "INVALID_PARAMS"),
+            ] {
+                let resp = dispatch(&mut state, &req(op, params.clone()));
+                assert_eq!(code(&resp), expected, "{op} {params}: {}", message(&resp));
+            }
+        }
+        for (params, field) in [
+            (
+                serde_json::json!({"structure": "s", "include_recruits": true}),
+                "missing field `user_ids`",
+            ),
+            (
+                serde_json::json!({"structure": "s", "user_ids": []}),
+                "missing field `include_recruits`",
+            ),
+            (
+                serde_json::json!({"structure": "s", "user_ids": [], "include_recruits": null}),
+                "include_recruits",
+            ),
+            (
+                serde_json::json!({"structure": "s", "user_ids": ["x"], "include_recruits": true}),
+                "user_ids[0]",
+            ),
+        ] {
+            let resp = dispatch(&mut state, &req("get_streamline_view", params.clone()));
+            assert_eq!(code(&resp), "INVALID_PARAMS", "{params}");
+            assert!(
+                message(&resp).contains(field),
+                "{params}: {}",
+                message(&resp)
             );
         }
     }

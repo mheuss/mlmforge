@@ -289,20 +289,23 @@ mod tests {
 
     #[test]
     fn state_orders_boards_by_created_at_and_then_seq() {
-        let mut set = BoardSet::new(2, 1, u(109), 10).unwrap();
-        for (id, created_at, seq) in [(103, 5, 3), (102, 10, 2), (101, 5, 4)] {
-            set.boards
-                .insert(u(id), Board::with_id(u(id), 3, created_at, None, seq));
+        // A new structure each time, so each has its own hash order.
+        for _ in 0..64 {
+            let mut set = BoardSet::new(2, 1, u(109), 10).unwrap();
+            for (id, created_at, seq) in [(103, 5, 3), (102, 10, 2), (101, 5, 4)] {
+                set.boards
+                    .insert(u(id), Board::with_id(u(id), 3, created_at, None, seq));
+            }
+
+            let order: Vec<u128> = set
+                .state()
+                .boards
+                .iter()
+                .map(|b| b.board_id.as_u128())
+                .collect();
+
+            assert_eq!(order, vec![103, 101, 109, 102]);
         }
-
-        let order: Vec<u128> = set
-            .state()
-            .boards
-            .iter()
-            .map(|b| b.board_id.as_u128())
-            .collect();
-
-        assert_eq!(order, vec![103, 101, 109, 102]);
     }
 
     #[test]
@@ -518,6 +521,41 @@ mod tests {
             assert_eq!(
                 people.validate_restored(),
                 Err(SnapshotConsistencyError::MemberBoardsEntryEmpty { user_id: u(7) })
+            );
+        }
+    }
+
+    /// Four empty boards numbered by `seqs`, with IDs counting down from 104.
+    fn boards_numbered(seqs: [u64; 4], next_board_seq: u64) -> BoardSet {
+        let mut set = BoardSet::new(2, 1, u(104), 10).unwrap();
+        set.boards.clear();
+        for (id, seq) in [104, 103, 102, 101].into_iter().zip(seqs) {
+            set.boards
+                .insert(u(id), Board::with_id(u(id), 3, 10, None, seq));
+        }
+        set.next_board_seq = next_board_seq;
+        set
+    }
+
+    #[test]
+    fn restore_names_the_lowest_faulty_board_number_every_run() {
+        // A new structure each time, so each has its own hash order.
+        for _ in 0..64 {
+            assert_eq!(
+                boards_numbered([1, 5, 6, 7], 5).validate_restored(),
+                Err(SnapshotConsistencyError::BoardSeqNotBelowCounter {
+                    board_id: u(103),
+                    seq: 5,
+                    next_board_seq: 5,
+                })
+            );
+            assert_eq!(
+                boards_numbered([1, 3, 1, 3], 5).validate_restored(),
+                Err(SnapshotConsistencyError::BoardSeqRepeated {
+                    seq: 1,
+                    first_board: u(102),
+                    second_board: u(104),
+                })
             );
         }
     }

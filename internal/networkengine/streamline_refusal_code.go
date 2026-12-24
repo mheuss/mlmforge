@@ -42,12 +42,3 @@ var streamStepRuleCodes = map[string]RefusalCode{
 	"USER_ALREADY_EXISTS":        RefusalPersonAlreadyInStreamline,
 	engineCodeUserNotFound:       RefusalPersonNotInStreamline,
 }
-
-// streamStepCodesFor returns the entries of streamStepRuleCodes for rules.
-func streamStepCodesFor(rules ...string) map[string]RefusalCode {
-	codes := make(map[string]RefusalCode, len(rules))
-	for _, rule := range rules {
-		codes[rule] = streamStepRuleCodes[rule]
-	}
-	return codes
-}

@@ -140,7 +140,7 @@ func (p streamlinePlanner) load(ctx context.Context, userID string, includeRecru
 // rules gets that rule's code, and any other error keeps none.
 func (p streamlinePlanner) checked(ctx context.Context, steps []StreamStep, rules ...string) ([]StreamStep, error) {
 	if err := p.engine.CheckStreamChange(ctx, p.structure, steps); err != nil {
-		return nil, codeStepRefusal(err, streamStepCodesFor(rules...))
+		return nil, codeStepRefusal(err, codesFor(streamStepRuleCodes, rules...))
 	}
 	return steps, nil
 }

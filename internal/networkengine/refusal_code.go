@@ -9,7 +9,7 @@ import (
 // RefusalCode names why a request was refused.
 type RefusalCode string
 
-// The codes a refused request can carry.
+// Refusal codes for tree requests.
 const (
 	RefusalAlreadyThere          RefusalCode = "already_there"
 	RefusalDownlineDoesNotFit    RefusalCode = "downline_does_not_fit"
@@ -134,9 +134,14 @@ func stepCodesWithout(rule string) map[string]RefusalCode {
 
 // stepCodesFor returns the entries of stepRuleCodes for rules.
 func stepCodesFor(rules ...string) map[string]RefusalCode {
+	return codesFor(stepRuleCodes, rules...)
+}
+
+// codesFor returns the entries of from for rules.
+func codesFor(from map[string]RefusalCode, rules ...string) map[string]RefusalCode {
 	codes := make(map[string]RefusalCode, len(rules))
 	for _, rule := range rules {
-		codes[rule] = stepRuleCodes[rule]
+		codes[rule] = from[rule]
 	}
 	return codes
 }

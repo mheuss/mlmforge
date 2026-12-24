@@ -49,8 +49,8 @@ func TestCodeStepRefusal_GivesEachStreamStepRuleItsCode(t *testing.T) {
 }
 
 func TestStreamStepCodesFor_KeepsOnlyTheRulesNamed(t *testing.T) {
-	require.Equal(t, map[string]RefusalCode{"STREAM_NOT_FOUND": "stream_not_found"}, streamStepCodesFor("STREAM_NOT_FOUND"))
-	require.Empty(t, streamStepCodesFor())
+	require.Equal(t, map[string]RefusalCode{"STREAM_NOT_FOUND": "stream_not_found"}, codesFor(streamStepRuleCodes, "STREAM_NOT_FOUND"))
+	require.Empty(t, codesFor(streamStepRuleCodes))
 }
 
 func TestBrokenStepRule(t *testing.T) {

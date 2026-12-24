@@ -117,3 +117,59 @@ func TestAnErrorAfterManyWarningsStillRefusesThePlan(t *testing.T) {
 	assert.Equal(t, "currency_mismatch", errs[99].Code)
 	assert.Equal(t, "only 100 entries are listed; left out: 0 errors, 51 warnings", errs[100].Message)
 }
+
+// repeatFirstStructure adds copies of the plan's first structure through a YAML alias.
+func repeatFirstStructure(t *testing.T, doc []byte, copies int) []byte {
+	t.Helper()
+	doc = replaceInYAML(t, doc, "\nstructures:\n  - name:", "\nstructures:\n  - &first\n    name:")
+	return replaceInYAML(t, doc, "\nbonuses:", "\n"+strings.Repeat("  - *first\n", copies)+"\nbonuses:")
+}
+
+func TestARepeatedMistakeGivesALimitedList(t *testing.T) {
+	minimal := readFixture(t, "valid/minimal-unilevel.yaml")
+	longName := strings.Repeat("a", 100_000)
+	longRanks := ""
+	for i := range 200 {
+		longRanks += fmt.Sprintf("        ? %s%03d\n        : {\"1\": 5}\n", strings.Repeat("r", 1000), i)
+	}
+	cases := []struct {
+		name    string
+		doc     []byte
+		entries int
+		last    string
+		maxText int
+	}{
+		{
+			"a structure with no id",
+			repeatFirstStructure(t, replaceInYAML(t, minimal, "    id: "+firstStructureID+"\n", ""), 9_999),
+			101, "only 100 entries are listed; left out: 9900 schema violations", 32 << 10,
+		},
+		{
+			"a very long structure name",
+			repeatFirstStructure(t, []byte(strings.ReplaceAll(string(minimal), "Primary", longName)), 500),
+			101, "only 100 entries are listed; left out: 900 errors, 0 warnings", 32 << 10,
+		},
+		{
+			"a very long key given twice",
+			[]byte("m:\n  - &first {? " + longName + " : 1, ? " + longName + " : 2}\n" + strings.Repeat("  - *first\n", 499)),
+			1, "", 2 << 10,
+		},
+		{
+			"rank names near the key limit",
+			replaceInYAML(t, minimal, "      rate_table:\n", "      rate_table:\n"+longRanks),
+			101, "only 100 entries are listed; left out: 100 schema violations", 256 << 10,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			engineJSON, errs := loadPlan(t, tc.doc)
+
+			assert.Nil(t, engineJSON)
+			require.Len(t, errs, tc.entries)
+			assert.Less(t, errorTextSize(errs), tc.maxText)
+			if tc.last != "" {
+				assert.Equal(t, ValidationError{Code: "too_many_errors", Message: tc.last, Severity: SeverityError}, errs[len(errs)-1])
+			}
+		})
+	}
+}

@@ -146,7 +146,7 @@ Where the cost lands, read on 2026-10-19:
 
 Rerun both measurements before changing these asserts back.
 
-When this assert panics inside `check_change`, `apply_change`, `check_stream_change` or `apply_stream_change`, the change handler catches the panic. It marks the tree unusable and answers `TREE_UNUSABLE`. A journal restore that fails does the same. Later ops on that tree answer `TREE_UNUSABLE` until `drop_structure` clears it. A create under that name answers `TREE_EXISTS`. A panic in any other op reaches the worker's `catch_unwind` and answers `INTERNAL_ERROR`. After a panic, nothing restores the engine's state. A freed-slot read is a bug. A loud failure beats a silently wrong payout.
+When this assert panics inside a check or apply op for change sets, the change handler catches the panic. It marks the tree unusable and answers `TREE_UNUSABLE`. A journal restore that fails does the same. Later ops on that tree answer `TREE_UNUSABLE` until `drop_structure` clears it. A create under that name answers `TREE_EXISTS`. A panic in any other op reaches the worker's `catch_unwind` and answers `INTERNAL_ERROR`. After a panic, nothing restores the engine's state. A freed-slot read is a bug. A loud failure beats a silently wrong payout.
 
 ## Testing Conventions
 
@@ -415,7 +415,28 @@ Each `CycleEvent` names what happened to the cycled member in `cycled_member_out
 
 `add_member` refuses three cases in every mode. It refuses them before it changes anything. The cases are a nil `sponsor_id`, a self-sponsored join with a non-empty `upline`, and an `upline` entry that is nil, the joining member, `sponsor_id`, or a repeat. The worker maps each to `INVALID_PARAMS`. Re-entry still looks only at the cycled member's recorded sponsor. MLM-1304 holds that difference.
 
-All tree-layer types (including BoardPlanEngine) must remain serde-serializable. See design-rationale 023.
+### Board plans built by change sets
+
+`create_board_plan` makes one of two kinds. With `config` it makes a `BoardPlanEngine`, which the text above describes. With `first_board_id` and no `config` it makes a `BoardSet` (`board_plan/set.rs`). A `BoardSet` holds boards and who sits on them. It holds no settings, no sponsors and no displaced pool. The caller decides every seat and every cycle.
+
+| | `BoardPlanEngine` | `BoardSet` |
+|---|---|---|
+| Created with | `config` | `first_board_id` and `timestamp` |
+| Changed by | `board_add_member`, `board_remove_member`, `board_compress_inactive`, `board_dissolve` | `apply_board_change` |
+| Read by | `board_get_state`, `board_get_member`, `board_list`, `board_detect_stalled` | `get_board_plan` |
+| Boards per person | One | Any number, with one seat on each |
+| Board IDs | Random | Sent by the caller |
+| Snapshot | Has a `config` key | Has no `config` key |
+
+Each op in the "Changed by" and "Read by" rows answers `UNSUPPORTED_OP` on the other kind. So does `check_board_change` on a `BoardPlanEngine`. `board_calculate_commissions` reads the loaded plan and not the structure. So it does not check the kind. Both kinds snapshot with the `tree_type` `board_plan`. `restore_snapshot` tells them apart by the `config` key.
+
+A change set is a list of `seat`, `unseat`, `split` and `dissolve` steps. The engine checks each step against the boards as the steps before it left them. A refused step undoes the whole set. A `split` takes the cycled person off the board and seats them nowhere. A `seat` step after it puts them on a new one. A `seat` that fills a board does not cycle it.
+
+`BoardJournal` copies a board before the first change to it. For a board the set made, it keeps only the ID. A panic marks the structure unusable, as for trees. So does an undo that leaves a board unsound.
+
+`BoardSet` refuses a split that would raise `next_board_seq` past `MAX_RESTORED_BOARD_SEQ`. Without that rule, `apply_board_change` could accept a state that `restore_snapshot` refuses.
+
+All tree-layer types must remain serde-serializable. That includes BoardPlanEngine and BoardSet. See design-rationale 023.
 
 ## Timestamps
 
@@ -1648,6 +1669,21 @@ step 5.
 Reordering the rest changes which fault a payload reports. Every fault reaches
 the wire as `INCONSISTENT_SNAPSHOT`, so no fixture pins a different code. What a
 fixture pins is the message, by substring.
+
+### `BoardSet` has a shorter order
+
+`BoardSet::validate_restored` runs four walks.
+
+| Step | Walk | Which fault it names |
+|---|---|---|
+| 1 | Dimensions | The width or height out of range |
+| 2 | Each board: its key against its ID, a nil ID, a parent that is nil or the board itself, its seat count, a gap, then each occupant for a nil ID, a second seat and a missing `member_boards` entry | The first fault on the faulty board with the lowest key |
+| 3 | Each `member_boards` entry: an empty list, a board that does not exist, a board that does not seat them | The first fault for the lowest user ID |
+| 4 | Board `seq`: the counter's range, a `seq` at or above the counter, a repeated `seq` | The counter, if it is out of range. Then the lowest `seq` at or above it. Then the lowest repeated `seq` |
+
+The maps iterate in hash order. Steps 2 and 3 look at every entry and name the lowest. So one payload always gets the same answer.
+
+It has no check for one person on two boards. A `BoardSet` allows that.
 
 ## A Validator And Its Producer Are One Change
 

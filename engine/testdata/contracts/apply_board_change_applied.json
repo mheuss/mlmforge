@@ -1,0 +1,40 @@
+{
+    "description": "apply_board_change answers applied",
+    "setup": [
+        {
+            "id": "s-1",
+            "op": "create_board_plan",
+            "params": {
+                "structure": "boards",
+                "width": 2,
+                "height": 1,
+                "first_board_id": "00000000-0000-0000-0000-000000000101",
+                "timestamp": 1000
+            }
+        }
+    ],
+    "request": {
+        "id": "abc-1",
+        "op": "apply_board_change",
+        "params": {
+            "structure": "boards",
+            "changed_at": 2000,
+            "event_id": "abc-1",
+            "steps": [
+                {
+                    "kind": "seat",
+                    "board_id": "00000000-0000-0000-0000-000000000101",
+                    "user_id": "00000000-0000-0000-0000-000000000001",
+                    "position": 0
+                }
+            ]
+        }
+    },
+    "expected_response": {
+        "id": "abc-1",
+        "ok": true,
+        "result": {
+            "applied": true
+        }
+    }
+}

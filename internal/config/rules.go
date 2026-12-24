@@ -1201,10 +1201,14 @@ func validateStreamlineCommission(plan *CompensationPlan) []ValidationError {
 		// Check sequential from 1.
 		for j, n := range levelNums {
 			if n != j+1 {
+				problem := fmt.Sprintf("got level %d where level %d belongs", n, j+1)
+				if n <= j {
+					problem = fmt.Sprintf("but level %d is given more than once", n)
+				}
 				errs = append(errs, ValidationError{
 					Path:     path + "/dynamic_compression",
 					Code:     "non_sequential_levels",
-					Message:  fmt.Sprintf("levels must be sequential starting from 1, got level %d where level %d belongs", n, j+1),
+					Message:  "levels must be sequential starting from 1, " + problem,
 					Severity: SeverityError,
 				})
 				break

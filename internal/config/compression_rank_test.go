@@ -43,6 +43,23 @@ func TestAnUnknownCompressionRankIsRefused(t *testing.T) {
 	}
 }
 
+func TestAnUnknownCompressionRankIsFoundOnALaterStructure(t *testing.T) {
+	unknown := "Nobody"
+	plan := minimalPlanWithCommission()
+	plan.Structures = append(plan.Structures, StructureConfig{
+		Name: "Second",
+		resolvedCommission: &UnilevelCommission{
+			Compression: &CompressionConfig{Mode: "skip_below_rank", RankThreshold: &unknown},
+		},
+	})
+
+	errs := validateCompression(plan, map[string]bool{"Associate": true})
+
+	require.Len(t, errs, 1)
+	assert.Equal(t, "/structures/1/commission/compression/rank_threshold", errs[0].Path)
+	assert.Equal(t, `structure "Second" compression rank_threshold references undefined rank "Nobody"`, errs[0].Message)
+}
+
 func TestADefinedCompressionRankLoads(t *testing.T) {
 	for kind, plan := range compressedPlans {
 		t.Run(kind, func(t *testing.T) {

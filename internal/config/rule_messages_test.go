@@ -167,6 +167,22 @@ func TestAGapInStreamlineLevelsIsNamed(t *testing.T) {
 	assert.Equal(t, "levels must be sequential starting from 1, got level 151 where level 150 belongs", errs[0].Message)
 }
 
+func TestARepeatedStreamlineLevelIsNamed(t *testing.T) {
+	const second = "        \"2\":\n          min_rank: Affiliate\n"
+	doc := replaceInYAML(t, readFixture(t, "valid/streamline-plan.yaml"), second,
+		"        \"01\": {min_rank: Affiliate, percent: 0.10}\n"+second)
+
+	engineJSON, errs := loadPlan(t, doc)
+
+	assert.Nil(t, engineJSON)
+	require.Equal(t, []ValidationError{{
+		Path:     "/structures/1/commission/dynamic_compression",
+		Code:     "non_sequential_levels",
+		Message:  "levels must be sequential starting from 1, but level 1 is given more than once",
+		Severity: SeverityError,
+	}}, errs)
+}
+
 func TestRuleErrorsAreTheSameEveryRun(t *testing.T) {
 	const entries = 20
 	amounts := map[string]dec.Amount{}

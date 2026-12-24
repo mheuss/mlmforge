@@ -67,6 +67,25 @@ func TestRuleErrorsStopAtTheLimit(t *testing.T) {
 	}
 }
 
+func TestTheLimitKeepsMixedEntriesInOrder(t *testing.T) {
+	var all, want []ValidationError
+	for i := range 60 {
+		warning := ValidationError{Path: fmt.Sprintf("/warning/%d", i), Severity: SeverityWarning}
+		failure := ValidationError{Path: fmt.Sprintf("/error/%d", i), Severity: SeverityError}
+		all = append(all, warning, failure)
+		if i < 40 {
+			want = append(want, warning)
+		}
+		want = append(want, failure)
+	}
+
+	got := limitErrors(all)
+
+	require.Len(t, got, 101)
+	assert.Equal(t, want, got[:100])
+	assert.Equal(t, "only 100 entries are listed; left out: 0 errors, 20 warnings", got[100].Message)
+}
+
 // warningPlan returns a valid plan that gives the wanted number of warnings.
 func warningPlan(t *testing.T, warnings int) []byte {
 	t.Helper()

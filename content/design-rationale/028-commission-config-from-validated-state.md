@@ -35,7 +35,7 @@ So "valid by construction" is a claim about the plan, not about all of `WorkerSt
 
 **The type system cannot help while config rides the request.** `StreamlineCommissionConfig::validate` is private to `network-engine`. The worker is a different crate. Validating a bare structure config from a handler would have required widening that API, which adds a second way to do the same thing.
 
-**Lookup in the plan removes a whole error class.** A handler finds its config in the plan by ID. A mismatch between the requested structure and the supplied config cannot be expressed. The streamline handler previously carried an explicit equality check for exactly that case. Lookup in the plan made the check unnecessary.
+**Lookup in the plan removes a whole error class.** A handler finds its config in the plan by ID. No request supplies a config, so there is no supplied config to disagree with the structure. The streamline handler previously carried an explicit equality check for exactly that case. Lookup in the plan made the check unnecessary.
 
 The class it removes is config-versus-structure mismatch. It does not cover a tree paired with the wrong plan structure. The worker checks that the tree is of a kind the calculation can walk. It cannot tell whether that tree belongs to that plan structure. In Go, the pairs come from one `ResolvedStructures` value.
 
@@ -64,7 +64,7 @@ A second trigger: if a genuine what-if or preview use case appears, where a call
 - All seven commission handlers call `require_plan` before reading params.
 - Each has a `find_*_structure` helper that finds its structure's config in the loaded plan by ID.
 - A missing plan returns `NO_PLAN`. `PLAN_STRUCTURE_NOT_FOUND` is the code for an ID that the plan does not have, or has under another type. A rank above the lowest that names a structure the plan does not have gets it too. A tree or streamline that the worker does not hold returns `STRUCTURE_NOT_FOUND`. Decision 019 lists all three.
-- When the tree and the ID are both wrong, a `calculate_*` operation reports the tree. `evaluate_ranks` reports the ID, even when the tree is unusable. `board_calculate_commissions` does not look the board up. It reports the ID. That operation makes one exception. A `structure` that the worker has marked unusable gets `TREE_UNUSABLE` first.
+- When the tree and the ID are both wrong, a `calculate_*` operation reports the tree. `evaluate_ranks` checks the IDs in `structures` first, even when the tree is unusable. `board_calculate_commissions` does not look the board up. It reports the ID. That operation makes one exception. A `structure` that the worker has marked unusable gets `TREE_UNUSABLE` first.
 - Callers call `load_plan` before any `calculate_*` operation.
 - No `calculate_*` request carries a plan or a structure config.
 - Go has no per-structure config DTOs. The plan travels once, as raw JSON, through `LoadPlan`.

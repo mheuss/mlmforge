@@ -3706,6 +3706,44 @@ fn board_calculate_accepts_absent_period_cycle_counts() {
 }
 
 #[test]
+fn board_calculate_pays_from_the_plan_when_the_held_board_has_no_settings() {
+    let mut worker = common::spawn_worker();
+    load_board_test_plan(&mut worker);
+    let create = serde_json::json!({
+        "id": "bs", "op": "create_board_plan",
+        "params": {
+            "structure": "held", "width": 2, "height": 2,
+            "first_board_id": "aaaaaaaa-0000-0000-0000-000000000001",
+            "timestamp": 0
+        }
+    });
+    let resp = common::send_receive(&mut worker, &create.to_string());
+    assert!(resp.contains(r#""ok":true"#), "create failed: {resp}");
+
+    let request = serde_json::json!({
+        "id": "pay", "op": "board_calculate_commissions",
+        "params": {
+            "structure": "held",
+            "plan_structure_id": "5a000000-0000-4000-8000-000000000002",
+            "cycle_events": [{
+                "board_id": "aaaaaaaa-0000-0000-0000-000000000001",
+                "cycled_member": ROOT, "new_boards": [],
+                "re_entry_board": null, "cycled_member_outcome": "finished"
+            }],
+            "period_cycle_counts": {}
+        }
+    });
+    let resp = common::send_receive(&mut worker, &request.to_string());
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    let earnings = parsed["result"]["earnings"].as_array().expect(&resp);
+    assert_eq!(earnings.len(), 1, "{resp}");
+    assert_eq!(earnings[0]["dollar_amount"].as_f64(), Some(500.0), "{resp}");
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
 fn board_calculate_writes_the_same_bytes_in_every_worker() {
     let events = (1..=4)
         .map(|i| {
@@ -5232,6 +5270,26 @@ fn evaluate_ranks_refuses_a_held_board_plan_as_unsupported() {
                 "max_cascade_depth": 10, "stall_threshold_periods": 3,
                 "inactive_compression": false
             },
+            "timestamp": 0
+        }
+    }));
+    assert_eq!(parsed["ok"], false, "got: {}", parsed);
+    assert_eq!(parsed["error"]["code"], "UNSUPPORTED_OP", "got: {}", parsed);
+    assert_eq!(
+        parsed["error"]["message"],
+        "rank ladder references structure 'Test', held as 'held', a board plan structure, which rank evaluation does not support",
+        "got: {}",
+        parsed
+    );
+}
+
+#[test]
+fn evaluate_ranks_refuses_a_held_board_with_no_settings_as_unsupported() {
+    let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
+        "id": "bs", "op": "create_board_plan",
+        "params": {
+            "structure": "held", "width": 2, "height": 2,
+            "first_board_id": "aaaaaaaa-0000-0000-0000-000000000001",
             "timestamp": 0
         }
     }));
@@ -8926,8 +8984,9 @@ fn board_add_member_refuses_a_malformed_upline() {
     worker.wait().unwrap();
 }
 
-#[test]
-fn evaluate_ranks_reads_each_ranked_structure_from_its_own_tree() {
+/// Returns the rank test plan with a second ranked structure, "Other", that
+/// needs `group_volume`.
+fn plan_with_two_ranked_structures(group_volume: f64) -> serde_json::Value {
     let mut plan: serde_json::Value = serde_json::from_str(RANK_TEST_PLAN_JSON).unwrap();
     let mut other = plan["structures"][0].clone();
     other["config"]["id"] = "5a000000-0000-4000-8000-000000000002".into();
@@ -8938,8 +8997,57 @@ fn evaluate_ranks_reads_each_ranked_structure_from_its_own_tree() {
         .unwrap();
     let mut on_other = ranked[0].clone();
     on_other["structure"] = "Other".into();
-    on_other["group_volume"] = 100.0.into();
+    on_other["group_volume"] = group_volume.into();
     ranked.push(on_other);
+    plan
+}
+
+#[test]
+fn evaluate_ranks_reads_one_tree_for_two_ranked_structures() {
+    for (group_volume, rank) in [(160.0, "silver"), (161.0, "associate")] {
+        let mut child = common::spawn_worker();
+        let plan = plan_with_two_ranked_structures(group_volume);
+        let resp = send_load_plan(&mut child, &plan.to_string());
+        assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+        create_tree(&mut child, "held");
+        seed(
+            &mut child,
+            "held",
+            &[root_step(ROOT, 100), child_step(CHILD, ROOT, ROOT, 200)],
+        );
+
+        let person = |volume: f64| {
+            serde_json::json!({
+                "personal_volume": volume, "retail_volume": 0.0, "status": "active",
+                "has_order_in_period": false, "active_products": []
+            })
+        };
+        let request = serde_json::json!({
+            "id": "ev", "op": "evaluate_ranks",
+            "params": {
+                "structures": {
+                    "5a000000-0000-4000-8000-000000000001": "held",
+                    "5a000000-0000-4000-8000-000000000002": "held"
+                },
+                "distributors": {ROOT: person(60.0), CHILD: person(0.0)},
+                "volume_sources": [{"source_id": CHILD, "cv_amount": 100.0}]
+            }
+        });
+        let resp = common::send_receive(&mut child, &request.to_string());
+        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+        assert_eq!(
+            parsed["result"]["ranks"][ROOT]["rank"], rank,
+            "group volume {group_volume}: {resp}"
+        );
+
+        drop(child.stdin.take());
+        child.wait().unwrap();
+    }
+}
+
+#[test]
+fn evaluate_ranks_reads_each_ranked_structure_from_its_own_tree() {
+    let plan = plan_with_two_ranked_structures(100.0);
 
     let mut child = common::spawn_worker();
     let resp = send_load_plan(&mut child, &plan.to_string());

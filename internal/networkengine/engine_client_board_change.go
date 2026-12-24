@@ -20,7 +20,7 @@ type BoardStep struct {
 	Kind         string     `json:"kind"`
 	BoardID      string     `json:"board_id"`
 	UserID       string     `json:"user_id"`
-	Position     *uint32    `json:"position"` // nil is refused on seat
+	Position     *uint32    `json:"position"`
 	CycledUserID string     `json:"cycled_user_id"`
 	NewBoards    []NewBoard `json:"new_boards"`
 	UserIDs      []string   `json:"user_ids"`

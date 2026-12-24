@@ -428,15 +428,15 @@ Each `CycleEvent` names what happened to the cycled member in `cycled_member_out
 | Board IDs | Random | Sent by the caller |
 | Snapshot | Has a `config` key | Has no `config` key |
 
-Each op in the "Changed by" and "Read by" rows answers `UNSUPPORTED_OP` on the other kind. So does `check_board_change` on a `BoardPlanEngine`. `board_calculate_commissions` reads the loaded plan and not the structure, so it does not check the kind. Both kinds snapshot with the `tree_type` `board_plan`. `restore_snapshot` tells them apart by the `config` key.
+Each op in the "Changed by" and "Read by" rows answers `UNSUPPORTED_OP` on the other kind. So does `check_board_change` on a `BoardPlanEngine`. `board_calculate_commissions` reads the loaded plan and not the structure. So it does not check the kind. Both kinds snapshot with the `tree_type` `board_plan`. `restore_snapshot` tells them apart by the `config` key.
 
-A change set is a list of `seat`, `unseat`, `split` and `dissolve` steps. Each step is checked against the boards as the steps before it left them. A refused step undoes the whole set. A `split` takes the cycled person off the board and seats them nowhere. A `seat` step after it puts them on a new one. A `seat` that fills a board does not cycle it.
+A change set is a list of `seat`, `unseat`, `split` and `dissolve` steps. The engine checks each step against the boards as the steps before it left them. A refused step undoes the whole set. A `split` takes the cycled person off the board and seats them nowhere. A `seat` step after it puts them on a new one. A `seat` that fills a board does not cycle it.
 
 `BoardJournal` copies a board before the first change to it. For a board the set made, it keeps only the ID. A panic marks the structure unusable, as for trees. So does an undo that leaves a board unsound.
 
-A split is refused when it would raise `next_board_seq` past `MAX_RESTORED_BOARD_SEQ`. Without that rule, `apply_board_change` could accept a state that `restore_snapshot` refuses.
+`BoardSet` refuses a split that would raise `next_board_seq` past `MAX_RESTORED_BOARD_SEQ`. Without that rule, `apply_board_change` could accept a state that `restore_snapshot` refuses.
 
-All tree-layer types (including BoardPlanEngine and BoardSet) must remain serde-serializable. See design-rationale 023.
+All tree-layer types must remain serde-serializable. That includes BoardPlanEngine and BoardSet. See design-rationale 023.
 
 ## Timestamps
 
@@ -1681,9 +1681,9 @@ fixture pins is the message, by substring.
 | 3 | Each `member_boards` entry: an empty list, a board that does not exist, a board that does not seat them | The first fault for the lowest user ID |
 | 4 | Board `seq`: the counter's range, a `seq` at or above the counter, a repeated `seq` | The counter, if it is out of range. Then the lowest `seq` at or above it. Then the lowest repeated `seq` |
 
-The maps iterate in hash order. Steps 2 and 3 look at every entry and name the lowest, so one payload always gets the same answer.
+The maps iterate in hash order. Steps 2 and 3 look at every entry and name the lowest. So one payload always gets the same answer.
 
-It has no check for one person on two boards, because that is allowed here.
+It has no check for one person on two boards. A `BoardSet` allows that.
 
 ## A Validator And Its Producer Are One Change
 

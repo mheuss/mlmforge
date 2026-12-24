@@ -21,7 +21,7 @@ func seatStep(board string, user int, position uint32) BoardStep {
 	return BoardStep{Kind: BoardStepSeat, BoardID: board, UserID: testUserUUID(user), Position: &position}
 }
 
-// splitBoard1 replaces board 1 with board 2, holding person 2, and board 3, holding person 3.
+// splitBoard1 replaces board 1. Board 2 gets person 2 and board 3 gets person 3.
 func splitBoard1() BoardStep {
 	return BoardStep{Kind: BoardStepSplit, BoardID: testBoard1, CycledUserID: testUserUUID(1), NewBoards: []NewBoard{
 		{BoardID: testBoard2, Seq: 1, UserIDs: []string{testUserUUID(2)}},

@@ -2102,7 +2102,7 @@ mod tests {
         serde_json::json!({"kind": "seat", "board_id": board, "user_id": user, "position": position})
     }
 
-    /// Splits FIRST into LEFT, holding A, and RIGHT, holding B.
+    /// Splits FIRST. LEFT gets A and RIGHT gets B.
     fn split_first() -> serde_json::Value {
         serde_json::json!({"kind": "split", "board_id": FIRST, "cycled_user_id": ROOT, "new_boards": [
             {"board_id": LEFT, "seq": 1, "user_ids": [A]},
@@ -2258,7 +2258,7 @@ mod tests {
         );
     }
 
-    /// Most requests break two rules. The answer names the earlier one.
+    /// Checks which refusal wins when a request breaks more than one rule.
     #[test]
     fn board_change_refusals_keep_their_order() {
         let mut state = WorkerState::default();

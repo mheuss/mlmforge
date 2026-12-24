@@ -84,7 +84,7 @@ let ctx = walk::build_pass_up_context(tree, &pass_up_config, &participant_ids);
 
 **Problem:** Board plan engines manage many small boards with cycling history. Full event replay becomes expensive over time. All tree-layer data structures must support serialization for snapshot persistence.
 
-**Solution:** All types in the tree layer (Arena, Node, UnilevelTree, BinaryTree, MatrixTree, BoardPlanEngine, BoardSet, Board) derive `serde::Serialize` and `serde::Deserialize`. Snapshot persistence uses `serde_json`. Go stores one snapshot per tree in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
+**Solution:** All types in the tree layer derive `serde::Serialize` and `serde::Deserialize`. Those types are Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardPlanEngine, BoardSet and Board. Snapshot persistence uses `serde_json`. Go stores one snapshot per tree in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
 
 **Usage:**
 ```rust

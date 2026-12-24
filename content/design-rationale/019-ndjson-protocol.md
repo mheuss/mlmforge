@@ -171,7 +171,7 @@ A refused set leaves the structure as it was.
 | `MISSING_PARAM` | A required parameter is absent |
 | `INVALID_UUID` | A user ID is not a valid UUID |
 | `UNKNOWN_OP` | Unrecognized operation name |
-| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type. A streamline made with settings takes no stream change sets. One made without them takes none of the four older mutation ops (MLM-1234). A board plan with settings and one without take different ops, and each answers this to the other's (MLM-1235) |
+| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type. A streamline made with settings takes no stream change sets. One made without them takes none of the four older mutation ops (MLM-1234). A board plan with settings and one without take different ops. Each answers this to the other's ops (MLM-1235) |
 | `INTERNAL_ERROR` | Handler panicked unexpectedly |
 
 The codes grew more specific during implementation. The original design used

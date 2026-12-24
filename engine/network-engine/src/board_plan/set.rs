@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_stores_five_fields_and_a_list_of_boards_per_person() {
+    fn a_snapshot_stores_its_fields_and_a_list_of_boards_per_person() {
         let set = person_1_on_two_boards();
         let value = serde_json::to_value(&set).unwrap();
 

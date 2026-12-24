@@ -14,12 +14,12 @@ type SponsorLine struct {
 	Above     []string // the people above them who are in the tree, nearest first
 }
 
-// SponsorLines gives people's sponsor lines as they stood at one moment.
+// SponsorLines gives people's sponsor lines for one change.
 type SponsorLines interface {
 	// JoinerLine returns the line of a person who is joining. It starts at the sponsor the tree holds.
 	JoinerLine(ctx context.Context, person string) (SponsorLine, error)
 	// LinesOf returns each person's line, in the order given. A line starts at the recorded sponsor.
-	// Anyone with none recorded is an error, except the joiner. IDs must be canonical.
+	// Anyone with no recorded entry is an error, unless JoinerLine gave their line first. IDs must be canonical.
 	LinesOf(ctx context.Context, people ...string) ([]SponsorLine, error)
 	Close(ctx context.Context)
 }

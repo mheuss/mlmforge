@@ -207,7 +207,7 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		defer lines.Close(ctx)
 		require.Equal(t, []SponsorLine{in(5, 5, 1), in(3, 2, 1), in(0), in(0)}, linesOf(t, lines, 4, 5, 2, 1))
 	})
-	t.Run("a seated person with no recorded sponsor entry is an error", func(t *testing.T) {
+	t.Run("a person with no recorded sponsor entry is an error", func(t *testing.T) {
 		lines := company(t).lines(tree, map[string]string{testUserUUID(4): testUserUUID(3)})
 		defer lines.Close(ctx)
 		_, err := lines.LinesOf(ctx, users(4, 2)...)

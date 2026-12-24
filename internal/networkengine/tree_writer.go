@@ -744,9 +744,13 @@ func shapeConflict(action, tree, stream string, recorded treeShape, treeType str
 	return nil
 }
 
-// readShape reads version 1 of a stream. found is false for an empty stream.
 func (w *TreeWriter) readShape(ctx context.Context, stream string) (shape treeShape, found bool, err error) {
-	first, err := w.events.ReadStream(ctx, stream, 1, 1)
+	return readStreamShape(ctx, w.events, stream)
+}
+
+// readStreamShape reads version 1 of a stream. found is false for an empty stream.
+func readStreamShape(ctx context.Context, events platform.EventStore, stream string) (shape treeShape, found bool, err error) {
+	first, err := events.ReadStream(ctx, stream, 1, 1)
 	if err != nil {
 		return treeShape{}, false, &storeReadError{what: fmt.Sprintf("read version 1 of stream %s", stream), err: err}
 	}

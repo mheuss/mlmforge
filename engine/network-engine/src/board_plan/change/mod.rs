@@ -1,10 +1,17 @@
-//! The steps of a board change set.
+//! Ordered board changes applied whole or not at all.
 
 #[cfg(test)]
 mod fixtures;
+mod journal;
+pub mod refusal;
+mod steps;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use super::set::BoardSet;
+use journal::BoardJournal;
+use refusal::BoardChangeError;
 
 /// One decision in a board change set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +77,74 @@ impl BoardStep {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Effect {
+    Apply,
+    Check,
+}
+
+impl BoardSet {
+    /// Applies `steps` whole, or refuses and leaves the boards as they were.
+    pub fn apply_board_change(
+        &mut self,
+        steps: &[BoardStep],
+        changed_at: i64,
+    ) -> Result<(), BoardChangeError> {
+        run(self, steps, changed_at, Effect::Apply)
+    }
+
+    /// On sound boards, answers as `apply_board_change` would. Leaves the boards as they were.
+    pub fn check_board_change(
+        &mut self,
+        steps: &[BoardStep],
+        changed_at: i64,
+    ) -> Result<(), BoardChangeError> {
+        run(self, steps, changed_at, Effect::Check)
+    }
+}
+
+fn run(
+    set: &mut BoardSet,
+    steps: &[BoardStep],
+    changed_at: i64,
+    effect: Effect,
+) -> Result<(), BoardChangeError> {
+    let mut j = BoardJournal::start(set);
+    let mut outcome = Ok(());
+    for (index, step) in steps.iter().enumerate() {
+        if let Err(reason) = steps::run_step(set, &mut j, step, changed_at) {
+            outcome = Err(BoardChangeError::StepRefused {
+                index,
+                kind: step.kind(),
+                reason,
+            });
+            break;
+        }
+    }
+    if outcome.is_ok() && effect == Effect::Apply {
+        return Ok(());
+    }
+
+    let touched = j.touched_boards();
+    j.restore(set);
+    match unsound_after_undo(set, &touched) {
+        Some(detail) => Err(BoardChangeError::RestoreFailed {
+            refusal: outcome.err().map(|e| e.to_string()),
+            detail,
+        }),
+        None => outcome,
+    }
+}
+
+/// The first fault in a board the undo wrote to.
+fn unsound_after_undo(set: &BoardSet, touched: &[Uuid]) -> Option<String> {
+    touched
+        .iter()
+        .filter_map(|id| Some((*id, set.boards.get(id)?)))
+        .find_map(|(id, board)| set.board_fault(id, board))
+        .map(|fault| fault.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::fixtures::*;
@@ -128,6 +203,23 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_touched_board_that_is_unsound_after_an_undo_is_reported() {
+        // Damage written by hand before the change set, so it is still there after the undo.
+        let mut set = two_boards();
+        set.member_boards.remove(&u(4));
+
+        match set.check_board_change(&[seat(102, 5, 1)], 30) {
+            Err(BoardChangeError::RestoreFailed { detail, .. }) => {
+                assert!(
+                    detail.contains("member_boards does not put them"),
+                    "{detail}"
+                );
+            }
+            other => panic!("answered {other:?}"),
         }
     }
 }

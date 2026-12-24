@@ -64,7 +64,7 @@ A second trigger: if a genuine what-if or preview use case appears, where a call
 - All seven commission handlers call `require_plan` before reading params.
 - Each has a `find_*_structure` helper that finds its structure's config in the loaded plan by ID.
 - A missing plan returns `NO_PLAN`. An ID that the plan does not have, or has under another type, returns `PLAN_STRUCTURE_NOT_FOUND`. So does a rank above the lowest that names a structure the plan does not have. A tree or streamline that the worker does not hold returns `STRUCTURE_NOT_FOUND`. Decision 019 lists all three.
-- When the tree and the ID are both wrong, a `calculate_*` operation reports the tree. `evaluate_ranks` reports the ID, even when the tree is unusable. `board_calculate_commissions` does not look the board up, so it reports the ID. The one exception is an unusable board, which gets `TREE_UNUSABLE` first.
+- When the tree and the ID are both wrong, a `calculate_*` operation reports the tree. `evaluate_ranks` reports the ID, even when the tree is unusable. `board_calculate_commissions` does not look the board up, so it reports the ID. The one exception is a `structure` that the worker has marked unusable. It gets `TREE_UNUSABLE` first.
 - Callers call `load_plan` before any `calculate_*` operation.
 - No `calculate_*` request carries a plan or a structure config.
 - Go has no per-structure config DTOs. The plan travels once, as raw JSON, through `LoadPlan`.

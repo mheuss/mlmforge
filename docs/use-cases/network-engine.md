@@ -1776,7 +1776,7 @@ result, err := client.CalculateUnilevel(ctx, structures, teamBonusID, req)
 ```
 
 **Notes:**
-- The caller builds the set. The worker does not check that a tree and a plan structure belong together. A `calculate_*` operation checks only the tree's kind and the plan structure's type.
+- The caller builds the set. The worker cannot tell whether a tree belongs to a plan structure.
 - `PLAN_STRUCTURE_NOT_FOUND` means the loaded plan does not have the ID, or has it under another type. `STRUCTURE_NOT_FOUND` means the worker does not hold the tree.
 - Nothing compares IDs between versions of a plan yet. Saved results and carried volume still use the structure's name.
 - Keep the `id` in a rename and in a new version of the plan. A different plan started from a copy needs a new `id` for every structure.

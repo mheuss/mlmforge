@@ -21,10 +21,6 @@ func TestStreamStep_WritesAndReadsEachKindWithEveryKey(t *testing.T) {
 			`{"kind":"open_streams","first_stream_id":1,"count":2,"owner_id":"u1","created_at":5}`,
 		},
 		{
-			StreamStep{Kind: StreamStepOpenStreams, FirstStreamID: 1, Count: 2, CreatedAt: 5},
-			`{"kind":"open_streams","first_stream_id":1,"count":2,"owner_id":null,"created_at":5}`,
-		},
-		{
 			StreamStep{Kind: StreamStepJoin, UserID: "u2", StreamID: 1, SponsorID: strPtr("u1"), EnrolledAt: 6},
 			`{"kind":"join","user_id":"u2","stream_id":1,"sponsor_id":"u1","enrolled_at":6}`,
 		},
@@ -97,7 +93,7 @@ func TestStreamStep_WritesAndReadsEachKindWithEveryKey(t *testing.T) {
 
 			refusal := fmt.Sprintf("stream step %q has no value for %q", tc.step.Kind, key)
 			require.ErrorContains(t, json.Unmarshal(without, &StreamStep{}), refusal)
-			if key == "sponsor_id" || key == "owner_id" {
+			if key == "sponsor_id" || (key == "owner_id" && tc.step.Kind == StreamStepSetOwner) {
 				require.NoError(t, json.Unmarshal(withNull, &StreamStep{}))
 			} else {
 				require.ErrorContains(t, json.Unmarshal(withNull, &StreamStep{}), refusal)
@@ -114,6 +110,7 @@ func TestStreamStep_RefusesToReadABadStep(t *testing.T) {
 		{`{"kind":"leave"}`, `stream step "leave" has no value for "user_id"`},
 		{`{"kind":"leave","user_id":null}`, `stream step "leave" has no value for "user_id"`},
 		{`{"kind":"join","user_id":"u2","stream_id":1,"enrolled_at":6}`, `stream step "join" has no value for "sponsor_id"`},
+		{`{"kind":"open_streams","first_stream_id":1,"count":2,"owner_id":null,"created_at":5}`, `stream step "open_streams" has no value for "owner_id"`},
 		{`{"kind":"set_owner","stream_ids":[1]}`, `stream step "set_owner" has no value for "owner_id"`},
 		{`{"kind":"freeze","stream_ids":null}`, `stream step "freeze" has no value for "stream_ids"`},
 		{`{"kind":"freeze","stream_ids":[1, null]}`, `stream step "freeze" "stream_ids" entry 1 is null`},
@@ -130,6 +127,17 @@ func TestStreamStep_RefusesToReadABadStep(t *testing.T) {
 func TestStreamStep_RefusesAnUnknownKind(t *testing.T) {
 	_, err := json.Marshal([]StreamStep{{Kind: "teleport"}})
 	require.ErrorContains(t, err, `stream step kind "teleport" is unknown`)
+}
+
+func TestStreamStep_RefusesToWriteOpenStreamsWithNoOwner(t *testing.T) {
+	step := StreamStep{Kind: StreamStepOpenStreams, FirstStreamID: 1, Count: 2, CreatedAt: 5}
+	_, err := json.Marshal(step)
+	require.ErrorContains(t, err, `stream step "open_streams" has no value for "owner_id"`)
+
+	mock := &mockTransport{response: json.RawMessage(`{"checked":true}`)}
+	err = newEngineClientWithTransport(mock).CheckStreamChange(context.Background(), "s", []StreamStep{step})
+	require.ErrorContains(t, err, `stream step "open_streams" has no value for "owner_id"`)
+	require.Empty(t, mock.lastOp)
 }
 
 func TestEngineClient_StreamChange_SendsStepsAndNeedsTheAnswer(t *testing.T) {

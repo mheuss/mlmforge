@@ -49,7 +49,7 @@ func (s *StreamStep) wireFields() ([]streamStepField, error) {
 		return []streamStepField{
 			{"first_stream_id", &s.FirstStreamID, false},
 			{"count", &s.Count, false},
-			{"owner_id", &s.OwnerID, true},
+			{"owner_id", &s.OwnerID, false},
 			{"created_at", &s.CreatedAt, false},
 		}, nil
 	case StreamStepJoin:
@@ -72,7 +72,7 @@ func (s *StreamStep) wireFields() ([]streamStepField, error) {
 	}
 }
 
-// MarshalJSON writes the fields the step's kind takes, null ones included.
+// MarshalJSON writes the fields the step's kind takes, null ones included, and refuses a missing ID that kind needs.
 func (s StreamStep) MarshalJSON() ([]byte, error) {
 	s.UserIDs, s.StreamIDs = nonNilList(s.UserIDs), nonNilList(s.StreamIDs)
 	fields, err := s.wireFields()
@@ -81,6 +81,9 @@ func (s StreamStep) MarshalJSON() ([]byte, error) {
 	}
 	out := map[string]any{"kind": s.Kind}
 	for _, f := range fields {
+		if id, ok := f.value.(**string); ok && *id == nil && !f.nullable {
+			return nil, fmt.Errorf("stream step %q has no value for %q", s.Kind, f.name)
+		}
 		out[f.name] = f.value
 	}
 	return json.Marshal(out)

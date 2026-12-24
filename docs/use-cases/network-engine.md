@@ -1791,7 +1791,7 @@ planner := streamlinePlanner{engine: engine, structure: structure, policy: polic
 steps, err := planner.PlanAllowance(ctx, userID, total, at)
 var refused *RefusedError
 if errors.As(err, &refused) {
-	return refused // allowance_above_limit, person_not_in_streamline, stream_ids_exhausted
+	return refused // invalid_request, allowance_above_limit, person_not_in_streamline, stream_ids_exhausted
 }
 if err != nil {
 	return err

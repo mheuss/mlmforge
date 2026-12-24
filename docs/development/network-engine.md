@@ -1273,7 +1273,7 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 
 ## Streamline Rules Live In Go
 
-`resolveStreamlinePolicy` returns the rules for a streamline's recorded settings (MLM-1234). `streamlinePlanner` turns a join, a removal or an allowance change into steps. It reads one view and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
+`resolveStreamlinePolicy` returns the rules for a streamline's recorded settings (MLM-1234). `streamlinePlanner` turns a join, a removal or an allowance change into steps. It reads at most one view and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
 
 | Seam | What it decides |
 |---|---|
@@ -1282,7 +1282,7 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 | `RecruitSponsors` | Who sponsors a leaver's recruits |
 | `StreamAllowance` | Which streams freeze, unfreeze or open when a person's total changes |
 
-**On a streamline created without settings, the engine does not check three of the rules Go keeps.**
+**On a streamline created without settings, the engine skips three checks on the finished structure. Go has to keep them true.**
 
 - A true sponsor sits above their recruit in every stream that holds both.
 - One join order fits every stream at once.
@@ -1302,8 +1302,9 @@ The parity tests, `TestStreamlineParity_*`, compare the policy with the engine's
 
 - A refusal the policy or the planner makes carries its code from where it refuses.
 - `streamStepRuleCodes` has a code for each rule in `stream_step_rules.json`. A test compares the two.
-- The planner gives a refused step a code only when the request can cause that refusal. An allowance change can cause `STREAM_IDS_EXHAUSTED` and `TOO_MANY_STREAMS_OPENED`. A first join can cause `STREAM_IDS_EXHAUSTED`. A join that names a closed stream can cause `STREAM_NOT_FOUND`. Any other refused step keeps no code, because the plan was wrong and not the request.
-- `plan_not_accepted` is the code for rules that no request can break. The planner never returns it. Seeing it means a planner bug.
+- The planner gives a refused step a code only when the request can cause that refusal. An allowance change or a first join can cause `STREAM_IDS_EXHAUSTED`. A join that names a closed stream can cause `STREAM_NOT_FOUND`. Any other refused step keeps no code, because the plan was wrong and not the request.
+- The planner also has a code ready for `TOO_MANY_STREAMS_OPENED` on an allowance change. `maxStreamAllowance` refuses the request before that can happen.
+- `plan_not_accepted` is the code for rules that no request can break. Nothing returns it yet.
 
 ## Looking Up One Person
 

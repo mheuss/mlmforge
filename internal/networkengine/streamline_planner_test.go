@@ -85,7 +85,7 @@ func (p *plannedStreamline) allow(user string, total uint32, at int64) ([]Stream
 }
 
 func TestStreamlinePlanner_PlansEveryStepOfEachRequest(t *testing.T) {
-	one, two, three := testUserUUID(1), testUserUUID(2), testUserUUID(3)
+	one, two, three := "0000000a-0000-0000-0000-000000000001", "0000000b-0000-0000-0000-000000000002", testUserUUID(3)
 	p := newPlannedStreamline(t, streamlineSettings())
 
 	first, err := p.join(streamlineJoin{UserID: strings.ToUpper(one), EnrolledAt: 1000})
@@ -98,7 +98,7 @@ func TestStreamlinePlanner_PlansEveryStepOfEachRequest(t *testing.T) {
 	require.Equal(t, []StreamStep{{Kind: StreamStepJoin, UserID: two, StreamID: 1, SponsorID: &one, EnrolledAt: 2000}}, second)
 	p.seed(second...)
 
-	raised, err := p.allow(two, 4, 3000)
+	raised, err := p.allow(strings.ToUpper(two), 4, 3000)
 	require.NoError(t, err)
 	require.Equal(t, []StreamStep{{Kind: StreamStepOpenStreams, FirstStreamID: 2, Count: 3, OwnerID: &two, CreatedAt: 3000}}, raised)
 	p.seed(raised...)
@@ -126,7 +126,7 @@ func TestStreamlinePlanner_PlansEveryStepOfEachRequest(t *testing.T) {
 		{Kind: StreamStepOpenStreams, FirstStreamID: 5, Count: 1, OwnerID: &two, CreatedAt: 7000},
 	}, thawed)
 
-	left, err := p.remove(two)
+	left, err := p.remove(strings.ToUpper(two))
 	require.NoError(t, err)
 	require.Equal(t, []StreamStep{
 		{Kind: StreamStepSetSponsor, UserIDs: []string{three}, SponsorID: &one},

@@ -76,6 +76,10 @@ func TestV1StreamChooser(t *testing.T) {
 		"a choice when the settings allow none":            {AssignmentSponsorStream, true, seats, id(8), 0, "stream_choice_not_allowed"},
 		"an unknown choice when the settings allow none":   {AssignmentSponsorStream, true, seats, id(50), 0, "stream_choice_not_allowed"},
 		"no choice when the settings allow none":           {AssignmentSponsorStream, true, seats, nil, 8, ""},
+		"round_robin takes a smaller stream another owner has frozen": {AssignmentRoundRobin, false,
+			[]StreamSeat{{ID: 9, Owned: true, MemberCount: 3}, {ID: 8, Frozen: true, MemberCount: 2}}, nil, 8, ""},
+		"round_robin breaks a tie toward an earlier stream another owner has frozen": {AssignmentRoundRobin, false,
+			[]StreamSeat{{ID: 8, Frozen: true, MemberCount: 3}, {ID: 9, Owned: true, MemberCount: 3}}, nil, 8, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := streamlineSettings()
@@ -200,6 +204,7 @@ func TestV1StreamAllowance_RefusesATotalAboveItsLimit(t *testing.T) {
 	rule := streamlinePolicyFor(t, streamlineSettings()).Allowance
 	require.NoError(t, rule.CheckTotal(65_536))
 	requireCode(t, rule.CheckTotal(65_537), "allowance_above_limit")
+	requireCode(t, rule.CheckTotal(65_538), "allowance_above_limit")
 
 	low := v1StreamAllowance{limit: 3}
 	require.NoError(t, low.CheckTotal(3))

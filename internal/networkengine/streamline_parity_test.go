@@ -14,7 +14,7 @@ import (
 
 func TestStreamlineParity_ThePolicyMatchesTheOldOps(t *testing.T) {
 	findWorkerBinary(t)
-	const seeds, requests = 25, 60
+	const seeds, requests = 40, 60
 	reached := &reachedSituations{}
 	t.Run("histories", func(t *testing.T) {
 		for variant, settings := range everyStreamlineSettings() {
@@ -41,6 +41,7 @@ func TestStreamlineParity_ThePolicyMatchesTheOldOps(t *testing.T) {
 
 func TestStreamlineParity_CatchesAWrongPolicy(t *testing.T) {
 	roundRobin := StreamlineSettings{AssignmentMode: AssignmentRoundRobin, FreezeOnDemotion: config.FreezeOnDemotionNoEffect}
+	frozenRoundRobin := StreamlineSettings{AssignmentMode: AssignmentRoundRobin, FreezeOnDemotion: config.FreezeOnDemotionFreezeOwner}
 	for name, tc := range map[string]struct {
 		settings StreamlineSettings
 		change   func(*StreamlinePolicy)
@@ -51,6 +52,9 @@ func TestStreamlineParity_CatchesAWrongPolicy(t *testing.T) {
 		}, "structure:"},
 		"a round_robin tie goes to the later seat": {roundRobin, func(p *StreamlinePolicy) {
 			p.Streams = v1StreamChooser{pick: smallestStreamTakenLast}
+		}, "structure:"},
+		"round_robin avoids a stream another owner froze": {frozenRoundRobin, func(p *StreamlinePolicy) {
+			p.Streams = v1StreamChooser{pick: smallestUnfrozenStream}
 		}, "structure:"},
 		"a stream chosen on the first join is ignored": {streamlineSettings(), func(p *StreamlinePolicy) {
 			p.Streams = ignoredFirstChoice{p.Streams}
@@ -97,6 +101,15 @@ func smallestStreamTakenLast(open []StreamSeat) StreamSeat {
 	open = slices.Clone(open)
 	slices.Reverse(open)
 	return smallestStream(open)
+}
+
+// smallestUnfrozenStream returns the smallest stream that is not frozen, and the smallest of all when every one is.
+func smallestUnfrozenStream(open []StreamSeat) StreamSeat {
+	unfrozen := slices.DeleteFunc(slices.Clone(open), func(s StreamSeat) bool { return s.Frozen })
+	if len(unfrozen) == 0 {
+		return smallestStream(open)
+	}
+	return smallestStream(unfrozen)
 }
 
 // ignoredFirstChoice accepts any stream on a join that has no sponsor.
@@ -255,6 +268,44 @@ func TestStreamlineParity_CatchesAWrongKnownDifference(t *testing.T) {
 		})
 	}
 	require.Empty(t, unjoinedDifference(unjoinedOracle(at), unjoinedSubject(), at))
+}
+
+func TestStreamlineParity_ForFixedHistories(t *testing.T) {
+	const past32Bits = 1 << 32
+	people := newHistoryGenerator(0, 0).people
+	a, b, c, d := people[0], people[1], people[2], people[3]
+	for name, tc := range map[string]struct {
+		mode     string
+		requests []historyRequest
+		reaches  string
+	}{
+		"round_robin ties with a stream another owner froze": {AssignmentRoundRobin, []historyRequest{
+			{op: historyJoin, user: a, at: 10},
+			{op: historyJoin, user: b, sponsor: a, at: 20},
+			{op: historyAllow, user: a, total: 0, at: 30},
+			{op: historyAllow, user: b, total: 2, at: 40},
+			{op: historyJoin, user: c, sponsor: b, at: 50},
+			{op: historyJoin, user: d, sponsor: b, at: 60},
+		}, "round_robin picks a stream another owner froze over an unfrozen one"},
+		"many streams opened at one time freeze and unfreeze by ID": {AssignmentSponsorStream, []historyRequest{
+			{op: historyJoin, user: a, at: past32Bits + 50},
+			{op: historyAllow, user: a, total: 20, at: past32Bits + 10},
+			{op: historyAllow, user: a, total: 5, at: past32Bits + 60},
+			{op: historyAllow, user: a, total: 12, at: past32Bits + 70},
+		}, "a lower freezes some owned streams"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := streamlineSettings()
+			settings.AssignmentMode = tc.mode
+			p := newParityRun(t, settings, &reachedSituations{}, nil)
+			for _, r := range tc.requests {
+				d, err := p.step(r)
+				require.NoError(t, err)
+				require.Empty(t, d, "%s", r)
+			}
+			require.Equal(t, 1, p.reached.counts[tc.reaches], tc.reaches)
+		})
+	}
 }
 
 func TestStreamlineParity_ForANilPerson(t *testing.T) {

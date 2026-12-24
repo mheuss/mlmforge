@@ -131,6 +131,10 @@ func (g *historyGenerator) join(state *StreamlineState, seats map[string][]uint3
 		r.sponsor = pickOne(g, g.people)
 	default:
 		r.sponsor = pickOne(g, in)
+		if under := underAFrozenOwner(state); under != "" && g.chance(60) {
+			r.sponsor = under
+			return r
+		}
 	}
 	if g.chance(40) {
 		stream := uint32(g.rng.IntN(int(state.NextStreamID) + 2))
@@ -150,7 +154,24 @@ func (g *historyGenerator) allow(state *StreamlineState, seats map[string][]uint
 	case g.chance(35):
 		r.total = uint32(max(0, len(seats[r.user])+g.rng.IntN(4)-1))
 	}
+	if under := underAFrozenOwner(state); len(seats[under]) == 1 && g.chance(50) {
+		r.user, r.total = under, 2
+	}
 	return r
+}
+
+// underAFrozenOwner returns someone other than the owner in the smallest stream an owner has frozen, or "".
+func underAFrozenOwner(state *StreamlineState) string {
+	found, size := "", 0
+	for _, s := range state.Streams {
+		if !s.Frozen || s.OwnerID == nil || found != "" && len(s.People) >= size {
+			continue
+		}
+		if i := slices.IndexFunc(s.People, func(p StreamPerson) bool { return p.UserID != *s.OwnerID }); i >= 0 {
+			found, size = s.People[i].UserID, len(s.People)
+		}
+	}
+	return found
 }
 
 // seatsByPerson lists the streams each person sits in, in ID order.
@@ -272,6 +293,7 @@ func (s *reachedSituations) missing(least int, names ...string) []string {
 var policySituations = []string{
 	"the first person joins", "a person joins after everyone left", "a person rejoins",
 	"a chosen stream is accepted", "round_robin passes over the first open seat", "round_robin breaks a tie",
+	"round_robin picks a stream another owner froze over an unfrozen one",
 	"an owner leaves a frozen stream with people left", "an owner leaves an open stream with people left",
 	"the only person leaves a stream they own", "the only person leaves a stream with no owner",
 	"a person with recruits and no sponsor leaves", "a person with recruits and a sponsor leaves", "the last person leaves",
@@ -313,6 +335,8 @@ func situationsOf(s StreamlineSettings, before *StreamlineState, left map[string
 			}
 			note("round_robin passes over the first open seat", steps[0].StreamID != open[0].ID)
 			note("round_robin breaks a tie", same > 1)
+			note("round_robin picks a stream another owner froze over an unfrozen one",
+				smallestStream(open).Frozen && slices.ContainsFunc(open, func(s StreamSeat) bool { return !s.Frozen }))
 		}
 	case historyRemove:
 		for _, seat := range person.Streams {

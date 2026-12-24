@@ -1702,4 +1702,43 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn a_fault_in_a_tree_change_names_the_op_the_phase_and_the_event() {
+        use network_engine::tree::change::fault;
+
+        let steps = serde_json::json!([place(B, ROOT, 3), place(C, MISSING, 4)]);
+        let undone = format!(
+            "failed: the tree fails validation after restoring from step 1 (place): injected restore failure while undoing: step 1 (place) refused: user {MISSING} not found in tree at restore"
+        );
+        for (panics, detail) in [
+            (
+                true,
+                "panicked: injected panic before step 1 at step 1 (place)",
+            ),
+            (false, undone.as_str()),
+        ] {
+            for (op, event) in [("check_change", ""), ("apply_change", ", event e-2")] {
+                let mut state = WorkerState::default();
+                two_node_tree(&mut state);
+                let params =
+                    serde_json::json!({"structure": "t", "event_id": "e-2", "steps": steps});
+
+                fault::panic_at_step(panics.then_some(1));
+                fault::fail_restore(!panics);
+                let resp = dispatch(&mut state, &req(op, params.clone()));
+                fault::panic_at_step(None);
+                fault::fail_restore(false);
+
+                let expected = format!("structure 't' is unusable: {op} {detail}{event}");
+                assert_eq!(code(&resp), "TREE_UNUSABLE", "{op}");
+                assert_eq!(message(&resp), expected, "{op}");
+                for later in ["check_change", "apply_change"] {
+                    let resp = dispatch(&mut state, &req(later, params.clone()));
+                    assert_eq!(code(&resp), "TREE_UNUSABLE", "{op}, then {later}");
+                    assert_eq!(message(&resp), expected, "{op}, then {later}");
+                }
+            }
+        }
+    }
 }

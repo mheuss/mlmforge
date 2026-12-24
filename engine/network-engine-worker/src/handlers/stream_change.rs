@@ -1,17 +1,15 @@
 //! The streamline change-set ops: check_stream_change, apply_stream_change.
 
-use std::panic::{self, AssertUnwindSafe};
-
 use network_engine::serde_helpers::null_as_empty;
 use network_engine::streamline::change::refusal::StreamChangeError;
 use network_engine::streamline::change::{self, StreamStep};
 use serde::Deserialize;
 
-use super::change::panic_text;
-use super::common::{parse_params_as, unusable_response};
+use super::change_set::{ChangeCall, ChangeSetError, refuse_blank_event_id, run_change_set};
+use super::common::parse_params_as;
 use super::streamline::{get_streamline_mut, named_streamline};
 use crate::protocol::{Request, Response};
-use crate::state::{UnusableTree, WorkerState};
+use crate::state::WorkerState;
 
 #[derive(Deserialize)]
 struct CheckParams {
@@ -49,15 +47,8 @@ pub(crate) fn handle_apply_stream_change(state: &mut WorkerState, request: &Requ
         Ok(p) => p,
         Err(msg) => return Response::error(request.id.clone(), "INVALID_PARAMS", msg),
     };
-    if p.event_id.trim().is_empty() {
-        return Response::error(
-            request.id.clone(),
-            "INVALID_PARAMS",
-            format!(
-                "apply_stream_change got event_id {:?}; it must be non-empty",
-                p.event_id
-            ),
-        );
+    if let Err(resp) = refuse_blank_event_id(&request.id, "apply_stream_change", &p.event_id) {
+        return resp;
     }
     run_change(state, request, &p.structure, &p.steps, Some(p.event_id))
 }
@@ -69,45 +60,52 @@ fn run_change(
     steps: &[StreamStep],
     event_id: Option<String>,
 ) -> Response {
-    let engine = match get_streamline_mut(state, structure, &request.id) {
-        Ok(engine) => engine,
-        Err(resp) => return resp,
-    };
     let apply = event_id.is_some();
     let (op, done) = if apply {
         ("apply_stream_change", "applied")
     } else {
         ("check_stream_change", "checked")
     };
-    // A panic can leave the streamline changed. It is marked unusable, not restored.
-    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-        if apply {
-            engine.apply_stream_change(steps)
-        } else {
-            engine.check_stream_change(steps)
-        }
-    }));
-    let (cause, phase) = match outcome {
-        Ok(Ok(())) => {
-            return Response::success(request.id.clone(), serde_json::json!({ done: true }));
-        }
-        Ok(Err(e @ StreamChangeError::RestoreFailed { .. })) => {
-            (format!("{op} failed: {e}"), Some(change::Phase::Restore))
-        }
-        Ok(Err(e)) => return refusal_response(&request.id, e),
-        Err(payload) => (
-            format!("{op} panicked: {}", panic_text(payload.as_ref())),
-            change::phase_in_progress(),
-        ),
-    };
-    let unusable = UnusableTree {
-        phase: phase.map(|phase| phase.to_string()),
+    let call = ChangeCall {
+        request_id: &request.id,
+        op,
+        structure,
         event_id,
-        cause,
     };
-    let resp = unusable_response(&request.id, structure, &unusable);
-    state.unusable.insert(structure.to_string(), unusable);
-    resp
+    let outcome = run_change_set(
+        state,
+        call,
+        |state| get_streamline_mut(state, structure, &request.id),
+        |engine| {
+            if apply {
+                engine.apply_stream_change(steps)
+            } else {
+                engine.check_stream_change(steps)
+            }
+        },
+    );
+    match outcome {
+        Ok(()) => Response::success(request.id.clone(), serde_json::json!({ done: true })),
+        Err(resp) => resp,
+    }
+}
+
+impl ChangeSetError for StreamChangeError {
+    type Phase = change::Phase;
+
+    const RESTORE: Self::Phase = change::Phase::Restore;
+
+    fn phase_in_progress() -> Option<Self::Phase> {
+        change::phase_in_progress()
+    }
+
+    fn undo_failed(&self) -> bool {
+        matches!(self, StreamChangeError::RestoreFailed { .. })
+    }
+
+    fn refusal(self, request_id: &str) -> Response {
+        refusal_response(request_id, self)
+    }
 }
 
 /// Maps a `StreamChangeError` to a `Response` with its wire code.

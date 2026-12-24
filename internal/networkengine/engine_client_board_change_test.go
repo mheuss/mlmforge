@@ -65,6 +65,12 @@ func TestBoardStep_SendsTheFieldsItsKindHas(t *testing.T) {
 			got, err := json.Marshal(tc.step)
 			require.NoError(t, err)
 			assert.JSONEq(t, tc.want, string(got))
+
+			var read BoardStep
+			require.NoError(t, json.Unmarshal(got, &read))
+			again, err := json.Marshal(read)
+			require.NoError(t, err)
+			assert.JSONEq(t, tc.want, string(again))
 		})
 	}
 }

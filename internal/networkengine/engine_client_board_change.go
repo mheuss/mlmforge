@@ -17,13 +17,13 @@ const (
 
 // BoardStep is one step of a board change set. Kind decides which fields are sent.
 type BoardStep struct {
-	Kind         string
-	BoardID      string
-	UserID       string
-	Position     *uint32 // nil is refused on seat
-	CycledUserID string
-	NewBoards    []NewBoard
-	UserIDs      []string
+	Kind         string     `json:"kind"`
+	BoardID      string     `json:"board_id"`
+	UserID       string     `json:"user_id"`
+	Position     *uint32    `json:"position"` // nil is refused on seat
+	CycledUserID string     `json:"cycled_user_id"`
+	NewBoards    []NewBoard `json:"new_boards"`
+	UserIDs      []string   `json:"user_ids"`
 }
 
 // MarshalJSON writes the fields the step's kind takes, and a nil list as an empty one. It refuses a seat step with no position.

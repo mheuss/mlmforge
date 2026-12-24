@@ -3,7 +3,6 @@
 use std::fmt::Display;
 use std::panic::{self, AssertUnwindSafe};
 
-use super::change::panic_text;
 use super::common::unusable_response;
 use crate::protocol::Response;
 use crate::state::{UnusableTree, WorkerState};
@@ -67,6 +66,15 @@ pub(super) fn run_change_set<S, T, E: ChangeSetError>(
     Err(resp)
 }
 
+/// The text a panic carried, when it carried text.
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "non-string panic payload".to_string())
+}
+
 /// Refuses an event ID that is empty or only whitespace.
 pub(super) fn refuse_blank_event_id(
     request_id: &str,
@@ -81,4 +89,20 @@ pub(super) fn refuse_blank_event_id(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::panic_text;
+
+    #[test]
+    fn panic_text_reads_a_literal_a_string_and_neither() {
+        let literal: Box<dyn std::any::Any + Send> = Box::new("literal text");
+        let owned: Box<dyn std::any::Any + Send> = Box::new(String::from("owned text"));
+        let number: Box<dyn std::any::Any + Send> = Box::new(7_i32);
+
+        assert_eq!(panic_text(literal.as_ref()), "literal text");
+        assert_eq!(panic_text(owned.as_ref()), "owned text");
+        assert_eq!(panic_text(number.as_ref()), "non-string panic payload");
+    }
 }

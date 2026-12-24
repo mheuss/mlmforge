@@ -35,7 +35,7 @@ So "valid by construction" is a claim about the plan, not about all of `WorkerSt
 
 **The type system cannot help while config rides the request.** `StreamlineCommissionConfig::validate` is private to `network-engine`. The worker is a different crate. Validating a bare structure config from a handler would have required widening that API, which adds a second way to do the same thing.
 
-**Lookup in the plan removes a whole error class.** A handler finds its config in the plan by ID. No request supplies a config, so there is no supplied config to disagree with the structure. The streamline handler previously carried an explicit equality check for exactly that case. Lookup in the plan made the check unnecessary.
+**Lookup in the plan removes a whole error class.** A handler finds its config in the plan by ID. No calculation request supplies a config, so there is no supplied config to disagree with the structure. The streamline handler previously carried an explicit equality check for exactly that case. Lookup in the plan made the check unnecessary.
 
 The class it removes is config-versus-structure mismatch. It does not cover a tree paired with the wrong plan structure. The worker checks that the tree is of a kind the calculation can walk. It cannot tell whether that tree belongs to that plan structure. In Go, the pairs come from one `ResolvedStructures` value.
 

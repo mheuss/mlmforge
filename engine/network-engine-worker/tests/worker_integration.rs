@@ -9004,9 +9004,14 @@ fn plan_with_two_ranked_structures(group_volume: f64) -> serde_json::Value {
 
 #[test]
 fn evaluate_ranks_reads_one_tree_for_two_ranked_structures() {
-    for (group_volume, rank) in [(160.0, "silver"), (161.0, "associate")] {
+    for (on_test, on_other, rank) in [
+        (160.0, 160.0, "silver"),
+        (161.0, 160.0, "associate"),
+        (160.0, 161.0, "associate"),
+    ] {
         let mut child = common::spawn_worker();
-        let plan = plan_with_two_ranked_structures(group_volume);
+        let mut plan = plan_with_two_ranked_structures(on_other);
+        plan["ranks"][1]["qualification"]["structures"][0]["group_volume"] = on_test.into();
         let resp = send_load_plan(&mut child, &plan.to_string());
         assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
         create_tree(&mut child, "held");
@@ -9037,7 +9042,7 @@ fn evaluate_ranks_reads_one_tree_for_two_ranked_structures() {
         let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
         assert_eq!(
             parsed["result"]["ranks"][ROOT]["rank"], rank,
-            "group volume {group_volume}: {resp}"
+            "group volume {on_test} on Test, {on_other} on Other: {resp}"
         );
 
         drop(child.stdin.take());

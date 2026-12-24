@@ -632,8 +632,8 @@ fn evaluate_ranks_gives_the_base_rank_to_a_distributor_outside_the_tree_a_rank_n
     );
 }
 
-/// `linear_plan` plus a gold rank. Gold names each of `structures` in order
-/// and needs the same volume as silver.
+/// `linear_plan` plus a gold rank. Gold is a copy of silver that names each of
+/// `structures` in order.
 fn gold_names(structures: [&str; 2]) -> CompensationPlan {
     let mut plan = linear_plan();
     let mut gold = plan.ranks[1].clone();

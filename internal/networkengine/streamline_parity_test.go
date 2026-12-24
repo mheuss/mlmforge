@@ -103,7 +103,8 @@ func smallestStreamTakenLast(open []StreamSeat) StreamSeat {
 	return smallestStream(open)
 }
 
-// smallestUnfrozenStream returns the smallest stream that is not frozen, and the smallest of all when every one is.
+// smallestUnfrozenStream returns the smallest stream that is not frozen.
+// When every stream is frozen, it returns the smallest of all.
 func smallestUnfrozenStream(open []StreamSeat) StreamSeat {
 	unfrozen := slices.DeleteFunc(slices.Clone(open), func(s StreamSeat) bool { return s.Frozen })
 	if len(unfrozen) == 0 {
@@ -273,7 +274,7 @@ func TestStreamlineParity_CatchesAWrongKnownDifference(t *testing.T) {
 func TestStreamlineParity_ForFixedHistories(t *testing.T) {
 	const past32Bits = 1 << 32
 	people := newHistoryGenerator(0, 0).people
-	a, b, c, d := people[0], people[1], people[2], people[3]
+	a, b, c, d, e, two := people[0], people[1], people[2], people[3], people[4], uint32(2)
 	for name, tc := range map[string]struct {
 		mode     string
 		requests []historyRequest
@@ -287,11 +288,21 @@ func TestStreamlineParity_ForFixedHistories(t *testing.T) {
 			{op: historyJoin, user: c, sponsor: b, at: 50},
 			{op: historyJoin, user: d, sponsor: b, at: 60},
 		}, "round_robin picks a stream another owner froze over an unfrozen one"},
+		"round_robin takes a smaller stream another owner froze": {AssignmentRoundRobin, []historyRequest{
+			{op: historyJoin, user: a, at: 10},
+			{op: historyJoin, user: b, sponsor: a, at: 20},
+			{op: historyAllow, user: a, total: 0, at: 30},
+			{op: historyAllow, user: b, total: 2, at: 40},
+			{op: historyJoin, user: c, sponsor: b, stream: &two, at: 50},
+			{op: historyJoin, user: d, sponsor: b, stream: &two, at: 60},
+			{op: historyJoin, user: e, sponsor: b, at: 70},
+		}, "round_robin picks a stream another owner froze over an unfrozen one"},
 		"many streams opened at one time freeze and unfreeze by ID": {AssignmentSponsorStream, []historyRequest{
 			{op: historyJoin, user: a, at: past32Bits + 50},
 			{op: historyAllow, user: a, total: 20, at: past32Bits + 10},
 			{op: historyAllow, user: a, total: 5, at: past32Bits + 60},
 			{op: historyAllow, user: a, total: 12, at: past32Bits + 70},
+			{op: historyJoin, user: b, sponsor: a, at: past32Bits + 80},
 		}, "a lower freezes some owned streams"},
 	} {
 		t.Run(name, func(t *testing.T) {

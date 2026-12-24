@@ -160,7 +160,8 @@ func (g *historyGenerator) allow(state *StreamlineState, seats map[string][]uint
 	return r
 }
 
-// underAFrozenOwner returns someone other than the owner in the smallest stream an owner has frozen, or "".
+// underAFrozenOwner returns someone other than the owner in the smallest frozen stream
+// that holds such a person, or "" when none does.
 func underAFrozenOwner(state *StreamlineState) string {
 	found, size := "", 0
 	for _, s := range state.Streams {

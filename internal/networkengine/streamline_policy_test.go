@@ -12,7 +12,6 @@ import (
 	"github.com/mlmforge/mlmforge/internal/config"
 )
 
-// streamlineSettings returns settings the policy accepts.
 func streamlineSettings() StreamlineSettings {
 	return StreamlineSettings{AssignmentMode: AssignmentSponsorStream, EnrollmentStreamChoice: true, FreezeOnDemotion: config.FreezeOnDemotionFreezeOwner}
 }

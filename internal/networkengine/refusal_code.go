@@ -9,7 +9,7 @@ import (
 // RefusalCode names why a request was refused.
 type RefusalCode string
 
-// Refusal codes for tree requests.
+// Refusal codes.
 const (
 	RefusalAlreadyThere          RefusalCode = "already_there"
 	RefusalDownlineDoesNotFit    RefusalCode = "downline_does_not_fit"

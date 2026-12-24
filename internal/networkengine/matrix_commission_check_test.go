@@ -17,7 +17,7 @@ var (
 	breadthFirstPlan  = MatrixPlanParams{SpilloverDirection: "breadth_first"}
 )
 
-func TestEngineClient_CalculateMatrix_RefusesAShapeThatIsNotTheServingTrees(t *testing.T) {
+func TestEngineClient_CalculateMatrix_RefusesAShapeThatDoesNotMatch(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		recorded RecordedMatrixShape
@@ -49,7 +49,7 @@ func TestEngineClient_CalculateMatrix_RefusesAShapeThatIsNotTheServingTrees(t *t
 	}
 }
 
-func TestEngineClient_CalculateMatrix_SendsTheRequestWhenTheSpilloversMatch(t *testing.T) {
+func TestEngineClient_CalculateMatrix_SendsTheRequestWhenTheShapeMatches(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"earnings":[],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:00"}}`)}
 	client := newEngineClientWithTransport(mock)
 	req := CalculateMatrixRequest{

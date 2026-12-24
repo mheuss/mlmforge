@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -45,6 +46,29 @@ func TestSplitUnderTheTop(t *testing.T) {
 			}
 			require.Equal(t, want, splitUnderTheTop(people, tc.width))
 		})
+	}
+}
+
+func TestSplitUnderTheTop_EveryShape(t *testing.T) {
+	for width := 2; width <= 5; width++ {
+		for height := 1; height <= 4; height++ {
+			t.Run(fmt.Sprintf("%d wide, %d high", width, height), func(t *testing.T) {
+				people := make([]string, boardSeats(width, height))
+				for i := range people {
+					people[i] = testUserUUID(i + 1)
+				}
+				var want [][]string
+				for top := 1; top <= width; top++ {
+					var board []string
+					// Each pass takes the people in one row who are under this top.
+					for first, count := top, 1; first < len(people); first, count = first*width+1, count*width {
+						board = append(board, people[first:first+count]...)
+					}
+					want = append(want, board)
+				}
+				require.Equal(t, want, splitUnderTheTop(people, width))
+			})
+		}
 	}
 }
 

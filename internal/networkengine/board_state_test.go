@@ -11,7 +11,7 @@ func numberedBoard(seq int) string {
 	return fmt.Sprintf("00000000-0000-4000-a000-%012d", 999_999-seq)
 }
 
-// testBoard is one board in a test's starting state. People are testUserUUID numbers.
+// testBoard is one board in a test's starting state. Its people are numbered.
 type testBoard struct {
 	seq       int
 	createdAt int64
@@ -70,6 +70,10 @@ func applyBoardSteps(state *BoardPlanState, steps []BoardStep, at int64) error {
 				if n.Seq != state.NextBoardSeq {
 					return fmt.Errorf("step %d: new board number %d, want %d", i, n.Seq, state.NextBoardSeq)
 				}
+				used := func(b BoardState) bool { return b.BoardID == n.BoardID }
+				if len(n.UserIDs) == 0 || slices.ContainsFunc(state.Boards, used) || slices.ContainsFunc(made, used) {
+					return fmt.Errorf("step %d: new board %s holds %v, and its ID must be new", i, n.BoardID, n.UserIDs)
+				}
 				state.NextBoardSeq++
 				moved = append(moved, n.UserIDs...)
 				made = append(made, BoardState{BoardID: n.BoardID, Seq: n.Seq, ParentBoardID: &parent, CreatedAt: at, LastActivityAt: at, UserIDs: slices.Clone(n.UserIDs)})
@@ -83,6 +87,8 @@ func applyBoardSteps(state *BoardPlanState, steps []BoardStep, at int64) error {
 				return fmt.Errorf("step %d: dissolve lists %v, the board holds %v", i, step.UserIDs, b.UserIDs)
 			}
 			state.Boards = slices.Delete(state.Boards, found, found+1)
+		default:
+			return fmt.Errorf("step %d: unknown kind %q", i, step.Kind)
 		}
 	}
 	slices.SortFunc(state.Boards, func(a, b BoardState) int {

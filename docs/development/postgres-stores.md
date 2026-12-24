@@ -522,7 +522,7 @@ ID it returns a `DuplicateEventIDError` (MLM-1312).
 
 ## A row that stops matching drops out of a queued FOR UPDATE
 
-MLM-774, 2026-12-24. Measured on Postgres 16.
+MLM-774, 2026-12-24. Measured on Postgres 16, under READ COMMITTED.
 
 `SELECT ... WHERE ended_at IS NULL FOR UPDATE` waits when another transaction
 holds the row. If that transaction sets `ended_at` and commits, the waiting
@@ -531,7 +531,8 @@ row that took its place. It returns nothing, as if the row had never been there.
 
 `ReplaceLink` met this. The second of two callers got no active link, although
 one existed. Queue on a row that keeps matching. Then read the active row in a
-second statement, which sees what the first caller committed.
+second statement, which sees what the first caller committed. Pin READ COMMITTED
+for both. Under REPEATABLE READ the waiting statement raises `40001`.
 
 ## A test of an isolation pin needs a pool that defaults to the other level
 

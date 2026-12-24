@@ -470,11 +470,12 @@ Every member of a tree whose structure a rank above the lowest names must have a
 | `StructureLinker` | Makes and replaces links. It reads the saved structure's kind from its events |
 | `StructureResolver` | Turns a plan into a `ResolvedStructures` |
 
-**Only `StructureLinker` may write a link. Only `StructureResolver` may build a `ResolvedStructures`.** A guard test names the files that may use `NewStructureLink`, `LinkReplacement` and `NewResolvedStructures`. Tests may use all three.
+**Only `StructureLinker` may write a link. Only `StructureResolver` may build a `ResolvedStructures`.** The guard is `structure_link_guard_test.go`. Its `linkNames` map lists each guarded name with the files that use it. The test fails when another non-test file uses one. It also fails when a listed file stops using its name.
 
 - `PlanResolution.ForRun` fails while any structure of the plan did not resolve. Its error is an `*UnresolvedStructuresError`, which lists each one and why.
-- `PlanResolution.Linked` returns what did resolve. Use it for rank evaluation. The worker refuses the request when a rank above the lowest names a structure that is not there.
-- `StructureLinker` knows trees only. To add a kind, teach its `savedKind` method to read that kind's stream.
+- **A pay run never uses `PlanResolution.Linked`.** It returns only what did resolve, in the same type as `ForRun`. A run that loops over it skips the rest and reports no error.
+- Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there.
+- `StructureLinker` knows trees only. To link streamlines or boards, teach its `savedKind` method to read their streams.
 - `ReplaceLink` takes the saved structure the caller expects to replace. When the active link names another, it returns a `*LinkChangedError` with the current link. A repeat of a replacement that landed gets that error too. Its current link then names the new saved structure.
 - `CalculateMatrix` takes the shape `RecordedShape` read. It refuses the shape of any tree but the one the set names.
 

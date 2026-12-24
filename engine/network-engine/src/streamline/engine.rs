@@ -4569,51 +4569,276 @@ mod tests {
 
     #[test]
     fn both_kinds_refuse_the_same_damage_with_the_same_error() {
-        let mut sponsor_loop = chain_of(&[(2, 1), (3, 2)]);
-        sponsor_loop
-            .true_sponsors
-            .insert(test_uuid(2), test_uuid(3));
+        use SnapshotConsistencyError as Fault;
+        type Damage = fn(&mut StreamlineEngine);
 
-        let mut frozen_ownerless = chain_of(&[(2, 1)]);
-        frozen_ownerless.remove_member(test_uuid(1), 1010).unwrap();
-        frozen_ownerless.streams.get_mut(&1).unwrap().frozen = true;
+        fn stream(engine: &mut StreamlineEngine, id: u32) -> &mut Stream {
+            engine.streams.get_mut(&id).unwrap()
+        }
+        let user = test_uuid;
 
-        let mut unsorted = chain_of(&[(2, 1)]);
-        unsorted.create_stream(test_uuid(1), 1010);
-        unsorted.user_streams.insert(test_uuid(1), vec![2, 1]);
+        // Stream 1 holds 1, 2 and 3 from the top. Stream 2 holds 1.
+        let sound = || {
+            let mut engine = chain_of(&[(2, 1), (3, 2)]);
+            engine.create_stream(test_uuid(1), 1010);
+            engine
+        };
+        assert_eq!(sound().validate_restored(), Ok(()));
+        assert_eq!(stripped(&sound()).validate_restored(), Ok(()));
 
-        let mut late_seat = seeded_streamline();
-        late_seat.create_stream(test_uuid(2), 1001);
-        let joined = late_seat.create_stream(test_uuid(1), 1002);
-        seat_below(&mut late_seat, joined, 2, 1);
-
-        for (engine, expected) in [
+        let cases: [(Damage, Fault); 28] = [
             (
-                sponsor_loop,
-                SnapshotConsistencyError::TrueSponsorCycle {
-                    user_id: test_uuid(2),
+                |e| {
+                    let moved = e.streams.remove(&2).unwrap();
+                    e.streams.insert(5, moved);
+                },
+                Fault::StreamIdMismatch {
+                    key: 5,
+                    stream_id: 2,
                 },
             ),
             (
-                frozen_ownerless,
-                SnapshotConsistencyError::FrozenOwnerlessStream { stream_id: 1 },
+                |e| {
+                    let mut json = serde_json::to_value(&*e).unwrap();
+                    json["streams"]["1"]["tree"]["arena"]["index"]
+                        .as_object_mut()
+                        .unwrap()
+                        .insert(test_uuid(5).to_string(), serde_json::json!(99));
+                    *e = serde_json::from_value(json).unwrap();
+                },
+                Fault::Stream {
+                    stream_id: 1,
+                    source: Box::new(Fault::IndexSlotOutOfRange {
+                        user_id: user(5),
+                        slot: 99,
+                        node_count: 3,
+                    }),
+                },
             ),
             (
-                unsorted,
-                SnapshotConsistencyError::UserStreamsNotAscending {
-                    user_id: test_uuid(1),
+                |e| {
+                    stream(e, 1)
+                        .tree
+                        .add_node(test_uuid(4), test_uuid(1), test_uuid(1), 2000)
+                        .unwrap();
+                },
+                Fault::StreamBranched {
+                    stream_id: 1,
+                    user_id: user(1),
+                    child_count: 2,
+                },
+            ),
+            (
+                |e| stream(e, 1).bottom = None,
+                Fault::StreamBottomMissing {
+                    stream_id: 1,
+                    node_count: 3,
+                },
+            ),
+            (
+                |e| stream(e, 1).bottom = Some(test_uuid(9)),
+                Fault::StreamBottomNotInTree {
+                    stream_id: 1,
+                    user_id: user(9),
+                },
+            ),
+            (
+                |e| stream(e, 1).bottom = Some(test_uuid(2)),
+                Fault::StreamBottomNotLast {
+                    stream_id: 1,
+                    user_id: user(2),
+                    child_count: 1,
+                },
+            ),
+            (
+                |e| e.next_stream_id = 2,
+                Fault::StreamIdCursorNotPastEnd {
+                    next_stream_id: 2,
+                    highest_stream_id: 2,
+                },
+            ),
+            (
+                |e| e.next_stream_id = u32::MAX,
+                Fault::StreamIdCursorExhausted {
+                    next_stream_id: u32::MAX,
+                },
+            ),
+            (
+                |e| {
+                    e.user_streams.remove(&test_uuid(3));
+                },
+                Fault::TreeUserNotIndexed {
+                    stream_id: 1,
+                    user_id: user(3),
+                },
+            ),
+            (
+                |e| {
+                    e.user_streams.insert(test_uuid(5), vec![]);
+                },
+                Fault::UserStreamsEntryEmpty { user_id: user(5) },
+            ),
+            (
+                |e| {
+                    e.user_streams.insert(test_uuid(5), vec![77]);
+                },
+                Fault::StreamAbsent {
+                    user_id: user(5),
+                    stream_id: 77,
+                },
+            ),
+            (
+                |e| {
+                    e.user_streams.insert(test_uuid(5), vec![1]);
+                },
+                Fault::UserNotInStreamTree {
+                    user_id: user(5),
+                    stream_id: 1,
+                },
+            ),
+            (
+                |e| {
+                    e.stream_owners.insert(Uuid::nil(), vec![1]);
+                },
+                Fault::StreamOwnersKeyNil,
+            ),
+            (
+                |e| {
+                    e.stream_owners.insert(test_uuid(2), vec![]);
+                },
+                Fault::StreamOwnersEntryEmpty { user_id: user(2) },
+            ),
+            (
+                |e| {
+                    e.stream_owners.insert(test_uuid(2), vec![77]);
+                },
+                Fault::OwnerStreamAbsent {
+                    user_id: user(2),
+                    stream_id: 77,
+                },
+            ),
+            (
+                |e| {
+                    e.stream_owners.insert(test_uuid(2), vec![1]);
+                },
+                Fault::StreamOwnerMismatch {
+                    user_id: user(2),
+                    stream_id: 1,
+                    owner_id: user(1),
+                },
+            ),
+            (
+                |e| {
+                    e.stream_owners.insert(test_uuid(1), vec![1]);
+                },
+                Fault::StreamOwnerNotIndexed {
+                    stream_id: 2,
+                    owner_id: user(1),
+                },
+            ),
+            (
+                |e| {
+                    stream(e, 1).owner_id = test_uuid(2);
+                    e.stream_owners.insert(test_uuid(1), vec![2]);
+                    e.stream_owners.insert(test_uuid(2), vec![1]);
+                },
+                Fault::StreamOwnerNotRoot {
+                    stream_id: 1,
+                    owner_id: user(2),
+                    root: Some(user(1)),
+                },
+            ),
+            (
+                |e| {
+                    e.streams.insert(7, empty_ownerless_stream(7));
+                    e.next_stream_id = 8;
+                },
+                Fault::EmptyOwnerlessStream {
+                    stream_id: 7,
+                    stream_count: 3,
+                    member_count: 3,
+                },
+            ),
+            (
+                |e| seat_below(e, 2, 2, 1),
+                Fault::MemberBelowTopInTwoStreams {
+                    user_id: user(2),
+                    stream_id: 1,
+                    other_stream_id: 2,
+                },
+            ),
+            (
+                |e| {
+                    e.true_sponsors.insert(test_uuid(5), test_uuid(1));
+                },
+                Fault::TrueSponsorUserNotMember { user_id: user(5) },
+            ),
+            (
+                |e| {
+                    e.true_sponsors.insert(test_uuid(3), test_uuid(5));
+                },
+                Fault::TrueSponsorNotMember {
+                    user_id: user(3),
+                    sponsor_id: user(5),
+                },
+            ),
+            (
+                |e| {
+                    e.true_sponsors.insert(test_uuid(3), test_uuid(3));
+                },
+                Fault::TrueSponsorIsSelf { user_id: user(3) },
+            ),
+            (
+                |e| {
+                    e.true_sponsors.insert(test_uuid(2), test_uuid(3));
+                },
+                Fault::TrueSponsorCycle { user_id: user(2) },
+            ),
+            (
+                |e| {
+                    e.user_streams.insert(test_uuid(1), vec![2, 1]);
+                },
+                Fault::UserStreamsNotAscending {
+                    user_id: user(1),
                     stream_ids: vec![2, 1],
                 },
             ),
             (
-                late_seat,
-                SnapshotConsistencyError::BelowTopSeatNotFirst {
-                    user_id: test_uuid(2),
-                    stream_id: joined,
-                    first_stream_id: 2,
+                |e| {
+                    e.stream_owners.insert(test_uuid(1), vec![2, 1]);
+                },
+                Fault::StreamOwnersNotAscending {
+                    user_id: user(1),
+                    stream_ids: vec![2, 1],
                 },
             ),
-        ] {
+            (
+                |e| {
+                    e.create_stream(test_uuid(4), 1011);
+                    e.create_stream(test_uuid(1), 1012);
+                    seat_below(e, 4, 4, 1);
+                },
+                Fault::BelowTopSeatNotFirst {
+                    user_id: user(4),
+                    stream_id: 4,
+                    first_stream_id: 3,
+                },
+            ),
+            (
+                |e| {
+                    let first = stream(e, 1);
+                    first.owner_id = Uuid::nil();
+                    first.frozen = true;
+                    e.stream_owners.insert(test_uuid(1), vec![2]);
+                },
+                Fault::FrozenOwnerlessStream { stream_id: 1 },
+            ),
+        ];
+
+        for (damage, expected) in cases {
+            let mut engine = sound();
+            damage(&mut engine);
+
             let found = engine.validate_restored();
 
             assert_eq!(found, Err(expected));

@@ -1,0 +1,3 @@
+{
+    "max_streams_opened_per_change": 65536
+}

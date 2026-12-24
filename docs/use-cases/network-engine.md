@@ -54,6 +54,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-048: Telling another context what a tree event means for a person](#uc-net-048-telling-another-context-what-a-tree-event-means-for-a-person)
 - [UC-NET-049: Changing a streamline whole or not at all](#uc-net-049-changing-a-streamline-whole-or-not-at-all)
 - [UC-NET-050: Giving a plan structure a permanent identity](#uc-net-050-giving-a-plan-structure-a-permanent-identity)
+- [UC-NET-051: Planning a streamline change in Go](#uc-net-051-planning-a-streamline-change-in-go)
 
 ---
 
@@ -1748,7 +1749,7 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 - The first `open_streams` step in a set starts at the view's `NextStreamID`. A later one starts after the IDs the earlier ones took. A closed stream's ID is not used again.
 - A `StreamStep` read from JSON must have exactly the keys its kind takes. Otherwise the read fails.
 - After `TREE_UNUSABLE`, drop the structure and build it again (UC-NET-039).
-- Related: UC-NET-037, UC-NET-039.
+- Related: UC-NET-037, UC-NET-039, UC-NET-051.
 
 ### UC-NET-050: Giving a plan structure a permanent identity
 
@@ -1780,3 +1781,44 @@ result, err := client.CalculateUnilevel(ctx, structures, teamBonusID, req)
 - `PLAN_STRUCTURE_NOT_FOUND` means the loaded plan does not have the ID, or has it under another type. `STRUCTURE_NOT_FOUND` means the worker does not hold the structure. `board_calculate_commissions` does not need a held board and never returns it.
 - Nothing compares IDs between versions of a plan yet. Saved results and carried volume still use the structure's name.
 - Keep the `id` in a rename and in a new version of the plan. A different plan started from a copy needs a new `id` for every structure.
+
+### UC-NET-051: Planning a streamline change in Go
+
+**Added:** Unreleased (MLM-1234)
+**Files:** `internal/networkengine/streamline_planner.go`, `internal/networkengine/streamline_policy.go`, `internal/networkengine/streamline_v1_join.go`, `internal/networkengine/streamline_v1_exit.go`, `internal/networkengine/streamline_v1_allowance.go`
+
+**Problem:** Streamline seating rules have to follow a company's settings. They also have to change without a change to the engine.
+
+**Solution:** `resolveStreamlinePolicy` returns a `StreamlinePolicy` for the streamline's settings. `streamlinePlanner` reads one view, plans `StreamStep` values with the policy, and has the engine check them. The caller applies them.
+
+**Usage:**
+```go
+policy, err := resolveStreamlinePolicy(settings)
+if err != nil {
+	return err
+}
+planner := streamlinePlanner{engine: engine, structure: structure, policy: policy}
+steps, err := planner.PlanAllowance(ctx, userID, total, at)
+var refused *RefusedError
+if errors.As(err, &refused) {
+	return refused // invalid_request, allowance_above_limit, person_not_in_streamline, stream_ids_exhausted
+}
+if err != nil {
+	return err
+}
+if len(steps) == 0 {
+	return nil // nothing has to change
+}
+return engine.ApplyStreamChange(ctx, structure, steps, eventID)
+```
+
+**Notes:**
+- Nothing outside tests calls the planner yet.
+- Create the structure with `CreateEmptyStreamline`. The engine refuses the planner's check on a streamline made with settings.
+- A plan fits only the structure it was read from. Let nothing else change the structure between the plan and the apply.
+- Times are Unix seconds. Cut a time to whole seconds before the call.
+- The first person joins with no sponsor and gets a stream of their own. A stream chosen on that join is refused. No stream is open yet. Everyone later must name a sponsor.
+- The first person can leave. Their recruits then have no sponsor. On a tree that removal is refused.
+- `nearestSurvivor` climbs the sponsor chain to the first sponsor who is not leaving. The tree policy uses it too.
+- An error with no `RefusedError` is a fault, not a mistake in the request.
+- Related: UC-NET-040, UC-NET-049.

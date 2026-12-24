@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,12 +18,16 @@ type SponsorLine struct {
 // SponsorLines gives people's sponsor lines for one change.
 type SponsorLines interface {
 	// JoinerLine returns the line of a person who is joining. It starts at the sponsor the tree holds.
+	// The ID must be canonical.
 	JoinerLine(ctx context.Context, person string) (SponsorLine, error)
 	// LinesOf returns each person's line, in the order given. A line starts at the recorded sponsor.
 	// Anyone with no recorded entry is an error, unless JoinerLine gave their line first. IDs must be canonical.
 	LinesOf(ctx context.Context, people ...string) ([]SponsorLine, error)
+	// Close ends the reads. A read after it is an error.
 	Close(ctx context.Context)
 }
+
+var errSponsorLinesClosed = errors.New("the lines are closed")
 
 // RecordedSponsors returns the sponsor recorded for each of people when they joined, or "" for none.
 // It leaves out anyone who holds no seat. IDs are canonical.
@@ -50,6 +55,7 @@ type cachedSponsorLines struct {
 	starts   map[string]string // the sponsor each person's line starts at
 	rows     map[string]sponsorRow
 	outside  map[string]bool // the people read who are not in the tree
+	closed   bool
 }
 
 func newCachedSponsorLines(source sponsorRows, recorded RecordedSponsors) *cachedSponsorLines {
@@ -57,6 +63,9 @@ func newCachedSponsorLines(source sponsorRows, recorded RecordedSponsors) *cache
 }
 
 func (c *cachedSponsorLines) JoinerLine(ctx context.Context, person string) (SponsorLine, error) {
+	if c.closed {
+		return SponsorLine{}, fmt.Errorf("read sponsor lines: %w", errSponsorLinesClosed)
+	}
 	if err := c.readRows(ctx, []string{person}); err != nil {
 		return SponsorLine{}, fmt.Errorf("read sponsor lines: %w", err)
 	}
@@ -65,6 +74,9 @@ func (c *cachedSponsorLines) JoinerLine(ctx context.Context, person string) (Spo
 }
 
 func (c *cachedSponsorLines) LinesOf(ctx context.Context, people ...string) ([]SponsorLine, error) {
+	if c.closed {
+		return nil, fmt.Errorf("read sponsor lines: %w", errSponsorLinesClosed)
+	}
 	if err := c.readSeated(ctx, people); err != nil {
 		return nil, fmt.Errorf("read sponsor lines: %w", err)
 	}
@@ -87,7 +99,10 @@ func (c *cachedSponsorLines) line(person string) (SponsorLine, error) {
 	return SponsorLine{InTree: c.rows[person].inTree, SponsorID: c.starts[person], Above: above}, nil
 }
 
-func (c *cachedSponsorLines) Close(ctx context.Context) { c.source.close(ctx) }
+func (c *cachedSponsorLines) Close(ctx context.Context) {
+	c.closed = true
+	c.source.close(ctx)
+}
 
 // readSeated finds where each line starts, and reads whoever is on it and has not been read.
 func (c *cachedSponsorLines) readSeated(ctx context.Context, people []string) error {

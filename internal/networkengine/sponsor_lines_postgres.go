@@ -19,7 +19,8 @@ func newPostgresSponsorLines(pool *pgxpool.Pool, treeID string, recorded Recorde
 	return newCachedSponsorLines(&postgresSponsorRows{pool: pool, treeID: uuidKey(treeID)}, recorded)
 }
 
-// A person can have several rows. The last placement that was not rejected counts. A root's sponsor is not somebody above them, so it reads as none.
+// A person can have several rows. The last placement that was not rejected counts.
+// A root's sponsor is not somebody above them, so it reads as none.
 const (
 	latestSponsorRowSQL = `SELECT CASE WHEN n.depth > 0 THEN n.sponsor_id END AS sponsor_id, n.removed_at IS NULL AS in_tree
 		 FROM tree_nodes AS n

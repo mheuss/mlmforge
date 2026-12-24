@@ -263,6 +263,15 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		_, err := lines.JoinerLine(cancelled, testUserUUID(1))
 		require.ErrorIs(t, err, context.Canceled)
 	})
+	t.Run("a read after the lines are closed is an error", func(t *testing.T) {
+		lines := company(t).lines(tree, map[string]string{testUserUUID(2): testUserUUID(1), testUserUUID(4): testUserUUID(3)})
+		linesOf(t, lines, 2)
+		lines.Close(ctx)
+		_, err := lines.LinesOf(ctx, testUserUUID(4))
+		require.EqualError(t, err, "read sponsor lines: the lines are closed")
+		_, err = lines.JoinerLine(ctx, testUserUUID(3))
+		require.EqualError(t, err, "read sponsor lines: the lines are closed")
+	})
 	t.Run("lines nobody asked for can be closed", func(t *testing.T) {
 		newStore(t).lines(tree, nil).Close(ctx)
 	})

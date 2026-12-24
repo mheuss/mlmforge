@@ -3211,9 +3211,7 @@ const STREAMLINE_TEST_PLAN_JSON: &str = r#"{
     "placement": { "donated_placement": null, "holding_tank": null, "binary_placement": null }
 }"#;
 
-/// Creates a streamline engine under an arbitrary name. Tests that need the
-/// engine and the plan to disagree use this directly; everything else uses
-/// `create_streamline`, which pins the name to `SL_STRUCTURE`.
+/// Creates a streamline under the given name.
 fn create_streamline_named(worker: &mut std::process::Child, name: &str) {
     let resp = common::send_receive(
         worker,
@@ -4654,16 +4652,8 @@ fn load_plan_accepts_valid_streamline_plan() {
     worker.wait().unwrap();
 }
 
-/// HEU-605: two structures sharing a name make the `find_*_structure` helpers,
-/// which take the first match, pick one commission config over another by plan
-/// order with no error anywhere. `CompensationPlan::validate` rejects that, and
-/// this pins the wiring: `handle_load_plan` has to surface it as `INVALID_PLAN`
-/// instead of storing an ambiguous plan.
-///
-/// The duplicate is cross-type on purpose. A unilevel and a streamline both
-/// named `TestStreamline` reach calculate time through separate lookup helpers,
-/// so nothing would collide there. The rule is uniqueness across the whole
-/// plan, matching Go's `duplicate_structure_name`.
+/// A plan in which two structures share a name is refused as `INVALID_PLAN`,
+/// including when the two are of different types.
 #[test]
 fn load_plan_rejects_duplicate_structure_names() {
     let mut worker = common::spawn_worker();
@@ -6479,7 +6469,7 @@ const UNILEVEL: &str = "5a000000-0000-4000-8000-000000000001";
 const BOARD: &str = "5a000000-0000-4000-8000-000000000002";
 const UNKNOWN: &str = "5a000000-0000-4000-8000-0000000000ff";
 
-/// A worker with a plan loaded and a tree and a streamline of each kind held.
+/// A worker with a plan loaded, and a unilevel, binary, matrix and streamline structure held.
 fn worker_for_calculations() -> std::process::Child {
     let mut worker = common::spawn_worker();
     load_board_test_plan(&mut worker);

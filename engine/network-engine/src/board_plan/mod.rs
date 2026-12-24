@@ -5,6 +5,7 @@
 //! The board splits into new boards headed by second-level members.
 
 pub mod board;
+pub mod change;
 pub mod engine;
 pub mod error;
 pub mod set;

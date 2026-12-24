@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,24 +24,31 @@ var linkNames = map[string][]string{
 }
 
 // findLinkNames returns "path:line: name" for each guarded name that a non-test
-// file of the module at root uses and may not.
-func findLinkNames(root string) ([]string, error) {
-	var found []string
-	err := walkModuleGoFiles(root, func(rel string, fset *token.FileSet, file *ast.File) error {
+// file of the module at root uses and may not. used gives the allowed files that
+// do use each name.
+func findLinkNames(root string) (found []string, used map[string][]string, err error) {
+	used = map[string][]string{}
+	err = walkModuleGoFiles(root, func(rel string, fset *token.FileSet, file *ast.File) error {
 		ast.Inspect(file, func(n ast.Node) bool {
 			id, ok := n.(*ast.Ident)
 			if !ok {
 				return true
 			}
 			allowed, guarded := linkNames[id.Name]
-			if guarded && !slices.ContainsFunc(allowed, func(name string) bool { return rel == writerPackageDir+"/"+name }) {
+			if !guarded {
+				return true
+			}
+			name, inPackage := strings.CutPrefix(rel, writerPackageDir+"/")
+			if !inPackage || !slices.Contains(allowed, name) {
 				found = append(found, fmt.Sprintf("%s:%d: %s", rel, fset.Position(id.Pos()).Line, id.Name))
+			} else if !slices.Contains(used[id.Name], name) {
+				used[id.Name] = append(used[id.Name], name)
 			}
 			return true
 		})
 		return nil
 	})
-	return found, err
+	return found, used, err
 }
 
 func TestFindLinkNames_NamesEachUseOutsideItsFiles(t *testing.T) {
@@ -73,7 +81,7 @@ func main() {
 	write("cmd/tool/structure_resolver.go", "package main\n\nvar set, _ = networkengine.NewResolvedStructures()\n")
 	write(writerPackageDir+"/run_test.go", "package networkengine\n\nvar set, _ = NewResolvedStructures()\n")
 
-	found, err := findLinkNames(root)
+	found, used, err := findLinkNames(root)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{
@@ -84,11 +92,13 @@ func main() {
 		"internal/networkengine/run.go:6: NewStructureLink",
 		"internal/networkengine/structure_resolver.go:5: byPlanID",
 	}, found)
+	assert.Equal(t, map[string][]string{"NewResolvedStructures": {"structure_resolver.go"}}, used)
 }
 
 func TestOnlyTheListedFilesUseTheLinkNames(t *testing.T) {
-	found, err := findLinkNames(moduleRoot(t))
+	found, used, err := findLinkNames(moduleRoot(t))
 
 	require.NoError(t, err)
-	assert.Empty(t, found, "uses outside the files linkNames gives")
+	assert.Empty(t, found, "names used outside the files linkNames gives; make links with StructureLinker and sets with StructureResolver")
+	assert.Equal(t, linkNames, used, "the files that use each guarded name")
 }

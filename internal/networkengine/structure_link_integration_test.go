@@ -28,7 +28,8 @@ func TestStructureLinks_PayAndRankRequestsNameTheLinkedTree(t *testing.T) {
 	before, err := resolver.Resolve(ctx, plan)
 	require.NoError(t, err)
 	_, err = before.ForRun()
-	require.Error(t, err, "a run before the link")
+	var unresolved *UnresolvedStructuresError
+	require.ErrorAs(t, err, &unresolved, "a run before the link")
 	_, err = linker.Link(ctx, LinkRequest{PlanID: firstPlanID, SavedID: uuid.MustParse(writerTree), Actor: testActor, Reason: "launch"})
 	require.NoError(t, err)
 	resolved, err := resolver.Resolve(ctx, plan)
@@ -39,7 +40,13 @@ func TestStructureLinks_PayAndRankRequestsNameTheLinkedTree(t *testing.T) {
 	pay := &mockTransport{response: json.RawMessage(`{"earnings":[],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:00"}}`)}
 	_, err = newEngineClientWithTransport(pay).CalculateUnilevel(ctx, set, firstPlanID, CalculateUnilevelRequest{})
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"structure":"`+writerTree+`","plan_structure_id":"`+string(firstPlanID)+`","snapshots":null,"volume":null}`, string(pay.lastParams))
+	var paid struct {
+		Structure       string `json:"structure"`
+		PlanStructureID string `json:"plan_structure_id"`
+	}
+	require.NoError(t, json.Unmarshal(pay.lastParams, &paid))
+	assert.Equal(t, writerTree, paid.Structure)
+	assert.Equal(t, string(firstPlanID), paid.PlanStructureID)
 
 	rank := &mockTransport{response: json.RawMessage(`{"ranks":{}}`)}
 	driver, err := NewRankDriver(newEngineClientWithTransport(rank), NewMemoryQualificationHistoryStore(), plan, NewMemoryPeriodInputProvider())

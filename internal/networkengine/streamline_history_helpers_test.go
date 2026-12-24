@@ -52,7 +52,7 @@ func (r historyRequest) String() string {
 	return fmt.Sprintf("join %s sponsor=%q stream=%s at %d", r.user, r.sponsor, stream, r.at)
 }
 
-// everyStreamlineSettings lists each combination of the three settings.
+// everyStreamlineSettings lists each combination of the settings.
 func everyStreamlineSettings() []StreamlineSettings {
 	var all []StreamlineSettings
 	for _, mode := range []string{AssignmentSponsorStream, AssignmentRoundRobin} {
@@ -177,7 +177,7 @@ func newPlannedHistory(engine *EngineClient, policy StreamlinePolicy) (*plannedH
 	return h, engine.CreateEmptyStreamline(context.Background(), historyStructure)
 }
 
-// run plans r and applies the plan. Steps are written to JSON and read back first.
+// run plans r and applies the plan.
 func (h *plannedHistory) run(r historyRequest) ([]StreamStep, error) {
 	ctx := context.Background()
 	var steps []StreamStep
@@ -239,7 +239,7 @@ func codeOf(err error) (RefusalCode, error) {
 	return refused.Code, nil
 }
 
-// reachedSituations counts the situations the histories of one test reached.
+// reachedSituations counts how often each situation was reached.
 type reachedSituations struct {
 	mu     sync.Mutex
 	counts map[string]int

@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// v1StreamAllowance counts the seats a person holds, except in streams they own that are frozen.
+// v1StreamAllowance plans the freezes, unfreezes and new streams that move a person toward their total.
 type v1StreamAllowance struct {
 	limit   uint32
 	freezes bool

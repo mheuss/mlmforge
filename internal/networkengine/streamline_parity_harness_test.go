@@ -141,7 +141,7 @@ func firstJoinChose(namesSponsor bool, code RefusalCode) string {
 	return fmt.Sprintf("a first join chooses a stream, names a sponsor: %t, gets %s", namesSponsor, code)
 }
 
-// startOracle creates the oracle's structure at the request's time. It says how
+// startOracle creates the oracle's structure with the given time. It says how
 // either side differs from a structure nobody has joined.
 func (p *parityRun) startOracle(subject *StreamlineState, at int64) (string, error) {
 	ctx := context.Background()
@@ -170,12 +170,12 @@ func unjoinedDifference(oracle, subject *StreamlineState, at int64) string {
 	return ""
 }
 
-// unjoinedOracle is what the old ops hold before the first join.
+// unjoinedOracle is the structure expected from the oracle before the first join.
 func unjoinedOracle(createdAt int64) *StreamlineState {
 	return &StreamlineState{NextStreamID: 2, Streams: []StreamState{{ID: 1, CreatedAt: createdAt, People: []StreamPerson{}}}, Sponsors: []StreamlineSponsor{}}
 }
 
-// unjoinedSubject is what a structure without settings holds before the first join.
+// unjoinedSubject is the structure expected from the subject before the first join.
 func unjoinedSubject() *StreamlineState {
 	return &StreamlineState{NextStreamID: 1, Streams: []StreamState{}, Sponsors: []StreamlineSponsor{}}
 }
@@ -216,7 +216,7 @@ func (p *parityRun) oracleTurn(before *StreamlineState, r historyRequest) (parit
 	return turn, "", nil
 }
 
-// oracleJoin runs a join with the old op. A join with no sponsor names absentSponsor.
+// oracleJoin runs a join with the old op.
 func (p *parityRun) oracleJoin(before *StreamlineState, r historyRequest) (RefusalCode, string, error) {
 	ctx := context.Background()
 	req := StreamlineAddMemberRequest{UserID: r.user, SponsorID: r.sponsor, Timestamp: r.at, StreamIDOverride: r.stream}
@@ -263,9 +263,10 @@ func firstJoinRefusal(r historyRequest, settings StreamlineSettings) RefusalCode
 	return RefusalStreamNotFound
 }
 
-// oracleAllow runs an allowance change with both old ops, update first.
+// oracleAllow runs an allowance change with both old ops.
 func (p *parityRun) oracleAllow(before *StreamlineState, r historyRequest) (RefusalCode, string, error) {
 	ctx := context.Background()
+	// Update goes first. Expand can open a stream, and that can change update's answer.
 	_, updated := p.oracle.StreamlineUpdateAllowance(ctx, historyStructure, StreamlineUpdateAllowanceRequest{UserID: r.user, TotalAllowed: r.total, Timestamp: r.at})
 	_, expanded := p.oracle.StreamlineExpandStreams(ctx, historyStructure, StreamlineExpandRequest{UserID: r.user, TotalAllowed: r.total, Timestamp: r.at})
 	owns := false
@@ -311,7 +312,7 @@ func (p *parityRun) read(engine *EngineClient) (*StreamlineState, CommissionCalc
 	req := CalculateStreamlineRequest{StructureName: historyStructure, Snapshots: map[string]DistributorSnapshotDTO{}, Volume: []VolumeSourceDTO{}}
 	seats := seatsByPerson(state)
 	for i, person := range p.people {
-		// Every third person has too little volume to qualify.
+		// Low volume keeps some people from qualifying.
 		volume := "100"
 		if i%3 == 2 {
 			volume = "10"
@@ -427,7 +428,7 @@ func (p *parityRun) history(seed, variant uint64, requests int) (string, error) 
 	return "", nil
 }
 
-// parityPlanJSON is a plan with three paid levels and a volume a person has to reach.
+// parityPlanJSON is a plan with several paid levels and a volume a person has to reach.
 func parityPlanJSON() string {
 	return strings.NewReplacer(
 		`{ "level": 1, "min_rank": "member", "percent": 0.10 }`,

@@ -1777,7 +1777,7 @@ structures:
 **Added:** Unreleased (MLM-1234)
 **Files:** `internal/networkengine/streamline_planner.go`, `internal/networkengine/streamline_policy.go`, `internal/networkengine/streamline_v1_join.go`, `internal/networkengine/streamline_v1_exit.go`, `internal/networkengine/streamline_v1_allowance.go`
 
-**Problem:** Streamline seating rules have to follow a company's settings, and change without a change to the engine.
+**Problem:** Streamline seating rules have to follow a company's settings. They also have to change without a change to the engine.
 
 **Solution:** `resolveStreamlinePolicy` returns a `StreamlinePolicy` for the streamline's settings. `streamlinePlanner` reads one view, plans `StreamStep` values with the policy, and has the engine check them. The caller applies them.
 
@@ -1807,8 +1807,8 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 - Create the structure with `CreateEmptyStreamline`. The engine refuses the planner's check on a streamline made with settings.
 - A plan fits only the structure it was read from. Let nothing else change the structure between the plan and the apply.
 - Times are Unix seconds. Cut a time to whole seconds before the call.
-- The first person joins with no sponsor and gets a stream of their own. A stream chosen on that join is refused, because none is open yet. Everyone later must name a sponsor.
+- The first person joins with no sponsor and gets a stream of their own. A stream chosen on that join is refused. No stream is open yet. Everyone later must name a sponsor.
 - The first person can leave. Their recruits then have no sponsor. On a tree that removal is refused.
-- `nearestSurvivor` is the sponsor walk. The tree policy uses it too.
+- `nearestSurvivor` climbs the sponsor chain to the first sponsor who is not leaving. The tree policy uses it too.
 - An error with no `RefusedError` is a fault, not a mistake in the request.
 - Related: UC-NET-040, UC-NET-049.

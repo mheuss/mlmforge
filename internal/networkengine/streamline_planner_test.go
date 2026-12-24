@@ -355,7 +355,7 @@ func (r refusingStreamline) CheckStreamChange(context.Context, string, []StreamS
 	return r.err
 }
 
-// The four calls MLM-694 reported.
+// The calls MLM-694 reported.
 func TestStreamlinePlanner_SeatsARecruitInAStreamTheirSponsorOwns(t *testing.T) {
 	m1, root2, last, chosen := testUserUUID(1), testUserUUID(2), testUserUUID(3), uint32(2)
 	p := newPlannedStreamline(t, streamlineSettings())

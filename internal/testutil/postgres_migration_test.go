@@ -624,3 +624,36 @@ func TestMigrations_TreeSnapshotsFormatDownUp(t *testing.T) {
 	require.NoError(t, m.Migrate(15), "migrate back up to version 15")
 	require.True(t, columnExists(), "column absent after migrating up to 15")
 }
+
+func TestMigrations_StructureLinksDownUp(t *testing.T) {
+	m := migrateShared(t)
+	tableExists := func() bool {
+		return sharedRowExists(t, `SELECT 1 FROM information_schema.tables
+			WHERE table_schema = 'public' AND table_name = 'structure_links'`)
+	}
+
+	require.True(t, tableExists(), "table present at head")
+	require.NoError(t, m.Migrate(17), "migrate down to version 17 (drops 000018)")
+	require.False(t, tableExists(), "table present after migrating down to 17")
+	require.NoError(t, m.Migrate(18), "migrate back up to version 18")
+	require.True(t, tableExists(), "table absent after migrating up to 18")
+}
+
+func TestPostgresContainer_NewPool_TruncatesStructureLinks(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	seedPool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+	require.NoError(t, err)
+	defer seedPool.Close()
+	_, err = seedPool.Exec(context.Background(), `INSERT INTO structure_links
+		(id, plan_structure_id, saved_structure_id, saved_kind, metadata, reason, linked_at)
+		VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'board', '{}', 'seeded by the test', now())`)
+	require.NoError(t, err)
+
+	freshPool := migrationContainer.NewPool(t)
+
+	var count int
+	require.NoError(t, freshPool.QueryRow(context.Background(), "SELECT count(*) FROM structure_links").Scan(&count))
+	assert.Equal(t, 0, count, "structure_links rows after NewPool")
+}

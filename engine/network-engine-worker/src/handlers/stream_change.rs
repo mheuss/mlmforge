@@ -133,6 +133,7 @@ fn refusal_response(request_id: &str, e: StreamChangeError) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use network_engine::streamline::change::MAX_STREAMS_OPENED_PER_CHANGE;
     use network_engine::streamline::change::refusal::StreamStepRefusal;
     use uuid::Uuid;
 
@@ -184,5 +185,18 @@ mod tests {
         .unwrap();
 
         assert_eq!(listed, raised);
+    }
+
+    #[test]
+    fn the_shared_limit_is_the_most_streams_one_change_opens() {
+        let limits: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../testdata/contracts/lists/stream_change_limits.json"
+        ))
+        .unwrap();
+
+        assert_eq!(
+            limits,
+            serde_json::json!({ "max_streams_opened_per_change": MAX_STREAMS_OPENED_PER_CHANGE })
+        );
     }
 }

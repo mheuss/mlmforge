@@ -116,8 +116,8 @@ Pattern to follow: `validateStructureRefs` for reference checks. Look at `Breaka
 
 Every check in `rules.go` also follows these rules (MLM-1329):
 
-- Print a name from the plan with `quoteKey`, and a list of names with `listNames`. YAML aliases can repeat one long name many times.
-- Walk a map with `slices.Sorted(maps.Keys(m))`. The same plan must give the same errors on every run.
+- In a message, print a name from the plan with `quoteKey`, and a list of names with `listNames`. YAML aliases can repeat one long name many times.
+- Walk a map in sorted key order, for example with `slices.Sorted(maps.Keys(m))`. The same plan must give the same errors on every run.
 - Call the check from `validateBusinessRules`. That function limits how many errors come back.
 
 ## Cross-layer enforcement of byte-width caps

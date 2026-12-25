@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -73,14 +72,17 @@ var oracleBoardCodes = map[string]RefusalCode{
 
 // boardParitySide is one worker, the cycles it has made, and the numbers of its boards.
 type boardParitySide struct {
-	engine  *EngineClient
-	numbers map[string]int64
-	next    int64
-	cycles  []CycleEventDTO
+	engine    *EngineClient
+	changeSet bool // whether the worker's structure takes change sets
+	numbers   map[string]int64
+	next      int64
+	cycles    []CycleEventDTO
+	paid      *BoardCommissionResultDTO // the pay for cycles, or nil when it has to be worked out
+	held      *BoardPlanState           // the boards of a change-set structure, as last read
 }
 
 func (s *boardParitySide) forget() {
-	s.numbers, s.next, s.cycles = map[string]int64{}, 0, nil
+	s.numbers, s.next, s.cycles, s.paid, s.held = map[string]int64{}, 0, nil, nil, nil
 }
 
 // number gives a board the next number.
@@ -210,7 +212,7 @@ func newBoardParityRun(t *testing.T, settings BoardSettings, reached *reachedSit
 	if wrong != nil {
 		wrong(&policy)
 	}
-	p := &boardParityRun{settings: settings, reached: reached, oracle: &boardParitySide{engine: worker()}, subject: &boardParitySide{engine: worker()}}
+	p := &boardParityRun{settings: settings, reached: reached, oracle: &boardParitySide{engine: worker()}, subject: &boardParitySide{engine: worker(), changeSet: true}}
 	policy.Seats = returnsToSponsorOnly{policy.Seats, p}
 	// Seat nobody, so that the comparison stops at the dissolve itself.
 	policy.AfterDissolve = func([]string) []string { return nil }
@@ -239,6 +241,11 @@ func (p *boardParityRun) start(shape boardShape, company map[string]sponsorRow, 
 	p.company, p.ended, p.lastAt = company, false, firstHistoryBoardAt
 	p.oracle.forget()
 	p.subject.forget()
+	state, err := p.planned.state()
+	if err != nil {
+		return err
+	}
+	p.subject.held = state
 	if boards != nil {
 		for _, b := range boards.Boards {
 			p.oracle.number(b.BoardID)
@@ -247,10 +254,6 @@ func (p *boardParityRun) start(shape boardShape, company map[string]sponsorRow, 
 		return restoreBoards(ctx, p.oracle.engine, boards, company)
 	}
 	held, err := p.oracle.engine.BoardListBoards(ctx, boardStructure)
-	if err != nil {
-		return err
-	}
-	state, err := p.planned.state()
 	if err != nil {
 		return err
 	}
@@ -264,10 +267,7 @@ func (p *boardParityRun) start(shape boardShape, company map[string]sponsorRow, 
 
 // step runs r on both sides, and returns how they differ, or "".
 func (p *boardParityRun) step(r boardRequest) (string, error) {
-	before, err := p.planned.state()
-	if err != nil {
-		return "", err
-	}
+	before := p.subject.held
 	oracle, err := p.oracleTurn(before, r)
 	if err != nil {
 		return "", err
@@ -390,7 +390,7 @@ func (p *boardParityRun) subjectTurn(change BoardChange, refused error) (boardTu
 	return turn, err
 }
 
-// turn reads what the side holds after a request, and pays for every cycle so far.
+// turn returns what the side holds after a request, and the pay for every cycle so far.
 func (s *boardParitySide) turn(code RefusalCode, events []CycleEventDTO) (boardTurn, error) {
 	turn := boardTurn{Code: code}
 	for _, e := range events {
@@ -405,13 +405,24 @@ func (s *boardParitySide) turn(code RefusalCode, events []CycleEventDTO) (boardT
 		}
 		turn.Cycles = append(turn.Cycles, cycle)
 	}
-	s.cycles = append(s.cycles, events...)
+	if len(events) > 0 {
+		s.cycles, s.paid = append(s.cycles, events...), nil
+	}
 	if err := s.readBoards(&turn); err != nil {
 		return boardTurn{}, err
 	}
-	pay, err := s.pay()
-	turn.Pay = pay
-	return turn, err
+	if s.paid == nil {
+		pay, err := s.pay()
+		if err != nil {
+			return boardTurn{}, err
+		}
+		s.paid = &pay
+	}
+	if len(s.paid.Earnings) != len(s.cycles) {
+		return boardTurn{}, fmt.Errorf("the pay has %d earnings for %d cycles", len(s.paid.Earnings), len(s.cycles))
+	}
+	turn.Pay = *s.paid
+	return turn, nil
 }
 
 func (s *boardParitySide) numberOf(boardID *string) *int64 {
@@ -426,12 +437,12 @@ func (s *boardParitySide) numberOf(boardID *string) *int64 {
 }
 
 func (s *boardParitySide) readBoards(turn *boardTurn) error {
+	if s.changeSet {
+		return s.readChangeSetBoards(turn)
+	}
 	snap, err := s.engine.TakeSnapshot(context.Background(), boardStructure)
 	if err != nil {
 		return err
-	}
-	if !strings.Contains(string(snap.Data), `"displaced_members"`) {
-		return s.readChangeSetBoards(turn)
 	}
 	var held struct {
 		Boards map[string]struct {
@@ -481,6 +492,7 @@ func (s *boardParitySide) readChangeSetBoards(turn *boardTurn) error {
 			return err
 		}
 	}
+	s.held = state
 	return s.endBoards(turn, state.NextBoardSeq)
 }
 
@@ -610,10 +622,7 @@ func (p *boardParityRun) history(seed, variant uint64) (string, error) {
 		return "", err
 	}
 	for i := 0; i <= requests && !p.ended; i++ {
-		state, err := p.planned.state()
-		if err != nil {
-			return "", err
-		}
+		state := p.subject.held
 		r := g.next(state)
 		if i == requests || i > requests/2 && len(fullBoardsIn(state)) > 0 && g.chance(10) {
 			r = boardRequest{op: boardDissolve, boardID: g.openBoard(state), at: r.at}

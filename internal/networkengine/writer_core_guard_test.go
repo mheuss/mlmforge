@@ -38,9 +38,10 @@ func parseSources(fset *token.FileSet, dir, pattern string) (map[string]*ast.Fil
 	return files, nil
 }
 
-// nounTypes returns the struct types declared in files that have a noun field.
-func nounTypes(files map[string]*ast.File) map[string]bool {
-	types := map[string]bool{}
+// nounFields returns the name of the structureNoun field of each struct type
+// declared in files that has one.
+func nounFields(files map[string]*ast.File) map[string]string {
+	fields := map[string]string{}
 	for _, file := range files {
 		ast.Inspect(file, func(n ast.Node) bool {
 			spec, ok := n.(*ast.TypeSpec)
@@ -49,20 +50,20 @@ func nounTypes(files map[string]*ast.File) map[string]bool {
 			}
 			if st, ok := spec.Type.(*ast.StructType); ok {
 				for _, field := range st.Fields.List {
-					for _, name := range field.Names {
-						types[spec.Name.Name] = types[spec.Name.Name] || name.Name == "noun"
+					if typ, ok := field.Type.(*ast.Ident); ok && typ.Name == "structureNoun" && len(field.Names) == 1 {
+						fields[spec.Name.Name] = field.Names[0].Name
 					}
 				}
 			}
 			return true
 		})
 	}
-	return types
+	return fields
 }
 
 // findUnnamedKinds returns "file:line: what" for each place a non-test
-// writer_core*.go file in dir writes the word tree in a string, or builds a
-// type that has a noun field without setting it.
+// writer_core*.go file in dir writes the word tree in a string, or writes a
+// literal of a type that has a structureNoun field without setting it.
 func findUnnamedKinds(dir string) ([]string, error) {
 	fset := token.NewFileSet()
 	all, err := parseSources(fset, dir, "*.go")
@@ -73,7 +74,7 @@ func findUnnamedKinds(dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	nouns := nounTypes(all)
+	nouns := nounFields(all)
 	var found []string
 	for _, path := range slices.Sorted(maps.Keys(core)) {
 		report := func(n ast.Node, what string) {
@@ -87,7 +88,7 @@ func findUnnamedKinds(dir string) ([]string, error) {
 					report(n, n.Value)
 				}
 			case *ast.CompositeLit:
-				if name, ok := n.Type.(*ast.Ident); ok && nouns[name.Name] && !setsNoun(n) {
+				if name, ok := n.Type.(*ast.Ident); ok && nouns[name.Name] != "" && !setsField(n, nouns[name.Name]) {
 					report(n, name.Name+" without a noun")
 				}
 			}
@@ -97,10 +98,10 @@ func findUnnamedKinds(dir string) ([]string, error) {
 	return found, nil
 }
 
-func setsNoun(lit *ast.CompositeLit) bool {
+func setsField(lit *ast.CompositeLit, field string) bool {
 	for _, elt := range lit.Elts {
 		if kv, ok := elt.(*ast.KeyValueExpr); ok {
-			if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "noun" {
+			if key, ok := kv.Key.(*ast.Ident); ok && key.Name == field {
 				return true
 			}
 		}
@@ -121,14 +122,14 @@ func TestFindUnnamedKinds_ReportsBothForms(t *testing.T) {
 
 var a = "load tree %s"
 var b = &StreamMovedError{TreeID: "x"}
-var c = &StreamMovedError{TreeID: "x", noun: "box"}
+var c = &StreamMovedError{TreeID: "x", kind: "box"}
 var d = "tree"
 `
 	other := `package p
 
 type StreamMovedError struct {
 	TreeID string
-	noun   string
+	kind   structureNoun
 }
 
 var e = "load tree %s"

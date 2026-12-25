@@ -43,13 +43,13 @@ func (e *boxEngine) RestoreSnapshot(_ context.Context, id string, _ int, _ strin
 
 // boxStore holds one box's projected version and items.
 type boxStore struct {
-	version int64
-	items   []string
-	calls   []string // the kind's projection methods that ran, in order
-	readErr error
+	version         int64
+	items           []string
+	projectionCalls []string
+	readErr         error
 	// goodReads is how many reads succeed before readErr.
 	goodReads int
-	rowsErr   error // what the check on the rows returns
+	rowsErr   error
 }
 
 func (s *boxStore) ProjectedVersion(_ context.Context, id string) (int64, bool, error) {
@@ -113,12 +113,12 @@ func decodeBoxRejection(ev platform.Event) (rejectedEvent, error) {
 }
 
 func (k boxKind) redeliver(_ context.Context, _ string, ev platform.Event) error {
-	k.store.calls = append(k.store.calls, "redeliver")
+	k.store.projectionCalls = append(k.store.projectionCalls, "redeliver")
 	return k.apply(ev)
 }
 
 func (k boxKind) project(_ context.Context, _ string, ev platform.Event) error {
-	k.store.calls = append(k.store.calls, "project")
+	k.store.projectionCalls = append(k.store.projectionCalls, "project")
 	return k.apply(ev)
 }
 

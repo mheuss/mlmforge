@@ -86,7 +86,7 @@ type structureKind[S, R any] interface {
 	// redeliver projects an event saved by an earlier write.
 	redeliver(ctx context.Context, shape S, event platform.Event) error
 	// project projects a saved event. The engine may not hold the structure when
-	// event is a rejection.
+	// event is a rejection. A kind may implement both the same way.
 	project(ctx context.Context, shape S, event platform.Event) error
 }
 

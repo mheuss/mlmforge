@@ -44,7 +44,7 @@ func TestStructureErrors_NameTheirKind(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.ErrorContains(t, tc.err, tc.want)
-			assert.NotContains(t, tc.err.Error(), "tree")
+			assert.NotContains(t, strings.ToLower(tc.err.Error()), "tree")
 		})
 	}
 }
@@ -88,10 +88,10 @@ func TestWriterCore_RedeliversAnEarlierEventAndProjectsItsOwn(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, &CaughtUpEvent{EventID: earlier.ID, Version: 3, Type: boxChanged}, caught)
-	assert.Equal(t, []string{"redeliver"}, env.store.calls)
+	assert.Equal(t, []string{"redeliver"}, env.store.projectionCalls)
 	own := env.save(t, boxChanged, boxPayload{Item: "c"})
 	require.NoError(t, c.project(ctx, "box-"+boxID, "", own.ID, own.Version))
-	assert.Equal(t, []string{"redeliver", "project"}, env.store.calls)
+	assert.Equal(t, []string{"redeliver", "project"}, env.store.projectionCalls)
 	assert.Equal(t, []string{"a", "b", "c"}, engine.boxes[boxID])
 }
 

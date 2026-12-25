@@ -1405,7 +1405,7 @@ The old ops have no single cycle. So the parity tests never run one. The history
 
 The parity tests go when the old ops go. The history tests stay.
 
-When you change a rule, add a fixed case for it. A case both sides agree on goes in `fixedBoardHistories`. Any other goes in `goOnlyBoardHistories`. Add a new setting value to `everyBoardSettings`. Both random tests read it. Keep a value the old ops lack out of the parity tests.
+When you change a rule, add a fixed case for it. A case both sides agree on goes in `fixedBoardHistories`. Any other goes in `goOnlyBoardHistories`. Add a new setting value to `everyBoardSettings`. Both random tests read it. If the old ops lack a value, keep it out of the parity tests.
 
 ## Looking Up One Person
 

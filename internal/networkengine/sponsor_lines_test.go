@@ -37,7 +37,6 @@ func TestPostgresSponsorLines(t *testing.T) {
 func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLinesStore) {
 	ctx := context.Background()
 	tree := testTreeUUID(1)
-	// place adds a row for person, under row ID id.
 	place := func(t *testing.T, s sponsorLinesStore, id, person, depth int, sponsor *string, version int64) {
 		t.Helper()
 		row := makeUUIDNode(testNodeUUID(id), tree, testUserUUID(person), depth, nil, sponsor, nil)

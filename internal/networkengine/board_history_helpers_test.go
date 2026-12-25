@@ -56,7 +56,6 @@ func newBoardGenerator(seed, variant uint64) *boardGenerator {
 }
 
 // next makes the request that follows state. It can change someone's sponsor first. The request's time can be the same as the last one, or much earlier.
-// A dissolve it makes names a full board, the only board, or a board that is not there.
 func (g *boardGenerator) next(state *BoardPlanState) boardRequest {
 	if !g.chance(20) {
 		g.now = 1000 + int64(g.rng.IntN(300))

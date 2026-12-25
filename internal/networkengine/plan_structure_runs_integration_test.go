@@ -216,15 +216,12 @@ var (
 )
 
 func TestPlanStructureRuns_ARenameKeepsPayVolumeAndRanks(t *testing.T) {
-	leg := func(left, right string) LegVolumesDTO {
-		return LegVolumesDTO{Left: dec.MustParse(left), Right: dec.MustParse(right)}
-	}
 	second := func(t *testing.T, name string, edits ...string) paidPeriod {
 		p := newPayer(t)
 		first, err := p.pay(t, twoPairsPlan(t), firstWeek, uuid.Nil, nil, "500", "200")
 		require.NoError(t, err)
 		require.Equal(t, map[config.PlanStructureID]string{firstPlanID: "20", secondPlanID: "10"}, first.Pay)
-		require.Equal(t, map[config.PlanStructureID]LegVolumesDTO{firstPlanID: leg("300", "0"), secondPlanID: leg("100", "0")}, first.Carried)
+		require.Equal(t, map[config.PlanStructureID]LegVolumesDTO{firstPlanID: legs("300", "0"), secondPlanID: legs("100", "0")}, first.Carried)
 		// Only the left side has volume to carry, so the pay for right-side
 		// volume can come from carried volume alone.
 		got, err := p.pay(t, twoPairsPlan(t, edits...), secondWeek, first.Run, nil, "0", "300")
@@ -243,7 +240,7 @@ func TestPlanStructureRuns_ARenameKeepsPayVolumeAndRanks(t *testing.T) {
 	same := second(t, "Pairs")
 
 	assert.Equal(t, map[config.PlanStructureID]string{firstPlanID: "30", secondPlanID: "5"}, same.Pay, "week 2 pay by plan structure")
-	assert.Equal(t, map[config.PlanStructureID]LegVolumesDTO{firstPlanID: leg("0", "0"), secondPlanID: leg("0", "100")}, same.Carried, "week 2 carried volume by plan structure")
+	assert.Equal(t, map[config.PlanStructureID]LegVolumesDTO{firstPlanID: legs("0", "0"), secondPlanID: legs("0", "100")}, same.Carried, "week 2 carried volume by plan structure")
 	assert.Equal(t, "Silver", same.Ranks[testUserUUID(1)])
 	assert.Len(t, same.Ranks, 3)
 	assert.Equal(t, same, second(t, "Power legs", "Pairs", "Power legs"), "week 2 without a rename and with one")
@@ -273,8 +270,8 @@ func TestPlanStructureRuns_ANewStructureWithAnOldNameInheritsNothing(t *testing.
 	got, err := p.pay(t, plan, secondWeek, first.Run, map[config.PlanStructureID]CarryChoice{firstPlanID: CarryDrop}, "0", "300")
 
 	require.NoError(t, err)
-	assert.Equal(t, "0", payOr(got, newID, "0"), "pay of the new structure")
-	assert.Equal(t, LegVolumesDTO{Left: dec.MustParse("0"), Right: dec.MustParse("300")}, got.Carried[newID], "carried volume of the new structure")
+	assert.NotContains(t, got.Pay, newID, "pay of the new structure")
+	assert.Equal(t, legs("0", "300"), got.Carried[newID], "carried volume of the new structure")
 	assert.Equal(t, "5", got.Pay[secondPlanID])
 	recorded, err := p.runs.GetRunStructures(ctx, got.Run)
 	require.NoError(t, err)
@@ -284,13 +281,6 @@ func TestPlanStructureRuns_ANewStructureWithAnOldNameInheritsNothing(t *testing.
 	moves, err := p.runs.NameMoves(ctx, got.Run)
 	require.NoError(t, err)
 	assert.Equal(t, []NameMove{{Name: "Pairs", RunID: first.Run, Before: firstPlanID, Now: newID}}, moves)
-}
-
-func payOr(p paidPeriod, id config.PlanStructureID, none string) string {
-	if amount, ok := p.Pay[id]; ok {
-		return amount
-	}
-	return none
 }
 
 func TestPlanStructureRuns_ARenameThatLeavesAnOldNameIsRefused(t *testing.T) {

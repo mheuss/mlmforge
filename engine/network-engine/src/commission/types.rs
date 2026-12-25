@@ -89,8 +89,6 @@ pub struct CommissionEarning {
 }
 
 /// Errors that halt the entire commission calculation.
-///
-/// These indicate data integrity problems in the caller's input.
 #[derive(Debug, PartialEq, Error)]
 pub enum CalculationError {
     /// A carried binary leg volume is negative.
@@ -154,6 +152,14 @@ pub enum CalculationError {
     /// An arithmetic step has no exact result the engine can hold.
     #[error(transparent)]
     Numeric(#[from] crate::decimal::NumericError),
+
+    /// The walks hold more steps than one result carries.
+    #[error("walk steps reached {reached}; the limit is {limit}")]
+    TooManyWalkSteps { reached: usize, limit: usize },
+
+    /// There are more walks than one result carries.
+    #[error("walk records reached {reached}; the limit is {limit}")]
+    TooManyWalkRecords { reached: usize, limit: usize },
 
     /// The tree's topology does not match the structure config it pays against.
     /// Paying against a mismatched tree computes commissions on the wrong shape.

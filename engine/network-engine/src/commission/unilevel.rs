@@ -9,6 +9,7 @@ use crate::tree::unilevel::UnilevelTree;
 use super::types::{
     CalculationError, CommissionCalculationResult, DistributorSnapshot, PlanIdentity, VolumeSource,
 };
+use super::walk_collector::WalkCollector;
 use super::{finalize, walk, walk_order};
 
 /// Calculate unilevel commissions for a set of volume events.
@@ -21,8 +22,8 @@ use super::{finalize, walk, walk_order};
 /// Returns `CalculationError` if a snapshot names a rank the plan does not
 /// define, if a snapshot's personal_volume is negative, if a distributor in the
 /// tree has no snapshot, if a volume source is not found in the tree, if a
-/// volume source's cv_amount is negative, or if an exact result cannot be
-/// held.
+/// volume source's cv_amount is negative, if the walks are over a size limit,
+/// or if an exact result cannot be held.
 pub fn calculate_unilevel(
     tree: &UnilevelTree,
     plan: &CompensationPlan,
@@ -66,7 +67,7 @@ pub fn calculate_unilevel(
         withheld_earner: None,
     };
 
-    let mut walks = Vec::new();
+    let mut walks = WalkCollector::new();
     let earnings = walk::walk_level_commissions(
         tree,
         &config,
@@ -79,7 +80,7 @@ pub fn calculate_unilevel(
 
     Ok(walk_order::assemble(
         earnings,
-        walks,
+        walks.into_walks(),
         volume,
         &rank_ordinals,
         plan_identity,

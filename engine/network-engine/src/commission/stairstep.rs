@@ -18,6 +18,7 @@ use super::types::{
     CalculationError, CommissionCalculationResult, CommissionEarning, DistributorSnapshot,
     PlanIdentity, VolumeSource,
 };
+use super::walk_collector::WalkCollector;
 use super::{finalize, walk, walk_order};
 
 // ---------------------------------------------------------------------------
@@ -667,8 +668,8 @@ fn walk_multi_tier_overrides(
 /// Returns [`CalculationError`] if a snapshot names a rank the plan does not
 /// define, if a snapshot has a negative personal_volume, if a distributor in
 /// the tree has no snapshot, if a volume source is not found in the tree, if a
-/// volume source has a negative cv_amount, or if an exact result cannot be
-/// held.
+/// volume source has a negative cv_amount, if the walks are over a size limit,
+/// or if an exact result cannot be held.
 pub fn calculate_stairstep(
     tree: &UnilevelTree,
     plan: &CompensationPlan,
@@ -716,7 +717,7 @@ pub fn calculate_stairstep(
     let mut all_earnings = Vec::new();
     // Outside the per-source loop on purpose: stairstep calls the walk once
     // per source, so one collector accumulates them and their ids stay unique.
-    let mut walks = Vec::new();
+    let mut walks = WalkCollector::new();
 
     for source in volume {
         let source_leader = prep_result
@@ -756,7 +757,7 @@ pub fn calculate_stairstep(
 
     Ok(walk_order::assemble(
         all_earnings,
-        walks,
+        walks.into_walks(),
         volume,
         &rank_ordinals,
         plan_identity,

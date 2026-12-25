@@ -109,7 +109,7 @@ engine.validate_restored()?;
 
 **Solution:** Reuse the shared upward count directly. Map boundary-rank nodes to the `breakaway_set` parameter.
 
-Since HEU-641 there are two entry points. `count_generations_upward_instrumented` takes a snapshot map and a `&mut Vec<Walk>` collector and records a walk. `count_generations_upward` is a thin uninstrumented wrapper over it that discards the collector. Standalone generation calls the instrumented one. Stairstep Walk 2 keeps the wrapper, because design-rationale 029 excludes that traversal from provenance, so its earnings carry `walk: null`.
+Since HEU-641 there are two entry points. `count_generations_upward_instrumented` takes a snapshot map and a `&mut WalkCollector` and records a walk. `count_generations_upward` is a thin uninstrumented wrapper over it that discards the collector. Standalone generation calls the instrumented one. Stairstep Walk 2 keeps the wrapper, because design-rationale 029 excludes that traversal from provenance, so its earnings carry `walk: null`.
 
 Threading a collector is only available to a caller inside the `network-engine` crate. UC-NET-019 carries the visibility constraint and the reason for it.
 
@@ -122,11 +122,11 @@ In SameRank mode the caller stamps the rank onto the walks each pass pushed, bec
 // filtering happens after the walk (see UC-NET-004).
 let boundary_set: HashSet<Uuid> = /* nodes at or above the threshold ordinal */;
 
-let mut walks: Vec<Walk> = Vec::new();
+let mut walks = WalkCollector::new();
 let entries = count_generations_upward_instrumented(
     tree, source_id, &boundary_set, &boundary_check, walk_depth(cfg),
     empty_consumes, Some(snapshots), &mut walks,
-);
+)?;
 
 // SameRank: per-(rank_name, ordinal) walks with exact-ordinal filtering.
 // Each walk's termination depth is the per-rank cap (earner_max_generations).
@@ -137,7 +137,7 @@ for &(rank_name, ordinal) in &unique_ranks {
     let entries = count_generations_upward_instrumented(
         tree, source_id, &boundary_set, &check, walk_max,
         empty_consumes, Some(snapshots), &mut walks,
-    );
+    )?;
     /* stamp rank_name onto walks[first..]; walk_order sorts on it */
     let filtered = entries.into_iter().filter(|e| earner_ordinal(e) == ordinal).collect();
 }
@@ -160,7 +160,7 @@ for &(rank_name, ordinal) in &unique_ranks {
 
 The filter sits between the walk primitive and `emit_*_earnings`. Look up the earner's rank in the snapshot map, resolve the cap via the helper, admit entries where `entry.generation <= cap`. The filter itself is purely at the call site and this pattern did not change it.
 
-The primitive underneath did change in HEU-641. This caller now takes `count_generations_upward_instrumented`, which additionally accepts a snapshot map and a `&mut Vec<Walk>` collector. `emit_generation_earnings` gained a `collector_id` telling it which walk these entries came from.
+The primitive underneath did change in HEU-641. This caller now takes `count_generations_upward_instrumented`, which additionally accepts a snapshot map and a `&mut WalkCollector`. `emit_generation_earnings` gained a `collector_id` telling it which walk these entries came from.
 
 That id is passed rather than derived from the source. SameRank runs one traversal per rank and source, so deriving it would collapse every rank onto one walk. The output would still be well-formed, and every earning would still point at a real walk, so no test would fail.
 
@@ -172,7 +172,7 @@ let gen_entries = count_generations_upward_instrumented(
     tree, source.source_id, &boundary_set, &boundary_check,
     walk_depth(cfg), cfg.empty_generation_consumes_number,
     Some(snapshots), &mut walks,
-);
+)?;
 let filtered: Vec<_> = gen_entries.into_iter()
     .filter(|entry| {
         let rank = snapshots.get(&entry.earner_id).map(|s| s.rank.as_str()).unwrap_or("");
@@ -661,13 +661,15 @@ Related serde and JSON edge entries: UC-NET-007 covers a Rust-side decode edge, 
 ### UC-NET-019: Walk collection through a caller-owned collector
 
 **Added:** Unreleased (HEU-641, documented in HEU-690)
-**Files:** `engine/network-engine/src/commission/walk.rs` (`walk_level_commissions`, `LevelWalkConfig`), `engine/network-engine/src/commission/generation.rs` (`count_generations_upward`, `count_generations_upward_instrumented`, `emit_generation_earnings`), `engine/network-engine/src/commission/walk_order.rs` (`assemble`, `assign_indexes`), `engine/network-engine/src/commission/types.rs` (`Walk`, `WalkStep`, `WalkStop`, `CommissionCalculationResult`), and the five calculators that thread a collector: `engine/network-engine/src/commission/unilevel.rs`, `engine/network-engine/src/commission/matrix.rs`, `engine/network-engine/src/commission/stairstep.rs`, `engine/network-engine/src/commission/generation.rs`, `engine/network-engine/src/commission/streamline.rs`
+**Files:** `engine/network-engine/src/commission/walk_collector.rs` (`WalkCollector`), `engine/network-engine/src/commission/walk.rs` (`walk_level_commissions`, `LevelWalkConfig`), `engine/network-engine/src/commission/generation.rs` (`count_generations_upward`, `count_generations_upward_instrumented`, `emit_generation_earnings`), `engine/network-engine/src/commission/walk_order.rs` (`assemble`, `assign_indexes`), `engine/network-engine/src/commission/types.rs` (`Walk`, `WalkStep`, `WalkStop`, `CommissionCalculationResult`), and the five calculators that thread a collector: `engine/network-engine/src/commission/unilevel.rs`, `engine/network-engine/src/commission/matrix.rs`, `engine/network-engine/src/commission/stairstep.rs`, `engine/network-engine/src/commission/generation.rs`, `engine/network-engine/src/commission/streamline.rs`
 
 **Problem:** The five commission calculators have to return a record of every traversal alongside their earnings, and every walk index in a response has to come out the same on a second run over identical input.
 
-**Solution:** A traversal takes a caller-supplied `walks: &mut Vec<Walk>` and appends to it. It keeps whatever it already returned. `walk_level_commissions` still returns earnings, `count_generations_upward_instrumented` still returns generation entries.
+**Solution:** A traversal takes a caller-supplied `walks: &mut WalkCollector` and appends to it. It keeps whatever it already returned. `walk_level_commissions` still returns earnings, `count_generations_upward_instrumented` still returns generation entries.
 
 An out-parameter is the less idiomatic choice and it was taken on purpose. `emit_generation_earnings` in `generation.rs` already accumulates into a caller-supplied `Vec`. Matching the convention that was there beat adding a second one.
+
+The collector holds the result to its size limits. A step or record over a limit is an error, and the calculator returns it in place of a result. It counts across every traversal it is handed, so the limits cover the whole response. Design-rationale 029 gives the numbers.
 
 The collector belongs to the calculator, not to the traversal, so one calculator can accumulate across several calls. Stairstep calls once per volume source. Streamline calls once per stream. Generation in SameRank mode calls once per rank and source, and records the collector length first so it knows which walks that pass pushed.
 
@@ -685,7 +687,7 @@ Two stairstep Walk 2 call sites use the uninstrumented wrapper deliberately, bec
 ```rust
 // The calculator owns the collector and threads it through every traversal
 // it runs. The traversal's return value is unchanged by instrumentation.
-let mut walks: Vec<Walk> = Vec::new();
+let mut walks = WalkCollector::new();
 let earnings = walk::walk_level_commissions(
     tree, &config, &eligibility_cache, snapshots, volume,
     |_| false,
@@ -694,7 +696,9 @@ let earnings = walk::walk_level_commissions(
 
 // One assembly point. Index assignment and the earning remap happen here,
 // never in the calculator.
-Ok(walk_order::assemble(earnings, walks, volume, &rank_ordinals, plan_identity))
+Ok(walk_order::assemble(
+    earnings, walks.into_walks(), volume, &rank_ordinals, plan_identity, minor_units,
+))
 ```
 
 ```rust

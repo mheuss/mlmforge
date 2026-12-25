@@ -288,6 +288,29 @@ That is HEU-743 and it is independent of provenance. Every large response pays
 it. Removing it does not resolve this section's problem on its own: the interned
 shape still needs it to bring peak memory under the hard ceiling.
 
+### The size limits
+
+A result carries at most 600,000 walk steps and at most 300,000 walk records.
+Each is counted across the whole result. The engine stops at the first one over
+a limit and answers with an error that gives the count and the limit. It never
+truncates. A record with walks cut from it would look complete to an auditor.
+
+Both numbers come from a budget of about 64 MB each. Neither comes from a
+measured plan. A step is 106 to 116 bytes in the contract fixtures. A record
+without its steps is about 110 to 202 bytes. Replace the numbers when a real
+plan exists, before anything persists walks at that scale.
+
+Records need a limit of their own because a walk can have no steps. SameRank
+runs one traversal per rank and source. Most of those can be empty, and a limit
+on steps never sees them.
+
+The limits do not bound the whole result. Earnings have no limit. Stairstep Walk
+2 earnings have no walk, so neither limit counts them.
+
+The Go client counts again and refuses a result over either limit. By then the
+response line is already in memory. The check stops the client from building or
+using the result. It does not limit how much the client reads.
+
 ### The engine must say which plan it used
 
 `CommissionRun.PlanHash` is computed by the Go caller. It records what the

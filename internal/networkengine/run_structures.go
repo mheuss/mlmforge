@@ -22,7 +22,7 @@ type RunInputs struct {
 	Carry CarryPlan
 }
 
-// RunStructure is the saved structure that a plan structure used in a run.
+// RunStructure is what a run recorded for one plan structure.
 type RunStructure struct {
 	ResolvedStructure
 	// Carry is nil when no carried volume needed a choice.

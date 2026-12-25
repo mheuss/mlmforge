@@ -66,8 +66,6 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
-	// Both implementations validate before touching storage, so malformed
-	// input fails the same way in memory as it would against the table CHECK.
 	t.Run("a run's structures and choices read back in plan structure ID order", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -526,9 +524,8 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
-	// BR2 and NFR5. The guarantee is supposed to come from the database, not
-	// from an application check, so it has to hold under real concurrency.
-	// Sequential calls would pass even with a naive read-then-write.
+	// BR2 and NFR5. Sequential calls would pass even with a naive
+	// read-then-write.
 	t.Run("concurrent CreateRun yields exactly one winner", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -764,9 +761,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
-	// The one-active-run invariant under a real race. Sequential cases would
-	// pass even without the row lock that actually enforces it: drop
-	// FOR UPDATE and this is the only case that notices.
+	// The one-active-run invariant under a real race.
 	t.Run("concurrent ReplaceRun yields exactly one winner", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()

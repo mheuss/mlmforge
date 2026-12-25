@@ -50,7 +50,9 @@ const latestRunSQL = `SELECT ` + runColumns + `
                       WHERE period_id = $1
                       ORDER BY run_number DESC LIMIT 1`
 
-const runBeforeSQL = `SELECT ` + runColumns + `
+const runOrderSQL = `SELECT run_number, period_id FROM commission_runs WHERE id = $1`
+
+const runBeforeSQL = `SELECT id
                       FROM commission_runs
                       WHERE run_number < $1
                       ORDER BY period_id = $2 DESC, run_number DESC LIMIT 1`
@@ -175,8 +177,8 @@ func insertRun(ctx context.Context, tx pgx.Tx, periodID, planHash string, struct
 }
 
 // optionalRun reads one run, or nil when the query matches none.
-func optionalRun(ctx context.Context, db runReader, sql string, args ...any) (*CommissionRun, error) {
-	run, err := scanCommissionRun(db.QueryRow(ctx, sql, args...))
+func optionalRun(ctx context.Context, db runReader, sql string, arg any) (*CommissionRun, error) {
+	run, err := scanCommissionRun(db.QueryRow(ctx, sql, arg))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -202,20 +204,26 @@ func (s *PostgresCommissionRunStore) GetRunStructures(ctx context.Context, runID
 
 // NameMoves returns the structure names that moved to another plan structure ID.
 func (s *PostgresCommissionRunStore) NameMoves(ctx context.Context, runID uuid.UUID) ([]NameMove, error) {
-	run, err := s.GetRun(ctx, runID)
-	if err != nil {
-		return nil, err
+	var number int64
+	var periodID string
+	err := s.pool.QueryRow(ctx, runOrderSQL, runID).Scan(&number, &periodID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, &RunNotFoundError{RunID: runID}
 	}
-	before, err := optionalRun(ctx, s.pool, runBeforeSQL, run.RunNumber, run.PeriodID)
+	if err != nil {
+		return nil, fmt.Errorf("get the number of commission run %s: %w", runID, err)
+	}
+	var before uuid.UUID
+	err = s.pool.QueryRow(ctx, runBeforeSQL, number, periodID).Scan(&before)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("get the run before commission run %s: %w", runID, err)
 	}
-	if before == nil {
-		return nil, nil
-	}
-	was, err := readStructureUses(ctx, s.pool, runUsesSQL, before.ID)
+	was, err := readStructureUses(ctx, s.pool, runUsesSQL, before)
 	if err != nil {
-		return nil, fmt.Errorf("get structures of commission run %s: %w", before.ID, err)
+		return nil, fmt.Errorf("get structures of commission run %s: %w", before, err)
 	}
 	now, err := readStructureUses(ctx, s.pool, runUsesSQL, runID)
 	if err != nil {

@@ -319,6 +319,25 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		assert.ErrorAs(t, err, &notFound)
 	})
 
+	t.Run("NameMoves compares a period's first run with the run created last", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		var last uuid.UUID
+		for _, r := range []struct {
+			period string
+			pairs  config.PlanStructureID
+		}{{"2026-01", firstPlanID}, {"2025-12", secondPlanID}, {"2026-02", planIDOf("new")}} {
+			var err error
+			last, err = s.CreateRun(ctx, r.period, runOf(validHash, runOn(t, pairsOn(r.pairs, "Pairs", firstTree))))
+			require.NoError(t, err)
+		}
+
+		got, err := s.NameMoves(ctx, last)
+
+		require.NoError(t, err)
+		assert.Equal(t, []NameMove{{Name: "Pairs", Before: secondPlanID, Now: planIDOf("new")}}, got)
+	})
+
 	t.Run("NameMoves skips the name of a removed structure", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()

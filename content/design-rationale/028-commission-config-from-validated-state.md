@@ -37,7 +37,7 @@ So "valid by construction" is a claim about the plan, not about all of `WorkerSt
 
 **Lookup in the plan removes a whole error class.** A handler finds its config in the plan by ID. No calculation request supplies a config, so there is no supplied config to disagree with the structure. The streamline handler previously carried an explicit equality check for exactly that case. Lookup in the plan made the check unnecessary.
 
-The class it removes is config-versus-structure mismatch. It does not cover a tree paired with the wrong plan structure. The worker checks that the tree is of a kind the calculation can walk. It cannot tell whether that tree belongs to that plan structure. In Go, the pairs come from one `ResolvedStructures` value.
+The class it removes is config-versus-structure mismatch. It does not cover a tree paired with the wrong plan structure. The worker checks that the tree is of a kind the calculation can walk. It cannot tell whether that tree belongs to that plan structure. In Go, the pairs come from one `ResolvedStructures` value. `StructureResolver` builds it from the stored links (ADR-030 in `DEVELOPMENT.md`).
 
 It does not cover data-versus-structure mismatch either. Board cycle events carry no structure or plan identity. A caller can still submit events produced under one board structure while naming another. The second one's rates then apply to the first one's events. HEU-614 tracks that.
 

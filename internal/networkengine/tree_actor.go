@@ -24,7 +24,7 @@ const (
 	PermissionTreeRejectEvent   = "tree.reject_event"
 )
 
-// Actor says who asks for a tree change, under which permission, and in which
+// Actor says who asks for a change, under which permission, and in which
 // request.
 type Actor struct {
 	Type       string
@@ -42,6 +42,10 @@ type treeEventMetadata struct {
 	Permission    string `json:"permission"`
 	RequestID     string `json:"request_id"`
 	Reason        string `json:"reason,omitempty"`
+}
+
+func (m treeEventMetadata) actor() Actor {
+	return Actor{Type: m.ActorType, ID: m.ActorID, Verified: m.ActorVerified, Permission: m.Permission, RequestID: m.RequestID}
 }
 
 // newTreeEventMetadata encodes actor and reason as event metadata. It refuses a

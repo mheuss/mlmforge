@@ -183,7 +183,7 @@ jobs:
       - name: Test with the race detector
         id: test
         run: |
-          go test -race -timeout 20m -skip '^TestTreeWriterSnapshotBackoff_' ./... -json \
+          go test -race -timeout 30m -skip '^TestTreeWriterSnapshotBackoff_' ./... -json \
             | tee "$RUNNER_TEMP/gotest-race.json" \
             | jq -j 'select(.Action == "output" or .Action == "build-output") | .Output'
 

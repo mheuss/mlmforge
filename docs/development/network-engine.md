@@ -1333,6 +1333,47 @@ The `TestStreamlineParity_*` tests compare the policy with the engine's old stre
 - The planner also has a code ready for `TOO_MANY_STREAMS_OPENED` on an allowance change. `maxStreamAllowance` refuses the request before that can happen.
 - `plan_not_accepted` is the code for step rules that no request can break. `EMPTY_LIST` and `STREAM_ID_NOT_NEXT` are two of them. Nothing returns the code yet.
 
+## Board Rules Live In Go
+
+`resolveBoardPolicy` returns the rules for a board plan's recorded settings (MLM-1235). `boardPlanner` turns a join, a leave, a compression, a dissolve or a single cycle into steps. It reads the boards once and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
+
+| Rule | Where |
+|---|---|
+| Which board a person sits on | `SeatChooser` |
+| How a full board splits | `BoardPolicy.Split` |
+| Whether a cycled person returns | `BoardPolicy.ReturnAfterCycle` |
+| How many cycles deep one chain can go | `BoardPolicy.MaxCascadeDepth` |
+| Whether a board can be dissolved | `BoardPolicy.CheckDissolve` |
+| Who is seated after a dissolve | `BoardPolicy.AfterDissolve` |
+
+One `SeatChooser` seats joiners, returning people and the people of a dissolved board.
+
+`SponsorLines` gives the people above someone who are still in the sponsor tree, nearest first. One change uses one `SponsorLines`. It opens its transaction on the first read, reads each person once, and is closed before the engine check. A read after that is an error.
+
+- `LinesOf` starts a seated person's line at the sponsor recorded when they joined. `RecordedSponsors` gives that sponsor. A seated person it leaves out is an error.
+- `JoinerLine` starts a joiner's line at the sponsor the tree holds. It is an error for a person who already has a line from their recorded sponsor.
+
+**Every new board needs an ID the structure has never used.** The engine can refuse only an ID that a board holds now.
+
+A board that fills at the cascade limit stays full. The next join, leave or compression cycles it first.
+
+A refusal carries its code from where the policy or the planner makes it. An engine check that refuses a plan keeps no code, because the plan was wrong and not the request.
+
+### Board rule tests
+
+`TestBoardHistories_KeepEveryoneSeatedOnce` runs random requests under every setting. It checks that the right people are seated, each on one board. `TestBoardHistories_EndWithTheExpectedBoards` runs fixed requests and compares the boards they end with.
+
+`TestBoardParity_*` runs the same requests through the policy and the engine's old board ops. The two seat people differently on purpose in two places. The parity tests leave both out:
+
+| Rule | Old ops | Go policy | In the parity tests |
+|---|---|---|---|
+| Where a returning person looks for a seat, with `sponsor_board` seating | Only at their recorded sponsor | Up their whole sponsor line | The policy stops at the recorded sponsor |
+| When a dissolved board's people sit again | At the next join | In the same change | The policy seats nobody, and the history ends there |
+
+The policy also refuses two requests the old ops accept. One is dissolving the last board, and the parity tests expect that refusal. The other is a join from someone outside the sponsor tree, and the parity tests never send one.
+
+The history tests cover what the policy does in all four cases. The parity tests go when the old ops go. The history tests stay.
+
 ## Looking Up One Person
 
 `LookUpPerson` reads one person's place with no tree lock and no engine (MLM-1316). `mlmforge tree show-person` prints what it returns.

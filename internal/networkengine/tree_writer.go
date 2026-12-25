@@ -1395,15 +1395,6 @@ func checkLoadedVersion(tree string, loaded int64, found bool, last int64) error
 	return &StreamMovedError{TreeID: tree, LoadedVersion: loaded, LastVersion: last}
 }
 
-// treeEventTypes are the event types catch-up redelivers.
-var treeEventTypes = map[string]bool{
-	EventTypeRootAdded:        true,
-	EventTypeNodePlaced:       true,
-	EventTypeNodesChanged:     true,
-	EventTypeEventRejected:    true,
-	EventTypeTankEntryDropped: true,
-}
-
 // dropUnusable drops tree's structure when err reports it unusable, and returns
 // err with any error the drop returned.
 func (w *TreeWriter) dropUnusable(ctx context.Context, tree string, err error) error {

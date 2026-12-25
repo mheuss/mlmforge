@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// boxID is a box: a structure only these tests know.
+// boxID is the ID of a box, a made-up kind of structure.
 const boxID = "7b0c1f64-6a55-4c0e-9f0e-0d4f5a3e2b11"
 
 func TestStructureNoun_TheEmptyNounIsATrees(t *testing.T) {

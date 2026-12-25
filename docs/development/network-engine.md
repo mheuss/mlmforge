@@ -477,7 +477,7 @@ Every member of a tree whose structure a rank above the lowest names must have a
 **Only `StructureLinker` may write a link. Only `StructureResolver` may build a `ResolvedStructures`.** The guard is `structure_link_guard_test.go`. Its `linkNames` map lists each guarded name with the files that use it. The test fails when another non-test file uses one. It also fails when a listed file stops using its name. It reads Go names. It does not see SQL that writes the table.
 
 - `PlanResolution.ForRun` fails while any structure of the plan did not resolve. Its error is an `*UnresolvedStructuresError`. It lists each one and why.
-- **A commission run takes its set from `ForRun`.** It returns a `RunSet`. `RunInputs` and `CarryInputs` take no other type. The guard lets only `structure_resolver.go` build one that holds anything.
+- **A commission run takes its set from `ForRun`.** It returns a `RunSet`. `RunInputs` and `CarryInputs` take no other type. The guard refuses another non-test file that names its field or writes `RunSet{x}`. It does not see the inner literal of `[]RunSet{{x}}`.
 - **Never pass `PlanResolution.Linked` to a calculation call.** The calls take a `ResolvedStructures`, so the compiler allows it. `Linked` returns only what did resolve. A run that skips the missing entries pays the rest and reports no error.
 - Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there.
 - `StructureLinker` knows trees only. To link streamlines or boards, teach its `savedKind` method to read their streams.
@@ -492,12 +492,13 @@ To run a period:
 
 1. Call `ResolveRecorded` with `SavedIDs()` of what the run store's `LastUses` returns for the period. A period with no runs has no uses, so this gives today's links. **Resolve once.** Use the same `PlanResolution` for the ranks, with `Linked()`, and for the run, with `ForRun()`. Nothing compares the two.
 2. Load the plan and each saved tree of the set into the worker.
-3. Read the carried volume of the earlier period's active run with `ParseCarryForward`. `GetActiveRun` returns that run.
-4. Call `PlanCarry`. When it returns a `*CarryChoiceNeededError`, ask a person for each choice it lists. Then call it again with `Choices`. For `keep`, also pass `Held`.
-5. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
-6. Call `NameMoves`, and show a person what it returns. If an ID is wrong, call `VoidRun`, correct the plan and start again.
-7. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
-8. Build one `CarriedVolume` for each binary structure from the `CarryForward` that its calculation returned. Pass them to `CarryForwardFrom`, and call `CompleteRun` with the result.
+3. Evaluate the period's ranks with `RankDriver.EvaluatePeriod` and `Linked()`. The snapshots of a commission request hold each person's rank, so this comes before the calculations.
+4. Read the carried volume of the earlier period's active run with `ParseCarryForward`. `GetActiveRun` returns that run.
+5. Call `PlanCarry`. When it returns a `*CarryChoiceNeededError`, ask a person for each choice it lists. Then call it again with `Choices`. For `keep`, also pass `Held`.
+6. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
+7. Call `NameMoves`, and show a person what it returns. If an ID is wrong, call `VoidRun`, correct the plan and start again.
+8. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
+9. Build one `CarriedVolume` for each binary structure, with its plan structure ID and name, from the `CarryForward` that its calculation returned. Pass them to `CarryForwardFrom`, and call `CompleteRun` with the result.
 
 Four mistakes give a wrong amount and no error:
 

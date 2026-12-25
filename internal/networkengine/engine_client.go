@@ -553,9 +553,10 @@ func (c *EngineClient) CalculateBinaryPairing(ctx context.Context, structures Re
 // distributor in the input set against the loaded plan.
 //
 // By default the call is stateless (current behavior). Passing
-// WithPersistence(periodID, store) causes the result and structures to be
-// persisted to the supplied QualificationHistoryStore as a complete replacement
-// of any prior result for periodID, in one transaction.
+// WithPersistence(periodID, store) causes the result to be persisted to
+// the supplied QualificationHistoryStore as a complete replacement of any
+// prior result for periodID. The structures are recorded with it, in one
+// transaction.
 //
 // Error contract:
 //   - Engine failure: returns (nil, error).

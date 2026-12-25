@@ -62,8 +62,8 @@ type QualificationHistoryStore interface {
 	//
 	// Returns *StructuresChangedError when a plan structure would use another
 	// saved structure than in the last evaluation of periodID that used it, or
-	// when periodID has ranks and its latest evaluation recorded no
-	// structures, unless e accepts that.
+	// when e has structures, periodID has ranks and its latest evaluation
+	// recorded no structures, unless e accepts that.
 	SaveResult(ctx context.Context, periodID string, e RankEvaluation) error
 
 	// GetStructures returns the saved structure that each plan structure used

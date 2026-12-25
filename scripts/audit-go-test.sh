@@ -113,7 +113,7 @@ else
   record no "--list prints nothing but import paths" "not in go list: $extra"
 fi
 
-if printf '%s\n' "$listed" | grep -q '/internal/testutil$'; then
+if grep -q '/internal/testutil$' <<<"$listed"; then
   record yes "the scan covers internal/testutil" ""
 else
   record no "the scan covers internal/testutil" "it is not in the list"

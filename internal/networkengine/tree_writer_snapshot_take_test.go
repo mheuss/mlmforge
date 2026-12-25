@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/mlmforge/mlmforge/internal/platform"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -16,6 +15,7 @@ import (
 // placeUnderRoot places n new users under writerRoot.
 func placeUnderRoot(t *testing.T, env *writerEnv, first, n int) {
 	t.Helper()
+	require.Positive(t, n)
 	seedUnderRoot(t, env, first, n-1)
 	mustPlace(t, env, testUserUUID(first+n-1), nil)
 }

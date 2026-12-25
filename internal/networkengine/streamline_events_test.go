@@ -108,6 +108,9 @@ func TestReadStreamlineChanged(t *testing.T) {
 	want := changeOf(step)
 	want.Policy = ""
 	assert.Equal(t, want, changed)
+	changed, err = read(func(fields map[string]any) { fields["policy"], fields["request"] = 2, "swap" })
+	require.NoError(t, err, "a policy and a request of other JSON types")
+	assert.Equal(t, want, changed)
 	loose := "{" + user + "}"
 	withStep := func(fields map[string]any) func(map[string]any) { return set("steps", []any{fields}) }
 	for want, edit := range map[string]func(map[string]any){
@@ -116,6 +119,8 @@ func TestReadStreamlineChanged(t *testing.T) {
 		`names structure_id "` + writerTree + `"`: set("structure_id", writerTree),
 		"unmarshal the payload":                   withStep(map[string]any{"kind": "swap"}),
 		`step 0 (leave) names "` + loose + `", which is not a canonical UUID`: withStep(map[string]any{"kind": "leave", "user_id": loose}),
+		`step 0 (join) names "` + loose + `", which is not a canonical UUID`: withStep(
+			map[string]any{"kind": "join", "user_id": loose, "stream_id": 1, "sponsor_id": nil, "enrolled_at": 10}),
 		`step 0 (set_sponsor) names "nope", which is not a canonical UUID`: withStep(
 			map[string]any{"kind": "set_sponsor", "user_ids": []string{user, "nope"}, "sponsor_id": nil}),
 		`step 0 (set_sponsor) names "", which is not a canonical UUID`: withStep(

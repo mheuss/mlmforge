@@ -53,8 +53,7 @@ type StreamlineCreatedPayload struct {
 	CreatedAt              time.Time               `json:"created_at"`
 }
 
-// StreamlineChangedPayload is the payload of a streamline.changed event. Replay
-// reads its steps, and ignores Policy and Request.
+// StreamlineChangedPayload is the payload of a streamline.changed event.
 type StreamlineChangedPayload struct {
 	Schema      int                     `json:"schema"`
 	StructureID string                  `json:"structure_id"`

@@ -76,9 +76,8 @@ func NewNoticeReader(events streamReader, store tankReader) *NoticeReader {
 }
 
 // Notices returns the notices e gives, or none. It returns an error wrapping
-// platform.ErrNotReady when the stored tree has not reached e. An event type it
-// does not know is an error too. In a tree's stream it is not when the next event
-// rejects e.
+// platform.ErrNotReady when the stored tree has not reached e. An unknown event
+// type is an error too, except in a tree's stream when the next event rejects e.
 func (r *NoticeReader) Notices(ctx context.Context, e platform.Event) ([]Notice, error) {
 	var notices []Notice
 	var err error

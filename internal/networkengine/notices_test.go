@@ -495,10 +495,12 @@ func TestNoticeReader_StreamlineEventsGiveNoNotices(t *testing.T) {
 		assert.Empty(t, noticesOf(t, tree, platform.Event{Stream: stream, Type: eventType, Version: 9, Payload: []byte(`{}`)}), eventType)
 	}
 
-	_, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(),
-		platform.Event{ID: "e", Stream: StreamlineStreamName(writerTree), Type: "streamline.renamed"})
+	for _, stream := range []string{StreamlineStreamName(writerTree), StreamlineRefusalStreamName(writerTree)} {
+		_, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(),
+			platform.Event{ID: "e", Stream: stream, Type: "streamline.renamed"})
 
-	require.ErrorContains(t, err, `the notice reader knows no event type "streamline.renamed" in this stream`)
+		require.ErrorContains(t, err, `the notice reader knows no event type "streamline.renamed" in this stream`, stream)
+	}
 }
 
 func TestNoticeReader_AnOldRemovalGivesNoNotice(t *testing.T) {

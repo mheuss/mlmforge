@@ -1371,7 +1371,7 @@ One `SeatChooser` seats joiners, returning people and the people of a dissolved 
 
 `SponsorLines` gives the people above someone who are still in the sponsor tree, nearest first. One change uses one `SponsorLines`. It opens its transaction on the first read, reads each person once, and is closed before the engine check. A read after that is an error.
 
-- `LinesOf` starts a seated person's line at the sponsor recorded when they joined. `RecordedSponsors` gives that sponsor. A seated person it leaves out is an error.
+- `LinesOf` starts a seated person's line at the sponsor recorded when they joined. `RecordedSponsors` gives that sponsor. A seated person it leaves out is an error, unless `JoinerLine` gave their line first.
 - `JoinerLine` starts a joiner's line at the sponsor the tree holds. It is an error for a person who already has a line from their recorded sponsor.
 
 **Every new board needs an ID the structure has never used.**
@@ -1380,7 +1380,7 @@ The engine can refuse only an ID that a board holds now. `newBoardPlanner` gives
 
 A board that fills at the cascade limit stays full. The next join, leave or compression cycles it. So does a dissolve of another board. A dissolve of the full board itself is refused. A single cycle takes only the oldest full board.
 
-A refusal carries its code from where the policy or the planner makes it. An engine check that refuses a plan keeps no code, because the plan was wrong and not the request.
+A refusal carries its code from where the policy or the planner makes it. An engine check that refuses a plan keeps no code.
 
 ### Board rule tests
 

@@ -3,7 +3,9 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -131,5 +133,27 @@ func TestReadStreamlineChanged(t *testing.T) {
 	} {
 		_, err := read(edit)
 		assert.ErrorContains(t, err, want)
+	}
+}
+
+func TestReadStreamlineChanged_RefusesATimeOutsideTheYearsAnEventCanHold(t *testing.T) {
+	user := testUserUUID(1)
+	first := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
+	last := time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC).Unix()
+	for at, held := range map[int64]bool{
+		first: true, last: true,
+		first - 1: false, last + 1: false, -300_000_000_000: false, 9_400_000_000_000: false,
+	} {
+		for _, step := range []StreamStep{
+			{Kind: StreamStepJoin, UserID: user, StreamID: 1, EnrolledAt: at},
+			{Kind: StreamStepOpenStreams, FirstStreamID: 1, Count: 1, OwnerID: &user, CreatedAt: at},
+		} {
+			_, err := readStreamlineChanged(savedEvent(t, EventTypeStreamlineChanged, 2, changeOf(step), nil))
+			if held {
+				assert.NoError(t, err, "%s at %d", step.Kind, at)
+				continue
+			}
+			assert.ErrorContains(t, err, fmt.Sprintf("step 0 (%s) holds time %d, which is outside the years 0 to 9999", step.Kind, at))
+		}
 	}
 }

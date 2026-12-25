@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -130,6 +131,8 @@ func TestStreamlineWriter_AnEventThatCannotApplyStopsTheStreamlineUntilItIsRejec
 		"new streams and a step the engine refuses": {changeOf(
 			StreamStep{Kind: StreamStepOpenStreams, FirstStreamID: 2, Count: 1, OwnerID: &owner, CreatedAt: 15},
 			StreamStep{Kind: StreamStepLeave, UserID: someoneElse}), "USER_NOT_FOUND"},
+		"a time the tables cannot hold": {
+			changeOf(StreamStep{Kind: StreamStepOpenStreams, FirstStreamID: 2, Count: 1, OwnerID: &owner, CreatedAt: 1 << 60}), "holds time"},
 		"an unknown step kind": {map[string]any{"schema": 1, "structure_id": historyStructure, "steps": []any{map[string]any{"kind": "swap"}}}, "swap"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -150,6 +153,12 @@ func TestStreamlineWriter_AnEventThatCannotApplyStopsTheStreamlineUntilItIsRejec
 			require.NoError(t, errors.Join(err, rejected.ProjectionErr, rejected.ReleaseErr))
 			assert.Equal(t, RejectOutcomeRejected, rejected.Outcome)
 			assert.Equal(t, int64(4), rejected.Version)
+			saved := lastEvent(t, env.events, bad.Stream)
+			assert.JSONEq(t, `{"structure_id": "`+historyStructure+`", "rejected_event_id": "`+bad.ID+`", "rejected_version": 3,
+				"rejected_type": "streamline.changed", "reason": "`+testReason+`"}`, string(saved.Payload))
+			var meta treeEventMetadata
+			require.NoError(t, json.Unmarshal(saved.Metadata, &meta))
+			assert.Equal(t, testActor, meta.actor())
 			again, err := reject(t, env, bad.ID)
 			require.NoError(t, err)
 			assert.Equal(t, RejectOutcomeAlreadyApplied, again.Outcome)
@@ -191,6 +200,22 @@ func TestStreamlineWriter_AnEventThatCanApplyIsNotRejected(t *testing.T) {
 	_, err = reject(t, env, joined.ID)
 	require.ErrorContains(t, err, "is not one reject-event accepts as evidence; nothing was appended")
 	assert.Equal(t, joined, lastEvent(t, env.events, created.Stream))
+}
+
+func TestStreamlineWriter_ASavedEventThatCanApplyIsProjectedNotRejected(t *testing.T) {
+	env := newCreatedStreamline(t, streamlineSettings())
+	env.run(t, streamJoin(1, 0, 10))
+	owner := testUserUUID(1)
+	saved := env.saveStreamlineEvent(t, EventTypeStreamlineChanged,
+		changeOf(StreamStep{Kind: StreamStepOpenStreams, FirstStreamID: 2, Count: 1, OwnerID: &owner, CreatedAt: 15}))
+
+	_, err := reject(t, env, saved.ID)
+
+	require.ErrorContains(t, err, "returned no error; nothing was appended")
+	assert.Equal(t, saved, lastEvent(t, env.events, saved.Stream))
+	loaded, state := env.load(t)
+	assert.Nil(t, loaded.CaughtUp)
+	assert.Equal(t, uint32(3), state.NextStreamID)
 }
 
 // unreadableStreamlines cannot read a streamline's rows.

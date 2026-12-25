@@ -150,6 +150,9 @@ func readStreamlineChanged(ev platform.Event) (StreamlineChangedPayload, error) 
 		if id, bad := malformedStepID(step); bad {
 			return p, fmt.Errorf("event %s (%s) step %d (%s) names %q, which is not a canonical UUID", ev.ID, ev.Type, i, step.Kind, id)
 		}
+		if at, bad := unstorableStepTime(step); bad {
+			return p, fmt.Errorf("event %s (%s) step %d (%s) holds time %d, which is outside the years 0 to 9999", ev.ID, ev.Type, i, step.Kind, at)
+		}
 	}
 	return p, nil
 }
@@ -171,6 +174,22 @@ func malformedStepID(step StreamStep) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// The first and last seconds of the years 0 to 9999.
+var (
+	firstStepTime = time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
+	lastStepTime  = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC).Unix()
+)
+
+// unstorableStepTime returns the step's time when it is outside the years 0 to 9999.
+func unstorableStepTime(step StreamStep) (int64, bool) {
+	for _, at := range []int64{step.EnrolledAt, step.CreatedAt} {
+		if at < firstStepTime || at > lastStepTime {
+			return at, true
+		}
+	}
+	return 0, false
 }
 
 // rejected returns the event the rejection names.

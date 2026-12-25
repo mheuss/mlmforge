@@ -191,7 +191,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 	}
 	tree := treeID.String()
 	stream := TreeStreamName(tree)
-	at, err := w.enrollmentTime(fmt.Sprintf("add root %s to tree %s", userID, tree), r.EnrolledAt, r.Reason)
+	at, err := enrollmentTime(fmt.Sprintf("add root %s to tree %s", userID, tree), w.now(), r.EnrolledAt, r.Reason)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -281,7 +281,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	}
 	tree := treeID.String()
 	stream := TreeStreamName(tree)
-	at, err := w.enrollmentTime(fmt.Sprintf("place %s in tree %s", userID, tree), r.EnrolledAt, r.Reason)
+	at, err := enrollmentTime(fmt.Sprintf("place %s in tree %s", userID, tree), w.now(), r.EnrolledAt, r.Reason)
 	if err != nil {
 		return WriteResult{}, err
 	}

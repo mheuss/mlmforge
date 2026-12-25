@@ -3,14 +3,12 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/stretchr/testify/require"
 )
@@ -145,7 +143,7 @@ func TestEngineClient_CalculateUnilevel_ReturnsTheWorkersWalkRefusal(t *testing.
 	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(plan)))
 	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
 
-	person := func(n int) string { return uuid.MustParse(fmt.Sprintf("00000000-0000-0000-0000-%012d", n+1)).String() }
+	person := func(n int) string { return testUserUUID(n + 1) }
 	snapshots := map[string]DistributorSnapshotDTO{}
 	for n := range 251 {
 		if n == 0 {
@@ -160,8 +158,8 @@ func TestEngineClient_CalculateUnilevel_ReturnsTheWorkersWalkRefusal(t *testing.
 	buy := func(n int) VolumeSourceDTO {
 		return VolumeSourceDTO{SourceID: person(n), CVAmount: dec.MustParse("1")}
 	}
-	// 2,400 purchases with 250 people above each, then one with a single person above.
-	overSteps := append(slices.Repeat([]VolumeSourceDTO{buy(250)}, 2_400), buy(1))
+	// 250 people are above each buyer, so the last walk's first step is the 600,001st.
+	overSteps := slices.Repeat([]VolumeSourceDTO{buy(250)}, 2_401)
 	// Nobody is above the root, so each of these walks has no steps.
 	overRecords := slices.Repeat([]VolumeSourceDTO{buy(0)}, 300_001)
 
@@ -176,9 +174,7 @@ func TestEngineClient_CalculateUnilevel_ReturnsTheWorkersWalkRefusal(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := client.CalculateUnilevel(ctx, resolvedAs(t, SavedUnilevelTree), firstPlanID,
 				CalculateUnilevelRequest{Snapshots: snapshots, Volume: tc.volume})
-			var refusal *EngineError
-			require.ErrorAs(t, err, &refusal)
-			require.Equal(t, EngineError{Code: "CALCULATION_ERROR", Message: tc.message}, *refusal)
+			require.Equal(t, "CALCULATION_ERROR: "+tc.message, engineErrorOf(err))
 			require.Zero(t, got)
 		})
 	}

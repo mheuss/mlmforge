@@ -111,7 +111,7 @@ func TestCommissionRunsSchema_NumbersRunsInOrder(t *testing.T) {
 	_, err := pool.Exec(ctx, `UPDATE commission_runs SET run_number = 1`)
 	var refused *pgconn.PgError
 	require.ErrorAs(t, err, &refused)
-	assert.Equal(t, "428C9", refused.Code, "the error code for setting a generated column")
+	assert.Equal(t, "428C9", refused.Code, "the error code for setting run_number")
 
 	_, err = pool.Exec(ctx, `INSERT INTO commission_runs (id, period_id, plan_hash, status, run_number)
 		OVERRIDING SYSTEM VALUE

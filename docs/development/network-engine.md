@@ -1343,7 +1343,7 @@ The `TestStreamlineParity_*` tests compare the policy with the engine's old stre
 | How a full board splits | `BoardPolicy.Split` |
 | Whether a cycled person returns | `BoardPolicy.ReturnAfterCycle` |
 | How many cycles deep one chain can go | `BoardPolicy.MaxCascadeDepth` |
-| Whether a board can be dissolved | `BoardPolicy.CheckDissolve` |
+| Whether the number of boards allows a dissolve | `BoardPolicy.CheckDissolve` |
 | Who is seated after a dissolve | `BoardPolicy.AfterDissolve` |
 
 One `SeatChooser` seats joiners, returning people and the people of a dissolved board.
@@ -1355,7 +1355,7 @@ One `SeatChooser` seats joiners, returning people and the people of a dissolved 
 
 **Every new board needs an ID the structure has never used.** The engine can refuse only an ID that a board holds now.
 
-A board that fills at the cascade limit stays full. The next join, leave or compression cycles it first.
+A board that fills at the cascade limit stays full. The next join, leave, compression or dissolve cycles it. A single cycle takes only the oldest full board.
 
 A refusal carries its code from where the policy or the planner makes it. An engine check that refuses a plan keeps no code, because the plan was wrong and not the request.
 
@@ -1367,7 +1367,7 @@ A refusal carries its code from where the policy or the planner makes it. An eng
 
 | Rule | Old ops | Go policy | In the parity tests |
 |---|---|---|---|
-| Where a returning person looks for a seat, with `sponsor_board` seating | Only at their recorded sponsor | Up their whole sponsor line | The policy stops at the recorded sponsor |
+| Where a returning person looks for a seat, with `sponsor_board` seating | Only at their recorded sponsor | Up their sponsor line, to the nearest person with a seat | The policy stops at the recorded sponsor |
 | When a dissolved board's people sit again | At the next join | In the same change | The policy seats nobody, and the history ends there |
 
 The policy also refuses two requests the old ops accept. One is dissolving the last board, and the parity tests expect that refusal. The other is a join from someone outside the sponsor tree, and the parity tests never send one.

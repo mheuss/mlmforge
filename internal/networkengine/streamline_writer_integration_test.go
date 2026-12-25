@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,6 +79,36 @@ func TestStreamlineWriter_AStreamlineSurvivesARestart(t *testing.T) {
 				require.NoError(t, err)
 				assert.JSONEq(t, string(taken.Data), string(again.Data), start.from)
 			}
+		})
+	}
+}
+
+func TestStreamlineWriter_AJoinTimeIsCheckedAsItIsStored(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		at      time.Time
+		refused bool
+	}{
+		"a fraction after the zero time":  {time.Date(1, 1, 1, 0, 0, 0, 500_000_000, time.UTC), true},
+		"the year 10000 in UTC":           {time.Date(9999, 12, 31, 23, 30, 0, 0, time.FixedZone("", -3600)), true},
+		"a fraction of an ordinary time":  {time.Date(2026, 3, 1, 12, 0, 0, 900_000_000, time.UTC), false},
+		"the year 10000 in its zone only": {time.Date(10_000, 1, 1, 0, 30, 0, 0, time.FixedZone("", 3600)), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newCreatedStreamline(t, streamlineSettings())
+
+			res, err := env.writer(t).Join(ctx, StreamlineJoinRequest{StructureID: historyStructure, UserID: testUserUUID(1),
+				EnrolledAt: tc.at, Actor: testActor, Reason: testReason})
+
+			if tc.refused {
+				requireCode(t, err, RefusalInvalidRequest)
+				require.ErrorContains(t, err, "enrolled_at "+tc.at.Format(time.RFC3339Nano)+" cannot be stored; nothing was appended")
+				assert.Len(t, streamEvents(t, env.events, StreamlineStreamName(historyStructure)), 1)
+				return
+			}
+			requireWritten(t, res, err)
+			_, state := env.load(t)
+			assert.Equal(t, tc.at.Unix(), state.Streams[0].People[0].EnrolledAt)
 		})
 	}
 }

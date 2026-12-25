@@ -11,7 +11,7 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// defaultTreeLockWait bounds how long a TreeWriter waits for a tree's lock.
+// defaultTreeLockWait bounds how long a writer waits for a structure's lock.
 const defaultTreeLockWait = 30 * time.Second
 
 // AddRootRequest asks for a tree's root. The type and matrix parameters shape

@@ -25,7 +25,7 @@ type StreamlineJoinRequest struct {
 	UserID      string
 	SponsorID   string
 	StreamID    *uint32
-	EnrolledAt  time.Time // zero means the writer's current time; a named time needs a Reason
+	EnrolledAt  time.Time // stored to the whole second; zero means the writer's current time; a named time needs a Reason
 	Actor       Actor
 	Reason      string // required with EnrolledAt
 }
@@ -129,14 +129,16 @@ func (w *StreamlineWriter) Join(ctx context.Context, r StreamlineJoinRequest) (W
 		}
 		sponsor = sponsorID.String()
 	}
-	if code := enrollmentDateCode(r.EnrolledAt); code != "" {
-		return WriteResult{}, refusedAs(code, fmt.Errorf("enrolled_at %s cannot be stored; nothing was appended", r.EnrolledAt.Format(time.RFC3339Nano)))
-	}
 	at, err := enrollmentTime(fmt.Sprintf("join %s to streamline %s", target.user, target.id), w.now(), r.EnrolledAt, r.Reason)
 	if err != nil {
 		return WriteResult{}, err
 	}
+	// The stored value is what has to fit. Either conversion can move a time out of range.
 	at = at.UTC().Truncate(time.Second)
+	if at.IsZero() || enrollmentDateCode(at) != "" {
+		return WriteResult{}, refusedAs(RefusalInvalidRequest,
+			fmt.Errorf("enrolled_at %s cannot be stored; nothing was appended", r.EnrolledAt.Format(time.RFC3339Nano)))
+	}
 	return w.change(ctx, target, meta, streamlineChange{
 		at:      at,
 		request: StreamlineChangeRequest{Operation: StreamlineOperationJoin, UserID: target.user, SponsorID: sponsor, StreamID: r.StreamID},

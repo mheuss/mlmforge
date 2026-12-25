@@ -9018,7 +9018,7 @@ fn legs_with(min_rank: &str) -> serde_json::Value {
 }
 
 #[test]
-fn load_plan_refuses_an_unknown_min_rank_in_either_tree_order() {
+fn load_plan_refuses_an_unknown_min_rank_in_either_entry_order() {
     for swapped in [false, true] {
         for (field, value, path) in [
             ("distributor_count", count_of("ghost"), "distributor_count"),

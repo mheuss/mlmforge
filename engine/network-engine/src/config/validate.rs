@@ -1714,7 +1714,7 @@ mod tests {
 
     // --- rank references ---
 
-    /// associate (1), gold (2) and platinum (3).
+    /// Adds a third rank, platinum, above gold.
     fn plan_with_three_ranks() -> CompensationPlan {
         let mut plan = plan_with_two_ranks();
         let mut platinum = plan.ranks[1].clone();
@@ -1804,6 +1804,16 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn plan_checks_the_rank_references_of_its_last_rank() {
+        let mut plan = plan_with_three_ranks();
+        plan.ranks[2].qualification.structures = vec![counts_rank("ghost")];
+        assert_eq!(
+            plan.validate().unwrap_err(),
+            "ranks: rank 'platinum' structure 'main' distributor_count.min_rank references undefined rank 'ghost'"
+        );
     }
 
     #[test]

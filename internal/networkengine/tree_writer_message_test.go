@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 )
 
 // lastEventScript is an event store whose ReadLastEvent answers from a script.
+// It refuses any stream but the test tree's.
 type lastEventScript struct {
 	*platform.MemoryEventStore
 	// real is how many reads answer from the store before answer takes over.
@@ -22,6 +24,12 @@ type lastEventScript struct {
 }
 
 func (s *lastEventScript) ReadLastEvent(ctx context.Context, stream string) (*platform.Event, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if stream != TreeStreamName(writerTree) {
+		return nil, fmt.Errorf("lastEventScript: unscripted stream %s", stream)
+	}
 	if s.real > 0 {
 		s.real--
 		return s.MemoryEventStore.ReadLastEvent(ctx, stream)
@@ -51,6 +59,18 @@ func TestTreeWriterMessages_AFailedSnapshotBuild(t *testing.T) {
 
 		require.EqualError(t, err, fmt.Sprintf("load tree %[1]s; nothing was appended: build tree %[1]s at stage replay: "+
 			"reached version 0 of projected version 2: read version 2 of stream tree-%[1]s after the snapshot: boom", writerTree))
+	})
+	t.Run("the drop after the failure fails too", func(t *testing.T) {
+		env, w, engine := midReplayLoad(t)
+		third := streamEvents(t, env.events, TreeStreamName(writerTree))[2]
+		engine.dropErr = errors.New("no drop")
+
+		_, err := w.Load(context.Background(), loadRequest())
+
+		require.EqualError(t, err, fmt.Sprintf("load tree %[1]s; nothing was appended: build tree %[1]s at stage drop: "+
+			"reached version 2 of projected version 3: no drop; the drop followed: build tree %[1]s at stage replay: "+
+			"reached version 2 of projected version 3; event %[2]s at version 3 of type tree.node_placed failed: "+
+			"engine apply_change for %[3]s: %[4]v", writerTree, third.ID, writerOther, fakeHandlerPanic()))
 	})
 	t.Run("the restore fails", func(t *testing.T) {
 		env := newWriterEnv()
@@ -86,8 +106,77 @@ func TestTreeWriterMessages_AFailedSnapshotBuild(t *testing.T) {
 	})
 }
 
-func TestTreeWriterMessages_ARejectThatCannotReadItsStream(t *testing.T) {
+func TestTreeWriterMessages_AFailedLock(t *testing.T) {
+	env := newWriterEnv()
+	w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), immediateErrLocker{errors.New("boom")})
+
+	_, err := w.Load(context.Background(), loadRequest())
+
+	require.EqualError(t, err, fmt.Sprintf("lock tree %s: boom", writerTree))
+}
+
+func TestTreeWriterMessages_AFailedCreate(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeUnilevel)
+	engine := &createFailingEngine{fakeWriterEngine: newFakeWriterEngine(), err: errors.New("boom")}
+	w := NewTreeWriter(env.events, env.store, env.snapshots, engine, env.locker)
+
+	_, err := w.Load(context.Background(), loadRequest())
+
+	require.EqualError(t, err, fmt.Sprintf("create tree %[1]s in the engine; nothing was appended: "+
+		"build tree %[1]s at stage create: reached version 0 of projected version 1: boom", writerTree))
+}
+
+// createFailingEngine is a fakeWriterEngine that fails every CreateTree.
+type createFailingEngine struct {
+	*fakeWriterEngine
+	err error
+}
+
+func (e *createFailingEngine) CreateTree(context.Context, string, string) error { return e.err }
+
+func TestTreeWriterMessages_AnAppendThatDoesNotLand(t *testing.T) {
 	stream := TreeStreamName(writerTree)
+	event := platform.NewEvent{ID: uuid.NewString(), Type: EventTypeNodePlaced, Payload: json.RawMessage("{}")}
+	other := platform.Event{ID: uuid.NewString(), Stream: stream, Version: 1, Type: EventTypeRootAdded}
+	for name, tc := range map[string]struct {
+		appendErr error
+		readAs    *platform.Event
+		want      string
+	}{
+		"the store refuses the event": {platform.ErrInvalidEvent, nil,
+			fmt.Sprintf("append event %s to stream %s: %v", event.ID, stream, platform.ErrInvalidEvent)},
+		"the version holds no event": {errors.New("boom"), nil,
+			fmt.Sprintf("append event %s to stream %s at version 1 returned: boom; a read of that version found no event", event.ID, stream)},
+		"the version holds another event": {errors.New("boom"), &other,
+			fmt.Sprintf("append event %[1]s to stream %[2]s at version 1 returned: boom; "+
+				"a read of that version found event %[3]s, so event %[1]s was not appended", event.ID, stream, other.ID)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newWriterEnv()
+			env.events = &scriptedEvents{MemoryEventStore: memoryEvents(t, env), appendErr: tc.appendErr,
+				readAs: tc.readAs, readAsVersion: 1}
+			w, _ := env.writer()
+
+			_, err := w.append(context.Background(), stream, 0, event)
+
+			require.EqualError(t, err, tc.want)
+		})
+	}
+}
+
+func TestTreeWriterMessages_ARejectOnAnUnexpectedStream(t *testing.T) {
+	stream := TreeStreamName(writerTree)
+	t.Run("a rejection at version 1", func(t *testing.T) {
+		env := newWriterEnv()
+		rejection := appendDirect(t, env.events, EventTypeEventRejected, EventRejectedPayload{TreeID: writerTree,
+			RejectedEventID: uuid.NewString(), RejectedVersion: 1, RejectedType: EventTypeRootAdded, Reason: testReason})
+		w, _ := env.writer()
+
+		err := w.checkRejectionTarget(context.Background(), stream, rejection)
+
+		require.EqualError(t, err, fmt.Sprintf("rejection %s is at version 1 of stream %s, below 2", rejection.ID, stream))
+	})
 	t.Run("the event before the rejection", func(t *testing.T) {
 		env := newWriterEnv()
 		mustAddRoot(t, env, treeTypeUnilevel)
@@ -147,30 +236,37 @@ func TestReplayStreamMessages(t *testing.T) {
 		return fmt.Sprintf("build tree %s at stage replay: reached version %d of projected version %d; "+
 			"event %s at version %d of type %s failed: %s", writerTree, reached, ev.Version, ev.ID, ev.Version, ev.Type, cause)
 	}
-	for eventType, into := range map[string]any{
-		EventTypeRootAdded:        &RootAddedPayload{},
-		EventTypeNodePlaced:       &NodePlacedPayload{},
-		EventTypeNodesChanged:     &NodesChangedPayload{},
-		EventTypeTankEntryDropped: &TankEntryDroppedPayload{},
-		EventTypeEventRejected:    &EventRejectedPayload{},
+	for eventType, tc := range map[string]struct {
+		into    any
+		reached int64
+	}{
+		EventTypeRootAdded:        {&RootAddedPayload{}, 1},
+		EventTypeNodePlaced:       {&NodePlacedPayload{}, 1},
+		EventTypeNodesChanged:     {&NodesChangedPayload{}, 1},
+		EventTypeTankEntryDropped: {&TankEntryDroppedPayload{}, 1},
+		EventTypeEventRejected:    {&EventRejectedPayload{}, 0},
 	} {
 		t.Run("a payload that does not decode: "+eventType, func(t *testing.T) {
 			env := newReplayEnv(t)
 			bad := appendDirect(t, env.events, eventType, badPayload)
-			decodeErr := json.Unmarshal(bad.Payload, into)
+			decodeErr := json.Unmarshal(bad.Payload, tc.into)
 			require.Error(t, decodeErr)
-			// A rejection is read before the event it follows is applied.
-			reached := int64(1)
-			if eventType == EventTypeEventRejected {
-				reached = 0
-			}
 
 			_, err := env.replay(1, 2)
 
-			require.EqualError(t, err, failed(bad, reached,
-				fmt.Sprintf("unmarshal %s payload: %v", eventType[len("tree."):], decodeErr)))
+			require.EqualError(t, err, failed(bad, tc.reached,
+				fmt.Sprintf("unmarshal %s payload: %v", strings.TrimPrefix(eventType, "tree."), decodeErr)))
 		})
 	}
+	t.Run("an engine refusal", func(t *testing.T) {
+		env := newReplayEnv(t)
+		env.engine.failAdd = map[string]error{writerChild: errors.New("boom")}
+		placed := env.place(t, writerChild)
+
+		_, err := env.replay(1, 2)
+
+		require.EqualError(t, err, failed(placed, 1, fmt.Sprintf("engine apply_change for %s: boom", writerChild)))
+	})
 	t.Run("a tank drop on a unilevel stream", func(t *testing.T) {
 		env := newReplayEnv(t)
 		drop := appendDirect(t, env.events, EventTypeTankEntryDropped,

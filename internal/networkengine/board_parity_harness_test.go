@@ -536,7 +536,7 @@ var boardParitySituations = []string{
 	"person_already_on_board", "person_not_on_board", "board_not_found", "board_full", "last_board",
 }
 
-// longestChain counts the cycles in the longest chain. A chain goes on when the person who cycled fills the next board.
+// longestChain counts the most cycles in a row where the person each one cycled fills the next board to cycle.
 func longestChain(steps []BoardStep) int {
 	longest, chain, cycled := 0, 0, ""
 	for i, s := range steps {

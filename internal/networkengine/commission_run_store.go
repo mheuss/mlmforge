@@ -80,8 +80,8 @@ type CommissionResult struct {
 // honors it. The memory implementation does no I/O and does not check ctx.
 // Callers must not rely on a memory-store call observing cancellation.
 //
-// CreateRun and ReplaceRun wait for another call on the same period to end.
-// Give ctx a deadline to limit the wait.
+// A call that changes a run can wait for another call on the same period. Give
+// ctx a deadline to limit the wait.
 type CommissionRunStore interface {
 	// CreateRun opens a new run for periodID and records the structures it
 	// uses. Returns *LiveRunExistsError, carrying the existing run's ID, when a

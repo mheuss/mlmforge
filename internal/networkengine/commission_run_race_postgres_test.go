@@ -111,7 +111,7 @@ func TestPostgresReplaceRun_SeesAVoidThatHoldsOnlyTheRow(t *testing.T) {
 	require.ErrorAs(t, receiveWithin(t, done, 10*time.Second, "ReplaceRun"), &notRunning)
 	active, err := store.GetActiveRun(ctx, "2026-01")
 	require.NoError(t, err)
-	assert.Nil(t, active, "the voided run got a replacement")
+	assert.Nil(t, active, "the active run after ReplaceRun was refused")
 }
 
 func TestPostgresRunStore_ACallerCancelledWhileItWaitsChangesNothing(t *testing.T) {
@@ -146,6 +146,7 @@ func TestPostgresRunStore_ACallerCancelledWhileItWaitsChangesNothing(t *testing.
 	require.NoError(t, tx.Commit(ctx))
 	active, err := store.GetActiveRun(ctx, "2026-01")
 	require.NoError(t, err)
+	require.NotNil(t, active)
 	assert.Equal(t, old, active.ID)
 }
 

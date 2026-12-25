@@ -15,35 +15,35 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// streamlineCalls are the writer's methods, each called for one structure ID.
-var streamlineCalls = map[string]func(w *StreamlineWriter, id string) error{
-	"Create": func(w *StreamlineWriter, id string) error {
+// streamlineCalls are the writer's methods, each called for one structure ID by one actor.
+var streamlineCalls = map[string]func(w *StreamlineWriter, id string, actor Actor) error{
+	"Create": func(w *StreamlineWriter, id string, actor Actor) error {
 		r := createStreamline(streamlineSettings())
-		r.StructureID = id
+		r.StructureID, r.Actor = id, actor
 		_, err := w.Create(context.Background(), r)
 		return err
 	},
-	"Join": func(w *StreamlineWriter, id string) error {
-		_, err := w.Join(context.Background(), StreamlineJoinRequest{StructureID: id, UserID: testUserUUID(1), Actor: testActor})
+	"Join": func(w *StreamlineWriter, id string, actor Actor) error {
+		_, err := w.Join(context.Background(), StreamlineJoinRequest{StructureID: id, UserID: testUserUUID(1), Actor: actor})
 		return err
 	},
-	"Remove": func(w *StreamlineWriter, id string) error {
+	"Remove": func(w *StreamlineWriter, id string, actor Actor) error {
 		_, err := w.Remove(context.Background(),
-			StreamlineRemoveRequest{StructureID: id, UserID: testUserUUID(1), Actor: testActor, Reason: testReason})
+			StreamlineRemoveRequest{StructureID: id, UserID: testUserUUID(1), Actor: actor, Reason: testReason})
 		return err
 	},
-	"SetAllowance": func(w *StreamlineWriter, id string) error {
+	"SetAllowance": func(w *StreamlineWriter, id string, actor Actor) error {
 		_, err := w.SetAllowance(context.Background(),
-			StreamlineAllowanceRequest{StructureID: id, UserID: testUserUUID(1), Total: 2, Actor: testActor})
+			StreamlineAllowanceRequest{StructureID: id, UserID: testUserUUID(1), Total: 2, Actor: actor})
 		return err
 	},
-	"Load": func(w *StreamlineWriter, id string) error {
+	"Load": func(w *StreamlineWriter, id string, _ Actor) error {
 		_, err := w.Load(context.Background(), id)
 		return err
 	},
-	"Reject": func(w *StreamlineWriter, id string) error {
+	"Reject": func(w *StreamlineWriter, id string, actor Actor) error {
 		_, err := w.Reject(context.Background(),
-			StreamlineRejectRequest{StructureID: id, EventID: testNodeUUID(1), Actor: testActor, Reason: testReason})
+			StreamlineRejectRequest{StructureID: id, EventID: testNodeUUID(1), Actor: actor, Reason: testReason})
 		return err
 	},
 }
@@ -58,7 +58,7 @@ func TestStreamlineWriter_EveryRequestRefusesTheNilStructureID(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			events := platform.NewMemoryEventStore()
 
-			err := call(unusedStreamlineWriter(t, events), nilUserID)
+			err := call(unusedStreamlineWriter(t, events), nilUserID, testActor)
 
 			requireCode(t, err, RefusalInvalidRequest)
 			require.EqualError(t, err, "structure_id is the nil UUID")
@@ -73,10 +73,27 @@ func TestStreamlineWriter_EveryRequestButCreateNeedsAStreamline(t *testing.T) {
 			continue
 		}
 		t.Run(method, func(t *testing.T) {
-			err := call(unusedStreamlineWriter(t, platform.NewMemoryEventStore()), historyStructure)
+			err := call(unusedStreamlineWriter(t, platform.NewMemoryEventStore()), historyStructure, testActor)
 
 			requireCode(t, err, RefusalStreamlineNotFound)
 			require.EqualError(t, err, "streamline "+historyStructure+": stream "+StreamlineStreamName(historyStructure)+" has no events")
+		})
+	}
+}
+
+func TestStreamlineWriter_EveryRequestButLoadNeedsAnActor(t *testing.T) {
+	for method, call := range streamlineCalls {
+		if method == "Load" {
+			continue
+		}
+		t.Run(method, func(t *testing.T) {
+			events := platform.NewMemoryEventStore()
+			appendStreamlineEvent(t, events, EventTypeStreamlineCreated, createdPayload())
+
+			err := call(unusedStreamlineWriter(t, events), historyStructure, Actor{})
+
+			requireCode(t, err, RefusalInvalidRequest)
+			require.ErrorContains(t, err, "the request has no actor_type")
 		})
 	}
 }
@@ -91,7 +108,7 @@ func TestStreamlineWriter_EveryRequestTakesTheStreamlinesLock(t *testing.T) {
 		w := NewStreamlineWriter(env.events, env.store, env.snapshots, nil, env.locker)
 		w.lockWait = 20 * time.Millisecond
 
-		err := call(w, historyStructure)
+		err := call(w, historyStructure, testActor)
 
 		var waited *TreeLockWaitError
 		require.ErrorAs(t, err, &waited, method)
@@ -123,10 +140,6 @@ func TestStreamlineWriter_RefusesARequestItCannotUse(t *testing.T) {
 			_, err := w.Reject(ctx, StreamlineRejectRequest{StructureID: historyStructure, EventID: bad, Actor: testActor, Reason: testReason})
 			return err
 		}, `event_id "nope" is not a UUID`},
-		"no actor": {func(w *StreamlineWriter) error {
-			_, err := w.Create(ctx, CreateStreamlineRequest{StructureID: historyStructure, Settings: streamlineSettings()})
-			return err
-		}, "the request has no actor_type"},
 		"a removal with no reason": {func(w *StreamlineWriter) error {
 			_, err := w.Remove(ctx, StreamlineRemoveRequest{StructureID: historyStructure, UserID: user, Actor: testActor, Reason: " "})
 			return err
@@ -160,30 +173,32 @@ func TestStreamlineWriter_RefusesARequestItCannotUse(t *testing.T) {
 func TestStreamlineWriter_CreateRefusesAnIDThatIsTaken(t *testing.T) {
 	ctx := context.Background()
 	taken := map[string]struct {
-		save func(t *testing.T, events platform.EventStore)
-		code RefusalCode
+		save  func(t *testing.T, events platform.EventStore)
+		code  RefusalCode
+		saved int
 	}{
 		"by a streamline": {func(t *testing.T, events platform.EventStore) {
 			appendStreamlineEvent(t, events, EventTypeStreamlineCreated, createdPayload())
-		}, RefusalStreamlineAlreadyExists},
+		}, RefusalStreamlineAlreadyExists, 1},
 		"by a tree": {func(t *testing.T, events platform.EventStore) {
 			event, err := newTreeEvent(EventTypeRootAdded, RootAddedPayload{TreeID: historyStructure}, nil)
 			require.NoError(t, err)
 			require.NoError(t, events.Append(ctx, TreeStreamName(historyStructure), 0, []platform.NewEvent{event}))
-		}, RefusalStructureIDInUse},
+		}, RefusalStructureIDInUse, 0},
 	}
 	for name, tc := range taken {
 		t.Run(name, func(t *testing.T) {
 			events := platform.NewMemoryEventStore()
 			// The other write lands while this one waits for the lock.
 			locker := lockAfter{NewMemoryTreeLocker(), func() { tc.save(t, events) }}
-			w := NewStreamlineWriter(events, stoppingStore{}, NewMemorySnapshotStore(), nil, locker)
+			w := NewStreamlineWriter(events, unreadableStreamlines{}, NewMemorySnapshotStore(), nil, locker)
 
 			res, err := w.Create(ctx, createStreamline(streamlineSettings()))
 
 			requireCode(t, err, tc.code)
 			require.ErrorContains(t, err, "nothing was appended")
 			assert.Empty(t, res.EventID)
+			assert.Len(t, streamEvents(t, events, StreamlineStreamName(historyStructure)), tc.saved)
 		})
 	}
 }
@@ -375,6 +390,7 @@ func TestStreamlineWriter_AChangeTooLargeToStoreChangesNothing(t *testing.T) {
 	res, err := ask(env.writer(t), streamLeave(1))
 
 	require.ErrorIs(t, err, platform.ErrInvalidEvent)
+	require.ErrorContains(t, err, "over the limit of")
 	assert.Equal(t, WriteResult{Stream: StreamlineStreamName(historyStructure)}, res)
 	env.engineOf = nil
 	loaded, after := env.load(t)

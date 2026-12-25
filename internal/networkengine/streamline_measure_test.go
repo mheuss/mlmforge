@@ -211,7 +211,7 @@ func (c streamlineCase) run(t *testing.T, worker string) (command, comparison ti
 }
 
 // chooseTimes returns how long rounds round-robin choices take a sponsor of 100
-// streams, when the first of them holds longest people and when it holds 10.
+// streams, when longest people join the first of them and when 10 do.
 func chooseTimes(t *testing.T, engine *EngineClient, longest, rounds int) (long, short time.Duration) {
 	t.Helper()
 	const streams, others = 100, 10

@@ -85,15 +85,25 @@ func CarryForwardFrom(carried []CarriedVolume) (json.RawMessage, error) {
 
 // storedCarry checks c and returns its stored form.
 func storedCarry(c CarriedVolume) (binaryLegsCarry, error) {
+	entry, err := binaryLegsFrom(c)
+	if err != nil {
+		return binaryLegsCarry{}, fmt.Errorf("carry_forward: %w", err)
+	}
+	return entry, nil
+}
+
+// binaryLegsFrom checks c and returns its stored form. Its errors do not name the
+// stored field.
+func binaryLegsFrom(c CarriedVolume) (binaryLegsCarry, error) {
 	if _, err := planStructureUUID(c.PlanStructureID); err != nil {
-		return binaryLegsCarry{}, fmt.Errorf("carry_forward: entry %q: %w", c.Name, err)
+		return binaryLegsCarry{}, fmt.Errorf("entry %q: %w", c.Name, err)
 	}
 	what := carryEntryLabel(c.PlanStructureID)
 	if err := checkCarryStructureName(what, c.Name); err != nil {
 		return binaryLegsCarry{}, err
 	}
 	if c.SavedStructureID == uuid.Nil {
-		return binaryLegsCarry{}, fmt.Errorf("carry_forward: %s saved_structure_id is the nil UUID", what)
+		return binaryLegsCarry{}, fmt.Errorf("%s saved_structure_id is the nil UUID", what)
 	}
 	carry := make(map[string]legVolumesCarry, len(c.Legs))
 	for _, key := range slices.Sorted(maps.Keys(c.Legs)) {
@@ -121,15 +131,15 @@ func carryEntryLabel(id config.PlanStructureID) string {
 // intact.
 func checkCarryStructureName(what, name string) error {
 	if name == "" {
-		return fmt.Errorf("carry_forward: %s name must be non-empty", what)
+		return fmt.Errorf("%s name must be non-empty", what)
 	}
 	// json.Marshal rewrites invalid UTF-8, and jsonb refuses a \u0000 escape.
 	if problem := platform.TextProblem(name); problem != "" {
-		return fmt.Errorf("carry_forward: %s name %q %s", what, name, problem)
+		return fmt.Errorf("%s name %q %s", what, name, problem)
 	}
 	// encoding/json decodes a lone surrogate escape to U+FFFD with no error.
 	if strings.ContainsRune(name, utf8.RuneError) {
-		return fmt.Errorf("carry_forward: %s name %q contains U+FFFD", what, name)
+		return fmt.Errorf("%s name %q contains U+FFFD", what, name)
 	}
 	return nil
 }
@@ -137,7 +147,7 @@ func checkCarryStructureName(what, name string) error {
 // checkCarryAmount refuses an amount whose canonical text does not parse back.
 func checkCarryAmount(what, key, side string, a dec.Amount) error {
 	if _, err := dec.Parse(a.String()); err != nil {
-		return fmt.Errorf("carry_forward: %s key %q %s: %w", what, key, side, err)
+		return fmt.Errorf("%s key %q %s: %w", what, key, side, err)
 	}
 	return nil
 }
@@ -146,13 +156,13 @@ func checkCarryAmount(what, key, side string, a dec.Amount) error {
 func checkCarryUUID(what, text string) error {
 	id, err := uuid.Parse(text)
 	if err != nil {
-		return fmt.Errorf("carry_forward: %s %q is not a UUID: %w", what, text, err)
+		return fmt.Errorf("%s %q is not a UUID: %w", what, text, err)
 	}
 	if id.String() != text {
-		return fmt.Errorf("carry_forward: %s %q is not canonical, want %q", what, text, id.String())
+		return fmt.Errorf("%s %q is not canonical, want %q", what, text, id.String())
 	}
 	if id == uuid.Nil {
-		return fmt.Errorf("carry_forward: %s %q is the nil UUID", what, text)
+		return fmt.Errorf("%s %q is the nil UUID", what, text)
 	}
 	return nil
 }
@@ -163,10 +173,20 @@ func ParseCarryForward(raw json.RawMessage) ([]CarriedVolume, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
+	carried, err := parseCarryEnvelope(raw)
+	if err != nil {
+		return nil, fmt.Errorf("carry_forward: %w", err)
+	}
+	return carried, nil
+}
+
+// parseCarryEnvelope reads an envelope of any version. Its errors do not name the
+// stored field.
+func parseCarryEnvelope(raw json.RawMessage) ([]CarriedVolume, error) {
 	// encoding/json replaces invalid UTF-8 with U+FFFD and reports no error,
 	// which would hide a bad structure name from the name check.
 	if !utf8.Valid(raw) {
-		return nil, errors.New("carry_forward: envelope is not valid UTF-8")
+		return nil, errors.New("envelope is not valid UTF-8")
 	}
 	envelope, err := decodeCarryObject(raw, "envelope")
 	if err != nil {
@@ -174,19 +194,19 @@ func ParseCarryForward(raw json.RawMessage) ([]CarriedVolume, error) {
 	}
 	vRaw, ok := envelope["v"]
 	if !ok || isJSONNull(vRaw) {
-		return nil, errors.New(`carry_forward: envelope field "v" is missing or null`)
+		return nil, errors.New(`envelope field "v" is missing or null`)
 	}
 	var v int
 	if err := json.Unmarshal(vRaw, &v); err != nil {
-		return nil, fmt.Errorf("carry_forward: v is not an integer: %w", err)
+		return nil, fmt.Errorf("v is not an integer: %w", err)
 	}
 	switch v {
 	case 1:
-		return nil, errors.New("carry_forward: version 1 is keyed by structure name, which cannot be matched to a plan structure ID")
+		return nil, errors.New("version 1 is keyed by structure name, which cannot be matched to a plan structure ID")
 	case 2:
 		return parseCarryForwardV2(envelope)
 	default:
-		return nil, fmt.Errorf("carry_forward: version %d has no decoder", v)
+		return nil, fmt.Errorf("version %d has no decoder", v)
 	}
 }
 
@@ -202,7 +222,7 @@ func parseCarryForwardV2(envelope map[string]json.RawMessage) ([]CarriedVolume, 
 	out := make([]CarriedVolume, 0, len(structures))
 	for _, id := range slices.Sorted(maps.Keys(structures)) {
 		if _, err := planStructureUUID(config.PlanStructureID(id)); err != nil {
-			return nil, fmt.Errorf("carry_forward: %w", err)
+			return nil, err
 		}
 		c, err := parseCarriedVolume(config.PlanStructureID(id), structures[id])
 		if err != nil {
@@ -213,7 +233,8 @@ func parseCarryForwardV2(envelope map[string]json.RawMessage) ([]CarriedVolume, 
 	return out, nil
 }
 
-// parseCarriedVolume reads one structure entry, which must be binary_legs.
+// parseCarriedVolume reads one structure entry, which must be binary_legs. Its
+// errors do not name the stored field.
 func parseCarriedVolume(id config.PlanStructureID, raw json.RawMessage) (CarriedVolume, error) {
 	what := carryEntryLabel(id)
 	entry, err := decodeCarryObject(raw, what)
@@ -224,14 +245,14 @@ func parseCarriedVolume(id config.PlanStructureID, raw json.RawMessage) (Carried
 	// its kind rather than its counts field.
 	kindRaw, ok := entry["kind"]
 	if !ok || isJSONNull(kindRaw) {
-		return CarriedVolume{}, fmt.Errorf("carry_forward: %s has no kind", what)
+		return CarriedVolume{}, fmt.Errorf("%s has no kind", what)
 	}
 	kind, err := decodeCarryString(what+" kind", kindRaw)
 	if err != nil {
 		return CarriedVolume{}, err
 	}
 	if kind != kindBinaryLegs {
-		return CarriedVolume{}, fmt.Errorf("carry_forward: %s has kind %q, which has no decoder", what, kind)
+		return CarriedVolume{}, fmt.Errorf("%s has kind %q, which has no decoder", what, kind)
 	}
 	if err := requireCarryFields(entry, what, "name", "saved_structure_id", "kind", "carry"); err != nil {
 		return CarriedVolume{}, err
@@ -279,10 +300,10 @@ func parseLegVolumes(what string, raw json.RawMessage) (LegVolumesDTO, error) {
 	}
 	var leg LegVolumesDTO
 	if err := json.Unmarshal(obj["left"], &leg.Left); err != nil {
-		return LegVolumesDTO{}, fmt.Errorf("carry_forward: %s left: %w", what, err)
+		return LegVolumesDTO{}, fmt.Errorf("%s left: %w", what, err)
 	}
 	if err := json.Unmarshal(obj["right"], &leg.Right); err != nil {
-		return LegVolumesDTO{}, fmt.Errorf("carry_forward: %s right: %w", what, err)
+		return LegVolumesDTO{}, fmt.Errorf("%s right: %w", what, err)
 	}
 	return leg, nil
 }
@@ -291,7 +312,7 @@ func parseLegVolumes(what string, raw json.RawMessage) (LegVolumesDTO, error) {
 func decodeCarryString(what string, raw json.RawMessage) (string, error) {
 	var s string
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return "", fmt.Errorf("carry_forward: %s is not a string: %w", what, err)
+		return "", fmt.Errorf("%s is not a string: %w", what, err)
 	}
 	return s, nil
 }
@@ -300,15 +321,15 @@ func decodeCarryString(what string, raw json.RawMessage) (string, error) {
 // members, refusing a repeated member name.
 func decodeCarryObject(raw json.RawMessage, what string) (map[string]json.RawMessage, error) {
 	if isJSONNull(raw) {
-		return nil, fmt.Errorf("carry_forward: %s is null, want an object", what)
+		return nil, fmt.Errorf("%s is null, want an object", what)
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	open, err := d.Token()
 	if err != nil {
-		return nil, fmt.Errorf("carry_forward: %s is not a JSON object: %w", what, err)
+		return nil, fmt.Errorf("%s is not a JSON object: %w", what, err)
 	}
 	if open != json.Delim('{') {
-		return nil, fmt.Errorf("carry_forward: %s is not a JSON object", what)
+		return nil, fmt.Errorf("%s is not a JSON object", what)
 	}
 	// Walked member by member because decoding into a map keeps the last of
 	// two repeated names and reports no error.
@@ -316,26 +337,26 @@ func decodeCarryObject(raw json.RawMessage, what string) (map[string]json.RawMes
 	for d.More() {
 		tok, err := d.Token()
 		if err != nil {
-			return nil, fmt.Errorf("carry_forward: %s is not a JSON object: %w", what, err)
+			return nil, fmt.Errorf("%s is not a JSON object: %w", what, err)
 		}
 		name, ok := tok.(string)
 		if !ok {
-			return nil, fmt.Errorf("carry_forward: %s is not a JSON object", what)
+			return nil, fmt.Errorf("%s is not a JSON object", what)
 		}
 		if _, dup := obj[name]; dup {
-			return nil, fmt.Errorf("carry_forward: %s repeats member %q", what, name)
+			return nil, fmt.Errorf("%s repeats member %q", what, name)
 		}
 		var val json.RawMessage
 		if err := d.Decode(&val); err != nil {
-			return nil, fmt.Errorf("carry_forward: %s member %q: %w", what, name, err)
+			return nil, fmt.Errorf("%s member %q: %w", what, name, err)
 		}
 		obj[name] = val
 	}
 	if _, err := d.Token(); err != nil {
-		return nil, fmt.Errorf("carry_forward: %s is not a JSON object: %w", what, err)
+		return nil, fmt.Errorf("%s is not a JSON object: %w", what, err)
 	}
 	if _, err := d.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("carry_forward: %s has data after the object", what)
+		return nil, fmt.Errorf("%s has data after the object", what)
 	}
 	return obj, nil
 }
@@ -345,12 +366,12 @@ func decodeCarryObject(raw json.RawMessage, what string) (map[string]json.RawMes
 func requireCarryFields(obj map[string]json.RawMessage, what string, fields ...string) error {
 	for _, key := range slices.Sorted(maps.Keys(obj)) {
 		if !slices.Contains(fields, key) {
-			return fmt.Errorf("carry_forward: %s has unknown field %q", what, key)
+			return fmt.Errorf("%s has unknown field %q", what, key)
 		}
 	}
 	for _, f := range fields {
 		if val, ok := obj[f]; !ok || isJSONNull(val) {
-			return fmt.Errorf("carry_forward: %s field %q is missing or null", what, f)
+			return fmt.Errorf("%s field %q is missing or null", what, f)
 		}
 	}
 	return nil

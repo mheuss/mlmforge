@@ -111,7 +111,8 @@ func TestLegVolumesCarryMirrorsTheWireType(t *testing.T) {
 	}
 }
 
-// assertRefusalNames fails unless err is non-nil and its text contains want.
+// assertRefusalNames fails unless err is non-nil, starts with one carry_forward
+// prefix and contains want.
 func assertRefusalNames(t *testing.T, err error, want string) {
 	t.Helper()
 	if err == nil {
@@ -120,6 +121,9 @@ func assertRefusalNames(t *testing.T, err error, want string) {
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want it to contain %q", err, want)
+	}
+	if rest, ok := strings.CutPrefix(err.Error(), "carry_forward: "); !ok || strings.Contains(rest, "carry_forward: ") {
+		t.Errorf("err = %v, want one carry_forward prefix, at the start", err)
 	}
 }
 

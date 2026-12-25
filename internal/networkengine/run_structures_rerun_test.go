@@ -134,6 +134,8 @@ func TestPostgresRunStore_UsesARunWithoutReadingCarriedPositions(t *testing.T) {
 	require.Equal(t, int64(2), tag.RowsAffected())
 	_, err = store.GetRunStructures(ctx, run)
 	require.ErrorContains(t, err, "has no kind", "control: the whole volume cannot be read")
+	assert.ErrorContains(t, err, "carried_not_used: ")
+	assert.NotContains(t, err.Error(), "carry_forward")
 
 	require.NoError(t, store.SaveResults(ctx, run, firstPlanID, nil))
 	require.ErrorContains(t, store.SaveResults(ctx, run, secondPlanID, nil), "records only dropped volume")
@@ -165,8 +167,10 @@ func TestPostgresRunStore_AVolumeWithNoSavedStructureIsRefusedForItsOwnStructure
 		assert.NoError(t, store.SaveResults(ctx, run, firstPlanID, nil), stored)
 		assert.ErrorContains(t, store.SaveResults(ctx, run, secondPlanID, nil), want, stored)
 		_, err = store.ReplaceRun(ctx, run, in)
-		assert.ErrorContains(t, err, want, stored)
+		require.ErrorContains(t, err, want, stored)
 		assert.ErrorContains(t, err, run.String(), stored)
+		assert.ErrorContains(t, err, "carried_not_used: ", stored)
+		assert.NotContains(t, err.Error(), "carry_forward", stored)
 	}
 }
 

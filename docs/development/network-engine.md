@@ -490,15 +490,23 @@ Each run saves which saved structure served each plan structure. `commission_run
 
 To run a period:
 
-1. Resolve the plan's structures and call `ForRun`. For a rerun, call `ResolveRecorded` with `SavedIDs()` of what `LastUses` returns.
-2. Read the earlier period's carried volume with `ParseCarryForward`.
-3. Call `PlanCarry`. Ask a person for each choice that a `*CarryChoiceNeededError` lists.
-4. Call `CreateRun`, or `ReplaceRun` for a rerun.
-5. Call `NameMoves`, and show a person what it returns.
-6. For each plan structure, calculate and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
-7. Build the carried volume with `CarryForwardFrom`, and call `CompleteRun`.
+1. Call `ResolveRecorded` with `SavedIDs()` of what the run store's `LastUses` returns for the period. A period with no runs has no uses, so this gives today's links. **Resolve once.** Use the same `PlanResolution` for the ranks, with `Linked()`, and for the run, with `ForRun()`. Nothing compares the two.
+2. Load the plan and each saved tree of the set into the worker.
+3. Read the carried volume of the earlier period's active run with `ParseCarryForward`. `GetActiveRun` returns that run.
+4. Call `PlanCarry`. When it returns a `*CarryChoiceNeededError`, ask a person for each choice it lists. Then call it again with `Choices`. For `keep`, also pass `Held`.
+5. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
+6. Call `NameMoves`, and show a person what it returns. If an ID is wrong, call `VoidRun`, correct the plan and start again.
+7. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
+8. Build one `CarriedVolume` for each binary structure from the `CarryForward` that its calculation returned. Pass them to `CarryForwardFrom`, and call `CompleteRun` with the result.
 
-`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. It does no rerun.
+Four mistakes give a wrong amount and no error:
+
+- **Take carried volume only from a run whose status is `complete`.** `GetActiveRun` also returns a running run, which has no carried volume yet. A voided run still holds its old volume.
+- **Take each entry's `SavedStructureID` from the run's set.** Nothing checks it against the run. The next period decides from it whether to ask for a choice.
+- **Give `Held` every position of the tree.** It maps the saved structure the run will use to that tree's node UUIDs. Volume of a position that is not in the list goes unused.
+- **After a rerun, run each later period that used its carried volume again.** Nothing detects a run that used the old volume.
+
+`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
 
 **A rerun may not change its saved structures unless the caller accepts it.**
 
@@ -506,8 +514,9 @@ To run a period:
 
 - Results and carried volume are keyed by plan structure ID. The `structure` column of `commission_results` holds the name the run recorded.
 - `SaveResults` refuses a plan structure that the run did not record, or recorded only for its dropped volume.
-- `NameMoves` lists each name that has another plan structure ID than in the run before. That is the last earlier run of the same period. A period's first run is compared with the last run made for any period. It gives both IDs and the run it compared with. It is a warning, not a refusal. Someone may have given a renamed structure a new ID by mistake.
+- `NameMoves` lists each name that has another plan structure ID than in the run before. That is the last earlier run of the same period. A period's first run is compared with the last run made before it, for any period. It gives both IDs and the run it compared with. It is a warning, not a refusal. Someone may have given a renamed structure a new ID by mistake.
 - Call `NameMoves` right after each new run. A voided run counts as the run before, so a run made again after a void shows no move that the voided one had.
+- A rerun uses the recorded saved tree as it is now. It does not read the tree as it was at period end (MLM-713).
 - `CreateRun` and `ReplaceRun` lock the period with an advisory lock before they read its earlier runs.
 
 ### Carried volume from another saved structure
@@ -521,8 +530,8 @@ Carried volume belongs to positions in one tree. The engine ignores volume for a
 | The plan does not have the plan structure, or its saved structure is not a binary tree | `drop` |
 | Every position holds zero | None needed. There is nothing to use |
 
-- `keep` uses the volume of each position that the new tree holds. `CarryInputs.Held` gives those positions.
-- The run saves the choice and the volume it did not use. That volume never feeds a later period. A rerun of the same period chooses again.
+- `keep` uses the volume of each position that `CarryInputs.Held` lists for the new tree.
+- The run saves the choice and the volume it did not use. That volume never feeds a later period. A rerun of the same period chooses again. Nothing compares the two choices. Read the earlier one with `GetRunStructures`, and show it to the person.
 - `PlanCarry` refuses a choice that no carried volume needs.
 
 ## Contract-Test Harness: `setup_raw` for Byte-Sensitive Fixtures
@@ -828,8 +837,13 @@ another saved structure than in its last use in the period. It changes nothing.
 `AcceptChangedStructures` in the evaluation allows the change. `EvaluateRanks` sets
 it for the option `AcceptingChangedStructures()`.
 
+To rank a period again on the saved structures it used, pass `SavedIDs()` of this
+store's `LastUses` to `ResolveRecorded`. Accept a change only when a person says
+that the old structure was wrong.
+
 `Backfill` passes one set for all its periods. It stops at the first period that
-used another saved structure, and names it.
+used another saved structure, and names it. Backfill the periods before and after
+a move in separate calls.
 
 When the latest evaluation recorded no structures, the next one that has some is
 refused until the caller accepts it. That holds even when an earlier evaluation
@@ -874,7 +888,8 @@ threshold.
 `EvaluateRanks` returns the engine result and a wrapped store error when
 the worker call succeeded but the store write failed. NFR4 guarantees no
 half-replaced data — prior period rows are intact. The caller can retry
-the store write or surface the failure.
+the store write or surface the failure. A retry does not help with a
+`*StructuresChangedError`. The returned ranks were not saved.
 
 ## Period ID Labels (`internal/period`)
 

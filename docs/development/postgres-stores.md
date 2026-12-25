@@ -540,8 +540,8 @@ MLM-774, 2026-12-24.
 
 `FOR UPDATE` cannot lock a row that does not exist. Two callers can both see
 that a period has no run. `lockPeriod` closes that gap. It takes
-`pg_advisory_xact_lock(namespace, key)` before it reads the period's runs. The
-lock ends with the transaction. `ReplaceRun` has to read the old run's
+`pg_advisory_xact_lock(namespace, key)`. Call it before you read the period's
+runs. The lock ends with the transaction. `ReplaceRun` has to read the old run's
 `period_id` first. That value never changes.
 
 - Give each kind of lock its own namespace, so that it waits only for its own

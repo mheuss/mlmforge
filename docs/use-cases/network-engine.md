@@ -356,7 +356,7 @@ result, err := client.EvaluateRanks(ctx, structures, req,
     networkengine.WithPersistence("2026-05", store))
 ```
 
-**Notes:** The store also records the saved structure that each plan structure used. A new evaluation on another one is refused, unless the call passes `AcceptingChangedStructures()` (MLM-774). `period_id` is opaque and compared in byte order. The Postgres column pins this with `COLLATE "C"`. Callers must zero-pad so widths sort correctly. Missing rows mean "not evaluated". Rows with `rank IS NULL` hold an Unranked result, which the engine returns only for a plan with no ranks (HEU-761). On store-write failure the engine result is still returned alongside a wrapped error (NFR4: prior period rows survive). The `qualificationHistoryCopySource` is the reference adapter for future bulk-write callers in this codebase. HEU-516 added `GetByUsersAndPeriodRange`, a batched read that returns a distributor set's rows across a period range in one index-served query.
+**Notes:** The store also records the saved structure that each plan structure used. A new evaluation on another one is refused, unless the call passes `AcceptingChangedStructures()` (MLM-774). So is one that follows an evaluation with no recorded structures. "The recorded structures" in `docs/development/network-engine.md` says how to rank a period again on the structures it used. `period_id` is opaque and compared in byte order. The Postgres column pins this with `COLLATE "C"`. Callers must zero-pad so widths sort correctly. Missing rows mean "not evaluated". Rows with `rank IS NULL` hold an Unranked result, which the engine returns only for a plan with no ranks (HEU-761). On store-write failure the engine result is still returned alongside a wrapped error (NFR4: prior period rows survive). The `qualificationHistoryCopySource` is the reference adapter for future bulk-write callers in this codebase. HEU-516 added `GetByUsersAndPeriodRange`, a batched read that returns a distributor set's rows across a period range in one index-served query.
 
 ---
 
@@ -413,7 +413,7 @@ _ = driver.Backfill(ctx, structures, from, to)
 - You need to populate or backfill `qualification_history` so windowed/tenure gates have an axis to read.
 - You need ordered, sortable `period_id`s from a plan's period config.
 
-**Notes:** `EvaluatePeriod` and `Backfill` refuse a period that was ranked on another saved structure, unless the call passes `AcceptingChangedStructures()` (UC-NET-008). The driver normalizes nil `distributors`/`volume_sources`/`active_products` to `{}`/`[]` before the engine call. Since HEU-626 the engine reads an explicit `null` as empty on all three, so that normalization is belt and braces rather than a requirement — it only ever bound Go callers, and a non-Go client sending `null` is now fine (see UC-NET-017 and `docs/development/network-engine.md`). A no-gate plan (depth 0) sends no history axis. `Backfill` is fail-stop: the first failing period stops the run and is named; earlier periods stay persisted and re-running replaces them (full-replacement `SaveResult`), so retry is safe. Evaluating a period before the plan's start is rejected (BR9). Single-plan/context assumption: `qualification_history` PK is `(period_id, user_id)` with no plan/tenant scope (multi-plan scoping is HEU-506). Builds on UC-NET-008 (persistence) and UC-NET-009 (gates).
+**Notes:** `EvaluatePeriod` and `Backfill` refuse a period that was ranked on another saved structure, unless the call passes `AcceptingChangedStructures()`. UC-NET-008 has the other case and the way to use the old structures. The driver normalizes nil `distributors`/`volume_sources`/`active_products` to `{}`/`[]` before the engine call. Since HEU-626 the engine reads an explicit `null` as empty on all three, so that normalization is belt and braces rather than a requirement — it only ever bound Go callers, and a non-Go client sending `null` is now fine (see UC-NET-017 and `docs/development/network-engine.md`). A no-gate plan (depth 0) sends no history axis. `Backfill` is fail-stop: the first failing period stops the run and is named; earlier periods stay persisted and re-running replaces them (full-replacement `SaveResult`). A retry with the same structures is safe. Evaluating a period before the plan's start is rejected (BR9). Single-plan/context assumption: `qualification_history` PK is `(period_id, user_id)` with no plan/tenant scope (multi-plan scoping is HEU-506). Builds on UC-NET-008 (persistence) and UC-NET-009 (gates).
 
 ---
 
@@ -534,6 +534,7 @@ _ = store.CompleteRun(ctx, runID, carryForward)      // now live
 live, _ := store.GetLiveResults(ctx, "2026-01")
 
 // Re-run the period. The old run is voided, not deleted, and keeps its results.
+// again is a RunInputs whose set comes from ResolveRecorded (UC-NET-053).
 newID, _ := store.ReplaceRun(ctx, runID, again)
 ```
 
@@ -1854,7 +1855,7 @@ if _, err := driver.EvaluatePeriod(ctx, resolved.Linked(), asOf); err != nil {
 	return err
 }
 
-// A pay run needs every structure.
+// A commission run needs every structure.
 structures, err := resolved.ForRun()
 var missing *networkengine.UnresolvedStructuresError
 if errors.As(err, &missing) {
@@ -1872,14 +1873,14 @@ return savePay(result) // the caller's own step
 
 **Notes:**
 - **A commission run never uses `Linked()`.** It can leave out a structure. A run that skips the missing entries pays the rest and reports no error. `RunInputs` takes only what `ForRun` returns.
-- A rerun passes `SavedIDs()` of `LastUses` to `ResolveRecorded`, to get the saved structures that the period's earlier runs used.
+- A rerun passes `SavedIDs()` of the run store's `LastUses` to `ResolveRecorded`, to get the saved structures that the period's earlier runs used. "What A Commission Run Records" in `docs/development/network-engine.md` has every step.
 - The worker must already hold the plan and every tree a call reads. `Resolve` loads neither.
 - A rename keeps the link, because the plan structure's `id` stays. A structure with a new `id` has no link, even when it takes an old name.
 - Two plans that share an `id` share its link. Give a copied plan new IDs (UC-NET-050).
 - `Link` answers a repeat with the link that is there. It refuses another saved tree with a `*LinkExistsError`.
 - `ReplaceLink` needs the UUID it expects to replace. Read a `*LinkChangedError` before asking again. Someone else may have replaced the link.
 - The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
-- A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure (UC-NET-015). UC-NET-054 covers carried volume.
+- A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure. UC-NET-054 covers carried volume.
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
 - `StructureLinker` cannot link streamlines or boards yet.
 - Related: UC-NET-050.
@@ -1897,6 +1898,7 @@ return savePay(result) // the caller's own step
 
 **Usage:**
 ```go
+// earlier is the active run of the period before. Its status is complete.
 carried, err := networkengine.ParseCarryForward(earlier.CarryForward)
 if err != nil {
 	return err
@@ -1916,7 +1918,7 @@ req.CarryForward = carry.Use(teamBonusID)
 
 **Notes:**
 - Pass the same `CarryPlan` to `CreateRun` or `ReplaceRun`. They refuse one that was planned for another set.
-- `Held` lists the positions in a saved structure. `keep` needs the list for the one the run will use.
+- `Held` maps a saved structure to its node UUIDs. `keep` needs the one the run will use. **Give the full list.** Volume of a position that is not in it goes unused, and no error says so.
 - A rename needs no choice. A new `id` with an old name gets no volume. When the plan no longer has the old `id`, volume carried on it needs a `drop`.
 - A record in version 1 is refused. It is keyed by name.
 - Related: UC-NET-015, UC-NET-053.

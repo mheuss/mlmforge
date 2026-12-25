@@ -1258,7 +1258,7 @@ What `WriteResult` carries:
 | Replays the stream and skips rejected events | The event types it knows, and each one's engine call |
 | Redelivers a saved event, appends, and projects | The projection of one event |
 | Takes a snapshot every 1,000 events | The type a snapshot records |
-| Stores a refusal | The codes it stores and the refusal's stream. Each write brings its own refusal event, through `refusalSource` |
+| Stores a refusal | The codes it stores and the refusal's stream. A write whose refusals are stored brings its own refusal event, through `refusalSource` |
 | Rejects a stuck event | The types that can be rejected, and which errors show an event cannot apply |
 
 To add a kind:

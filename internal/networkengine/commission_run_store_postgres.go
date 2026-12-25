@@ -89,6 +89,9 @@ func (s *PostgresCommissionRunStore) CreateRun(ctx context.Context, periodID str
 	if active != nil {
 		return uuid.Nil, &LiveRunExistsError{PeriodID: periodID, ExistingRunID: active.ID}
 	}
+	if err := checkLatestRun(ctx, tx, periodID, in); err != nil {
+		return uuid.Nil, fmt.Errorf("create commission run: %w", err)
+	}
 	id, err := insertRun(ctx, tx, periodID, in.PlanHash, rows)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("create commission run: %w", err)
@@ -97,6 +100,26 @@ func (s *PostgresCommissionRunStore) CreateRun(ctx context.Context, periodID str
 		return uuid.Nil, fmt.Errorf("create commission run: commit: %w", err)
 	}
 	return id, nil
+}
+
+// checkLatestRun compares in with the period's latest run, unless in accepts
+// changes. tx must hold the period's lock.
+func checkLatestRun(ctx context.Context, tx pgx.Tx, periodID string, in RunInputs) error {
+	if in.AcceptChangedStructures {
+		return nil
+	}
+	latest, err := optionalRun(ctx, tx, latestRunSQL, periodID)
+	if err != nil {
+		return fmt.Errorf("read the period's latest run: %w", err)
+	}
+	if latest == nil {
+		return nil
+	}
+	rows, err := readRunStructures(ctx, tx, latest.ID)
+	if err != nil {
+		return err
+	}
+	return checkSameStructures(periodID, latest.ID, RecordedStructures(rows), in.Structures.Resolved())
 }
 
 // insertRun stores a new run and the structures it uses.
@@ -393,6 +416,10 @@ func (s *PostgresCommissionRunStore) ReplaceRun(ctx context.Context, oldRunID uu
 			Status:  status,
 			Allowed: []CommissionRunStatus{RunStatusRunning, RunStatusComplete},
 		}
+	}
+
+	if err := checkLatestRun(ctx, tx, periodID, in); err != nil {
+		return uuid.Nil, fmt.Errorf("replace commission run: %w", err)
 	}
 
 	// 2. Void the old run. The index needs this to happen before the insert.

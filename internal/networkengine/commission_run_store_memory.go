@@ -60,15 +60,28 @@ func (s *MemoryCommissionRunStore) CreateRun(_ context.Context, periodID string,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.createRunLocked(periodID, in.PlanHash, rows)
-}
-
-// createRunLocked mirrors the partial unique index on
-// (period_id) WHERE status <> 'voided'. Callers hold the lock.
-func (s *MemoryCommissionRunStore) createRunLocked(periodID, planHash string, rows []RunStructure) (uuid.UUID, error) {
 	if existing := s.activeRunLocked(periodID); existing != nil {
 		return uuid.Nil, &LiveRunExistsError{PeriodID: periodID, ExistingRunID: existing.ID}
 	}
+	if err := s.checkLatestRunLocked(periodID, in); err != nil {
+		return uuid.Nil, err
+	}
+	return s.createRunLocked(periodID, in.PlanHash, rows), nil
+}
+
+// checkLatestRunLocked compares in with the period's latest run, unless in
+// accepts changes. Callers hold the lock.
+func (s *MemoryCommissionRunStore) checkLatestRunLocked(periodID string, in RunInputs) error {
+	latest := s.newestRunLocked(func(r *CommissionRun) bool { return r.PeriodID == periodID })
+	if latest == nil || in.AcceptChangedStructures {
+		return nil
+	}
+	return checkSameStructures(periodID, latest.ID, RecordedStructures(s.structures[latest.ID]), in.Structures.Resolved())
+}
+
+// createRunLocked stores a new run. Callers hold the lock and have checked that
+// the period has no active run.
+func (s *MemoryCommissionRunStore) createRunLocked(periodID, planHash string, rows []RunStructure) uuid.UUID {
 	id := uuid.New()
 	s.structures[id] = rows
 	s.runs[id] = &CommissionRun{
@@ -79,7 +92,7 @@ func (s *MemoryCommissionRunStore) createRunLocked(periodID, planHash string, ro
 		Status:    RunStatusRunning,
 		StartedAt: time.Now(),
 	}
-	return id, nil
+	return id
 }
 
 func (s *MemoryCommissionRunStore) CompleteRun(_ context.Context, runID uuid.UUID, carryForward json.RawMessage) error {
@@ -171,18 +184,15 @@ func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.U
 	// leave the old run voided with no replacement.
 	periodID := old.PeriodID
 
+	if err := s.checkLatestRunLocked(periodID, in); err != nil {
+		return uuid.Nil, err
+	}
+
 	// Void first: the replacement cannot exist alongside a non-voided run.
 	if err := s.voidRunLocked(oldRunID); err != nil {
 		return uuid.Nil, err
 	}
-	// Cannot fail: the void above just freed the period, and nothing else can
-	// take it while this call holds the lock. If that invariant ever breaks,
-	// the old run is left voided with no replacement — the Postgres store
-	// gets atomicity here from its transaction, which this cannot match.
-	newID, err := s.createRunLocked(periodID, in.PlanHash, rows)
-	if err != nil {
-		return uuid.Nil, err
-	}
+	newID := s.createRunLocked(periodID, in.PlanHash, rows)
 	// Link only once the replacement exists, mirroring the foreign key.
 	// This is the only place SupersededBy is ever written, which is what
 	// keeps the same-period rule enforceable in one spot.

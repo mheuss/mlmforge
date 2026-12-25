@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
@@ -20,6 +21,9 @@ type RunInputs struct {
 	Structures RunSet
 	// Carry is what PlanCarry decided for Structures.
 	Carry CarryPlan
+	// AcceptChangedStructures allows a plan structure to use another saved
+	// structure than it used in the period's latest run.
+	AcceptChangedStructures bool
 }
 
 // RunStructure is what a run recorded for one plan structure.
@@ -44,6 +48,55 @@ func RecordedStructures(rows []RunStructure) map[config.PlanStructureID]uuid.UUI
 		}
 	}
 	return recorded
+}
+
+// SavedStructureChange is a plan structure that would use another saved
+// structure than it used before.
+type SavedStructureChange struct {
+	PlanID config.PlanStructureID
+	Name   string
+	Before uuid.UUID
+	Now    uuid.UUID
+}
+
+// StructuresChangedError reports that a period would be run or ranked again on
+// other saved structures than the last time.
+type StructuresChangedError struct {
+	PeriodID string
+	// RunID is the period's latest run. It is all zeros for a rank evaluation.
+	RunID uuid.UUID
+	// Changes is empty when the last time recorded no structures.
+	Changes []SavedStructureChange
+}
+
+func (e *StructuresChangedError) Error() string {
+	last := "the latest rank evaluation"
+	if e.RunID != uuid.Nil {
+		last = fmt.Sprintf("commission run %s", e.RunID)
+	}
+	if len(e.Changes) == 0 {
+		return fmt.Sprintf("period %q: %s recorded no structures to compare with", e.PeriodID, last)
+	}
+	changes := make([]string, len(e.Changes))
+	for i, c := range e.Changes {
+		changes[i] = fmt.Sprintf("%q (%s) used %s and would now use %s", c.Name, c.PlanID, c.Before, c.Now)
+	}
+	return fmt.Sprintf("period %q: %s used other saved structures: %s", e.PeriodID, last, strings.Join(changes, "; "))
+}
+
+// checkSameStructures compares the plan structures that are in both recorded and
+// now, and returns a *StructuresChangedError when one has another saved structure.
+func checkSameStructures(periodID string, runID uuid.UUID, recorded map[config.PlanStructureID]uuid.UUID, now ResolvedStructures) error {
+	var changes []SavedStructureChange
+	for _, s := range now.sorted() {
+		if before, ok := recorded[s.PlanID]; ok && before != s.SavedID {
+			changes = append(changes, SavedStructureChange{PlanID: s.PlanID, Name: s.Name, Before: before, Now: s.SavedID})
+		}
+	}
+	if len(recorded) > 0 && len(changes) == 0 {
+		return nil
+	}
+	return &StructuresChangedError{PeriodID: periodID, RunID: runID, Changes: changes}
 }
 
 // runStructureRows checks in and returns the rows its run records, in plan

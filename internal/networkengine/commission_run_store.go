@@ -85,7 +85,10 @@ type CommissionResult struct {
 type CommissionRunStore interface {
 	// CreateRun opens a new run for periodID and records the structures it
 	// uses. Returns *LiveRunExistsError, carrying the existing run's ID, when a
-	// non-voided run already exists for that period.
+	// non-voided run already exists for that period. Otherwise it returns
+	// *StructuresChangedError when a plan structure would use another saved
+	// structure than in the period's latest run, voided or not, and in does not
+	// accept that.
 	CreateRun(ctx context.Context, periodID string, in RunInputs) (uuid.UUID, error)
 
 	// SaveResults replaces every row for (runID, structure) with results.
@@ -130,7 +133,7 @@ type CommissionRunStore interface {
 	//
 	// Returns *RunNotFoundError when oldRunID does not exist, and
 	// *RunNotRunningError with Allowed set to {running, complete} when it is
-	// already voided.
+	// already voided. Otherwise it compares structures as CreateRun does.
 	ReplaceRun(ctx context.Context, oldRunID uuid.UUID, in RunInputs) (uuid.UUID, error)
 
 	// GetRun returns one run, or *RunNotFoundError.

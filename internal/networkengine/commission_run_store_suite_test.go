@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -151,6 +152,77 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		active, err := s.GetActiveRun(ctx, "2026-01")
 		require.NoError(t, err)
 		assert.Equal(t, old, active.ID)
+	})
+
+	t.Run("a run on another saved structure than the latest run is refused until accepted", func(t *testing.T) {
+		on := func(saved uuid.UUID) RunInputs {
+			return runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", saved)))
+		}
+		accepted := func(in RunInputs) RunInputs {
+			in.AcceptChangedStructures = true
+			return in
+		}
+		for name, voidFirst := range map[string]bool{"ReplaceRun": false, "CreateRun after a void": true} {
+			t.Run(name, func(t *testing.T) {
+				s := newStore(t)
+				ctx := context.Background()
+				latest, err := s.CreateRun(ctx, "2026-01", on(firstTree))
+				require.NoError(t, err)
+				rerun := func(in RunInputs) (uuid.UUID, error) {
+					if voidFirst {
+						require.NoError(t, s.VoidRun(ctx, latest))
+						return s.CreateRun(ctx, "2026-01", in)
+					}
+					return s.ReplaceRun(ctx, latest, in)
+				}
+
+				_, err = rerun(on(secondTree))
+
+				var changed *StructuresChangedError
+				require.ErrorAs(t, err, &changed)
+				assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: latest, Changes: []SavedStructureChange{
+					{PlanID: firstPlanID, Name: "Pairs", Before: firstTree, Now: secondTree}}}, changed)
+				active, err := s.GetActiveRun(ctx, "2026-01")
+				require.NoError(t, err)
+				assert.Equal(t, voidFirst, active == nil, "a refusal changes no run")
+
+				first := latest
+				latest, err = rerun(accepted(on(secondTree)))
+				require.NoError(t, err)
+				for run, saved := range map[uuid.UUID]uuid.UUID{first: firstTree, latest: secondTree} {
+					rows, err := s.GetRunStructures(ctx, run)
+					require.NoError(t, err)
+					assert.Equal(t, map[config.PlanStructureID]uuid.UUID{firstPlanID: saved}, RecordedStructures(rows), "each run keeps its own record")
+				}
+				_, err = rerun(on(secondTree))
+				assert.NoError(t, err, "the comparison is with the latest run")
+			})
+		}
+	})
+
+	t.Run("a rerun may add and remove structures", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		first, err := s.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", firstTree), pairsOn(planIDOf("removed"), "Removed", firstTree))))
+		require.NoError(t, err)
+
+		_, err = s.ReplaceRun(ctx, first, runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", firstTree), pairsOn(secondPlanID, "New", secondTree))))
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("a period with an active run reports that run before any changed structure", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		_, err := s.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", firstTree))))
+		require.NoError(t, err)
+
+		_, err = s.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", secondTree))))
+
+		var live *LiveRunExistsError
+		assert.ErrorAs(t, err, &live)
 	})
 
 	t.Run("CreateRun rejects malformed input", func(t *testing.T) {

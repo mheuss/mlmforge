@@ -47,6 +47,14 @@ type StreamlineAllowanceRequest struct {
 	Reason      string
 }
 
+// StreamlineRejectRequest names the streamline event to reject and why.
+type StreamlineRejectRequest struct {
+	StructureID string
+	EventID     string
+	Actor       Actor
+	Reason      string // required
+}
+
 // StreamlineWriter appends streamline events and projects them, one streamline
 // at a time.
 type StreamlineWriter struct {
@@ -203,6 +211,35 @@ func (w *StreamlineWriter) Load(ctx context.Context, structureID string) (LoadRe
 	result, err := w.load(ctx, structureLoad[StreamlineSettings]{id: id, shape: settings})
 	result.TreeID = id.String()
 	return result, err
+}
+
+// Reject appends a rejection of the stream's last event, or projects one
+// already there, under the streamline's lock.
+func (w *StreamlineWriter) Reject(ctx context.Context, r StreamlineRejectRequest) (RejectResult, error) {
+	meta, err := newTreeEventMetadata(r.Actor, "")
+	if err != nil {
+		return RejectResult{}, err
+	}
+	eventID, err := requestID("event_id", r.EventID)
+	if err != nil {
+		return RejectResult{}, err
+	}
+	reason, err := requiredReason(fmt.Sprintf("reject event %s in streamline %s", eventID, r.StructureID), r.Reason)
+	if err != nil {
+		return RejectResult{}, err
+	}
+	id, settings, err := w.existing(ctx, r.StructureID)
+	if err != nil {
+		return RejectResult{}, err
+	}
+	return w.reject(ctx, structureReject[StreamlineSettings]{
+		id: id, eventID: eventID, shape: settings,
+		build: func(last platform.Event) (platform.NewEvent, error) {
+			return newTreeEvent(EventTypeStreamlineEventRejected, StreamlineEventRejectedPayload{
+				StructureID: id.String(), RejectedEventID: last.ID, RejectedVersion: last.Version, RejectedType: last.Type, Reason: reason,
+			}, meta)
+		},
+	})
 }
 
 // streamlineTarget is the streamline and the person a request changes.

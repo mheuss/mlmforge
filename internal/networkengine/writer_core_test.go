@@ -251,19 +251,44 @@ func planned(t *testing.T, env *boxEnv, plan func() (platform.NewEvent, writeChe
 }
 
 func TestWriterCore_APlanThatChangesNothingCatchesUpAndAppendsNothing(t *testing.T) {
+	for name, nothing := range map[string]error{
+		"bare":    errNothingToChange,
+		"wrapped": fmt.Errorf("plan the box: %w", errNothingToChange),
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newBoxEnv()
+			env.fill(t, "a")
+			saved := env.save(t, boxChanged, boxPayload{Item: "b"})
+
+			res, err := planned(t, env, func() (platform.NewEvent, writeCheck, error) {
+				return platform.NewEvent{}, nil, nothing
+			})
+
+			require.NoError(t, err)
+			assert.Equal(t, WriteResult{Stream: "box-" + boxID, Unchanged: true,
+				CaughtUp: &CaughtUpEvent{EventID: saved.ID, Version: 3, Type: boxChanged}}, res)
+			assert.Equal(t, saved.ID, lastEvent(t, env.events, "box-"+boxID).ID)
+			assert.Equal(t, []string{"a", "b"}, env.store.items)
+		})
+	}
+}
+
+func TestWriterCore_ABuiltWriteWithNoCheckIsRefused(t *testing.T) {
 	env := newBoxEnv()
 	env.fill(t, "a")
-	saved := env.save(t, boxChanged, boxPayload{Item: "b"})
+	before := lastEvent(t, env.events, "box-"+boxID)
+	c, _ := env.core()
 
-	res, err := planned(t, env, func() (platform.NewEvent, writeCheck, error) {
-		return platform.NewEvent{}, nil, fmt.Errorf("plan the box: %w", errNothingToChange)
+	_, err := c.write(context.Background(), structureWrite[string]{
+		id: uuid.MustParse(boxID),
+		build: func(string) (platform.NewEvent, writeCheck, error) {
+			return boxEvent(t, boxChanged, boxPayload{Item: "b"}), nil, nil
+		},
 	})
 
-	require.NoError(t, err)
-	assert.Equal(t, WriteResult{Stream: "box-" + boxID, Unchanged: true,
-		CaughtUp: &CaughtUpEvent{EventID: saved.ID, Version: 3, Type: boxChanged}}, res)
-	assert.Equal(t, saved.ID, lastEvent(t, env.events, "box-"+boxID).ID)
-	assert.Equal(t, []string{"a", "b"}, env.store.items)
+	require.EqualError(t, err, fmt.Sprintf("the %q write to stream box-%s has no plan and no check; nothing was appended", boxChanged, boxID))
+	assert.Equal(t, before.ID, lastEvent(t, env.events, "box-"+boxID).ID)
+	assert.Equal(t, []string{"a"}, env.store.items)
 }
 
 func TestWriterCore_APlanWithNoCheckIsAppended(t *testing.T) {

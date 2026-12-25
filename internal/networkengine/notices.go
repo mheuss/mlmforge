@@ -83,8 +83,10 @@ func (r *NoticeReader) Notices(ctx context.Context, e platform.Event) ([]Notice,
 	var err error
 	if tree, ok := strings.CutPrefix(e.Stream, TreeStreamName("")); ok {
 		notices, err = r.fromTree(ctx, tree, e)
-	} else if strings.HasPrefix(e.Stream, StreamlineStreamName("")) || strings.HasPrefix(e.Stream, StreamlineRefusalStreamName("")) {
-		err = checkStreamlineEventType(e)
+	} else if strings.HasPrefix(e.Stream, StreamlineStreamName("")) {
+		err = knownEventType(e, EventTypeStreamlineCreated, EventTypeStreamlineChanged, EventTypeStreamlineEventRejected)
+	} else if strings.HasPrefix(e.Stream, StreamlineRefusalStreamName("")) {
+		err = knownEventType(e, EventTypeStreamlineJoinRefused)
 	} else {
 		notices, err = fromRefusal(e)
 	}
@@ -94,11 +96,9 @@ func (r *NoticeReader) Notices(ctx context.Context, e platform.Event) ([]Notice,
 	return notices, nil
 }
 
-// checkStreamlineEventType refuses an event type streamlines do not have. The
-// others give no notice.
-func checkStreamlineEventType(e platform.Event) error {
-	switch e.Type {
-	case EventTypeStreamlineCreated, EventTypeStreamlineChanged, EventTypeStreamlineEventRejected, EventTypeStreamlineJoinRefused:
+// knownEventType refuses e unless its type is one of known.
+func knownEventType(e platform.Event, known ...string) error {
+	if slices.Contains(known, e.Type) {
 		return nil
 	}
 	return unknownEventType(e)

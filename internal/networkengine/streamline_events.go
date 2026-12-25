@@ -142,6 +142,8 @@ func readStreamlineChanged(ev platform.Event) (StreamlineChangedPayload, error) 
 	switch {
 	case p.Schema != streamlineSchema:
 		return p, fmt.Errorf("event %s (%s) has schema %d, not %d", ev.ID, ev.Type, p.Schema, streamlineSchema)
+	case p.ChangedAt.IsZero():
+		return p, fmt.Errorf("event %s (%s) has no changed_at", ev.ID, ev.Type)
 	case len(p.Steps) == 0:
 		return p, fmt.Errorf("event %s (%s) has no steps", ev.ID, ev.Type)
 	}

@@ -187,6 +187,9 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 			return result, err
 		}
 	}
+	if op.plan == nil && check == nil {
+		return result, fmt.Errorf("the %q write to stream %s has no plan and no check; nothing was appended", event.Type, stream)
+	}
 	prep, err := c.prepare(ctx, id, shape)
 	result.Warnings = prep.warnings
 	if err != nil {

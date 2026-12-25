@@ -116,6 +116,7 @@ func TestReadStreamlineChanged(t *testing.T) {
 	for want, edit := range map[string]func(map[string]any){
 		"has schema 0, not 1":                     without("schema"),
 		"has no steps":                            without("steps"),
+		"has no changed_at":                       without("changed_at"),
 		`names structure_id "` + writerTree + `"`: set("structure_id", writerTree),
 		"unmarshal the payload":                   withStep(map[string]any{"kind": "swap"}),
 		`step 0 (leave) names "` + loose + `", which is not a canonical UUID`: withStep(map[string]any{"kind": "leave", "user_id": loose}),

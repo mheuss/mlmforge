@@ -1,5 +1,6 @@
 -- A snapshot is a copy of what the event stream rebuilds, so these can go.
 DELETE FROM tree_snapshots WHERE tree_type = 'streamline';
+DELETE FROM tree_snapshot_attempts WHERE tree_id IN (SELECT structure_id FROM streamlines);
 
 ALTER TABLE tree_snapshots
     DROP CONSTRAINT IF EXISTS tree_snapshots_tree_type_check,

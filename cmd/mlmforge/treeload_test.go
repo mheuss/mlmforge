@@ -415,7 +415,7 @@ func TestRunTreeLoad_WarnsOnAReleaseFailureAlongsideAnError(t *testing.T) {
 	loader := &resultLoader{
 		res: networkengine.LoadResult{
 			CaughtUp:   &networkengine.CaughtUpEvent{EventID: "e2", Version: 2, Type: networkengine.EventTypeNodePlaced},
-			ReleaseErr: errors.New("pg_advisory_unlock for tree t returned false"),
+			ReleaseErr: errors.New("pg_advisory_unlock for structure t returned false"),
 		},
 		err: errors.New("read the active rows of tree t after redelivering version 2: connection reset"),
 	}
@@ -425,19 +425,19 @@ func TestRunTreeLoad_WarnsOnAReleaseFailureAlongsideAnError(t *testing.T) {
 
 	require.Equal(t, 1, exitCode(err))
 	require.Equal(t, "redelivered event e2 at version 2\n", out.String())
-	require.Equal(t, "warning: releasing the tree lock reported: pg_advisory_unlock for tree t returned false\n",
+	require.Equal(t, "warning: releasing the tree lock reported: pg_advisory_unlock for structure t returned false\n",
 		warn.String())
 }
 
 func TestRunTreeLoad_WarnsWhenTheLockReleaseFails(t *testing.T) {
 	loader := &resultLoader{res: networkengine.LoadResult{
-		Nodes: 1, ReleaseErr: errors.New("pg_advisory_unlock for tree t returned false"),
+		Nodes: 1, ReleaseErr: errors.New("pg_advisory_unlock for structure t returned false"),
 	}}
 	var out, warn bytes.Buffer
 
 	require.NoError(t, runTreeLoad(t.Context(), &out, &warn, loader, unilevelLoad("t")))
 	require.Equal(t, "loaded tree t (1 nodes)\n", out.String())
-	require.Equal(t, "warning: releasing the tree lock reported: pg_advisory_unlock for tree t returned false\n",
+	require.Equal(t, "warning: releasing the tree lock reported: pg_advisory_unlock for structure t returned false\n",
 		warn.String())
 }
 

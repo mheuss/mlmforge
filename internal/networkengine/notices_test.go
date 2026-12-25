@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -473,6 +474,8 @@ func TestNoticeReader_KnowsEveryEventTypeOfThePackage(t *testing.T) {
 			switch {
 			case strings.HasPrefix(eventType, "placement."):
 				e.Stream = RefusalStreamName(writerTree)
+			case eventType == EventTypeStreamlineJoinRefused:
+				e.Stream = StreamlineRefusalStreamName(writerTree)
 			case strings.HasPrefix(eventType, "streamline."):
 				e.Stream = StreamlineStreamName(writerTree)
 			}
@@ -486,20 +489,25 @@ func TestNoticeReader_KnowsEveryEventTypeOfThePackage(t *testing.T) {
 
 func TestNoticeReader_StreamlineEventsGiveNoNotices(t *testing.T) {
 	tree := noticeTree(t)
-	for eventType, stream := range map[string]string{
-		EventTypeStreamlineCreated:       StreamlineStreamName(writerTree),
-		EventTypeStreamlineChanged:       StreamlineStreamName(writerTree),
-		EventTypeStreamlineEventRejected: StreamlineStreamName(writerTree),
-		EventTypeStreamlineJoinRefused:   StreamlineRefusalStreamName(writerTree),
+	main, refusals := StreamlineStreamName(writerTree), StreamlineRefusalStreamName(writerTree)
+	for eventType, home := range map[string]string{
+		EventTypeStreamlineCreated:       main,
+		EventTypeStreamlineChanged:       main,
+		EventTypeStreamlineEventRejected: main,
+		EventTypeStreamlineJoinRefused:   refusals,
+		"streamline.renamed":             "",
 	} {
-		assert.Empty(t, noticesOf(t, tree, platform.Event{Stream: stream, Type: eventType, Version: 9, Payload: []byte(`{}`)}), eventType)
-	}
+		for _, stream := range []string{main, refusals} {
+			notices, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(),
+				platform.Event{ID: "e", Stream: stream, Type: eventType, Version: 9, Payload: []byte(`{}`)})
 
-	for _, stream := range []string{StreamlineStreamName(writerTree), StreamlineRefusalStreamName(writerTree)} {
-		_, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(),
-			platform.Event{ID: "e", Stream: stream, Type: "streamline.renamed"})
-
-		require.ErrorContains(t, err, `the notice reader knows no event type "streamline.renamed" in this stream`, stream)
+			assert.Empty(t, notices, "%s in %s", eventType, stream)
+			if stream == home {
+				assert.NoError(t, err, "%s in %s", eventType, stream)
+			} else {
+				assert.ErrorContains(t, err, fmt.Sprintf("the notice reader knows no event type %q in this stream", eventType), stream)
+			}
+		}
 	}
 }
 

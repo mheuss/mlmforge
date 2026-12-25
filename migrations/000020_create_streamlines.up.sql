@@ -22,7 +22,10 @@ CREATE TABLE streamline_streams (
     created_at     TIMESTAMPTZ NOT NULL,
     opened_version BIGINT NOT NULL,
     closed_version BIGINT,
-    PRIMARY KEY (structure_id, stream_id)
+    PRIMARY KEY (structure_id, stream_id),
+    CONSTRAINT streamline_streams_stream_id_positive CHECK (stream_id >= 1),
+    CONSTRAINT streamline_streams_opened_version_positive CHECK (opened_version >= 1),
+    CONSTRAINT streamline_streams_closed_after_opened CHECK (closed_version >= opened_version)
 );
 
 -- One row per time a person was seated in a stream. left_version is null while
@@ -35,7 +38,11 @@ CREATE TABLE streamline_seats (
     user_id        UUID NOT NULL,
     enrolled_at    TIMESTAMPTZ NOT NULL,
     left_version   BIGINT,
-    PRIMARY KEY (structure_id, stream_id, seated_version, seated_step)
+    PRIMARY KEY (structure_id, stream_id, seated_version, seated_step),
+    CONSTRAINT streamline_seats_stream_id_positive CHECK (stream_id >= 1),
+    CONSTRAINT streamline_seats_seated_version_positive CHECK (seated_version >= 1),
+    CONSTRAINT streamline_seats_seated_step_not_negative CHECK (seated_step >= 0),
+    CONSTRAINT streamline_seats_left_after_seated CHECK (left_version >= seated_version)
 );
 
 CREATE UNIQUE INDEX streamline_seats_active_idx ON streamline_seats (structure_id, user_id, stream_id)
@@ -49,7 +56,9 @@ CREATE TABLE streamline_members (
     sponsor_id     UUID,
     joined_at      TIMESTAMPTZ NOT NULL,
     left_version   BIGINT,
-    PRIMARY KEY (structure_id, user_id, joined_version)
+    PRIMARY KEY (structure_id, user_id, joined_version),
+    CONSTRAINT streamline_members_joined_version_positive CHECK (joined_version >= 1),
+    CONSTRAINT streamline_members_left_after_joined CHECK (left_version >= joined_version)
 );
 
 CREATE UNIQUE INDEX streamline_members_active_idx ON streamline_members (structure_id, user_id)

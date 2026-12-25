@@ -609,14 +609,14 @@ func TestTreeWriteCmds_NameTheirExitCodesInTheirHelp(t *testing.T) {
 
 func TestTreePlaceCmd_WarnsOnAReleaseFailureAfterAProjectionFailure(t *testing.T) {
 	res := projectionFailure(&networkengine.ProjectionObservation{Version: 1, Found: true})
-	res.ReleaseErr = errors.New("pg_advisory_unlock for tree t returned false")
+	res.ReleaseErr = errors.New("pg_advisory_unlock for structure t returned false")
 	w := &recordingWriter{result: res}
 
 	out, err := runWriteCmd(t, w, "place", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--sponsor-id", "p")
 
 	assert.Equal(t, 3, exitCode(err))
 	assert.Equal(t, projectionWarning+" The tree's projected version is 1. The next write or tree load of this tree redelivers it.\n"+
-		"warning: releasing the tree lock reported: pg_advisory_unlock for tree t returned false\n"+
+		"warning: releasing the tree lock reported: pg_advisory_unlock for structure t returned false\n"+
 		"Error: event e2 at version 2 was appended and the store was not observed current\n", out.stderr.String())
 }
 
@@ -641,13 +641,13 @@ func TestTreePlaceCmd_ExitsNonZeroWhenTheOutcomeIsUnknown(t *testing.T) {
 func TestTreeRemoveCmd_WarnsWhenTheLockReleaseFails(t *testing.T) {
 	w := &recordingWriter{result: networkengine.WriteResult{
 		Stream: "tree-t", EventID: "e3", Version: 3,
-		ReleaseErr: errors.New("pg_advisory_unlock for tree t returned false"),
+		ReleaseErr: errors.New("pg_advisory_unlock for structure t returned false"),
 	}}
 
 	out, err := runWriteCmd(t, w, "remove", "--tree-id", "t", "--user-id", "u")
 
 	require.NoError(t, err)
-	assert.Equal(t, "warning: releasing the tree lock reported: pg_advisory_unlock for tree t returned false\n",
+	assert.Equal(t, "warning: releasing the tree lock reported: pg_advisory_unlock for structure t returned false\n",
 		out.stderr.String())
 }
 
@@ -773,14 +773,14 @@ func TestTreePlaceCmd_WarnsOnAReleaseFailureAlongsideAnError(t *testing.T) {
 		AppendErr: errors.New("connection reset"), ReadErr: errors.New("read timed out"),
 	}
 	w := &recordingWriter{
-		result: networkengine.WriteResult{Stream: "tree-t", ReleaseErr: errors.New("pg_advisory_unlock for tree t returned false")},
+		result: networkengine.WriteResult{Stream: "tree-t", ReleaseErr: errors.New("pg_advisory_unlock for structure t returned false")},
 		err:    unknown,
 	}
 
 	out, err := runWriteCmd(t, w, "place", "--tree-id", "t", "--user-id", "u", "--parent-id", "p", "--sponsor-id", "p")
 
 	require.ErrorIs(t, err, unknown)
-	assert.Contains(t, out.stderr.String(), "warning: releasing the tree lock reported: pg_advisory_unlock for tree t returned false\n")
+	assert.Contains(t, out.stderr.String(), "warning: releasing the tree lock reported: pg_advisory_unlock for structure t returned false\n")
 }
 
 func TestTreeWriteCmds_RequireTheirFlags(t *testing.T) {

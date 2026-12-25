@@ -116,7 +116,7 @@ type paidPeriod struct {
 	Run     uuid.UUID
 	Pay     map[config.PlanStructureID]string
 	Carried map[config.PlanStructureID]LegVolumesDTO // at the root
-	Ranks   map[string]EvaluatedRankDTO
+	Ranks   map[string]string                        // by user
 }
 
 // pay runs the period that holds asOf. from is the run whose carried volume it
@@ -176,18 +176,19 @@ func (p *payer) pay(t *testing.T, planYAML []byte, asOf time.Time, from uuid.UUI
 	provider := NewMemoryPeriodInputProvider()
 	driver, err := NewRankDriver(p.engine, p.ranks, &plan, provider)
 	require.NoError(t, err)
-	provider.Set(driver.seq.Label(asOf), inputs)
-	ranks, err := driver.EvaluatePeriod(ctx, resolved.Linked(), asOf)
+	rankPeriod := driver.seq.Label(asOf)
+	provider.Set(rankPeriod, inputs)
+	_, err = driver.EvaluatePeriod(ctx, resolved.Linked(), asOf)
 	require.NoError(t, err)
 
-	return p.read(t, runID, ranks.Ranks), nil
+	return p.read(t, runID, rankPeriod), nil
 }
 
-// read returns what the stores hold for a run.
-func (p *payer) read(t *testing.T, runID uuid.UUID, ranks map[string]EvaluatedRankDTO) paidPeriod {
+// read returns what the stores hold for a run and a rank period.
+func (p *payer) read(t *testing.T, runID uuid.UUID, rankPeriod string) paidPeriod {
 	t.Helper()
 	ctx := context.Background()
-	out := paidPeriod{Run: runID, Pay: map[config.PlanStructureID]string{}, Carried: map[config.PlanStructureID]LegVolumesDTO{}, Ranks: ranks}
+	out := paidPeriod{Run: runID, Pay: map[config.PlanStructureID]string{}, Carried: map[config.PlanStructureID]LegVolumesDTO{}, Ranks: map[string]string{}}
 	rows, err := p.runs.GetResults(ctx, runID)
 	require.NoError(t, err)
 	for _, r := range rows {
@@ -200,6 +201,12 @@ func (p *payer) read(t *testing.T, runID uuid.UUID, ranks map[string]EvaluatedRa
 	require.NoError(t, err)
 	for _, c := range carried {
 		out.Carried[c.PlanStructureID] = c.Legs[p.root]
+	}
+	ranked, err := p.ranks.GetByPeriod(ctx, rankPeriod)
+	require.NoError(t, err)
+	for _, r := range ranked {
+		require.NotNil(t, r.Rank)
+		out.Ranks[r.UserID.String()] = *r.Rank
 	}
 	return out
 }
@@ -233,7 +240,8 @@ func TestPlanStructureRuns_ARenameKeepsPayVolumeAndRanks(t *testing.T) {
 	same := second(t)
 
 	assert.Equal(t, map[config.PlanStructureID]string{firstPlanID: "30", secondPlanID: "5"}, same.Pay, "each structure used its own carried volume")
-	assert.Equal(t, uint16(2), same.Ranks[testUserUUID(1)].Ordinal, "Silver")
+	assert.Equal(t, "Silver", same.Ranks[testUserUUID(1)])
+	assert.Len(t, same.Ranks, 3)
 	assert.Equal(t, same, second(t, "Pairs", "Power legs"), "the same pay, volume and ranks after a rename")
 	newRate := second(t, "Pairs", "Power legs", "percent: 0.10", "percent: 0.20")
 	assert.Equal(t, map[config.PlanStructureID]string{firstPlanID: "60", secondPlanID: "5"}, newRate.Pay, "a new name and a new rate")

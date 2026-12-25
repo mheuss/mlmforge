@@ -390,7 +390,7 @@ func (p *boardParityRun) subjectTurn(change BoardChange, refused error) (boardTu
 	return turn, err
 }
 
-// turn reads what the side holds after a request, and pays for every cycle so far.
+// turn returns what the side holds after a request, and the pay for every cycle so far.
 func (s *boardParitySide) turn(code RefusalCode, events []CycleEventDTO) (boardTurn, error) {
 	turn := boardTurn{Code: code}
 	for _, e := range events {

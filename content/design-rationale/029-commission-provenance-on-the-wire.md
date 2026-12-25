@@ -311,9 +311,6 @@ result at both limits is about 130 MB. That is over the 64 MiB ceiling used
 above. Earnings add to it, and they have no limit. Stairstep Walk 2 earnings
 have no walk, so neither limit counts them.
 
-The deep-sparse case measured above has 1,820,000 steps. The engine now refuses
-it.
-
 The Go client counts again and refuses a result over either limit. By then the
 response line is already in memory. The check stops the client from building or
 using the result. It does not limit how much the client reads.

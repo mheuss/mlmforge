@@ -458,13 +458,17 @@ go test ./internal/config/ && (cd engine && cargo test --test config_width_contr
 
 **Usage:**
 ```go
-func (w *TreeWriter) build(ctx context.Context, tree string, shape treeShape, projected int64,
-	rows []TreeNodeRow, prep *prepared) error {
-	if err := preflight(tree, shape.treeType, shape.config(), rows); err != nil {
-		return fmt.Errorf("load tree %s; nothing was appended: %w", tree, err)
+func (c *writerCore[S, R]) build(ctx context.Context, id string, shape S, projected int64, rows R, prep *prepared) error {
+	noun := c.kind.facts().noun
+	if err := c.kind.checkRows(id, shape, rows); err != nil {
+		return fmt.Errorf("load %s %s; nothing was appended: %w", noun, id, err)
 	}
 	// Restore a usable snapshot, or create the structure and replay the stream.
 	...
+}
+
+func (k treeKind) checkRows(tree string, shape treeShape, rows []TreeNodeRow) error {
+	return preflight(tree, shape.treeType, shape.config(), rows)
 }
 ```
 
@@ -1143,7 +1147,7 @@ if err != nil {
 ### UC-NET-031: Recovering a tree stuck behind an event that cannot apply
 
 **Added:** Unreleased (HEU-850)
-**Files:** `internal/networkengine/tree_writer_reject.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core_reject.go`, `internal/networkengine/tree_loader.go`, `internal/networkengine/tree_writer_errors.go`, `internal/networkengine/tree_events.go`, `internal/networkengine/tree_consumer.go`, `internal/networkengine/tree_store.go`, `internal/networkengine/tree_store_postgres.go`, `internal/networkengine/tree_store_memory.go`, `cmd/mlmforge/treereject.go`, `cmd/mlmforge/treeload.go`
+**Files:** `internal/networkengine/tree_writer_reject.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core.go`, `internal/networkengine/writer_core_reject.go`, `internal/networkengine/tree_loader.go`, `internal/networkengine/tree_writer_errors.go`, `internal/networkengine/tree_events.go`, `internal/networkengine/tree_consumer.go`, `internal/networkengine/tree_store.go`, `internal/networkengine/tree_store_postgres.go`, `internal/networkengine/tree_store_memory.go`, `cmd/mlmforge/treereject.go`, `cmd/mlmforge/treeload.go`
 
 **Problem:** An event that fails every redelivery leaves its tree refusing every write. The stream is append-only, so the event cannot be dropped.
 
@@ -1185,13 +1189,13 @@ if res.ProjectionErr != nil {
 // A snapshot build the engine refused, or one that disagreed with the store,
 // is dropped before the full replay.
 if !snapshotFallsBack(buildErr) {
-	return fmt.Errorf("load tree %s; nothing was appended: %w", tree, buildErr)
+	return fmt.Errorf("load %s %s; nothing was appended: %w", noun, id, buildErr)
 }
-if err := w.dropBuilt(ctx, tree, projected, restored, buildErr); err != nil {
-	return fmt.Errorf("load tree %s; nothing was appended: %w", tree, err)
+if err := c.dropBuilt(ctx, id, projected, restored, buildErr); err != nil {
+	return fmt.Errorf("load %s %s; nothing was appended: %w", noun, id, err)
 }
 ...
-return w.buildFromStream(ctx, tree, shape, projected, rows)
+return c.buildFromStream(ctx, id, shape, projected, rows)
 ```
 
 **Notes:**
@@ -1601,7 +1605,7 @@ return showPlace(place.Placed)
 ### UC-NET-046: Storing a refused placement or removal
 
 **Added:** Unreleased (MLM-1312)
-**Files:** `internal/networkengine/tree_refusal.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core_reject.go`, `internal/platform/types.go`, `cmd/mlmforge/treewrite.go`
+**Files:** `internal/networkengine/tree_refusal.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core.go`, `internal/networkengine/writer_core_reject.go`, `internal/platform/types.go`, `cmd/mlmforge/treewrite.go`
 
 **Problem:** An admin has to be able to find a placement or removal that was refused, after the command that asked for it has ended.
 

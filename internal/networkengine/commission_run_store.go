@@ -298,9 +298,8 @@ func validatePlanHashOnly(planHash string) error {
 //     during decoding, so it is indistinguishable afterward from a legitimate
 //     U+FFFD in the input.
 //
-// Neither is reachable from the values this package writes today, which are
-// built from UUIDs, numbers, and fixed enum strings. A caller putting
-// free-form text into Detail would meet them as a Postgres-only insert failure.
+// A caller putting free-form text into Detail would meet them as a
+// Postgres-only insert failure.
 //
 // PlanHash is a third caller with a different reason: it needs "is this one
 // JSON object" as a guard before hashing, and never writes the bytes to

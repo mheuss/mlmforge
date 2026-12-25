@@ -58,7 +58,7 @@ const runStructuresSQL = `SELECT plan_structure_id, name, saved_structure_id, sa
 // The volume can hold an entry for each position, so these columns take only its
 // saved structure ID.
 const structureUseColumns = `s.run_id, s.plan_structure_id, s.name, s.saved_structure_id, s.carried_choice,
-                             (s.carried_not_used->>'saved_structure_id')::uuid`
+                             s.carried_not_used->>'saved_structure_id'`
 
 const structureUseSQL = `SELECT ` + structureUseColumns + `
                          FROM commission_run_structures s
@@ -236,7 +236,7 @@ func scanStructureUse(row pgx.CollectableRow) (uuid.UUID, RunStructure, error) {
 	var s RunStructure
 	var runID, planID uuid.UUID
 	var choice *string
-	var volumeOn *uuid.UUID
+	var volumeOn *string
 	if err := row.Scan(&runID, &planID, &s.Name, &s.SavedID, &choice, &volumeOn); err != nil {
 		return uuid.Nil, RunStructure{}, err
 	}
@@ -244,10 +244,14 @@ func scanStructureUse(row pgx.CollectableRow) (uuid.UUID, RunStructure, error) {
 	if choice == nil {
 		return runID, s, nil
 	}
+	what := carryEntryLabel(s.PlanID) + " saved_structure_id"
 	if volumeOn == nil {
-		return uuid.Nil, RunStructure{}, fmt.Errorf("run %s: carried_not_used of plan structure %s has no saved_structure_id", runID, s.PlanID)
+		return uuid.Nil, RunStructure{}, fmt.Errorf("run %s: carried_not_used: %s is missing or null", runID, what)
 	}
-	s.Carry = &CarryDecision{Choice: CarryChoice(*choice), NotUsed: CarriedVolume{SavedStructureID: *volumeOn}}
+	if err := checkCarryUUID(what, *volumeOn); err != nil {
+		return uuid.Nil, RunStructure{}, fmt.Errorf("run %s: carried_not_used: %w", runID, err)
+	}
+	s.Carry = &CarryDecision{Choice: CarryChoice(*choice), NotUsed: CarriedVolume{SavedStructureID: uuid.MustParse(*volumeOn)}}
 	return runID, s, nil
 }
 

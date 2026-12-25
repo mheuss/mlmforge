@@ -696,10 +696,8 @@ func TestMigrations_RunStructuresFailsOnATableThatHoldsResults(t *testing.T) {
 		SELECT id, 'Team', gen_random_uuid(), 1, '{}' FROM run`)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		for _, table := range []string{"commission_results", "commission_runs"} {
-			_, err := pool.Exec(context.Background(), `DELETE FROM `+table)
-			assert.NoError(t, err, "delete the rows this test inserted in %s", table)
-		}
+		_, err := pool.Exec(context.Background(), `TRUNCATE commission_runs CASCADE`)
+		assert.NoError(t, err, "delete the rows this test inserted")
 		_, dirty, err := m.Version()
 		if assert.NoError(t, err, "read the migration record") && dirty {
 			assert.NoError(t, m.Force(18), "set the migration record to 18, clean")

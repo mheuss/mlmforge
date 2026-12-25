@@ -141,20 +141,31 @@ func TestPostgresRunStore_SavesAndReplacesWithoutReadingCarriedPositions(t *test
 	assert.NoError(t, err)
 }
 
-func TestPostgresSaveResults_ReadsOnlyItsOwnStructure(t *testing.T) {
+func TestPostgresRunStore_AVolumeWithNoSavedStructureIsRefusedForItsOwnStructure(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
 	ctx := context.Background()
 	pool := pgContainer.NewPool(t)
 	store := NewPostgresCommissionRunStore(pool)
-	run, err := store.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
+	in := dropsAndKeeps(t)
+	run, err := store.CreateRun(ctx, "2026-01", in)
 	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `UPDATE commission_run_structures SET carried_not_used = '{}' WHERE plan_structure_id = $1`, string(secondPlanID))
-	require.NoError(t, err)
+	for stored, want := range map[string]string{
+		`{}`:                             "is missing or null",
+		`{"saved_structure_id": null}`:   "is missing or null",
+		`{"saved_structure_id": "tree"}`: "is not a UUID",
+		`{"saved_structure_id": "00000000-0000-0000-0000-000000000000"}`: "is the nil UUID",
+	} {
+		_, err = pool.Exec(ctx, `UPDATE commission_run_structures SET carried_not_used = $2 WHERE plan_structure_id = $1`, string(secondPlanID), stored)
+		require.NoError(t, err)
 
-	assert.NoError(t, store.SaveResults(ctx, run, firstPlanID, nil))
-	assert.ErrorContains(t, store.SaveResults(ctx, run, secondPlanID, nil), "has no saved_structure_id")
+		assert.NoError(t, store.SaveResults(ctx, run, firstPlanID, nil), stored)
+		assert.ErrorContains(t, store.SaveResults(ctx, run, secondPlanID, nil), want, stored)
+		_, err = store.ReplaceRun(ctx, run, in)
+		assert.ErrorContains(t, err, want, stored)
+		assert.ErrorContains(t, err, run.String(), stored)
+	}
 }
 
 func TestPostgresRunStore_AFailedComparisonNamesTheCall(t *testing.T) {

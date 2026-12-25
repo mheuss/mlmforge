@@ -1351,6 +1351,31 @@ What `WriteResult` carries:
 - `Warnings`, what the write observed and carried on past, in order: load fallbacks and snapshot outcomes.
 - `ReleaseErr`, set on every path after the lock is taken, including when the write returns an error.
 
+### The core that writers share
+
+`TreeWriter` embeds `writerCore`, which holds the parts of a write that any event-sourced structure needs. A `structureKind` supplies the rest. `treeKind` is the tree's.
+
+| The core does | The kind supplies |
+|---|---|
+| Takes the lock and reports its release error | The noun its messages use. That noun also starts the stream name |
+| Builds the structure from a snapshot or the stream, and compares it with the rows | The rows, the check on them, the create call, and both comparisons |
+| Replays the stream and skips rejected events | The event types it knows, and each one's engine call |
+| Redelivers a saved event, appends, and projects | The projection of one event |
+| Takes a snapshot every 1,000 events | The type a snapshot records |
+| Stores a refusal | `refusalToStore` and the refusal's stream. `refusalToStore` reads the code and message out of the error. A write whose refusals are stored brings its own refusal event, through `refusalSource` |
+| Rejects a stuck event | The types that can be rejected, and which errors show an event cannot apply |
+
+To add a kind:
+
+1. Write its `kindFacts`, its `structureKind` and its `replayKind`.
+2. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. Another kind may accept it.
+3. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `supportedTreeTypes`. That list also decides what a tree may be. Give the store a list of its own.
+4. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
+5. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
+6. Expect the lockers' errors and the memory snapshot store's errors to say "tree". Their text is the same for every kind.
+
+Some shared errors keep tree names, such as `TreeLockWaitError` and its `TreeID` field. Each of those has a private noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when the core builds one without it.
+
 ### Loading through the writer
 
 `tree load` calls `TreeWriter.Load`. It takes the tree's lock and runs the same fence as a write. When the stream's last version is the projected version plus one, it redelivers that event through `HandleEvent`. When the stream ends with a rejection one or two past the store, it refuses with `RejectionPendingError` instead (HEU-850). When they are equal it redelivers nothing, so a load with nothing behind prints what it printed before HEU-777. After a redelivery it reads the projected version again and reports it when the redelivery did not advance it. The node count is the active row count from the load's read when nothing was redelivered, and a fresh read when something was. `LoadResult` carries `Warnings` the same way `WriteResult` does.
@@ -1369,7 +1394,7 @@ Every load builds the tree in the engine from the tree's events, not from `tree_
 - The store preflight still runs over the rows first, and still blocks the load with `TreeLoadRejectedError`. It is the only check on the rows themselves.
 - With a usable snapshot, the load restores it and replays the events after it through the projected version. Otherwise it replays the whole stream. Replay stops at the projected version. `catchUp` keeps the stream's last event.
 - Replay skips an event when the next event is a rejection naming it. Only a rejection at or below the projected version counts. One at the projected version plus one is a pending rejection, as before.
-- Replay never calls `HandleEvent` and never writes the store. HEU-789 stays parked while only `TreeWriter` calls `HandleEvent`. `TestHandleEventGuardHoldsOnTheModule` fails when a non-test file other than `tree_writer.go` refers to `HandleEvent` (HEU-1108).
+- Replay never calls `HandleEvent` and never writes the store. HEU-789 stays parked while only `tree_writer.go` calls `HandleEvent`. `TestHandleEventGuardHoldsOnTheModule` fails when a non-test file other than `tree_writer.go` refers to `HandleEvent` (HEU-1108).
 - After the build, the load compares the engine's root and downline with the rows on user, depth and enrollment second. It does not compare parent, position or sponsor, and it does not read the holding tank.
 - On the snapshot path, an engine refusal during restore or replay drops the structure. So does a mismatch. The load then deletes the snapshot and replays the whole stream. It reports one warning. On the full path, either fails the load with `TreeReplayError` and attempts no drop. A transport or context failure fails the load with `TreeReplayError` and attempts no drop. So does a restore refused with `TREE_EXISTS`, because the load did not build that structure.
 - The load deletes a snapshot and warns when any of these hold. The snapshot is above the projected version. It is of another tree type. Its bytes are not valid JSON. The next event is a rejection naming its version.
@@ -1389,7 +1414,7 @@ Every load builds the tree in the engine from the tree's events, not from `tree_
 A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both errors to every `errors.As` call down the chain. A dispatch written for one error type finds it inside the wrapper too.
 
 - HEU-297 found this the hard way. A fence refusal was wrapped beside the failed build so the operator would see both. `rejectionEvidence` then found the build's preflight `TreeLoadRejectedError` inside the wrapper and counted it as evidence. `Reject` appended a rejection through the fence.
-- Before adding a wrapper that carries a second error, list every `errors.As` dispatch the chain can reach. For the load error types, today that means `rejectionEvidence`, `treeLoadRetryable` and `treeLoadFailureMessage`. Confirm each one handles the wrapper on purpose.
+- Before adding a wrapper that carries a second error, list every `errors.As` dispatch the chain can reach. For the load error types, today that includes `rejectionEvidence`, each kind's `cannotApply`, `snapshotFallsBack`, `dropBuilt`, `treeLoadRetryable` and `treeLoadFailureMessage`. Confirm each one handles the wrapper on purpose.
 - A wrapper that carries a build failure is never reject evidence. `rejectionEvidence` gives each such type its own early "no evidence" return, with a test. `RefusedAfterFailedBuildError` and the drop-stage `TreeReplayError` have one.
 - One replay-stage `TreeReplayError` is evidence. It is replay refusing the stream's last event with a code in `rejectionRefusalCodes`, when that event is a `node_placed` (HEU-930). The rule reads the outermost `TreeReplayError`. A drop-stage wrapper around a replay refusal is therefore never evidence. A rejection tombstones the row that placement committed. A removal is excluded, because a rejection cannot undo a removal the store applied.
 
@@ -1436,6 +1461,61 @@ The `TestStreamlineParity_*` tests compare the policy with the engine's old stre
 - The planner gives a refused step a code only when the request can cause that refusal. An allowance change or a first join can cause `STREAM_IDS_EXHAUSTED`. A join that names a closed stream can cause `STREAM_NOT_FOUND`. Any other refused step keeps no code. The request did not cause it.
 - The planner also has a code ready for `TOO_MANY_STREAMS_OPENED` on an allowance change. `maxStreamAllowance` refuses the request before that can happen.
 - `plan_not_accepted` is the code for step rules that no request can break. `EMPTY_LIST` and `STREAM_ID_NOT_NEXT` are two of them. Nothing returns the code yet.
+
+## Board Rules Live In Go
+
+`resolveBoardPolicy` returns the rules for a board plan's recorded settings (MLM-1235). `boardPlanner` turns a join, a leave, a compression, a dissolve or a single cycle into steps. It reads the boards once and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
+
+The planner needs a structure that holds no settings. Create it with `CreateChangeSetBoardPlan`. Nothing saves the settings or calls the planner yet.
+
+| Rule | Where |
+|---|---|
+| Which board a person sits on | `SeatChooser` |
+| How a full board splits | `BoardPolicy.Split` |
+| Whether a cycled person returns | `BoardPolicy.ReturnAfterCycle` |
+| How many cycles deep one chain can go | `BoardPolicy.MaxCascadeDepth` |
+| Whether the number of boards allows a dissolve | `BoardPolicy.CheckDissolve` |
+| Who is seated after a dissolve | `BoardPolicy.AfterDissolve` |
+
+One `SeatChooser` seats joiners, returning people and the people of a dissolved board.
+
+`SponsorLines` gives the people above someone who are still in the sponsor tree, nearest first. One change uses one `SponsorLines`. It opens its transaction on the first read, reads each person once, and is closed before the engine check. A read after that is an error.
+
+- `LinesOf` starts a seated person's line at the sponsor recorded when they joined. `RecordedSponsors` gives that sponsor. A seated person it leaves out is an error, unless `JoinerLine` gave their line first.
+- `JoinerLine` starts a joiner's line at the sponsor the tree holds. It is an error for a person who already has a line from their recorded sponsor.
+
+**Every new board needs an ID the structure has never used.**
+
+The engine can refuse only an ID that a board holds now. `newBoardPlanner` gives each new board a random ID.
+
+A board that fills at the cascade limit stays full. The next join, leave or compression cycles it. So does a dissolve of another board. A dissolve of the full board itself is refused. A single cycle takes only the oldest full board.
+
+A refusal carries its code from where the policy or the planner makes it. An engine check that refuses a plan keeps no code.
+
+### Board rule tests
+
+`TestBoardHistories_KeepEveryoneSeatedOnce` runs random requests under every setting. It checks that the right people are seated, each on one board. `TestBoardHistories_EndWithTheExpectedBoards` runs fixed requests and compares the boards they end with.
+
+`TestBoardParity_*` runs the same requests through the policy and the engine's old board ops. The two seat people differently on purpose in two places. The parity tests leave both out:
+
+| Rule | Old ops | Go policy | In the parity tests |
+|---|---|---|---|
+| Where a returning person looks for a seat, with `sponsor_board` seating | Only at their recorded sponsor | Up their sponsor line, to the nearest person with a seat | The policy stops at the recorded sponsor |
+| When and where a dissolved board's people sit again | At the next join, on the oldest board with room | In the same change, on the board `SeatChooser` picks | The policy seats nobody. The history ends there |
+
+Both sides use the oldest board with room when the sponsor line gives no seat.
+
+The Go side also refuses some requests the old ops accept:
+
+- A dissolve of the last board. The parity tests expect that refusal.
+- A join from someone outside the sponsor tree. The parity tests never send one.
+- A change whose steps and cycles take more than 32 MiB of JSON. The parity tests never reach it.
+
+The old ops have no single cycle. So the parity tests never run one. The history tests do. They also cover the two differences in the table.
+
+The parity tests go when the old ops go. The history tests stay.
+
+When you change a rule, add a fixed case for it. A case both sides agree on goes in `fixedBoardHistories`. Any other goes in `goOnlyBoardHistories`. Add a new setting value to `everyBoardSettings`. Both random tests read it. If the old ops lack a value, keep it out of the parity tests.
 
 ## Looking Up One Person
 

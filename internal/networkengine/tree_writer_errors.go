@@ -27,11 +27,12 @@ type CatchUpFailedError struct {
 	Version int64
 	Type    string
 	Err     error
+	noun    structureNoun
 }
 
 func (e *CatchUpFailedError) Error() string {
 	return fmt.Sprintf("redelivering event %s (%s) at version %d in stream %s returned: %v; nothing was appended",
-		e.EventID, e.Type, e.Version, TreeStreamName(e.TreeID), e.Err)
+		e.EventID, e.Type, e.Version, e.noun.stream(e.TreeID), e.Err)
 }
 
 func (e *CatchUpFailedError) Unwrap() error { return e.Err }
@@ -60,11 +61,12 @@ type TreeLockWaitError struct {
 	TreeID string
 	Waited time.Duration
 	Err    error
+	noun   structureNoun
 }
 
 func (e *TreeLockWaitError) Error() string {
-	return fmt.Sprintf("waited %s for the lock on tree %s and did not acquire it; the locker returned: %v",
-		e.Waited, e.TreeID, e.Err)
+	return fmt.Sprintf("waited %s for the lock on %s %s and did not acquire it; the locker returned: %v",
+		e.Waited, e.noun, e.TreeID, e.Err)
 }
 
 func (e *TreeLockWaitError) Unwrap() error { return e.Err }
@@ -74,11 +76,12 @@ func (e *TreeLockWaitError) Unwrap() error { return e.Err }
 type ProjectionMissingError struct {
 	TreeID      string
 	LastVersion int64
+	noun        structureNoun
 }
 
 func (e *ProjectionMissingError) Error() string {
-	return fmt.Sprintf("tree %s has no projection row and stream %s ends at version %d; nothing was appended",
-		e.TreeID, TreeStreamName(e.TreeID), e.LastVersion)
+	return fmt.Sprintf("%s %s has no projection row and stream %s ends at version %d; nothing was appended",
+		e.noun, e.TreeID, e.noun.stream(e.TreeID), e.LastVersion)
 }
 
 // StreamMovedError reports a stream whose last version is neither the tree's
@@ -90,15 +93,16 @@ type StreamMovedError struct {
 	LoadedVersion int64
 	LastVersion   int64
 	NoLoad        bool
+	noun          structureNoun
 }
 
 func (e *StreamMovedError) Error() string {
 	if e.NoLoad {
-		return fmt.Sprintf("tree %s has projected version %d, and stream %s ends at version %d; nothing was appended",
-			e.TreeID, e.LoadedVersion, TreeStreamName(e.TreeID), e.LastVersion)
+		return fmt.Sprintf("%s %s has projected version %d, and stream %s ends at version %d; nothing was appended",
+			e.noun, e.TreeID, e.LoadedVersion, e.noun.stream(e.TreeID), e.LastVersion)
 	}
-	return fmt.Sprintf("tree %s had projected version %d before its load, and stream %s ends at version %d; nothing was appended",
-		e.TreeID, e.LoadedVersion, TreeStreamName(e.TreeID), e.LastVersion)
+	return fmt.Sprintf("%s %s had projected version %d before its load, and stream %s ends at version %d; nothing was appended",
+		e.noun, e.TreeID, e.LoadedVersion, e.noun.stream(e.TreeID), e.LastVersion)
 }
 
 // RejectionPendingError reports a stream that ends with a rejection the store
@@ -111,6 +115,7 @@ type RejectionPendingError struct {
 	Projected       int64
 	Found           bool  // the tree has a projection row
 	LoadErr         error // the load's error, when the load also failed
+	noun            structureNoun
 }
 
 func (e *RejectionPendingError) Error() string {
@@ -118,9 +123,10 @@ func (e *RejectionPendingError) Error() string {
 	if !e.Found {
 		seen = "has no projection row"
 	}
-	msg := fmt.Sprintf("stream %s ends with rejection %s at version %d of event %s, and tree %s %s; "+
-		"nothing was appended. Run mlmforge tree reject-event --tree-id %s --event-id %s --admin-id <uuid> --reason <text> again to project it",
-		TreeStreamName(e.TreeID), e.RejectionID, e.Version, e.RejectedEventID, e.TreeID, seen, e.TreeID, e.RejectedEventID)
+	msg := fmt.Sprintf("stream %s ends with rejection %s at version %d of event %s, and %s %s %s; "+
+		"nothing was appended. Run mlmforge %s reject-event --%s-id %s --event-id %s --admin-id <uuid> --reason <text> again to project it",
+		e.noun.stream(e.TreeID), e.RejectionID, e.Version, e.RejectedEventID, e.noun, e.TreeID, seen,
+		e.noun, e.noun, e.TreeID, e.RejectedEventID)
 	if e.LoadErr != nil {
 		msg += ". The load before this check returned: " + e.LoadErr.Error()
 	}

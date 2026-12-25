@@ -259,7 +259,7 @@ Where another consequence says JSONB, read it as the plan document.
 **Decision:** Commission runs and their records are immutable. Mid-period plan changes are handled differently based on payout state.
 
 **Commission run data model:**
-- Every commission run records the period, plan version, and status.
+- Every commission run records the period, plan version, and status. It also records the saved structure that each plan structure used (ADR-030).
 - Every commission record traces back to the run that produced it via `run_id`.
 - Runs have a `superseded_by` field linking a voided run to its replacement.
 
@@ -276,6 +276,7 @@ Where another consequence says JSONB, read it as the plan document.
 - Voided runs are archived, never deleted. Full history is preserved.
 - Adjustment records make mid-period changes transparent and auditable.
 - Negative adjustments (clawbacks) are operationally sensitive. Admin UI must surface clear warnings before triggering scenario 3.
+- A rerun pays on the saved structures that the period's earlier runs recorded. A caller has to accept any difference (ADR-030).
 - The engine remains pure. It runs config + events → results. Voiding, re-running, and delta calculation are Go application layer responsibilities.
 - Period lag serves as a natural safety net. Most mid-period corrections land in scenario 2, not scenario 3.
 
@@ -595,14 +596,18 @@ Built now:
 - Two plan structures may use one saved structure. The plan's settings decide which ones pay there.
 - `StructureLinker` reads what a saved structure is from its events. The link stores the kind. A saved structure never changes kind.
 - `StructureResolver` finds the saved structure for each structure of a plan. It refuses a kind that the plan structure's type cannot use.
-- **A pay run takes its set from `ForRun`, and never from `Linked()`.** Both return the same type. `Linked()` can leave out a structure. A run that skips the missing entries pays the rest and reports no error.
+- **A commission run takes its set from `ForRun`, and never from `Linked()`.** `Linked()` can leave out a structure. A run that skips the missing entries pays the rest and reports no error. `ForRun` returns its own type, `RunSet`. The run store takes no other. A calculation call still takes either set, so its caller has to use the run's.
 - Rank evaluation takes `Linked()`.
+- A run records the saved structure and the name of each plan structure. A rank evaluation records the saved structure. Doing either again on another saved structure is refused until the caller accepts it. The system cannot tell a corrected link from a move to a new tree, so a person says.
+- Results and carried volume are keyed by plan structure ID. A rename changes neither.
+- Volume carried on another saved structure needs a choice, `keep` or `drop`. The run saves the choice and the volume it did not use.
 - Only the resolver may build a set. A test fails when another non-test file names the set's constructor or its field.
 - A plan with a streamline or a board plan structure cannot start a run yet. The linker reads trees only.
 - Nothing can tell that a link names the wrong tree of the right kind. The stored person and reason are the record of who chose it.
 - No command and no API makes a link yet.
-- Nothing checks carried volume or an earlier run against a replaced link yet (MLM-774).
 - **Rolling back migration 000018 deletes every link and its history.** Someone has to make the links again before a plan can pay.
+- **Rolling back migration 000019 deletes the record of which saved structure each run used, and any carried volume a run left unused.**
+- Migration 000019 fails on a database that holds commission results. It changes nothing there. Someone has to decide what those rows belong to.
 
 ---
 

@@ -30,12 +30,13 @@ type TreeReplayError struct {
 	Observed         string
 	Mismatch         string
 	Err              error
+	noun             structureNoun
 }
 
 func (e *TreeReplayError) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "build tree %s at stage %s: reached version %d of projected version %d",
-		e.TreeID, e.Stage, e.ReachedVersion, e.ProjectedVersion)
+	fmt.Fprintf(&b, "build %s %s at stage %s: reached version %d of projected version %d",
+		e.noun, e.TreeID, e.Stage, e.ReachedVersion, e.ProjectedVersion)
 	if e.FailedVersion > 0 && e.FailedEventID != "" {
 		fmt.Fprintf(&b, "; event %s at version %d of type %s failed", e.FailedEventID, e.FailedVersion, e.FailedType)
 	} else if e.FailedVersion > 0 {

@@ -21,7 +21,7 @@ type kindFacts struct {
 	noun      structureNoun
 	idField   string          // the payload field that holds the structure's ID
 	rejection string          // the event type that rejects the event before it
-	known     map[string]bool // the event types catch-up redelivers and replay reads
+	known     map[string]bool // the event types this kind supports
 }
 
 // rejectedEvent is the event a rejection names.

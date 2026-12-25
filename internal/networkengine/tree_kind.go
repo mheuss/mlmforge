@@ -8,7 +8,7 @@ var treeFacts = kindFacts{
 	known:     treeEventTypes,
 }
 
-// treeEventTypes are the event types catch-up redelivers.
+// treeEventTypes are the event types a tree supports.
 var treeEventTypes = map[string]bool{
 	EventTypeRootAdded:        true,
 	EventTypeNodePlaced:       true,

@@ -49,6 +49,9 @@ type boxEngine struct {
 func newBoxEngine() *boxEngine { return &boxEngine{boxes: map[string][]string{}} }
 
 func (e *boxEngine) add(id, item string) error {
+	if _, held := e.boxes[id]; !held {
+		return fmt.Errorf("the engine holds no box %s", id)
+	}
 	if len(e.boxes[id]) == 3 {
 		return errBoxFull
 	}
@@ -76,6 +79,9 @@ func (b boxReplay) apply(_ context.Context, r *replayer, ev platform.Event) erro
 	}
 	if err := r.checkID(ev, p.BoxID); err != nil {
 		return err
+	}
+	if ev.Type == boxCreated {
+		b.engine.boxes[r.id] = nil
 	}
 	if ev.Type == boxChanged {
 		if err := b.engine.add(r.id, p.Item); err != nil {

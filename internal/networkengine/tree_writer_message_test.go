@@ -267,6 +267,19 @@ func TestReplayStreamMessages(t *testing.T) {
 
 		require.EqualError(t, err, failed(placed, 1, fmt.Sprintf("engine apply_change for %s: boom", writerChild)))
 	})
+	t.Run("a rejection for another tree", func(t *testing.T) {
+		env := newReplayEnv(t)
+		placed := env.place(t, writerChild)
+		other := uuid.NewString()
+		rejection := appendDirect(t, env.events, EventTypeEventRejected, EventRejectedPayload{TreeID: other,
+			RejectedEventID: placed.ID, RejectedVersion: placed.Version, RejectedType: placed.Type, Reason: testReason})
+
+		_, err := env.replay(1, 3)
+
+		require.EqualError(t, err, fmt.Sprintf("build tree %[1]s at stage replay: reached version 1 of projected version 3; "+
+			"event %[2]s at version 3 of type tree.event_rejected failed; expected tree_id %[1]s; observed tree_id %[3]s",
+			writerTree, rejection.ID, other))
+	})
 	t.Run("a tank drop on a unilevel stream", func(t *testing.T) {
 		env := newReplayEnv(t)
 		drop := appendDirect(t, env.events, EventTypeTankEntryDropped,

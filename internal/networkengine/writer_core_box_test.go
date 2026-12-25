@@ -50,6 +50,7 @@ type boxStore struct {
 	// goodReads is how many reads succeed before readErr.
 	goodReads int
 	rowsErr   error
+	countErr  error
 }
 
 func (s *boxStore) ProjectedVersion(_ context.Context, id string) (int64, bool, error) {
@@ -80,6 +81,10 @@ func (k boxKind) storedRows(ctx context.Context, id string) (int64, bool, []stri
 func (k boxKind) checkRows(string, string, []string) error { return k.store.rowsErr }
 
 func (k boxKind) size(rows []string) int { return len(rows) }
+
+func (k boxKind) countRows(context.Context, string) (int, error) {
+	return len(k.store.items), k.store.countErr
+}
 
 func (k boxKind) snapshotType(string) string { return boxShape }
 

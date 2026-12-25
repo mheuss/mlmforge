@@ -47,6 +47,9 @@ type kindFacts struct {
 	idField   string          // the payload field that holds the structure's ID
 	rejection string          // the event type that rejects the event before it
 	known     map[string]bool // the event types this kind supports
+	stored    map[string]bool // the policy codes whose refusals are stored
+	// refusalStream names the stream a structure's refusals are stored on.
+	refusalStream func(id string) string
 }
 
 // rejectedEvent is the event a rejection names.
@@ -67,6 +70,8 @@ type structureKind[S, R any] interface {
 	checkRows(id string, shape S, rows R) error
 	// size returns how many active rows rows holds.
 	size(rows R) int
+	// countRows reads how many active rows the store holds.
+	countRows(ctx context.Context, id string) (int, error)
 	// snapshotType returns the type a snapshot of shape records.
 	snapshotType(shape S) string
 	// create creates the empty structure shape describes in the engine.
@@ -90,6 +95,11 @@ type structureKind[S, R any] interface {
 	project(ctx context.Context, shape S, event platform.Event) error
 }
 
+// refusalSource builds the event that records a refusal.
+type refusalSource interface {
+	refusalEvent(ctx context.Context, id string, refusal *PolicyRefusal) (platform.NewEvent, error)
+}
+
 // writerCore appends one kind of structure's events and projects them, one
 // structure at a time.
 type writerCore[S, R any] struct {
@@ -100,6 +110,159 @@ type writerCore[S, R any] struct {
 	locker    TreeLocker
 	lockWait  time.Duration
 	kind      structureKind[S, R]
+}
+
+// writeCheck returns why a write would not apply, or nil.
+type writeCheck func(ctx context.Context) error
+
+// structureWrite is one operation, ready for the locked part of the write.
+type structureWrite[S any] struct {
+	id    uuid.UUID
+	shape S
+	// build returns the event to append and the check to make first, for the
+	// shape the write goes ahead with. It runs before the structure is loaded.
+	build func(shape S) (platform.NewEvent, writeCheck, error)
+	// plan stands in for build in a write decided from the loaded structure. It
+	// runs after catch-up.
+	plan func(ctx context.Context, shape S) (platform.NewEvent, writeCheck, error)
+	// underLock, when set, returns the shape the write goes ahead with in place
+	// of shape.
+	underLock func(ctx context.Context) (S, error)
+	// beforeAppend, when set, is given the event once its check has passed. Its
+	// error stops the append.
+	beforeAppend func(event platform.NewEvent) error
+	// refusal, when set, is what to record when plan or the check refuses the
+	// write with a code that is recorded.
+	refusal refusalSource
+}
+
+// write runs the locked part of a write.
+func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (result WriteResult, err error) {
+	id := op.id.String()
+	stream := c.kind.facts().noun.stream(id)
+	result.Stream = stream
+
+	unlock, err := c.lock(ctx, op.id)
+	if err != nil {
+		return result, err
+	}
+	defer func() {
+		result.ReleaseErr = unlock()
+	}()
+	defer func() {
+		err = c.dropUnusable(ctx, id, err)
+		result.ProjectionErr = c.dropUnusable(ctx, id, result.ProjectionErr)
+	}()
+
+	shape := op.shape
+	if op.underLock != nil {
+		if shape, err = op.underLock(ctx); err != nil {
+			return result, err
+		}
+	}
+	var event platform.NewEvent
+	var check writeCheck
+	if op.build != nil {
+		if event, check, err = op.build(shape); err != nil {
+			return result, err
+		}
+	}
+	prep, err := c.prepare(ctx, id, shape)
+	result.Warnings = prep.warnings
+	if err != nil {
+		return result, err
+	}
+	loaded, found, last := prep.loaded, prep.found, prep.last
+	var expected int64
+	if last != nil {
+		expected = last.Version
+		if result.CaughtUp, err = c.catchUp(ctx, id, stream, shape, *last, loaded, found); err != nil {
+			return result, err
+		}
+	}
+	if op.plan != nil {
+		if event, check, err = op.plan(ctx, shape); err != nil {
+			result.Refusal, err = c.recordRefusal(ctx, id, op.refusal, codePolicyRefusal(err))
+			return result, err
+		}
+	}
+	if err := check(ctx); err != nil {
+		result.Refusal, err = c.recordRefusal(ctx, id, op.refusal, codePolicyRefusal(err))
+		return result, err
+	}
+	if op.beforeAppend != nil {
+		if err := op.beforeAppend(event); err != nil {
+			return result, fmt.Errorf("%w; nothing was appended", err)
+		}
+	}
+	version, err := c.append(ctx, stream, expected, event)
+	if err != nil {
+		return result, err
+	}
+	result.EventID, result.Version = event.ID, version
+	result.ProjectionErr = c.project(ctx, stream, shape, event.ID, version)
+	if result.ProjectionErr != nil {
+		result.Observed = c.observe(ctx, id)
+	} else if version-prep.snapshotVersion >= snapshotInterval {
+		result.Warnings = append(result.Warnings, c.maybeSnapshot(ctx, id, shape, version, prep)...)
+	}
+	return result, nil
+}
+
+// structureLoad is one load, ready for its locked part.
+type structureLoad[S any] struct {
+	id    uuid.UUID
+	shape S
+	// underLock, when set, returns the shape the load goes ahead with in place
+	// of shape.
+	underLock func(ctx context.Context) (S, error)
+}
+
+// load builds the structure under its lock, and brings its store level with its
+// stream when the store is one event behind. It leaves the result's ID unset.
+func (c *writerCore[S, R]) load(ctx context.Context, op structureLoad[S]) (result LoadResult, err error) {
+	id, noun := op.id.String(), c.kind.facts().noun
+	unlock, err := c.lock(ctx, op.id)
+	if err != nil {
+		return result, err
+	}
+	defer func() {
+		result.ReleaseErr = unlock()
+	}()
+	defer func() { err = c.dropUnusable(ctx, id, err) }()
+	shape := op.shape
+	if op.underLock != nil {
+		if shape, err = op.underLock(ctx); err != nil {
+			return result, err
+		}
+	}
+
+	prep, err := c.prepare(ctx, id, shape)
+	result.Warnings = prep.warnings
+	if err != nil {
+		return result, err
+	}
+	loaded, found, last := prep.loaded, prep.found, prep.last
+	if last == nil || last.Version != loaded+1 {
+		result.Nodes = prep.nodes
+		return result, nil
+	}
+	if result.CaughtUp, err = c.catchUp(ctx, id, noun.stream(id), shape, *last, loaded, found); err != nil {
+		return result, err
+	}
+	after, afterFound, err := c.versions.ProjectedVersion(ctx, id)
+	if err != nil {
+		return result, fmt.Errorf("read the projected version of %s %s after redelivering version %d: %w",
+			noun, id, last.Version, err)
+	}
+	result.ProjectedAfter = &ProjectionObservation{Version: after, Found: afterFound}
+	nodes, err := c.kind.countRows(ctx, id)
+	if err != nil {
+		return result, fmt.Errorf("read the active rows of %s %s after redelivering version %d: %w",
+			noun, id, last.Version, err)
+	}
+	result.Nodes = nodes
+	return result, nil
 }
 
 // storeReadError is a failed store read, carrying what was being read.

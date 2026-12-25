@@ -9,10 +9,12 @@ import (
 
 // treeFacts are the fixed facts about a tree.
 var treeFacts = kindFacts{
-	noun:      treeNoun,
-	idField:   "tree_id",
-	rejection: EventTypeEventRejected,
-	known:     treeEventTypes,
+	noun:          treeNoun,
+	idField:       "tree_id",
+	rejection:     EventTypeEventRejected,
+	known:         treeEventTypes,
+	stored:        recordedRefusalCodes,
+	refusalStream: RefusalStreamName,
 }
 
 // treeEventTypes are the event types a tree supports.
@@ -45,6 +47,11 @@ func (k treeKind) checkRows(tree string, shape treeShape, rows []TreeNodeRow) er
 }
 
 func (k treeKind) size(rows []TreeNodeRow) int { return len(rows) }
+
+func (k treeKind) countRows(ctx context.Context, tree string) (int, error) {
+	rows, err := k.store.GetByTree(ctx, tree)
+	return len(rows), err
+}
 
 func (k treeKind) snapshotType(shape treeShape) string { return shape.treeType }
 

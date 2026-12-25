@@ -61,55 +61,21 @@ type refusalRecord struct {
 	enrollment func(ctx context.Context) (sponsor string, at time.Time, err error)
 }
 
-// recordRefusal stores the refusal err carries when its code is one that is
-// stored. It returns where the refusal is, and the error to report.
-func (w *TreeWriter) recordRefusal(ctx context.Context, tree string, record *refusalRecord, err error) (*RecordedRefusal, error) {
-	var refusal *PolicyRefusal
-	if record == nil || !errors.As(err, &refusal) || !recordedRefusalCodes[refusal.Code] {
-		return nil, err
-	}
-	stream := RefusalStreamName(tree)
-	// The refusal is already decided, so its record must not end with the
-	// caller's context.
-	saveCtx, cancel := detachedWrite(ctx)
-	defer cancel()
-	event, eventErr := newRefusalEvent(saveCtx, tree, record, refusal)
-	if eventErr != nil {
-		return nil, &RefusalNotRecordedError{Stream: stream, Refusal: err, SaveErr: eventErr}
-	}
-	recorded := &RecordedRefusal{Stream: stream, EventID: event.ID}
-	appendErr := w.events.Append(saveCtx, stream, -1, []platform.NewEvent{event})
-	if appendErr == nil {
-		return recorded, err
-	}
-	readCtx, cancelRead := detachedRead(ctx)
-	defer cancelRead()
-	stored, readErr := w.events.ReadStream(readCtx, stream, 1, 0)
-	if readErr == nil {
-		for _, ev := range stored {
-			if sameUUID(ev.ID, event.ID) {
-				return recorded, err
-			}
-		}
-	}
-	return nil, &RefusalNotRecordedError{Stream: stream, EventID: event.ID, Refusal: err, SaveErr: appendErr, ReadErr: readErr}
-}
-
-// newRefusalEvent builds the event that records refusal, with the request's ID
-// as its own.
-func newRefusalEvent(ctx context.Context, tree string, record *refusalRecord, refusal *PolicyRefusal) (platform.NewEvent, error) {
-	id, err := parseActorUUID("request_id", record.requestID)
+// refusalEvent builds the event that records refusal, with the request's ID as
+// its own.
+func (r *refusalRecord) refusalEvent(ctx context.Context, tree string, refusal *PolicyRefusal) (platform.NewEvent, error) {
+	id, err := parseActorUUID("request_id", r.requestID)
 	if err != nil {
 		return platform.NewEvent{}, err
 	}
-	sponsor, at, err := record.enrollment(ctx)
+	sponsor, at, err := r.enrollment(ctx)
 	if err != nil {
 		return platform.NewEvent{}, err
 	}
 	event, err := newTreeEvent(EventTypePlacementRefused, PlacementRefusedPayload{
-		TreeID: tree, UserID: record.user, SponsorID: sponsor, EnrolledAt: at,
-		Operation: record.operation, Code: refusal.Code, Message: refusal.Message,
-	}, record.meta)
+		TreeID: tree, UserID: r.user, SponsorID: sponsor, EnrolledAt: at,
+		Operation: r.operation, Code: refusal.Code, Message: refusal.Message,
+	}, r.meta)
 	event.ID = id
 	return event, err
 }

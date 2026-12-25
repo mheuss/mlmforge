@@ -420,9 +420,6 @@ func spilloverSlot(steps []ChangeStep) (string, *int, error) {
 	return *steps[0].ParentID, steps[0].Position, nil
 }
 
-// writeCheck returns why a write would not apply, or nil.
-type writeCheck func(ctx context.Context) error
-
 // checkChange returns a check that steps would apply to tree. A refused step
 // gets its code from codes.
 func (w *TreeWriter) checkChange(tree string, steps []ChangeStep, codes map[string]RefusalCode) writeCheck {
@@ -774,75 +771,24 @@ type writeSpec struct {
 }
 
 // write runs the locked part of a write.
-func (w *TreeWriter) write(ctx context.Context, spec writeSpec) (result WriteResult, err error) {
-	tree := spec.treeID.String()
-	stream := TreeStreamName(tree)
-	result.Stream = stream
-
-	unlock, err := w.lock(ctx, spec.treeID)
-	if err != nil {
-		return result, err
+func (w *TreeWriter) write(ctx context.Context, spec writeSpec) (WriteResult, error) {
+	var placed *Placement
+	op := structureWrite[treeShape]{
+		id: spec.treeID, shape: spec.shape, build: spec.build, plan: spec.plan, underLock: spec.underLock,
+		beforeAppend: func(event platform.NewEvent) (err error) {
+			placed, err = placementIn(event)
+			return err
+		},
 	}
-	defer func() {
-		result.ReleaseErr = unlock()
-	}()
-	defer func() {
-		err = w.dropUnusable(ctx, tree, err)
-		result.ProjectionErr = w.dropUnusable(ctx, tree, result.ProjectionErr)
-	}()
-
-	shape := spec.shape
-	if spec.underLock != nil {
-		if shape, err = spec.underLock(ctx); err != nil {
-			return result, err
-		}
+	// A nil record stored in the interface field would not compare equal to nil.
+	if spec.refusal != nil {
+		op.refusal = spec.refusal
 	}
-	var event platform.NewEvent
-	var check writeCheck
-	if spec.build != nil {
-		if event, check, err = spec.build(shape); err != nil {
-			return result, err
-		}
+	result, err := w.writerCore.write(ctx, op)
+	if result.EventID != "" {
+		result.Placed = placed
 	}
-	prep, err := w.prepare(ctx, tree, shape)
-	result.Warnings = prep.warnings
-	if err != nil {
-		return result, err
-	}
-	loaded, found, last := prep.loaded, prep.found, prep.last
-	var expected int64
-	if last != nil {
-		expected = last.Version
-		if result.CaughtUp, err = w.catchUp(ctx, tree, stream, shape, *last, loaded, found); err != nil {
-			return result, err
-		}
-	}
-	if spec.plan != nil {
-		if event, check, err = spec.plan(ctx, shape); err != nil {
-			result.Refusal, err = w.recordRefusal(ctx, tree, spec.refusal, codePolicyRefusal(err))
-			return result, err
-		}
-	}
-	if err := check(ctx); err != nil {
-		result.Refusal, err = w.recordRefusal(ctx, tree, spec.refusal, codePolicyRefusal(err))
-		return result, err
-	}
-	placed, err := placementIn(event)
-	if err != nil {
-		return result, fmt.Errorf("%w; nothing was appended", err)
-	}
-	version, err := w.append(ctx, stream, expected, event)
-	if err != nil {
-		return result, err
-	}
-	result.EventID, result.Version, result.Placed = event.ID, version, placed
-	result.ProjectionErr = w.project(ctx, stream, shape, event.ID, version)
-	if result.ProjectionErr != nil {
-		result.Observed = w.observe(ctx, tree)
-	} else if version-prep.snapshotVersion >= snapshotInterval {
-		result.Warnings = append(result.Warnings, w.maybeSnapshot(ctx, tree, shape, version, prep)...)
-	}
-	return result, nil
+	return result, err
 }
 
 // placementIn returns the place a node_placed event records, or nil for any
@@ -860,60 +806,29 @@ func placementIn(event platform.NewEvent) (*Placement, error) {
 
 // Load loads the tree, and brings its store level with its stream when the
 // store is one event behind.
-func (w *TreeWriter) Load(ctx context.Context, r LoadRequest) (result LoadResult, err error) {
+func (w *TreeWriter) Load(ctx context.Context, r LoadRequest) (LoadResult, error) {
 	treeID, err := parseRequestID("tree_id", r.TreeID)
 	if err != nil {
-		return result, err
+		return LoadResult{}, err
 	}
 	tree := treeID.String()
-	result.TreeID = tree
 	stream := TreeStreamName(tree)
 
 	shape, found, err := w.loadShape(ctx, tree, stream, r)
 	if err != nil {
-		return result, err
+		return LoadResult{TreeID: tree}, err
 	}
-	unlock, err := w.lock(ctx, treeID)
-	if err != nil {
-		return result, err
-	}
-	defer func() {
-		result.ReleaseErr = unlock()
-	}()
-	defer func() { err = w.dropUnusable(ctx, tree, err) }()
+	op := structureLoad[treeShape]{id: treeID, shape: shape}
 	// Version 1's absence is not final until the lock is held.
 	if !found {
-		if shape, _, err = w.loadShape(ctx, tree, stream, r); err != nil {
-			return result, err
+		op.underLock = func(ctx context.Context) (treeShape, error) {
+			recorded, _, err := w.loadShape(ctx, tree, stream, r)
+			return recorded, err
 		}
 	}
-
-	prep, err := w.prepare(ctx, tree, shape)
-	result.Warnings = prep.warnings
-	if err != nil {
-		return result, rejectEarlyRead(tree, err)
-	}
-	loaded, found, last := prep.loaded, prep.found, prep.last
-	if last == nil || last.Version != loaded+1 {
-		result.Nodes = prep.nodes
-		return result, nil
-	}
-	if result.CaughtUp, err = w.catchUp(ctx, tree, stream, shape, *last, loaded, found); err != nil {
-		return result, err
-	}
-	after, afterFound, err := w.store.ProjectedVersion(ctx, tree)
-	if err != nil {
-		return result, fmt.Errorf("read the projected version of tree %s after redelivering version %d: %w",
-			tree, last.Version, err)
-	}
-	result.ProjectedAfter = &ProjectionObservation{Version: after, Found: afterFound}
-	rows, err := w.store.GetByTree(ctx, tree)
-	if err != nil {
-		return result, fmt.Errorf("read the active rows of tree %s after redelivering version %d: %w",
-			tree, last.Version, err)
-	}
-	result.Nodes = len(rows)
-	return result, nil
+	result, err := w.load(ctx, op)
+	result.TreeID = tree
+	return result, rejectEarlyRead(tree, err)
 }
 
 // loadShape returns the shape a load goes ahead with: the one version 1

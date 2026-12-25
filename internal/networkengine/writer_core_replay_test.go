@@ -23,10 +23,12 @@ const (
 )
 
 var boxFacts = kindFacts{
-	noun:      "box",
-	idField:   "box_id",
-	rejection: boxRejected,
-	known:     map[string]bool{boxCreated: true, boxChanged: true, boxRejected: true},
+	noun:          "box",
+	idField:       "box_id",
+	rejection:     boxRejected,
+	known:         map[string]bool{boxCreated: true, boxChanged: true, boxRejected: true},
+	stored:        map[string]bool{"box_closed": true},
+	refusalStream: func(id string) string { return "box_refusal-" + id },
 }
 
 // boxPayload is every box event's payload. The last three fields name the event

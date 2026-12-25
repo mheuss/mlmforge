@@ -155,3 +155,27 @@ func TestWriterCore_NamesItsKindWhenASnapshotIsNotTaken(t *testing.T) {
 		}, "storing the snapshot of box " + boxID + " at version 2 stored nothing"},
 	})
 }
+
+func TestWriterCore_NamesItsKindWhenARedeliveryFails(t *testing.T) {
+	boom := errors.New("boom")
+	failed := func(t *testing.T, env *boxEnv, eventType string) string {
+		t.Helper()
+		env.save(t, eventType, boxPayload{Item: "b"})
+		_, _, err := loadBox(t, env)
+		require.Error(t, err)
+		return err.Error()
+	}
+	requireBoxMessages(t, map[string]messageCase{
+		"a type the kind does not know": {func(t *testing.T, env *boxEnv) string {
+			return failed(t, env, "box.unknown")
+		}, "stream box-" + boxID + " ends with event "},
+		"a failed read of the projected version": {func(t *testing.T, env *boxEnv) string {
+			env.store.readErr, env.store.goodReads = boom, 1
+			return failed(t, env, boxChanged)
+		}, "read the projected version of box " + boxID + " after redelivering version 3: boom"},
+		"a failed count of the rows": {func(t *testing.T, env *boxEnv) string {
+			env.store.countErr = boom
+			return failed(t, env, boxChanged)
+		}, "read the active rows of box " + boxID + " after redelivering version 3: boom"},
+	})
+}

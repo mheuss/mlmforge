@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -191,4 +192,67 @@ func TestWriterCore_MessagesNameItsKind(t *testing.T) {
 			return err.Error()
 		}, "create box " + boxID + " in the engine; nothing was appended: build box " + boxID},
 	})
+}
+
+// boxRefusal records a refused box write.
+type boxRefusal struct{ t *testing.T }
+
+func (r boxRefusal) refusalEvent(_ context.Context, id string, _ *PolicyRefusal) (platform.NewEvent, error) {
+	return boxEvent(r.t, "box.refused", boxPayload{BoxID: id}), nil
+}
+
+// writeItem adds item to the box through a fresh core, after check.
+func writeItem(t *testing.T, env *boxEnv, item string, check error) (WriteResult, error) {
+	t.Helper()
+	c, _ := env.core()
+	return c.write(context.Background(), structureWrite[string]{
+		id: uuid.MustParse(boxID),
+		build: func(string) (platform.NewEvent, writeCheck, error) {
+			return boxEvent(t, boxChanged, boxPayload{Item: item}), func(context.Context) error { return check }, nil
+		},
+		refusal: boxRefusal{t},
+	})
+}
+
+func loadBox(t *testing.T, env *boxEnv) (LoadResult, *boxEngine, error) {
+	t.Helper()
+	c, engine := env.core()
+	res, err := c.load(context.Background(), structureLoad[string]{id: uuid.MustParse(boxID)})
+	return res, engine, err
+}
+
+func TestWriterCore_WritesAndLoadsAnotherKind(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+
+	res, err := writeItem(t, env, "b", nil)
+
+	require.NoError(t, errors.Join(err, res.ProjectionErr, res.ReleaseErr))
+	assert.Equal(t, int64(3), res.Version)
+	assert.Equal(t, "box-"+boxID, res.Stream)
+	saved := env.save(t, boxChanged, boxPayload{Item: "c"})
+	loaded, engine, err := loadBox(t, env)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b", "c"}, engine.boxes[boxID])
+	assert.Equal(t, &CaughtUpEvent{EventID: saved.ID, Version: 4, Type: boxChanged}, loaded.CaughtUp)
+	assert.Equal(t, 3, loaded.Nodes)
+}
+
+func TestWriterCore_StoresARefusalOnItsKindsStream(t *testing.T) {
+	for code, want := range map[string]int{"box_closed": 1, "box_missing": 0} {
+		t.Run(code, func(t *testing.T) {
+			env := newBoxEnv()
+			env.fill(t)
+
+			res, err := writeItem(t, env, "a", &PolicyRefusal{Code: code, Message: "no"})
+
+			require.Error(t, err)
+			stored, readErr := env.events.ReadStream(context.Background(), "box_refusal-"+boxID, 1, 0)
+			require.NoError(t, readErr)
+			require.Len(t, stored, want)
+			if want == 1 {
+				assert.Equal(t, &RecordedRefusal{Stream: "box_refusal-" + boxID, EventID: stored[0].ID}, res.Refusal)
+			}
+		})
+	}
 }

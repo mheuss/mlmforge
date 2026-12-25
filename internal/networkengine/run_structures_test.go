@@ -1,0 +1,88 @@
+package networkengine
+
+import (
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// planIDOf derives a plan structure ID from a name.
+func planIDOf(name string) config.PlanStructureID {
+	return config.PlanStructureID(uuid.NewSHA1(uuid.NameSpaceOID, []byte(name)).String())
+}
+
+// runWith is a run of the plan with three structures: primary, unilevel and
+// binary.
+func runWith(planHash string) RunInputs {
+	set, err := NewResolvedStructures(
+		ResolvedStructure{PlanID: planIDOf("primary"), Name: "primary", SavedID: firstTree, SavedKind: SavedUnilevelTree},
+		ResolvedStructure{PlanID: planIDOf("unilevel"), Name: "unilevel", SavedID: firstTree, SavedKind: SavedUnilevelTree},
+		pairsOn(planIDOf("binary"), "binary", secondTree),
+	)
+	if err != nil {
+		panic(err)
+	}
+	return runOf(planHash, RunSet{forRun: set})
+}
+
+// runOf is a run of the plan on set, with nothing carried.
+func runOf(planHash string, set RunSet) RunInputs {
+	carry, err := PlanCarry(CarryInputs{Structures: set})
+	if err != nil {
+		panic(err)
+	}
+	return RunInputs{PlanHash: planHash, Structures: set, Carry: carry}
+}
+
+func TestRunStructureRows_RefusesInputsItCannotRecord(t *testing.T) {
+	good := pairsOn(firstPlanID, "Pairs", firstTree)
+	named := func(id config.PlanStructureID, name string) RunInputs {
+		return runOf(validHash, runOn(t, pairsOn(id, name, firstTree)))
+	}
+	forOther := runOf(validHash, runOn(t, good))
+	forOther.Structures = runOn(t, pairsOn(firstPlanID, "Pairs", secondTree))
+	for want, in := range map[string]RunInputs{
+		"the set of structures is empty":                                        runOf(validHash, RunSet{}),
+		"the carry plan is empty, want one from PlanCarry":                      {PlanHash: validHash, Structures: runOn(t, good)},
+		"the carry plan was made for a different set of structures":             forOther,
+		`structure "Pairs": plan structure ID "pairs" is not a lowercase`:       named("pairs", "Pairs"),
+		"the name of plan structure " + string(firstPlanID) + " is empty":       named(firstPlanID, ""),
+		"the name of plan structure " + string(firstPlanID) + `, "a\x00b", hol`: named(firstPlanID, "a\x00b"),
+	} {
+		t.Run(want, func(t *testing.T) {
+			rows, err := runStructureRows(in)
+
+			require.ErrorContains(t, err, "commission run: "+want)
+			assert.Nil(t, rows)
+		})
+	}
+}
+
+// dropsAndKeeps is a run that keeps volume for firstPlanID, on a new saved
+// structure, and drops the volume of secondPlanID, which its plan does not have.
+func dropsAndKeeps(t *testing.T) RunInputs {
+	t.Helper()
+	removed := carriedOn(firstTree)
+	removed.PlanStructureID, removed.Name = secondPlanID, "Old pairs"
+	set := runOn(t, pairsOn(firstPlanID, "Pairs", secondTree))
+	carry, err := PlanCarry(CarryInputs{
+		Carried:    []CarriedVolume{removed, carriedOn(firstTree)},
+		Structures: set,
+		Choices:    map[config.PlanStructureID]CarryChoice{firstPlanID: CarryKeep, secondPlanID: CarryDrop},
+		Held:       map[uuid.UUID][]string{secondTree: {firstPosition}},
+	})
+	require.NoError(t, err)
+	return RunInputs{PlanHash: validHash, Structures: set, Carry: carry}
+}
+
+func TestRecordedStructures_LeavesOutARemovedStructure(t *testing.T) {
+	rows, err := runStructureRows(dropsAndKeeps(t))
+
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, []bool{false, true}, []bool{rows[0].Removed(), rows[1].Removed()})
+	assert.Equal(t, map[config.PlanStructureID]uuid.UUID{firstPlanID: secondTree}, RecordedStructures(rows))
+}

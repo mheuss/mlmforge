@@ -24,7 +24,7 @@ func TestDollarAmountRoundTripsThroughNumeric(t *testing.T) {
 	store := NewPostgresCommissionRunStore(pgContainer.NewPool(t))
 	ctx := context.Background()
 
-	runID, err := store.CreateRun(ctx, "2026-01", validHash)
+	runID, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
 	if err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestAFailedWriteLeavesPriorRowsIntact(t *testing.T) {
 	store := NewPostgresCommissionRunStore(pgContainer.NewPool(t))
 	ctx := context.Background()
 
-	runID, err := store.CreateRun(ctx, "2026-01", validHash)
+	runID, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
 	if err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}

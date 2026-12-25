@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -163,29 +162,10 @@ func TestPostgresCreateRun_APeriodIDTooLongForAnIndexIsRefusedAfterOneAttempt(t 
 	_, err = rand.NewChaCha8([32]byte{}).Read(raw)
 	require.NoError(t, err)
 
-	_, err = NewPostgresCommissionRunStore(pool).CreateRun(context.Background(), base64.RawStdEncoding.EncodeToString(raw), validHash)
+	_, err = NewPostgresCommissionRunStore(pool).CreateRun(context.Background(), base64.RawStdEncoding.EncodeToString(raw), runWith(validHash))
 
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, "54000", pgErr.Code, "SQLSTATE of the refusal")
 	assert.Equal(t, 1, inserts.sent, "inserts sent")
-}
-
-func TestIsActiveRunConflict_NeedsTheCodeAndTheIndexName(t *testing.T) {
-	cases := map[string]struct {
-		code, constraint string
-		want             bool
-	}{
-		"a duplicate active period":                {"23505", "commission_runs_active_period_idx", true},
-		"a value too large for the active index":   {"54000", "commission_runs_active_period_idx", false},
-		"a value too large for the id-period key":  {"54000", "commission_runs_id_period_id_key", false},
-		"a duplicate of another key on this table": {"23505", "commission_runs_id_period_id_key", false},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			err := fmt.Errorf("insert: %w", &pgconn.PgError{Code: tc.code, ConstraintName: tc.constraint})
-
-			assert.Equal(t, tc.want, isActiveRunConflict(err))
-		})
-	}
 }

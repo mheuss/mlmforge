@@ -23,18 +23,20 @@ var _ CommissionRunStore = (*MemoryCommissionRunStore)(nil)
 // The shared suite asserts the two implementations behave identically, so
 // anything an index or a constraint enforces there has to be enforced here.
 type MemoryCommissionRunStore struct {
-	mu      sync.RWMutex
-	runs    map[uuid.UUID]*CommissionRun
-	results map[uuid.UUID][]CommissionResult // by run id, kept in id order
-	nextID  int64
+	mu         sync.RWMutex
+	runs       map[uuid.UUID]*CommissionRun
+	structures map[uuid.UUID][]RunStructure     // by run id
+	results    map[uuid.UUID][]CommissionResult // by run id, kept in id order
+	nextID     int64
 }
 
 // NewMemoryCommissionRunStore returns an empty in-memory store.
 func NewMemoryCommissionRunStore() *MemoryCommissionRunStore {
 	return &MemoryCommissionRunStore{
-		runs:    map[uuid.UUID]*CommissionRun{},
-		results: map[uuid.UUID][]CommissionResult{},
-		nextID:  1,
+		runs:       map[uuid.UUID]*CommissionRun{},
+		structures: map[uuid.UUID][]RunStructure{},
+		results:    map[uuid.UUID][]CommissionResult{},
+		nextID:     1,
 	}
 }
 
@@ -48,24 +50,30 @@ func (s *MemoryCommissionRunStore) activeRunLocked(periodID string) *CommissionR
 	return nil
 }
 
-func (s *MemoryCommissionRunStore) CreateRun(_ context.Context, periodID, planHash string) (uuid.UUID, error) {
-	if err := validateRunInput(periodID, planHash); err != nil {
+func (s *MemoryCommissionRunStore) CreateRun(_ context.Context, periodID string, in RunInputs) (uuid.UUID, error) {
+	if err := validateRunInput(periodID, in.PlanHash); err != nil {
+		return uuid.Nil, err
+	}
+	rows, err := runStructureRows(in)
+	if err != nil {
 		return uuid.Nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.createRunLocked(periodID, planHash)
+	return s.createRunLocked(periodID, in.PlanHash, rows)
 }
 
 // createRunLocked mirrors the partial unique index on
 // (period_id) WHERE status <> 'voided'. Callers hold the lock.
-func (s *MemoryCommissionRunStore) createRunLocked(periodID, planHash string) (uuid.UUID, error) {
+func (s *MemoryCommissionRunStore) createRunLocked(periodID, planHash string, rows []RunStructure) (uuid.UUID, error) {
 	if existing := s.activeRunLocked(periodID); existing != nil {
 		return uuid.Nil, &LiveRunExistsError{PeriodID: periodID, ExistingRunID: existing.ID}
 	}
 	id := uuid.New()
+	s.structures[id] = rows
 	s.runs[id] = &CommissionRun{
 		ID:        id,
+		RunNumber: int64(len(s.runs)) + 1,
 		PeriodID:  periodID,
 		PlanHash:  planHash,
 		Status:    RunStatusRunning,
@@ -124,16 +132,20 @@ func (s *MemoryCommissionRunStore) voidRunLocked(runID uuid.UUID) error {
 
 // ReplaceRun voids the old run and opens its replacement under one lock,
 // matching the Postgres store's single transaction.
-func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.UUID, planHash string) (uuid.UUID, error) {
+func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.UUID, in RunInputs) (uuid.UUID, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Hash first, matching the Postgres store, which must validate before
+	// Inputs first, matching the Postgres store, which must validate before
 	// opening its transaction. Checking status first here would make
 	// ReplaceRun(unknownID, badHash) return RunNotFoundError in memory and a
 	// hash error against Postgres — a divergence the suite's single-variable
 	// cases cannot see.
-	if err := validatePlanHashOnly(planHash); err != nil {
+	if err := validatePlanHashOnly(in.PlanHash); err != nil {
+		return uuid.Nil, err
+	}
+	rows, err := runStructureRows(in)
+	if err != nil {
 		return uuid.Nil, err
 	}
 
@@ -154,8 +166,8 @@ func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.U
 		}
 	}
 	// period_id is inherited from the run being replaced rather than supplied
-	// by the caller, so only the hash needed checking and that already
-	// happened above — before anything could mutate, so a bad hash cannot
+	// by the caller, so only the inputs needed checking and that already
+	// happened above — before anything could mutate, so bad inputs cannot
 	// leave the old run voided with no replacement.
 	periodID := old.PeriodID
 
@@ -167,7 +179,7 @@ func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.U
 	// take it while this call holds the lock. If that invariant ever breaks,
 	// the old run is left voided with no replacement — the Postgres store
 	// gets atomicity here from its transaction, which this cannot match.
-	newID, err := s.createRunLocked(periodID, planHash)
+	newID, err := s.createRunLocked(periodID, in.PlanHash, rows)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -199,6 +211,39 @@ func (s *MemoryCommissionRunStore) GetActiveRun(_ context.Context, periodID stri
 		return nil, nil
 	}
 	return copyRun(run), nil
+}
+
+func (s *MemoryCommissionRunStore) LatestRun(_ context.Context, periodID string) (*CommissionRun, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	latest := s.newestRunLocked(func(r *CommissionRun) bool { return r.PeriodID == periodID })
+	if latest == nil {
+		return nil, nil
+	}
+	return copyRun(latest), nil
+}
+
+// newestRunLocked returns the matching run with the highest number, or nil.
+// Callers hold the lock.
+func (s *MemoryCommissionRunStore) newestRunLocked(match func(*CommissionRun) bool) *CommissionRun {
+	var newest *CommissionRun
+	for _, r := range s.runs {
+		if match(r) && (newest == nil || r.RunNumber > newest.RunNumber) {
+			newest = r
+		}
+	}
+	return newest
+}
+
+func (s *MemoryCommissionRunStore) GetRunStructures(_ context.Context, runID uuid.UUID) ([]RunStructure, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.runs[runID]; !ok {
+		return nil, &RunNotFoundError{RunID: runID}
+	}
+	return copyRunStructures(s.structures[runID]), nil
 }
 
 // copyRun returns a caller-owned copy. The struct copy alone is not enough:

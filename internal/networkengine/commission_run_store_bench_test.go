@@ -216,7 +216,7 @@ func freshBenchRun(b *testing.B, ctx context.Context) (*PostgresCommissionRunSto
 	b.Helper()
 	pool := pgContainer.NewPool(b)
 	store := NewPostgresCommissionRunStore(pool)
-	runID, err := store.CreateRun(ctx, "2026-01", validHash)
+	runID, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
 	if err != nil {
 		b.Fatalf("CreateRun: %v", err)
 	}

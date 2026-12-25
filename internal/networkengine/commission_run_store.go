@@ -27,7 +27,9 @@ const (
 
 // CommissionRun is the read shape for one run.
 type CommissionRun struct {
-	ID           uuid.UUID
+	ID uuid.UUID
+	// RunNumber is higher than that of every run created before this one.
+	RunNumber    int64
 	PeriodID     string
 	PlanHash     string
 	Status       CommissionRunStatus
@@ -78,10 +80,10 @@ type CommissionResult struct {
 // honors it. The memory implementation does no I/O and does not check ctx.
 // Callers must not rely on a memory-store call observing cancellation.
 type CommissionRunStore interface {
-	// CreateRun opens a new run for periodID. Returns *LiveRunExistsError,
-	// carrying the existing run's ID, when a non-voided run already exists
-	// for that period.
-	CreateRun(ctx context.Context, periodID, planHash string) (uuid.UUID, error)
+	// CreateRun opens a new run for periodID and records the structures it
+	// uses. Returns *LiveRunExistsError, carrying the existing run's ID, when a
+	// non-voided run already exists for that period.
+	CreateRun(ctx context.Context, periodID string, in RunInputs) (uuid.UUID, error)
 
 	// SaveResults replaces every row for (runID, structure) with results.
 	// Calling it twice for the same pair leaves one copy, which is what makes
@@ -124,13 +126,13 @@ type CommissionRunStore interface {
 	VoidRun(ctx context.Context, runID uuid.UUID) error
 
 	// ReplaceRun voids oldRunID and opens its replacement for the same period
-	// in one transaction. This is ADR-013 scenario 2. Valid when oldRunID is
-	// running or complete.
+	// in one transaction, with the structures the replacement uses. This is
+	// ADR-013 scenario 2. Valid when oldRunID is running or complete.
 	//
 	// Returns *RunNotFoundError when oldRunID does not exist, and
 	// *RunNotRunningError with Allowed set to {running, complete} when it is
 	// already voided.
-	ReplaceRun(ctx context.Context, oldRunID uuid.UUID, planHash string) (uuid.UUID, error)
+	ReplaceRun(ctx context.Context, oldRunID uuid.UUID, in RunInputs) (uuid.UUID, error)
 
 	// GetRun returns one run, or *RunNotFoundError.
 	GetRun(ctx context.Context, runID uuid.UUID) (*CommissionRun, error)
@@ -139,6 +141,14 @@ type CommissionRunStore interface {
 	// or (nil, nil) when there is none. Operators use it to find a run left
 	// running by a crash.
 	GetActiveRun(ctx context.Context, periodID string) (*CommissionRun, error)
+
+	// LatestRun returns the run created last for the period, voided or not, or
+	// (nil, nil) when there is none.
+	LatestRun(ctx context.Context, periodID string) (*CommissionRun, error)
+
+	// GetRunStructures returns what a run recorded for each plan structure, in
+	// plan structure ID order, or *RunNotFoundError.
+	GetRunStructures(ctx context.Context, runID uuid.UUID) ([]RunStructure, error)
 
 	// GetResults returns one run's results ordered by id ascending,
 	// regardless of the run's status. A voided run's rows stay readable, which

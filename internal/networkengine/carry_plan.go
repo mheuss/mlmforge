@@ -54,6 +54,15 @@ func (p CarryPlan) Use(id config.PlanStructureID) map[string]LegVolumesDTO {
 	return maps.Clone(p.use[id])
 }
 
+// decision returns a copy of the decision for a plan structure, or nil.
+func (p CarryPlan) decision(id config.PlanStructureID) *CarryDecision {
+	d, ok := p.decided[id]
+	if !ok {
+		return nil
+	}
+	return copyDecision(&d)
+}
+
 // UndecidedCarry is carried volume that a run may not use or drop until someone
 // chooses.
 type UndecidedCarry struct {

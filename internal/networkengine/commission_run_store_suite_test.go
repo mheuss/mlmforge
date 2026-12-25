@@ -13,6 +13,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/dec"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Valid digests for tests. plan_hash must be "sha256:" plus exactly 64 hex
@@ -33,7 +35,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -66,23 +68,110 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 
 	// Both implementations validate before touching storage, so malformed
 	// input fails the same way in memory as it would against the table CHECK.
+	t.Run("a run's structures and choices read back in plan structure ID order", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		in := dropsAndKeeps(t)
+		id, err := s.CreateRun(ctx, "2026-01", in)
+		require.NoError(t, err)
+
+		for range 2 {
+			got, err := s.GetRunStructures(ctx, id)
+
+			require.NoError(t, err)
+			require.Len(t, got, 2)
+			assert.Equal(t, pairsOn(firstPlanID, "Pairs", secondTree), got[0].ResolvedStructure)
+			assert.Equal(t, pairsOn(secondPlanID, "Old pairs", firstTree), got[1].ResolvedStructure)
+			assert.Equal(t, []CarryChoice{CarryKeep, CarryDrop}, []CarryChoice{got[0].Carry.Choice, got[1].Carry.Choice})
+			unused, dropped := carriedOn(firstTree), carriedOn(firstTree)
+			delete(unused.Legs, firstPosition)
+			dropped.PlanStructureID, dropped.Name = secondPlanID, "Old pairs"
+			assertSameCarryForward(t, []CarriedVolume{got[0].Carry.NotUsed, got[1].Carry.NotUsed}, []CarriedVolume{unused, dropped})
+			// Neither change may reach the store.
+			got[1].Carry.NotUsed.Legs[firstPosition] = legs("99", "99")
+			in.Carry.decided[secondPlanID].NotUsed.Legs[firstPosition] = legs("99", "99")
+		}
+	})
+
+	t.Run("a run with nothing to choose records no choice", func(t *testing.T) {
+		s := newStore(t)
+		id, err := s.CreateRun(context.Background(), "2026-01", runWith(validHash))
+		require.NoError(t, err)
+
+		got, err := s.GetRunStructures(context.Background(), id)
+
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+		for _, row := range got {
+			assert.Nil(t, row.Carry, row.Name)
+		}
+	})
+
+	t.Run("GetRunStructures on an unknown id returns RunNotFoundError", func(t *testing.T) {
+		_, err := newStore(t).GetRunStructures(context.Background(), uuid.New())
+
+		var notFound *RunNotFoundError
+		assert.ErrorAs(t, err, &notFound)
+	})
+
+	t.Run("LatestRun returns the period's newest run, voided or not", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		none, err := s.LatestRun(ctx, "2026-01")
+		require.NoError(t, err)
+		require.Nil(t, none)
+		first, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
+		require.NoError(t, err)
+		second, err := s.ReplaceRun(ctx, first, runWith(otherHash))
+		require.NoError(t, err)
+		_, err = s.CreateRun(ctx, "2026-02", runWith(validHash))
+		require.NoError(t, err)
+		require.NoError(t, s.VoidRun(ctx, second))
+
+		got, err := s.LatestRun(ctx, "2026-01")
+
+		require.NoError(t, err)
+		assert.Equal(t, second, got.ID)
+		assert.Equal(t, RunStatusVoided, got.Status)
+		old, err := s.GetRun(ctx, first)
+		require.NoError(t, err)
+		assert.Greater(t, got.RunNumber, old.RunNumber)
+	})
+
+	t.Run("a run with no structures is refused, and ReplaceRun leaves the old run alone", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		empty := RunInputs{PlanHash: validHash}
+		_, err := s.CreateRun(ctx, "2026-01", empty)
+		require.ErrorContains(t, err, "the set of structures is empty")
+		old, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
+		require.NoError(t, err)
+
+		_, err = s.ReplaceRun(ctx, old, empty)
+
+		require.ErrorContains(t, err, "the set of structures is empty")
+		active, err := s.GetActiveRun(ctx, "2026-01")
+		require.NoError(t, err)
+		assert.Equal(t, old, active.ID)
+	})
+
 	t.Run("CreateRun rejects malformed input", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 
-		if _, err := s.CreateRun(ctx, "", validHash); err == nil {
+		if _, err := s.CreateRun(ctx, "", runWith(validHash)); err == nil {
 			t.Fatal("an empty period should be rejected")
 		}
-		if _, err := s.CreateRun(ctx, "2026-01", "sha256:anything"); err == nil {
+		if _, err := s.CreateRun(ctx, "2026-01", runWith("sha256:anything")); err == nil {
 			t.Fatal("a malformed plan hash should be rejected")
 		}
 		// TEXT cannot hold these, so Postgres rejects with SQLSTATE 22021.
 		// period_id is caller-supplied, so a memory store accepting them
 		// would diverge on input a caller can actually produce.
-		if _, err := s.CreateRun(ctx, "2026\x0001", validHash); err == nil {
+		if _, err := s.CreateRun(ctx, "2026\x0001", runWith(validHash)); err == nil {
 			t.Fatal("a NUL byte in the period should be rejected")
 		}
-		if _, err := s.CreateRun(ctx, "2026\xff01", validHash); err == nil {
+		if _, err := s.CreateRun(ctx, "2026\xff01", runWith(validHash)); err == nil {
 			t.Fatal("invalid UTF-8 in the period should be rejected")
 		}
 	})
@@ -91,11 +180,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		first, err := s.CreateRun(ctx, "2026-01", validHash)
+		first, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("first CreateRun: %v", err)
 		}
-		_, err = s.CreateRun(ctx, "2026-01", otherHash)
+		_, err = s.CreateRun(ctx, "2026-01", runWith(otherHash))
 		var target *LiveRunExistsError
 		if !errors.As(err, &target) {
 			t.Fatalf("want *LiveRunExistsError, got %v", err)
@@ -111,14 +200,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		first, err := s.CreateRun(ctx, "2026-01", validHash)
+		first, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		if err := s.CompleteRun(ctx, first, nil); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}
-		_, err = s.CreateRun(ctx, "2026-01", otherHash)
+		_, err = s.CreateRun(ctx, "2026-01", runWith(otherHash))
 		var target *LiveRunExistsError
 		if !errors.As(err, &target) {
 			t.Fatalf("want *LiveRunExistsError, got %v", err)
@@ -129,10 +218,10 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		if _, err := s.CreateRun(ctx, "2026-01", validHash); err != nil {
+		if _, err := s.CreateRun(ctx, "2026-01", runWith(validHash)); err != nil {
 			t.Fatalf("first: %v", err)
 		}
-		if _, err := s.CreateRun(ctx, "2026-02", validHash); err != nil {
+		if _, err := s.CreateRun(ctx, "2026-02", runWith(validHash)); err != nil {
 			t.Fatalf("second period should be allowed, got: %v", err)
 		}
 	})
@@ -141,7 +230,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -166,7 +255,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -208,7 +297,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -275,7 +364,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -298,14 +387,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		if err := s.CompleteRun(ctx, oldID, json.RawMessage(`{"v":1}`)); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}
-		newID, err := s.ReplaceRun(ctx, oldID, otherHash)
+		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		if err != nil {
 			t.Fatalf("ReplaceRun: %v", err)
 		}
@@ -363,7 +452,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -395,7 +484,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -415,7 +504,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -453,7 +542,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		for i := 0; i < racers; i++ {
 			go func(i int) {
 				defer wg.Done()
-				ids[i], errs[i] = s.CreateRun(ctx, "2026-01", validHash)
+				ids[i], errs[i] = s.CreateRun(ctx, "2026-01", runWith(validHash))
 			}(i)
 		}
 		wg.Wait()
@@ -493,7 +582,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -514,7 +603,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -546,7 +635,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -571,14 +660,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		if err := s.VoidRun(ctx, id); err != nil {
 			t.Fatalf("VoidRun: %v", err)
 		}
-		if _, err := s.CreateRun(ctx, "2026-01", otherHash); err != nil {
+		if _, err := s.CreateRun(ctx, "2026-01", runWith(otherHash)); err != nil {
 			t.Fatalf("CreateRun after voiding should succeed, got: %v", err)
 		}
 		active, err := s.GetActiveRun(ctx, "2026-01")
@@ -594,14 +683,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		if err := s.CompleteRun(ctx, oldID, nil); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}
-		newID, err := s.ReplaceRun(ctx, oldID, otherHash)
+		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		if err != nil {
 			t.Fatalf("ReplaceRun: %v", err)
 		}
@@ -649,11 +738,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		newID, err := s.ReplaceRun(ctx, oldID, otherHash)
+		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		if err != nil {
 			t.Fatalf("ReplaceRun: %v", err)
 		}
@@ -682,7 +771,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -695,7 +784,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		for i := 0; i < racers; i++ {
 			go func(i int) {
 				defer wg.Done()
-				ids[i], errs[i] = s.ReplaceRun(ctx, oldID, otherHash)
+				ids[i], errs[i] = s.ReplaceRun(ctx, oldID, runWith(otherHash))
 			}(i)
 		}
 		wg.Wait()
@@ -739,11 +828,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if _, err := s.ReplaceRun(ctx, oldID, otherHash); err != nil {
+		if _, err := s.ReplaceRun(ctx, oldID, runWith(otherHash)); err != nil {
 			t.Fatalf("ReplaceRun on a running run should succeed, got: %v", err)
 		}
 	})
@@ -755,14 +844,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		if err := s.VoidRun(ctx, oldID); err != nil {
 			t.Fatalf("VoidRun: %v", err)
 		}
-		_, err = s.ReplaceRun(ctx, oldID, otherHash)
+		_, err = s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		var target *RunNotRunningError
 		if !errors.As(err, &target) {
 			t.Fatalf("want *RunNotRunningError, got %v", err)
@@ -785,11 +874,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if _, err := s.ReplaceRun(ctx, oldID, "sha256:anything"); err == nil {
+		if _, err := s.ReplaceRun(ctx, oldID, runWith("sha256:anything")); err == nil {
 			t.Fatal("a malformed plan hash should be rejected")
 		}
 		old, err := s.GetRun(ctx, oldID)
@@ -810,7 +899,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 
 	t.Run("ReplaceRun on an unknown id returns RunNotFoundError", func(t *testing.T) {
 		s := newStore(t)
-		_, err := s.ReplaceRun(context.Background(), uuid.New(), otherHash)
+		_, err := s.ReplaceRun(context.Background(), uuid.New(), runWith(otherHash))
 		var target *RunNotFoundError
 		if !errors.As(err, &target) {
 			t.Fatalf("want *RunNotFoundError, got %v", err)
@@ -823,7 +912,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 	// opening its transaction, so the hash error is the one both must give.
 	t.Run("ReplaceRun rejects a bad hash before an unknown id", func(t *testing.T) {
 		s := newStore(t)
-		_, err := s.ReplaceRun(context.Background(), uuid.New(), "sha256:anything")
+		_, err := s.ReplaceRun(context.Background(), uuid.New(), runWith("sha256:anything"))
 		if err == nil {
 			t.Fatal("expected an error")
 		}
@@ -841,7 +930,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -878,7 +967,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -904,7 +993,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -938,7 +1027,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -964,7 +1053,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1014,7 +1103,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1038,7 +1127,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1077,7 +1166,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1108,7 +1197,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1133,7 +1222,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1172,7 +1261,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1185,7 +1274,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			t.Fatalf("CompleteRun old: %v", err)
 		}
 
-		newID, err := s.ReplaceRun(ctx, oldID, otherHash)
+		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		if err != nil {
 			t.Fatalf("ReplaceRun: %v", err)
 		}
@@ -1248,7 +1337,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			return out
 		}
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1334,7 +1423,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 
 		started.Wait()
-		newID, err := s.ReplaceRun(ctx, oldID, otherHash)
+		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		if err != nil {
 			report("ReplaceRun: %v", err)
 		} else {
@@ -1392,7 +1481,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			t.Errorf("GetLiveResults on an unknown period = %#v, want nil", got)
 		}
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1411,7 +1500,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1462,7 +1551,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1488,7 +1577,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1524,7 +1613,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}

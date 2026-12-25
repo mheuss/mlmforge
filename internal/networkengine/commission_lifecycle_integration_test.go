@@ -28,7 +28,7 @@ func TestCommissionLifecycleEndToEnd(t *testing.T) {
 	earner := uuid.New()
 
 	// --- First run for the period ---
-	firstID, err := store.CreateRun(ctx, "2026-01", validHash)
+	firstID, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
 	if err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestCommissionLifecycleEndToEnd(t *testing.T) {
 	t.Logf("run 1 complete: %d live results totalling %v", len(live), total)
 
 	// --- Re-run the same period with a changed plan ---
-	secondID, err := store.ReplaceRun(ctx, firstID, otherHash)
+	secondID, err := store.ReplaceRun(ctx, firstID, runWith(otherHash))
 	if err != nil {
 		t.Fatalf("ReplaceRun: %v", err)
 	}

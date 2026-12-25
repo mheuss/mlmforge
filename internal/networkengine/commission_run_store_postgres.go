@@ -8,9 +8,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
+	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
 // Compile-time check.
@@ -25,11 +26,7 @@ func NewPostgresCommissionRunStore(pool *pgxpool.Pool) *PostgresCommissionRunSto
 	return &PostgresCommissionRunStore{pool: pool}
 }
 
-// activeRunIndex is the partial unique index from migration 000005. pgx
-// reports it as the constraint name on a uniqueness violation.
-const activeRunIndex = "commission_runs_active_period_idx"
-
-const runColumns = `id, period_id, plan_hash, status, carry_forward,
+const runColumns = `id, run_number, period_id, plan_hash, status, carry_forward,
                     started_at, completed_at, voided_at, superseded_by`
 
 // started_at is set explicitly rather than left to the column DEFAULT. The
@@ -48,57 +45,147 @@ const getActiveRunSQL = `SELECT ` + runColumns + `
                          FROM commission_runs
                          WHERE period_id = $1 AND status <> 'voided'`
 
-// CreateRun inserts a run, letting the partial unique index arbitrate.
-//
-// The insert runs on the pool, not inside an explicit transaction. That
-// matters: a constraint violation inside a transaction aborts it, and the
-// follow-up lookup for the winner would fail with 25P02 rather than answer.
-// On the pool each statement is its own transaction, so the lookup runs
-// clean.
-//
-// The conflict path retries once. Between the constraint violation and the
-// lookup for the winner, that winner can be voided, which would leave the
-// period free and the typed error pointing at nothing. Rather than return
-// *LiveRunExistsError with a nil ID — which the interface promises never to
-// do — the retry re-attempts the insert, since a vanished winner means the
-// period is genuinely available again. A second conflict is reported.
-func (s *PostgresCommissionRunStore) CreateRun(ctx context.Context, periodID, planHash string) (uuid.UUID, error) {
-	if err := validateRunInput(periodID, planHash); err != nil {
-		return uuid.Nil, err
-	}
-	// Two attempts, not more. Each retry is triggered by a winner vanishing
-	// between the conflict and the lookup. One retry covers that race; a
-	// second would mean it happened twice in a row, which points at a caller
-	// voiding runs in a loop rather than at a race worth absorbing.
-	for range 2 {
-		id := uuid.New()
-		_, err := s.pool.Exec(ctx, insertRunSQL, id, periodID, planHash)
-		if err == nil {
-			return id, nil
-		}
-		if !isActiveRunConflict(err) {
-			return uuid.Nil, fmt.Errorf("create commission run: %w", err)
-		}
-		existing, lookupErr := s.GetActiveRun(ctx, periodID)
-		if lookupErr != nil {
-			return uuid.Nil, fmt.Errorf(
-				"create commission run: period %q is taken, and reading the winner failed: %w",
-				periodID, lookupErr)
-		}
-		if existing != nil {
-			return uuid.Nil, &LiveRunExistsError{PeriodID: periodID, ExistingRunID: existing.ID}
-		}
-		// The winner disappeared. Loop and try to claim the period.
-	}
-	return uuid.Nil, fmt.Errorf(
-		"create commission run: period %q conflicted twice with no active run to name", periodID)
+const latestRunSQL = `SELECT ` + runColumns + `
+                      FROM commission_runs
+                      WHERE period_id = $1
+                      ORDER BY run_number DESC LIMIT 1`
+
+const runStructuresSQL = `SELECT plan_structure_id, name, saved_structure_id, saved_kind, carried_choice, carried_not_used
+                          FROM commission_run_structures
+                          WHERE run_id = $1
+                          ORDER BY plan_structure_id`
+
+// runReader is a pool or a transaction.
+type runReader interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// isActiveRunConflict reports whether err is the partial unique index firing.
-func isActiveRunConflict(err error) bool {
-	var pgErr *pgconn.PgError
-	// An index can also name itself when it refuses a value that is too large.
-	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == activeRunIndex
+// CreateRun inserts a run and the structures it uses while it holds the
+// period's lock.
+func (s *PostgresCommissionRunStore) CreateRun(ctx context.Context, periodID string, in RunInputs) (uuid.UUID, error) {
+	if err := validateRunInput(periodID, in.PlanHash); err != nil {
+		return uuid.Nil, err
+	}
+	rows, err := runStructureRows(in)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	// Under REPEATABLE READ, the read of the active run would miss a run that
+	// committed while this call waited for the lock.
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("create commission run: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	if err := lockPeriod(ctx, tx, platform.CommissionPeriodLockNamespace, periodID); err != nil {
+		return uuid.Nil, fmt.Errorf("create commission run: %w", err)
+	}
+	active, err := optionalRun(ctx, tx, getActiveRunSQL, periodID)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("create commission run: read the active run: %w", err)
+	}
+	if active != nil {
+		return uuid.Nil, &LiveRunExistsError{PeriodID: periodID, ExistingRunID: active.ID}
+	}
+	id, err := insertRun(ctx, tx, periodID, in.PlanHash, rows)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("create commission run: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return uuid.Nil, fmt.Errorf("create commission run: commit: %w", err)
+	}
+	return id, nil
+}
+
+// insertRun stores a new run and the structures it uses.
+func insertRun(ctx context.Context, tx pgx.Tx, periodID, planHash string, structures []RunStructure) (uuid.UUID, error) {
+	id := uuid.New()
+	if _, err := tx.Exec(ctx, insertRunSQL, id, periodID, planHash); err != nil {
+		return uuid.Nil, fmt.Errorf("insert the run: %w", err)
+	}
+	rows := make([][]any, len(structures))
+	for i, s := range structures {
+		planID, err := planStructureUUID(s.PlanID)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("structure %q: %w", s.Name, err)
+		}
+		var choice *string
+		var notUsed json.RawMessage
+		if s.Carry != nil {
+			text := string(s.Carry.Choice)
+			choice = &text
+			if notUsed, err = marshalCarried(s.Carry.NotUsed); err != nil {
+				return uuid.Nil, err
+			}
+		}
+		rows[i] = []any{id, planID, s.Name, s.SavedID, string(s.SavedKind), choice, notUsed}
+	}
+	columns := []string{"run_id", "plan_structure_id", "name", "saved_structure_id", "saved_kind", "carried_choice", "carried_not_used"}
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"commission_run_structures"}, columns, pgx.CopyFromRows(rows)); err != nil {
+		return uuid.Nil, fmt.Errorf("insert the run's structures: %w", err)
+	}
+	return id, nil
+}
+
+// optionalRun reads one run, or nil when the query matches none.
+func optionalRun(ctx context.Context, db runReader, sql string, arg any) (*CommissionRun, error) {
+	run, err := scanCommissionRun(db.QueryRow(ctx, sql, arg))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return run, err
+}
+
+// LatestRun returns the run created last for the period, or (nil, nil).
+func (s *PostgresCommissionRunStore) LatestRun(ctx context.Context, periodID string) (*CommissionRun, error) {
+	run, err := optionalRun(ctx, s.pool, latestRunSQL, periodID)
+	if err != nil {
+		return nil, fmt.Errorf("get latest commission run: %w", err)
+	}
+	return run, nil
+}
+
+// GetRunStructures returns what a run recorded for each plan structure.
+func (s *PostgresCommissionRunStore) GetRunStructures(ctx context.Context, runID uuid.UUID) ([]RunStructure, error) {
+	if _, err := s.GetRun(ctx, runID); err != nil {
+		return nil, err
+	}
+	return readRunStructures(ctx, s.pool, runID)
+}
+
+func readRunStructures(ctx context.Context, db runReader, runID uuid.UUID) ([]RunStructure, error) {
+	rows, err := db.Query(ctx, runStructuresSQL, runID)
+	if err != nil {
+		return nil, fmt.Errorf("get structures of commission run %s: %w", runID, err)
+	}
+	structures, err := pgx.CollectRows(rows, scanRunStructure)
+	if err != nil {
+		return nil, fmt.Errorf("get structures of commission run %s: %w", runID, err)
+	}
+	return structures, nil
+}
+
+func scanRunStructure(row pgx.CollectableRow) (RunStructure, error) {
+	var s RunStructure
+	var planID uuid.UUID
+	var kind string
+	var choice *string
+	var notUsed json.RawMessage
+	if err := row.Scan(&planID, &s.Name, &s.SavedID, &kind, &choice, &notUsed); err != nil {
+		return RunStructure{}, err
+	}
+	s.PlanID, s.SavedKind = config.PlanStructureID(planID.String()), SavedKind(kind)
+	if choice == nil {
+		return s, nil
+	}
+	volume, err := parseCarriedVolume(s.PlanID, notUsed)
+	if err != nil {
+		return RunStructure{}, fmt.Errorf("carried_not_used: %w", err)
+	}
+	s.Carry = &CarryDecision{Choice: CarryChoice(*choice), NotUsed: volume}
+	return s, nil
 }
 
 func (s *PostgresCommissionRunStore) GetRun(ctx context.Context, runID uuid.UUID) (*CommissionRun, error) {
@@ -115,10 +202,7 @@ func (s *PostgresCommissionRunStore) GetRun(ctx context.Context, runID uuid.UUID
 // GetActiveRun returns (nil, nil) when the period has no non-voided run.
 // The partial unique index guarantees at most one row matches.
 func (s *PostgresCommissionRunStore) GetActiveRun(ctx context.Context, periodID string) (*CommissionRun, error) {
-	run, err := scanCommissionRun(s.pool.QueryRow(ctx, getActiveRunSQL, periodID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
+	run, err := optionalRun(ctx, s.pool, getActiveRunSQL, periodID)
 	if err != nil {
 		return nil, fmt.Errorf("get active commission run: %w", err)
 	}
@@ -135,7 +219,7 @@ func (s *PostgresCommissionRunStore) GetActiveRun(ctx context.Context, periodID 
 func scanCommissionRun(row pgx.Row) (*CommissionRun, error) {
 	var r CommissionRun
 	var status string
-	err := row.Scan(&r.ID, &r.PeriodID, &r.PlanHash, &status, &r.CarryForward,
+	err := row.Scan(&r.ID, &r.RunNumber, &r.PeriodID, &r.PlanHash, &status, &r.CarryForward,
 		&r.StartedAt, &r.CompletedAt, &r.VoidedAt, &r.SupersededBy)
 	if err != nil {
 		return nil, err
@@ -241,8 +325,7 @@ func (s *PostgresCommissionRunStore) VoidRun(ctx context.Context, runID uuid.UUI
 	return nil
 }
 
-const lockRunForReplaceSQL = `SELECT period_id, status FROM commission_runs
-                              WHERE id = $1 FOR UPDATE`
+const runPeriodSQL = `SELECT period_id FROM commission_runs WHERE id = $1`
 
 const linkSupersededBySQL = `UPDATE commission_runs SET superseded_by = $2 WHERE id = $1`
 
@@ -255,20 +338,23 @@ const linkSupersededBySQL = `UPDATE commission_runs SET superseded_by = $2 WHERE
 // still active, so the void must come first. The superseded_by foreign key
 // means the old run cannot point at the replacement before it exists, so the
 // link must come last. Hence: lock, void, insert, link.
-func (s *PostgresCommissionRunStore) ReplaceRun(ctx context.Context, oldRunID uuid.UUID, planHash string) (uuid.UUID, error) {
-	// Before the transaction opens, so bad input never starts one. Only the
-	// hash: period_id is inherited from the run being replaced rather than
-	// supplied by the caller.
-	if err := validatePlanHashOnly(planHash); err != nil {
+func (s *PostgresCommissionRunStore) ReplaceRun(ctx context.Context, oldRunID uuid.UUID, in RunInputs) (uuid.UUID, error) {
+	// Before the transaction opens, so bad input never starts one. period_id
+	// is inherited from the run being replaced rather than supplied by the
+	// caller.
+	if err := validatePlanHashOnly(in.PlanHash); err != nil {
+		return uuid.Nil, err
+	}
+	rows, err := runStructureRows(in)
+	if err != nil {
 		return uuid.Nil, err
 	}
 
 	// READ COMMITTED explicitly, not the session default. The loser of a
-	// concurrent replace relies on EvalPlanQual: its SELECT ... FOR UPDATE
-	// re-reads the row after the winner commits and sees 'voided', which is
-	// what produces *RunNotRunningError. Under REPEATABLE READ that same
-	// statement raises 40001 instead, and the typed error the interface
-	// promises turns into a generic wrapped failure.
+	// concurrent replace reads the old run after the winner commits and sees
+	// 'voided', which is what produces *RunNotRunningError. Under REPEATABLE
+	// READ the FOR UPDATE below raises 40001 instead, and the typed error the
+	// interface promises turns into a generic wrapped failure.
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("replace commission run: begin tx: %w", err)
@@ -278,15 +364,21 @@ func (s *PostgresCommissionRunStore) ReplaceRun(ctx context.Context, oldRunID uu
 	// the pool — so cancellation load leaks pool capacity. No-op after Commit.
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	// 1. Lock the old run. The lock serializes concurrent replacements, and
-	//    reading period_id from the locked row is what keeps the replacement
-	//    in the same period without a trigger.
+	// 1. Lock the period, then the old run. A caller that locked them in the
+	//    other order could deadlock with this one. A run's period_id never
+	//    changes, so it can be read before the period is locked.
 	var periodID string
-	var rawStatus string // plain string then convert, matching scanCommissionRun
-	if err := tx.QueryRow(ctx, lockRunForReplaceSQL, oldRunID).Scan(&periodID, &rawStatus); err != nil {
+	if err := tx.QueryRow(ctx, runPeriodSQL, oldRunID).Scan(&periodID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, &RunNotFoundError{RunID: oldRunID}
 		}
+		return uuid.Nil, fmt.Errorf("replace commission run: read the old run's period: %w", err)
+	}
+	if err := lockPeriod(ctx, tx, platform.CommissionPeriodLockNamespace, periodID); err != nil {
+		return uuid.Nil, fmt.Errorf("replace commission run: %w", err)
+	}
+	var rawStatus string // plain string then convert, matching scanCommissionRun
+	if err := tx.QueryRow(ctx, lockRunSQL, oldRunID).Scan(&rawStatus); err != nil {
 		return uuid.Nil, fmt.Errorf("replace commission run: lock old run: %w", err)
 	}
 	// An allow-list, not "reject voided". Equivalent today under the status
@@ -310,9 +402,9 @@ func (s *PostgresCommissionRunStore) ReplaceRun(ctx context.Context, oldRunID uu
 	}
 
 	// 3. Insert the replacement for the same period.
-	newID := uuid.New()
-	if _, err := tx.Exec(ctx, insertRunSQL, newID, periodID, planHash); err != nil {
-		return uuid.Nil, fmt.Errorf("replace commission run: insert replacement: %w", err)
+	newID, err := insertRun(ctx, tx, periodID, in.PlanHash, rows)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("replace commission run: %w", err)
 	}
 
 	// 4. Link, now that the target exists. The foreign key needs this last.

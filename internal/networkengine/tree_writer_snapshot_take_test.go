@@ -5,23 +5,93 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// placeUnderRoot places n new users under writerRoot, one write each.
+// placeUnderRoot places n new users under writerRoot.
 func placeUnderRoot(t *testing.T, env *writerEnv, first, n int) {
 	t.Helper()
-	for i := 0; i < n; i++ {
-		mustPlace(t, env, testUserUUID(first+i), nil)
+	require.Positive(t, n)
+	seedUnderRoot(t, env, first, n-1)
+	mustPlace(t, env, testUserUUID(first+n-1), nil)
+}
+
+// seedUnderRoot appends and projects n placements under writerRoot, without a writer.
+func seedUnderRoot(t *testing.T, env *writerEnv, first, n int) {
+	t.Helper()
+	ctx := context.Background()
+	stream, root := TreeStreamName(writerTree), writerRoot
+	last, err := env.events.ReadLastEvent(ctx, stream)
+	require.NoError(t, err)
+	require.NotNil(t, last, "the last event of stream %s", stream)
+	meta, err := newTreeEventMetadata(testActor, testReason)
+	require.NoError(t, err)
+	for i := range n {
+		user, version := testUserUUID(first+i), last.Version+int64(i)+1
+		event, err := newTreeEvent(EventTypeNodePlaced, NodePlacedPayload{TreeID: writerTree, UserID: user,
+			ParentID: root, SponsorID: root, TreeType: treeTypeUnilevel, EnrolledAt: writeTime}, meta)
+		require.NoError(t, err)
+		require.NoError(t, env.events.Append(ctx, stream, version-1, []platform.NewEvent{event}))
+		require.NoError(t, env.store.ProjectInsert(ctx, TreeNodeRow{ID: event.ID, TreeID: writerTree, UserID: user,
+			ParentID: &root, SponsorID: &root, Depth: 1, EnrolledAt: writeTime}, version))
 	}
+}
+
+func TestSeedUnderRoot_LeavesWhatTheWriterLeaves(t *testing.T) {
+	type held struct {
+		events                         []platform.Event
+		rows                           []TreeNodeRow
+		version                        int64
+		projected, snapshot, attempted bool
+	}
+	ctx := context.Background()
+	read := func(env *writerEnv) held {
+		h := held{events: streamEvents(t, env.events, TreeStreamName(writerTree))}
+		var err error
+		h.rows, err = env.store.GetByTree(ctx, writerTree)
+		require.NoError(t, err)
+		require.Len(t, h.rows, len(h.events))
+		for i := range h.events {
+			require.Equal(t, h.events[i].ID, h.rows[i].ID, "the event of row %d", i)
+			h.events[i].ID, h.events[i].Timestamp = "", time.Time{}
+			h.rows[i].ID, h.rows[i].CreatedAt, h.rows[i].UpdatedAt = "", time.Time{}, time.Time{}
+		}
+		h.version, h.projected, err = env.store.ProjectedVersion(ctx, writerTree)
+		require.NoError(t, err)
+		_, h.snapshot, err = env.snapshots.Get(ctx, writerTree)
+		require.NoError(t, err)
+		_, h.attempted, err = env.snapshots.LastAttempt(ctx, writerTree)
+		require.NoError(t, err)
+		return h
+	}
+	written, seeded := newWriterEnv(), newWriterEnv()
+	mustAddRoot(t, written, treeTypeUnilevel)
+	mustAddRoot(t, seeded, treeTypeUnilevel)
+	for user := 10; user < 13; user++ {
+		mustPlace(t, written, testUserUUID(user), nil)
+	}
+
+	seedUnderRoot(t, seeded, 10, 1)
+	seedUnderRoot(t, seeded, 11, 2)
+
+	want := read(written)
+	require.Len(t, want.events, 4)
+	require.False(t, want.snapshot)
+	require.False(t, want.attempted)
+	assert.Equal(t, want, read(seeded))
 }
 
 func TestTreeWriterSnapshot_TakesTheFirstSnapshotAtVersion1000(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
-	placeUnderRoot(t, env, 10, snapshotInterval-2)
+	// Each placement is a real write, so a snapshot taken at any version below the interval fails this test.
+	for i := range snapshotInterval - 2 {
+		mustPlace(t, env, testUserUUID(10+i), nil)
+	}
 	_, found, err := env.snapshots.Get(context.Background(), writerTree)
 	require.NoError(t, err)
 	require.False(t, found, "a snapshot was stored below version %d", snapshotInterval)
@@ -56,6 +126,7 @@ func TestTreeWriterSnapshot_StoresNothingWhenTheProjectionFails(t *testing.T) {
 	require.Error(t, res.ProjectionErr)
 	assert.ErrorContains(t, res.ProjectionErr, "engine apply_change for "+user)
 	assert.True(t, isEngineCode(res.ProjectionErr, "INTERNAL_ERROR"), "got %v", res.ProjectionErr)
+	assert.Empty(t, res.Warnings)
 	assert.NotContains(t, engine.calls, "take_snapshot")
 	_, found, err := env.snapshots.Get(context.Background(), writerTree)
 	require.NoError(t, err)

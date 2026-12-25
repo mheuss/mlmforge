@@ -50,15 +50,14 @@ func (k streamlineKind) storedRows(ctx context.Context, id string) (int64, bool,
 	return version, rows != nil, rows, err
 }
 
-// checkRows refuses settings the stream does not record, and members who are
-// not exactly the people seated in a stream.
+// checkRows refuses rows with settings other than the given ones, and members
+// who are not exactly the people seated in a stream.
 func (k streamlineKind) checkRows(id string, settings StreamlineSettings, rows *StreamlineRows) error {
 	if rows == nil {
 		return nil
 	}
 	if rows.Settings != settings {
-		return fmt.Errorf("the streamlines row of %s holds settings %+v, and version 1 of stream %s records %+v",
-			id, rows.Settings, StreamlineStreamName(id), settings)
+		return fmt.Errorf("the streamlines row of %s holds settings %+v; the settings expected for it are %+v", id, rows.Settings, settings)
 	}
 	members := map[string]bool{}
 	for _, m := range rows.Members {
@@ -114,8 +113,8 @@ func (k streamlineKind) compareReplayed(ctx context.Context, id string, _ replay
 	return k.compareRestored(ctx, id, rows)
 }
 
-// state returns the structure the rows describe. No rows describe a streamline
-// nobody has joined.
+// state returns the structure the rows describe. A nil r is a streamline with
+// no stored row.
 func (r *StreamlineRows) state() *StreamlineState {
 	if r == nil {
 		return &StreamlineState{NextStreamID: 1}
@@ -217,10 +216,15 @@ func (k streamlineKind) projectChanged(ctx context.Context, event platform.Event
 	}
 	// The engine already holds the change. The deadline grows with the rows, so
 	// a large change can finish.
-	limit := defaultRemovalFloor + time.Duration(changedRows(changed.Steps))*defaultRemovalPerRow
+	rows := changedRows(changed.Steps)
+	limit := defaultRemovalFloor + time.Duration(rows)*defaultRemovalPerRow
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
-	return k.store.ProjectChange(writeCtx, changed.StructureID, changed.Steps, event.Version)
+	err = k.store.ProjectChange(writeCtx, changed.StructureID, changed.Steps, event.Version)
+	if err != nil && writeCtx.Err() != nil {
+		return fmt.Errorf("the projection's %s deadline, for about %d rows, ended: %w: %w", limit, rows, writeCtx.Err(), err)
+	}
+	return err
 }
 
 // changedRows estimates how many rows steps change.
@@ -272,7 +276,7 @@ func (s streamlineReplay) rejected(r *replayer, ev platform.Event) (rejectedEven
 
 func (s streamlineReplay) apply(ctx context.Context, r *replayer, ev platform.Event) error {
 	if ev.Type == EventTypeStreamlineCreated {
-		// The structure was made before the replay began. Only the payload is left to check.
+		// Only the payload is left to check.
 		if _, err := readStreamlineCreated(ev); err != nil {
 			return r.failEvent(ev, err)
 		}

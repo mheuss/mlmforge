@@ -536,15 +536,19 @@ var boardParitySituations = []string{
 	"person_already_on_board", "person_not_on_board", "board_not_found", "board_full", "last_board",
 }
 
-// longestChain counts the most cycles in a row that each cycle the board the last person returned to.
-func longestChain(cycles []BoardCycle) int {
-	longest, chain := 0, 0
-	for i, c := range cycles {
-		if i > 0 && cycles[i-1].ReEntryBoardID != nil && *cycles[i-1].ReEntryBoardID == c.BoardID {
+// longestChain counts the cycles in the longest chain. A chain goes on when the person who cycled fills the next board.
+func longestChain(steps []BoardStep) int {
+	longest, chain, cycled := 0, 0, ""
+	for i, s := range steps {
+		if s.Kind != BoardStepSplit {
+			continue
+		}
+		if i > 0 && steps[i-1].Kind == BoardStepSeat && steps[i-1].UserID == cycled && steps[i-1].BoardID == s.BoardID {
 			chain++
 		} else {
 			chain = 1
 		}
+		cycled = s.CycledUserID
 		longest = max(longest, chain)
 	}
 	return longest
@@ -569,7 +573,7 @@ func (p *boardParityRun) situations(before *BoardPlanState, r boardRequest, chan
 	seats := boardSeats(int(before.Width), int(before.Height))
 	note(fmt.Sprintf("a request leaves a board full at a limit of %d", p.settings.MaxCascadeDepth), slices.ContainsFunc(after.Boards, func(b numberedBoardState) bool { return len(b.People) == seats }))
 	note("one request cycles three boards", cycles >= 3)
-	note(fmt.Sprintf("a chain goes past three cycles at a limit of %d", p.settings.MaxCascadeDepth), longestChain(change.Cycles) > 3)
+	note(fmt.Sprintf("a chain goes past three cycles at a limit of %d", p.settings.MaxCascadeDepth), longestChain(change.Steps) > 3)
 	for _, c := range after.Cycles {
 		note("a person finishes", c.Outcome == CycledMemberFinished)
 		note("a person returns to a board their own split made", c.ReEntry != nil && slices.Contains(c.NewBoards, *c.ReEntry))

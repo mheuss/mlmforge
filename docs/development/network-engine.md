@@ -470,7 +470,7 @@ Every member of a tree whose structure a rank above the lowest names must have a
 | `StructureLinker` | Makes and replaces links. It reads the saved structure's kind from its events |
 | `StructureResolver` | Turns a plan into a `ResolvedStructures` |
 
-**Only `StructureLinker` may write a link. Only `StructureResolver` may build a `ResolvedStructures`.** The guard is `structure_link_guard_test.go`. Its `linkNames` map lists each guarded name with the files that use it. The test fails when another non-test file uses one. It also fails when a listed file stops using its name.
+**Only `StructureLinker` may write a link. Only `StructureResolver` may build a `ResolvedStructures`.** The guard is `structure_link_guard_test.go`. Its `linkNames` map lists each guarded name with the files that use it. The test fails when another non-test file uses one. It also fails when a listed file stops using its name. It reads Go names. It does not see SQL that writes the table.
 
 - `PlanResolution.ForRun` fails while any structure of the plan did not resolve. Its error is an `*UnresolvedStructuresError`. It lists each one and why.
 - **A pay run never uses `PlanResolution.Linked`.** It returns only what did resolve. Its type is the same as the one `ForRun` returns. A run that skips the missing entries pays the rest and reports no error.

@@ -309,6 +309,25 @@ func runStructureLinkStoreSuite(t *testing.T, newStore func(t *testing.T) Struct
 		assert.Equal(t, []StructureLink{first}, historyOf(t, s, firstPlanID))
 	})
 
+	t.Run("a call whose context has ended is refused and writes nothing", func(t *testing.T) {
+		s := newStore(t)
+		first := mustLink(t, s, linkTo(firstPlanID, firstTree))
+		ended, cancel := context.WithCancel(ctx)
+		cancel()
+
+		_, err := s.Link(ended, linkTo(secondPlanID, secondTree))
+		assert.ErrorIs(t, err, context.Canceled)
+		_, err = s.ReplaceLink(ended, replaceWith(firstTree, secondTree))
+		assert.ErrorIs(t, err, context.Canceled)
+		_, err = s.ActiveLinks(ended, []config.PlanStructureID{firstPlanID})
+		assert.ErrorIs(t, err, context.Canceled)
+		_, err = s.LinkHistory(ended, firstPlanID)
+		assert.ErrorIs(t, err, context.Canceled)
+
+		assert.Equal(t, []StructureLink{first}, historyOf(t, s, firstPlanID))
+		assert.Empty(t, historyOf(t, s, secondPlanID))
+	})
+
 	t.Run("a read refuses a malformed plan structure ID", func(t *testing.T) {
 		s := newStore(t)
 

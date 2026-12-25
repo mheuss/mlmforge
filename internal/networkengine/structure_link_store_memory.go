@@ -25,10 +25,13 @@ func NewMemoryStructureLinkStore() *MemoryStructureLinkStore {
 }
 
 // Link implements StructureLinkStore.
-func (s *MemoryStructureLinkStore) Link(_ context.Context, l NewStructureLink) (StructureLink, error) {
+func (s *MemoryStructureLinkStore) Link(ctx context.Context, l NewStructureLink) (StructureLink, error) {
 	link, _, err := prepareLink(l)
 	if err != nil {
 		return StructureLink{}, fmt.Errorf("link plan structure %q: %w", l.PlanID, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return StructureLink{}, fmt.Errorf("link plan structure %s: %w", l.PlanID, err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -41,10 +44,13 @@ func (s *MemoryStructureLinkStore) Link(_ context.Context, l NewStructureLink) (
 }
 
 // ReplaceLink implements StructureLinkStore.
-func (s *MemoryStructureLinkStore) ReplaceLink(_ context.Context, r LinkReplacement) (StructureLink, error) {
+func (s *MemoryStructureLinkStore) ReplaceLink(ctx context.Context, r LinkReplacement) (StructureLink, error) {
 	link, _, err := prepareReplacement(r)
 	if err != nil {
 		return StructureLink{}, fmt.Errorf("replace the link of plan structure %q: %w", r.PlanID, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return StructureLink{}, fmt.Errorf("replace the link of plan structure %s: %w", r.PlanID, err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -64,8 +70,11 @@ func (s *MemoryStructureLinkStore) ReplaceLink(_ context.Context, r LinkReplacem
 }
 
 // ActiveLinks implements StructureLinkStore.
-func (s *MemoryStructureLinkStore) ActiveLinks(_ context.Context, ids []config.PlanStructureID) (map[config.PlanStructureID]StructureLink, error) {
+func (s *MemoryStructureLinkStore) ActiveLinks(ctx context.Context, ids []config.PlanStructureID) (map[config.PlanStructureID]StructureLink, error) {
 	if _, err := planStructureUUIDs(ids); err != nil {
+		return nil, fmt.Errorf("read active links: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("read active links: %w", err)
 	}
 	s.mu.RLock()
@@ -80,9 +89,12 @@ func (s *MemoryStructureLinkStore) ActiveLinks(_ context.Context, ids []config.P
 }
 
 // LinkHistory implements StructureLinkStore.
-func (s *MemoryStructureLinkStore) LinkHistory(_ context.Context, id config.PlanStructureID) ([]StructureLink, error) {
+func (s *MemoryStructureLinkStore) LinkHistory(ctx context.Context, id config.PlanStructureID) ([]StructureLink, error) {
 	if _, err := planStructureUUID(id); err != nil {
 		return nil, fmt.Errorf("read link history: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("read link history of plan structure %s: %w", id, err)
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -50,15 +50,21 @@ const latestRunSQL = `SELECT ` + runColumns + `
                       WHERE period_id = $1
                       ORDER BY run_number DESC LIMIT 1`
 
-const runStructureColumns = `s.run_id, s.plan_structure_id, s.name, s.saved_structure_id, s.saved_kind,
-                             s.carried_choice, s.carried_not_used`
+const runStructuresSQL = `SELECT plan_structure_id, name, saved_structure_id, saved_kind, carried_choice, carried_not_used
+                          FROM commission_run_structures
+                          WHERE run_id = $1
+                          ORDER BY plan_structure_id`
 
-const runStructuresSQL = `SELECT ` + runStructureColumns + `
-                          FROM commission_run_structures s
-                          WHERE s.run_id = $1
-                          ORDER BY s.plan_structure_id`
+// The volume can hold an entry for each position, so these columns take only its
+// saved structure ID.
+const structureUseColumns = `s.run_id, s.plan_structure_id, s.name, s.saved_structure_id, s.carried_choice,
+                             (s.carried_not_used->>'saved_structure_id')::uuid`
 
-const periodStructuresSQL = `SELECT ` + runStructureColumns + `
+const structureUseSQL = `SELECT ` + structureUseColumns + `
+                         FROM commission_run_structures s
+                         WHERE s.run_id = $1 AND s.plan_structure_id = $2`
+
+const periodStructuresSQL = `SELECT ` + structureUseColumns + `
                              FROM commission_run_structures s
                              JOIN commission_runs r ON r.id = s.run_id
                              WHERE r.period_id = $1
@@ -192,10 +198,7 @@ func readRunStructures(ctx context.Context, db runReader, runID uuid.UUID) ([]Ru
 	if err != nil {
 		return nil, fmt.Errorf("get structures of commission run %s: %w", runID, err)
 	}
-	structures, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (RunStructure, error) {
-		_, structure, err := scanRunStructure(row)
-		return structure, err
-	})
+	structures, err := pgx.CollectRows(rows, scanRunStructure)
 	if err != nil {
 		return nil, fmt.Errorf("get structures of commission run %s: %w", runID, err)
 	}
@@ -215,7 +218,7 @@ func readLastUses(ctx context.Context, db runReader, periodID string) (Structure
 	defer rows.Close()
 	uses := StructureUses{}
 	for rows.Next() {
-		runID, structure, err := scanRunStructure(rows)
+		runID, structure, err := scanStructureUse(rows)
 		if err != nil {
 			return nil, fmt.Errorf("get structures of the commission runs of period %q: %w", periodID, err)
 		}
@@ -227,26 +230,46 @@ func readLastUses(ctx context.Context, db runReader, periodID string) (Structure
 	return uses, nil
 }
 
-// scanRunStructure reads runStructureColumns. It returns the run's ID first.
-func scanRunStructure(row pgx.CollectableRow) (uuid.UUID, RunStructure, error) {
+// scanStructureUse reads structureUseColumns. It returns the run's ID, and a
+// structure with no kind and no carried positions.
+func scanStructureUse(row pgx.CollectableRow) (uuid.UUID, RunStructure, error) {
 	var s RunStructure
 	var runID, planID uuid.UUID
-	var kind string
 	var choice *string
-	var notUsed json.RawMessage
-	if err := row.Scan(&runID, &planID, &s.Name, &s.SavedID, &kind, &choice, &notUsed); err != nil {
+	var volumeOn *uuid.UUID
+	if err := row.Scan(&runID, &planID, &s.Name, &s.SavedID, &choice, &volumeOn); err != nil {
 		return uuid.Nil, RunStructure{}, err
 	}
-	s.PlanID, s.SavedKind = config.PlanStructureID(planID.String()), SavedKind(kind)
+	s.PlanID = config.PlanStructureID(planID.String())
 	if choice == nil {
 		return runID, s, nil
 	}
+	if volumeOn == nil {
+		return uuid.Nil, RunStructure{}, fmt.Errorf("run %s: carried_not_used of plan structure %s has no saved_structure_id", runID, s.PlanID)
+	}
+	s.Carry = &CarryDecision{Choice: CarryChoice(*choice), NotUsed: CarriedVolume{SavedStructureID: *volumeOn}}
+	return runID, s, nil
+}
+
+func scanRunStructure(row pgx.CollectableRow) (RunStructure, error) {
+	var s RunStructure
+	var planID uuid.UUID
+	var kind string
+	var choice *string
+	var notUsed json.RawMessage
+	if err := row.Scan(&planID, &s.Name, &s.SavedID, &kind, &choice, &notUsed); err != nil {
+		return RunStructure{}, err
+	}
+	s.PlanID, s.SavedKind = config.PlanStructureID(planID.String()), SavedKind(kind)
+	if choice == nil {
+		return s, nil
+	}
 	volume, err := parseCarriedVolume(s.PlanID, notUsed)
 	if err != nil {
-		return uuid.Nil, RunStructure{}, fmt.Errorf("run %s: carried_not_used: %w", runID, err)
+		return RunStructure{}, fmt.Errorf("carried_not_used: %w", err)
 	}
 	s.Carry = &CarryDecision{Choice: CarryChoice(*choice), NotUsed: volume}
-	return runID, s, nil
+	return s, nil
 }
 
 func (s *PostgresCommissionRunStore) GetRun(ctx context.Context, runID uuid.UUID) (*CommissionRun, error) {
@@ -531,9 +554,16 @@ func (s *PostgresCommissionRunStore) SaveResults(ctx context.Context, runID uuid
 		return &RunNotRunningError{RunID: runID, Status: status}
 	}
 
-	structures, err := readRunStructures(ctx, tx, runID)
+	rows, err := tx.Query(ctx, structureUseSQL, runID, id)
 	if err != nil {
-		return fmt.Errorf("save commission results: %w", err)
+		return fmt.Errorf("save commission results: get structure %s: %w", planID, err)
+	}
+	structures, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (RunStructure, error) {
+		_, structure, err := scanStructureUse(row)
+		return structure, err
+	})
+	if err != nil {
+		return fmt.Errorf("save commission results: get structure %s: %w", planID, err)
 	}
 	name, err := structureForResults(runID, structures, planID)
 	if err != nil {

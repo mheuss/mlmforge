@@ -25,15 +25,13 @@ CREATE TABLE commission_run_structures (
 );
 
 -- structure is a label: the name that the run recorded for the plan structure.
--- The new foreign key also proves that the run exists, so the old one would only
--- check each row twice.
+-- The new foreign key also proves that the run exists.
 ALTER TABLE commission_results
     DROP CONSTRAINT commission_results_run_id_fkey,
     ADD COLUMN plan_structure_id UUID NOT NULL,
     ADD CONSTRAINT commission_results_run_structure_fkey FOREIGN KEY (run_id, plan_structure_id)
         REFERENCES commission_run_structures (run_id, plan_structure_id);
 
--- Serves the DELETE that makes a retried save idempotent.
 DROP INDEX commission_results_run_structure_idx;
 CREATE INDEX commission_results_run_structure_idx ON commission_results (run_id, plan_structure_id);
 

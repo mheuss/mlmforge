@@ -119,6 +119,44 @@ func TestPostgresCreateRun_AnEmptyLatestRunIsRefusedAfterARecordedOne(t *testing
 	assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: empty, NothingRecorded: true}, err)
 }
 
+func TestPostgresRunStore_SavesAndReplacesWithoutReadingCarriedPositions(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := pgContainer.NewPool(t)
+	store := NewPostgresCommissionRunStore(pool)
+	in := dropsAndKeeps(t)
+	run, err := store.CreateRun(ctx, "2026-01", in)
+	require.NoError(t, err)
+	tag, err := pool.Exec(ctx, `UPDATE commission_run_structures SET carried_not_used = carried_not_used - 'kind'`)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), tag.RowsAffected())
+	_, err = store.GetRunStructures(ctx, run)
+	require.ErrorContains(t, err, "has no kind", "control: the whole volume cannot be read")
+
+	require.NoError(t, store.SaveResults(ctx, run, firstPlanID, nil))
+	require.ErrorContains(t, store.SaveResults(ctx, run, secondPlanID, nil), "records only dropped volume")
+	_, err = store.ReplaceRun(ctx, run, in)
+	assert.NoError(t, err)
+}
+
+func TestPostgresSaveResults_ReadsOnlyItsOwnStructure(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := pgContainer.NewPool(t)
+	store := NewPostgresCommissionRunStore(pool)
+	run, err := store.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE commission_run_structures SET carried_not_used = '{}' WHERE plan_structure_id = $1`, string(secondPlanID))
+	require.NoError(t, err)
+
+	assert.NoError(t, store.SaveResults(ctx, run, firstPlanID, nil))
+	assert.ErrorContains(t, store.SaveResults(ctx, run, secondPlanID, nil), "has no saved_structure_id")
+}
+
 func TestPostgresRunStore_AFailedComparisonNamesTheCall(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")

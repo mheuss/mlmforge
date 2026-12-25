@@ -105,7 +105,8 @@ type CommissionRunStore interface {
 	//
 	// Returns *RunNotFoundError when the run does not exist, and
 	// *RunNotRunningError when it exists but is not running. Refuses a plan
-	// structure that the run did not record, or that Removed reports true for.
+	// structure that the run did not record, or recorded only for its dropped
+	// volume.
 	SaveResults(ctx context.Context, runID uuid.UUID, planID config.PlanStructureID,
 		results []CommissionResultInput) error
 

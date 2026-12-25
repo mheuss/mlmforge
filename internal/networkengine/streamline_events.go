@@ -125,9 +125,8 @@ func readStreamlineCreated(ev platform.Event) (StreamlineCreatedPayload, error) 
 	return p, nil
 }
 
-// readStreamlineChanged decodes a changed event, and refuses one that names
-// another streamline, has no steps, or carries an ID that is not a canonical
-// UUID. It leaves Policy and Request empty.
+// readStreamlineChanged decodes a changed event, and refuses a malformed one.
+// It leaves Policy and Request empty.
 func readStreamlineChanged(ev platform.Event) (StreamlineChangedPayload, error) {
 	var p StreamlineChangedPayload
 	// Policy and Request stay undecoded, so no value of theirs can stop a replay.

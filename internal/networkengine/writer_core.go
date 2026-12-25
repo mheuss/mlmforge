@@ -140,6 +140,7 @@ type structureWrite[S any] struct {
 	shape S
 	// build returns the event to append and the check to make first, for the
 	// shape the write goes ahead with. It runs before the structure is loaded.
+	// Its check is required.
 	build func(shape S) (platform.NewEvent, writeCheck, error)
 	// plan stands in for build in a write decided from the loaded structure. It
 	// runs after catch-up. It may return errNothingToChange. Its check is nil when

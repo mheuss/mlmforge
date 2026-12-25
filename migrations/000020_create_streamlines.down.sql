@@ -1,4 +1,5 @@
--- A snapshot is a copy of what the event stream rebuilds, so these can go.
+-- The event stream rebuilds what a snapshot holds, so a streamline's snapshots
+-- and the record of its attempts can go.
 DELETE FROM tree_snapshots WHERE tree_type = 'streamline';
 DELETE FROM tree_snapshot_attempts WHERE tree_id IN (SELECT structure_id FROM streamlines);
 

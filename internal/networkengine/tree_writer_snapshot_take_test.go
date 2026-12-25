@@ -88,7 +88,10 @@ func TestSeedUnderRoot_LeavesWhatTheWriterLeaves(t *testing.T) {
 func TestTreeWriterSnapshot_TakesTheFirstSnapshotAtVersion1000(t *testing.T) {
 	env := newWriterEnv()
 	mustAddRoot(t, env, treeTypeUnilevel)
-	placeUnderRoot(t, env, 10, snapshotInterval-2)
+	// Each placement is a real write, so a snapshot taken at any version below the interval fails this test.
+	for i := range snapshotInterval - 2 {
+		mustPlace(t, env, testUserUUID(10+i), nil)
+	}
 	_, found, err := env.snapshots.Get(context.Background(), writerTree)
 	require.NoError(t, err)
 	require.False(t, found, "a snapshot was stored below version %d", snapshotInterval)

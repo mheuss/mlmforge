@@ -65,6 +65,16 @@ func TestCommissionCalculationResultDTO_HoldsWalksToTheLimits(t *testing.T) {
 	got, err = decode(resultWithWalks(make([]int, 300_001)...))
 	require.EqualError(t, err, "walk records reached 300001; the limit is 300000")
 	require.Zero(t, got)
+
+	t.Run("steps from an earlier decode are dropped", func(t *testing.T) {
+		var reused CommissionCalculationResultDTO
+		require.NoError(t, json.Unmarshal(resultWithWalks(3), &reused))
+		require.Len(t, reused.Walks[0].Steps, 3)
+
+		require.NoError(t, json.Unmarshal([]byte(`{"walks":[{}]}`), &reused))
+		require.Len(t, reused.Walks, 1)
+		require.Empty(t, reused.Walks[0].Steps)
+	})
 }
 
 func TestCommissionCalculationResultDTO_DecodesLikeTheBareStruct(t *testing.T) {

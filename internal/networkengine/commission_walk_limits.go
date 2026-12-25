@@ -18,6 +18,8 @@ func (r *CommissionCalculationResultDTO) UnmarshalJSON(data []byte) error {
 	if err := checkWalkLimits(data, maxWalkSteps, maxWalkRecords); err != nil {
 		return err
 	}
+	// A walk that omits its steps would otherwise keep steps the count never saw.
+	*r = CommissionCalculationResultDTO{}
 	type plain CommissionCalculationResultDTO
 	return json.Unmarshal(data, (*plain)(r))
 }

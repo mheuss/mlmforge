@@ -566,9 +566,9 @@ func (c *EngineClient) CalculateBinaryPairing(ctx context.Context, structures Re
 //     The caller has the engine result and can decide whether to retry the
 //     store write. NFR4 guarantees no half-replaced data — the prior
 //     period rows are intact.
-//   - Engine success, structures changed since the period was last ranked:
-//     returns (result, error wrapping *StructuresChangedError). No write is
-//     made unless opts hold AcceptingChangedStructures.
+//   - Engine success, store refuses the structures: returns (result, error
+//     wrapping *StructuresChangedError). No write is made.
+//     AcceptingChangedStructures in opts turns the refusal off.
 //   - WithPersistence with empty periodID or nil store: returns (result,
 //     wrapped error). No write attempted.
 func (c *EngineClient) EvaluateRanks(

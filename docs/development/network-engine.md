@@ -338,9 +338,13 @@ Commission calculators that use level-based walks (unilevel, matrix, stairstep W
 
 The walk function does not sort its output, and since HEU-641 the five commission calculators do not sort either. All five hand their earnings and walks to `walk_order::assemble`, which orders the walks, remaps each earning's collector id to a final walk index, and only then calls `sort_earnings`. Binary and board plan do not go through it. They return their own result types and never produce a walk. Stairstep still combines Walk 1 and Walk 2 before handing them over.
 
-The walk takes a `&mut Vec<Walk>` collector as its last parameter and pushes one walk record per volume source as it goes. It records one step per node at each of the three sites that consume a level, and a stop on every walk, naming the break site when one fired.
+The walk takes a `&mut WalkCollector` as its last parameter and pushes one walk record per volume source as it goes. It records one step per node at each site that consumes a level. It also records a stop on every walk and names the break site when one fired.
 
-Three consuming sites, four `steps.push` calls. The loop tail is one site with two mutually exclusive branches: a node with a rate is `Paid`, and a node whose rate table has no entry at its level falls back to zero and is `Forfeited`. Both consume the level, so one node yields one step either way. Counting the pushes instead of the sites gives four and is the wrong number, which has now caught two readers.
+Record a step with `walks.push_step`, never with `steps.push`. `push_step` is what holds a result to its step limit. `WalkCollector::push` holds the record limit. It also refuses a finished walk that takes the result over the step limit. Both return an error. The caller passes it up with `?`. A calculator builds its collector with `WalkCollector::new()`. `WalkCollector::discarding()` has no limits. Use it only for walks that no result returns.
+
+In a test of a step site, that site must record the first step over the limit. At least one more step must follow it in the same walk. The test must assert the exact count. Without the later step, `push` gives the same error as `push_step`. The test then passes even when the site skips `push_step`.
+
+The loop tail is one site with two mutually exclusive branches: a node with a rate is `Paid`, and a node whose rate table has no entry at its level falls back to zero and is `Forfeited`. Both consume the level, so one node yields one step either way.
 
 The walk can also fail. A node that reaches its snapshot lookup with no snapshot returns `UplineNotInSnapshot` and no walk is pushed for that source. Walks already pushed for earlier sources stay in the caller's collector, which the caller discards along with the error rather than handing to `walk_order::assemble`.
 
@@ -1452,11 +1456,10 @@ now be out of step.
 So an error that is not an `*EngineError` says nothing about whether the client
 is usable. Only an `*EngineError` comes from a reply that was read in step.
 
-## The Three Consuming Branches In The Level Walk
+## The Forfeiting Branches In The Level Walk
 
-The Shared Walk Module section above says the walk records a step at each of the
-three sites that consume a level, and why three is not four. This is what those
-three are.
+The level walk records a step at each branch that consumes a level. These are
+the branches that consume a level and do not pay.
 
 Anchored by content rather than by line number. These have rotted three times.
 
@@ -1465,6 +1468,7 @@ Anchored by content rather than by line number. These have rotted three times.
 | `saturating_add` with the `// forfeit level` comment | Node is ineligible and was not compressed |
 | `saturating_add` under the `max_earning_depth` check | Per-distributor depth cap from active leg tiers |
 | the trailing `saturating_add` at the bottom of the node loop, **when `rate` is zero** | Eligible, uncompressed, but the rate table has no entry for this rank at this level |
+| `saturating_add` under the `withheld_earner` check | Node is the earner the caller withheld |
 
 **The third is the one that reads as safe, and the ticket, the plan and the
 implementation brief all missed it.** The others `continue`, so they look like
@@ -1484,14 +1488,13 @@ list. A test for it needs a plan with that shape or it cannot reach the case.
 branches never advance the counter, so omitting them keeps reconstruction exact.
 (HEU-641)
 
-### Why an older document may say four
+### Why an older document may list another branch
 
-A fourth branch stood here until HEU-609. A node absent from the snapshot map
+One more branch stood here until HEU-609. A node absent from the snapshot map
 forfeited a level when neither compression nor dynamic thresholds were
 configured, and was skipped without consuming one when either was. It now
 returns `UplineNotInSnapshot` before reaching either, so it consumes nothing and
-records no step. Anything written before that branch merged counts one more than
-this section does.
+records no step. Anything written before that change merged may still count it.
 
 The condition matters to anyone reconstructing the old behavior per calculator.
 Streamline never set compression and always set dynamic thresholds, so "when
@@ -1503,7 +1506,7 @@ most likely to be asked about.
 Worth stating because a design document got this wrong and the error survived
 several reviews before anyone checked it.
 
-The provenance work threads a `&mut Vec<Walk>` collector into both instrumented
+The provenance work threads a `&mut` collector into both instrumented
 traversals rather than changing their return types. One stated reason was that an
 out-parameter avoids breaking `count_generations_upward`'s public signature.
 That is false. Adding a parameter breaks a `pub` item exactly as changing the

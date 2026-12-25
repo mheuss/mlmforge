@@ -23,6 +23,7 @@ use super::types::{
     CalculationError, CommissionEarning, DistributorSnapshot, StepOutcome, VolumeSource, Walk,
     WalkKind, WalkStep, WalkStop,
 };
+use super::walk_collector::WalkCollector;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -507,7 +508,7 @@ pub(crate) fn walk_level_commissions<T: TreeNavigator>(
     // Collector, per the plan's Architectural Decision 1. Walks are pushed
     // carrying a collector id in `index`; `walk_order::assign_indexes`
     // replaces it with the real index once every walk in the response exists.
-    walks: &mut Vec<Walk>,
+    walks: &mut WalkCollector,
 ) -> Result<Vec<CommissionEarning>, CalculationError> {
     let mut all_earnings = Vec::new();
 
@@ -627,24 +628,30 @@ pub(crate) fn walk_level_commissions<T: TreeNavigator>(
             }
 
             if config.withheld_earner == Some(node.user_id) {
-                steps.push(WalkStep {
-                    node_id: node.user_id,
-                    outcome: StepOutcome::Forfeited,
-                    consumed: true,
-                    earner_rank: Some(snapshot.rank.clone()),
-                });
+                walks.push_step(
+                    &mut steps,
+                    WalkStep {
+                        node_id: node.user_id,
+                        outcome: StepOutcome::Forfeited,
+                        consumed: true,
+                        earner_rank: Some(snapshot.rank.clone()),
+                    },
+                )?;
                 level = level.saturating_add(1);
                 continue;
             }
 
             // Not compressed. Check if eligible.
             if !node_eligible {
-                steps.push(WalkStep {
-                    node_id: node.user_id,
-                    outcome: StepOutcome::Forfeited,
-                    consumed: true,
-                    earner_rank: Some(snapshot.rank.clone()),
-                });
+                walks.push_step(
+                    &mut steps,
+                    WalkStep {
+                        node_id: node.user_id,
+                        outcome: StepOutcome::Forfeited,
+                        consumed: true,
+                        earner_rank: Some(snapshot.rank.clone()),
+                    },
+                )?;
                 level = level.saturating_add(1); // forfeit level
                 continue;
             }
@@ -652,12 +659,15 @@ pub(crate) fn walk_level_commissions<T: TreeNavigator>(
             // Check per-distributor depth limit from active leg tiers
             if let Some(max_personal) = elig.and_then(|e| e.max_earning_depth) {
                 if level > u16::from(max_personal) {
-                    steps.push(WalkStep {
-                        node_id: node.user_id,
-                        outcome: StepOutcome::Forfeited,
-                        consumed: true,
-                        earner_rank: Some(snapshot.rank.clone()),
-                    });
+                    walks.push_step(
+                        &mut steps,
+                        WalkStep {
+                            node_id: node.user_id,
+                            outcome: StepOutcome::Forfeited,
+                            consumed: true,
+                            earner_rank: Some(snapshot.rank.clone()),
+                        },
+                    )?;
                     level = level.saturating_add(1);
                     continue;
                 }
@@ -672,12 +682,15 @@ pub(crate) fn walk_level_commissions<T: TreeNavigator>(
                 .unwrap_or(AuthoredDec::ZERO);
 
             if rate > AuthoredDec::ZERO {
-                steps.push(WalkStep {
-                    node_id: node.user_id,
-                    outcome: StepOutcome::Paid,
-                    consumed: true,
-                    earner_rank: Some(snapshot.rank.clone()),
-                });
+                walks.push_step(
+                    &mut steps,
+                    WalkStep {
+                        node_id: node.user_id,
+                        outcome: StepOutcome::Paid,
+                        consumed: true,
+                        earner_rank: Some(snapshot.rank.clone()),
+                    },
+                )?;
                 all_earnings.push(CommissionEarning {
                     earner_id: node.user_id,
                     source_id: source.source_id,
@@ -699,12 +712,15 @@ pub(crate) fn walk_level_commissions<T: TreeNavigator>(
                 // so this is a forfeit and not a skip. Omitting this step
                 // leaves steps.len() short of the counter for every zero-rate
                 // node, which compiles and passes every fixture.
-                steps.push(WalkStep {
-                    node_id: node.user_id,
-                    outcome: StepOutcome::Forfeited,
-                    consumed: true,
-                    earner_rank: Some(snapshot.rank.clone()),
-                });
+                walks.push_step(
+                    &mut steps,
+                    WalkStep {
+                        node_id: node.user_id,
+                        outcome: StepOutcome::Forfeited,
+                        consumed: true,
+                        earner_rank: Some(snapshot.rank.clone()),
+                    },
+                )?;
             }
 
             level = level.saturating_add(1);
@@ -719,7 +735,7 @@ pub(crate) fn walk_level_commissions<T: TreeNavigator>(
             steps,
             stop,
             stopped_at,
-        });
+        })?;
     }
 
     Ok(all_earnings)
@@ -1520,8 +1536,7 @@ mod tests {
         }
     }
 
-    /// Three eligible nodes in a chain, source at the bottom. Reused by the
-    /// walk-collection tests below so they differ only in what they assert.
+    /// A chain of `depth` eligible nodes.
     fn eligible_chain(depth: u8) -> (UnilevelTree, HashMap<Uuid, DistributorSnapshot>) {
         let mut tree = UnilevelTree::new();
         tree.add_root(test_uuid(0), 0).unwrap();
@@ -1558,7 +1573,7 @@ mod tests {
             cv_amount: d!(100.0),
         }];
 
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
         let earnings = walk_level_commissions(
             &tree,
             &config,
@@ -1630,7 +1645,7 @@ mod tests {
             cv_amount: d!(100.0),
         }];
 
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
         let earnings = walk_level_commissions(
             &tree,
             &config,
@@ -1718,7 +1733,7 @@ mod tests {
             cv_amount: d!(100.0),
         }];
 
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
         let result = walk_level_commissions(
             &tree,
             &config,
@@ -1755,7 +1770,7 @@ mod tests {
             cv_amount: d!(100.0),
         }];
 
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
         let result = walk_level_commissions(
             &tree,
             &config,
@@ -1802,7 +1817,7 @@ mod tests {
             cv_amount: d!(100.0),
         }];
 
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
         walk_level_commissions(
             &tree,
             &config,
@@ -1824,6 +1839,62 @@ mod tests {
     }
 
     #[test]
+    fn every_kind_of_step_is_refused_at_the_limit() {
+        // The second node up takes the case's branch. A third node follows it,
+        // so a step recorded past the limit makes the count 3.
+        for case in ["paid", "withheld", "ineligible", "depth cap", "no rate"] {
+            let (tree, mut snapshots) = eligible_chain(4);
+            let mut elig = crate::commission::test_helpers::default_eligibility();
+            let mut rate_table = test_rate_table();
+            let mut withheld_earner = None;
+            match case {
+                "withheld" => withheld_earner = Some(test_uuid(1)),
+                "ineligible" => {
+                    snapshots.get_mut(&test_uuid(1)).unwrap().personal_volume = d!(0.0);
+                }
+                "depth cap" => {
+                    elig.active_leg_tiers = vec![ActiveLegTier {
+                        min_active_legs: 0,
+                        max_commission_depth: 1,
+                    }];
+                }
+                "no rate" => {
+                    rate_table.get_mut("associate").unwrap().remove(&2);
+                }
+                _ => {}
+            }
+            let cache = evaluate_eligibility(&snapshots, &tree, &elig);
+            let rank_ordinals = HashMap::from([("associate", 1u16)]);
+            let mut config = test_walk_config(&rank_ordinals, &rate_table);
+            config.withheld_earner = withheld_earner;
+            let volume = vec![VolumeSource {
+                source_id: test_uuid(3),
+                cv_amount: d!(100.0),
+            }];
+
+            let mut walks = WalkCollector::with_limits(1, 10);
+            let result = walk_level_commissions(
+                &tree,
+                &config,
+                &cache,
+                &snapshots,
+                &volume,
+                |_| false,
+                &mut walks,
+            );
+
+            assert_eq!(
+                result.unwrap_err(),
+                CalculationError::TooManyWalkSteps {
+                    reached: 2,
+                    limit: 1
+                },
+                "case: {case}"
+            );
+        }
+    }
+
+    #[test]
     fn a_root_source_records_a_walk_with_no_steps() {
         // The shape a reader is most likely to mishandle: the source is the
         // root, so the upline is empty and the walk is correct and empty.
@@ -1838,7 +1909,7 @@ mod tests {
             cv_amount: d!(100.0),
         }];
 
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
         let earnings = walk_level_commissions(
             &tree,
             &config,
@@ -1876,7 +1947,7 @@ mod tests {
             cv_amount: d!(100.0),
         }];
 
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
         walk_level_commissions(
             &tree,
             &config,
@@ -1916,7 +1987,7 @@ mod tests {
             cv_amount: d!(100.0),
         }];
 
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
         walk_level_commissions(
             &tree,
             &config,
@@ -1967,7 +2038,7 @@ mod tests {
             &snapshots,
             &volume,
             |_| false,
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         )
         .unwrap();
 
@@ -2017,7 +2088,7 @@ mod tests {
             &snapshots,
             &volume,
             |_| false,
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         )
         .unwrap();
 
@@ -2065,7 +2136,7 @@ mod tests {
             &snapshots,
             &volume,
             |_| false,
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         )
         .unwrap();
 
@@ -2114,7 +2185,7 @@ mod tests {
             &snapshots,
             &volume,
             |_| false,
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         )
         .unwrap();
 
@@ -2159,7 +2230,7 @@ mod tests {
             &snapshots,
             &volume,
             |id| stop_set.contains(&id),
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         )
         .unwrap();
 
@@ -2189,7 +2260,7 @@ mod tests {
             &snapshots,
             &volume,
             |_| false,
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         );
         assert!(matches!(result, Err(CalculationError::SourceNotInTree(_))));
     }
@@ -2231,7 +2302,7 @@ mod tests {
             &snapshots,
             &volume,
             |_| false,
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         )
         .unwrap();
 
@@ -2552,7 +2623,7 @@ mod tests {
             &snapshots,
             &volume,
             |_| false,
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         )
         .unwrap();
 
@@ -2606,7 +2677,7 @@ mod tests {
             &snapshots,
             &volume,
             |_| false,
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         )
         .unwrap();
 
@@ -2681,7 +2752,7 @@ mod tests {
             &snapshots,
             &volume,
             |_| false,
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         )
         .unwrap();
 
@@ -2741,7 +2812,7 @@ mod tests {
             &snapshots,
             &volume,
             |_| false,
-            &mut Vec::new(),
+            &mut WalkCollector::new(),
         )
         .unwrap();
 

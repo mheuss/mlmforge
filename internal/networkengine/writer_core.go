@@ -95,7 +95,8 @@ type structureKind[S, R any] interface {
 	// event is a rejection. A kind may implement both the same way.
 	project(ctx context.Context, shape S, event platform.Event) error
 	// cannotApply reports whether a failed retry of last shows that last cannot
-	// apply.
+	// apply. retryErr may be about the load or an earlier event, which shows
+	// nothing about last.
 	cannotApply(ctx context.Context, id string, shape S, last platform.Event, retryErr error) (bool, error)
 }
 

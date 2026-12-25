@@ -142,8 +142,9 @@ func (k boxKind) apply(ev platform.Event) error {
 	return nil
 }
 
-func (k boxKind) cannotApply(_ context.Context, _, _ string, _ platform.Event, retryErr error) (bool, error) {
-	return errors.Is(retryErr, errBoxFull), nil
+func (k boxKind) cannotApply(_ context.Context, _, _ string, last platform.Event, retryErr error) (bool, error) {
+	var failed *CatchUpFailedError
+	return errors.As(retryErr, &failed) && failed.EventID == last.ID && errors.Is(failed.Err, errBoxFull), nil
 }
 
 // boxEnv is one box's stores, shared by the cores a test builds over them.

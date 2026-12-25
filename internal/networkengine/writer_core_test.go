@@ -300,6 +300,30 @@ func TestWriterCore_RefusesToRejectWhatItsKindForbids(t *testing.T) {
 		"nothing was appended", boxID, created.ID, boxCreated))
 }
 
+func TestWriterCore_RulesOutEvidenceBeforeItsKindDecides(t *testing.T) {
+	last := platform.Event{ID: uuid.NewString()}
+	full := &CatchUpFailedError{EventID: last.ID, Err: errBoxFull}
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"the kind's evidence":           {full, true},
+		"a canceled retry":              {errors.Join(full, context.Canceled), false},
+		"a retry past its deadline":     {errors.Join(full, context.DeadlineExceeded), false},
+		"a refusal with a failed build": {&RefusedAfterFailedBuildError{Refusal: errors.New("moved"), Build: full}, false},
+		"a failed drop":                 {&TreeReplayError{Stage: TreeReplayStageDrop, Err: full}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := newBoxEnv().core()
+
+			got, err := c.rejectionEvidence(context.Background(), boxID, "", last, tc.err)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestWriterCore_RejectsAnotherKindsStuckEvent(t *testing.T) {
 	env := newBoxEnv()
 	env.fill(t, "a", "b", "c")

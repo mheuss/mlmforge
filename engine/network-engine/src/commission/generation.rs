@@ -19,6 +19,7 @@ use super::types::{
     CalculationError, CommissionCalculationResult, CommissionEarning, DistributorSnapshot,
     PlanIdentity, StepOutcome, VolumeSource, Walk, WalkKind, WalkStep, WalkStop,
 };
+use super::walk_collector::WalkCollector;
 use super::{finalize, walk, walk_order};
 
 /// Returns the generation depth for an earner with the given rank.
@@ -86,7 +87,7 @@ pub fn count_generations_upward(
     max_generations: u8,
     empty_generation_consumes_number: bool,
 ) -> Vec<GenerationEntry> {
-    let mut discard = Vec::new();
+    let mut discard = WalkCollector::discarding();
     count_generations_upward_instrumented(
         tree,
         start_id,
@@ -97,6 +98,7 @@ pub fn count_generations_upward(
         None,
         &mut discard,
     )
+    .expect("a collector with no limit refused a walk")
 }
 
 /// `count_generations_upward`, plus a record of the traversal.
@@ -121,12 +123,12 @@ pub(crate) fn count_generations_upward_instrumented(
     max_generations: u8,
     empty_generation_consumes_number: bool,
     snapshots: Option<&HashMap<Uuid, DistributorSnapshot>>,
-    walks: &mut Vec<Walk>,
-) -> Vec<GenerationEntry> {
+    walks: &mut WalkCollector,
+) -> Result<Vec<GenerationEntry>, CalculationError> {
     let upline = match tree.get_upline(start_id, 0) {
         Ok(nodes) => nodes,
         // No walk is pushed here on purpose. See the doc comment above.
-        Err(_) => return Vec::new(),
+        Err(_) => return Ok(Vec::new()),
     };
 
     debug_assert!(
@@ -158,12 +160,15 @@ pub(crate) fn count_generations_upward_instrumented(
 
         if boundary_check(node.user_id) {
             current_gen += 1;
-            steps.push(WalkStep {
-                node_id: node.user_id,
-                outcome: StepOutcome::Paid,
-                consumed: true,
-                earner_rank: rank,
-            });
+            walks.push_step(
+                &mut steps,
+                WalkStep {
+                    node_id: node.user_id,
+                    outcome: StepOutcome::Paid,
+                    consumed: true,
+                    earner_rank: rank,
+                },
+            )?;
             results.push(GenerationEntry {
                 earner_id: node.user_id,
                 generation: current_gen,
@@ -174,12 +179,15 @@ pub(crate) fn count_generations_upward_instrumented(
             // generation counterpart of the level walk's zero-rate branch, and
             // omitting it leaves steps.len() short of the counter in exactly
             // the same way.
-            steps.push(WalkStep {
-                node_id: node.user_id,
-                outcome: StepOutcome::Forfeited,
-                consumed: true,
-                earner_rank: rank,
-            });
+            walks.push_step(
+                &mut steps,
+                WalkStep {
+                    node_id: node.user_id,
+                    outcome: StepOutcome::Forfeited,
+                    consumed: true,
+                    earner_rank: rank,
+                },
+            )?;
             current_gen += 1;
         }
         // A node absent from breakaway_set was skipped above without touching
@@ -195,9 +203,9 @@ pub(crate) fn count_generations_upward_instrumented(
         steps,
         stop,
         stopped_at,
-    });
+    })?;
 
-    results
+    Ok(results)
 }
 
 /// Convert generation entries into commission earnings, filtering by
@@ -269,7 +277,8 @@ fn emit_generation_earnings(
 /// define, if a snapshot's personal_volume is negative, if a distributor in the
 /// tree has no snapshot, if a volume source is not found in the tree, if a
 /// volume source has an invalid CV amount, if level commissions are enabled
-/// with no level commission config, or if an exact result cannot be held.
+/// with no level commission config, if the walks are over a size limit, or if
+/// an exact result cannot be held.
 pub fn calculate_generation(
     tree: &UnilevelTree,
     plan: &CompensationPlan,
@@ -295,7 +304,7 @@ pub fn calculate_generation(
     // there would restart ids at 0, and the level earnings stamped by the walk
     // below would then remap onto generation walks. Every earning would still
     // reference a real walk, so nothing would fail loudly.
-    let mut walks = Vec::new();
+    let mut walks = WalkCollector::new();
 
     // Optional level commissions. When enabled, these run alongside
     // generation commissions on the same volume. Level earnings use
@@ -373,7 +382,7 @@ pub fn calculate_generation(
                     // rank is misconfigured.
                     return Ok(walk_order::assemble(
                         earnings,
-                        walks,
+                        walks.into_walks(),
                         volume,
                         &rank_ordinals,
                         plan_identity,
@@ -413,7 +422,7 @@ pub fn calculate_generation(
                     gen_config.empty_generation_consumes_number,
                     Some(snapshots),
                     &mut walks,
-                );
+                )?;
 
                 // Filter: each earner receives at most their per-rank generation
                 // count. The shared walk extends to the deepest configured depth
@@ -492,14 +501,12 @@ pub fn calculate_generation(
                         gen_config.empty_generation_consumes_number,
                         Some(snapshots),
                         &mut walks,
-                    );
+                    )?;
                     // SameRank runs one traversal per rank, so the rank is
                     // what separates these walks in the total order. Stamped
                     // on the walks this traversal pushed, which is everything
                     // from collector_id onward.
-                    for w in &mut walks[collector_id as usize..] {
-                        w.rank = Some(rank_name.to_string());
-                    }
+                    walks.stamp_rank(collector_id as usize, rank_name);
 
                     // Pre-filter to earners at exactly this rank ordinal.
                     let filtered: Vec<_> = gen_entries
@@ -529,7 +536,7 @@ pub fn calculate_generation(
 
     Ok(walk_order::assemble(
         earnings,
-        walks,
+        walks.into_walks(),
         volume,
         &rank_ordinals,
         plan_identity,
@@ -568,7 +575,7 @@ mod tests {
         let tree = UnilevelTree::new();
         let breakaway_set = HashSet::new();
         let boundary_check = |_: Uuid| true;
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
 
         let entries = count_generations_upward_instrumented(
             &tree,
@@ -579,7 +586,8 @@ mod tests {
             false,
             None,
             &mut walks,
-        );
+        )
+        .unwrap();
 
         assert!(entries.is_empty());
         assert!(
@@ -606,6 +614,36 @@ mod tests {
     }
 
     #[test]
+    fn a_generation_step_over_the_limit_is_refused() {
+        let tree = build_chain(4);
+        let above = HashSet::from([uuid(0), uuid(1), uuid(2)]);
+        for boundary in [true, false] {
+            let mut walks = WalkCollector::with_limits(1, 10);
+
+            let refusal = count_generations_upward_instrumented(
+                &tree,
+                uuid(3),
+                &above,
+                &|_| boundary,
+                10,
+                true,
+                None,
+                &mut walks,
+            )
+            .unwrap_err();
+
+            assert_eq!(
+                refusal,
+                CalculationError::TooManyWalkSteps {
+                    reached: 2,
+                    limit: 1
+                }
+            );
+            assert!(walks.is_empty());
+        }
+    }
+
+    #[test]
     fn an_instrumented_generation_walk_records_paid_steps_and_a_stop() {
         let mut tree = UnilevelTree::new();
         tree.add_root(uuid(0), 0).unwrap();
@@ -613,7 +651,7 @@ mod tests {
         tree.add_node(uuid(2), uuid(1), uuid(1), 2).unwrap();
         let breakaway_set = HashSet::from([uuid(0), uuid(1)]);
         let boundary_check = |_: Uuid| true;
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
 
         let entries = count_generations_upward_instrumented(
             &tree,
@@ -624,7 +662,8 @@ mod tests {
             false,
             None,
             &mut walks,
-        );
+        )
+        .unwrap();
 
         assert_eq!(walks.len(), 1, "one traversal is one walk");
         assert_eq!(walks[0].kind, WalkKind::Generation);
@@ -659,7 +698,7 @@ mod tests {
         // Both ancestors are breakaways; neither passes the boundary check.
         let breakaway_set = HashSet::from([uuid(0), uuid(1)]);
         let boundary_check = |_: Uuid| false;
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
 
         let entries = count_generations_upward_instrumented(
             &tree,
@@ -670,7 +709,8 @@ mod tests {
             true,
             None,
             &mut walks,
-        );
+        )
+        .unwrap();
 
         assert!(entries.is_empty(), "no boundary passed, so no entry");
         assert_eq!(
@@ -698,7 +738,7 @@ mod tests {
         // Only the root is a breakaway; uuid(1) is skipped entirely.
         let breakaway_set = HashSet::from([uuid(0)]);
         let boundary_check = |_: Uuid| true;
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
 
         count_generations_upward_instrumented(
             &tree,
@@ -709,7 +749,8 @@ mod tests {
             true,
             None,
             &mut walks,
-        );
+        )
+        .unwrap();
 
         assert_eq!(walks[0].steps.len(), 1, "only the breakaway records a step");
         assert_eq!(walks[0].steps[0].node_id, uuid(0));
@@ -723,7 +764,7 @@ mod tests {
         tree.add_node(uuid(2), uuid(1), uuid(1), 2).unwrap();
         let breakaway_set = HashSet::from([uuid(0), uuid(1)]);
         let boundary_check = |_: Uuid| true;
-        let mut walks = Vec::new();
+        let mut walks = WalkCollector::new();
 
         count_generations_upward_instrumented(
             &tree,
@@ -734,7 +775,8 @@ mod tests {
             false,
             None,
             &mut walks,
-        );
+        )
+        .unwrap();
 
         assert_eq!(walks[0].stop, WalkStop::MaxGenerationsReached);
         assert_eq!(

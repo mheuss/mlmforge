@@ -14,6 +14,7 @@ use crate::streamline::StreamlineEngine;
 use super::types::{
     CalculationError, CommissionCalculationResult, DistributorSnapshot, PlanIdentity, VolumeSource,
 };
+use super::walk_collector::WalkCollector;
 use super::{finalize, walk, walk_order};
 
 /// Calculate streamline commissions across every stream.
@@ -143,7 +144,7 @@ pub fn calculate_streamline(
     let mut all_earnings = Vec::new();
     // Outside the per-stream loop on purpose: one collector accumulates every
     // stream's walks, so their ids stay unique across the response.
-    let mut walks = Vec::new();
+    let mut walks = WalkCollector::new();
 
     let leg_counts = active_leg_counts(engine, snapshots, &plan.eligibility);
     let eligibility_cache =
@@ -195,16 +196,14 @@ pub fn calculate_streamline(
         )?;
 
         // Stamp the stream on exactly the walks it produced.
-        for w in &mut walks[stream_walks_from..] {
-            w.stream_id = Some(stream.id);
-        }
+        walks.stamp_stream(stream_walks_from, stream.id);
 
         all_earnings.extend(earnings);
     }
 
     Ok(walk_order::assemble(
         all_earnings,
-        walks,
+        walks.into_walks(),
         volume,
         &rank_ordinals,
         plan_identity,

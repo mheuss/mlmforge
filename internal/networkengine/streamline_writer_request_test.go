@@ -15,7 +15,8 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// streamlineCalls are the writer's methods, each called for one structure ID by one actor.
+// streamlineCalls calls each of the writer's methods for one structure ID. Load
+// ignores the actor.
 var streamlineCalls = map[string]func(w *StreamlineWriter, id string, actor Actor) error{
 	"Create": func(w *StreamlineWriter, id string, actor Actor) error {
 		r := createStreamline(streamlineSettings())

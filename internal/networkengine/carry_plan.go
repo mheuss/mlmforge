@@ -117,7 +117,7 @@ func PlanCarry(in CarryInputs) (CarryPlan, error) {
 		serving, inSet := in.Structures.Resolved().Get(c.PlanStructureID)
 		if inSet && serving.SavedID == c.SavedStructureID {
 			if serving.SavedKind != SavedBinaryTree {
-				return CarryPlan{}, fmt.Errorf("plan the carried volume: plan structure %q carries leg volume on saved structure %s, which the run's set gives as a %s",
+				return CarryPlan{}, fmt.Errorf("plan the carried volume: plan structure %q has an entry for leg volume on saved structure %s, which the run's set gives as a %s",
 					c.PlanStructureID, serving.SavedID, serving.SavedKind)
 			}
 			plan.use[c.PlanStructureID] = maps.Clone(c.Legs)

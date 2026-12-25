@@ -249,7 +249,7 @@ func TestPlanCarry_RefusesVolumeOnASavedStructureOfAnotherKind(t *testing.T) {
 			got, err := PlanCarry(CarryInputs{Carried: []CarriedVolume{carried}, Structures: run})
 
 			require.EqualError(t, err, `plan the carried volume: plan structure "`+string(firstPlanID)+
-				`" carries leg volume on saved structure `+firstTree.String()+", which the run's set gives as a unilevel_tree")
+				`" has an entry for leg volume on saved structure `+firstTree.String()+", which the run's set gives as a unilevel_tree")
 			assert.Empty(t, got)
 		})
 	}

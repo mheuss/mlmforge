@@ -1437,10 +1437,10 @@ now be out of step.
 So an error that is not an `*EngineError` says nothing about whether the client
 is usable. Only an `*EngineError` comes from a reply that was read in step.
 
-## The Three Consuming Branches In The Level Walk
+## The Forfeiting Branches In The Level Walk
 
 The level walk records a step at each branch that consumes a level. These are
-three of those branches. None of them pays.
+the branches that consume a level and do not pay.
 
 Anchored by content rather than by line number. These have rotted three times.
 
@@ -1449,6 +1449,7 @@ Anchored by content rather than by line number. These have rotted three times.
 | `saturating_add` with the `// forfeit level` comment | Node is ineligible and was not compressed |
 | `saturating_add` under the `max_earning_depth` check | Per-distributor depth cap from active leg tiers |
 | the trailing `saturating_add` at the bottom of the node loop, **when `rate` is zero** | Eligible, uncompressed, but the rate table has no entry for this rank at this level |
+| `saturating_add` under the `withheld_earner` check | Node is the earner the caller withheld |
 
 **The third is the one that reads as safe, and the ticket, the plan and the
 implementation brief all missed it.** The others `continue`, so they look like
@@ -1468,14 +1469,13 @@ list. A test for it needs a plan with that shape or it cannot reach the case.
 branches never advance the counter, so omitting them keeps reconstruction exact.
 (HEU-641)
 
-### Why an older document may say four
+### Why an older document may list another branch
 
-A fourth branch stood here until HEU-609. A node absent from the snapshot map
+One more branch stood here until HEU-609. A node absent from the snapshot map
 forfeited a level when neither compression nor dynamic thresholds were
 configured, and was skipped without consuming one when either was. It now
 returns `UplineNotInSnapshot` before reaching either, so it consumes nothing and
-records no step. Anything written before that branch merged counts one more than
-this section does.
+records no step. Anything written before that change merged may still count it.
 
 The condition matters to anyone reconstructing the old behavior per calculator.
 Streamline never set compression and always set dynamic thresholds, so "when

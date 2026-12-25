@@ -297,8 +297,10 @@ truncates. A record with walks cut from it would look complete to an auditor.
 
 Both numbers come from a budget of about 64 MB each. Neither comes from a
 measured plan. A step is 106 to 116 bytes in the contract fixtures. A record
-without its steps is about 110 to 202 bytes. Replace the numbers when a real
-plan exists, before anything persists walks at that scale.
+without its steps is 110 to 166 bytes there. The budget allows about 200 bytes,
+for a SameRank record that names a rank and the node it stopped at. A long rank
+name can take a record past that. Replace the numbers when a real plan exists,
+before anything persists walks at that scale.
 
 Records need a limit of their own because a walk can have no steps. SameRank
 runs one traversal per rank and source. Most of those can be empty, and a limit

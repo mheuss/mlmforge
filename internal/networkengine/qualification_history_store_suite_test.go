@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -119,6 +120,13 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		require.ErrorAs(t, other, &changed)
 		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-05", NothingRecorded: true, Changes: []SavedStructureChange{
 			{PlanID: firstPlanID, Name: "Pairs", Before: firstTree, Now: secondTree}}}, changed)
+
+		accepted := on(pairsOn(firstPlanID, "Pairs", firstTree))
+		accepted.AcceptChangedStructures = true
+		require.NoError(t, s.SaveResult(ctx, "2026-05", accepted))
+		got, err = s.GetStructures(ctx, "2026-05")
+		require.NoError(t, err)
+		assert.Equal(t, map[config.PlanStructureID]uuid.UUID{firstPlanID: firstTree}, got)
 	})
 
 	t.Run("a structure that comes back is compared with the evaluation that last used it", func(t *testing.T) {
@@ -443,15 +451,25 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		t.Run("a save with "+tc.name+" is refused and leaves the prior rows", func(t *testing.T) {
 			s := newStore(t)
 			ctx := context.Background()
-			require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: seed}))
+			require.NoError(t, s.SaveResult(ctx, "2026-05", on(pairsOn(firstPlanID, "Pairs", firstTree))))
 			before, err := s.GetByPeriod(ctx, "2026-05")
 			require.NoError(t, err)
+			moved := on(pairsOn(firstPlanID, "Pairs", secondTree))
+			moved.Entries = tc.entries
 
-			require.ErrorContains(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: tc.entries}), "save qualification history")
+			var changed *StructuresChangedError
+			require.ErrorAs(t, s.SaveResult(ctx, "2026-05", moved), &changed, "the structures are compared before the entries are read")
+			moved.AcceptChangedStructures = true
+			err = s.SaveResult(ctx, "2026-05", moved)
+			require.ErrorContains(t, err, "save qualification history")
+			require.False(t, errors.As(err, &changed), "control: the entries are what is refused")
 
 			after, err := s.GetByPeriod(ctx, "2026-05")
 			require.NoError(t, err)
 			assert.Equal(t, before, after, "a refused save changed the period's rows")
+			structures, err := s.GetStructures(ctx, "2026-05")
+			require.NoError(t, err)
+			assert.Equal(t, map[config.PlanStructureID]uuid.UUID{firstPlanID: firstTree}, structures, "a refused save changed the recorded structures")
 		})
 	}
 

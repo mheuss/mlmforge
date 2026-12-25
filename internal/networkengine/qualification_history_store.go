@@ -71,7 +71,7 @@ type QualificationHistoryStore interface {
 	GetStructures(ctx context.Context, periodID string) (map[config.PlanStructureID]uuid.UUID, error)
 
 	// LastUses returns the last use of each plan structure in periodID's
-	// evaluations. Its SavedIDs are the record to give ResolveRecorded.
+	// evaluations. It is empty when none was recorded.
 	LastUses(ctx context.Context, periodID string) (StructureUses, error)
 
 	// GetByUserAndPeriodRange returns one distributor's evaluated rank for

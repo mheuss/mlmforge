@@ -48,6 +48,17 @@ func (s *MemoryQualificationHistoryStore) SaveResult(ctx context.Context, period
 		return fmt.Errorf("save qualification history: %w", err)
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	ranked := false
+	for k := range s.rows {
+		ranked = ranked || k.PeriodID == periodID
+	}
+	if err := checkSameRankStructures(periodID, ranked, s.structures[periodID], evaluation); err != nil {
+		return fmt.Errorf("save qualification history: %w", err)
+	}
+
 	seen := make(map[uuid.UUID]struct{}, len(evaluation.Entries))
 	for _, e := range evaluation.Entries {
 		if (e.Rank == nil) != (e.Ordinal == nil) {
@@ -62,16 +73,6 @@ func (s *MemoryQualificationHistoryStore) SaveResult(ctx context.Context, period
 		seen[e.UserID] = struct{}{}
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	ranked := false
-	for k := range s.rows {
-		ranked = ranked || k.PeriodID == periodID
-	}
-	if err := checkSameRankStructures(periodID, ranked, s.structures[periodID], evaluation); err != nil {
-		return fmt.Errorf("save qualification history: %w", err)
-	}
 	recorded := rankedStructures{}
 	for id, saved := range s.structures[periodID].uses().SavedIDs() {
 		recorded[id] = rankedStructure{SavedID: saved}

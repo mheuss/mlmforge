@@ -238,6 +238,26 @@ func TestWriterCore_WritesAndLoadsAnotherKind(t *testing.T) {
 	assert.Equal(t, 3, loaded.Nodes)
 }
 
+func TestTreeWriter_ARefusedWriteWithNoRecordStoresNothing(t *testing.T) {
+	env := newWriterEnv()
+	mustAddRoot(t, env, treeTypeUnilevel)
+	w, _ := env.writer()
+
+	res, err := w.write(context.Background(), writeSpec{
+		treeID: uuid.MustParse(writerTree),
+		shape:  treeShape{treeType: treeTypeUnilevel},
+		build: func(treeShape) (platform.NewEvent, writeCheck, error) {
+			return platform.NewEvent{}, func(context.Context) error {
+				return &PolicyRefusal{Code: policyCodeSponsorNotInTree}
+			}, nil
+		},
+	})
+
+	requireRefusal(t, err, policyCodeSponsorNotInTree)
+	assert.Nil(t, res.Refusal)
+	assert.Empty(t, streamEvents(t, env.events, RefusalStreamName(writerTree)))
+}
+
 func TestWriterCore_StoresARefusalOnItsKindsStream(t *testing.T) {
 	for code, want := range map[string]int{"box_closed": 1, "box_missing": 0} {
 		t.Run(code, func(t *testing.T) {

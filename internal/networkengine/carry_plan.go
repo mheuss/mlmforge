@@ -49,7 +49,7 @@ type CarryDecision struct {
 	NotUsed CarriedVolume
 }
 
-// Use returns the volume to send as a binary structure's carry-forward.
+// Use returns the carried volume that a binary plan structure uses.
 func (p CarryPlan) Use(id config.PlanStructureID) map[string]LegVolumesDTO {
 	return maps.Clone(p.use[id])
 }

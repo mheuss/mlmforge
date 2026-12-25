@@ -41,10 +41,9 @@ type CommissionRun struct {
 	SupersededBy *uuid.UUID
 }
 
-// CommissionResultInput is the write shape for one earning. The run and the
-// plan structure come from the SaveResults call rather than from each element, so
-// there is no mismatch case to define. ID is omitted because the database
-// assigns it and pgx.CopyFrom cannot return generated values.
+// CommissionResultInput is the write shape for one earning. ID is omitted
+// because the database assigns it and pgx.CopyFrom cannot return generated
+// values.
 type CommissionResultInput struct {
 	EarnerID     uuid.UUID
 	DollarAmount dec.Amount
@@ -83,8 +82,7 @@ type CommissionResult struct {
 // honors it. The memory implementation does no I/O and does not check ctx.
 // Callers must not rely on a memory-store call observing cancellation.
 //
-// A call that changes a run can wait for another call on the same period. Give
-// ctx a deadline to limit the wait.
+// A call that changes a run can wait for another call on the same period.
 type CommissionRunStore interface {
 	// CreateRun opens a new run for periodID and records the structures it
 	// uses. Returns *LiveRunExistsError, carrying the existing run's ID, when a
@@ -127,7 +125,7 @@ type CommissionRunStore interface {
 	// VoidRun voids a run without a replacement. Valid from running or
 	// complete. This is how a run left running by a crash is cleared.
 	//
-	// It does not set superseded_by, because it opens no replacement.
+	// It does not set superseded_by.
 	//
 	// Returns *RunNotFoundError when the run does not exist. Voiding an
 	// already-voided run is a no-op returning nil, so a retry is safe.

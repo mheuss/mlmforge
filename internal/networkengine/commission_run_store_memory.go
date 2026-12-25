@@ -73,7 +73,7 @@ func (s *MemoryCommissionRunStore) CreateRun(_ context.Context, periodID string,
 }
 
 // checkLastUsesLocked compares in with the period's earlier runs, unless in
-// accepts changes. Callers hold the lock.
+// accepts changes. The caller must hold the lock.
 func (s *MemoryCommissionRunStore) checkLastUsesLocked(periodID string, in RunInputs) error {
 	latest := s.newestRunLocked(func(r *CommissionRun) bool { return r.PeriodID == periodID })
 	if latest == nil || in.AcceptChangedStructures {
@@ -83,7 +83,8 @@ func (s *MemoryCommissionRunStore) checkLastUsesLocked(periodID string, in RunIn
 	return checkSameStructures(periodID, latest.ID, !uses.inRun(latest.ID), uses, in.Structures.Resolved())
 }
 
-// lastUsesLocked reads the period's runs, newest first. Callers hold the lock.
+// lastUsesLocked reads the period's runs, newest first. The caller must hold the
+// lock.
 func (s *MemoryCommissionRunStore) lastUsesLocked(periodID string) StructureUses {
 	var runs []*CommissionRun
 	for _, r := range s.runs {
@@ -99,8 +100,8 @@ func (s *MemoryCommissionRunStore) lastUsesLocked(periodID string) StructureUses
 	return uses
 }
 
-// createRunLocked stores a new run. Callers hold the lock and have checked that
-// the period has no active run.
+// createRunLocked stores a new run. The caller must hold the lock and must first
+// check that the period has no active run.
 func (s *MemoryCommissionRunStore) createRunLocked(periodID, planHash string, rows []RunStructure) uuid.UUID {
 	id := uuid.New()
 	s.structures[id] = rows
@@ -169,11 +170,8 @@ func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.U
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Inputs first, matching the Postgres store, which must validate before
-	// opening its transaction. Checking status first here would make
-	// ReplaceRun(unknownID, badHash) return RunNotFoundError in memory and a
-	// hash error against Postgres — a divergence the suite's single-variable
-	// cases cannot see.
+	// Inputs first. Checking status first would report a missing or voided run
+	// ahead of a bad input.
 	if err := validatePlanHashOnly(in.PlanHash); err != nil {
 		return uuid.Nil, err
 	}
@@ -198,10 +196,9 @@ func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.U
 			Allowed: []CommissionRunStatus{RunStatusRunning, RunStatusComplete},
 		}
 	}
-	// period_id is inherited from the run being replaced rather than supplied
-	// by the caller, so only the inputs needed checking and that already
-	// happened above — before anything could mutate, so bad inputs cannot
-	// leave the old run voided with no replacement.
+	// The period comes from the old run. The inputs are checked above, before
+	// anything changes, so bad inputs cannot leave the old run voided with no
+	// replacement.
 	periodID := old.PeriodID
 
 	if err := s.checkLastUsesLocked(periodID, in); err != nil {
@@ -255,7 +252,7 @@ func (s *MemoryCommissionRunStore) LatestRun(_ context.Context, periodID string)
 }
 
 // newestRunLocked returns the matching run with the highest number, or nil.
-// Callers hold the lock.
+// The caller must hold the lock.
 func (s *MemoryCommissionRunStore) newestRunLocked(match func(*CommissionRun) bool) *CommissionRun {
 	var newest *CommissionRun
 	for _, r := range s.runs {

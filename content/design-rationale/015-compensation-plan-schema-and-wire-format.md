@@ -100,7 +100,7 @@ Each structure carries a required `id`. It says which structure this is. The `na
 - A new structure gets a new `id`, even when it reuses an old name.
 - A different plan started from a copy gives every structure a new `id`.
 
-Commission requests use the `id` to find a structure's settings. Rank requests use it to say which tree the worker holds for that structure. Saved results and carried volume are keyed by it too, so a rename keeps them.
+Commission requests use the `id` to find a structure's settings. Rank requests use it to say which tree the worker holds for that structure. Saved results and carried volume are keyed by it too. A rename keeps them.
 
 Nothing fills in a missing `id`. A filled-in value would differ on each load.
 

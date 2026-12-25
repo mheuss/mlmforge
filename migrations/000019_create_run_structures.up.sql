@@ -4,7 +4,8 @@ ALTER TABLE commission_runs
     ADD CONSTRAINT commission_runs_run_number UNIQUE (run_number);
 
 -- The saved structure that each plan structure used in a run. carried_not_used
--- holds the carried volume that carried_choice left unused.
+-- holds the carried volume that carried_choice left unused. A plan structure that
+-- the run's plan does not have gets a row only for that volume.
 CREATE TABLE commission_run_structures (
     run_id             UUID NOT NULL REFERENCES commission_runs (id),
     plan_structure_id  UUID NOT NULL,

@@ -413,7 +413,7 @@ _ = driver.Backfill(ctx, structures, from, to)
 - You need to populate or backfill `qualification_history` so windowed/tenure gates have an axis to read.
 - You need ordered, sortable `period_id`s from a plan's period config.
 
-**Notes:** `EvaluatePeriod` and `Backfill` refuse a period that was ranked on another saved structure, unless the call passes `AcceptingChangedStructures()`. UC-NET-008 has the other case and the way to use the old structures. The driver normalizes nil `distributors`/`volume_sources`/`active_products` to `{}`/`[]` before the engine call. Since HEU-626 the engine reads an explicit `null` as empty on all three, so that normalization is belt and braces rather than a requirement — it only ever bound Go callers, and a non-Go client sending `null` is now fine (see UC-NET-017 and `docs/development/network-engine.md`). A no-gate plan (depth 0) sends no history axis. `Backfill` is fail-stop: the first failing period stops the run and is named; earlier periods stay persisted and re-running replaces them (full-replacement `SaveResult`). A retry with the same structures is safe. Evaluating a period before the plan's start is rejected (BR9). Single-plan/context assumption: `qualification_history` PK is `(period_id, user_id)` with no plan/tenant scope (multi-plan scoping is HEU-506). Builds on UC-NET-008 (persistence) and UC-NET-009 (gates).
+**Notes:** `EvaluatePeriod` and `Backfill` refuse a period that was ranked on another saved structure, unless the call passes `AcceptingChangedStructures()`. UC-NET-008 has the other case and the way to use the old structures. The driver normalizes nil `distributors`/`volume_sources`/`active_products` to `{}`/`[]` before the engine call. Since HEU-626 the engine reads an explicit `null` as empty on all three, so that normalization is belt and braces rather than a requirement — it only ever bound Go callers, and a non-Go client sending `null` is now fine (see UC-NET-017 and `docs/development/network-engine.md`). A no-gate plan (depth 0) sends no history axis. `Backfill` is fail-stop. The first failing period stops the run and is named. Earlier periods stay persisted. Re-running replaces them (full-replacement `SaveResult`). A retry with the same structures is safe. Evaluating a period before the plan's start is rejected (BR9). Single-plan/context assumption: `qualification_history` PK is `(period_id, user_id)` with no plan/tenant scope (multi-plan scoping is HEU-506). Builds on UC-NET-008 (persistence) and UC-NET-009 (gates).
 
 ---
 
@@ -1922,7 +1922,7 @@ req.CarryForward = carry.Use(teamBonusID)
 
 **Notes:**
 - Pass the same `CarryPlan` to `CreateRun` or `ReplaceRun`. They refuse one that was planned for another set.
-- `Held` maps a saved structure to its node UUIDs. `keep` needs the one the run will use. **Give the full list.** Volume of a position that is not in it goes unused, and no error says so.
+- `Held` maps a saved structure to its node UUIDs. `keep` needs the one the run will use. **Give the full list.** Volume of a position that is not in it goes unused. No error says so.
 - A rename needs no choice. A new `id` with an old name gets no volume. When the plan no longer has the old `id`, volume carried on it needs a `drop`.
 - A record in version 1 is refused. It is keyed by name.
 - Related: UC-NET-015, UC-NET-053.

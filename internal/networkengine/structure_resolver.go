@@ -59,7 +59,7 @@ type RunSet struct {
 	forRun ResolvedStructures
 }
 
-// Resolved returns the set in the form that the calculation and rank calls take.
+// Resolved returns the set as ResolvedStructures.
 func (r RunSet) Resolved() ResolvedStructures { return r.forRun }
 
 // ForRun returns every structure of the plan, or an *UnresolvedStructuresError

@@ -478,9 +478,7 @@ const linkSupersededBySQL = `UPDATE commission_runs SET superseded_by = $2 WHERE
 // means the old run cannot point at the replacement before it exists, so the
 // link must come last. Hence: lock, void, insert, link.
 func (s *PostgresCommissionRunStore) ReplaceRun(ctx context.Context, oldRunID uuid.UUID, in RunInputs) (uuid.UUID, error) {
-	// Before the transaction opens, so bad input never starts one. period_id
-	// is inherited from the run being replaced rather than supplied by the
-	// caller.
+	// Before the transaction opens, so bad input never starts one.
 	if err := validatePlanHashOnly(in.PlanHash); err != nil {
 		return uuid.Nil, err
 	}

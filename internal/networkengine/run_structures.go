@@ -19,7 +19,7 @@ type RunInputs struct {
 	PlanHash string
 	// Structures is the set the run pays from.
 	Structures RunSet
-	// Carry is what PlanCarry decided for Structures.
+	// Carry is the carried volume plan for Structures.
 	Carry CarryPlan
 	// AcceptChangedStructures allows a plan structure to use another saved
 	// structure than in the last run of the period that used it. It also allows

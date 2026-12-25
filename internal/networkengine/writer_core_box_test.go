@@ -64,7 +64,7 @@ func (s *boxStore) ProjectedVersion(_ context.Context, id string) (int64, bool, 
 	return s.version, s.version > 0, s.readErr
 }
 
-// boxKind is what a box supplies to a writerCore.
+// boxKind holds what is specific to a box.
 type boxKind struct {
 	events platform.EventStore
 	engine *boxEngine
@@ -147,7 +147,7 @@ func (k boxKind) cannotApply(_ context.Context, _, _ string, last platform.Event
 	return errors.As(retryErr, &failed) && failed.EventID == last.ID && errors.Is(failed.Err, errBoxFull), nil
 }
 
-// boxEnv is one box's stores, shared by the cores a test builds over them.
+// boxEnv is one box's stores and locker.
 type boxEnv struct {
 	events    platform.EventStore
 	store     *boxStore
@@ -160,7 +160,7 @@ func newBoxEnv() *boxEnv {
 		locker: NewMemoryTreeLocker()}
 }
 
-// core builds a core over an empty engine, as a restarted process would.
+// core builds a core over an empty engine.
 func (e *boxEnv) core() (*writerCore[string, []string], *boxEngine) {
 	engine := newBoxEngine()
 	return &writerCore[string, []string]{

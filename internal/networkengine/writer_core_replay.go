@@ -13,7 +13,7 @@ const replayPageSize = 500
 // replayResult is how far a replay got.
 type replayResult struct {
 	reached int64  // the last version applied or skipped
-	root    string // the root a tree's replay left in the engine, empty when none
+	root    string // the root the replay left in the engine, empty when none
 }
 
 // replayKind is what one kind of structure supplies to a replay.

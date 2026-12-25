@@ -1272,7 +1272,7 @@ What `WriteResult` carries:
 
 | The core does | The kind supplies |
 |---|---|
-| Takes the lock and reports its release error | The noun its messages use, which also starts the stream name |
+| Takes the lock and reports its release error | The noun its messages use. That noun also starts the stream name |
 | Builds the structure from a snapshot or the stream, and compares it with the rows | The rows, the check on them, the create call, and both comparisons |
 | Replays the stream and skips rejected events | The event types it knows, and each one's engine call |
 | Redelivers a saved event, appends, and projects | The projection of one event |
@@ -1282,9 +1282,9 @@ What `WriteResult` carries:
 
 To add a kind:
 
-1. Write its `kindFacts` and its `structureKind`.
+1. Write its `kindFacts`, its `structureKind` and its `replayKind`.
 2. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. Another kind may accept it.
-3. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `supportedTreeTypes`, which also decides what a tree may be. Give the store a list of its own.
+3. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `supportedTreeTypes`. That list also decides what a tree may be. Give the store a list of its own.
 4. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
 
 Some shared errors keep tree names, such as `TreeLockWaitError` and its `TreeID` field. Each of those has a private noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when the core builds one without it.

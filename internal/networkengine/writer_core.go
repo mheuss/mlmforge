@@ -80,11 +80,12 @@ type structureKind[S, R any] interface {
 	// replay applies events from through to of the stream to the engine.
 	replay(ctx context.Context, id string, shape S, from, to int64) (replayResult, error)
 	// compareRestored compares a structure built from a snapshot with rows. It
-	// returns what differs. mismatch is "" when nothing does, or err is set.
+	// returns what differs. mismatch is "" when nothing differs. It is also ""
+	// when err is set.
 	compareRestored(ctx context.Context, id string, rows R) (mismatch string, err error)
 	// compareReplayed compares a structure built from its whole stream with
-	// rows. It returns what differs. mismatch is "" when nothing does, or err is
-	// set.
+	// rows. It returns what differs. mismatch is "" when nothing differs. It is
+	// also "" when err is set.
 	compareReplayed(ctx context.Context, id string, replayed replayResult, rows R) (mismatch string, err error)
 	// rejected returns the event that rejection names. It does not check which
 	// structure the payload names.

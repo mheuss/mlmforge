@@ -116,7 +116,6 @@ func (c *writerCore[S, R]) rejectionEvidence(ctx context.Context, id string, sha
 	if errors.As(retryErr, &refused) {
 		return false, nil
 	}
-	// A drop-stage failure is not evidence either.
 	var replay *TreeReplayError
 	if errors.As(retryErr, &replay) && replay.Stage == TreeReplayStageDrop {
 		return false, nil

@@ -27,7 +27,7 @@ var treeEventTypes = map[string]bool{
 	EventTypeTankEntryDropped: true,
 }
 
-// treeKind is what a tree supplies to a writerCore.
+// treeKind holds what is specific to a tree.
 type treeKind struct {
 	events   platform.EventStore
 	store    TreeStore

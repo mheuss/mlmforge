@@ -14,8 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A box is a made-up kind of structure. It is a list of items. An empty
-// box is valid, and its first event cannot be rejected.
+// A box is a made-up kind of structure that holds a list of items.
 const (
 	boxCreated  = "box.created"
 	boxChanged  = "box.changed"
@@ -32,8 +31,8 @@ var boxFacts = kindFacts{
 	refusalStream: func(id string) string { return "box_refusal-" + id },
 }
 
-// boxPayload is every box event's payload. The last three fields name the event
-// a rejection rejects.
+// boxPayload is every box event's payload. EventID, Version and Type name the
+// event a rejection rejects.
 type boxPayload struct {
 	BoxID   string `json:"box_id"`
 	Item    string `json:"item,omitempty"`
@@ -44,11 +43,11 @@ type boxPayload struct {
 
 var errBoxFull = errors.New("the box is full")
 
-// boxEngine holds boxes in memory. A box takes three items.
+// boxEngine holds boxes in memory.
 type boxEngine struct {
 	boxes    map[string][]string
 	restored int
-	// The rest are the failures a test injects.
+	// The rest are injected failures.
 	fail         error
 	dropErr      error
 	dropsNothing bool

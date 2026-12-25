@@ -123,6 +123,7 @@ func TestTreeWriterSnapshot_StoresNothingWhenTheProjectionFails(t *testing.T) {
 	require.Error(t, res.ProjectionErr)
 	assert.ErrorContains(t, res.ProjectionErr, "engine apply_change for "+user)
 	assert.True(t, isEngineCode(res.ProjectionErr, "INTERNAL_ERROR"), "got %v", res.ProjectionErr)
+	assert.Empty(t, res.Warnings)
 	assert.NotContains(t, engine.calls, "take_snapshot")
 	_, found, err := env.snapshots.Get(context.Background(), writerTree)
 	require.NoError(t, err)

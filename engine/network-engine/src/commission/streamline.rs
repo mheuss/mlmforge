@@ -23,7 +23,8 @@ use super::{finalize, walk, walk_order};
 /// plan does not define, a snapshot whose personal_volume is negative, and a
 /// stream member with no snapshot, frozen streams included. Also rejects volume
 /// it cannot pay: a source with a negative CV amount, or a source held by no
-/// stream. Fails when an exact result cannot be held.
+/// stream. Fails when the walks are over a size limit, or when an exact result
+/// cannot be held.
 pub fn calculate_streamline(
     engine: &StreamlineEngine,
     plan: &CompensationPlan,

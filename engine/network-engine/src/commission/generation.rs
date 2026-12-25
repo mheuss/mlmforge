@@ -299,11 +299,10 @@ pub fn calculate_generation(
 
     let mut earnings = Vec::new();
     // One collector for the whole response, hoisted to function scope on
-    // purpose. `calculate_generation` calls `count_generations_upward` twice
-    // further down and those emit generation walks too. A second collector
-    // there would restart ids at 0, and the level earnings stamped by the walk
-    // below would then remap onto generation walks. Every earning would still
-    // reference a real walk, so nothing would fail loudly.
+    // purpose. The generation walks further down go into it too. A second
+    // collector there would restart ids at 0, and the level earnings stamped by
+    // the walk below would then remap onto generation walks. Every earning
+    // would still reference a real walk, so nothing would fail loudly.
     let mut walks = WalkCollector::new();
 
     // Optional level commissions. When enabled, these run alongside

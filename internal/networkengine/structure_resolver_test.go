@@ -233,7 +233,7 @@ func TestStructureResolver_ResolveRecordedChecksTheRecordedStructure(t *testing.
 		recorded uuid.UUID
 		reason   string
 	}{
-		"a kind the type cannot use": {firstTree, "has type unilevel, which needs a saved unilevel_tree, and is linked to saved structure " +
+		"a kind the type cannot use": {firstTree, "has type unilevel, which needs a saved unilevel_tree, and was recorded on saved structure " +
 			firstTree.String() + " (binary_tree)"},
 		"a saved structure it was never linked to": {never, "was recorded on saved structure " + never.String() + " and has no link to it"},
 	} {

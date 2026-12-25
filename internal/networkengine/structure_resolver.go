@@ -107,8 +107,10 @@ func (r *StructureResolver) ResolveRecorded(ctx context.Context, plan *config.Co
 			return PlanResolution{}, fmt.Errorf("resolve the structures of plan %q: structure %q has unknown type %q", plan.Name, s.Name, s.Type)
 		}
 		link, ok := links[s.ID]
-		if saved, was := recorded[s.ID]; was && link.SavedID != saved {
-			link, ok, err = r.linkTo(ctx, s.ID, saved)
+		tie := "is linked to"
+		if saved, isRecorded := recorded[s.ID]; isRecorded && link.SavedID != saved {
+			tie = "was recorded on"
+			link, ok, err = r.linkInHistory(ctx, s.ID, saved)
 			if err != nil {
 				return PlanResolution{}, fmt.Errorf("resolve the structures of plan %q: %w", plan.Name, err)
 			}
@@ -123,8 +125,8 @@ func (r *StructureResolver) ResolveRecorded(ctx context.Context, plan *config.Co
 			unresolved = append(unresolved, UnresolvedStructure{PlanID: s.ID, Name: s.Name, Reason: "has no link"})
 		case link.SavedKind != needed:
 			unresolved = append(unresolved, UnresolvedStructure{PlanID: s.ID, Name: s.Name,
-				Reason: fmt.Sprintf("has type %s, which needs a saved %s, and is linked to saved structure %s (%s)",
-					s.Type, needed, link.SavedID, link.SavedKind)})
+				Reason: fmt.Sprintf("has type %s, which needs a saved %s, and %s saved structure %s (%s)",
+					s.Type, needed, tie, link.SavedID, link.SavedKind)})
 		default:
 			linked = append(linked, ResolvedStructure{PlanID: s.ID, Name: s.Name, SavedID: link.SavedID, SavedKind: link.SavedKind})
 		}
@@ -136,8 +138,8 @@ func (r *StructureResolver) ResolveRecorded(ctx context.Context, plan *config.Co
 	return PlanResolution{linked: set, unresolved: unresolved}, nil
 }
 
-// linkTo finds a link, active or ended, from a plan structure to saved.
-func (r *StructureResolver) linkTo(ctx context.Context, id config.PlanStructureID, saved uuid.UUID) (StructureLink, bool, error) {
+// linkInHistory finds a link, active or ended, from a plan structure to saved.
+func (r *StructureResolver) linkInHistory(ctx context.Context, id config.PlanStructureID, saved uuid.UUID) (StructureLink, bool, error) {
 	history, err := r.links.LinkHistory(ctx, id)
 	if err != nil {
 		return StructureLink{}, false, err

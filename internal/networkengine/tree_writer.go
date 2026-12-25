@@ -82,6 +82,7 @@ type WriteResult struct {
 	Stream        string
 	EventID       string
 	Version       int64
+	Unchanged     bool                   // nothing had to change, and nothing was appended
 	Placed        *Placement             // the place an appended node_placed records
 	CaughtUp      *CaughtUpEvent         // the stream's last event, redelivered and handled without error
 	ProjectionErr error                  // any failure after the append was confirmed

@@ -51,7 +51,7 @@ func (l *PostgresTreeLocker) Lock(ctx context.Context, treeID uuid.UUID) (func()
 	// connection would send them to Postgres, which rejects them.
 	cfg, err := pgxpool.ParseConfig(l.dbURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse the database URL for the lock on tree %s: %w", treeID, platform.PgxConnStringError(err))
+		return nil, fmt.Errorf("parse the database URL for the lock on structure %s: %w", treeID, platform.PgxConnStringError(err))
 	}
 	if cfg.ConnConfig.RuntimeParams == nil {
 		cfg.ConnConfig.RuntimeParams = map[string]string{}
@@ -69,7 +69,7 @@ func (l *PostgresTreeLocker) Lock(ctx context.Context, treeID uuid.UUID) (func()
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, fmt.Errorf("open the lock connection for tree %s: %w", treeID, err)
+		return nil, fmt.Errorf("open the lock connection for structure %s: %w", treeID, err)
 	}
 	key := treeLockKey(treeID)
 	for {
@@ -80,12 +80,12 @@ func (l *PostgresTreeLocker) Lock(ctx context.Context, treeID uuid.UUID) (func()
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
 			}
-			return nil, fmt.Errorf("the pg_try_advisory_lock query for tree %s failed: %w", treeID, err)
+			return nil, fmt.Errorf("the pg_try_advisory_lock query for structure %s failed: %w", treeID, err)
 		}
 		if granted {
 			var once sync.Once
 			return func() error {
-				err := fmt.Errorf("unlock of tree %s was called after the lock was released", treeID)
+				err := fmt.Errorf("unlock of structure %s was called after the lock was released", treeID)
 				once.Do(func() { err = releaseTreeLock(conn, treeID, key) })
 				return err
 			}, nil
@@ -120,12 +120,12 @@ func releaseTreeLock(conn *pgx.Conn, treeID uuid.UUID, key int32) error {
 	var errs []error
 	switch {
 	case unlockErr != nil:
-		errs = append(errs, fmt.Errorf("the pg_advisory_unlock query for tree %s failed: %w", treeID, unlockErr))
+		errs = append(errs, fmt.Errorf("the pg_advisory_unlock query for structure %s failed: %w", treeID, unlockErr))
 	case !released:
-		errs = append(errs, fmt.Errorf("pg_advisory_unlock for tree %s returned false", treeID))
+		errs = append(errs, fmt.Errorf("pg_advisory_unlock for structure %s returned false", treeID))
 	}
 	if closeErr != nil {
-		errs = append(errs, fmt.Errorf("closing the lock connection for tree %s returned an error: %w", treeID, closeErr))
+		errs = append(errs, fmt.Errorf("closing the lock connection for structure %s returned an error: %w", treeID, closeErr))
 	}
 	return errors.Join(errs...)
 }

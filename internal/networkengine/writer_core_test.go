@@ -40,7 +40,7 @@ func TestStructureErrors_NameTheirKind(t *testing.T) {
 		"moved stream with no load": {&StreamMovedError{TreeID: boxID, LoadedVersion: 1, LastVersion: 3, NoLoad: true, noun: "box"},
 			"box " + boxID + " has projected version 1, and stream box-" + boxID},
 		"pending rejection": {&RejectionPendingError{TreeID: boxID, RejectionID: "r", Version: 3, RejectedEventID: "e", Projected: 1, Found: true, noun: "box"},
-			"Run mlmforge box reject-event --box-id " + boxID},
+			"and box " + boxID + " has projected version 1; nothing was appended. Reject event e again to project it"},
 		"replay": {&TreeReplayError{TreeID: boxID, Stage: TreeReplayStageCreate, Err: boom, noun: "box"},
 			"build box " + boxID + " at stage create"},
 	} {
@@ -134,7 +134,7 @@ func TestWriterCore_MessagesNameItsKind(t *testing.T) {
 			bad := env.save(t, boxChanged, boxPayload{Item: "b"})
 			env.save(t, boxRejected, boxRejectionOf(bad))
 			return env.prepareErr(t)
-		}, "Run mlmforge box reject-event --box-id " + boxID},
+		}, "nothing was appended. Reject event "},
 		"an applied rejection of another event": {func(t *testing.T, env *boxEnv) string {
 			env.save(t, boxRejected, boxPayload{EventID: uuid.NewString(), Version: 1, Type: boxChanged})
 			env.store.version = 3
@@ -237,6 +237,47 @@ func TestWriterCore_WritesAndLoadsAnotherKind(t *testing.T) {
 	assert.Equal(t, []string{"a", "b", "c"}, engine.boxes[boxID])
 	assert.Equal(t, &CaughtUpEvent{EventID: saved.ID, Version: 4, Type: boxChanged}, loaded.CaughtUp)
 	assert.Equal(t, 3, loaded.Nodes)
+}
+
+// planned runs a write of the box through a fresh core, with plan in place of build.
+func planned(t *testing.T, env *boxEnv, plan func() (platform.NewEvent, writeCheck, error)) (WriteResult, error) {
+	t.Helper()
+	c, _ := env.core()
+	return c.write(context.Background(), structureWrite[string]{
+		id:      uuid.MustParse(boxID),
+		plan:    func(context.Context, string) (platform.NewEvent, writeCheck, error) { return plan() },
+		refusal: boxRefusal{t},
+	})
+}
+
+func TestWriterCore_APlanThatChangesNothingCatchesUpAndAppendsNothing(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	saved := env.save(t, boxChanged, boxPayload{Item: "b"})
+
+	res, err := planned(t, env, func() (platform.NewEvent, writeCheck, error) {
+		return platform.NewEvent{}, nil, fmt.Errorf("plan the box: %w", errNothingToChange)
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, WriteResult{Stream: "box-" + boxID, Unchanged: true,
+		CaughtUp: &CaughtUpEvent{EventID: saved.ID, Version: 3, Type: boxChanged}}, res)
+	assert.Equal(t, saved.ID, lastEvent(t, env.events, "box-"+boxID).ID)
+	assert.Equal(t, []string{"a", "b"}, env.store.items)
+}
+
+func TestWriterCore_APlanWithNoCheckIsAppended(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+
+	res, err := planned(t, env, func() (platform.NewEvent, writeCheck, error) {
+		return boxEvent(t, boxChanged, boxPayload{Item: "b"}), nil, nil
+	})
+
+	require.NoError(t, errors.Join(err, res.ProjectionErr))
+	assert.False(t, res.Unchanged)
+	assert.Equal(t, int64(3), res.Version)
+	assert.Equal(t, []string{"a", "b"}, env.store.items)
 }
 
 func TestTreeWriter_ARefusedWriteWithNoRecordStoresNothing(t *testing.T) {

@@ -244,11 +244,11 @@ func TestConnectError_InsertsTheSourceAfterTheTimeoutUnderEveryPrefix(t *testing
 		Err:    errors.New("failed to connect to `user=app` with password s3cretpw"),
 	}
 	tree := "aaaaaaaa-aaaa-aaaa-aaaa-000000000001"
-	lockErr := fmt.Errorf("lock tree %s: %w", tree, fmt.Errorf("open the lock connection for tree %s: %w", tree, cte))
+	lockErr := fmt.Errorf("lock tree %s: %w", tree, fmt.Errorf("open the lock connection for structure %s: %w", tree, cte))
 
 	err := connectError(lockErr, dbTarget{timeout: timeoutAdded, addedSeconds: 10})
 
-	require.Equal(t, "lock tree "+tree+": open the lock connection for tree "+tree+
+	require.Equal(t, "lock tree "+tree+": open the lock connection for structure "+tree+
 		": the connection to db:5432 did not complete; waited 10.0s (set by: connect_timeout=10, added by mlmforge because the URL set none)", err.Error())
 	require.ErrorIs(t, err, cte)
 	requireNoDriverText(t, err.Error(), "s3cretpw")

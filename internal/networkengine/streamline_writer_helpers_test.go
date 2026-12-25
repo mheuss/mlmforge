@@ -12,8 +12,7 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// streamlineEnv holds what the streamline writer tests share. Each request runs
-// through a writer over a fresh worker, as one command does.
+// streamlineEnv holds what the streamline writer tests share.
 type streamlineEnv struct {
 	*writerIntegration
 	eventStore platform.EventStore

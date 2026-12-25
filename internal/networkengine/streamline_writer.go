@@ -105,7 +105,7 @@ func (w *StreamlineWriter) Create(ctx context.Context, r CreateStreamlineRequest
 				EnrollmentStreamChoice: &settings.EnrollmentStreamChoice, FreezeOnDemotion: settings.FreezeOnDemotion,
 				CreatedAt: w.wholeSecond(),
 			}, meta)
-			// underLock has made the only check a new streamline needs.
+			// underLock has already refused an ID in use.
 			return event, func(context.Context) error { return nil }, err
 		},
 	})

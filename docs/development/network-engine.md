@@ -1356,6 +1356,61 @@ The `TestStreamlineParity_*` tests compare the policy with the engine's old stre
 - The planner also has a code ready for `TOO_MANY_STREAMS_OPENED` on an allowance change. `maxStreamAllowance` refuses the request before that can happen.
 - `plan_not_accepted` is the code for step rules that no request can break. `EMPTY_LIST` and `STREAM_ID_NOT_NEXT` are two of them. Nothing returns the code yet.
 
+## Board Rules Live In Go
+
+`resolveBoardPolicy` returns the rules for a board plan's recorded settings (MLM-1235). `boardPlanner` turns a join, a leave, a compression, a dissolve or a single cycle into steps. It reads the boards once and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
+
+The planner needs a structure that holds no settings. Create it with `CreateChangeSetBoardPlan`. Nothing saves the settings or calls the planner yet.
+
+| Rule | Where |
+|---|---|
+| Which board a person sits on | `SeatChooser` |
+| How a full board splits | `BoardPolicy.Split` |
+| Whether a cycled person returns | `BoardPolicy.ReturnAfterCycle` |
+| How many cycles deep one chain can go | `BoardPolicy.MaxCascadeDepth` |
+| Whether the number of boards allows a dissolve | `BoardPolicy.CheckDissolve` |
+| Who is seated after a dissolve | `BoardPolicy.AfterDissolve` |
+
+One `SeatChooser` seats joiners, returning people and the people of a dissolved board.
+
+`SponsorLines` gives the people above someone who are still in the sponsor tree, nearest first. One change uses one `SponsorLines`. It opens its transaction on the first read, reads each person once, and is closed before the engine check. A read after that is an error.
+
+- `LinesOf` starts a seated person's line at the sponsor recorded when they joined. `RecordedSponsors` gives that sponsor. A seated person it leaves out is an error, unless `JoinerLine` gave their line first.
+- `JoinerLine` starts a joiner's line at the sponsor the tree holds. It is an error for a person who already has a line from their recorded sponsor.
+
+**Every new board needs an ID the structure has never used.**
+
+The engine can refuse only an ID that a board holds now. `newBoardPlanner` gives each new board a random ID.
+
+A board that fills at the cascade limit stays full. The next join, leave or compression cycles it. So does a dissolve of another board. A dissolve of the full board itself is refused. A single cycle takes only the oldest full board.
+
+A refusal carries its code from where the policy or the planner makes it. An engine check that refuses a plan keeps no code.
+
+### Board rule tests
+
+`TestBoardHistories_KeepEveryoneSeatedOnce` runs random requests under every setting. It checks that the right people are seated, each on one board. `TestBoardHistories_EndWithTheExpectedBoards` runs fixed requests and compares the boards they end with.
+
+`TestBoardParity_*` runs the same requests through the policy and the engine's old board ops. The two seat people differently on purpose in two places. The parity tests leave both out:
+
+| Rule | Old ops | Go policy | In the parity tests |
+|---|---|---|---|
+| Where a returning person looks for a seat, with `sponsor_board` seating | Only at their recorded sponsor | Up their sponsor line, to the nearest person with a seat | The policy stops at the recorded sponsor |
+| When and where a dissolved board's people sit again | At the next join, on the oldest board with room | In the same change, on the board `SeatChooser` picks | The policy seats nobody. The history ends there |
+
+Both sides use the oldest board with room when the sponsor line gives no seat.
+
+The Go side also refuses some requests the old ops accept:
+
+- A dissolve of the last board. The parity tests expect that refusal.
+- A join from someone outside the sponsor tree. The parity tests never send one.
+- A change whose steps and cycles take more than 32 MiB of JSON. The parity tests never reach it.
+
+The old ops have no single cycle. So the parity tests never run one. The history tests do. They also cover the two differences in the table.
+
+The parity tests go when the old ops go. The history tests stay.
+
+When you change a rule, add a fixed case for it. A case both sides agree on goes in `fixedBoardHistories`. Any other goes in `goOnlyBoardHistories`. Add a new setting value to `everyBoardSettings`. Both random tests read it. If the old ops lack a value, keep it out of the parity tests.
+
 ## Looking Up One Person
 
 `LookUpPerson` reads one person's place with no tree lock and no engine (MLM-1316). `mlmforge tree show-person` prints what it returns.

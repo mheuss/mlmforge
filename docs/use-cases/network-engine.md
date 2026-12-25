@@ -450,11 +450,11 @@ go test ./internal/config/ && (cd engine && cargo test --test config_width_contr
 ### UC-NET-012: Preflight validation before an irreversible mutation
 
 **Added:** Unreleased (HEU-534, refined HEU-566)
-**Files:** `internal/networkengine/tree_loader.go`, `internal/networkengine/tree_loader_errors.go`, `internal/networkengine/tree_writer.go`
+**Files:** `internal/networkengine/tree_loader.go`, `internal/networkengine/tree_loader_errors.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_kind.go`, `internal/networkengine/writer_core_snapshot.go`
 
 **Problem:** A tree load builds the engine from a snapshot or the event stream. A build that fails partway leaves a structure in the worker. A retry in the same worker has to drop it first.
 
-**Solution:** Prove the input is sound before the first engine call, in two phases split by what they read. `validateTreeConfig` checks the tree type, and for a matrix the width and spillover. It reads no rows. The writer runs it while it builds the tree's shape, before it reads any row. For a tree with no version 1, the writer first checks the request's own fields. A matrix request missing a width or spillover fails there with a plain error. So does a request for another type that carries either. The engine is not called. `preflight` then checks the active rows. `validateNodes` checks empty user IDs, the nil UUID, duplicates, exactly one depth-0 root, the root's parent and position, self-references, reference existence, depth consistency, slot occupancy, and no position on a unilevel node. `orderBySponsor` proves the sponsor links hold no cycle. `TreeWriter.build` runs `preflight` before it restores a snapshot or creates the structure. A preflight refusal is a `TreeLoadRejectedError`. The engine was never called.
+**Solution:** Prove the input is sound before the first engine call, in two phases split by what they read. `validateTreeConfig` checks the tree type, and for a matrix the width and spillover. It reads no rows. The writer runs it while it builds the tree's shape, before it reads any row. For a tree with no version 1, the writer first checks the request's own fields. A matrix request missing a width or spillover fails there with a plain error. So does a request for another type that carries either. The engine is not called. `preflight` then checks the active rows. `validateNodes` checks empty user IDs, the nil UUID, duplicates, exactly one depth-0 root, the root's parent and position, self-references, reference existence, depth consistency, slot occupancy, and no position on a unilevel node. `orderBySponsor` proves the sponsor links hold no cycle. The writer's `build` runs `preflight` before it restores a snapshot or creates the structure. A preflight refusal is a `TreeLoadRejectedError`. The engine was never called.
 
 **Usage:**
 ```go
@@ -1035,7 +1035,7 @@ if err != nil && treeLoadRetryable(err) {
 ### UC-NET-027: Serialising writes to one tree across processes
 
 **Added:** Unreleased (HEU-301)
-**Files:** `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_lock_postgres.go`, `internal/networkengine/tree_lock_memory.go`
+**Files:** `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core.go`, `internal/networkengine/tree_lock_postgres.go`, `internal/networkengine/tree_lock_memory.go`
 
 **Problem:** Two processes can each load a tree. Each can decide correctly against what it saw. Together they can append a state neither would have allowed. An event store's version check serialises appends, not decisions.
 
@@ -1067,7 +1067,7 @@ if res.ProjectionErr != nil {
 ### UC-NET-028: Resolving an append whose reply was lost
 
 **Added:** Unreleased (HEU-301)
-**Files:** `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_writer_errors.go`
+**Files:** `internal/networkengine/writer_core.go`, `internal/networkengine/tree_writer_errors.go`
 
 **Problem:** `EventStore.Append` returns the commit's error. A commit can land while its reply is lost. A caller that treats every error as "not appended" can report a placement that happened as one that did not. This entry narrows that to one case, a read that finds no event.
 
@@ -1089,7 +1089,7 @@ if errors.As(err, &unknown) {
 ### UC-NET-029: Refusing a projection that arrives out of order
 
 **Added:** Unreleased (HEU-857)
-**Files:** `internal/networkengine/tree_store.go`, `internal/networkengine/tree_store_postgres.go`, `internal/networkengine/tree_store_memory.go`, `internal/networkengine/tree_consumer.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_writer_errors.go`, `migrations/000009_create_tree_projections.up.sql`
+**Files:** `internal/networkengine/tree_store.go`, `internal/networkengine/tree_store_postgres.go`, `internal/networkengine/tree_store_memory.go`, `internal/networkengine/tree_consumer.go`, `internal/networkengine/writer_core.go`, `internal/networkengine/tree_writer_errors.go`, `migrations/000009_create_tree_projections.up.sql`
 
 **Problem:** A writer that loses its lock can project its event after later events have projected. The store then goes backwards. Nothing reports it. A writer that loses its lock after loading can also append from an engine that missed events.
 
@@ -1111,7 +1111,7 @@ if errors.As(err, &refused) {
 ### UC-NET-030: Loading a tree whose store may be one event behind its stream
 
 **Added:** Unreleased (HEU-777)
-**Files:** `internal/networkengine/tree_writer.go`, `cmd/mlmforge/treeload.go`
+**Files:** `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core.go`, `cmd/mlmforge/treeload.go`
 
 **Problem:** A write can append its event and then fail to update the store, so a load that reads only the store builds a tree one event short of its stream.
 
@@ -1143,7 +1143,7 @@ if err != nil {
 ### UC-NET-031: Recovering a tree stuck behind an event that cannot apply
 
 **Added:** Unreleased (HEU-850)
-**Files:** `internal/networkengine/tree_writer_reject.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_loader.go`, `internal/networkengine/tree_writer_errors.go`, `internal/networkengine/tree_events.go`, `internal/networkengine/tree_consumer.go`, `internal/networkengine/tree_store.go`, `internal/networkengine/tree_store_postgres.go`, `internal/networkengine/tree_store_memory.go`, `cmd/mlmforge/treereject.go`, `cmd/mlmforge/treeload.go`
+**Files:** `internal/networkengine/tree_writer_reject.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core_reject.go`, `internal/networkengine/tree_loader.go`, `internal/networkengine/tree_writer_errors.go`, `internal/networkengine/tree_events.go`, `internal/networkengine/tree_consumer.go`, `internal/networkengine/tree_store.go`, `internal/networkengine/tree_store_postgres.go`, `internal/networkengine/tree_store_memory.go`, `cmd/mlmforge/treereject.go`, `cmd/mlmforge/treeload.go`
 
 **Problem:** An event that fails every redelivery leaves its tree refusing every write. The stream is append-only, so the event cannot be dropped.
 
@@ -1174,7 +1174,7 @@ if res.ProjectionErr != nil {
 ### UC-NET-032: Start a structure over in the same worker
 
 **Added:** Unreleased
-**Files:** `internal/networkengine/structure_dropper.go`, `internal/networkengine/engine_client.go`, `internal/networkengine/tree_writer.go`, `engine/network-engine-worker/src/handlers/tree.rs`
+**Files:** `internal/networkengine/structure_dropper.go`, `internal/networkengine/engine_client.go`, `internal/networkengine/writer_core.go`, `internal/networkengine/writer_core_snapshot.go`, `engine/network-engine-worker/src/handlers/tree.rs`
 
 **Problem:** A snapshot build can leave a structure partly built. This happens when the engine refuses the build or when the build disagrees with the store. The structure blocks a full replay under its name.
 
@@ -1207,7 +1207,7 @@ return w.buildFromStream(ctx, tree, shape, projected, rows)
 ### UC-NET-033: Rebuilding a tree from a snapshot and its stream
 
 **Added:** Unreleased
-**Files:** `internal/networkengine/tree_writer.go`, `internal/networkengine/tree_replay.go`, `internal/networkengine/snapshot_store.go`
+**Files:** `internal/networkengine/tree_kind.go`, `internal/networkengine/writer_core_snapshot.go`, `internal/networkengine/writer_core_replay.go`, `internal/networkengine/tree_replay.go`, `internal/networkengine/snapshot_store.go`
 
 **Problem:** A tree load must rebuild the engine from the tree's events, not from `tree_nodes`. The load must also not grow with the stream's length forever.
 
@@ -1272,7 +1272,7 @@ let paid = matched.mul_div_ratio(pairing.percent, multiplier, min_leg, max_leg)?
 ### UC-NET-036: Bounding a retried expensive step across processes
 
 **Added:** Unreleased (HEU-914)
-**Files:** `internal/networkengine/tree_writer.go`, `internal/networkengine/snapshot_store.go`, `internal/networkengine/snapshot_store_postgres.go`, `internal/networkengine/snapshot_store_memory.go`, `migrations/000011_create_tree_snapshot_attempts.up.sql`
+**Files:** `internal/networkengine/writer_core_snapshot.go`, `internal/networkengine/snapshot_store.go`, `internal/networkengine/snapshot_store_postgres.go`, `internal/networkengine/snapshot_store_memory.go`, `migrations/000011_create_tree_snapshot_attempts.up.sql`
 
 **Problem:** A step that is expensive and can fail every time must not run again on every command, even though the CLI builds a new `TreeWriter` per command.
 
@@ -1601,7 +1601,7 @@ return showPlace(place.Placed)
 ### UC-NET-046: Storing a refused placement or removal
 
 **Added:** Unreleased (MLM-1312)
-**Files:** `internal/networkengine/tree_refusal.go`, `internal/networkengine/tree_writer.go`, `internal/platform/types.go`, `cmd/mlmforge/treewrite.go`
+**Files:** `internal/networkengine/tree_refusal.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core_reject.go`, `internal/platform/types.go`, `cmd/mlmforge/treewrite.go`
 
 **Problem:** An admin has to be able to find a placement or removal that was refused, after the command that asked for it has ended.
 

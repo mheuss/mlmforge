@@ -43,7 +43,13 @@ var errBoxFull = errors.New("the box is full")
 
 // boxEngine holds boxes in memory. A box takes three items.
 type boxEngine struct {
-	boxes map[string][]string
+	boxes    map[string][]string
+	restored int
+	fail     error // what create, restore and take return
+	dropErr  error // what a drop returns
+	// dropsNothing makes a drop report that it found no box.
+	dropsNothing bool
+	takes        string // the type a taken snapshot records, when not boxShape
 }
 
 func newBoxEngine() *boxEngine { return &boxEngine{boxes: map[string][]string{}} }

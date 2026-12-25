@@ -1,11 +1,15 @@
 package networkengine
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // boxID is the ID of a box, a made-up kind of structure.
@@ -41,6 +45,143 @@ func TestStructureErrors_NameTheirKind(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			assert.ErrorContains(t, tc.err, tc.want)
 			assert.NotContains(t, tc.err.Error(), "tree")
+		})
+	}
+}
+
+func TestWriterCore_RebuildsAnotherKindFromItsStream(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a", "b")
+
+	prep, engine, err := env.prepare(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, engine.boxes[boxID])
+	assert.Equal(t, 2, prep.nodes)
+	assert.Empty(t, prep.warnings)
+}
+
+func TestWriterCore_RestoresASnapshotWhenTheStoreHoldsNoRows(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t)
+	c, _ := env.core()
+	warning, _, stored := c.takeSnapshot(context.Background(), boxID, "", 1)
+	require.True(t, stored, warning)
+
+	prep, engine, err := env.prepare(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, engine.restored)
+	assert.Empty(t, prep.warnings)
+}
+
+func TestWriterCore_MessagesNameItsKind(t *testing.T) {
+	boom := errors.New("boom")
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		text func(t *testing.T, env *boxEnv) string
+		want string
+	}{
+		"a lock wait": {func(t *testing.T, env *boxEnv) string {
+			unlock, err := env.locker.Lock(ctx, uuid.MustParse(boxID))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, unlock()) }()
+			c, _ := env.core()
+			_, err = c.lock(ctx, uuid.MustParse(boxID))
+			require.Error(t, err)
+			return err.Error()
+		}, "waited 50ms for the lock on box " + boxID},
+		"a failed lock": {func(t *testing.T, env *boxEnv) string {
+			env.locker = immediateErrLocker{boom}
+			c, _ := env.core()
+			_, err := c.lock(ctx, uuid.MustParse(boxID))
+			require.Error(t, err)
+			return err.Error()
+		}, "lock box " + boxID + ": boom"},
+		"a failed store read": {func(t *testing.T, env *boxEnv) string {
+			env.store.readErr = boom
+			return env.prepareErr(t)
+		}, "active rows of box " + boxID},
+		"a moved stream": {func(t *testing.T, env *boxEnv) string {
+			env.store.version, env.store.items = 1, nil
+			env.save(t, boxChanged, boxPayload{Item: "b"})
+			return env.prepareErr(t)
+		}, "box " + boxID + " had projected version 1 before its load, and stream box-" + boxID},
+		"no projection": {func(t *testing.T, env *boxEnv) string {
+			env.store.version, env.store.items = 0, nil
+			return env.prepareErr(t)
+		}, "box " + boxID + " has no projection row and stream box-" + boxID},
+		"a pending rejection": {func(t *testing.T, env *boxEnv) string {
+			bad := env.save(t, boxChanged, boxPayload{Item: "b"})
+			env.save(t, boxRejected, boxRejectionOf(bad))
+			return env.prepareErr(t)
+		}, "Run mlmforge box reject-event --box-id " + boxID},
+		"an applied rejection of another event": {func(t *testing.T, env *boxEnv) string {
+			env.save(t, boxRejected, boxPayload{EventID: uuid.NewString(), Version: 1, Type: boxChanged})
+			env.store.version = 3
+			env.snapshot(t, 3, boxShape, `["a"]`)
+			return env.prepareErr(t)
+		}, "at version 3 of stream box-" + boxID + " names rejected version 1, not 2"},
+		"a failed catch-up": {func(t *testing.T, env *boxEnv) string {
+			env.save(t, boxChanged, boxPayload{Item: "b"})
+			c, engine := env.core()
+			prep, err := c.prepare(ctx, boxID, "")
+			require.NoError(t, err)
+			engine.boxes[boxID] = []string{"x", "y", "z"}
+			_, err = c.catchUp(ctx, boxID, "box-"+boxID, "", *prep.last, prep.loaded, prep.found)
+			require.Error(t, err)
+			return err.Error()
+		}, "in stream box-" + boxID + " returned: the box is full"},
+		"catch-up at a rejection of another event": {func(t *testing.T, env *boxEnv) string {
+			last := env.save(t, boxRejected, boxPayload{EventID: uuid.NewString(), Version: 1, Type: boxChanged})
+			c, _ := env.core()
+			_, err := c.catchUp(ctx, boxID, "box-"+boxID, "", last, 3, true)
+			require.Error(t, err)
+			return err.Error()
+		}, "at version 3 of stream box-" + boxID + " names rejected version 1, not 2"},
+		"a type catch-up does not know": {func(t *testing.T, env *boxEnv) string {
+			last := env.save(t, EventTypeNodePlaced, boxPayload{})
+			c, _ := env.core()
+			_, err := c.catchUp(ctx, boxID, "box-"+boxID, "", last, 2, true)
+			require.Error(t, err)
+			return strings.ReplaceAll(err.Error(), EventTypeNodePlaced, "")
+		}, "which catch-up does not redeliver; nothing was appended"},
+		"a snapshot of another type": {func(t *testing.T, env *boxEnv) string {
+			env.snapshot(t, 2, treeTypeBinary, "[]")
+			return env.prepareWarning(t)
+		}, "the snapshot of box " + boxID + " records box type binary, and version 1 of stream box-" + boxID + " records unilevel"},
+		"a snapshot that does not match": {func(t *testing.T, env *boxEnv) string {
+			env.snapshot(t, 2, boxShape, `["z"]`)
+			return env.prepareWarning(t)
+		}, "the snapshot of box " + boxID + " at version 2 could not be used (build box " + boxID + " at stage membership"},
+		"a snapshot of a rejected event": {func(t *testing.T, env *boxEnv) string {
+			bad := env.save(t, boxChanged, boxPayload{Item: "b"})
+			env.save(t, boxRejected, boxRejectionOf(bad))
+			env.store.version = 4
+			env.snapshot(t, 3, boxShape, `["a","b"]`)
+			return env.prepareWarning(t)
+		}, "the snapshot of box " + boxID + " is at version 3, and rejection "},
+		"a snapshot not taken": {func(t *testing.T, env *boxEnv) string {
+			c, engine := env.core()
+			engine.fail = boom
+			return strings.Join(c.maybeSnapshot(ctx, boxID, "", 2, prepared{}), "\n")
+		}, "taking a snapshot of box " + boxID + " at version 2 returned: boom"},
+		"a structure not created": {func(t *testing.T, env *boxEnv) string {
+			c, engine := env.core()
+			engine.fail = boom
+			_, err := c.prepare(ctx, boxID, "")
+			require.Error(t, err)
+			return err.Error()
+		}, "create box " + boxID + " in the engine; nothing was appended: build box " + boxID},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newBoxEnv()
+			env.fill(t, "a")
+
+			got := tc.text(t, env)
+
+			assert.Contains(t, got, tc.want)
+			assert.NotContains(t, got, "tree")
 		})
 	}
 }

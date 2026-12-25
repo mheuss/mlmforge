@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,10 +13,6 @@ import (
 
 // defaultTreeLockWait bounds how long a TreeWriter waits for a tree's lock.
 const defaultTreeLockWait = 30 * time.Second
-
-// snapshotInterval is how many events a tree's stream moves past its stored
-// snapshot before a write takes a new one.
-const snapshotInterval = 1000
 
 // AddRootRequest asks for a tree's root. The type and matrix parameters shape
 // the tree when its stream is empty.
@@ -125,15 +120,11 @@ type LoadResult struct {
 
 // TreeWriter appends tree events and projects them, one tree at a time.
 type TreeWriter struct {
-	events    platform.EventStore
-	store     TreeStore
-	snapshots SnapshotStore
-	engine    TreeRebuilder
-	locker    TreeLocker
-	consumer  *TreeEventConsumer
-	policy    func(treeShape, SponsorHistory, TakenSlots) Policy
-	lockWait  time.Duration
-	now       func() time.Time
+	*writerCore[treeShape, []TreeNodeRow]
+	store  TreeStore
+	engine TreeRebuilder
+	policy func(treeShape, SponsorHistory, TakenSlots) Policy
+	now    func() time.Time
 }
 
 // TreeWriterOption configures a TreeWriter.
@@ -159,15 +150,19 @@ func NewTreeWriter(events platform.EventStore, store TreeStore, snapshots Snapsh
 		panic("NewTreeWriter was given a nil SnapshotStore")
 	}
 	w := &TreeWriter{
-		events:    events,
-		store:     store,
-		snapshots: snapshots,
-		engine:    engine,
-		locker:    locker,
-		consumer:  NewTreeEventConsumer(store, engine),
-		policy:    resolvePolicy,
-		lockWait:  defaultTreeLockWait,
-		now:       time.Now,
+		writerCore: &writerCore[treeShape, []TreeNodeRow]{
+			events:    events,
+			versions:  store,
+			snapshots: snapshots,
+			engine:    engine,
+			locker:    locker,
+			lockWait:  defaultTreeLockWait,
+			kind:      treeKind{events: events, store: store, engine: engine, consumer: NewTreeEventConsumer(store, engine)},
+		},
+		store:  store,
+		engine: engine,
+		policy: resolvePolicy,
+		now:    time.Now,
 	}
 	for _, opt := range opts {
 		opt(w)
@@ -952,553 +947,20 @@ func rejectEarlyRead(tree string, err error) error {
 	return newTreeLoadRejected(TreeLoadStoreReadFailed, tree, read.err, err.Error())
 }
 
-// storeReadError is a failed store read, carrying what was being read.
-type storeReadError struct {
-	what string
-	err  error
-}
-
-func (e *storeReadError) Error() string { return e.what + ": " + e.err.Error() }
-func (e *storeReadError) Unwrap() error { return e.err }
-
 // storedRootError is a stream's version 1 that is not a valid root_added.
 type storedRootError struct{ err error }
 
 func (e *storedRootError) Error() string { return e.err.Error() }
 func (e *storedRootError) Unwrap() error { return e.err }
 
-// prepared is the result of building a tree for one operation.
-type prepared struct {
-	loaded   int64
-	found    bool
-	last     *platform.Event
-	nodes    int
-	warnings []string
-	// the version of the snapshot this load kept, or 0 when it kept none
-	snapshotVersion int64
-	// the load's snapshot read returned an error
-	snapshotReadFailed bool
+// redeliver projects an event saved by an earlier write.
+func (k treeKind) redeliver(ctx context.Context, shape treeShape, event platform.Event) error {
+	return k.consumer.HandleEvent(ctx, shape, event)
 }
 
-// prepare builds the tree in the engine and refuses a stream the store cannot
-// be brought level with by one redelivery.
-func (w *TreeWriter) prepare(ctx context.Context, tree string, shape treeShape) (prepared, error) {
-	var prep prepared
-	stream := TreeStreamName(tree)
-	loaded, found, rows, err := w.store.ProjectedRows(ctx, tree)
-	if err != nil {
-		return prep, &storeReadError{
-			what: fmt.Sprintf("read the projected version and active rows of tree %s; nothing was appended", tree), err: err,
-		}
-	}
-	if buildErr := w.build(ctx, tree, shape, loaded, rows, &prep); buildErr != nil {
-		// Read only to name a stream the store cannot be brought level with. A
-		// failed read leaves the build error as the report.
-		if last, readErr := w.events.ReadLastEvent(ctx, stream); readErr == nil {
-			if err := w.checkStream(ctx, tree, last, loaded, found, buildErr); err != nil {
-				return prep, err
-			}
-		}
-		return prep, buildErr
-	}
-	last, err := w.events.ReadLastEvent(ctx, stream)
-	if err != nil {
-		return prep, fmt.Errorf("read the last event of stream %s; nothing was appended: %w", stream, err)
-	}
-	if err := w.checkStream(ctx, tree, last, loaded, found, nil); err != nil {
-		return prep, err
-	}
-	prep.loaded, prep.found, prep.last, prep.nodes = loaded, found, last, len(rows)
-	return prep, nil
-}
-
-// checkStream refuses a stream whose last event the store cannot be brought
-// level with by one redelivery.
-func (w *TreeWriter) checkStream(ctx context.Context, tree string, last *platform.Event, loaded int64, found bool,
-	buildErr error) error {
-	if pending := pendingRejection(tree, last, loaded, found, buildErr); pending != nil {
-		return pending
-	}
-	if last != nil && last.Type == EventTypeEventRejected && last.Version == loaded {
-		if err := w.checkRejectionTarget(ctx, TreeStreamName(tree), *last); err != nil {
-			return withBuildErr(fmt.Errorf("%w; nothing was appended", err), buildErr)
-		}
-	}
-	var lastVersion int64
-	if last != nil {
-		lastVersion = last.Version
-	}
-	return withBuildErr(checkLoadedVersion(tree, loaded, found, lastVersion), buildErr)
-}
-
-// withBuildErr adds a failed build to a stream refusal.
-func withBuildErr(streamErr, buildErr error) error {
-	if streamErr == nil || buildErr == nil {
-		return streamErr
-	}
-	return &RefusedAfterFailedBuildError{Refusal: streamErr, Build: buildErr}
-}
-
-// build checks the store's rows, then builds the tree in the engine from a
-// usable snapshot and the events after it, or from the whole stream.
-func (w *TreeWriter) build(ctx context.Context, tree string, shape treeShape, projected int64,
-	rows []TreeNodeRow, prep *prepared) error {
-	if err := preflight(tree, shape.treeType, shape.config(), rows); err != nil {
-		return fmt.Errorf("load tree %s; nothing was appended: %w", tree, err)
-	}
-	snap, ok, err := w.usableSnapshot(ctx, tree, shape, projected, prep)
-	if err != nil {
-		return fmt.Errorf("load tree %s; nothing was appended: %w", tree, err)
-	}
-	if !ok {
-		return w.buildFromStream(ctx, tree, shape, projected, rows)
-	}
-	restored, buildErr := w.buildFromSnapshot(ctx, tree, shape, projected, rows, snap)
-	if buildErr == nil {
-		return nil
-	}
-	if !snapshotFallsBack(buildErr) {
-		return fmt.Errorf("load tree %s; nothing was appended: %w", tree, buildErr)
-	}
-	if err := w.dropBuilt(ctx, tree, projected, restored, buildErr); err != nil {
-		return fmt.Errorf("load tree %s; nothing was appended: %w", tree, err)
-	}
-	w.discardSnapshot(ctx, tree, snap.Version, prep, fmt.Sprintf(
-		"the snapshot of tree %s at version %d could not be used (%s); dropped the structure", tree, snap.Version, buildErr))
-	return w.buildFromStream(ctx, tree, shape, projected, rows)
-}
-
-// usableSnapshot returns the stored snapshot when a load can restore it, and
-// deletes one it cannot.
-func (w *TreeWriter) usableSnapshot(ctx context.Context, tree string, shape treeShape, projected int64,
-	prep *prepared) (Snapshot, bool, error) {
-	snap, found, err := w.snapshots.Get(ctx, tree)
-	if err != nil {
-		prep.snapshotReadFailed = true
-		prep.warnings = append(prep.warnings,
-			fmt.Sprintf("reading the snapshot of tree %s returned: %s", tree, err))
-		return Snapshot{}, false, nil
-	}
-	if !found {
-		return Snapshot{}, false, nil
-	}
-	prep.snapshotVersion = snap.Version
-	reason, err := w.unusableReason(ctx, tree, shape, projected, snap)
-	if err != nil {
-		return Snapshot{}, false, err
-	}
-	if reason != "" {
-		w.discardSnapshot(ctx, tree, snap.Version, prep, fmt.Sprintf("the snapshot of tree %s %s", tree, reason))
-		return Snapshot{}, false, nil
-	}
-	return snap, true, nil
-}
-
-// unusableReason states why snap cannot seed a load, or returns "".
-func (w *TreeWriter) unusableReason(ctx context.Context, tree string, shape treeShape, projected int64,
-	snap Snapshot) (string, error) {
-	stream := TreeStreamName(tree)
-	if snap.Version > projected {
-		return fmt.Sprintf("is at version %d, above the projected version %d", snap.Version, projected), nil
-	}
-	if snap.TreeType != shape.treeType {
-		return fmt.Sprintf("records tree type %s, and version 1 of stream %s records %s",
-			snap.TreeType, stream, shape.treeType), nil
-	}
-	if !json.Valid(snap.Data) {
-		return fmt.Sprintf("at version %d holds %d bytes that are not valid JSON", snap.Version, len(snap.Data)), nil
-	}
-	if snap.Version == projected {
-		return "", nil
-	}
-	next, err := w.events.ReadStream(ctx, stream, snap.Version+1, 1)
-	if err != nil {
-		return "", &TreeReplayError{TreeID: tree, Stage: TreeReplayStageReplay, ProjectedVersion: projected,
-			Err: fmt.Errorf("read version %d of stream %s after the snapshot: %w", snap.Version+1, stream, err)}
-	}
-	if len(next) == 1 && next[0].Type == EventTypeEventRejected {
-		if p, err := rejectionPayload(next[0]); err == nil && p.RejectedVersion == snap.Version {
-			return fmt.Sprintf("is at version %d, and rejection %s at version %d names that version",
-				snap.Version, next[0].ID, next[0].Version), nil
-		}
-	}
-	return "", nil
-}
-
-// buildFromSnapshot restores snap, replays the events after it through
-// projected, and checks the result against rows. restored reports whether the
-// restore landed.
-func (w *TreeWriter) buildFromSnapshot(ctx context.Context, tree string, shape treeShape, projected int64,
-	rows []TreeNodeRow, snap Snapshot) (restored bool, err error) {
-	if err := w.engine.RestoreSnapshot(ctx, tree, snap.Format, snap.TreeType, json.RawMessage(snap.Data)); err != nil {
-		return false, &TreeReplayError{TreeID: tree, Stage: TreeReplayStageRestore, ProjectedVersion: projected,
-			Err: fmt.Errorf("restore the snapshot at version %d: %w", snap.Version, err)}
-	}
-	res, err := replayStream(ctx, w.events, w.engine, tree, shape, snap.Version+1, projected)
-	if err != nil {
-		return true, err
-	}
-	if len(rows) == 0 {
-		return true, &TreeReplayError{TreeID: tree, Stage: TreeReplayStageMembership, ReachedVersion: res.reached,
-			ProjectedVersion: projected, Mismatch: "the store holds no active rows, and the engine was restored from a snapshot"}
-	}
-	mismatch, err := checkMembership(ctx, w.engine, tree, rows)
-	if err != nil {
-		return true, &TreeReplayError{TreeID: tree, Stage: TreeReplayStageMembership, ReachedVersion: res.reached,
-			ProjectedVersion: projected, Err: err}
-	}
-	if mismatch != "" {
-		return true, &TreeReplayError{TreeID: tree, Stage: TreeReplayStageMembership, ReachedVersion: res.reached,
-			ProjectedVersion: projected, Mismatch: mismatch}
-	}
-	return true, nil
-}
-
-// snapshotFallsBack reports whether a failed snapshot build may be dropped and
-// replaced by a full replay.
-func snapshotFallsBack(err error) bool {
-	var replay *TreeReplayError
-	if errors.As(err, &replay) && replay.Mismatch != "" {
-		return true
-	}
-	var engineErr *EngineError
-	if !errors.As(err, &engineErr) {
-		return false
-	}
-	// Dropping here would remove a structure this load did not create.
-	if replay != nil && replay.Stage == TreeReplayStageRestore && engineErr.Code == engineCodeTreeExists {
-		return false
-	}
-	return true
-}
-
-// dropBuilt drops the structure a failed snapshot build left. cause is that
-// failure, kept on any error the drop returns.
-func (w *TreeWriter) dropBuilt(ctx context.Context, tree string, projected int64, restored bool, cause error) error {
-	var reached int64
-	var replay *TreeReplayError
-	if errors.As(cause, &replay) {
-		reached = replay.ReachedVersion
-	}
-	dropped, err := w.engine.DropStructure(ctx, tree)
-	if err != nil {
-		return &TreeReplayError{TreeID: tree, Stage: TreeReplayStageDrop, ReachedVersion: reached,
-			ProjectedVersion: projected, Err: fmt.Errorf("%w; the drop followed: %w", err, cause)}
-	}
-	if restored && !dropped {
-		return &TreeReplayError{TreeID: tree, Stage: TreeReplayStageDrop, ReachedVersion: reached,
-			ProjectedVersion: projected, Observed: "the restore succeeded, and drop_structure reported no structure named " + tree,
-			Err: cause}
-	}
-	return nil
-}
-
-// discardSnapshot deletes the tree's snapshot at version, and records one
-// warning stating what was observed and what the delete did.
-func (w *TreeWriter) discardSnapshot(ctx context.Context, tree string, version int64, prep *prepared, observed string) {
-	prep.snapshotVersion = 0
-	if err := w.snapshots.Delete(ctx, tree, version); err != nil {
-		prep.warnings = append(prep.warnings,
-			fmt.Sprintf("%s; deleting the snapshot returned: %s", observed, err))
-		return
-	}
-	prep.warnings = append(prep.warnings, fmt.Sprintf("%s; deleted the snapshot", observed))
-}
-
-// buildFromStream creates the structure, replays events 1 through projected,
-// and checks the result against rows.
-func (w *TreeWriter) buildFromStream(ctx context.Context, tree string, shape treeShape, projected int64,
-	rows []TreeNodeRow) error {
-	if err := w.create(ctx, tree, shape); err != nil {
-		return fmt.Errorf("create tree %s in the engine; nothing was appended: %w", tree,
-			&TreeReplayError{TreeID: tree, Stage: TreeReplayStageCreate, ProjectedVersion: projected, Err: err})
-	}
-	res, err := replayStream(ctx, w.events, w.engine, tree, shape, 1, projected)
-	if err != nil {
-		return fmt.Errorf("load tree %s; nothing was appended: %w", tree, err)
-	}
-	if err := w.checkReplayed(ctx, tree, projected, res, rows); err != nil {
-		return fmt.Errorf("load tree %s; nothing was appended: %w", tree, err)
-	}
-	return nil
-}
-
-// create creates the structure the shape describes.
-func (w *TreeWriter) create(ctx context.Context, tree string, shape treeShape) error {
-	if shape.treeType == treeTypeMatrix {
-		return w.engine.CreateMatrixTree(ctx, tree, shape.width, shape.spillover)
-	}
-	return w.engine.CreateTree(ctx, tree, shape.treeType)
-}
-
-// checkReplayed compares a full replay's engine with the store's active rows.
-func (w *TreeWriter) checkReplayed(ctx context.Context, tree string, projected int64, res replayResult,
-	rows []TreeNodeRow) error {
-	if len(rows) == 0 {
-		if res.root == "" {
-			return nil
-		}
-		return &TreeReplayError{TreeID: tree, Stage: TreeReplayStageMembership, ReachedVersion: res.reached,
-			ProjectedVersion: projected, Mismatch: "the replay left root " + res.root + "; the store holds no active rows"}
-	}
-	if res.root == "" {
-		return &TreeReplayError{TreeID: tree, Stage: TreeReplayStageMembership, ReachedVersion: res.reached,
-			ProjectedVersion: projected, Mismatch: fmt.Sprintf("the replay left no root; the store holds %d active rows", len(rows))}
-	}
-	for _, row := range rows {
-		if row.Depth != 0 {
-			continue
-		}
-		if !sameUUID(row.UserID, res.root) {
-			return &TreeReplayError{TreeID: tree, Stage: TreeReplayStageMembership, ReachedVersion: res.reached,
-				ProjectedVersion: projected, Mismatch: "the replay left root " + res.root + "; the store's root is " + row.UserID}
-		}
-		break
-	}
-	mismatch, err := checkMembership(ctx, w.engine, tree, rows)
-	if err != nil {
-		return &TreeReplayError{TreeID: tree, Stage: TreeReplayStageMembership, ReachedVersion: res.reached,
-			ProjectedVersion: projected, Err: err}
-	}
-	if mismatch != "" {
-		return &TreeReplayError{TreeID: tree, Stage: TreeReplayStageMembership, ReachedVersion: res.reached,
-			ProjectedVersion: projected, Mismatch: mismatch}
-	}
-	return nil
-}
-
-// maybeSnapshot takes a snapshot of tree at version unless the tree's last
-// attempt counts and is less than snapshotInterval behind, and records the attempt.
-func (w *TreeWriter) maybeSnapshot(ctx context.Context, tree string, shape treeShape, version int64,
-	prep prepared) []string {
-	last, found, err := w.snapshots.LastAttempt(ctx, tree)
-	if err != nil {
-		return []string{fmt.Sprintf("reading the last snapshot attempt of tree %s at version %d returned: %s; no snapshot was taken",
-			tree, version, err)}
-	}
-	if found && attemptHonored(last, prep) && version-last.Version < snapshotInterval {
-		if last.Stored {
-			if prep.snapshotVersion != 0 || prep.snapshotReadFailed {
-				return nil
-			}
-			return []string{fmt.Sprintf("skipped the snapshot of tree %s at version %d; the last attempt, at version %d, stored a snapshot, "+
-				"and this load used no snapshot; no snapshot was taken", tree, version, last.Version)}
-		}
-		return []string{fmt.Sprintf("skipped the snapshot of tree %s at version %d; the last attempt, at version %d, stored nothing: %s",
-			tree, version, last.Version, last.Observed)}
-	}
-	warning, attempted, stored := w.takeSnapshot(ctx, tree, shape, version)
-	var warnings []string
-	if warning != "" {
-		warnings = append(warnings, warning)
-	}
-	if !attempted {
-		return warnings
-	}
-	// Detached so a take or put that failed on the caller's cancellation is still recorded.
-	recordCtx, cancel := detachedWrite(ctx)
-	defer cancel()
-	attempt := SnapshotAttempt{TreeID: tree, Version: version, Stored: stored}
-	if !stored {
-		attempt.Observed = storableObserved(warning)
-	}
-	if err := w.snapshots.RecordAttempt(recordCtx, attempt); err != nil {
-		warnings = append(warnings, fmt.Sprintf("recording the snapshot attempt of tree %s at version %d returned: %s",
-			tree, version, err))
-	}
-	return warnings
-}
-
-// attemptHonored reports whether the backoff counts a, given what the load read, kept and projected.
-func attemptHonored(a SnapshotAttempt, prep prepared) bool {
-	return !a.Stored || prep.snapshotReadFailed || prep.snapshotVersion >= a.Version || a.Version <= prep.loaded
-}
-
-// storableObserved returns s with each run of invalid UTF-8, and each NUL byte,
-// replaced by U+FFFD.
-func storableObserved(s string) string {
-	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "\uFFFD")
-}
-
-// takeSnapshot stores the engine's snapshot of tree at version. It returns a
-// warning when no snapshot was stored, and reports whether the engine was asked
-// for one and whether the store kept it.
-func (w *TreeWriter) takeSnapshot(ctx context.Context, tree string, shape treeShape,
-	version int64) (warning string, attempted, stored bool) {
-	projected, found, err := w.store.ProjectedVersion(ctx, tree)
-	if err != nil {
-		return fmt.Sprintf("reading the projected version of tree %s before a snapshot returned: %s; no snapshot was stored",
-			tree, err), false, false
-	}
-	if !found || projected != version {
-		return fmt.Sprintf("tree %s has projected version %d (projection row found: %t) after the write at version %d; no snapshot was stored",
-			tree, projected, found, version), false, false
-	}
-	taken, err := w.engine.TakeSnapshot(ctx, tree)
-	if err != nil {
-		return fmt.Sprintf("taking a snapshot of tree %s at version %d returned: %s", tree, version, err), true, false
-	}
-	if taken.TreeType != shape.treeType {
-		return fmt.Sprintf("take_snapshot for tree %s at version %d returned tree type %s, and version 1 records %s; no snapshot was stored",
-			tree, version, taken.TreeType, shape.treeType), true, false
-	}
-	stored, err = w.snapshots.Put(ctx, Snapshot{TreeID: tree, Version: version, Format: taken.Format,
-		TreeType: taken.TreeType, Data: taken.Data})
-	if err != nil {
-		return fmt.Sprintf("storing the snapshot of tree %s at version %d returned: %s", tree, version, err), true, false
-	}
-	if !stored {
-		return fmt.Sprintf("storing the snapshot of tree %s at version %d stored nothing; the store reported no row written",
-			tree, version), true, false
-	}
-	return "", true, true
-}
-
-// observe reads the tree's projected version with a context the caller's
-// cancellation does not reach.
-func (w *TreeWriter) observe(ctx context.Context, tree string) *ProjectionObservation {
-	readCtx, cancel := detachedRead(ctx)
-	defer cancel()
-	version, found, err := w.store.ProjectedVersion(readCtx, tree)
-	return &ProjectionObservation{Version: version, Found: found, Err: err}
-}
-
-// lock takes the tree's lock, waiting at most w.lockWait.
-func (w *TreeWriter) lock(ctx context.Context, treeID uuid.UUID) (func() error, error) {
-	start := time.Now()
-	lockCtx, cancel := context.WithTimeout(ctx, w.lockWait)
-	defer cancel()
-
-	unlock, err := w.locker.Lock(lockCtx, treeID)
-	if err == nil {
-		return unlock, nil
-	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, fmt.Errorf("the lock on tree %s was not acquired; the caller's context ended after %s: %w",
-			treeID, time.Since(start).Round(time.Millisecond), ctxErr)
-	}
-	if errors.Is(lockCtx.Err(), context.DeadlineExceeded) {
-		return nil, &TreeLockWaitError{TreeID: treeID.String(), Waited: w.lockWait, Err: err}
-	}
-	return nil, fmt.Errorf("lock tree %s: %w", treeID, err)
-}
-
-// checkLoadedVersion refuses a stream whose last version is neither the
-// version the tree was loaded at nor one past it.
-func checkLoadedVersion(tree string, loaded int64, found bool, last int64) error {
-	if last == loaded || last == loaded+1 {
-		return nil
-	}
-	if !found {
-		return &ProjectionMissingError{TreeID: tree, LastVersion: last}
-	}
-	return &StreamMovedError{TreeID: tree, LoadedVersion: loaded, LastVersion: last}
-}
-
-// dropUnusable drops tree's structure when err reports it unusable, and returns
-// err with any error the drop returned.
-func (w *TreeWriter) dropUnusable(ctx context.Context, tree string, err error) error {
-	if !isEngineCode(err, engineCodeTreeUnusable) {
-		return err
-	}
-	dropCtx, cancel := detachedWrite(ctx)
-	defer cancel()
-	if _, dropErr := w.engine.DropStructure(dropCtx, tree); dropErr != nil {
-		return fmt.Errorf("%w; dropping the structure of tree %s returned: %w", err, tree, dropErr)
-	}
-	return err
-}
-
-// catchUp redelivers the stream's last event through the consumer when the
-// load did not replay it.
-func (w *TreeWriter) catchUp(ctx context.Context, tree, stream string, shape treeShape, last platform.Event, loaded int64, found bool) (*CaughtUpEvent, error) {
-	// An unlisted type is refused rather than reported as caught up.
-	if !treeEventTypes[last.Type] {
-		return nil, fmt.Errorf("stream %s ends with event %s at version %d of type %q, which catch-up does not redeliver; nothing was appended",
-			stream, last.ID, last.Version, last.Type)
-	}
-	if last.Type == EventTypeEventRejected {
-		if pending := pendingRejection(tree, &last, loaded, found, nil); pending != nil {
-			return nil, pending
-		}
-		if err := w.checkRejectionTarget(ctx, stream, last); err != nil {
-			return nil, fmt.Errorf("%w; nothing was appended", err)
-		}
-	}
-	if found && last.Version == loaded {
-		return nil, nil
-	}
-	if err := w.consumer.HandleEvent(ctx, shape, last); err != nil {
-		return nil, &CatchUpFailedError{TreeID: tree, EventID: last.ID, Version: last.Version, Type: last.Type, Err: err}
-	}
-	return &CaughtUpEvent{EventID: last.ID, Version: last.Version, Type: last.Type}, nil
-}
-
-// append appends one event at the expected version and returns the version it
-// landed at. An error means the event is not known to have landed.
-func (w *TreeWriter) append(ctx context.Context, stream string, expected int64, event platform.NewEvent) (int64, error) {
-	version := expected + 1
-	appendErr := w.events.Append(ctx, stream, expected, []platform.NewEvent{event})
-	if appendErr == nil {
-		return version, nil
-	}
-	var conflict *platform.ConcurrencyError
-	if errors.As(appendErr, &conflict) {
-		return 0, &appendConflictError{stream: stream, expected: expected, err: appendErr}
-	}
-	if errors.Is(appendErr, platform.ErrInvalidStreamName) || errors.Is(appendErr, platform.ErrEmptyAppend) ||
-		errors.Is(appendErr, platform.ErrInvalidEvent) {
-		return 0, fmt.Errorf("append event %s to stream %s: %w", event.ID, stream, appendErr)
-	}
-
-	// The commit may have landed and its reply been lost. The read that decides
-	// it must not end with the caller's context.
-	readCtx, cancel := detachedRead(ctx)
-	defer cancel()
-	stored, readErr := w.events.ReadStream(readCtx, stream, version, 1)
-	if readErr != nil {
-		return 0, &AppendOutcomeUnknownError{
-			Stream: stream, Version: version, EventID: event.ID, AppendErr: appendErr, ReadErr: readErr,
-		}
-	}
-	if len(stored) == 1 && stored[0].Version == version {
-		if sameUUID(stored[0].ID, event.ID) {
-			return version, nil
-		}
-		return 0, fmt.Errorf("append event %s to stream %s at version %d returned: %w; a read of that version found event %s, so event %s was not appended",
-			event.ID, stream, version, appendErr, stored[0].ID, event.ID)
-	}
-	return 0, fmt.Errorf("append event %s to stream %s at version %d returned: %w; a read of that version found no event",
-		event.ID, stream, version, appendErr)
-}
-
-// project reads the event stored at version and projects that copy.
-func (w *TreeWriter) project(ctx context.Context, stream string, shape treeShape, eventID string, version int64) error {
-	stored, err := w.events.ReadStream(ctx, stream, version, 1)
-	if err != nil {
-		return fmt.Errorf("read back event %s at version %d in stream %s: %w", eventID, version, stream, err)
-	}
-	if len(stored) == 0 {
-		return fmt.Errorf("read back at version %d in stream %s found no event; event %s was not projected",
-			version, stream, eventID)
-	}
-	if stored[0].Version != version {
-		return fmt.Errorf("read back at version %d in stream %s returned event %s at version %d; event %s was not projected",
-			version, stream, stored[0].ID, stored[0].Version, eventID)
-	}
-	if !sameUUID(stored[0].ID, eventID) {
-		return fmt.Errorf("stream %s holds event %s at version %d, where event %s was appended; nothing was projected",
-			stream, stored[0].ID, version, eventID)
-	}
-	if stored[0].Type == EventTypeEventRejected {
-		if err := w.checkRejectionTarget(ctx, stream, stored[0]); err != nil {
-			return fmt.Errorf("project event %s at version %d in stream %s: %w", eventID, version, stream, err)
-		}
-	}
-	if err := w.consumer.HandleEvent(ctx, shape, stored[0]); err != nil {
-		return fmt.Errorf("project event %s at version %d in stream %s: %w", eventID, version, stream, err)
-	}
-	return nil
+// project projects the event this write saved, or the rejection a reject resumes.
+func (k treeKind) project(ctx context.Context, shape treeShape, event platform.Event) error {
+	return k.consumer.HandleEvent(ctx, shape, event)
 }
 
 // newTreeEvent builds an event with a new ID.

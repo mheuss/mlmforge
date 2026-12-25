@@ -1337,6 +1337,8 @@ The `TestStreamlineParity_*` tests compare the policy with the engine's old stre
 
 `resolveBoardPolicy` returns the rules for a board plan's recorded settings (MLM-1235). `boardPlanner` turns a join, a leave, a compression, a dissolve or a single cycle into steps. It reads the boards once and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
 
+The planner needs a structure that holds no settings. Create it with `CreateChangeSetBoardPlan`. Nothing saves the settings or calls the planner yet.
+
 | Rule | Where |
 |---|---|
 | Which board a person sits on | `SeatChooser` |
@@ -1353,9 +1355,11 @@ One `SeatChooser` seats joiners, returning people and the people of a dissolved 
 - `LinesOf` starts a seated person's line at the sponsor recorded when they joined. `RecordedSponsors` gives that sponsor. A seated person it leaves out is an error.
 - `JoinerLine` starts a joiner's line at the sponsor the tree holds. It is an error for a person who already has a line from their recorded sponsor.
 
-**Every new board needs an ID the structure has never used.** The engine can refuse only an ID that a board holds now.
+**Every new board needs an ID the structure has never used.**
 
-A board that fills at the cascade limit stays full. The next join, leave, compression or dissolve cycles it. A single cycle takes only the oldest full board.
+The engine can refuse only an ID that a board holds now. `newBoardPlanner` gives each new board a random ID.
+
+A board that fills at the cascade limit stays full. The next join, leave or compression cycles it. So does a dissolve of another board. A dissolve of the full board itself is refused. A single cycle takes only the oldest full board.
 
 A refusal carries its code from where the policy or the planner makes it. An engine check that refuses a plan keeps no code, because the plan was wrong and not the request.
 
@@ -1368,11 +1372,21 @@ A refusal carries its code from where the policy or the planner makes it. An eng
 | Rule | Old ops | Go policy | In the parity tests |
 |---|---|---|---|
 | Where a returning person looks for a seat, with `sponsor_board` seating | Only at their recorded sponsor | Up their sponsor line, to the nearest person with a seat | The policy stops at the recorded sponsor |
-| When a dissolved board's people sit again | At the next join | In the same change | The policy seats nobody, and the history ends there |
+| When and where a dissolved board's people sit again | At the next join, on the oldest board with room | In the same change, on the board `SeatChooser` picks | The policy seats nobody, and the history ends there |
 
-The policy also refuses two requests the old ops accept. One is dissolving the last board, and the parity tests expect that refusal. The other is a join from someone outside the sponsor tree, and the parity tests never send one.
+Both sides use the oldest board with room when the sponsor line gives no seat.
 
-The history tests cover what the policy does in all four cases. The parity tests go when the old ops go. The history tests stay.
+The Go side also refuses some requests the old ops accept:
+
+- A dissolve of the last board. The parity tests expect that refusal.
+- A join from someone outside the sponsor tree. The parity tests never send one.
+- A change whose steps and cycles take more than 32 MiB of JSON. The parity tests never reach it.
+
+The old ops have no single cycle, so the parity tests never run one. The history tests do. They also cover the two differences in the table.
+
+The parity tests go when the old ops go. The history tests stay.
+
+When you change a rule, add a fixed case for it. A case both sides agree on goes in `fixedBoardHistories`. Any other goes in `goOnlyBoardHistories`. Add a new setting value to `everyBoardSettings`, which both random tests read.
 
 ## Looking Up One Person
 

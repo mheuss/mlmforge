@@ -23,10 +23,8 @@ func identityPipeline(t *testing.T) *config.Pipeline {
 	return p
 }
 
-// twoPairsPlan is a plan with two binary structures. "Pairs" pays 10% and
-// carries what it does not match. "Capped pairs" pays 5% and carries at most
-// 100. The ranks and the holding tank name "Pairs", and Silver needs a group
-// volume of 100. edits are pairs of old and new text.
+// twoPairsPlan returns a plan with two binary structures, "Pairs" and "Capped
+// pairs". edits are pairs of old and new text.
 func twoPairsPlan(t *testing.T, edits ...string) []byte {
 	t.Helper()
 	fixture, err := os.ReadFile(filepath.Join("..", "config", "testdata", "valid", "binary-plan.yaml"))
@@ -192,7 +190,8 @@ func (p *payer) read(t *testing.T, runID uuid.UUID, rankPeriod string) paidPerio
 	rows, err := p.runs.GetResults(ctx, runID)
 	require.NoError(t, err)
 	for _, r := range rows {
-		require.NotContains(t, out.Pay, r.PlanStructureID, "one earner, so one row for each plan structure")
+		require.Equal(t, p.root, r.EarnerID.String(), "earner")
+		require.NotContains(t, out.Pay, r.PlanStructureID, "two rows for one plan structure")
 		out.Pay[r.PlanStructureID] = r.DollarAmount.String()
 	}
 	run, err := p.runs.GetRun(ctx, runID)
@@ -220,7 +219,7 @@ func TestPlanStructureRuns_ARenameKeepsPayVolumeAndRanks(t *testing.T) {
 	leg := func(left, right string) LegVolumesDTO {
 		return LegVolumesDTO{Left: dec.MustParse(left), Right: dec.MustParse(right)}
 	}
-	second := func(t *testing.T, edits ...string) paidPeriod {
+	second := func(t *testing.T, name string, edits ...string) paidPeriod {
 		p := newPayer(t)
 		first, err := p.pay(t, twoPairsPlan(t), firstWeek, uuid.Nil, nil, "500", "200")
 		require.NoError(t, err)
@@ -233,18 +232,23 @@ func TestPlanStructureRuns_ARenameKeepsPayVolumeAndRanks(t *testing.T) {
 		moves, err := p.runs.NameMoves(context.Background(), got.Run)
 		require.NoError(t, err)
 		assert.Empty(t, moves)
+		recorded, err := p.runs.GetRunStructures(context.Background(), got.Run)
+		require.NoError(t, err)
+		require.Len(t, recorded, 2)
+		assert.Equal(t, []string{name, "Capped pairs"}, []string{recorded[0].Name, recorded[1].Name})
 		got.Run = uuid.Nil
 		return got
 	}
 
-	same := second(t)
+	same := second(t, "Pairs")
 
-	assert.Equal(t, map[config.PlanStructureID]string{firstPlanID: "30", secondPlanID: "5"}, same.Pay, "each structure used its own carried volume")
+	assert.Equal(t, map[config.PlanStructureID]string{firstPlanID: "30", secondPlanID: "5"}, same.Pay, "week 2 pay by plan structure")
+	assert.Equal(t, map[config.PlanStructureID]LegVolumesDTO{firstPlanID: leg("0", "0"), secondPlanID: leg("0", "100")}, same.Carried, "week 2 carried volume by plan structure")
 	assert.Equal(t, "Silver", same.Ranks[testUserUUID(1)])
 	assert.Len(t, same.Ranks, 3)
-	assert.Equal(t, same, second(t, "Pairs", "Power legs"), "the same pay, volume and ranks after a rename")
-	newRate := second(t, "Pairs", "Power legs", "percent: 0.10", "percent: 0.20")
-	assert.Equal(t, map[config.PlanStructureID]string{firstPlanID: "60", secondPlanID: "5"}, newRate.Pay, "a new name and a new rate")
+	assert.Equal(t, same, second(t, "Power legs", "Pairs", "Power legs"), "week 2 without a rename and with one")
+	newRate := second(t, "Power legs", "Pairs", "Power legs", "percent: 0.10", "percent: 0.20")
+	assert.Equal(t, map[config.PlanStructureID]string{firstPlanID: "60", secondPlanID: "5"}, newRate.Pay, "week 2 pay with a new name and a new rate")
 }
 
 func TestPlanStructureRuns_ANewStructureWithAnOldNameInheritsNothing(t *testing.T) {
@@ -269,7 +273,8 @@ func TestPlanStructureRuns_ANewStructureWithAnOldNameInheritsNothing(t *testing.
 	got, err := p.pay(t, plan, secondWeek, first.Run, map[config.PlanStructureID]CarryChoice{firstPlanID: CarryDrop}, "0", "300")
 
 	require.NoError(t, err)
-	assert.Equal(t, "0", payOr(got, newID, "0"), "the new structure starts with no volume on the left")
+	assert.Equal(t, "0", payOr(got, newID, "0"), "pay of the new structure")
+	assert.Equal(t, LegVolumesDTO{Left: dec.MustParse("0"), Right: dec.MustParse("300")}, got.Carried[newID], "carried volume of the new structure")
 	assert.Equal(t, "5", got.Pay[secondPlanID])
 	recorded, err := p.runs.GetRunStructures(ctx, got.Run)
 	require.NoError(t, err)

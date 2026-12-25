@@ -426,6 +426,15 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		assert.Equal(t, before, after, "a save under a cancelled context changed the period's rows")
 	})
 
+	t.Run("a bad plan structure ID is reported before a cancelled context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		err := newStore(t).SaveResult(ctx, "2026-05", on(pairsOn("pairs", "Pairs", firstTree)))
+
+		assert.ErrorContains(t, err, `plan structure ID "pairs" is not a lowercase hyphenated UUID`)
+	})
+
 	refusals := []struct {
 		name    string
 		entries []QualificationHistoryEntry

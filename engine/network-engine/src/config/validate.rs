@@ -287,7 +287,7 @@ impl CompensationPlan {
         Ok(())
     }
 
-    /// Reject a rank qualification that names an undefined rank, or a min_rank that is not lower.
+    /// Reject a rank qualification naming an undefined rank, or a min_rank not below its own rank.
     fn check_rank_references(&self) -> Result<(), String> {
         let ordinals: HashMap<&str, u16> = self
             .ranks
@@ -1714,7 +1714,7 @@ mod tests {
 
     // --- rank references ---
 
-    /// Adds a third rank, platinum, above gold.
+    /// A plan with a platinum rank added.
     fn plan_with_three_ranks() -> CompensationPlan {
         let mut plan = plan_with_two_ranks();
         let mut platinum = plan.ranks[1].clone();
@@ -1760,14 +1760,14 @@ mod tests {
         entry
     }
 
-    /// Validates a three-rank plan whose middle rank, gold, carries `entry`.
+    /// Validates a plan whose `ranks[1]` carries `entry`.
     fn validate_with_gold_entry(entry: StructureQualification) -> Result<(), String> {
         let mut plan = plan_with_three_ranks();
         plan.ranks[1].qualification.structures = vec![entry];
         plan.validate()
     }
 
-    /// Validates a three-rank plan whose middle rank, gold, has a window on `threshold`.
+    /// Validates a plan whose `ranks[1]` has a window on `threshold`.
     fn validate_with_gold_window(threshold: &str) -> Result<(), String> {
         let mut plan = plan_with_three_ranks();
         plan.ranks[1].qualification.window = Some(crate::config::rank::RankQualificationWindow {
@@ -1778,7 +1778,7 @@ mod tests {
         plan.validate()
     }
 
-    /// Validates a three-rank plan whose middle rank, gold, has a tenure on `threshold`.
+    /// Validates a plan whose `ranks[1]` has a tenure requirement on `threshold`.
     fn validate_with_gold_tenure(threshold: &str) -> Result<(), String> {
         let mut plan = plan_with_three_ranks();
         plan.ranks[1].qualification.tenure = Some(crate::config::rank::TenureRequirement {

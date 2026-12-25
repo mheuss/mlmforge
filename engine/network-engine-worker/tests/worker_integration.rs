@@ -9002,7 +9002,7 @@ fn plan_with_two_ranked_structures(group_volume: f64) -> serde_json::Value {
     plan
 }
 
-/// A distributor count that needs one person at `min_rank`.
+/// A distributor count requirement at `min_rank`.
 fn count_of(min_rank: &str) -> serde_json::Value {
     serde_json::json!({
         "count": 1, "min_rank": min_rank, "search_mode": "any_level",
@@ -9010,7 +9010,7 @@ fn count_of(min_rank: &str) -> serde_json::Value {
     })
 }
 
-/// Leg requirements that need one leg holding `min_rank`.
+/// Leg requirements for a leg holding `min_rank`.
 fn legs_with(min_rank: &str) -> serde_json::Value {
     serde_json::json!([
         {"count": 1, "predicate": {"type": "contains_rank", "min_rank": min_rank}}

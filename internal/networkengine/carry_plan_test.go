@@ -1,6 +1,7 @@
 package networkengine
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -46,6 +47,7 @@ func TestPlanCarry_UsesVolumeCarriedOnTheSameSavedStructure(t *testing.T) {
 	require.NoError(t, err)
 	assertSameLegs(t, got.Use(firstPlanID), carried.Legs)
 	assert.Empty(t, got.decided)
+	assert.Equal(t, map[config.PlanStructureID]uuid.UUID{firstPlanID: firstTree}, got.plannedFor)
 	got.Use(firstPlanID)[firstPosition] = legs("99", "99")
 	assertSameLegs(t, got.Use(firstPlanID), carried.Legs)
 }
@@ -88,6 +90,23 @@ func TestPlanCarry_AChoiceSettlesVolumeFromAnotherSavedStructure(t *testing.T) {
 			assertSameLegs(t, decision.NotUsed.Legs, tc.notUsed)
 		})
 	}
+}
+
+func TestPlanCarry_KeepMatchesAHeldPositionInUppercase(t *testing.T) {
+	const position = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	carried := carriedOn(firstTree)
+	carried.Legs = map[string]LegVolumesDTO{position: legs("10", "0")}
+
+	got, err := PlanCarry(CarryInputs{
+		Carried:    []CarriedVolume{carried},
+		Structures: runOn(t, pairsOn(firstPlanID, "Pairs", secondTree)),
+		Choices:    map[config.PlanStructureID]CarryChoice{firstPlanID: CarryKeep},
+		Held:       map[uuid.UUID][]string{secondTree: {strings.ToUpper(position)}},
+	})
+
+	require.NoError(t, err)
+	assertSameLegs(t, got.Use(firstPlanID), carried.Legs)
+	assert.Empty(t, got.decided[firstPlanID].NotUsed.Legs)
 }
 
 func TestPlanCarry_ListsEveryChoiceItNeeds(t *testing.T) {
@@ -165,6 +184,22 @@ func TestPlanCarry_PositionsWithNoVolumeNeedNoChoice(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got.use)
 	assert.Empty(t, got.decided)
+}
+
+func TestPlanCarry_CountsOnlyThePositionsThatHoldVolume(t *testing.T) {
+	carried := carriedOn(firstTree)
+	carried.Legs = map[string]LegVolumesDTO{firstPosition: legs("0", "0"), secondPosition: legs("0", "2.5")}
+	in := CarryInputs{Carried: []CarriedVolume{carried}, Structures: runOn(t, pairsOn(firstPlanID, "Pairs", secondTree))}
+
+	_, err := PlanCarry(in)
+	var needed *CarryChoiceNeededError
+	require.ErrorAs(t, err, &needed)
+	assert.Equal(t, 1, needed.Undecided[0].Positions)
+
+	in.Choices = map[config.PlanStructureID]CarryChoice{firstPlanID: CarryDrop}
+	got, err := PlanCarry(in)
+	require.NoError(t, err)
+	assertSameLegs(t, got.decided[firstPlanID].NotUsed.Legs, map[string]LegVolumesDTO{secondPosition: legs("0", "2.5")})
 }
 
 func TestPlanCarry_RefusesInputItCannotActOn(t *testing.T) {

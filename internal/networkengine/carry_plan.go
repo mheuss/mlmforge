@@ -102,7 +102,10 @@ func PlanCarry(in CarryInputs) (CarryPlan, error) {
 	}
 	seen := map[config.PlanStructureID]bool{}
 	var undecided []UndecidedCarry
-	for _, c := range slices.SortedFunc(slices.Values(in.Carried), func(a, b CarriedVolume) int { return cmp.Compare(a.PlanStructureID, b.PlanStructureID) }) {
+	carried := slices.SortedFunc(slices.Values(in.Carried), func(a, b CarriedVolume) int {
+		return cmp.Compare(a.PlanStructureID, b.PlanStructureID)
+	})
+	for _, c := range carried {
 		if _, err := storedCarry(c); err != nil {
 			return CarryPlan{}, fmt.Errorf("plan the carried volume: %w", err)
 		}

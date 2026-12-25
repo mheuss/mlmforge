@@ -180,6 +180,7 @@ func TestPostgresStreamlineStore_ALaterRejoinKeepsTheOldRows(t *testing.T) {
 		{{Kind: StreamStepLeave, UserID: two}},
 		{join(30)},
 		{{Kind: StreamStepSetSponsor, UserIDs: []string{two}}},
+		{{Kind: StreamStepLeave, UserID: two}},
 	} {
 		require.NoError(t, store.ProjectChange(ctx, historyStructure, steps, int64(i+2)))
 	}
@@ -197,8 +198,8 @@ func TestPostgresStreamlineStore_ALaterRejoinKeepsTheOldRows(t *testing.T) {
 		require.Len(t, got, 2, table)
 		require.NotNil(t, got[0].Left, table)
 		assert.Equal(t, []int64{2, 20, 3}, []int64{got[0].From, got[0].At.Unix(), *got[0].Left}, table)
-		assert.Equal(t, []int64{4, 30}, []int64{got[1].From, got[1].At.Unix()}, table)
-		assert.Nil(t, got[1].Left, table)
+		require.NotNil(t, got[1].Left, table)
+		assert.Equal(t, []int64{4, 30, 6}, []int64{got[1].From, got[1].At.Unix(), *got[1].Left}, table)
 	}
 	rows, err := pool.Query(ctx, `SELECT sponsor_id::text FROM streamline_members WHERE user_id = $1 ORDER BY joined_version`, two)
 	require.NoError(t, err)
@@ -219,6 +220,23 @@ func TestPostgresStreamlineStore_AnActivePersonCannotJoinAgainInOneEvent(t *test
 
 	require.ErrorContains(t, err, "project step 3 (join)")
 	require.ErrorContains(t, err, "changed 0 streamline_members rows, not 1")
+}
+
+func TestPostgresStreamlineStore_AStreamOpenedForSomeoneWhoLeftMakesThemAMemberAgain(t *testing.T) {
+	ctx := context.Background()
+	store, _ := newStreamlineStore(t)
+	one, two := testUserUUID(1), testUserUUID(2)
+	for i, steps := range [][]StreamStep{
+		{openOne(1, one), {Kind: StreamStepJoin, UserID: two, StreamID: 1, SponsorID: &one, EnrolledAt: 20}},
+		{{Kind: StreamStepLeave, UserID: two}},
+		{openOne(2, two)},
+	} {
+		require.NoError(t, store.ProjectChange(ctx, historyStructure, steps, int64(i+2)))
+	}
+
+	_, rows := projectedStreamline(t, store)
+
+	assert.Equal(t, []StreamlineMember{{one, nil}, {two, nil}}, rows.Members)
 }
 
 func TestPostgresStreamlineStore_LaterEventsSeatPeopleBelowEarlierOnes(t *testing.T) {
@@ -280,7 +298,7 @@ func TestPostgresStreamlineStore_ProjectedRowsIgnoresAProjectionBetweenItsReads(
 	between, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = between.Rollback(context.Background()) }()
-	// The members are read last, so this stops the read partway.
+	// Holds the read partway, after its snapshot is taken.
 	_, err = between.Exec(ctx, `LOCK TABLE streamline_members IN ACCESS EXCLUSIVE MODE`)
 	require.NoError(t, err)
 	type read struct {

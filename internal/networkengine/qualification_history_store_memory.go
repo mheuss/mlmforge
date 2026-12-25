@@ -40,11 +40,10 @@ func (s *MemoryQualificationHistoryStore) SaveResult(ctx context.Context, period
 	if periodID == "" {
 		return fmt.Errorf("save qualification history: period_id must be non-empty")
 	}
-	if err := ctx.Err(); err != nil {
+	if err := checkRankStructures(evaluation.Structures); err != nil {
 		return fmt.Errorf("save qualification history: %w", err)
 	}
-
-	if err := checkRankStructures(evaluation.Structures); err != nil {
+	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("save qualification history: %w", err)
 	}
 

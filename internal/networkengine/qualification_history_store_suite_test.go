@@ -458,11 +458,11 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 			moved.Entries = tc.entries
 
 			var changed *StructuresChangedError
-			require.ErrorAs(t, s.SaveResult(ctx, "2026-05", moved), &changed, "the structures are compared before the entries are read")
+			require.ErrorAs(t, s.SaveResult(ctx, "2026-05", moved), &changed, "want *StructuresChangedError for changed structures with bad entries")
 			moved.AcceptChangedStructures = true
 			err = s.SaveResult(ctx, "2026-05", moved)
 			require.ErrorContains(t, err, "save qualification history")
-			require.False(t, errors.As(err, &changed), "control: the entries are what is refused")
+			require.False(t, errors.As(err, &changed), "want an error about the entries, got %v", err)
 
 			after, err := s.GetByPeriod(ctx, "2026-05")
 			require.NoError(t, err)

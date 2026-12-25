@@ -88,7 +88,7 @@ type CommissionRunStore interface {
 	// non-voided run already exists for that period. Otherwise it returns
 	// *StructuresChangedError when a plan structure would use another saved
 	// structure than in the period's latest run, voided or not, and in does not
-	// accept that.
+	// accept that. A latest run that recorded no structures counts as changed.
 	CreateRun(ctx context.Context, periodID string, in RunInputs) (uuid.UUID, error)
 
 	// SaveResults replaces every row for (runID, structure) with results.

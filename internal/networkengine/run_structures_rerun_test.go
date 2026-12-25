@@ -69,7 +69,7 @@ func TestPostgresCreateRun_ComparesWithARunThatCommittedWhileItWaited(t *testing
 	assert.Equal(t, other, changed.RunID)
 }
 
-func TestPostgresCreateRun_ARunWithNoRecordedStructuresCountsAsDifferent(t *testing.T) {
+func TestPostgresReplaceRun_ARunWithNoRecordedStructuresCountsAsDifferent(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}

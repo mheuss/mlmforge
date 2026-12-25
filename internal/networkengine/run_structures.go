@@ -85,7 +85,8 @@ func (e *StructuresChangedError) Error() string {
 }
 
 // checkSameStructures compares the plan structures that are in both recorded and
-// now, and returns a *StructuresChangedError when one has another saved structure.
+// now. It returns a *StructuresChangedError when one has another saved structure,
+// or when recorded is empty.
 func checkSameStructures(periodID string, runID uuid.UUID, recorded map[config.PlanStructureID]uuid.UUID, now ResolvedStructures) error {
 	var changes []SavedStructureChange
 	for _, s := range now.sorted() {

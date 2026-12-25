@@ -3,11 +3,15 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/stretchr/testify/require"
 )
 
@@ -125,6 +129,56 @@ func TestEngineClient_EveryWalkCalculatorRefusesAResultOverALimit(t *testing.T) 
 			got, err := call(newEngineClientWithTransport(mock))
 			require.EqualError(t, err, "unmarshal "+op+": walk steps reached 600001; the limit is 600000")
 			require.Equal(t, op, mock.lastOp)
+			require.Zero(t, got)
+		})
+	}
+}
+
+func TestEngineClient_CalculateUnilevel_ReturnsTheWorkersWalkRefusal(t *testing.T) {
+	ctx := context.Background()
+	client, err := NewEngineClient(ctx, findWorkerBinary(t))
+	require.NoError(t, err)
+	defer func() { _ = client.Stop() }()
+
+	plan := strings.Replace(testPlanJSON, `"commissionable_depth": 3`, `"commissionable_depth": 255`, 1)
+	require.NotEqual(t, testPlanJSON, plan)
+	require.NoError(t, client.LoadPlan(ctx, json.RawMessage(plan)))
+	require.NoError(t, client.CreateTree(ctx, savedTree, "unilevel"))
+
+	person := func(n int) string { return uuid.MustParse(fmt.Sprintf("00000000-0000-0000-0000-%012d", n+1)).String() }
+	snapshots := map[string]DistributorSnapshotDTO{}
+	for n := range 251 {
+		if n == 0 {
+			require.NoError(t, seedRoot(ctx, client, savedTree, person(n), 100))
+		} else {
+			require.NoError(t, seedNode(ctx, client, savedTree, person(n), person(n-1), person(n-1), int64(100+n)))
+		}
+		snapshots[person(n)] = DistributorSnapshotDTO{
+			Rank: "member", PersonalVolume: dec.MustParse("100"), Status: "active", HasOrderInPeriod: true,
+		}
+	}
+	buy := func(n int) VolumeSourceDTO {
+		return VolumeSourceDTO{SourceID: person(n), CVAmount: dec.MustParse("1")}
+	}
+	// 2,400 purchases with 250 people above each, then one with a single person above.
+	overSteps := append(slices.Repeat([]VolumeSourceDTO{buy(250)}, 2_400), buy(1))
+	// Nobody is above the root, so each of these walks has no steps.
+	overRecords := slices.Repeat([]VolumeSourceDTO{buy(0)}, 300_001)
+
+	for _, tc := range []struct {
+		name    string
+		volume  []VolumeSourceDTO
+		message string
+	}{
+		{"steps", overSteps, "walk steps reached 600001; the limit is 600000"},
+		{"records", overRecords, "walk records reached 300001; the limit is 300000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := client.CalculateUnilevel(ctx, resolvedAs(t, SavedUnilevelTree), firstPlanID,
+				CalculateUnilevelRequest{Snapshots: snapshots, Volume: tc.volume})
+			var refusal *EngineError
+			require.ErrorAs(t, err, &refusal)
+			require.Equal(t, EngineError{Code: "CALCULATION_ERROR", Message: tc.message}, *refusal)
 			require.Zero(t, got)
 		})
 	}

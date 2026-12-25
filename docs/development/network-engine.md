@@ -460,6 +460,25 @@ A distributor in no registered tree is never evaluated against a higher rank who
 
 Every member of a tree whose structure a rank above the lowest names must have an entry in `distributors`. `evaluate_ranks` refuses a request that leaves one out. The error is `EVALUATION_ERROR` and it names the lowest missing user ID (HEU-965). A test that places a node in such a tree must give that node inputs, even when its rank is not asserted.
 
+## Linking Plan Structures To Saved Structures
+
+`structure_links` says which saved structure serves each plan structure. ADR-030 has the decision (MLM-774).
+
+| Type | What it does |
+|---|---|
+| `StructureLinkStore` | Stores links. It has a Postgres twin and a memory twin |
+| `StructureLinker` | Makes and replaces links. It reads the saved structure's kind from its events |
+| `StructureResolver` | Turns a plan into a `ResolvedStructures` |
+
+**Only `StructureLinker` may write a link. Only `StructureResolver` may build a `ResolvedStructures`.** The guard is `structure_link_guard_test.go`. Its `linkNames` map lists each guarded name with the files that use it. The test fails when another non-test file uses one. It also fails when a listed file stops using its name. It reads Go names. It does not see SQL that writes the table.
+
+- `PlanResolution.ForRun` fails while any structure of the plan did not resolve. Its error is an `*UnresolvedStructuresError`. It lists each one and why.
+- **A pay run never uses `PlanResolution.Linked`.** It returns only what did resolve. Its type is the same as the one `ForRun` returns. A run that skips the missing entries pays the rest and reports no error.
+- Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there.
+- `StructureLinker` knows trees only. To link streamlines or boards, teach its `savedKind` method to read their streams.
+- `ReplaceLink` takes the saved structure the caller expects to replace. When the active link names another, it returns a `*LinkChangedError` with the current link. A repeat of a replacement that landed gets that error too. Its current link then names the new saved structure.
+- `CalculateMatrix` takes the shape `RecordedShape` read. It refuses the shape of any tree but the one the set names.
+
 ## Contract-Test Harness: `setup_raw` for Byte-Sensitive Fixtures
 
 `engine/network-engine-worker/tests/contract_tests.rs` and `internal/networkengine/contract_test.go` round-trip fixture setup steps through `serde_json::Value` / `map[string]any`, which sorts object keys. Go's `json.Marshal` always sorts, and the Rust side sorts too since `serde_json::Value` is a `BTreeMap`.

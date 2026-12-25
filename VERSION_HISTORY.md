@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2244 (Rust), 2532 (Go)
+**Test count:** 2244 (Rust), 2558 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -90,6 +90,7 @@
 - Go can plan a streamline's joins, removals and allowance changes from the streamline's settings. Each refused request has a code, such as `sponsor_required` or `allowance_above_limit`. One allowance change replaces the separate raise and lower. Lowering a person who owns no stream changes nothing. A first join that names a sponsor or a stream is refused. A test runs the same random requests through these rules and the engine's old streamline ops. It requires the same structure and the same pay. Nothing calls the planning yet. Nothing saves a streamline yet. (MLM-1234)
 - Board plan change sets in the engine. `create_board_plan` takes `first_board_id` in place of `config` and makes a board plan that holds no settings. `check_board_change` and `apply_board_change` take `seat`, `unseat`, `split` and `dissolve` steps. `apply_board_change` applies all of them or none. `check_board_change` tries them and applies nothing. `get_board_plan` reads every board and its people in seat order. On such a structure one person can sit on several boards, with one seat on each. `board_add_member`, `board_remove_member`, `board_compress_inactive`, `board_dissolve`, `board_detect_stalled`, `board_get_state`, `board_get_member` and `board_list` answer `UNSUPPORTED_OP` on it. The three new ops answer `UNSUPPORTED_OP` on a board plan with settings. `create_board_plan` now reads a null `config` or `timestamp` as not sent. It used to ignore a `first_board_id` sent with a `config`. It now refuses that request. On a name that an unusable structure holds, its `TREE_EXISTS` message now says so. Go has `CreateChangeSetBoardPlan`, `CheckBoardChange`, `ApplyBoardChange` and `GetBoardPlan`. Nothing in the product calls them yet. The protocol number is frozen at 33. (MLM-1235)
 - Go can plan a board plan's joins, leaves, compressions and dissolves from its settings, and can cycle one full board. With `sponsor_board` seating, a returning member climbs their sponsor line to the nearest person with a seat, as a joiner does. The people of a dissolved board are seated in the same change. The last board cannot be dissolved. A joiner needs a place in the sponsor tree. Each refused request has a code, such as `person_already_on_board` or `last_board`. A test runs the same random requests through these rules and the engine's old board ops, and requires the same boards, cycles and pay. It leaves out the returning member's climb and the seating after a dissolve, where the new rules seat people differently on purpose. Nothing calls the planning yet, and nothing saves a board plan yet. (MLM-1235)
+- Go code can link a plan structure to the saved tree that serves it. `StructureLinker` makes a link and replaces one. It records who asked and why. A replaced link stays in the table. `StructureLinker` reads the tree's type from its events. It refuses a UUID with no saved tree. `StructureResolver` finds the saved tree for each structure of a plan. It lists the ones that have no link, or whose tree is of a kind their type cannot use. Migration 000018 adds `structure_links`. ADR-030 records the design. No command makes a link yet. (MLM-774)
 
 ### Changed
 - Doc block accuracy fixes in `error.rs` (panic documentation), `unilevel.rs` (get_node description, downline count terminology)
@@ -158,6 +159,7 @@
 - `create_streamline` on a name that an unusable structure holds says so, as `create_tree` does. The code is still `TREE_EXISTS`. (MLM-1234)
 - A plan with compression mode `skip_below_rank` is refused when its `rank_threshold` is not one of the plan's ranks. The code is `undefined_reference`. The check runs even when `enabled` is false. Such a plan used to load. The engine has not changed. With compression on, a level walk that gets such a plan logs a warning and applies no compression. (MLM-1330)
 - A plan check returns at most 100 entries. When it finds more, it adds one entry with the code `too_many_errors`. That entry says the list stopped early. Rule checks drop warnings before errors. The same plan gives the same list on every run. A rule message cuts a name longer than 64 bytes and gives its full length. A schema message cuts a name at the same length. An error from the YAML library is cut at 1,000 bytes. Some failed loads return one error outside that list. It cuts a structure name the same way. A list of names from the plan stops at 10 and counts the rest. (MLM-1329)
+- `CalculateMatrix` refuses a recorded shape that belongs to another tree than the one it pays on. It used to compare only the spillover. (MLM-774)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

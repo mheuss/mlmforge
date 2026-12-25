@@ -13,11 +13,11 @@ import (
 )
 
 var (
-	breadthFirstShape = RecordedMatrixShape{tree: writerTree, spillover: "breadth_first"}
+	breadthFirstShape = RecordedMatrixShape{tree: savedTree, spillover: "breadth_first"}
 	breadthFirstPlan  = MatrixPlanParams{SpilloverDirection: "breadth_first"}
 )
 
-func TestEngineClient_CalculateMatrix_RefusesASpilloverTheTreeDoesNotRecord(t *testing.T) {
+func TestEngineClient_CalculateMatrix_RefusesAShapeThatDoesNotMatch(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		recorded RecordedMatrixShape
@@ -25,11 +25,14 @@ func TestEngineClient_CalculateMatrix_RefusesASpilloverTheTreeDoesNotRecord(t *t
 		want     string
 	}{
 		{"another spillover", breadthFirstShape, MatrixPlanParams{SpilloverDirection: "depth_first"},
-			`matrix commission for structure "Test": tree ` + writerTree +
+			`matrix commission for structure "Test": tree ` + savedTree +
 				` records spillover "breadth_first", and the plan declares "depth_first"`},
 		{"a plan with no spillover", breadthFirstShape, MatrixPlanParams{},
-			`matrix commission for structure "Test": tree ` + writerTree +
+			`matrix commission for structure "Test": tree ` + savedTree +
 				` records spillover "breadth_first", and the plan declares ""`},
+		{"the shape of another tree", RecordedMatrixShape{tree: writerTree, spillover: "breadth_first"}, breadthFirstPlan,
+			`matrix commission for structure "Test": the recorded shape is of tree ` + writerTree +
+				`, and the structure is served by tree ` + savedTree},
 		{"no recorded shape", RecordedMatrixShape{}, MatrixPlanParams{},
 			`matrix commission for structure "Test": the recorded shape names no tree`},
 	} {
@@ -46,7 +49,7 @@ func TestEngineClient_CalculateMatrix_RefusesASpilloverTheTreeDoesNotRecord(t *t
 	}
 }
 
-func TestEngineClient_CalculateMatrix_SendsTheRequestWhenTheSpilloversMatch(t *testing.T) {
+func TestEngineClient_CalculateMatrix_SendsTheRequestWhenTheShapeMatches(t *testing.T) {
 	mock := &mockTransport{response: json.RawMessage(`{"earnings":[],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:00"}}`)}
 	client := newEngineClientWithTransport(mock)
 	req := CalculateMatrixRequest{
@@ -73,7 +76,7 @@ func TestTreeWriter_RecordedShapeIsTheShapeVersionOneRecords(t *testing.T) {
 	got, err := w.RecordedShape(ctx, strings.ToUpper(writerTree))
 
 	require.NoError(t, err)
-	assert.Equal(t, breadthFirstShape, got)
+	assert.Equal(t, RecordedMatrixShape{tree: writerTree, spillover: "breadth_first"}, got)
 	assert.Empty(t, engine.calls, "engine calls")
 }
 

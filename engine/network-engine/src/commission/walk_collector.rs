@@ -5,10 +5,10 @@ use std::ops::Deref;
 use super::types::{CalculationError, Walk, WalkStep};
 
 /// Most walk steps one commission result carries.
-pub const MAX_WALK_STEPS: usize = 600_000;
+pub(crate) const MAX_WALK_STEPS: usize = 600_000;
 
 /// Most walk records one commission result carries.
-pub const MAX_WALK_RECORDS: usize = 300_000;
+pub(crate) const MAX_WALK_RECORDS: usize = 300_000;
 
 /// The walks recorded so far for one commission result.
 #[derive(Debug)]
@@ -158,6 +158,22 @@ mod tests {
                 limit: 5
             })
         );
+    }
+
+    #[test]
+    fn a_step_over_the_limit_is_refused_before_the_walk_is_finished() {
+        let mut walks = WalkCollector::with_limits(5, 10);
+        record(&mut walks, 3).unwrap();
+
+        let mut steps = vec![step(test_uuid(2)); 2];
+        assert_eq!(
+            walks.push_step(&mut steps, step(test_uuid(2))),
+            Err(CalculationError::TooManyWalkSteps {
+                reached: 6,
+                limit: 5
+            })
+        );
+        assert_eq!(steps.len(), 2);
     }
 
     #[test]

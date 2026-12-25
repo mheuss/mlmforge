@@ -27,8 +27,7 @@ type PlanResolution struct {
 	unresolved []UnresolvedStructure
 }
 
-// UnresolvedStructure is a plan structure with no link, or with a link to the
-// wrong kind of saved structure.
+// UnresolvedStructure is a plan structure that did not resolve, and why.
 type UnresolvedStructure struct {
 	PlanID config.PlanStructureID
 	Name   string

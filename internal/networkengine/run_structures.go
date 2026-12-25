@@ -22,7 +22,8 @@ type RunInputs struct {
 	// Carry is what PlanCarry decided for Structures.
 	Carry CarryPlan
 	// AcceptChangedStructures allows a plan structure to use another saved
-	// structure than it used in the period's latest run.
+	// structure than it used in the period's latest run. It also allows a rerun
+	// when that run recorded no structures.
 	AcceptChangedStructures bool
 }
 

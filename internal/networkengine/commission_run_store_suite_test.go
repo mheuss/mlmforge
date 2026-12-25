@@ -178,10 +178,8 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 
 				_, err = rerun(on(secondTree))
 
-				var changed *StructuresChangedError
-				require.ErrorAs(t, err, &changed)
 				assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: latest, Changes: []SavedStructureChange{
-					{PlanID: firstPlanID, Name: "Pairs", Before: firstTree, Now: secondTree}}}, changed)
+					{PlanID: firstPlanID, Name: "Pairs", Before: firstTree, Now: secondTree}}}, err)
 				active, err := s.GetActiveRun(ctx, "2026-01")
 				require.NoError(t, err)
 				assert.Equal(t, voidFirst, active == nil, "a refusal changes no run")
@@ -209,6 +207,18 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 
 		_, err = s.ReplaceRun(ctx, first, runOf(validHash, runOn(t,
 			pairsOn(firstPlanID, "Pairs", firstTree), pairsOn(secondPlanID, "New", secondTree))))
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("a structure the latest run only dropped volume for is not compared", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		latest, err := s.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
+		require.NoError(t, err)
+
+		_, err = s.ReplaceRun(ctx, latest, runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", secondTree), pairsOn(secondPlanID, "Old pairs", secondTree))))
 
 		assert.NoError(t, err)
 	})

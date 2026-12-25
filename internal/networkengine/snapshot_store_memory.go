@@ -12,6 +12,14 @@ import (
 // Compile-time check.
 var _ SnapshotStore = (*MemorySnapshotStore)(nil)
 
+// snapshotTypes are the types of structure a snapshot can be of.
+var snapshotTypes = map[string]bool{
+	treeTypeUnilevel:       true,
+	treeTypeBinary:         true,
+	treeTypeMatrix:         true,
+	streamlineSnapshotType: true,
+}
+
 // MemorySnapshotStore is an in-memory SnapshotStore for testing.
 type MemorySnapshotStore struct {
 	mu        sync.Mutex
@@ -56,7 +64,7 @@ func (s *MemorySnapshotStore) Put(ctx context.Context, snap Snapshot) (bool, err
 	if snap.Format < 1 {
 		return false, fmt.Errorf("snapshot of structure %s has format %d, below 1", snap.TreeID, snap.Format)
 	}
-	if !supportedTreeTypes[snap.TreeType] {
+	if !snapshotTypes[snap.TreeType] {
 		return false, fmt.Errorf("snapshot of structure %s has type %q, not a supported type", snap.TreeID, snap.TreeType)
 	}
 	if snap.Data == nil {

@@ -39,6 +39,14 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 		assert.Equal(t, Snapshot{TreeID: tree, Version: 1000, Format: 7, TreeType: treeTypeMatrix, Data: data}, got)
 	})
 
+	t.Run("Put stores a snapshot of every type", func(t *testing.T) {
+		s := newStore(t)
+		for i, snapshotType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix, streamlineSnapshotType} {
+			requireStored(t, context.Background(), s,
+				Snapshot{TreeID: testTreeUUID(i + 1), Version: 1, Format: testSnapshotFormat, TreeType: snapshotType, Data: data})
+		}
+	})
+
 	t.Run("a put at a higher version replaces the snapshot", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()

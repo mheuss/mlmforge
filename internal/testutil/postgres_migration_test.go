@@ -657,3 +657,76 @@ func TestPostgresContainer_NewPool_TruncatesStructureLinks(t *testing.T) {
 	require.NoError(t, freshPool.QueryRow(context.Background(), "SELECT count(*) FROM structure_links").Scan(&count))
 	assert.Equal(t, 0, count, "structure_links rows after NewPool")
 }
+
+func TestMigrations_StreamlinesDownUp(t *testing.T) {
+	m := migrateShared(t)
+	tables := func() int {
+		pool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+		require.NoError(t, err)
+		defer pool.Close()
+		var count int
+		require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM information_schema.tables
+			WHERE table_schema = 'public' AND table_name = ANY($1)`, streamlineTables).Scan(&count))
+		return count
+	}
+	takesStreamlineSnapshots := func() bool {
+		return sharedRowExists(t, `SELECT 1 FROM pg_constraint WHERE conname = 'tree_snapshots_tree_type_check'
+			AND pg_get_constraintdef(oid) LIKE '%streamline%'`)
+	}
+
+	require.Equal(t, len(streamlineTables), tables(), "streamline tables at head")
+	require.True(t, takesStreamlineSnapshots(), "the snapshot type check names streamline at head")
+	require.NoError(t, m.Migrate(18), "migrate down to version 18")
+	require.Zero(t, tables(), "streamline tables after migrating down to 18")
+	require.False(t, takesStreamlineSnapshots(), "the snapshot type check names streamline after migrating down to 18")
+	require.NoError(t, m.Migrate(20), "migrate back up to version 20")
+	require.Equal(t, len(streamlineTables), tables(), "streamline tables after migrating up to 20")
+	require.True(t, takesStreamlineSnapshots(), "the snapshot type check names streamline after migrating up to 20")
+}
+
+// TestMigrations_StreamlinesDownRemovesStreamlineSnapshots checks that the down
+// migration runs over a streamline's snapshot, and keeps a tree's.
+func TestMigrations_StreamlinesDownRemovesStreamlineSnapshots(t *testing.T) {
+	m := migrateShared(t)
+	pool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+	require.NoError(t, err)
+	defer pool.Close()
+	_, err = pool.Exec(context.Background(), `INSERT INTO tree_snapshots (tree_id, version, tree_type, data, format)
+		VALUES (gen_random_uuid(), 1, 'streamline', '\x00', 1), (gen_random_uuid(), 1, 'unilevel', '\x00', 1)`)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "TRUNCATE tree_snapshots") })
+
+	require.NoError(t, m.Migrate(18), "migrate down to version 18")
+
+	require.False(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshots WHERE tree_type = 'streamline'"))
+	require.True(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshots WHERE tree_type = 'unilevel'"))
+}
+
+var streamlineTables = []string{"streamlines", "streamline_streams", "streamline_seats", "streamline_members"}
+
+func TestPostgresContainer_NewPool_TruncatesStreamlines(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	seedPool, err := pgxpool.New(ctx, migrationContainer.DSN)
+	require.NoError(t, err)
+	defer seedPool.Close()
+	for _, insert := range []string{
+		`INSERT INTO streamlines VALUES (gen_random_uuid(), 'round_robin', true, 'no_effect', 1, 1, now())`,
+		`INSERT INTO streamline_streams VALUES (gen_random_uuid(), 1, NULL, false, now(), 2, NULL)`,
+		`INSERT INTO streamline_seats VALUES (gen_random_uuid(), 1, 2, 0, gen_random_uuid(), now(), NULL)`,
+		`INSERT INTO streamline_members VALUES (gen_random_uuid(), gen_random_uuid(), 2, NULL, now(), NULL)`,
+	} {
+		_, err = seedPool.Exec(ctx, insert)
+		require.NoError(t, err)
+	}
+
+	freshPool := migrationContainer.NewPool(t)
+
+	for _, table := range streamlineTables {
+		var count int
+		require.NoError(t, freshPool.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count))
+		assert.Equal(t, 0, count, "%s rows after NewPool", table)
+	}
+}

@@ -87,8 +87,9 @@ type CommissionRunStore interface {
 	// uses. Returns *LiveRunExistsError, carrying the existing run's ID, when a
 	// non-voided run already exists for that period. Otherwise it returns
 	// *StructuresChangedError when a plan structure would use another saved
-	// structure than in the period's latest run, voided or not, and in does not
-	// accept that. A latest run that recorded no structures counts as changed.
+	// structure than in the last run of the period that used it, voided or not,
+	// and in does not accept that. A latest run that recorded no structures
+	// counts as changed.
 	CreateRun(ctx context.Context, periodID string, in RunInputs) (uuid.UUID, error)
 
 	// SaveResults replaces every row for (runID, structure) with results.
@@ -147,6 +148,10 @@ type CommissionRunStore interface {
 	// LatestRun returns the run created last for the period, voided or not, or
 	// (nil, nil) when there is none.
 	LatestRun(ctx context.Context, periodID string) (*CommissionRun, error)
+
+	// LastUses returns the last use of each plan structure in the period's
+	// commission runs, voided or not. It is empty when no run used any.
+	LastUses(ctx context.Context, periodID string) (StructureUses, error)
 
 	// GetRunStructures returns what a run recorded for each plan structure, in
 	// plan structure ID order, or *RunNotFoundError.

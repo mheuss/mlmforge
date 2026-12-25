@@ -50,10 +50,19 @@ const latestRunSQL = `SELECT ` + runColumns + `
                       WHERE period_id = $1
                       ORDER BY run_number DESC LIMIT 1`
 
-const runStructuresSQL = `SELECT plan_structure_id, name, saved_structure_id, saved_kind, carried_choice, carried_not_used
-                          FROM commission_run_structures
-                          WHERE run_id = $1
-                          ORDER BY plan_structure_id`
+const runStructureColumns = `s.run_id, s.plan_structure_id, s.name, s.saved_structure_id, s.saved_kind,
+                             s.carried_choice, s.carried_not_used`
+
+const runStructuresSQL = `SELECT ` + runStructureColumns + `
+                          FROM commission_run_structures s
+                          WHERE s.run_id = $1
+                          ORDER BY s.plan_structure_id`
+
+const periodStructuresSQL = `SELECT ` + runStructureColumns + `
+                             FROM commission_run_structures s
+                             JOIN commission_runs r ON r.id = s.run_id
+                             WHERE r.period_id = $1
+                             ORDER BY r.run_number DESC`
 
 // runReader is a pool or a transaction.
 type runReader interface {
@@ -89,7 +98,7 @@ func (s *PostgresCommissionRunStore) CreateRun(ctx context.Context, periodID str
 	if active != nil {
 		return uuid.Nil, &LiveRunExistsError{PeriodID: periodID, ExistingRunID: active.ID}
 	}
-	if err := checkLatestRun(ctx, tx, periodID, in); err != nil {
+	if err := checkLastUses(ctx, tx, "create commission run", periodID, in); err != nil {
 		return uuid.Nil, err
 	}
 	id, err := insertRun(ctx, tx, periodID, in.PlanHash, rows)
@@ -102,24 +111,24 @@ func (s *PostgresCommissionRunStore) CreateRun(ctx context.Context, periodID str
 	return id, nil
 }
 
-// checkLatestRun compares in with the period's latest run, unless in accepts
-// changes. tx must hold the period's lock.
-func checkLatestRun(ctx context.Context, tx pgx.Tx, periodID string, in RunInputs) error {
+// checkLastUses compares in with the period's earlier runs, unless in accepts
+// changes. A failed read names call. tx must hold the period's lock.
+func checkLastUses(ctx context.Context, tx pgx.Tx, call, periodID string, in RunInputs) error {
 	if in.AcceptChangedStructures {
 		return nil
 	}
 	latest, err := optionalRun(ctx, tx, latestRunSQL, periodID)
 	if err != nil {
-		return fmt.Errorf("compare with the latest commission run: %w", err)
+		return fmt.Errorf("%s: read the latest run: %w", call, err)
 	}
 	if latest == nil {
 		return nil
 	}
-	rows, err := readRunStructures(ctx, tx, latest.ID)
+	uses, err := readLastUses(ctx, tx, periodID)
 	if err != nil {
-		return fmt.Errorf("compare with the latest commission run: %w", err)
+		return fmt.Errorf("%s: %w", call, err)
 	}
-	return checkSameStructures(periodID, latest.ID, RecordedStructures(rows), in.Structures.Resolved())
+	return checkSameStructures(periodID, latest.ID, !uses.inRun(latest.ID), uses, in.Structures.Resolved())
 }
 
 // insertRun stores a new run and the structures it uses.
@@ -183,32 +192,61 @@ func readRunStructures(ctx context.Context, db runReader, runID uuid.UUID) ([]Ru
 	if err != nil {
 		return nil, fmt.Errorf("get structures of commission run %s: %w", runID, err)
 	}
-	structures, err := pgx.CollectRows(rows, scanRunStructure)
+	structures, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (RunStructure, error) {
+		_, structure, err := scanRunStructure(row)
+		return structure, err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("get structures of commission run %s: %w", runID, err)
 	}
 	return structures, nil
 }
 
-func scanRunStructure(row pgx.CollectableRow) (RunStructure, error) {
+// LastUses returns the last use of each plan structure in the period's runs.
+func (s *PostgresCommissionRunStore) LastUses(ctx context.Context, periodID string) (StructureUses, error) {
+	return readLastUses(ctx, s.pool, periodID)
+}
+
+func readLastUses(ctx context.Context, db runReader, periodID string) (StructureUses, error) {
+	rows, err := db.Query(ctx, periodStructuresSQL, periodID)
+	if err != nil {
+		return nil, fmt.Errorf("get structures of the commission runs of period %q: %w", periodID, err)
+	}
+	defer rows.Close()
+	uses := StructureUses{}
+	for rows.Next() {
+		runID, structure, err := scanRunStructure(rows)
+		if err != nil {
+			return nil, fmt.Errorf("get structures of the commission runs of period %q: %w", periodID, err)
+		}
+		uses.addOlder(runID, structure)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("get structures of the commission runs of period %q: %w", periodID, err)
+	}
+	return uses, nil
+}
+
+// scanRunStructure reads runStructureColumns. It returns the run's ID first.
+func scanRunStructure(row pgx.CollectableRow) (uuid.UUID, RunStructure, error) {
 	var s RunStructure
-	var planID uuid.UUID
+	var runID, planID uuid.UUID
 	var kind string
 	var choice *string
 	var notUsed json.RawMessage
-	if err := row.Scan(&planID, &s.Name, &s.SavedID, &kind, &choice, &notUsed); err != nil {
-		return RunStructure{}, err
+	if err := row.Scan(&runID, &planID, &s.Name, &s.SavedID, &kind, &choice, &notUsed); err != nil {
+		return uuid.Nil, RunStructure{}, err
 	}
 	s.PlanID, s.SavedKind = config.PlanStructureID(planID.String()), SavedKind(kind)
 	if choice == nil {
-		return s, nil
+		return runID, s, nil
 	}
 	volume, err := parseCarriedVolume(s.PlanID, notUsed)
 	if err != nil {
-		return RunStructure{}, fmt.Errorf("carried_not_used: %w", err)
+		return uuid.Nil, RunStructure{}, fmt.Errorf("run %s: carried_not_used: %w", runID, err)
 	}
 	s.Carry = &CarryDecision{Choice: CarryChoice(*choice), NotUsed: volume}
-	return s, nil
+	return runID, s, nil
 }
 
 func (s *PostgresCommissionRunStore) GetRun(ctx context.Context, runID uuid.UUID) (*CommissionRun, error) {
@@ -418,7 +456,7 @@ func (s *PostgresCommissionRunStore) ReplaceRun(ctx context.Context, oldRunID uu
 		}
 	}
 
-	if err := checkLatestRun(ctx, tx, periodID, in); err != nil {
+	if err := checkLastUses(ctx, tx, "replace commission run", periodID, in); err != nil {
 		return uuid.Nil, err
 	}
 

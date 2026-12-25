@@ -1,8 +1,10 @@
 package networkengine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -63,20 +65,37 @@ func (s *MemoryCommissionRunStore) CreateRun(_ context.Context, periodID string,
 	if existing := s.activeRunLocked(periodID); existing != nil {
 		return uuid.Nil, &LiveRunExistsError{PeriodID: periodID, ExistingRunID: existing.ID}
 	}
-	if err := s.checkLatestRunLocked(periodID, in); err != nil {
+	if err := s.checkLastUsesLocked(periodID, in); err != nil {
 		return uuid.Nil, err
 	}
 	return s.createRunLocked(periodID, in.PlanHash, rows), nil
 }
 
-// checkLatestRunLocked compares in with the period's latest run, unless in
+// checkLastUsesLocked compares in with the period's earlier runs, unless in
 // accepts changes. Callers hold the lock.
-func (s *MemoryCommissionRunStore) checkLatestRunLocked(periodID string, in RunInputs) error {
+func (s *MemoryCommissionRunStore) checkLastUsesLocked(periodID string, in RunInputs) error {
 	latest := s.newestRunLocked(func(r *CommissionRun) bool { return r.PeriodID == periodID })
 	if latest == nil || in.AcceptChangedStructures {
 		return nil
 	}
-	return checkSameStructures(periodID, latest.ID, RecordedStructures(s.structures[latest.ID]), in.Structures.Resolved())
+	uses := s.lastUsesLocked(periodID)
+	return checkSameStructures(periodID, latest.ID, !uses.inRun(latest.ID), uses, in.Structures.Resolved())
+}
+
+// lastUsesLocked reads the period's runs, newest first. Callers hold the lock.
+func (s *MemoryCommissionRunStore) lastUsesLocked(periodID string) StructureUses {
+	var runs []*CommissionRun
+	for _, r := range s.runs {
+		if r.PeriodID == periodID {
+			runs = append(runs, r)
+		}
+	}
+	slices.SortFunc(runs, func(a, b *CommissionRun) int { return cmp.Compare(b.RunNumber, a.RunNumber) })
+	uses := StructureUses{}
+	for _, r := range runs {
+		uses.addOlder(r.ID, s.structures[r.ID]...)
+	}
+	return uses
 }
 
 // createRunLocked stores a new run. Callers hold the lock and have checked that
@@ -184,7 +203,7 @@ func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.U
 	// leave the old run voided with no replacement.
 	periodID := old.PeriodID
 
-	if err := s.checkLatestRunLocked(periodID, in); err != nil {
+	if err := s.checkLastUsesLocked(periodID, in); err != nil {
 		return uuid.Nil, err
 	}
 
@@ -244,6 +263,13 @@ func (s *MemoryCommissionRunStore) newestRunLocked(match func(*CommissionRun) bo
 		}
 	}
 	return newest
+}
+
+func (s *MemoryCommissionRunStore) LastUses(_ context.Context, periodID string) (StructureUses, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.lastUsesLocked(periodID), nil
 }
 
 func (s *MemoryCommissionRunStore) GetRunStructures(_ context.Context, runID uuid.UUID) ([]RunStructure, error) {

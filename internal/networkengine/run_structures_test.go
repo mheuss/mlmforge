@@ -78,11 +78,10 @@ func dropsAndKeeps(t *testing.T) RunInputs {
 	return RunInputs{PlanHash: validHash, Structures: set, Carry: carry}
 }
 
-func TestRecordedStructures_LeavesOutARemovedStructure(t *testing.T) {
+func TestRunStructureRows_MarksARemovedStructure(t *testing.T) {
 	rows, err := runStructureRows(dropsAndKeeps(t))
 
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 	assert.Equal(t, []bool{false, true}, []bool{rows[0].Removed(), rows[1].Removed()})
-	assert.Equal(t, map[config.PlanStructureID]uuid.UUID{firstPlanID: secondTree}, RecordedStructures(rows))
 }

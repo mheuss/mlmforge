@@ -22,8 +22,8 @@ type RunInputs struct {
 	// Carry is what PlanCarry decided for Structures.
 	Carry CarryPlan
 	// AcceptChangedStructures allows a plan structure to use another saved
-	// structure than it used in the period's latest run. It also allows a rerun
-	// when that run recorded no structures.
+	// structure than in the last run of the period that used it. It also allows
+	// a rerun when the latest run recorded no structures.
 	AcceptChangedStructures bool
 }
 
@@ -40,15 +40,42 @@ func (s RunStructure) Removed() bool {
 	return s.Carry != nil && s.Carry.NotUsed.SavedStructureID == s.SavedID
 }
 
-// RecordedStructures maps each plan structure a run used to its saved structure.
-func RecordedStructures(rows []RunStructure) map[config.PlanStructureID]uuid.UUID {
-	recorded := make(map[config.PlanStructureID]uuid.UUID, len(rows))
+// StructureUse is the last use of a plan structure in a period.
+type StructureUse struct {
+	// RunID is the commission run. It is all zeros for a rank evaluation.
+	RunID   uuid.UUID
+	SavedID uuid.UUID
+}
+
+// StructureUses holds the last use of each plan structure in a period.
+type StructureUses map[config.PlanStructureID]StructureUse
+
+// SavedIDs maps each plan structure to the saved structure it last used.
+func (u StructureUses) SavedIDs() map[config.PlanStructureID]uuid.UUID {
+	saved := make(map[config.PlanStructureID]uuid.UUID, len(u))
+	for id, use := range u {
+		saved[id] = use.SavedID
+	}
+	return saved
+}
+
+// addOlder adds the plan structures that a run used and that u does not have.
+func (u StructureUses) addOlder(runID uuid.UUID, rows ...RunStructure) {
 	for _, s := range rows {
-		if !s.Removed() {
-			recorded[s.PlanID] = s.SavedID
+		if _, ok := u[s.PlanID]; !ok && !s.Removed() {
+			u[s.PlanID] = StructureUse{RunID: runID, SavedID: s.SavedID}
 		}
 	}
-	return recorded
+}
+
+// inRun reports whether u holds a use in the run.
+func (u StructureUses) inRun(runID uuid.UUID) bool {
+	for _, use := range u {
+		if use.RunID == runID {
+			return true
+		}
+	}
+	return false
 }
 
 // SavedStructureChange is a plan structure that would use another saved
@@ -56,49 +83,57 @@ func RecordedStructures(rows []RunStructure) map[config.PlanStructureID]uuid.UUI
 type SavedStructureChange struct {
 	PlanID config.PlanStructureID
 	Name   string
+	// RunID is the run that used Before. It is all zeros for a rank evaluation.
+	RunID  uuid.UUID
 	Before uuid.UUID
 	Now    uuid.UUID
 }
 
 // StructuresChangedError reports that a period would be run or ranked again on
-// other saved structures than the last time.
+// other saved structures than before.
 type StructuresChangedError struct {
 	PeriodID string
 	// RunID is the period's latest run. It is all zeros for a rank evaluation.
 	RunID uuid.UUID
-	// Changes is empty when the last time recorded no structures.
-	Changes []SavedStructureChange
+	// NothingRecorded reports that the latest run or evaluation recorded no
+	// structures.
+	NothingRecorded bool
+	Changes         []SavedStructureChange
 }
 
 func (e *StructuresChangedError) Error() string {
-	last := "the latest rank evaluation"
-	if e.RunID != uuid.Nil {
-		last = fmt.Sprintf("commission run %s", e.RunID)
+	var problems []string
+	if e.NothingRecorded {
+		latest := "the latest rank evaluation"
+		if e.RunID != uuid.Nil {
+			latest = fmt.Sprintf("commission run %s", e.RunID)
+		}
+		problems = append(problems, latest+" recorded no structures to compare with")
 	}
-	if len(e.Changes) == 0 {
-		return fmt.Sprintf("period %q: %s recorded no structures to compare with", e.PeriodID, last)
+	for _, c := range e.Changes {
+		in := "an earlier rank evaluation"
+		if c.RunID != uuid.Nil {
+			in = fmt.Sprintf("commission run %s", c.RunID)
+		}
+		problems = append(problems, fmt.Sprintf("%q (%s) used %s in %s and would now use %s", c.Name, c.PlanID, c.Before, in, c.Now))
 	}
-	changes := make([]string, len(e.Changes))
-	for i, c := range e.Changes {
-		changes[i] = fmt.Sprintf("%q (%s) used %s and would now use %s", c.Name, c.PlanID, c.Before, c.Now)
-	}
-	return fmt.Sprintf("period %q: %s used other saved structures: %s", e.PeriodID, last, strings.Join(changes, "; "))
+	return fmt.Sprintf("period %q: %s", e.PeriodID, strings.Join(problems, "; "))
 }
 
-// checkSameStructures compares the plan structures that are in both recorded and
-// now. It returns a *StructuresChangedError when one has another saved structure,
-// or when recorded is empty.
-func checkSameStructures(periodID string, runID uuid.UUID, recorded map[config.PlanStructureID]uuid.UUID, now ResolvedStructures) error {
+// checkSameStructures compares now with the last use of each plan structure. It
+// returns a *StructuresChangedError when one has another saved structure, or
+// when nothingRecorded is set.
+func checkSameStructures(periodID string, latest uuid.UUID, nothingRecorded bool, uses StructureUses, now ResolvedStructures) error {
 	var changes []SavedStructureChange
 	for _, s := range now.sorted() {
-		if before, ok := recorded[s.PlanID]; ok && before != s.SavedID {
-			changes = append(changes, SavedStructureChange{PlanID: s.PlanID, Name: s.Name, Before: before, Now: s.SavedID})
+		if before, ok := uses[s.PlanID]; ok && before.SavedID != s.SavedID {
+			changes = append(changes, SavedStructureChange{PlanID: s.PlanID, Name: s.Name, RunID: before.RunID, Before: before.SavedID, Now: s.SavedID})
 		}
 	}
-	if len(recorded) > 0 && len(changes) == 0 {
+	if !nothingRecorded && len(changes) == 0 {
 		return nil
 	}
-	return &StructuresChangedError{PeriodID: periodID, RunID: runID, Changes: changes}
+	return &StructuresChangedError{PeriodID: periodID, RunID: latest, NothingRecorded: nothingRecorded, Changes: changes}
 }
 
 // runStructureRows checks in and returns the rows its run records, in plan

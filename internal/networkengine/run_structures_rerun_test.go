@@ -14,30 +14,36 @@ import (
 
 func TestCheckSameStructures(t *testing.T) {
 	now := runOn(t, pairsOn(firstPlanID, "Pairs", secondTree), pairsOn(secondPlanID, "More pairs", secondTree)).Resolved()
-	run := uuid.MustParse("7e000000-0000-4000-8000-00000000000a")
+	older, latest := uuid.MustParse("7e000000-0000-4000-8000-00000000000a"), uuid.MustParse("7e000000-0000-4000-8000-00000000000b")
 	const thirdPlanID config.PlanStructureID = "5a000000-0000-4000-8000-000000000003"
+	used := func(run, saved uuid.UUID) StructureUse { return StructureUse{RunID: run, SavedID: saved} }
+	pairs := `"Pairs" (` + string(firstPlanID) + `) used ` + firstTree.String()
+	more := `"More pairs" (` + string(secondPlanID) + `) used ` + firstTree.String()
+	wouldUse := " and would now use " + secondTree.String()
 	for name, tc := range map[string]struct {
-		run      uuid.UUID
-		recorded map[config.PlanStructureID]uuid.UUID
-		want     string
+		latest          uuid.UUID
+		nothingRecorded bool
+		uses            StructureUses
+		want            string
 	}{
-		"the same":              {run, map[config.PlanStructureID]uuid.UUID{firstPlanID: secondTree, secondPlanID: secondTree}, ""},
-		"none in both":          {run, map[config.PlanStructureID]uuid.UUID{thirdPlanID: firstTree}, ""},
-		"nothing recorded":      {run, nil, `period "2026-01": commission run ` + run.String() + " recorded no structures to compare with"},
-		"nothing in evaluation": {uuid.Nil, nil, `period "2026-01": the latest rank evaluation recorded no structures to compare with`},
-		"both changed": {uuid.Nil, map[config.PlanStructureID]uuid.UUID{firstPlanID: firstTree, secondPlanID: firstTree},
-			`period "2026-01": the latest rank evaluation used other saved structures: ` +
-				`"Pairs" (` + string(firstPlanID) + `) used ` + firstTree.String() + " and would now use " + secondTree.String() + `; ` +
-				`"More pairs" (` + string(secondPlanID) + `) used ` + firstTree.String() + " and would now use " + secondTree.String()},
+		"the same":              {latest, false, StructureUses{firstPlanID: used(older, secondTree), secondPlanID: used(latest, secondTree)}, ""},
+		"none in both":          {latest, false, StructureUses{thirdPlanID: used(latest, firstTree)}, ""},
+		"nothing recorded":      {latest, true, nil, "commission run " + latest.String() + " recorded no structures to compare with"},
+		"nothing in evaluation": {uuid.Nil, true, nil, "the latest rank evaluation recorded no structures to compare with"},
+		"two runs": {latest, false, StructureUses{firstPlanID: used(older, firstTree), secondPlanID: used(latest, firstTree)},
+			pairs + " in commission run " + older.String() + wouldUse + "; " + more + " in commission run " + latest.String() + wouldUse},
+		"evaluation": {uuid.Nil, false, StructureUses{firstPlanID: used(uuid.Nil, firstTree)}, pairs + " in an earlier rank evaluation" + wouldUse},
+		"nothing recorded after a use": {latest, true, StructureUses{firstPlanID: used(older, firstTree)},
+			"commission run " + latest.String() + " recorded no structures to compare with; " + pairs + " in commission run " + older.String() + wouldUse},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := checkSameStructures("2026-01", tc.run, tc.recorded, now)
+			err := checkSameStructures("2026-01", tc.latest, tc.nothingRecorded, tc.uses, now)
 
 			if tc.want == "" {
 				assert.NoError(t, err)
 				return
 			}
-			assert.EqualError(t, err, tc.want)
+			assert.EqualError(t, err, `period "2026-01": `+tc.want)
 		})
 	}
 }
@@ -85,7 +91,7 @@ func TestPostgresReplaceRun_ARunWithNoRecordedStructuresCountsAsDifferent(t *tes
 
 	var changed *StructuresChangedError
 	require.ErrorAs(t, err, &changed)
-	assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: old}, changed)
+	assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: old, NothingRecorded: true}, changed)
 
 	in.AcceptChangedStructures = true
 	_, err = store.ReplaceRun(ctx, old, in)
@@ -117,15 +123,23 @@ func TestRerun_AfterALinkIsReplaced(t *testing.T) {
 
 	var changed *StructuresChangedError
 	require.ErrorAs(t, err, &changed)
-	assert.Equal(t, []SavedStructureChange{{PlanID: firstPlanID, Name: "Team", Before: firstTree, Now: secondTree}}, changed.Changes)
+	assert.Equal(t, []SavedStructureChange{{PlanID: firstPlanID, Name: "Team", RunID: first, Before: firstTree, Now: secondTree}}, changed.Changes)
 	assert.ErrorContains(t, err, firstTree.String())
 	assert.ErrorContains(t, err, secondTree.String())
 
-	rows, err := store.GetRunStructures(ctx, first)
+	uses, err := store.LastUses(ctx, "2026-01")
 	require.NoError(t, err)
-	second, err := store.ReplaceRun(ctx, first, resolved(resolver.ResolveRecorded(ctx, plan, RecordedStructures(rows))))
+	second, err := store.ReplaceRun(ctx, first, resolved(resolver.ResolveRecorded(ctx, plan, uses.SavedIDs())))
 	require.NoError(t, err)
-	rows, err = store.GetRunStructures(ctx, second)
+	other := planWith(config.StructureConfig{ID: secondPlanID, Name: "Other", Type: "unilevel"})
+	mustLink(t, links, linkTo(secondPlanID, secondTree))
+	third, err := store.ReplaceRun(ctx, second, resolved(resolver.Resolve(ctx, other)))
+	require.NoError(t, err)
+	uses, err = store.LastUses(ctx, "2026-01")
+	require.NoError(t, err)
+	fourth, err := store.ReplaceRun(ctx, third, resolved(resolver.ResolveRecorded(ctx, plan, uses.SavedIDs())))
+	require.NoError(t, err, "a structure that came back")
+	rows, err := store.GetRunStructures(ctx, fourth)
 	require.NoError(t, err)
 	assert.Equal(t, firstTree, rows[0].SavedID)
 }

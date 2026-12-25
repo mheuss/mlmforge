@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -179,7 +178,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 				_, err = rerun(on(secondTree))
 
 				assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: latest, Changes: []SavedStructureChange{
-					{PlanID: firstPlanID, Name: "Pairs", Before: firstTree, Now: secondTree}}}, err)
+					{PlanID: firstPlanID, Name: "Pairs", RunID: latest, Before: firstTree, Now: secondTree}}}, err)
 				active, err := s.GetActiveRun(ctx, "2026-01")
 				require.NoError(t, err)
 				assert.Equal(t, voidFirst, active == nil, "a refusal changes no run")
@@ -190,7 +189,8 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 				for run, saved := range map[uuid.UUID]uuid.UUID{first: firstTree, latest: secondTree} {
 					rows, err := s.GetRunStructures(ctx, run)
 					require.NoError(t, err)
-					assert.Equal(t, map[config.PlanStructureID]uuid.UUID{firstPlanID: saved}, RecordedStructures(rows), "each run keeps its own record")
+					require.Len(t, rows, 1)
+					assert.Equal(t, saved, rows[0].SavedID, "each run keeps its own record")
 				}
 				_, err = rerun(on(secondTree))
 				assert.NoError(t, err, "the comparison is with the latest run")
@@ -211,16 +211,55 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		assert.NoError(t, err)
 	})
 
-	t.Run("a structure the latest run only dropped volume for is not compared", func(t *testing.T) {
+	t.Run("a structure that comes back is compared with the run that last used it", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
-		latest, err := s.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
+		both := func(saved uuid.UUID) RunInputs {
+			return runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", saved), pairsOn(secondPlanID, "More pairs", firstTree)))
+		}
+		_, err := s.CreateRun(ctx, "2026-02", both(secondTree))
+		require.NoError(t, err)
+		none, err := s.LastUses(ctx, "2026-01")
+		require.NoError(t, err)
+		assert.Empty(t, none)
+		first, err := s.CreateRun(ctx, "2026-01", both(firstTree))
+		require.NoError(t, err)
+		second, err := s.ReplaceRun(ctx, first, runOf(validHash, runOn(t, pairsOn(secondPlanID, "More pairs", firstTree))))
+		require.NoError(t, err)
+		uses, err := s.LastUses(ctx, "2026-01")
+		require.NoError(t, err)
+		assert.Equal(t, StructureUses{firstPlanID: {RunID: first, SavedID: firstTree}, secondPlanID: {RunID: second, SavedID: firstTree}}, uses)
+
+		_, err = s.ReplaceRun(ctx, second, both(secondTree))
+
+		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: second, Changes: []SavedStructureChange{
+			{PlanID: firstPlanID, Name: "Pairs", RunID: first, Before: firstTree, Now: secondTree}}}, err)
+
+		accepted := both(secondTree)
+		accepted.AcceptChangedStructures = true
+		third, err := s.ReplaceRun(ctx, second, accepted)
+		require.NoError(t, err)
+		_, err = s.ReplaceRun(ctx, third, both(firstTree))
+		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: third, Changes: []SavedStructureChange{
+			{PlanID: firstPlanID, Name: "Pairs", RunID: third, Before: secondTree, Now: firstTree}}}, err)
+		_, err = s.ReplaceRun(ctx, third, both(secondTree))
+		assert.NoError(t, err)
+	})
+
+	t.Run("a run that only dropped a structure's volume did not use it", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		first, err := s.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", secondTree), pairsOn(secondPlanID, "Old pairs", secondTree))))
+		require.NoError(t, err)
+		second, err := s.ReplaceRun(ctx, first, dropsAndKeeps(t))
 		require.NoError(t, err)
 
-		_, err = s.ReplaceRun(ctx, latest, runOf(validHash, runOn(t,
-			pairsOn(firstPlanID, "Pairs", secondTree), pairsOn(secondPlanID, "Old pairs", secondTree))))
+		_, err = s.ReplaceRun(ctx, second, runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", secondTree), pairsOn(secondPlanID, "Old pairs", firstTree))))
 
-		assert.NoError(t, err)
+		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: second, Changes: []SavedStructureChange{
+			{PlanID: secondPlanID, Name: "Old pairs", RunID: first, Before: secondTree, Now: firstTree}}}, err)
 	})
 
 	t.Run("a period with an active run reports that run before any changed structure", func(t *testing.T) {

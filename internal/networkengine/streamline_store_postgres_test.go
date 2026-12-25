@@ -298,7 +298,6 @@ func TestPostgresStreamlineStore_ProjectedRowsIgnoresAProjectionBetweenItsReads(
 	between, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = between.Rollback(context.Background()) }()
-	// Holds the read partway, after its snapshot is taken.
 	_, err = between.Exec(ctx, `LOCK TABLE streamline_members IN ACCESS EXCLUSIVE MODE`)
 	require.NoError(t, err)
 	type read struct {

@@ -342,7 +342,7 @@ The walk takes a `&mut WalkCollector` as its last parameter and pushes one walk 
 
 Record a step with `walks.push_step`, never with `steps.push`. `push_step` is what holds a result to its step limit. `WalkCollector::push` holds the record limit. It also refuses a finished walk that takes the result over the step limit. Both return an error, and the caller passes it up with `?`. A calculator builds its collector with `WalkCollector::new()`. `WalkCollector::discarding()` has no limits. Use it only for walks that no result returns.
 
-A test of a step site has to go over the limit by two or more steps in its last walk. With one step over, `push` gives the same error as `push_step`, and the test passes even when the site skips `push_step`.
+In a test of a step site, that site must record the first step over the limit. At least one more step must follow it in the same walk. Without the later step, `push` gives the same error as `push_step`, and the test passes even when the site skips `push_step`.
 
 The loop tail is one site with two mutually exclusive branches: a node with a rate is `Paid`, and a node whose rate table has no entry at its level falls back to zero and is `Forfeited`. Both consume the level, so one node yields one step either way.
 

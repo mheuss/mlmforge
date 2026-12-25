@@ -138,7 +138,7 @@ for &(rank_name, ordinal) in &unique_ranks {
         tree, source_id, &boundary_set, &check, walk_max,
         empty_consumes, Some(snapshots), &mut walks,
     )?;
-    /* stamp rank_name onto walks[first..]; walk_order sorts on it */
+    walks.stamp_rank(first, rank_name); // walk_order sorts on it
     let filtered = entries.into_iter().filter(|e| earner_ordinal(e) == ordinal).collect();
 }
 ```
@@ -179,7 +179,7 @@ let filtered: Vec<_> = gen_entries.into_iter()
         entry.generation <= earner_max_generations(rank, cfg)
     })
     .collect();
-emit_generation_earnings(&filtered, source, cfg, /* ... */, collector_id, &mut earnings);
+emit_generation_earnings(&filtered, source, cfg, /* ... */, collector_id, &mut earnings)?;
 ```
 
 **When to use this pattern:**
@@ -722,7 +722,7 @@ for earning in &result.earnings {
 
 A traversal does not always push a walk. `count_generations_upward_instrumented` emits none when the upline lookup fails, because a traversal that never reached a root cannot honestly report any of the four stops. That arm returns no entries either, so no earning is left holding a collector id no walk carries. HEU-681 owns the underlying defect.
 
-`count_generations_upward_instrumented`, `walk` and `walk_order` are all crate-internal. The `pub` wrapper is the only entry point reachable from outside `network-engine`, so threading a collector is a choice available only to a caller inside the crate.
+`count_generations_upward_instrumented`, `walk`, `walk_collector` and `walk_order` are all crate-internal. The `pub` wrapper is the only entry point reachable from outside `network-engine`, so threading a collector is a choice available only to a caller inside the crate.
 
 Call-site detail for the generation calculators lives in UC-NET-003 and UC-NET-004. This entry covers the shape they share.
 

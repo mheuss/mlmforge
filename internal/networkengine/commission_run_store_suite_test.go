@@ -481,8 +481,8 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
-	// Compare parsed values, never raw bytes. Postgres normalizes JSONB on write,
-	// while the memory store hands back the exact bytes it was given.
+	// Compare parsed values, never raw bytes. A store may normalize the JSON on
+	// write.
 	t.Run("CompleteRun round-trips carry-forward values", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -522,7 +522,9 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 				string(secondPlanID) + ": the run recorded only dropped volume for it"},
 			{"for a structure that is not a binary tree", runWith(validHash), []CarriedVolume{on(primary, firstTree)},
 				string(primary) + ": the run used a unilevel_tree for it, want a binary_tree"},
-			{"when only one of two entries is wrong", runWith(validHash), []CarriedVolume{on(binary, secondTree), on(primary, firstTree)},
+			{"when only the second of two entries is wrong", dropsAndKeeps(t), []CarriedVolume{on(firstPlanID, secondTree), on(secondPlanID, firstTree)},
+				string(secondPlanID) + ": the run recorded only dropped volume for it"},
+			{"when only the first of two entries is wrong", runWith(validHash), []CarriedVolume{on(binary, secondTree), on(primary, firstTree)},
 				string(primary) + ": the run used a unilevel_tree for it, want a binary_tree"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -565,6 +567,8 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		err = s.CompleteRun(ctx, id, json.RawMessage(`{"v":1}`))
 
 		require.ErrorContains(t, err, "complete commission run "+id.String()+": carry_forward: version 1")
+		require.ErrorContains(t, s.CompleteRun(ctx, id, json.RawMessage(`[1,2]`)),
+			"complete commission run "+id.String()+": carry_forward must be a JSON object")
 	})
 
 	t.Run("CompleteRun reports the run's state before a problem with its volume", func(t *testing.T) {
@@ -658,10 +662,8 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if *again.SupersededBy != newID {
 			t.Errorf("SupersededBy = %v, want %s; it is aliased to store state", again.SupersededBy, newID)
 		}
-		// Parsed, not byte-compared. Postgres normalizes JSONB on read —
-		// `{"v":2}` comes back as `{"v": 2}` — so a byte assertion here would
-		// pass in memory and fail against the real store, which is the exact
-		// divergence this suite exists to catch.
+		// Parsed, not byte-compared. Postgres normalizes JSONB on read, so
+		// `{"v":2}` comes back as `{"v": 2}`.
 		var parsed map[string]any
 		if err := json.Unmarshal(again.CarryForward, &parsed); err != nil {
 			t.Fatalf("stored carry-forward is not readable JSON: %v", err)

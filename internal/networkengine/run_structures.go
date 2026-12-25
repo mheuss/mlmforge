@@ -214,7 +214,7 @@ func structureForResults(runID uuid.UUID, rows []RunStructure, id config.PlanStr
 // account for.
 func checkCarriedByRun(runID uuid.UUID, rows []RunStructure, carryForward json.RawMessage) error {
 	if err := validateCarryForward(carryForward); err != nil {
-		return err
+		return fmt.Errorf("complete commission run %s: %w", runID, err)
 	}
 	carried, err := ParseCarryForward(carryForward)
 	if err != nil {

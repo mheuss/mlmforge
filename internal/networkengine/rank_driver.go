@@ -122,7 +122,8 @@ func (d *RankDriver) EvaluatePeriod(ctx context.Context, structures ResolvedStru
 // before the failing one stay persisted; re-running re-evaluates and replaces
 // them, so partial progress is safe to retry with the same structures.
 //
-// A period that was ranked on other saved structures is a failure.
+// A period that was ranked on other saved structures is a failure, unless opts
+// holds AcceptingChangedStructures.
 func (d *RankDriver) Backfill(ctx context.Context, structures ResolvedStructures, from, to time.Time, opts ...EvaluateRanksOption) error {
 	if err := d.guardAfterStart(from); err != nil {
 		return err

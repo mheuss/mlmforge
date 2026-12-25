@@ -498,7 +498,7 @@ To run a period:
 6. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
 7. Call `NameMoves`. Show a person what it returns. If an ID is wrong, call `VoidRun`, correct the plan and start again.
 8. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
-9. Build one `CarriedVolume` for each binary structure from the `CarryForward` that its calculation returned. Give it the plan structure ID and name. Pass them all to `CarryForwardFrom`. Call `CompleteRun` with the result. It refuses volume on a saved structure that the run did not use.
+9. Build one `CarriedVolume` for each binary structure from the `CarryForward` that its calculation returned. Give it the plan structure ID and name, and the saved structure ID from the run's set. Pass them all to `CarryForwardFrom`. Call `CompleteRun` with the result. It refuses volume on a saved structure that the run did not use.
 
 Four mistakes give a wrong amount and no error:
 

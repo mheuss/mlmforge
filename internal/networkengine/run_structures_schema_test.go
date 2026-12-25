@@ -109,5 +109,12 @@ func TestCommissionRunsSchema_NumbersRunsInOrder(t *testing.T) {
 	assert.Equal(t, []string{"2026-02", "2026-01"}, periods)
 
 	_, err := pool.Exec(ctx, `UPDATE commission_runs SET run_number = 1`)
-	assert.Error(t, err, "a run number that the database did not assign")
+	var refused *pgconn.PgError
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, "428C9", refused.Code, "the error code for setting a generated column")
+
+	_, err = pool.Exec(ctx, `INSERT INTO commission_runs (id, period_id, plan_hash, status, run_number)
+		OVERRIDING SYSTEM VALUE
+		SELECT $1, '2026-03', plan_hash, status, run_number FROM commission_runs WHERE period_id = '2026-01'`, uuid.New())
+	refusedBy(t, err, "commission_runs_run_number")
 }

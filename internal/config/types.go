@@ -492,10 +492,19 @@ type StreamlineLevel struct {
 // StreamConfig holds multi-stream configuration for streamline plans.
 type StreamConfig struct {
 	AdditionalPerRank   map[string]uint8 `yaml:"additional_per_rank" json:"additional_per_rank"`
-	AssignmentMode      string           `yaml:"assignment_mode" json:"assignment_mode"`
+	AssignmentMode      AssignmentMode   `yaml:"assignment_mode" json:"assignment_mode"`
 	PerEnrollmentChoice bool             `yaml:"per_enrollment_choice" json:"per_enrollment_choice"`
 	FreezeOnDemotion    FreezeOnDemotion `yaml:"freeze_on_demotion" json:"freeze_on_demotion"`
 }
+
+// AssignmentMode names how a streamline chooses a stream for a new person.
+type AssignmentMode string
+
+// The values a plan may give assignment_mode.
+const (
+	AssignmentModeSponsorStream AssignmentMode = "sponsor_stream"
+	AssignmentModeRoundRobin    AssignmentMode = "round_robin"
+)
 
 // FreezeOnDemotion names what a demotion does to the owner's excess streams.
 type FreezeOnDemotion string

@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -117,4 +118,27 @@ func TestCommissionRunsSchema_NumbersRunsInOrder(t *testing.T) {
 		OVERRIDING SYSTEM VALUE
 		SELECT $1, '2026-03', plan_hash, status, run_number FROM commission_runs WHERE period_id = '2026-01'`, uuid.New())
 	refusedBy(t, err, "commission_runs_run_number")
+}
+
+func TestPostgresGetRunStructures_SortsRowsByPlanStructureID(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := pgContainer.NewPool(t)
+	run := uuid.New()
+	_, err := pool.Exec(ctx, insertRunSQL, run, "2026-01", validHash)
+	require.NoError(t, err)
+	for _, id := range []config.PlanStructureID{secondPlanID, firstPlanID} {
+		_, err := pool.Exec(ctx, `INSERT INTO commission_run_structures
+			(run_id, plan_structure_id, name, saved_structure_id, saved_kind) VALUES ($1, $2, 'Team', $3, 'board')`,
+			run, string(id), firstTree)
+		require.NoError(t, err)
+	}
+
+	rows, err := NewPostgresCommissionRunStore(pool).GetRunStructures(ctx, run)
+
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, []config.PlanStructureID{firstPlanID, secondPlanID}, []config.PlanStructureID{rows[0].PlanID, rows[1].PlanID})
 }

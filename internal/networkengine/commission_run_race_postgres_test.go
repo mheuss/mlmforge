@@ -87,6 +87,68 @@ func TestPostgresReplaceRun_WaitsForThePeriodLock(t *testing.T) {
 	assert.NoError(t, receiveWithin(t, done, 10*time.Second, "ReplaceRun"))
 }
 
+func TestPostgresReplaceRun_SeesAVoidThatHoldsOnlyTheRow(t *testing.T) {
+	pool, app := repeatableReadPool(t)
+	ctx := context.Background()
+	store := NewPostgresCommissionRunStore(pool)
+	old, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
+	require.NoError(t, err)
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, voidRunSQL, old)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := store.ReplaceRun(ctx, old, runWith(otherHash))
+		done <- err
+	}()
+	waitForAppLockWaiters(t, pool, app, 1)
+	require.NoError(t, tx.Commit(ctx))
+
+	var notRunning *RunNotRunningError
+	require.ErrorAs(t, receiveWithin(t, done, 10*time.Second, "ReplaceRun"), &notRunning)
+	active, err := store.GetActiveRun(ctx, "2026-01")
+	require.NoError(t, err)
+	assert.Nil(t, active, "the voided run got a replacement")
+}
+
+func TestPostgresRunStore_ACallerCancelledWhileItWaitsChangesNothing(t *testing.T) {
+	pool, app := repeatableReadPool(t)
+	ctx := context.Background()
+	store := NewPostgresCommissionRunStore(pool)
+	old, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
+	require.NoError(t, err)
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	require.NoError(t, lockPeriod(ctx, tx, platform.CommissionPeriodLockNamespace, "2026-01"))
+
+	cancelled, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 2)
+	go func() {
+		_, err := store.CreateRun(cancelled, "2026-01", runWith(otherHash))
+		done <- err
+	}()
+	go func() {
+		_, err := store.ReplaceRun(cancelled, old, runWith(otherHash))
+		done <- err
+	}()
+	waitForAppLockWaiters(t, pool, app, 2)
+	cancel()
+
+	for range 2 {
+		require.ErrorIs(t, receiveWithin(t, done, 10*time.Second, "a cancelled call"), context.Canceled)
+	}
+	waitForAppLockWaiters(t, pool, app, 0)
+	require.NoError(t, tx.Commit(ctx))
+	active, err := store.GetActiveRun(ctx, "2026-01")
+	require.NoError(t, err)
+	assert.Equal(t, old, active.ID)
+}
+
 func TestPostgresCreateRun_DoesNotWaitForAnotherPeriod(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")

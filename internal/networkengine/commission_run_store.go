@@ -79,6 +79,9 @@ type CommissionResult struct {
 // Context cancellation is honored by the Postgres implementation, because pgx
 // honors it. The memory implementation does no I/O and does not check ctx.
 // Callers must not rely on a memory-store call observing cancellation.
+//
+// CreateRun and ReplaceRun wait for another call on the same period to end.
+// Give ctx a deadline to limit the wait.
 type CommissionRunStore interface {
 	// CreateRun opens a new run for periodID and records the structures it
 	// uses. Returns *LiveRunExistsError, carrying the existing run's ID, when a
@@ -115,11 +118,7 @@ type CommissionRunStore interface {
 	// VoidRun voids a run without a replacement. Valid from running or
 	// complete. This is how a run left running by a crash is cleared.
 	//
-	// It does not set superseded_by. Only ReplaceRun does, inside the
-	// transaction where it already holds the old run's row lock and has read
-	// its period_id. That is the one place the same-period rule can be
-	// enforced without taking a second lock, so exposing the link here would
-	// be a path around the check with no caller needing it.
+	// It does not set superseded_by, because it opens no replacement.
 	//
 	// Returns *RunNotFoundError when the run does not exist. Voiding an
 	// already-voided run is a no-op returning nil, so a retry is safe.

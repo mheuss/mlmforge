@@ -1073,7 +1073,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			t.Fatalf("amounts = %v, %v", got[0].DollarAmount, got[1].DollarAmount)
 		}
 		if got[0].RunID != runID || got[0].Structure != "primary" {
-			t.Fatalf("run id and structure should be stamped from the call, got %+v", got[0])
+			t.Fatalf("want the run id from the call and the structure name from the run's record, got %+v", got[0])
 		}
 		if got[0].ID == 0 || got[1].ID <= got[0].ID {
 			t.Fatalf("ids should be assigned and increasing, got %d and %d", got[0].ID, got[1].ID)

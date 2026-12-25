@@ -592,9 +592,6 @@ func (s *commissionResultCopySource) Next() bool {
 // on a typed error here would not work, which is why these are plain.
 func (s *commissionResultCopySource) Values() ([]any, error) {
 	r := s.results[s.idx]
-	// The one field with no database backstop. dollar_amount and detail both
-	// have CHECK constraints behind them; earner_id has none, so a nil UUID
-	// reaching here would be written into the money table unopposed.
 	if r.EarnerID == uuid.Nil {
 		return nil, fmt.Errorf("row %d: earner id must not be nil", s.idx)
 	}

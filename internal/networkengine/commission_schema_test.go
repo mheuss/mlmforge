@@ -296,8 +296,7 @@ func TestCommissionRunsActivePeriodIndex(t *testing.T) {
 // GetResults and GetLiveResults both read WHERE run_id = $1 ORDER BY id ASC.
 // Without an index leading on run_id and carrying id, Postgres walks the
 // whole primary key index and filters, so the cost scales with total table
-// size rather than with the run being read. Rows are never deleted here, so
-// that gap only widens.
+// size rather than with the run being read.
 func TestCommissionResultsRunIndex(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("postgres container unavailable")

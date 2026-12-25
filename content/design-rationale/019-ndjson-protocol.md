@@ -142,7 +142,7 @@ and rank handlers when they read the loaded plan. See [028](028-commission-confi
 
 | Code | Meaning |
 |------|---------|
-| `CALCULATION_ERROR` | Commission calculation failed (bad input data) |
+| `CALCULATION_ERROR` | Commission calculation failed. The input data is bad, or the walks are over a size limit |
 | `EVALUATION_ERROR` | Rank evaluation failed, including non-convergence |
 | `SERIALIZATION_ERROR` | Snapshot could not be serialized |
 | `INCONSISTENT_SNAPSHOT` | Snapshot data deserialized and then disagreed with itself |

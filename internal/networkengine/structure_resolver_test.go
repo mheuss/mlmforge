@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -84,8 +85,8 @@ func TestStructureResolver_ARunNeedsEveryStructure(t *testing.T) {
 
 	set, err = mustResolve(t, links, plan).ForRun()
 	require.NoError(t, err)
-	assert.Equal(t, mustResolve(t, links, plan).Linked(), set)
-	assert.Len(t, set.savedIDs(), 3)
+	assert.Equal(t, mustResolve(t, links, plan).Linked(), set.Resolved())
+	assert.Len(t, set.Resolved().savedIDs(), 3)
 }
 
 func TestStructureResolver_ALinkFollowsTheIDAndNotTheName(t *testing.T) {
@@ -183,6 +184,89 @@ func TestStructureResolver_ARunRefusesARepeatedIDThatDoesNotResolveTwice(t *test
 			assert.Empty(t, set)
 		})
 	}
+}
+
+func TestStructureResolver_ResolveRecordedUsesTheRecordBeforeTheActiveLink(t *testing.T) {
+	ctx := context.Background()
+	links := NewMemoryStructureLinkStore()
+	mustLink(t, links, linkTo(firstPlanID, firstTree))
+	mustLink(t, links, linkTo(secondPlanID, firstTree))
+	_, err := links.ReplaceLink(ctx, replaceWith(firstTree, secondTree))
+	require.NoError(t, err)
+	plan := planWith(
+		config.StructureConfig{ID: firstPlanID, Name: "Team", Type: "unilevel"},
+		config.StructureConfig{ID: secondPlanID, Name: "Leaders", Type: "generation"},
+	)
+	const removedPlanID = "5a000000-0000-4000-8000-000000000003"
+	for name, tc := range map[string]struct {
+		recorded map[config.PlanStructureID]uuid.UUID
+		want     uuid.UUID
+	}{
+		"the replaced link":            {map[config.PlanStructureID]uuid.UUID{firstPlanID: firstTree}, firstTree},
+		"the active link":              {map[config.PlanStructureID]uuid.UUID{firstPlanID: secondTree}, secondTree},
+		"no record":                    {nil, secondTree},
+		"a structure the plan lacks":   {map[config.PlanStructureID]uuid.UUID{removedPlanID: firstTree}, secondTree},
+		"a record of both, one active": {map[config.PlanStructureID]uuid.UUID{firstPlanID: firstTree, secondPlanID: firstTree}, firstTree},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := NewStructureResolver(links).ResolveRecorded(ctx, plan, tc.recorded)
+
+			require.NoError(t, err)
+			set, err := got.ForRun()
+			require.NoError(t, err)
+			assert.Equal(t, map[config.PlanStructureID]uuid.UUID{firstPlanID: tc.want, secondPlanID: firstTree}, set.Resolved().savedIDs())
+		})
+	}
+}
+
+func TestStructureResolver_ResolveRecordedChecksTheRecordedStructure(t *testing.T) {
+	ctx := context.Background()
+	links := NewMemoryStructureLinkStore()
+	pairs := linkTo(firstPlanID, firstTree)
+	pairs.SavedKind = SavedBinaryTree
+	mustLink(t, links, pairs)
+	_, err := links.ReplaceLink(ctx, replaceWith(firstTree, secondTree))
+	require.NoError(t, err)
+	plan := planWith(config.StructureConfig{ID: firstPlanID, Name: "Team", Type: "unilevel"})
+	never := uuid.MustParse("7e000000-0000-4000-8000-000000000009")
+	for name, tc := range map[string]struct {
+		recorded uuid.UUID
+		reason   string
+	}{
+		"a kind the type cannot use": {firstTree, "has type unilevel, which needs a saved unilevel_tree, and is linked to saved structure " +
+			firstTree.String() + " (binary_tree)"},
+		"a saved structure it was never linked to": {never, "was recorded on saved structure " + never.String() + " and has no link to it"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := NewStructureResolver(links).ResolveRecorded(ctx, plan, map[config.PlanStructureID]uuid.UUID{firstPlanID: tc.recorded})
+
+			require.NoError(t, err)
+			assert.Equal(t, []UnresolvedStructure{{PlanID: firstPlanID, Name: "Team", Reason: tc.reason}}, got.Unresolved())
+			assert.Empty(t, got.Linked().savedIDs())
+		})
+	}
+}
+
+func TestStructureResolver_ResolveRecordedKeepsTheCauseOfAFailedHistoryRead(t *testing.T) {
+	links := NewMemoryStructureLinkStore()
+	mustLink(t, links, linkTo(firstPlanID, firstTree))
+	broken := errors.New("connection lost")
+	plan := planWith(config.StructureConfig{ID: firstPlanID, Name: "Team", Type: "unilevel"})
+
+	_, err := NewStructureResolver(unreadableHistory{links, broken}).ResolveRecorded(context.Background(), plan,
+		map[config.PlanStructureID]uuid.UUID{firstPlanID: secondTree})
+
+	assert.ErrorIs(t, err, broken)
+}
+
+// unreadableHistory is a link store whose link history cannot be read.
+type unreadableHistory struct {
+	StructureLinkStore
+	err error
+}
+
+func (l unreadableHistory) LinkHistory(context.Context, config.PlanStructureID) ([]StructureLink, error) {
+	return nil, l.err
 }
 
 func TestCalculations_RefuseAPlanStructureWithNoLink(t *testing.T) {

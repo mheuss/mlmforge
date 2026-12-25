@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
 )
 
@@ -54,13 +55,21 @@ func (r PlanResolution) Linked() ResolvedStructures { return r.linked }
 // Unresolved returns the structures that did not resolve, in plan order.
 func (r PlanResolution) Unresolved() []UnresolvedStructure { return slices.Clone(r.unresolved) }
 
+// RunSet is a resolved set that holds every structure of a plan.
+type RunSet struct {
+	forRun ResolvedStructures
+}
+
+// Resolved returns the set in the form that the calculation and rank calls take.
+func (r RunSet) Resolved() ResolvedStructures { return r.forRun }
+
 // ForRun returns every structure of the plan, or an *UnresolvedStructuresError
 // when one did not resolve.
-func (r PlanResolution) ForRun() (ResolvedStructures, error) {
+func (r PlanResolution) ForRun() (RunSet, error) {
 	if len(r.unresolved) > 0 {
-		return ResolvedStructures{}, &UnresolvedStructuresError{Structures: r.Unresolved()}
+		return RunSet{}, &UnresolvedStructuresError{Structures: r.Unresolved()}
 	}
-	return r.linked, nil
+	return RunSet{forRun: r.linked}, nil
 }
 
 // servingKinds is the saved kind that each plan structure type needs.
@@ -74,8 +83,15 @@ var servingKinds = map[string]SavedKind{
 	"board_plan": SavedBoard,
 }
 
-// Resolve finds the saved structure for each of the plan's structures.
+// Resolve finds the saved structure that each of the plan's structures is linked
+// to now.
 func (r *StructureResolver) Resolve(ctx context.Context, plan *config.CompensationPlan) (PlanResolution, error) {
+	return r.ResolveRecorded(ctx, plan, nil)
+}
+
+// ResolveRecorded finds the saved structure that recorded gives for each of the
+// plan's structures, or the one it is linked to now when recorded has none.
+func (r *StructureResolver) ResolveRecorded(ctx context.Context, plan *config.CompensationPlan, recorded map[config.PlanStructureID]uuid.UUID) (PlanResolution, error) {
 	ids := make([]config.PlanStructureID, len(plan.Structures))
 	for i, s := range plan.Structures {
 		ids[i] = s.ID
@@ -92,6 +108,17 @@ func (r *StructureResolver) Resolve(ctx context.Context, plan *config.Compensati
 			return PlanResolution{}, fmt.Errorf("resolve the structures of plan %q: structure %q has unknown type %q", plan.Name, s.Name, s.Type)
 		}
 		link, ok := links[s.ID]
+		if saved, was := recorded[s.ID]; was && link.SavedID != saved {
+			link, ok, err = r.linkTo(ctx, s.ID, saved)
+			if err != nil {
+				return PlanResolution{}, fmt.Errorf("resolve the structures of plan %q: %w", plan.Name, err)
+			}
+			if !ok {
+				unresolved = append(unresolved, UnresolvedStructure{PlanID: s.ID, Name: s.Name,
+					Reason: fmt.Sprintf("was recorded on saved structure %s and has no link to it", saved)})
+				continue
+			}
+		}
 		switch {
 		case !ok:
 			unresolved = append(unresolved, UnresolvedStructure{PlanID: s.ID, Name: s.Name, Reason: "has no link"})
@@ -108,4 +135,17 @@ func (r *StructureResolver) Resolve(ctx context.Context, plan *config.Compensati
 		return PlanResolution{}, fmt.Errorf("resolve the structures of plan %q: %w", plan.Name, err)
 	}
 	return PlanResolution{linked: set, unresolved: unresolved}, nil
+}
+
+// linkTo finds a link, active or ended, from a plan structure to saved.
+func (r *StructureResolver) linkTo(ctx context.Context, id config.PlanStructureID, saved uuid.UUID) (StructureLink, bool, error) {
+	history, err := r.links.LinkHistory(ctx, id)
+	if err != nil {
+		return StructureLink{}, false, err
+	}
+	i := slices.IndexFunc(history, func(l StructureLink) bool { return l.SavedID == saved })
+	if i < 0 {
+		return StructureLink{}, false, nil
+	}
+	return history[i], true, nil
 }

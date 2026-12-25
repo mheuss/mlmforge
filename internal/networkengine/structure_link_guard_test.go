@@ -19,6 +19,7 @@ import (
 var linkNames = map[string][]string{
 	"NewResolvedStructures": {"resolved_structures.go", "structure_resolver.go"},
 	"byPlanID":              {"resolved_structures.go"},
+	"forRun":                {"structure_resolver.go"},
 	"NewStructureLink":      {"structure_link_store.go", "structure_link_store_memory.go", "structure_link_store_postgres.go", "structure_linker.go"},
 	"LinkReplacement":       {"structure_link_store.go", "structure_link_store_memory.go", "structure_link_store_postgres.go", "structure_linker.go"},
 }

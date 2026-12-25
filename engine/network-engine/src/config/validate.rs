@@ -122,6 +122,7 @@ impl CompensationPlan {
         self.check_unique_rank_names()?;
         self.check_rank_thresholds_non_negative()?;
         self.check_base_rank_requires_nothing()?;
+        self.check_rank_references()?;
         self.check_per_leg_caps()?;
         self.check_unique_structure_names()?;
         self.check_unique_structure_ids()?;
@@ -281,6 +282,61 @@ impl CompensationPlan {
             }
             if !leg_quality.is_empty() {
                 return refuse(format!("sets leg_quality on structure '{structure}'"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Reject a rank qualification that names an undefined rank, or a min_rank that is not lower.
+    fn check_rank_references(&self) -> Result<(), String> {
+        let ordinals: HashMap<&str, u16> = self
+            .ranks
+            .iter()
+            .map(|r| (r.name.as_str(), r.ordinal))
+            .collect();
+        let ordinal_of = |at: &str, name: &str| {
+            ordinals
+                .get(name)
+                .copied()
+                .ok_or_else(|| format!("{at} references undefined rank '{name}'"))
+        };
+        for rank in &self.ranks {
+            let check_lower = |at: &str, name: &str| {
+                let ordinal = ordinal_of(at, name)?;
+                if ordinal >= rank.ordinal {
+                    return Err(format!(
+                        "{at} '{name}' has ordinal {ordinal}; it must be lower than the rank's own, {}",
+                        rank.ordinal
+                    ));
+                }
+                Ok(())
+            };
+            let of_rank = format!("ranks: rank '{}'", rank.name);
+            for sq in &rank.qualification.structures {
+                let at = format!("{of_rank} structure '{}'", sq.structure);
+                if let Some(dc) = &sq.distributor_count {
+                    check_lower(&format!("{at} distributor_count.min_rank"), &dc.min_rank)?;
+                }
+                for (k, lq) in sq.leg_quality.iter().enumerate() {
+                    if let LegPredicate::ContainsRank { min_rank } = &lq.predicate {
+                        check_lower(
+                            &format!("{at} leg_quality[{k}].predicate.min_rank"),
+                            min_rank,
+                        )?;
+                    }
+                }
+            }
+            if let Some(w) = &rank.qualification.window {
+                ordinal_of(
+                    &format!("{of_rank} window.threshold_rank"),
+                    &w.threshold_rank,
+                )?;
+            }
+            if let Some(t) = &rank.qualification.tenure {
+                ordinal_of(
+                    &format!("{of_rank} tenure.threshold_rank"),
+                    &t.threshold_rank,
+                )?;
             }
         }
         Ok(())
@@ -1654,5 +1710,150 @@ mod tests {
             validate_with_upper_rank_entry(entry).unwrap_err(),
             "ranks: rank 'gold' structure 'main' leg_quality[1].predicate.min_personal_volume must be non-negative, got -1"
         );
+    }
+
+    // --- rank references ---
+
+    /// associate (1), gold (2) and platinum (3).
+    fn plan_with_three_ranks() -> CompensationPlan {
+        let mut plan = plan_with_two_ranks();
+        let mut platinum = plan.ranks[1].clone();
+        platinum.name = "platinum".to_string();
+        platinum.ordinal = 3;
+        plan.ranks.push(platinum);
+        plan
+    }
+
+    /// An entry on "main" that counts distributors at `min_rank`.
+    fn counts_rank(min_rank: &str) -> StructureQualification {
+        use crate::config::rank::{DistributorCountRequirement, SearchMode};
+        let mut entry = zero_threshold("main");
+        entry.distributor_count = Some(DistributorCountRequirement {
+            count: 1,
+            min_rank: min_rank.to_string(),
+            search_mode: SearchMode::AnyLevel,
+            search_depth: None,
+            total_count: 0,
+            min_leg_group_volume: d!(0.0),
+        });
+        entry
+    }
+
+    /// An entry on "main" whose second leg requirement names `min_rank`.
+    fn leg_holds_rank(min_rank: &str) -> StructureQualification {
+        use crate::config::rank::LegQualityRequirement;
+        let mut entry = zero_threshold("main");
+        entry.leg_quality = vec![
+            LegQualityRequirement {
+                count: 1,
+                predicate: LegPredicate::ContainsPersonalVolume {
+                    min_personal_volume: d!(1.0),
+                },
+            },
+            LegQualityRequirement {
+                count: 1,
+                predicate: LegPredicate::ContainsRank {
+                    min_rank: min_rank.to_string(),
+                },
+            },
+        ];
+        entry
+    }
+
+    /// Validates a three-rank plan whose middle rank, gold, carries `entry`.
+    fn validate_with_gold_entry(entry: StructureQualification) -> Result<(), String> {
+        let mut plan = plan_with_three_ranks();
+        plan.ranks[1].qualification.structures = vec![entry];
+        plan.validate()
+    }
+
+    /// Validates a three-rank plan whose middle rank, gold, has a window on `threshold`.
+    fn validate_with_gold_window(threshold: &str) -> Result<(), String> {
+        let mut plan = plan_with_three_ranks();
+        plan.ranks[1].qualification.window = Some(crate::config::rank::RankQualificationWindow {
+            threshold_rank: threshold.to_string(),
+            qualifying_periods: 1,
+            window_periods: 1,
+        });
+        plan.validate()
+    }
+
+    /// Validates a three-rank plan whose middle rank, gold, has a tenure on `threshold`.
+    fn validate_with_gold_tenure(threshold: &str) -> Result<(), String> {
+        let mut plan = plan_with_three_ranks();
+        plan.ranks[1].qualification.tenure = Some(crate::config::rank::TenureRequirement {
+            threshold_rank: threshold.to_string(),
+            periods: 1,
+        });
+        plan.validate()
+    }
+
+    #[test]
+    fn plan_rejects_a_min_rank_it_does_not_have() {
+        for name in ["ghost", "Associate", ""] {
+            assert_eq!(
+                validate_with_gold_entry(counts_rank(name)).unwrap_err(),
+                format!(
+                    "ranks: rank 'gold' structure 'main' distributor_count.min_rank references undefined rank '{name}'"
+                )
+            );
+            assert_eq!(
+                validate_with_gold_entry(leg_holds_rank(name)).unwrap_err(),
+                format!(
+                    "ranks: rank 'gold' structure 'main' leg_quality[1].predicate.min_rank references undefined rank '{name}'"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn plan_rejects_a_threshold_rank_it_does_not_have() {
+        for name in ["ghost", ""] {
+            assert_eq!(
+                validate_with_gold_window(name).unwrap_err(),
+                format!(
+                    "ranks: rank 'gold' window.threshold_rank references undefined rank '{name}'"
+                )
+            );
+            assert_eq!(
+                validate_with_gold_tenure(name).unwrap_err(),
+                format!(
+                    "ranks: rank 'gold' tenure.threshold_rank references undefined rank '{name}'"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn plan_rejects_a_min_rank_that_is_not_lower() {
+        for (name, ordinal) in [("gold", 2), ("platinum", 3)] {
+            assert_eq!(
+                validate_with_gold_entry(counts_rank(name)).unwrap_err(),
+                format!(
+                    "ranks: rank 'gold' structure 'main' distributor_count.min_rank '{name}' has ordinal {ordinal}; it must be lower than the rank's own, 2"
+                )
+            );
+            assert_eq!(
+                validate_with_gold_entry(leg_holds_rank(name)).unwrap_err(),
+                format!(
+                    "ranks: rank 'gold' structure 'main' leg_quality[1].predicate.min_rank '{name}' has ordinal {ordinal}; it must be lower than the rank's own, 2"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn plan_accepts_a_lower_min_rank() {
+        for entry in [counts_rank("associate"), leg_holds_rank("associate")] {
+            assert_eq!(validate_with_gold_entry(entry), Ok(()));
+        }
+    }
+
+    #[test]
+    fn plan_accepts_any_defined_threshold_rank() {
+        for name in ["associate", "gold", "platinum"] {
+            assert_eq!(validate_with_gold_window(name), Ok(()), "window on {name}");
+            assert_eq!(validate_with_gold_tenure(name), Ok(()), "tenure on {name}");
+        }
     }
 }

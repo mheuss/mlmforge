@@ -296,7 +296,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		januaryAgain := replace(january, pairsAs(firstPlanID, "Pairs"))
 		renamed := replace(february, pairsAs(secondPlanID, "New name"))
 		back := replace(renamed, pairsAs(firstPlanID, "Pairs"))
-		moved := []NameMove{{Name: "Pairs", Before: firstPlanID, Now: secondPlanID}}
+		moved := []NameMove{{Name: "Pairs", RunID: january, Before: firstPlanID, Now: secondPlanID}}
 		for name, tc := range map[string]struct {
 			run  uuid.UUID
 			want []NameMove
@@ -322,12 +322,13 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 	t.Run("NameMoves compares a period's first run with the run created last", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
-		var last uuid.UUID
+		var before, last uuid.UUID
 		for _, r := range []struct {
 			period string
 			pairs  config.PlanStructureID
 		}{{"2026-01", firstPlanID}, {"2025-12", secondPlanID}, {"2026-02", planIDOf("new")}} {
 			var err error
+			before = last
 			last, err = s.CreateRun(ctx, r.period, runOf(validHash, runOn(t, pairsOn(r.pairs, "Pairs", firstTree))))
 			require.NoError(t, err)
 		}
@@ -335,7 +336,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		got, err := s.NameMoves(ctx, last)
 
 		require.NoError(t, err)
-		assert.Equal(t, []NameMove{{Name: "Pairs", Before: secondPlanID, Now: planIDOf("new")}}, got)
+		assert.Equal(t, []NameMove{{Name: "Pairs", RunID: before, Before: secondPlanID, Now: planIDOf("new")}}, got)
 	})
 
 	t.Run("NameMoves skips the name of a removed structure", func(t *testing.T) {

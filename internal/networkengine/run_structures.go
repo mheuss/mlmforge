@@ -170,13 +170,16 @@ func runStructureRows(in RunInputs) ([]RunStructure, error) {
 // NameMove is a structure name that stands for another plan structure than it did
 // in the run before.
 type NameMove struct {
-	Name   string
+	Name string
+	// RunID is the run before, where the name stood for Before.
+	RunID  uuid.UUID
 	Before config.PlanStructureID
 	Now    config.PlanStructureID
 }
 
 // nameMoves compares the rows of two runs, and returns moves in name order.
-func nameMoves(before, now []RunStructure) []NameMove {
+// runID is the run that before belongs to.
+func nameMoves(runID uuid.UUID, before, now []RunStructure) []NameMove {
 	was := map[string]config.PlanStructureID{}
 	for _, s := range before {
 		if !s.Removed() {
@@ -186,7 +189,7 @@ func nameMoves(before, now []RunStructure) []NameMove {
 	var moves []NameMove
 	for _, s := range now {
 		if id, ok := was[s.Name]; ok && id != s.PlanID && !s.Removed() {
-			moves = append(moves, NameMove{Name: s.Name, Before: id, Now: s.PlanID})
+			moves = append(moves, NameMove{Name: s.Name, RunID: runID, Before: id, Now: s.PlanID})
 		}
 	}
 	slices.SortFunc(moves, func(a, b NameMove) int { return cmp.Compare(a.Name, b.Name) })

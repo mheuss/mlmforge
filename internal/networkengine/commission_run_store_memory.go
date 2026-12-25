@@ -300,7 +300,7 @@ func (s *MemoryCommissionRunStore) NameMoves(_ context.Context, runID uuid.UUID)
 	if before == nil {
 		return nil, nil
 	}
-	return nameMoves(s.structures[before.ID], s.structures[runID]), nil
+	return nameMoves(before.ID, s.structures[before.ID], s.structures[runID]), nil
 }
 
 // copyRun returns a caller-owned copy. The struct copy alone is not enough:

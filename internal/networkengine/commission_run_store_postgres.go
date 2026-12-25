@@ -229,7 +229,7 @@ func (s *PostgresCommissionRunStore) NameMoves(ctx context.Context, runID uuid.U
 	if err != nil {
 		return nil, fmt.Errorf("get structures of commission run %s: %w", runID, err)
 	}
-	return nameMoves(was, now), nil
+	return nameMoves(before, was, now), nil
 }
 
 func readRunStructures(ctx context.Context, db runReader, runID uuid.UUID) ([]RunStructure, error) {

@@ -87,9 +87,11 @@ func TestNameMoves_SortsByNameAndSkipsARemovedStructureInTheNewerRun(t *testing.
 	require.True(t, removed.Removed())
 	before := []RunStructure{uses(firstPlanID, "A"), uses(secondPlanID, "B"), uses(planIDOf("new"), "Old pairs")}
 
-	got := nameMoves(before, []RunStructure{uses(firstPlanID, "B"), uses(secondPlanID, "A"), removed})
+	run := uuid.New()
 
-	assert.Equal(t, []NameMove{{Name: "A", Before: firstPlanID, Now: secondPlanID}, {Name: "B", Before: secondPlanID, Now: firstPlanID}}, got)
+	got := nameMoves(run, before, []RunStructure{uses(firstPlanID, "B"), uses(secondPlanID, "A"), removed})
+
+	assert.Equal(t, []NameMove{{Name: "A", RunID: run, Before: firstPlanID, Now: secondPlanID}, {Name: "B", RunID: run, Before: secondPlanID, Now: firstPlanID}}, got)
 }
 
 func TestRunStructureRows_MarksARemovedStructure(t *testing.T) {

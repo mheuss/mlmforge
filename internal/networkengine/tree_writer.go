@@ -244,7 +244,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 				return treeShape{}, err
 			}
 			if !found {
-				return requested, nil
+				return requested, refuseIDInUse(ctx, w.events, tree, StreamlineStreamName(tree), RefusalStructureIDInUse)
 			}
 			if err := conflict(recorded); err != nil {
 				return treeShape{}, err

@@ -105,7 +105,10 @@ func (w *StreamlineWriter) Create(ctx context.Context, r CreateStreamlineRequest
 		id:    structureID,
 		shape: r.Settings,
 		underLock: func(ctx context.Context) (StreamlineSettings, error) {
-			return r.Settings, refuseIDInUse(ctx, w.events, id, StreamlineStreamName(id), RefusalStreamlineAlreadyExists)
+			if err := refuseIDInUse(ctx, w.events, id, StreamlineStreamName(id), RefusalStreamlineAlreadyExists); err != nil {
+				return StreamlineSettings{}, err
+			}
+			return r.Settings, refuseIDInUse(ctx, w.events, id, TreeStreamName(id), RefusalStructureIDInUse)
 		},
 		build: func(settings StreamlineSettings) (platform.NewEvent, writeCheck, error) {
 			event, err := newTreeEvent(EventTypeStreamlineCreated, StreamlineCreatedPayload{

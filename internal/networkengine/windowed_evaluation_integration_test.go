@@ -190,9 +190,9 @@ func seedHistory(t *testing.T, store QualificationHistoryStore, userID uuid.UUID
 		if i < directorPeriods {
 			rank, ord = "Director", directorOrdinal
 		}
-		require.NoError(t, store.SaveResult(ctx, period, []QualificationHistoryEntry{
+		require.NoError(t, store.SaveResult(ctx, period, RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userID, Rank: strPtr(rank), Ordinal: u16Ptr(ord)},
-		}))
+		}}))
 	}
 }
 

@@ -35,12 +35,13 @@ ALTER TABLE commission_results
 DROP INDEX commission_results_run_structure_idx;
 CREATE INDEX commission_results_run_structure_idx ON commission_results (run_id, plan_structure_id);
 
--- The saved structure that each plan structure used in a period's latest rank
--- evaluation.
+-- The saved structure that each plan structure used in the last of a period's rank
+-- evaluations that had it. in_latest is false when a later evaluation did not.
 CREATE TABLE rank_evaluation_structures (
     period_id          TEXT COLLATE "C" NOT NULL,
     plan_structure_id  UUID NOT NULL,
     saved_structure_id UUID NOT NULL,
+    in_latest          BOOLEAN NOT NULL,
     PRIMARY KEY (period_id, plan_structure_id),
     CONSTRAINT rank_structures_has_period CHECK (period_id <> ''),
     CONSTRAINT rank_structures_plan_id_not_zero CHECK (plan_structure_id <> '00000000-0000-0000-0000-000000000000'),

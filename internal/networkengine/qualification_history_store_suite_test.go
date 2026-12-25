@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -35,6 +36,130 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		return ids
 	}
 
+	on := func(entries ...ResolvedStructure) RankEvaluation {
+		return RankEvaluation{Entries: seed, Structures: runOn(t, entries...).Resolved()}
+	}
+
+	t.Run("an evaluation replaces its period's recorded structures", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		none, err := s.GetStructures(ctx, "2026-05")
+		require.NoError(t, err)
+		require.Empty(t, none)
+		both := on(pairsOn(firstPlanID, "Pairs", firstTree), pairsOn(secondPlanID, "More pairs", secondTree))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", both))
+		require.NoError(t, s.SaveResult(ctx, "2026-06", both))
+
+		require.NoError(t, s.SaveResult(ctx, "2026-05", on(pairsOn(secondPlanID, "More pairs", secondTree))))
+
+		for period, want := range map[string]map[config.PlanStructureID]uuid.UUID{
+			"2026-05": {secondPlanID: secondTree},
+			"2026-06": {firstPlanID: firstTree, secondPlanID: secondTree},
+		} {
+			for range 2 {
+				got, err := s.GetStructures(ctx, period)
+				require.NoError(t, err)
+				assert.Equal(t, want, got)
+				clear(got) // This may not reach the store.
+			}
+		}
+	})
+
+	t.Run("an evaluation on another saved structure is refused until accepted", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		require.NoError(t, s.SaveResult(ctx, "2026-05", on(pairsOn(firstPlanID, "Pairs", firstTree))))
+		moved := on(pairsOn(firstPlanID, "Pairs", secondTree))
+		moved.Entries = seed[:1]
+
+		err := s.SaveResult(ctx, "2026-05", moved)
+
+		var changed *StructuresChangedError
+		require.ErrorAs(t, err, &changed)
+		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-05", Changes: []SavedStructureChange{
+			{PlanID: firstPlanID, Name: "Pairs", Before: firstTree, Now: secondTree}}}, changed)
+		assert.Equal(t, []uuid.UUID{userA, userB}, periodUsers(t, s, "2026-05"), "a refusal changes no rank")
+		got, err := s.GetStructures(ctx, "2026-05")
+		require.NoError(t, err)
+		assert.Equal(t, map[config.PlanStructureID]uuid.UUID{firstPlanID: firstTree}, got)
+
+		moved.AcceptChangedStructures = true
+		require.NoError(t, s.SaveResult(ctx, "2026-05", moved))
+		assert.Equal(t, []uuid.UUID{userA}, periodUsers(t, s, "2026-05"))
+	})
+
+	t.Run("ranks saved with no structures count as different from any structure", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: seed}))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: seed}), "none, twice")
+
+		err := s.SaveResult(ctx, "2026-05", on(pairsOn(firstPlanID, "Pairs", firstTree)))
+
+		var changed *StructuresChangedError
+		require.ErrorAs(t, err, &changed)
+		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-05", NothingRecorded: true}, changed)
+	})
+
+	t.Run("an evaluation with no structures keeps the earlier uses and has to be accepted over", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		require.NoError(t, s.SaveResult(ctx, "2026-05", on(pairsOn(firstPlanID, "Pairs", firstTree))))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: seed}))
+		got, err := s.GetStructures(ctx, "2026-05")
+		require.NoError(t, err)
+		require.Empty(t, got)
+
+		same := s.SaveResult(ctx, "2026-05", on(pairsOn(firstPlanID, "Pairs", firstTree)))
+		other := s.SaveResult(ctx, "2026-05", on(pairsOn(firstPlanID, "Pairs", secondTree)))
+
+		var changed *StructuresChangedError
+		require.ErrorAs(t, same, &changed)
+		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-05", NothingRecorded: true}, changed)
+		require.ErrorAs(t, other, &changed)
+		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-05", NothingRecorded: true, Changes: []SavedStructureChange{
+			{PlanID: firstPlanID, Name: "Pairs", Before: firstTree, Now: secondTree}}}, changed)
+	})
+
+	t.Run("a structure that comes back is compared with the evaluation that last used it", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		more := pairsOn(secondPlanID, "More pairs", secondTree)
+		uses := func(saved uuid.UUID) StructureUses {
+			return StructureUses{firstPlanID: {SavedID: saved}, secondPlanID: {SavedID: secondTree}}
+		}
+		refuses := func(before, now uuid.UUID) {
+			t.Helper()
+			var changed *StructuresChangedError
+			require.ErrorAs(t, s.SaveResult(ctx, "2026-05", on(pairsOn(firstPlanID, "Pairs", now), more)), &changed)
+			assert.Equal(t, &StructuresChangedError{PeriodID: "2026-05", Changes: []SavedStructureChange{
+				{PlanID: firstPlanID, Name: "Pairs", Before: before, Now: now}}}, changed)
+			got, err := s.LastUses(ctx, "2026-05")
+			require.NoError(t, err)
+			assert.Equal(t, uses(before), got)
+		}
+		require.NoError(t, s.SaveResult(ctx, "2026-05", on(pairsOn(firstPlanID, "Pairs", firstTree), more)))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", on(more)))
+		refuses(firstTree, secondTree)
+
+		accepted := on(pairsOn(firstPlanID, "Pairs", secondTree), more)
+		accepted.AcceptChangedStructures = true
+		require.NoError(t, s.SaveResult(ctx, "2026-05", accepted))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", on(more)))
+		refuses(secondTree, firstTree)
+		require.NoError(t, s.SaveResult(ctx, "2026-05", on(pairsOn(firstPlanID, "Pairs", secondTree), more)))
+
+		none, err := s.LastUses(ctx, "2026-06")
+		require.NoError(t, err)
+		assert.Equal(t, StructureUses{}, none, "another period")
+	})
+
+	t.Run("a plan structure ID that is not a UUID is refused", func(t *testing.T) {
+		err := newStore(t).SaveResult(context.Background(), "2026-05", on(pairsOn("pairs", "Pairs", firstTree)))
+
+		assert.ErrorContains(t, err, `save qualification history: structure "Pairs": plan structure ID "pairs" is not a lowercase hyphenated UUID`)
+	})
+
 	t.Run("ranked and unranked entries round-trip", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -42,14 +167,14 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		userD := mustParseUUID(t, "00000000-0000-0000-0000-000000000004")
 		userE := mustParseUUID(t, "00000000-0000-0000-0000-000000000005")
 		userF := mustParseUUID(t, "00000000-0000-0000-0000-000000000006")
-		require.NoError(t, s.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userA, Rank: strPtr("silver"), Ordinal: u16Ptr(2)},
 			{UserID: userB, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
 			{UserID: userD, Rank: strPtr("bronze"), Ordinal: u16Ptr(1)},
 			{UserID: userE, Rank: strPtr("platinum"), Ordinal: u16Ptr(65535)},
 			{UserID: userC},
 			{UserID: userF, Rank: strPtr("diamond"), Ordinal: u16Ptr(4)},
-		}))
+		}}))
 
 		rows, err := s.GetByPeriod(ctx, "2026-05")
 		require.NoError(t, err)
@@ -82,7 +207,7 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		ctx := context.Background()
 		rank, ordinal := "silver", uint16(2)
 		entries := []QualificationHistoryEntry{{UserID: userA, Rank: &rank, Ordinal: &ordinal}}
-		require.NoError(t, s.SaveResult(ctx, "2026-05", entries))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: entries}))
 
 		rank, ordinal = "gold", 9
 
@@ -128,7 +253,7 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		ctx := context.Background()
 
 		before := time.Now().Truncate(time.Microsecond)
-		require.NoError(t, s.SaveResult(ctx, "2026-05", seed))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: seed}))
 		after := time.Now()
 
 		rows, err := s.GetByPeriod(ctx, "2026-05")
@@ -150,11 +275,11 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		userZ := mustParseUUID(t, "ffffffff-ffff-ffff-ffff-ffffffffffff")
 		userM := mustParseUUID(t, "88888888-8888-8888-8888-888888888888")
 
-		require.NoError(t, s.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userZ, Rank: strPtr("silver"), Ordinal: u16Ptr(2)},
 			{UserID: userA, Rank: strPtr("silver"), Ordinal: u16Ptr(2)},
 			{UserID: userM, Rank: strPtr("silver"), Ordinal: u16Ptr(2)},
-		}))
+		}}))
 
 		assert.Equal(t, []uuid.UUID{userA, userM, userZ}, periodUsers(t, s, "2026-05"))
 	})
@@ -163,11 +288,11 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		s := newStore(t)
 		ctx := context.Background()
 
-		require.NoError(t, s.SaveResult(ctx, "2026-05", append(seed,
-			QualificationHistoryEntry{UserID: userC, Rank: strPtr("bronze"), Ordinal: u16Ptr(1)})))
-		require.NoError(t, s.SaveResult(ctx, "2026-04", seed))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: append(seed,
+			QualificationHistoryEntry{UserID: userC, Rank: strPtr("bronze"), Ordinal: u16Ptr(1)})}))
+		require.NoError(t, s.SaveResult(ctx, "2026-04", RankEvaluation{Entries: seed}))
 
-		require.NoError(t, s.SaveResult(ctx, "2026-05", seed))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: seed}))
 
 		assert.Equal(t, []uuid.UUID{userA, userB}, periodUsers(t, s, "2026-05"))
 		assert.Equal(t, []uuid.UUID{userA, userB}, periodUsers(t, s, "2026-04"),
@@ -177,9 +302,9 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 	t.Run("a save with no entries empties its period", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
-		require.NoError(t, s.SaveResult(ctx, "2026-05", seed))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: seed}))
 
-		require.NoError(t, s.SaveResult(ctx, "2026-05", nil))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{}))
 
 		assert.Empty(t, periodUsers(t, s, "2026-05"))
 	})
@@ -189,16 +314,16 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 	t.Run("GetByUserAndPeriodRange reads an inclusive range in period order", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
-		require.NoError(t, s.SaveResult(ctx, "2026-03", []QualificationHistoryEntry{
+		require.NoError(t, s.SaveResult(ctx, "2026-03", RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userA, Rank: strPtr("bronze"), Ordinal: u16Ptr(1)},
-		}))
-		require.NoError(t, s.SaveResult(ctx, "2026-04", []QualificationHistoryEntry{
+		}}))
+		require.NoError(t, s.SaveResult(ctx, "2026-04", RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userA, Rank: strPtr("silver"), Ordinal: u16Ptr(2)},
 			{UserID: userB, Rank: strPtr("silver"), Ordinal: u16Ptr(2)},
-		}))
-		require.NoError(t, s.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{
+		}}))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
-		}))
+		}}))
 
 		rows, err := s.GetByUserAndPeriodRange(ctx, userA, "2026-03", "2026-04")
 		require.NoError(t, err)
@@ -225,19 +350,19 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		ctx := context.Background()
 		userZ := mustParseUUID(t, "ffffffff-ffff-ffff-ffff-ffffffffffff")
 		userM := mustParseUUID(t, "88888888-8888-8888-8888-888888888888")
-		require.NoError(t, s.SaveResult(ctx, "2026-03", []QualificationHistoryEntry{
+		require.NoError(t, s.SaveResult(ctx, "2026-03", RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userZ, Rank: strPtr("bronze"), Ordinal: u16Ptr(1)},
 			{UserID: userM, Rank: strPtr("bronze"), Ordinal: u16Ptr(1)},
 			{UserID: userB, Rank: strPtr("silver"), Ordinal: u16Ptr(2)},
 			{UserID: userA, Rank: strPtr("bronze"), Ordinal: u16Ptr(1)},
-		}))
-		require.NoError(t, s.SaveResult(ctx, "2026-04", []QualificationHistoryEntry{
+		}}))
+		require.NoError(t, s.SaveResult(ctx, "2026-04", RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
 			{UserID: userC, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
-		}))
-		require.NoError(t, s.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{
+		}}))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
-		}))
+		}}))
 
 		rows, err := s.GetByUsersAndPeriodRange(ctx, []uuid.UUID{userZ, userB, userM, userA}, "2026-03", "2026-04")
 		require.NoError(t, err)
@@ -266,10 +391,10 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		s := newStore(t)
 		ctx := context.Background()
 
-		err := s.SaveResult(ctx, "", seed)
+		err := s.SaveResult(ctx, "", RankEvaluation{Entries: seed})
 		require.EqualError(t, err, "save qualification history: period_id must be non-empty")
 
-		err = s.SaveResult(ctx, "", nil)
+		err = s.SaveResult(ctx, "", RankEvaluation{})
 		require.EqualError(t, err, "save qualification history: period_id must be non-empty",
 			"an empty period id with no entries")
 
@@ -278,13 +403,13 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 
 	t.Run("a save under a cancelled context is refused and leaves the prior rows", func(t *testing.T) {
 		s := newStore(t)
-		require.NoError(t, s.SaveResult(context.Background(), "2026-05", seed))
+		require.NoError(t, s.SaveResult(context.Background(), "2026-05", RankEvaluation{Entries: seed}))
 		before, err := s.GetByPeriod(context.Background(), "2026-05")
 		require.NoError(t, err)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		err = s.SaveResult(ctx, "2026-05", nil)
+		err = s.SaveResult(ctx, "2026-05", RankEvaluation{})
 		require.ErrorContains(t, err, "save qualification history")
 		assert.ErrorIs(t, err, context.Canceled)
 
@@ -318,11 +443,11 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		t.Run("a save with "+tc.name+" is refused and leaves the prior rows", func(t *testing.T) {
 			s := newStore(t)
 			ctx := context.Background()
-			require.NoError(t, s.SaveResult(ctx, "2026-05", seed))
+			require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: seed}))
 			before, err := s.GetByPeriod(ctx, "2026-05")
 			require.NoError(t, err)
 
-			require.ErrorContains(t, s.SaveResult(ctx, "2026-05", tc.entries), "save qualification history")
+			require.ErrorContains(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: tc.entries}), "save qualification history")
 
 			after, err := s.GetByPeriod(ctx, "2026-05")
 			require.NoError(t, err)
@@ -334,9 +459,9 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		s := newStore(t)
 		ctx := context.Background()
 		for _, p := range []string{"2026-1", "2026-10", "2026-2"} {
-			require.NoError(t, s.SaveResult(ctx, p, []QualificationHistoryEntry{
+			require.NoError(t, s.SaveResult(ctx, p, RankEvaluation{Entries: []QualificationHistoryEntry{
 				{UserID: userA, Rank: strPtr("silver"), Ordinal: u16Ptr(2)},
-			}))
+			}}))
 		}
 
 		rows, err := s.GetByUserAndPeriodRange(ctx, userA, "2026-0", "2026-9")
@@ -352,14 +477,14 @@ func runQualificationHistoryStoreSuite(t *testing.T, newStore func(t *testing.T)
 		s := newStore(t)
 		ctx := context.Background()
 		other := mustParseUUID(t, "00000000-0000-0000-0000-000000000099")
-		require.NoError(t, s.SaveResult(ctx, "2026-04", []QualificationHistoryEntry{
+		require.NoError(t, s.SaveResult(ctx, "2026-04", RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userA, Rank: strPtr("silver"), Ordinal: u16Ptr(2)},
 			{UserID: userB},
 			{UserID: other, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
-		}))
-		require.NoError(t, s.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{
+		}}))
+		require.NoError(t, s.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
-		}))
+		}}))
 
 		axis, history, err := BuildHistoryWindow(ctx, s, []uuid.UUID{userA, userB}, []string{"2026-05", "2026-04"})
 		require.NoError(t, err)

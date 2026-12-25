@@ -194,7 +194,7 @@ func seedTenureHistory(t *testing.T, store QualificationHistoryStore, userID uui
 		default:
 			entry = QualificationHistoryEntry{UserID: userID, Rank: strPtr("Associate"), Ordinal: u16Ptr(associateOrdinal)}
 		}
-		require.NoError(t, store.SaveResult(ctx, period, []QualificationHistoryEntry{entry}))
+		require.NoError(t, store.SaveResult(ctx, period, RankEvaluation{Entries: []QualificationHistoryEntry{entry}}))
 	}
 }
 

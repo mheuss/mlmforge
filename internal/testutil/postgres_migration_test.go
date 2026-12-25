@@ -732,7 +732,7 @@ func TestPostgresContainer_NewPool_TruncatesRunStructures(t *testing.T) {
 		SELECT id, gen_random_uuid(), 'Team', gen_random_uuid(), 'board' FROM run`)
 	require.NoError(t, err)
 	_, err = seedPool.Exec(context.Background(), `INSERT INTO rank_evaluation_structures
-		VALUES ('seeded by the test', gen_random_uuid(), gen_random_uuid())`)
+		VALUES ('seeded by the test', gen_random_uuid(), gen_random_uuid(), true)`)
 	require.NoError(t, err)
 
 	freshPool := migrationContainer.NewPool(t)

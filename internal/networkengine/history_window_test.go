@@ -23,16 +23,16 @@ func TestBuildHistoryWindow_PivotsFiltersAndPreservesAxis(t *testing.T) {
 	userC := mustParseUUID(t, "00000000-0000-0000-0000-000000000003")
 
 	// 2026-04: A and B (and unrelated C) all evaluated.
-	require.NoError(t, store.SaveResult(ctx, "2026-04", []QualificationHistoryEntry{
+	require.NoError(t, store.SaveResult(ctx, "2026-04", RankEvaluation{Entries: []QualificationHistoryEntry{
 		{UserID: userA, Rank: strPtr("silver"), Ordinal: u16Ptr(2)},
 		{UserID: userB, Rank: strPtr("bronze"), Ordinal: u16Ptr(1)},
 		{UserID: userC, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
-	}))
+	}}))
 	// 2026-05: A and C evaluated; B is missing for this period.
-	require.NoError(t, store.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{
+	require.NoError(t, store.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{
 		{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
 		{UserID: userC, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
-	}))
+	}}))
 
 	axisIn := []string{"2026-05", "2026-04"} // most-recent-first
 	axisOut, history, err := BuildHistoryWindow(ctx, store, []uuid.UUID{userA, userB}, axisIn)
@@ -68,9 +68,9 @@ func TestBuildHistoryWindow_PreservesUnrankedAsNil(t *testing.T) {
 	ctx := context.Background()
 
 	userA := mustParseUUID(t, "00000000-0000-0000-0000-000000000001")
-	require.NoError(t, store.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{
+	require.NoError(t, store.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{
 		{UserID: userA, Rank: nil, Ordinal: nil}, // Unranked
-	}))
+	}}))
 
 	_, history, err := BuildHistoryWindow(ctx, store, []uuid.UUID{userA}, []string{"2026-05"})
 	require.NoError(t, err)
@@ -121,8 +121,8 @@ func TestBuildHistoryWindow_OneRoundTrip(t *testing.T) {
 	spy := &countingStore{MemoryQualificationHistoryStore: NewMemoryQualificationHistoryStore()}
 	ctx := context.Background()
 	userA := mustParseUUID(t, "00000000-0000-0000-0000-000000000001")
-	require.NoError(t, spy.SaveResult(ctx, "2026-04", []QualificationHistoryEntry{{UserID: userA, Rank: strPtr("silver"), Ordinal: u16Ptr(2)}}))
-	require.NoError(t, spy.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)}}))
+	require.NoError(t, spy.SaveResult(ctx, "2026-04", RankEvaluation{Entries: []QualificationHistoryEntry{{UserID: userA, Rank: strPtr("silver"), Ordinal: u16Ptr(2)}}}))
+	require.NoError(t, spy.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)}}}))
 
 	_, _, err := BuildHistoryWindow(ctx, spy, []uuid.UUID{userA}, []string{"2026-05", "2026-04"})
 	require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestBuildHistoryWindow_EmptyDistributorSet(t *testing.T) {
 	spy := &countingStore{MemoryQualificationHistoryStore: NewMemoryQualificationHistoryStore()}
 	ctx := context.Background()
 	userA := mustParseUUID(t, "00000000-0000-0000-0000-000000000001")
-	require.NoError(t, spy.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)}}))
+	require.NoError(t, spy.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)}}}))
 
 	axisOut, history, err := BuildHistoryWindow(ctx, spy, nil, []string{"2026-05"})
 	require.NoError(t, err)
@@ -152,9 +152,9 @@ func TestBuildHistoryWindow_NonContiguousAxisExcludesOffAxisPeriods(t *testing.T
 	// 2026-04 is inside the [2026-03, 2026-05] BETWEEN range the rewrite computes
 	// but is NOT on the axis. The inAxis filter must drop it.
 	for _, p := range []string{"2026-03", "2026-04", "2026-05"} {
-		require.NoError(t, store.SaveResult(ctx, p, []QualificationHistoryEntry{
+		require.NoError(t, store.SaveResult(ctx, p, RankEvaluation{Entries: []QualificationHistoryEntry{
 			{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
-		}))
+		}}))
 	}
 
 	_, history, err := BuildHistoryWindow(ctx, store, []uuid.UUID{userA}, []string{"2026-05", "2026-03"})
@@ -215,7 +215,7 @@ func TestBuildHistoryWindow_Equivalence(t *testing.T) {
 			ord := uint16(rng.Intn(3) + 1)
 			entries = append(entries, QualificationHistoryEntry{UserID: u, Rank: strPtr("r"), Ordinal: &ord})
 		}
-		require.NoError(t, store.SaveResult(ctx, period, entries))
+		require.NoError(t, store.SaveResult(ctx, period, RankEvaluation{Entries: entries}))
 	}
 
 	requested := users[:2]
@@ -239,16 +239,16 @@ func TestBuildHistoryWindow_EquivalenceNonContiguous(t *testing.T) {
 	// 2026-04 is off the requested axis but inside [2026-03, 2026-05], so the
 	// batched read over-fetches it. It holds a requested-user row that MUST be
 	// dropped for the output to match the old per-period logic.
-	require.NoError(t, store.SaveResult(ctx, "2026-03", []QualificationHistoryEntry{
+	require.NoError(t, store.SaveResult(ctx, "2026-03", RankEvaluation{Entries: []QualificationHistoryEntry{
 		{UserID: userA, Rank: strPtr("bronze"), Ordinal: u16Ptr(1)},
 		{UserID: userB}, // Unranked
-	}))
-	require.NoError(t, store.SaveResult(ctx, "2026-04", []QualificationHistoryEntry{
+	}}))
+	require.NoError(t, store.SaveResult(ctx, "2026-04", RankEvaluation{Entries: []QualificationHistoryEntry{
 		{UserID: userA, Rank: strPtr("silver"), Ordinal: u16Ptr(2)}, // off-axis: must be dropped
-	}))
-	require.NoError(t, store.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{
+	}}))
+	require.NoError(t, store.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{
 		{UserID: userA, Rank: strPtr("gold"), Ordinal: u16Ptr(3)},
-	}))
+	}}))
 
 	axis := []string{"2026-05", "2026-03"} // gapped: 2026-04 is off-axis
 	requested := []uuid.UUID{userA, userB}

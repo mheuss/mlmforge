@@ -81,8 +81,8 @@ func TestRankEvaluationStructuresSchema(t *testing.T) {
 	ctx := context.Background()
 	pool := pgContainer.NewPool(t)
 	insert := func(period string, planID, savedID uuid.UUID) error {
-		_, err := pool.Exec(ctx, `INSERT INTO rank_evaluation_structures (period_id, plan_structure_id, saved_structure_id)
-			VALUES ($1, $2, $3)`, period, planID, savedID)
+		_, err := pool.Exec(ctx, `INSERT INTO rank_evaluation_structures (period_id, plan_structure_id, saved_structure_id, in_latest)
+			VALUES ($1, $2, $3, true)`, period, planID, savedID)
 		return err
 	}
 	planID := uuid.New()

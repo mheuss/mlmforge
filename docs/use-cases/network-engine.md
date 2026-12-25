@@ -138,7 +138,7 @@ for &(rank_name, ordinal) in &unique_ranks {
         tree, source_id, &boundary_set, &check, walk_max,
         empty_consumes, Some(snapshots), &mut walks,
     )?;
-    walks.stamp_rank(first, rank_name); // walk_order sorts on it
+    walks.stamp_rank(first, rank_name);
     let filtered = entries.into_iter().filter(|e| earner_ordinal(e) == ordinal).collect();
 }
 ```
@@ -669,7 +669,7 @@ Related serde and JSON edge entries: UC-NET-007 covers a Rust-side decode edge, 
 
 An out-parameter is the less idiomatic choice and it was taken on purpose. `emit_generation_earnings` in `generation.rs` already accumulates into a caller-supplied `Vec`. Matching the convention that was there beat adding a second one.
 
-The collector holds the result to its size limits. A step or record over a limit is an error, and the calculator returns it in place of a result. It counts across every traversal it is handed, so the limits cover the whole response. Design-rationale 029 gives the numbers.
+The collector holds the result to its size limits. A step or record over a limit is an error. The calculator returns that error in place of a result. It counts across every traversal it is handed, so the limits cover the whole response. Design-rationale 029 gives the numbers.
 
 The collector belongs to the calculator, not to the traversal, so one calculator can accumulate across several calls. Stairstep calls once per volume source. Streamline calls once per stream. Generation in SameRank mode calls once per rank and source, and records the collector length first so it knows which walks that pass pushed.
 

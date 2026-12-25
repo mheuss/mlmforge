@@ -21,12 +21,12 @@ pub(crate) struct WalkCollector {
 }
 
 impl WalkCollector {
-    /// A collector for the walks a result returns.
+    /// A collector with the walk limits.
     pub(crate) fn new() -> Self {
         Self::with_limits(MAX_WALK_STEPS, MAX_WALK_RECORDS)
     }
 
-    /// A collector for walks no result returns.
+    /// A collector with no limits.
     pub(crate) fn discarding() -> Self {
         Self::with_limits(usize::MAX, usize::MAX)
     }

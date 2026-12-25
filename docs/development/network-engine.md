@@ -338,11 +338,11 @@ Commission calculators that use level-based walks (unilevel, matrix, stairstep W
 
 The walk function does not sort its output, and since HEU-641 the five commission calculators do not sort either. All five hand their earnings and walks to `walk_order::assemble`, which orders the walks, remaps each earning's collector id to a final walk index, and only then calls `sort_earnings`. Binary and board plan do not go through it. They return their own result types and never produce a walk. Stairstep still combines Walk 1 and Walk 2 before handing them over.
 
-The walk takes a `&mut WalkCollector` as its last parameter and pushes one walk record per volume source as it goes. It records one step per node at each site that consumes a level, and a stop on every walk, naming the break site when one fired.
+The walk takes a `&mut WalkCollector` as its last parameter and pushes one walk record per volume source as it goes. It records one step per node at each site that consumes a level. It also records a stop on every walk and names the break site when one fired.
 
-Record a step with `walks.push_step`, never with `steps.push`. `push_step` is what holds a result to its step limit. `WalkCollector::push` holds the record limit. It also refuses a finished walk that takes the result over the step limit. Both return an error, and the caller passes it up with `?`. A calculator builds its collector with `WalkCollector::new()`. `WalkCollector::discarding()` has no limits. Use it only for walks that no result returns.
+Record a step with `walks.push_step`, never with `steps.push`. `push_step` is what holds a result to its step limit. `WalkCollector::push` holds the record limit. It also refuses a finished walk that takes the result over the step limit. Both return an error. The caller passes it up with `?`. A calculator builds its collector with `WalkCollector::new()`. `WalkCollector::discarding()` has no limits. Use it only for walks that no result returns.
 
-In a test of a step site, that site must record the first step over the limit. At least one more step must follow it in the same walk, and the test must assert the exact count. Without the later step, `push` gives the same error as `push_step`, and the test passes even when the site skips `push_step`.
+In a test of a step site, that site must record the first step over the limit. At least one more step must follow it in the same walk. The test must assert the exact count. Without the later step, `push` gives the same error as `push_step`. The test then passes even when the site skips `push_step`.
 
 The loop tail is one site with two mutually exclusive branches: a node with a rate is `Paid`, and a node whose rate table has no entry at its level falls back to zero and is `Forfeited`. Both consume the level, so one node yields one step either way.
 

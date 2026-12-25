@@ -1536,7 +1536,7 @@ mod tests {
         }
     }
 
-    /// Eligible nodes in a chain, source at the bottom.
+    /// A chain of `depth` eligible nodes.
     fn eligible_chain(depth: u8) -> (UnilevelTree, HashMap<Uuid, DistributorSnapshot>) {
         let mut tree = UnilevelTree::new();
         tree.add_root(test_uuid(0), 0).unwrap();

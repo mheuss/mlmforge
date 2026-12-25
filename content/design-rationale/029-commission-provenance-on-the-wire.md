@@ -303,13 +303,13 @@ name makes both steps and records larger. Replace the numbers when a real plan
 exists, before anything persists walks at that scale.
 
 Records need a limit of their own because a walk can have no steps. SameRank
-runs one traversal per rank and source. Most of those can be empty, and a limit
-on steps never sees them.
+runs one traversal per rank and source. Most of those can be empty. A limit on
+steps never sees an empty one.
 
 The limits do not bound the whole result. The two budgets are separate, so a
 result at both limits is about 130 MB. That is over the 64 MiB ceiling used
-above. Earnings add to it, and they have no limit. Stairstep Walk 2 earnings
-have no walk, so neither limit counts them.
+above. Earnings add to it. Earnings have no limit. Stairstep Walk 2 earnings have
+no walk, so neither limit counts them.
 
 The Go client counts again and refuses a result over either limit. By then the
 response line is already in memory. The check stops the client from building or

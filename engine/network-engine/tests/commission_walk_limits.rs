@@ -1,4 +1,4 @@
-//! Drives each calculator that returns walks to its size limit and one past it.
+//! Commission calculators at their walk limits and one past them.
 
 mod common;
 

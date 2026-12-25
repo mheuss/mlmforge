@@ -16,7 +16,8 @@
 //! breakaway tiers non-empty and `<= 255`, matrix
 //! parameters the engine can actually run (`width >= 2`, breadth-first
 //! spillover only), structure names unique across the plan so name-based
-//! lookup is unambiguous, and structure IDs unique across the plan.
+//! lookup is unambiguous, structure IDs unique across the plan, and the rank
+//! names inside a rank's qualification defined in the plan.
 //!
 //! Streamline `dynamic_compression` is checked too: non-empty, a contiguous
 //! ascending run from 1, and no longer than `commissionable_depth` (HEU-612).

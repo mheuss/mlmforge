@@ -98,6 +98,47 @@ func TestPostgresReplaceRun_ARunWithNoRecordedStructuresCountsAsDifferent(t *tes
 	assert.NoError(t, err)
 }
 
+func TestPostgresCreateRun_AnEmptyLatestRunIsRefusedAfterARecordedOne(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := pgContainer.NewPool(t)
+	store := NewPostgresCommissionRunStore(pool)
+	in := runWith(validHash)
+	recorded, err := store.CreateRun(ctx, "2026-01", in)
+	require.NoError(t, err)
+	require.NoError(t, store.VoidRun(ctx, recorded))
+	empty := uuid.New()
+	_, err = pool.Exec(ctx, insertRunSQL, empty, "2026-01", validHash)
+	require.NoError(t, err)
+	require.NoError(t, store.VoidRun(ctx, empty))
+
+	_, err = store.CreateRun(ctx, "2026-01", in)
+
+	assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: empty, NothingRecorded: true}, err)
+}
+
+func TestPostgresRunStore_AFailedComparisonNamesTheCall(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := pgContainer.NewPool(t)
+	store := NewPostgresCommissionRunStore(pool)
+	in := dropsAndKeeps(t)
+	run, err := store.CreateRun(ctx, "2026-01", in)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE commission_run_structures SET carried_not_used = '{}' WHERE carried_choice = 'drop'`)
+	require.NoError(t, err)
+
+	_, err = store.ReplaceRun(ctx, run, in)
+	require.ErrorContains(t, err, "replace commission run: get structures of the commission runs of period")
+	require.NoError(t, store.VoidRun(ctx, run))
+	_, err = store.CreateRun(ctx, "2026-01", in)
+	assert.ErrorContains(t, err, "create commission run: get structures of the commission runs of period")
+}
+
 func TestRerun_AfterALinkIsReplaced(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")

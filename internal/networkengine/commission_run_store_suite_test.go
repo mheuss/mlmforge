@@ -153,7 +153,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		assert.Equal(t, old, active.ID)
 	})
 
-	t.Run("a run on another saved structure than the latest run is refused until accepted", func(t *testing.T) {
+	t.Run("a run on another saved structure than before is refused until accepted", func(t *testing.T) {
 		on := func(saved uuid.UUID) RunInputs {
 			return runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", saved)))
 		}
@@ -193,7 +193,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 					assert.Equal(t, saved, rows[0].SavedID, "each run keeps its own record")
 				}
 				_, err = rerun(on(secondTree))
-				assert.NoError(t, err, "the comparison is with the latest run")
+				assert.NoError(t, err, "the accepted run is now the last use")
 			})
 		}
 	})

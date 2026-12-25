@@ -55,6 +55,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-049: Changing a streamline whole or not at all](#uc-net-049-changing-a-streamline-whole-or-not-at-all)
 - [UC-NET-050: Giving a plan structure a permanent identity](#uc-net-050-giving-a-plan-structure-a-permanent-identity)
 - [UC-NET-051: Planning a streamline change in Go](#uc-net-051-planning-a-streamline-change-in-go)
+- [UC-NET-053: Linking a plan structure to its saved tree](#uc-net-053-linking-a-plan-structure-to-its-saved-tree)
 
 ---
 
@@ -1773,15 +1774,9 @@ structures:
     id: 3f0c6a52-8d1e-4b7a-9c35-6e2f1a4d7b08   # unchanged by the rename
     type: unilevel
 ```
-```go
-structures, err := networkengine.NewResolvedStructures(networkengine.ResolvedStructure{
-    PlanID: teamBonusID, Name: "Team Bonus", SavedID: treeID, SavedKind: networkengine.SavedUnilevelTree,
-})
-result, err := client.CalculateUnilevel(ctx, structures, teamBonusID, req)
-```
 
 **Notes:**
-- The caller builds the set. The worker cannot tell whether a tree belongs to a plan structure.
+- The set comes from the stored links. UC-NET-053 shows how. The worker cannot tell whether a tree belongs to a plan structure.
 - `PLAN_STRUCTURE_NOT_FOUND` means the loaded plan does not have the ID, or has it under another type. `STRUCTURE_NOT_FOUND` means the worker does not hold the structure. `board_calculate_commissions` does not need a held board and never returns it.
 - Nothing compares IDs between versions of a plan yet. Saved results and carried volume still use the structure's name.
 - Keep the `id` in a rename and in a new version of the plan. A different plan started from a copy needs a new `id` for every structure.
@@ -1826,3 +1821,58 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 - `nearestSurvivor` climbs the sponsor chain to the first sponsor who is not leaving. The tree policy uses it too.
 - An error with no `RefusedError` is a fault, not a mistake in the request.
 - Related: UC-NET-040, UC-NET-049.
+
+### UC-NET-053: Linking a plan structure to its saved tree
+
+**Added:** Unreleased (MLM-774)
+**Files:** `internal/networkengine/structure_linker.go`, `internal/networkengine/structure_resolver.go`, `internal/networkengine/structure_link_store.go`, `migrations/000018_create_structure_links.up.sql`
+
+**Problem:** A plan says how each structure pays. It does not say which saved tree holds its people.
+
+**Solution:** `StructureLinker` stores a link from a plan structure's ID to a saved tree's UUID, with a person and a reason. `StructureResolver` reads the links for a plan and returns the `ResolvedStructures` that the pay and rank calls take.
+
+**Usage:**
+```go
+if _, err := linker.Link(ctx, networkengine.LinkRequest{
+	PlanID: teamBonusID, SavedID: treeID, Actor: actor, Reason: "launch",
+}); err != nil {
+	return err
+}
+
+resolved, err := resolver.Resolve(ctx, plan)
+if err != nil {
+	return err
+}
+// Rank evaluation takes what is linked.
+if _, err := driver.EvaluatePeriod(ctx, resolved.Linked(), asOf); err != nil {
+	return err
+}
+
+// A pay run needs every structure.
+structures, err := resolved.ForRun()
+var missing *networkengine.UnresolvedStructuresError
+if errors.As(err, &missing) {
+	return askForLinks(missing.Structures) // the caller's own step
+}
+if err != nil {
+	return err
+}
+result, err := client.CalculateUnilevel(ctx, structures, teamBonusID, req)
+if err != nil {
+	return err
+}
+return savePay(result) // the caller's own step
+```
+
+**Notes:**
+- **A pay run never uses `Linked()`.** It can leave out a structure. A run that skips the missing entries pays the rest and reports no error.
+- The worker must already hold the plan and every tree a call reads. `Resolve` loads neither.
+- A rename keeps the link, because the plan structure's `id` stays. A structure with a new `id` has no link, even when it takes an old name.
+- Two plans that share an `id` share its link. Give a copied plan new IDs (UC-NET-050).
+- `Link` answers a repeat with the link that is there. It refuses another saved tree with a `*LinkExistsError`.
+- `ReplaceLink` needs the UUID it expects to replace. Read a `*LinkChangedError` before asking again. Someone else may have replaced the link.
+- The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
+- Nothing checks carried volume or an earlier run against a replaced link yet (MLM-774).
+- A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
+- `StructureLinker` cannot link streamlines or boards yet.
+- Related: UC-NET-050.

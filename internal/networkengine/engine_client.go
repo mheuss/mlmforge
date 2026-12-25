@@ -503,7 +503,7 @@ func (c *EngineClient) CalculateMatrix(ctx context.Context, structures ResolvedS
 	if err != nil {
 		return CommissionCalculationResultDTO{}, err
 	}
-	if err := checkMatrixSpillover(s.Name, recorded, plan); err != nil {
+	if err := checkMatrixShape(s, recorded, plan); err != nil {
 		return CommissionCalculationResultDTO{}, err
 	}
 	return callInto[CommissionCalculationResultDTO](c, ctx, op, struct {

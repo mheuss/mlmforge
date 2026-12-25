@@ -236,7 +236,8 @@ func newNotice(kind NoticeKind, tree, user string, e platform.Event) (Notice, er
 		return Notice{}, fmt.Errorf("unmarshal the metadata: %w", err)
 	}
 	if m.ActorID != "" {
-		n.Actor = &Actor{Type: m.ActorType, ID: m.ActorID, Verified: m.ActorVerified, Permission: m.Permission, RequestID: m.RequestID}
+		actor := m.actor()
+		n.Actor = &actor
 	}
 	n.Reason = m.Reason
 	return n, nil

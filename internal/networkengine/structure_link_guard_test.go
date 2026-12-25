@@ -27,8 +27,8 @@ var linkNames = map[string][]string{
 // setFields gives the guarded field that an unkeyed literal of each type fills.
 var setFields = map[string]string{"ResolvedStructures": "byPlanID", "RunSet": "forRun"}
 
-// guardedName returns the name that n uses, or an empty string. An unkeyed
-// literal uses its type's field without naming it.
+// guardedName returns the name that n uses, or an empty string. RunSet{x} uses
+// forRun without naming it. The inner literal of []RunSet{{x}} is not seen.
 func guardedName(n ast.Node) string {
 	switch n := n.(type) {
 	case *ast.Ident:

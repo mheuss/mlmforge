@@ -179,7 +179,7 @@ func (l recordedSponsorOnly) LinesOf(ctx context.Context, people ...string) ([]S
 
 const parityBoardStructure config.PlanStructureID = "5a000000-0000-4000-8000-000000000002"
 
-// boardParityPlan is the plan both sides pay on. It pays a person for three cycles.
+// boardParityPlan is the plan both sides pay on.
 func boardParityPlan(t *testing.T) json.RawMessage {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(contractFixtureDir, "board_calculate_commissions.json"))
@@ -212,7 +212,7 @@ func newBoardParityRun(t *testing.T, settings BoardSettings, reached *reachedSit
 	}
 	p := &boardParityRun{settings: settings, reached: reached, oracle: &boardParitySide{engine: worker()}, subject: &boardParitySide{engine: worker()}}
 	policy.Seats = returnsToSponsorOnly{policy.Seats, p}
-	// The old op leaves a dissolved board's people waiting for the next join.
+	// Seat nobody, so that the comparison stops at the dissolve itself.
 	policy.AfterDissolve = func([]string) []string { return nil }
 	p.planned = newPlannedBoards(p.subject.engine, policy)
 	return p
@@ -318,7 +318,7 @@ func (p *boardParityRun) oracleTurn(before *BoardPlanState, r boardRequest) (boa
 		}
 	case boardDissolve:
 		if len(before.Boards) == 1 && len(fullBoardsIn(before)) == 0 && uuidKey(r.boardID) == before.Boards[0].BoardID {
-			// The old op dissolves the only board. The policy has to refuse.
+			// Answer as the policy has to, without running the op.
 			return p.oracle.turn(RefusalLastBoard, nil)
 		}
 		var got *DissolutionResultDTO
@@ -463,6 +463,9 @@ func (s *boardParitySide) readBoards(turn *boardTurn) error {
 			return err
 		}
 	}
+	slices.SortFunc(turn.Boards, func(a, b numberedBoardState) int {
+		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.Number, b.Number))
+	})
 	if len(held.Displaced) > 0 {
 		turn.Waiting = held.Displaced
 	}
@@ -491,11 +494,8 @@ func (s *boardParitySide) addBoard(turn *boardTurn, id string, b BoardState) err
 	return nil
 }
 
-// endBoards puts the boards in age order.
+// endBoards keeps the next board number, and checks it against the cycles.
 func (s *boardParitySide) endBoards(turn *boardTurn, next int64) error {
-	slices.SortFunc(turn.Boards, func(a, b numberedBoardState) int {
-		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.Number, b.Number))
-	})
 	turn.NextBoard = next
 	if next != s.next {
 		return fmt.Errorf("the next board number is %d, and the cycles give %d", next, s.next)
@@ -521,7 +521,9 @@ func (s *boardParitySide) pay() (BoardCommissionResultDTO, error) {
 
 // boardParitySituations are the cases the histories have to reach, counted over every settings combination.
 var boardParitySituations = []string{
-	"the root joins", "a join cycles a board", "a full board cycles before a join", "a request leaves a board full at the limit",
+	"the root joins", "a join cycles a board", "a full board cycles before a join",
+	"a request leaves a board full at a limit of 1", "a request leaves a board full at a limit of 2",
+	"a request leaves a board full at a limit of 3", "a chain goes past three cycles at a limit of 10",
 	"one request cycles three boards", "a person returns to a board their own split made", "a person finishes",
 	"a leaver's full board cycles", "a leaver finishes first", "a leaver's board cycles again after the full boards",
 	"a compression skips someone", "a compression takes off two people", "a compression changes nothing",
@@ -532,6 +534,20 @@ var boardParitySituations = []string{
 	"a returning person's sponsor has changed since they joined",
 	"somebody is paid", "somebody reaches the pay cap",
 	"person_already_on_board", "person_not_on_board", "board_not_found", "board_full", "last_board",
+}
+
+// longestChain counts the most cycles in a row that each cycle the board the last person returned to.
+func longestChain(cycles []BoardCycle) int {
+	longest, chain := 0, 0
+	for i, c := range cycles {
+		if i > 0 && cycles[i-1].ReEntryBoardID != nil && *cycles[i-1].ReEntryBoardID == c.BoardID {
+			chain++
+		} else {
+			chain = 1
+		}
+		longest = max(longest, chain)
+	}
+	return longest
 }
 
 // situations names the cases an accepted request met.
@@ -551,8 +567,9 @@ func (p *boardParityRun) situations(before *BoardPlanState, r boardRequest, chan
 		}
 	}
 	seats := boardSeats(int(before.Width), int(before.Height))
-	note("a request leaves a board full at the limit", slices.ContainsFunc(after.Boards, func(b numberedBoardState) bool { return len(b.People) == seats }))
+	note(fmt.Sprintf("a request leaves a board full at a limit of %d", p.settings.MaxCascadeDepth), slices.ContainsFunc(after.Boards, func(b numberedBoardState) bool { return len(b.People) == seats }))
 	note("one request cycles three boards", cycles >= 3)
+	note(fmt.Sprintf("a chain goes past three cycles at a limit of %d", p.settings.MaxCascadeDepth), longestChain(change.Cycles) > 3)
 	for _, c := range after.Cycles {
 		note("a person finishes", c.Outcome == CycledMemberFinished)
 		note("a person returns to a board their own split made", c.ReEntry != nil && slices.Contains(c.NewBoards, *c.ReEntry))

@@ -40,32 +40,37 @@ func TestBoardParity_CatchesAWrongPolicy(t *testing.T) {
 	finishing := bottomBoards()
 	finishing.ReEntryEnabled = false
 	for name, tc := range map[string]struct {
+		part     string // what the first difference is in
 		settings BoardSettings
 		change   func(*BoardPolicy)
 	}{
-		"the newest board": {bottomBoards(), func(p *BoardPolicy) { p.Seats = boardBy(func(a, b *draftBoard) int { return byAge(b, a) }) }},
-		"the lowest number, not the oldest": {bottomBoards(), func(p *BoardPolicy) {
+		"the newest board": {"boards", bottomBoards(), func(p *BoardPolicy) { p.Seats = boardBy(func(a, b *draftBoard) int { return byAge(b, a) }) }},
+		"the lowest number, not the oldest": {"boards", bottomBoards(), func(p *BoardPolicy) {
 			p.Seats = boardBy(func(a, b *draftBoard) int { return cmp.Compare(a.seq, b.seq) })
 		}},
-		"a tie on created time goes to the ID": {bottomBoards(), func(p *BoardPolicy) {
+		"a tie on created time goes to the ID": {"boards", bottomBoards(), func(p *BoardPolicy) {
 			p.Seats = boardBy(func(a, b *draftBoard) int {
 				return cmp.Or(cmp.Compare(a.createdAt, b.createdAt), cmp.Compare(a.id, b.id))
 			})
 		}},
-		"bottom mode sits people with their sponsor":   {bottomBoards(), func(p *BoardPolicy) { p.Seats = sponsorBoard{} }},
-		"sponsor mode uses the oldest board":           {sponsorBoards(), func(p *BoardPolicy) { p.Seats = oldestBoard{} }},
-		"a joiner looks no further than their sponsor": {sponsorBoards(), func(p *BoardPolicy) { p.Seats = neverClimbs{p.Seats} }},
-		"a split deals people out in turn":             {bottomBoards(), func(p *BoardPolicy) { p.Split = dealtOut }},
-		"a split numbers its boards the other way": {bottomBoards(), func(p *BoardPolicy) {
+		"bottom mode sits people with their sponsor":   {"boards", bottomBoards(), func(p *BoardPolicy) { p.Seats = sponsorBoard{} }},
+		"sponsor mode uses the oldest board":           {"boards", sponsorBoards(), func(p *BoardPolicy) { p.Seats = oldestBoard{} }},
+		"a joiner looks no further than their sponsor": {"boards", sponsorBoards(), func(p *BoardPolicy) { p.Seats = neverClimbs{p.Seats} }},
+		"a split deals people out in turn":             {"boards", bottomBoards(), func(p *BoardPolicy) { p.Split = dealtOut }},
+		"a split numbers its boards the other way": {"boards", bottomBoards(), func(p *BoardPolicy) {
 			p.Split = func(people []string, width int) [][]string {
 				boards := splitUnderTheTop(people, width)
 				slices.Reverse(boards)
 				return boards
 			}
 		}},
-		"people finish when they should return": {bottomBoards(), func(p *BoardPolicy) { p.ReturnAfterCycle = false }},
-		"people return when they should finish": {finishing, func(p *BoardPolicy) { p.ReturnAfterCycle = true }},
-		"a chain goes one deeper":               {limited(bottomBoards()), func(p *BoardPolicy) { p.MaxCascadeDepth = 2 }},
+		"people finish when they should return": {"boards", bottomBoards(), func(p *BoardPolicy) { p.ReturnAfterCycle = false }},
+		"people return when they should finish": {"boards", finishing, func(p *BoardPolicy) { p.ReturnAfterCycle = true }},
+		"a chain goes one deeper":               {"boards", limited(bottomBoards()), func(p *BoardPolicy) { p.MaxCascadeDepth = 2 }},
+		"the last board can be dissolved":       {"code", bottomBoards(), func(p *BoardPolicy) { p.CheckDissolve = func(int) error { return nil } }},
+		"one of two boards cannot be dissolved": {"code", bottomBoards(), func(p *BoardPolicy) {
+			p.CheckDissolve = func(boards int) error { return keepTheLastBoard(boards - 1) }
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -74,7 +79,7 @@ func TestBoardParity_CatchesAWrongPolicy(t *testing.T) {
 				d, err := p.history(seed, 0)
 				require.NoError(t, err)
 				if d != "" {
-					require.Contains(t, d, ": boards:\n")
+					require.Contains(t, d, ": "+tc.part+":\n")
 					return
 				}
 			}

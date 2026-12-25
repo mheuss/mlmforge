@@ -356,6 +356,12 @@ func fixedBoardHistories() map[string]fixedBoardHistory {
 			[]testBoard{{0, 10, []int{2, 5, 6}}, {1, 20, []int{3, 7}}, {2, 30, []int{1}}, {3, 5, []int{8, 9}}}, joins(100, 4),
 			[]string{"#1[3 7 2]", "#2[1 8]", "#4[5]", "#5[6]", "#6[9]", "#7[4]"},
 			[]string{"#0 2 reentered #1", "#3 8 reentered #2"}},
+		"a compression goes through people in the order given": {
+			limited(bottomBoards(), 1), boardShape{2, 1}, underOne(), nil,
+			[]testBoard{{0, 10, []int{1, 2, 3}}, {1, 20, []int{4, 5, 6}}, {2, 1, []int{7, 8}}, {3, 2, []int{10, 11}}},
+			[]boardRequest{{op: boardCompress, people: users(10, 7), at: 100}},
+			[]string{"#4[2]", "#5[3]", "#6[5]", "#7[6]", "#8[11]", "#9[4]", "#10[8]", "#11[1]"},
+			[]string{"#0 1 reentered #2", "#1 4 reentered #3", "#3 10 reentered #4", "#2 7 reentered #4"}},
 		"a compression takes several people off": {
 			bottomBoards(), boardShape{2, 1}, underOne(), nil, nil,
 			append(joins(1000, 1, 2, 3), boardRequest{op: boardCompress, people: users(1, 7, 3, 1), at: 1010}),

@@ -247,6 +247,17 @@ func TestStructureResolver_ResolveRecordedChecksTheRecordedStructure(t *testing.
 	}
 }
 
+func TestStructureResolver_ResolveRecordedRefusesARecordWithNoLinkAtAll(t *testing.T) {
+	plan := planWith(config.StructureConfig{ID: firstPlanID, Name: "Team", Type: "unilevel"})
+
+	got, err := NewStructureResolver(NewMemoryStructureLinkStore()).ResolveRecorded(context.Background(), plan,
+		map[config.PlanStructureID]uuid.UUID{firstPlanID: firstTree})
+
+	require.NoError(t, err)
+	assert.Equal(t, []UnresolvedStructure{{PlanID: firstPlanID, Name: "Team",
+		Reason: "was recorded on saved structure " + firstTree.String() + " and has no link to it"}}, got.Unresolved())
+}
+
 func TestStructureResolver_ResolveRecordedKeepsTheCauseOfAFailedHistoryRead(t *testing.T) {
 	links := NewMemoryStructureLinkStore()
 	mustLink(t, links, linkTo(firstPlanID, firstTree))

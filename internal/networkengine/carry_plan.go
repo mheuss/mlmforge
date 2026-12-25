@@ -61,9 +61,10 @@ type UndecidedCarry struct {
 	Name   string
 	// CarriedOn is the saved structure the volume was carried on.
 	CarriedOn uuid.UUID
-	// RunUses is the saved structure the run will use. It is all zeros when the
-	// plan no longer has the plan structure.
-	RunUses uuid.UUID
+	// RunUses is the saved structure the run will use, and RunUsesKind is its
+	// kind. They are zero when the run's set does not have the plan structure.
+	RunUses     uuid.UUID
+	RunUsesKind SavedKind
 	// Positions counts the positions that hold volume.
 	Positions int
 	Allowed   []CarryChoice
@@ -77,9 +78,9 @@ type CarryChoiceNeededError struct {
 func (e *CarryChoiceNeededError) Error() string {
 	problems := make([]string, len(e.Undecided))
 	for i, u := range e.Undecided {
-		uses := "the plan does not have it"
+		uses := "the run's set does not have it"
 		if u.RunUses != uuid.Nil {
-			uses = fmt.Sprintf("the run uses saved structure %s", u.RunUses)
+			uses = fmt.Sprintf("the run uses saved structure %s (%s)", u.RunUses, u.RunUsesKind)
 		}
 		choices := make([]string, len(u.Allowed))
 		for j, c := range u.Allowed {
@@ -113,8 +114,12 @@ func PlanCarry(in CarryInputs) (CarryPlan, error) {
 			return CarryPlan{}, fmt.Errorf("plan the carried volume: two entries have the plan structure ID %q", c.PlanStructureID)
 		}
 		seen[c.PlanStructureID] = true
-		serving, inPlan := in.Structures.Resolved().Get(c.PlanStructureID)
-		if inPlan && serving.SavedID == c.SavedStructureID {
+		serving, inSet := in.Structures.Resolved().Get(c.PlanStructureID)
+		if inSet && serving.SavedID == c.SavedStructureID {
+			if serving.SavedKind != SavedBinaryTree {
+				return CarryPlan{}, fmt.Errorf("plan the carried volume: plan structure %q carries leg volume on saved structure %s, which the run's set gives as a %s",
+					c.PlanStructureID, serving.SavedID, serving.SavedKind)
+			}
 			plan.use[c.PlanStructureID] = maps.Clone(c.Legs)
 			continue
 		}
@@ -123,13 +128,17 @@ func PlanCarry(in CarryInputs) (CarryPlan, error) {
 			continue
 		}
 		allowed := []CarryChoice{CarryDrop}
-		if inPlan && serving.SavedKind == SavedBinaryTree {
+		if inSet && serving.SavedKind == SavedBinaryTree {
 			allowed = []CarryChoice{CarryKeep, CarryDrop}
 		}
 		choice := in.Choices[c.PlanStructureID]
 		if !slices.Contains(allowed, choice) {
-			undecided = append(undecided, UndecidedCarry{PlanID: c.PlanStructureID, Name: c.Name, CarriedOn: c.SavedStructureID,
-				RunUses: serving.SavedID, Positions: len(c.Legs), Allowed: allowed})
+			name := c.Name
+			if inSet {
+				name = serving.Name
+			}
+			undecided = append(undecided, UndecidedCarry{PlanID: c.PlanStructureID, Name: name, CarriedOn: c.SavedStructureID,
+				RunUses: serving.SavedID, RunUsesKind: serving.SavedKind, Positions: len(c.Legs), Allowed: allowed})
 			continue
 		}
 		if choice == CarryKeep {

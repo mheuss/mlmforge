@@ -96,9 +96,9 @@ func TestCarryForwardFixtureCarriesVersionAndKind(t *testing.T) {
 	if len(parsed.Structures) == 0 {
 		t.Fatal("fixture holds no structures")
 	}
-	for name, entry := range parsed.Structures {
+	for id, entry := range parsed.Structures {
 		if entry.Kind != "binary_legs" {
-			t.Errorf("structure %q kind = %q, want %q", name, entry.Kind, "binary_legs")
+			t.Errorf("structure %q kind = %q, want %q", id, entry.Kind, "binary_legs")
 		}
 	}
 }
@@ -253,6 +253,16 @@ func TestParseCarryForwardWithNoInputReturnsNil(t *testing.T) {
 		if got != nil {
 			t.Fatalf("ParseCarryForward(%q) = %v, want nil", raw, got)
 		}
+	}
+}
+
+func TestParseCarryForwardWithNoStructuresReturnsAnEmptyList(t *testing.T) {
+	got, err := ParseCarryForward(json.RawMessage(`{"v":2,"structures":{}}`))
+	if err != nil {
+		t.Fatalf("ParseCarryForward: %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Fatalf("ParseCarryForward = %#v, want an empty list that is not nil", got)
 	}
 }
 

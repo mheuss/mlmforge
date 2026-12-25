@@ -116,12 +116,14 @@ func TestPlanCarry_ListsEveryChoiceItNeeds(t *testing.T) {
 	removed.PlanStructureID, removed.Name = thirdPlanID, "Old"
 	in := CarryInputs{
 		Carried: []CarriedVolume{removed, retyped, carriedOn(firstTree)},
-		Structures: runOn(t, pairsOn(firstPlanID, "Pairs", secondTree),
+		Structures: runOn(t, pairsOn(firstPlanID, "Renamed", secondTree),
 			ResolvedStructure{PlanID: secondPlanID, Name: "Team", SavedID: secondTree, SavedKind: SavedUnilevelTree}),
 	}
-	moved := UndecidedCarry{PlanID: firstPlanID, Name: "Pairs", CarriedOn: firstTree, RunUses: secondTree, Positions: 2, Allowed: []CarryChoice{CarryKeep, CarryDrop}}
+	moved := UndecidedCarry{PlanID: firstPlanID, Name: "Renamed", CarriedOn: firstTree, RunUses: secondTree, RunUsesKind: SavedBinaryTree,
+		Positions: 2, Allowed: []CarryChoice{CarryKeep, CarryDrop}}
 	dropOnly := []UndecidedCarry{
-		{PlanID: secondPlanID, Name: "Team", CarriedOn: firstTree, RunUses: secondTree, Positions: 2, Allowed: []CarryChoice{CarryDrop}},
+		{PlanID: secondPlanID, Name: "Team", CarriedOn: firstTree, RunUses: secondTree, RunUsesKind: SavedUnilevelTree,
+			Positions: 2, Allowed: []CarryChoice{CarryDrop}},
 		{PlanID: thirdPlanID, Name: "Old", CarriedOn: firstTree, Positions: 2, Allowed: []CarryChoice{CarryDrop}},
 	}
 
@@ -131,9 +133,9 @@ func TestPlanCarry_ListsEveryChoiceItNeeds(t *testing.T) {
 	require.ErrorAs(t, err, &needed)
 	assert.Equal(t, append([]UndecidedCarry{moved}, dropOnly...), needed.Undecided)
 	carries := " carries volume for 2 positions of saved structure " + firstTree.String() + " and "
-	uses := "the run uses saved structure " + secondTree.String() + ", choose "
-	assert.EqualError(t, err, `carried volume needs a choice: "Pairs" (`+string(firstPlanID)+`)`+carries+uses+`keep or drop; `+
-		`"Team" (`+string(secondPlanID)+`)`+carries+uses+`drop; "Old" (`+string(thirdPlanID)+`)`+carries+`the plan does not have it, choose drop`)
+	uses := "the run uses saved structure " + secondTree.String()
+	assert.EqualError(t, err, `carried volume needs a choice: "Renamed" (`+string(firstPlanID)+`)`+carries+uses+` (binary_tree), choose keep or drop; `+
+		`"Team" (`+string(secondPlanID)+`)`+carries+uses+` (unilevel_tree), choose drop; "Old" (`+string(thirdPlanID)+`)`+carries+`the run's set does not have it, choose drop`)
 
 	in.Held = map[uuid.UUID][]string{secondTree: {firstPosition}}
 	in.Choices = map[config.PlanStructureID]CarryChoice{firstPlanID: CarryKeep, secondPlanID: CarryKeep, thirdPlanID: CarryKeep}
@@ -145,6 +147,7 @@ func TestPlanCarry_ListsEveryChoiceItNeeds(t *testing.T) {
 	got, err := PlanCarry(in)
 	require.NoError(t, err)
 	assert.Len(t, got.decided, 3)
+	assert.Equal(t, "Pairs", got.decided[firstPlanID].NotUsed.Name, "the volume not used keeps the name it was saved with")
 	assert.Empty(t, got.use)
 }
 
@@ -232,6 +235,21 @@ func TestPlanCarry_RefusesInputItCannotActOn(t *testing.T) {
 			got, err := PlanCarry(tc.in)
 
 			require.ErrorContains(t, err, "plan the carried volume: "+tc.want)
+			assert.Empty(t, got)
+		})
+	}
+}
+
+func TestPlanCarry_RefusesVolumeOnASavedStructureOfAnotherKind(t *testing.T) {
+	run := runOn(t, ResolvedStructure{PlanID: firstPlanID, Name: "Pairs", SavedID: firstTree, SavedKind: SavedUnilevelTree})
+	empty := carriedOn(firstTree)
+	empty.Legs = map[string]LegVolumesDTO{firstPosition: legs("0", "0")}
+	for name, carried := range map[string]CarriedVolume{"with volume": carriedOn(firstTree), "with none": empty} {
+		t.Run(name, func(t *testing.T) {
+			got, err := PlanCarry(CarryInputs{Carried: []CarriedVolume{carried}, Structures: run})
+
+			require.EqualError(t, err, `plan the carried volume: plan structure "`+string(firstPlanID)+
+				`" carries leg volume on saved structure `+firstTree.String()+", which the run's set gives as a unilevel_tree")
 			assert.Empty(t, got)
 		})
 	}

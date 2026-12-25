@@ -28,7 +28,8 @@
 
 ### Principles
 
-- All user-facing strings must be externalized
+- All user-facing strings in the web interface must be externalized
+- The CLI is English only. Its strings are not externalized
 - Avoid concatenating translated strings. Use interpolation
 - Support RTL layouts where applicable
 - Use locale-aware formatting for dates, numbers, and currency

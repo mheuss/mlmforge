@@ -10,8 +10,8 @@ use common::{
     uuid_from_index,
 };
 use network_engine::commission::{
-    CalculationError, DistributorSnapshot, VolumeSource, calculate_generation, calculate_matrix,
-    calculate_stairstep, calculate_streamline, calculate_unilevel,
+    CalculationError, DistributorSnapshot, VolumeSource, WalkKind, calculate_generation,
+    calculate_matrix, calculate_stairstep, calculate_streamline, calculate_unilevel,
 };
 use network_engine::config::stairstep::{BreakawayGenerationConfig, OverrideStrategy};
 use network_engine::config::streamline::{
@@ -165,6 +165,32 @@ fn same_rank_generation_counts_walks_with_no_steps() {
     assert!(result.walks.iter().all(|w| w.steps.is_empty()));
 
     let refusal = calculate(&purchases(0, 100_001))
+        .map(|r| r.walks.len())
+        .unwrap_err();
+    assert_eq!(refusal, ONE_RECORD_OVER);
+}
+
+#[test]
+fn generation_counts_its_level_and_generation_walks_together() {
+    let (mut plan, mut structure) = build_same_rank_generation_plan(3);
+    let (_, unilevel) = build_unilevel_plan(5);
+    structure.level_commission = Some(unilevel.level_commission);
+    structure.level_commissions_enabled = true;
+    plan.structures = vec![StructureConfig::Generation(structure.clone())];
+    let tree = chain(3);
+    let snapshots = ranked(&["director", "silver", "associate"]);
+    let calculate = |volume: &[VolumeSource]| {
+        let identity = test_plan_identity();
+        calculate_generation(&tree, &plan, &structure, &snapshots, volume, &identity)
+    };
+
+    // Each purchase makes one level walk and one generation walk per rank.
+    let result = calculate(&purchases(0, 75_000)).unwrap();
+    let count = |kind| result.walks.iter().filter(|w| w.kind == kind).count();
+    assert_eq!(count(WalkKind::Level), 75_000);
+    assert_eq!(count(WalkKind::Generation), 225_000);
+
+    let refusal = calculate(&purchases(0, 75_001))
         .map(|r| r.walks.len())
         .unwrap_err();
     assert_eq!(refusal, ONE_RECORD_OVER);

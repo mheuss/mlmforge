@@ -1536,7 +1536,7 @@ mod tests {
         }
     }
 
-    /// Three eligible nodes in a chain, source at the bottom. Reused by the
+    /// Eligible nodes in a chain, source at the bottom. Reused by the
     /// walk-collection tests below so they differ only in what they assert.
     fn eligible_chain(depth: u8) -> (UnilevelTree, HashMap<Uuid, DistributorSnapshot>) {
         let mut tree = UnilevelTree::new();

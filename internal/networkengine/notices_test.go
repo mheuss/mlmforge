@@ -470,8 +470,11 @@ func TestNoticeReader_KnowsEveryEventTypeOfThePackage(t *testing.T) {
 		t.Run(eventType, func(t *testing.T) {
 			e := last
 			e.Type, e.Payload = eventType, []byte(`{}`)
-			if strings.HasPrefix(eventType, "placement.") {
+			switch {
+			case strings.HasPrefix(eventType, "placement."):
 				e.Stream = RefusalStreamName(writerTree)
+			case strings.HasPrefix(eventType, "streamline."):
+				e.Stream = StreamlineStreamName(writerTree)
 			}
 
 			_, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(), e)
@@ -479,6 +482,23 @@ func TestNoticeReader_KnowsEveryEventTypeOfThePackage(t *testing.T) {
 			require.NoError(t, err, "decide what notice this event type gives, or that it gives none")
 		})
 	}
+}
+
+func TestNoticeReader_StreamlineEventsGiveNoNotices(t *testing.T) {
+	tree := noticeTree(t)
+	for eventType, stream := range map[string]string{
+		EventTypeStreamlineCreated:       StreamlineStreamName(writerTree),
+		EventTypeStreamlineChanged:       StreamlineStreamName(writerTree),
+		EventTypeStreamlineEventRejected: StreamlineStreamName(writerTree),
+		EventTypeStreamlineJoinRefused:   StreamlineRefusalStreamName(writerTree),
+	} {
+		assert.Empty(t, noticesOf(t, tree, platform.Event{Stream: stream, Type: eventType, Version: 9, Payload: []byte(`{}`)}), eventType)
+	}
+
+	_, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(),
+		platform.Event{ID: "e", Stream: StreamlineStreamName(writerTree), Type: "streamline.renamed"})
+
+	require.ErrorContains(t, err, `the notice reader knows no event type "streamline.renamed" in this stream`)
 }
 
 func TestNoticeReader_AnOldRemovalGivesNoNotice(t *testing.T) {

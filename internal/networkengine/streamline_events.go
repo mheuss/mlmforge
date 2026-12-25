@@ -1,0 +1,198 @@
+package networkengine
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/mlmforge/mlmforge/internal/config"
+	"github.com/mlmforge/mlmforge/internal/platform"
+)
+
+// Streamline event types.
+const (
+	EventTypeStreamlineCreated       = "streamline.created"
+	EventTypeStreamlineChanged       = "streamline.changed"
+	EventTypeStreamlineEventRejected = "streamline.event_rejected"
+	EventTypeStreamlineJoinRefused   = "streamline.join_refused"
+)
+
+// streamlineNoun is the word messages use for a streamline.
+const streamlineNoun structureNoun = "streamline"
+
+// streamlineSnapshotType is the type a streamline's snapshots record.
+const streamlineSnapshotType = "streamline"
+
+// StreamlineStreamName returns the name of a streamline's event stream.
+func StreamlineStreamName(structureID string) string { return streamlineNoun.stream(structureID) }
+
+// StreamlineRefusalStreamName returns the name of the stream a streamline's refusals are stored on.
+func StreamlineRefusalStreamName(structureID string) string {
+	return "streamline_refusal-" + structureID
+}
+
+// streamlineSchema is the schema number created and changed payloads carry.
+const streamlineSchema = 1
+
+// Operations a streamline payload names.
+const (
+	StreamlineOperationJoin         = "join"
+	StreamlineOperationRemove       = "remove"
+	StreamlineOperationSetAllowance = "set_allowance"
+)
+
+// StreamlineCreatedPayload is the payload of a streamline.created event.
+type StreamlineCreatedPayload struct {
+	Schema                 int                     `json:"schema"`
+	StructureID            string                  `json:"structure_id"`
+	AssignmentMode         config.AssignmentMode   `json:"assignment_mode"`
+	EnrollmentStreamChoice *bool                   `json:"enrollment_stream_choice"` // nil when the event leaves it out
+	FreezeOnDemotion       config.FreezeOnDemotion `json:"freeze_on_demotion"`
+	CreatedAt              time.Time               `json:"created_at"`
+}
+
+// StreamlineChangedPayload is the payload of a streamline.changed event. Replay
+// reads its steps, and ignores Policy and Request.
+type StreamlineChangedPayload struct {
+	Schema      int                     `json:"schema"`
+	StructureID string                  `json:"structure_id"`
+	ChangedAt   time.Time               `json:"changed_at"` // when the change takes effect; for a join, its enrollment time
+	Policy      string                  `json:"policy"`
+	Steps       []StreamStep            `json:"steps"`
+	Request     StreamlineChangeRequest `json:"request"`
+}
+
+// StreamlineChangeRequest is what the caller asked for.
+type StreamlineChangeRequest struct {
+	Operation string  `json:"operation"`
+	UserID    string  `json:"user_id"`
+	SponsorID string  `json:"sponsor_id,omitempty"` // the sponsor a join names
+	StreamID  *uint32 `json:"stream_id,omitempty"`  // the stream a join chooses
+	Total     *uint32 `json:"total,omitempty"`      // the total an allowance asks for
+}
+
+// StreamlineEventRejectedPayload is the payload of a streamline.event_rejected
+// event. It names the event before it in the stream.
+type StreamlineEventRejectedPayload struct {
+	StructureID     string `json:"structure_id"`
+	RejectedEventID string `json:"rejected_event_id"`
+	RejectedVersion int64  `json:"rejected_version"`
+	RejectedType    string `json:"rejected_type"`
+	Reason          string `json:"reason"`
+}
+
+// StreamlineJoinRefusedPayload is the payload of a streamline.join_refused event.
+type StreamlineJoinRefusedPayload struct {
+	StructureID string    `json:"structure_id"`
+	UserID      string    `json:"user_id"`
+	SponsorID   string    `json:"sponsor_id"`
+	EnrolledAt  time.Time `json:"enrolled_at"`
+	Operation   string    `json:"operation"`
+	Code        string    `json:"code"`
+	Message     string    `json:"message"`
+}
+
+// settings returns the settings the event records.
+func (p StreamlineCreatedPayload) settings() StreamlineSettings {
+	return StreamlineSettings{AssignmentMode: p.AssignmentMode, EnrollmentStreamChoice: *p.EnrollmentStreamChoice,
+		FreezeOnDemotion: p.FreezeOnDemotion}
+}
+
+// readStreamlineCreated decodes a created event, and refuses one that is not
+// version 1 of its own stream or does not record settings this code knows.
+func readStreamlineCreated(ev platform.Event) (StreamlineCreatedPayload, error) {
+	var p StreamlineCreatedPayload
+	if err := decodeStreamlineEvent(ev, &p, &p.StructureID); err != nil {
+		return p, err
+	}
+	var problem error
+	switch {
+	case ev.Version != 1:
+		problem = fmt.Errorf("is at version %d, not 1", ev.Version)
+	case p.Schema != streamlineSchema:
+		problem = fmt.Errorf("has schema %d, not %d", p.Schema, streamlineSchema)
+	case p.EnrollmentStreamChoice == nil:
+		problem = errors.New("has no enrollment_stream_choice")
+	case p.CreatedAt.IsZero():
+		problem = errors.New("has no created_at")
+	default:
+		_, problem = resolveStreamlinePolicy(p.settings())
+	}
+	if problem != nil {
+		return p, fmt.Errorf("event %s (%s) %w", ev.ID, ev.Type, problem)
+	}
+	return p, nil
+}
+
+// readStreamlineChanged decodes a changed event, and refuses one that names
+// another streamline, has no steps, or carries an ID that is not a canonical
+// UUID. It leaves Policy and Request empty.
+func readStreamlineChanged(ev platform.Event) (StreamlineChangedPayload, error) {
+	var p StreamlineChangedPayload
+	// Policy and Request stay undecoded, so no value of theirs can stop a replay.
+	stored := struct {
+		*StreamlineChangedPayload
+		Policy  json.RawMessage `json:"policy"`
+		Request json.RawMessage `json:"request"`
+	}{StreamlineChangedPayload: &p}
+	if err := decodeStreamlineEvent(ev, &stored, &p.StructureID); err != nil {
+		return p, err
+	}
+	switch {
+	case p.Schema != streamlineSchema:
+		return p, fmt.Errorf("event %s (%s) has schema %d, not %d", ev.ID, ev.Type, p.Schema, streamlineSchema)
+	case len(p.Steps) == 0:
+		return p, fmt.Errorf("event %s (%s) has no steps", ev.ID, ev.Type)
+	}
+	for i, step := range p.Steps {
+		if id, bad := malformedStepID(step); bad {
+			return p, fmt.Errorf("event %s (%s) step %d (%s) names %q, which is not a canonical UUID", ev.ID, ev.Type, i, step.Kind, id)
+		}
+	}
+	return p, nil
+}
+
+// malformedStepID returns the first ID in step that is not a canonical UUID.
+func malformedStepID(step StreamStep) (string, bool) {
+	ids := slices.Clone(step.UserIDs)
+	if step.Kind == StreamStepJoin || step.Kind == StreamStepLeave {
+		ids = append(ids, step.UserID)
+	}
+	for _, id := range []*string{step.SponsorID, step.OwnerID} {
+		if id != nil {
+			ids = append(ids, *id)
+		}
+	}
+	for _, id := range ids {
+		if canonical, ok := platform.CanonicalUUID(id); !ok || canonical != id {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+// rejected returns the event the rejection names.
+func (p StreamlineEventRejectedPayload) rejected() rejectedEvent {
+	return rejectedEvent{id: p.RejectedEventID, version: p.RejectedVersion, eventType: p.RejectedType}
+}
+
+// readStreamlineRejection decodes a rejection, and refuses one that names another streamline.
+func readStreamlineRejection(ev platform.Event) (StreamlineEventRejectedPayload, error) {
+	var p StreamlineEventRejectedPayload
+	err := decodeStreamlineEvent(ev, &p, &p.StructureID)
+	return p, err
+}
+
+// decodeStreamlineEvent decodes ev into payload, and refuses it when structureID
+// then names a streamline other than the one whose stream holds ev.
+func decodeStreamlineEvent(ev platform.Event, payload any, structureID *string) error {
+	if err := json.Unmarshal(ev.Payload, payload); err != nil {
+		return fmt.Errorf("unmarshal the payload of event %s (%s): %w", ev.ID, ev.Type, err)
+	}
+	if StreamlineStreamName(*structureID) != ev.Stream {
+		return fmt.Errorf("event %s (%s) in stream %s names structure_id %q", ev.ID, ev.Type, ev.Stream, *structureID)
+	}
+	return nil
+}

@@ -185,7 +185,7 @@ type stepProjection struct {
 }
 
 const (
-	// A person can leave and join again in one event. The second join takes over
+	// A person can join, leave and join again in one event. The second join takes over
 	// the row the first one wrote.
 	addMemberSQL = `INSERT INTO streamline_members AS m (structure_id, user_id, joined_version, sponsor_id, joined_at)
 		 VALUES ($1, $2, $3, $4, $5)

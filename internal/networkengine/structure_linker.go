@@ -8,8 +8,7 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// StructureLinker links plan structures to saved structures. It reads what each
-// saved structure is from the structure's own events.
+// StructureLinker links plan structures to saved structures.
 type StructureLinker struct {
 	links  StructureLinkStore
 	events platform.EventStore

@@ -587,13 +587,13 @@ Built now:
 **Decision:** The Network Engine's Go code owns the link. The table `structure_links` holds one row per link. A row has the plan structure ID, the saved structure's UUID and kind, who made the link, when, and why.
 
 - The Rust worker keeps no links. Each calculation and rank request names the saved structure and the plan structure.
-- The link is not written in the plan. A plan is written before its tree exists. An archived plan cannot change.
-- The table is relational and not event-sourced. Design rationale 027 requires commission data to outlive event retention.
+- The plan does not hold the link. Authors write a plan before its tree exists. An archived plan cannot change.
+- The table is relational and not event-sourced. `content/design-rationale/027-provenance-as-primary-data.md` requires commission data to outlive event retention.
 
 **Consequences:**
-- A link is replaced and never removed. The old row keeps its end time. The new row points to it.
+- A new link can replace an old one. Nothing removes a link. The old row keeps its end time. The new row points to it.
 - Two plan structures may use one saved structure. The plan's settings decide which ones pay there.
-- `StructureLinker` reads what a saved structure is from its events. The kind is stored on the link. A saved structure never changes kind.
+- `StructureLinker` reads what a saved structure is from its events. The link stores the kind. A saved structure never changes kind.
 - `StructureResolver` finds the saved structure for each structure of a plan. It refuses a kind that the plan structure's type cannot use.
 - **A pay run takes its set from `ForRun`, and never from `Linked()`.** Both return the same type. `Linked()` can leave out a structure. A run that skips the missing entries pays the rest and reports no error.
 - Rank evaluation takes `Linked()`.

@@ -529,10 +529,10 @@ holds the row. If that transaction sets `ended_at` and commits, the waiting
 statement checks its condition again and skips the row. It does not look for the
 row that took its place. It returns nothing, as if the row had never been there.
 
-`ReplaceLink` met this. The second of two callers got no active link, although
-one existed. Queue on a row that keeps matching. Then read the active row in a
-second statement, which sees what the first caller committed. Pin READ COMMITTED
-for both. Under REPEATABLE READ the waiting statement raises `40001`.
+`ReplaceLink` met this. The second of two callers got no active link. One did
+exist. Queue on a row that keeps matching. Then read the active row in a second
+statement. That statement sees what the first caller committed. Pin READ
+COMMITTED for both. Under REPEATABLE READ the waiting statement raises `40001`.
 
 ## A test of an isolation pin needs a pool that defaults to the other level
 

@@ -1823,7 +1823,7 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 **Added:** Unreleased (MLM-774)
 **Files:** `internal/networkengine/structure_linker.go`, `internal/networkengine/structure_resolver.go`, `internal/networkengine/structure_link_store.go`, `migrations/000018_create_structure_links.up.sql`
 
-**Problem:** A plan says how each structure pays, but not which saved tree holds its people.
+**Problem:** A plan says how each structure pays. It does not say which saved tree holds its people.
 
 **Solution:** `StructureLinker` stores a link from a plan structure's ID to a saved tree's UUID, with a person and a reason. `StructureResolver` reads the links for a plan and returns the `ResolvedStructures` that the pay and rank calls take.
 
@@ -1863,12 +1863,12 @@ return savePay(result) // the caller's own step
 **Notes:**
 - **A pay run never uses `Linked()`.** It can leave out a structure. A run that skips the missing entries pays the rest and reports no error.
 - The worker must already hold the plan and every tree a call reads. `Resolve` loads neither.
-- A rename keeps the link, because the plan structure's `id` stays. A new `id` has no link, even when it takes an old name.
+- A rename keeps the link, because the plan structure's `id` stays. A structure with a new `id` has no link, even when it takes an old name.
 - Two plans that share an `id` share its link. Give a copied plan new IDs (UC-NET-050).
 - `Link` answers a repeat with the link that is there. It refuses another saved tree with a `*LinkExistsError`.
 - `ReplaceLink` needs the UUID it expects to replace. Read a `*LinkChangedError` before asking again. Someone else may have replaced the link.
-- A replaced link is kept. `LinkHistory` returns every link, oldest first.
+- The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
 - Nothing checks carried volume or an earlier run against a replaced link yet (MLM-774).
-- A plan structure's type can change while its tree can still serve it, such as from unilevel to stairstep. `ForRun` refuses the plan otherwise.
-- Streamlines and boards cannot be linked yet.
+- A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
+- `StructureLinker` cannot link streamlines or boards yet.
 - Related: UC-NET-050.

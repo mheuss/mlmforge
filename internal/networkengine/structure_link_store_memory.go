@@ -12,7 +12,7 @@ import (
 
 var _ StructureLinkStore = (*MemoryStructureLinkStore)(nil)
 
-// MemoryStructureLinkStore is an in-memory StructureLinkStore for tests.
+// MemoryStructureLinkStore is an in-memory StructureLinkStore.
 type MemoryStructureLinkStore struct {
 	mu sync.RWMutex
 	// links holds each plan structure's links, oldest first. The last is active.

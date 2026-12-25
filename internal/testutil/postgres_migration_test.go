@@ -632,7 +632,7 @@ func TestMigrations_StructureLinksDownUp(t *testing.T) {
 			WHERE table_schema = 'public' AND table_name = 'structure_links'`)
 	}
 
-	require.True(t, tableExists(), "table present at head")
+	require.True(t, tableExists(), "table absent at head")
 	require.NoError(t, m.Migrate(17), "migrate down to version 17 (drops 000018)")
 	require.False(t, tableExists(), "table present after migrating down to 17")
 	require.NoError(t, m.Migrate(18), "migrate back up to version 18")

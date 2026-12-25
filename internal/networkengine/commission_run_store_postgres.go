@@ -50,6 +50,11 @@ const latestRunSQL = `SELECT ` + runColumns + `
                       WHERE period_id = $1
                       ORDER BY run_number DESC LIMIT 1`
 
+const runBeforeSQL = `SELECT ` + runColumns + `
+                      FROM commission_runs
+                      WHERE run_number < $1
+                      ORDER BY period_id = $2 DESC, run_number DESC LIMIT 1`
+
 const runStructuresSQL = `SELECT plan_structure_id, name, saved_structure_id, saved_kind, carried_choice, carried_not_used
                           FROM commission_run_structures
                           WHERE run_id = $1
@@ -60,9 +65,11 @@ const runStructuresSQL = `SELECT plan_structure_id, name, saved_structure_id, sa
 const structureUseColumns = `s.run_id, s.plan_structure_id, s.name, s.saved_structure_id, s.carried_choice,
                              s.carried_not_used->>'saved_structure_id'`
 
-const structureUseSQL = `SELECT ` + structureUseColumns + `
-                         FROM commission_run_structures s
-                         WHERE s.run_id = $1 AND s.plan_structure_id = $2`
+const runUsesSQL = `SELECT ` + structureUseColumns + `
+                    FROM commission_run_structures s
+                    WHERE s.run_id = $1`
+
+const structureUseSQL = runUsesSQL + ` AND s.plan_structure_id = $2`
 
 const periodStructuresSQL = `SELECT ` + structureUseColumns + `
                              FROM commission_run_structures s
@@ -168,8 +175,8 @@ func insertRun(ctx context.Context, tx pgx.Tx, periodID, planHash string, struct
 }
 
 // optionalRun reads one run, or nil when the query matches none.
-func optionalRun(ctx context.Context, db runReader, sql string, arg any) (*CommissionRun, error) {
-	run, err := scanCommissionRun(db.QueryRow(ctx, sql, arg))
+func optionalRun(ctx context.Context, db runReader, sql string, args ...any) (*CommissionRun, error) {
+	run, err := scanCommissionRun(db.QueryRow(ctx, sql, args...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -191,6 +198,30 @@ func (s *PostgresCommissionRunStore) GetRunStructures(ctx context.Context, runID
 		return nil, err
 	}
 	return readRunStructures(ctx, s.pool, runID)
+}
+
+// NameMoves returns the structure names that moved to another plan structure ID.
+func (s *PostgresCommissionRunStore) NameMoves(ctx context.Context, runID uuid.UUID) ([]NameMove, error) {
+	run, err := s.GetRun(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	before, err := optionalRun(ctx, s.pool, runBeforeSQL, run.RunNumber, run.PeriodID)
+	if err != nil {
+		return nil, fmt.Errorf("get the run before commission run %s: %w", runID, err)
+	}
+	if before == nil {
+		return nil, nil
+	}
+	was, err := readStructureUses(ctx, s.pool, runUsesSQL, before.ID)
+	if err != nil {
+		return nil, fmt.Errorf("get structures of commission run %s: %w", before.ID, err)
+	}
+	now, err := readStructureUses(ctx, s.pool, runUsesSQL, runID)
+	if err != nil {
+		return nil, fmt.Errorf("get structures of commission run %s: %w", runID, err)
+	}
+	return nameMoves(was, now), nil
 }
 
 func readRunStructures(ctx context.Context, db runReader, runID uuid.UUID) ([]RunStructure, error) {
@@ -228,6 +259,18 @@ func readLastUses(ctx context.Context, db runReader, periodID string) (Structure
 		return nil, fmt.Errorf("get structures of the commission runs of period %q: %w", periodID, err)
 	}
 	return uses, nil
+}
+
+// readStructureUses reads the rows of a query for structureUseColumns.
+func readStructureUses(ctx context.Context, db runReader, sql string, args ...any) ([]RunStructure, error) {
+	rows, err := db.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (RunStructure, error) {
+		_, structure, err := scanStructureUse(row)
+		return structure, err
+	})
 }
 
 // scanStructureUse reads structureUseColumns. It returns the run's ID, and a
@@ -558,14 +601,7 @@ func (s *PostgresCommissionRunStore) SaveResults(ctx context.Context, runID uuid
 		return &RunNotRunningError{RunID: runID, Status: status}
 	}
 
-	rows, err := tx.Query(ctx, structureUseSQL, runID, id)
-	if err != nil {
-		return fmt.Errorf("save commission results: get structure %s: %w", planID, err)
-	}
-	structures, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (RunStructure, error) {
-		_, structure, err := scanStructureUse(row)
-		return structure, err
-	})
+	structures, err := readStructureUses(ctx, tx, structureUseSQL, runID, id)
 	if err != nil {
 		return fmt.Errorf("save commission results: get structure %s: %w", planID, err)
 	}

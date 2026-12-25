@@ -283,6 +283,26 @@ func (s *MemoryCommissionRunStore) GetRunStructures(_ context.Context, runID uui
 	return copyRunStructures(s.structures[runID]), nil
 }
 
+func (s *MemoryCommissionRunStore) NameMoves(_ context.Context, runID uuid.UUID) ([]NameMove, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	run, ok := s.runs[runID]
+	if !ok {
+		return nil, &RunNotFoundError{RunID: runID}
+	}
+	before := s.newestRunLocked(func(r *CommissionRun) bool {
+		return r.PeriodID == run.PeriodID && r.RunNumber < run.RunNumber
+	})
+	if before == nil {
+		before = s.newestRunLocked(func(r *CommissionRun) bool { return r.RunNumber < run.RunNumber })
+	}
+	if before == nil {
+		return nil, nil
+	}
+	return nameMoves(s.structures[before.ID], s.structures[runID]), nil
+}
+
 // copyRun returns a caller-owned copy. The struct copy alone is not enough:
 // every reference field would stay aliased to store state, letting a caller
 // write through a returned value and silently change what the store hands

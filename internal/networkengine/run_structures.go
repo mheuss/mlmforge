@@ -167,6 +167,32 @@ func runStructureRows(in RunInputs) ([]RunStructure, error) {
 	return rows, nil
 }
 
+// NameMove is a structure name that stands for another plan structure than it did
+// in the run before.
+type NameMove struct {
+	Name   string
+	Before config.PlanStructureID
+	Now    config.PlanStructureID
+}
+
+// nameMoves compares the rows of two runs, and returns moves in name order.
+func nameMoves(before, now []RunStructure) []NameMove {
+	was := map[string]config.PlanStructureID{}
+	for _, s := range before {
+		if !s.Removed() {
+			was[s.Name] = s.PlanID
+		}
+	}
+	var moves []NameMove
+	for _, s := range now {
+		if id, ok := was[s.Name]; ok && id != s.PlanID && !s.Removed() {
+			moves = append(moves, NameMove{Name: s.Name, Before: id, Now: s.PlanID})
+		}
+	}
+	slices.SortFunc(moves, func(a, b NameMove) int { return cmp.Compare(a.Name, b.Name) })
+	return moves
+}
+
 // structureForResults returns the name that a run's rows hold for a plan
 // structure, and refuses one that the run did not pay.
 func structureForResults(runID uuid.UUID, rows []RunStructure, id config.PlanStructureID) (string, error) {

@@ -119,7 +119,7 @@ func TestPostgresCreateRun_AnEmptyLatestRunIsRefusedAfterARecordedOne(t *testing
 	assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: empty, NothingRecorded: true}, err)
 }
 
-func TestPostgresRunStore_SavesAndReplacesWithoutReadingCarriedPositions(t *testing.T) {
+func TestPostgresRunStore_UsesARunWithoutReadingCarriedPositions(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
@@ -137,7 +137,9 @@ func TestPostgresRunStore_SavesAndReplacesWithoutReadingCarriedPositions(t *test
 
 	require.NoError(t, store.SaveResults(ctx, run, firstPlanID, nil))
 	require.ErrorContains(t, store.SaveResults(ctx, run, secondPlanID, nil), "records only dropped volume")
-	_, err = store.ReplaceRun(ctx, run, in)
+	next, err := store.ReplaceRun(ctx, run, in)
+	require.NoError(t, err)
+	_, err = store.NameMoves(ctx, next)
 	assert.NoError(t, err)
 }
 

@@ -78,6 +78,20 @@ func dropsAndKeeps(t *testing.T) RunInputs {
 	return RunInputs{PlanHash: validHash, Structures: set, Carry: carry}
 }
 
+func TestNameMoves_SortsByNameAndSkipsARemovedStructureInTheNewerRun(t *testing.T) {
+	uses := func(id config.PlanStructureID, name string) RunStructure {
+		return RunStructure{ResolvedStructure: pairsOn(id, name, firstTree)}
+	}
+	removed := uses(planIDOf("old"), "Old pairs")
+	removed.Carry = &CarryDecision{Choice: CarryDrop, NotUsed: CarriedVolume{SavedStructureID: firstTree}}
+	require.True(t, removed.Removed())
+	before := []RunStructure{uses(firstPlanID, "A"), uses(secondPlanID, "B"), uses(planIDOf("new"), "Old pairs")}
+
+	got := nameMoves(before, []RunStructure{uses(firstPlanID, "B"), uses(secondPlanID, "A"), removed})
+
+	assert.Equal(t, []NameMove{{Name: "A", Before: firstPlanID, Now: secondPlanID}, {Name: "B", Before: secondPlanID, Now: firstPlanID}}, got)
+}
+
 func TestRunStructureRows_MarksARemovedStructure(t *testing.T) {
 	rows, err := runStructureRows(dropsAndKeeps(t))
 

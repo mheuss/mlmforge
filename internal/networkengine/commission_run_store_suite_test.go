@@ -275,6 +275,64 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		assert.ErrorAs(t, err, &live)
 	})
 
+	t.Run("NameMoves gives a name that has another ID than in the run before", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		pairsAs := func(id config.PlanStructureID, name string) RunInputs {
+			return runOf(validHash, runOn(t, pairsOn(id, name, firstTree), pairsOn(planIDOf("Team"), "Team", firstTree)))
+		}
+		create := func(period string, in RunInputs) uuid.UUID {
+			id, err := s.CreateRun(ctx, period, in)
+			require.NoError(t, err)
+			return id
+		}
+		replace := func(old uuid.UUID, in RunInputs) uuid.UUID {
+			id, err := s.ReplaceRun(ctx, old, in)
+			require.NoError(t, err)
+			return id
+		}
+		january := create("2026-01", pairsAs(firstPlanID, "Pairs"))
+		february := create("2026-02", pairsAs(secondPlanID, "Pairs"))
+		januaryAgain := replace(january, pairsAs(firstPlanID, "Pairs"))
+		renamed := replace(february, pairsAs(secondPlanID, "New name"))
+		back := replace(renamed, pairsAs(firstPlanID, "Pairs"))
+		moved := []NameMove{{Name: "Pairs", Before: firstPlanID, Now: secondPlanID}}
+		for name, tc := range map[string]struct {
+			run  uuid.UUID
+			want []NameMove
+		}{
+			"the first run": {january, nil},
+			"a period's first run, after another period": {february, moved},
+			"a rerun, compared with its own period":      {januaryAgain, nil},
+			"a new name for the same ID":                 {renamed, nil},
+			"a name the previous run did not have":       {back, nil},
+		} {
+			t.Run(name, func(t *testing.T) {
+				got, err := s.NameMoves(ctx, tc.run)
+
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
+		_, err := s.NameMoves(ctx, uuid.New())
+		var notFound *RunNotFoundError
+		assert.ErrorAs(t, err, &notFound)
+	})
+
+	t.Run("NameMoves skips the name of a removed structure", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		_, err := s.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
+		require.NoError(t, err)
+		id, err := s.CreateRun(ctx, "2026-02", runOf(validHash, runOn(t, pairsOn(planIDOf("new"), "Old pairs", firstTree))))
+		require.NoError(t, err)
+
+		got, err := s.NameMoves(ctx, id)
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
 	t.Run("CreateRun rejects malformed input", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()

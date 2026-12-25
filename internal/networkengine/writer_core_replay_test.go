@@ -15,7 +15,7 @@ import (
 )
 
 // A box is a made-up kind of structure. It is a list of items. An empty
-// box is valid.
+// box is valid, and its first event cannot be rejected.
 const (
 	boxCreated  = "box.created"
 	boxChanged  = "box.changed"
@@ -27,6 +27,7 @@ var boxFacts = kindFacts{
 	idField:       "box_id",
 	rejection:     boxRejected,
 	known:         map[string]bool{boxCreated: true, boxChanged: true, boxRejected: true},
+	rejectable:    map[string]bool{boxChanged: true},
 	stored:        map[string]bool{"box_closed": true},
 	refusalStream: func(id string) string { return "box_refusal-" + id },
 }

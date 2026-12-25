@@ -13,6 +13,7 @@ var treeFacts = kindFacts{
 	idField:       "tree_id",
 	rejection:     EventTypeEventRejected,
 	known:         treeEventTypes,
+	rejectable:    rejectableEventTypes,
 	stored:        recordedRefusalCodes,
 	refusalStream: RefusalStreamName,
 }

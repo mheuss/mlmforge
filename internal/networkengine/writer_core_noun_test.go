@@ -179,3 +179,35 @@ func TestWriterCore_NamesItsKindWhenARedeliveryFails(t *testing.T) {
 		}, "read the active rows of box " + boxID + " after redelivering version 3: boom"},
 	})
 }
+
+func TestWriterCore_NamesItsKindWhenARejectionIsRefused(t *testing.T) {
+	refused := func(t *testing.T, env *boxEnv, target platform.Event) string {
+		t.Helper()
+		_, err := rejectBoxEvent(t, env, target)
+		require.Error(t, err)
+		return err.Error()
+	}
+	// behind rejects an event a second time, with the store at version.
+	behind := func(t *testing.T, env *boxEnv, version int64) string {
+		t.Helper()
+		bad := env.save(t, boxChanged, boxPayload{Item: "b"})
+		env.save(t, boxRejected, boxRejectionOf(bad))
+		env.store.version = version
+		return refused(t, env, bad)
+	}
+	requireBoxMessages(t, map[string]messageCase{
+		"a failed read of the projected version": {func(t *testing.T, env *boxEnv) string {
+			env.store.readErr = errors.New("boom")
+			return refused(t, env, platform.Event{ID: boxID})
+		}, "read the projected version of box " + boxID + "; nothing was appended: boom"},
+		"an empty stream": {func(t *testing.T, _ *boxEnv) string {
+			return refused(t, newBoxEnv(), platform.Event{ID: boxID})
+		}, "in box " + boxID + ": a read of the last event of stream box-" + boxID + " returned none"},
+		"a store with no projection": {func(t *testing.T, env *boxEnv) string {
+			return behind(t, env, 0)
+		}, "box " + boxID + " has no projection row and stream box-" + boxID},
+		"a store too far behind": {func(t *testing.T, env *boxEnv) string {
+			return behind(t, env, 1)
+		}, "box " + boxID + " has projected version 1, and stream box-" + boxID},
+	})
+}

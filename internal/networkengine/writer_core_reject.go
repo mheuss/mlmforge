@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
@@ -101,4 +102,165 @@ func (c *writerCore[S, R]) checkRejectionTarget(ctx context.Context, stream stri
 			rejection.ID, rejection.Version, stream, p.id, p.eventType, before, prev[0].ID, prev[0].Type)
 	}
 	return nil
+}
+
+// rejectionEvidence reports whether a failed retry of last shows that last
+// cannot apply.
+func (c *writerCore[S, R]) rejectionEvidence(ctx context.Context, id string, shape S, last platform.Event, retryErr error) (bool, error) {
+	if errors.Is(retryErr, context.Canceled) || errors.Is(retryErr, context.DeadlineExceeded) {
+		return false, nil
+	}
+	// A stream refusal outranks the failed build it carries, so that build
+	// failure is not evidence.
+	var refused *RefusedAfterFailedBuildError
+	if errors.As(retryErr, &refused) {
+		return false, nil
+	}
+	// A drop-stage failure is not evidence either.
+	var replay *TreeReplayError
+	if errors.As(retryErr, &replay) && replay.Stage == TreeReplayStageDrop {
+		return false, nil
+	}
+	return c.kind.cannotApply(ctx, id, shape, last, retryErr)
+}
+
+// structureReject is one rejection, ready for its locked part.
+type structureReject[S any] struct {
+	id      uuid.UUID
+	eventID uuid.UUID
+	shape   S
+	// build returns the rejection of last.
+	build func(last platform.Event) (platform.NewEvent, error)
+}
+
+// reject appends a rejection of the stream's last event, or projects one
+// already there, under the structure's lock.
+func (c *writerCore[S, R]) reject(ctx context.Context, op structureReject[S]) (result RejectResult, err error) {
+	facts := c.kind.facts()
+	id, eventID, noun := op.id.String(), op.eventID.String(), facts.noun
+	stream := noun.stream(id)
+	result.Stream = stream
+
+	unlock, err := c.lock(ctx, op.id)
+	if err != nil {
+		return result, err
+	}
+	defer func() {
+		result.ReleaseErr = unlock()
+	}()
+	defer func() {
+		err = c.dropUnusable(ctx, id, err)
+		result.ProjectionErr = c.dropUnusable(ctx, id, result.ProjectionErr)
+	}()
+
+	projected, projectedFound, err := c.versions.ProjectedVersion(ctx, id)
+	if err != nil {
+		return result, fmt.Errorf("read the projected version of %s %s; nothing was appended: %w", noun, id, err)
+	}
+	last, err := c.events.ReadLastEvent(ctx, stream)
+	if err != nil {
+		return result, fmt.Errorf("read the last event of stream %s; nothing was appended: %w", stream, err)
+	}
+	if last == nil {
+		return result, fmt.Errorf("reject event %s in %s %s: a read of the last event of stream %s returned none", eventID, noun, id, stream)
+	}
+	if last.Type == facts.rejection {
+		return c.resumeRejection(ctx, result, id, eventID, op.shape, *last, projected, projectedFound)
+	}
+	if !sameUUID(last.ID, eventID) {
+		return result, fmt.Errorf("stream %s ends with event %s at version %d, not event %s; nothing was appended",
+			stream, last.ID, last.Version, eventID)
+	}
+	if !facts.rejectable[last.Type] {
+		return result, fmt.Errorf("stream %s ends with event %s at version %d of type %q, which reject-event does not reject; nothing was appended",
+			stream, last.ID, last.Version, last.Type)
+	}
+	result.RejectedEventID, result.RejectedVersion = last.ID, last.Version
+
+	warnings, retryErr := c.retry(ctx, id, stream, op.shape, *last)
+	result.Warnings = warnings
+	if retryErr == nil {
+		return result, fmt.Errorf("retrying event %s at version %d in stream %s returned no error; nothing was appended",
+			last.ID, last.Version, stream)
+	}
+	result.RetryErr = retryErr
+	evidence, err := c.rejectionEvidence(ctx, id, op.shape, *last, retryErr)
+	if err != nil {
+		return result, fmt.Errorf("%w; nothing was appended", err)
+	}
+	if !evidence {
+		return result, fmt.Errorf("retrying event %s at version %d in stream %s returned an error that is not one reject-event accepts as evidence; nothing was appended: %w",
+			last.ID, last.Version, stream, retryErr)
+	}
+
+	event, err := op.build(*last)
+	if err != nil {
+		return result, err
+	}
+	version, err := c.append(ctx, stream, last.Version, event)
+	if err != nil {
+		return result, err
+	}
+	result.Outcome, result.EventID, result.Version = RejectOutcomeRejected, event.ID, version
+	result.ProjectionErr = c.project(ctx, stream, op.shape, event.ID, version)
+	if result.ProjectionErr != nil {
+		result.Observed = c.observe(ctx, id)
+	}
+	return result, nil
+}
+
+// retry loads the structure and redelivers expected, the stream's last event.
+func (c *writerCore[S, R]) retry(ctx context.Context, id, stream string, shape S, expected platform.Event) ([]string, error) {
+	prep, err := c.prepare(ctx, id, shape)
+	if err != nil {
+		return prep.warnings, err
+	}
+	last := prep.last
+	if last == nil {
+		return prep.warnings, fmt.Errorf("a read of stream %s for the retry returned no last event, where event %s was expected", stream, expected.ID)
+	}
+	if !sameUUID(last.ID, expected.ID) {
+		return prep.warnings, fmt.Errorf("a read of stream %s for the retry returned last event %s, where event %s was expected", stream, last.ID, expected.ID)
+	}
+	_, err = c.catchUp(ctx, id, stream, shape, *last, prep.loaded, prep.found)
+	return prep.warnings, err
+}
+
+// resumeRejection handles a stream that already ends with a rejection.
+func (c *writerCore[S, R]) resumeRejection(ctx context.Context, result RejectResult, id, eventID string,
+	shape S, last platform.Event, projected int64, projectedFound bool) (RejectResult, error) {
+	noun := c.kind.facts().noun
+	if !projectedFound {
+		projected = 0
+	}
+	stream := result.Stream
+	p, err := c.kind.rejected(last)
+	if err != nil {
+		return result, fmt.Errorf("%w; nothing was appended", err)
+	}
+	if !sameUUID(p.id, eventID) {
+		return result, fmt.Errorf("stream %s ends with rejection %s of event %s, not event %s; nothing was appended",
+			stream, last.ID, p.id, eventID)
+	}
+	result.RejectedEventID, result.RejectedVersion = p.id, p.version
+	result.EventID, result.Version = last.ID, last.Version
+	switch projected {
+	case last.Version:
+		result.Outcome = RejectOutcomeAlreadyApplied
+		return result, nil
+	case last.Version - 1, last.Version - 2:
+		if err := c.checkRejectionTarget(ctx, stream, last); err != nil {
+			return result, fmt.Errorf("%w; nothing was appended or projected", err)
+		}
+		result.Outcome = RejectOutcomeResumed
+		result.ProjectionErr = c.project(ctx, stream, shape, last.ID, last.Version)
+		if result.ProjectionErr != nil {
+			result.Observed = c.observe(ctx, id)
+		}
+		return result, nil
+	}
+	if !projectedFound {
+		return result, &ProjectionMissingError{TreeID: id, LastVersion: last.Version, noun: noun}
+	}
+	return result, &StreamMovedError{TreeID: id, LoadedVersion: projected, LastVersion: last.Version, NoLoad: true, noun: noun}
 }

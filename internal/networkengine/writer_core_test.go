@@ -3,6 +3,7 @@ package networkengine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -275,4 +276,46 @@ func TestWriterCore_StoresARefusalOnItsKindsStream(t *testing.T) {
 			}
 		})
 	}
+}
+
+// rejectBoxEvent rejects target through a fresh core.
+func rejectBoxEvent(t *testing.T, env *boxEnv, target platform.Event) (RejectResult, error) {
+	t.Helper()
+	c, _ := env.core()
+	return c.reject(context.Background(), structureReject[string]{
+		id: uuid.MustParse(boxID), eventID: uuid.MustParse(target.ID),
+		build: func(last platform.Event) (platform.NewEvent, error) {
+			return boxEvent(t, boxRejected, boxRejectionOf(last)), nil
+		},
+	})
+}
+
+func TestWriterCore_RefusesToRejectWhatItsKindForbids(t *testing.T) {
+	env := newBoxEnv()
+	created := env.save(t, boxCreated, boxPayload{})
+
+	_, err := rejectBoxEvent(t, env, created)
+
+	require.EqualError(t, err, fmt.Sprintf("stream box-%s ends with event %s at version 1 of type %q, which reject-event does not reject; "+
+		"nothing was appended", boxID, created.ID, boxCreated))
+}
+
+func TestWriterCore_RejectsAnotherKindsStuckEvent(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a", "b", "c")
+	stuck := env.save(t, boxChanged, boxPayload{Item: "d"})
+	_, err := writeItem(t, env, "e", nil)
+	require.ErrorIs(t, err, errBoxFull)
+
+	res, err := rejectBoxEvent(t, env, stuck)
+
+	require.NoError(t, errors.Join(err, res.ProjectionErr))
+	assert.Equal(t, RejectOutcomeRejected, res.Outcome)
+	loaded, engine, err := loadBox(t, env)
+	require.NoError(t, err)
+	assert.Equal(t, 3, loaded.Nodes)
+	assert.Equal(t, []string{"a", "b", "c"}, engine.boxes[boxID])
+	again, err := rejectBoxEvent(t, env, stuck)
+	require.NoError(t, err)
+	assert.Equal(t, RejectOutcomeAlreadyApplied, again.Outcome)
 }

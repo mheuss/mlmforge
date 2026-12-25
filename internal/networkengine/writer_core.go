@@ -43,11 +43,12 @@ type structureEngine interface {
 
 // kindFacts are the fixed facts about one kind of structure.
 type kindFacts struct {
-	noun      structureNoun
-	idField   string          // the payload field that holds the structure's ID
-	rejection string          // the event type that rejects the event before it
-	known     map[string]bool // the event types this kind supports
-	stored    map[string]bool // the policy codes whose refusals are stored
+	noun       structureNoun
+	idField    string          // the payload field that holds the structure's ID
+	rejection  string          // the event type that rejects the event before it
+	known      map[string]bool // the event types this kind supports
+	rejectable map[string]bool // the event types a rejection may name
+	stored     map[string]bool // the policy codes whose refusals are stored
 	// refusalStream names the stream a structure's refusals are stored on.
 	refusalStream func(id string) string
 }
@@ -93,6 +94,9 @@ type structureKind[S, R any] interface {
 	// project projects a saved event. The engine may not hold the structure when
 	// event is a rejection. A kind may implement both the same way.
 	project(ctx context.Context, shape S, event platform.Event) error
+	// cannotApply reports whether a failed retry of last shows that last cannot
+	// apply.
+	cannotApply(ctx context.Context, id string, shape S, last platform.Event, retryErr error) (bool, error)
 }
 
 // refusalSource builds the event that records a refusal.

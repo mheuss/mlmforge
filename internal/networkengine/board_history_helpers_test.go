@@ -20,7 +20,7 @@ type boardShape struct{ width, height uint8 }
 
 var boardShapes = []boardShape{{2, 1}, {3, 1}, {2, 2}, {3, 2}}
 
-// everyBoardSettings lists each combination of the settings, with four cascade limits.
+// everyBoardSettings lists each combination of the settings, over a few cascade limits.
 func everyBoardSettings() []BoardSettings {
 	var all []BoardSettings
 	for _, position := range []string{ReEntryBottom, ReEntrySponsorBoard} {
@@ -39,7 +39,7 @@ type boardGenerator struct {
 	company map[string]sponsorRow
 }
 
-// newBoardGenerator returns a generator over a company of 30 people. Person 1 is the root.
+// newBoardGenerator returns a generator over a new company. Person 1 is the root.
 func newBoardGenerator(seed, variant uint64) *boardGenerator {
 	g := &boardGenerator{historyGenerator: newHistoryGenerator(seed, variant), company: map[string]sponsorRow{}}
 	g.rng = rand.New(rand.NewPCG(seed, variant+1000))
@@ -56,7 +56,7 @@ func newBoardGenerator(seed, variant uint64) *boardGenerator {
 }
 
 // next makes the request that follows state. It can change someone's sponsor first. The request's time can be the same as the last one, or much earlier.
-// A dissolve it makes is one that is refused.
+// A dissolve it makes names a full board, the only board, or a board that is not there.
 func (g *boardGenerator) next(state *BoardPlanState) boardRequest {
 	if !g.chance(20) {
 		g.now = 1000 + int64(g.rng.IntN(300))
@@ -310,7 +310,7 @@ func (h fixedBoardHistory) startBoards() *BoardPlanState {
 
 const fullSponsorBoard = "a full sponsor board sends people to the oldest board with room"
 
-// underOne is a company where person 1 sponsors 2 to 20.
+// underOne is a company where person 1 sponsors everyone else.
 func underOne() map[int]int {
 	company := map[int]int{1: 0}
 	for p := 2; p <= 20; p++ {

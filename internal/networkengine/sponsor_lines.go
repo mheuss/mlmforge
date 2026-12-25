@@ -187,7 +187,7 @@ func (c *cachedSponsorLines) keepAbsent(person string) {
 }
 
 // above climbs from the start of person's line to the top of the tree. It passes everyone who is
-// not in the tree, and person, whose recorded sponsor can now be below them.
+// not in the tree, and person.
 func (c *cachedSponsorLines) above(person string) ([]string, error) {
 	sponsorOf := func(id string) (string, bool) {
 		row, found := c.rows[id]
@@ -207,6 +207,7 @@ func (c *cachedSponsorLines) above(person string) ([]string, error) {
 			return nil, fmt.Errorf("the sponsor line of %s reaches %s twice", person, next)
 		}
 		seen[next] = true
+		// The recorded sponsor can now be below person, so the climb can reach them.
 		if next != person {
 			above = append(above, next)
 		}

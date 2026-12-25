@@ -20,7 +20,7 @@ func leaveCompany(rows map[string]sponsorRow, people ...int) map[string]sponsorR
 	return rows
 }
 
-// heldBoards is a BoardEngine over a state a test can set. It notes its calls in calls.
+// heldBoards is a board engine over a state a test can set. It notes its calls in calls.
 type heldBoards struct {
 	state     *BoardPlanState
 	calls     *[]string

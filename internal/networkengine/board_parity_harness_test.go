@@ -425,7 +425,7 @@ func (s *boardParitySide) numberOf(boardID *string) *int64 {
 	return &n
 }
 
-// readBoards reads the boards the side holds. A snapshot tells which kind of structure it is.
+// readBoards reads the boards the side holds.
 func (s *boardParitySide) readBoards(turn *boardTurn) error {
 	snap, err := s.engine.TakeSnapshot(context.Background(), boardStructure)
 	if err != nil {
@@ -519,7 +519,7 @@ func (s *boardParitySide) pay() (BoardCommissionResultDTO, error) {
 	return *pay, nil
 }
 
-// boardParitySituations are the cases the histories have to reach, counted over every settings combination.
+// boardParitySituations are the cases the histories have to reach.
 var boardParitySituations = []string{
 	"the root joins", "a join cycles a board", "a full board cycles before a join",
 	"a request leaves a board full at a limit of 1", "a request leaves a board full at a limit of 2",

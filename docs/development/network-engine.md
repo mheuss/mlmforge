@@ -1391,7 +1391,7 @@ A refusal carries its code from where the policy or the planner makes it. An eng
 | Rule | Old ops | Go policy | In the parity tests |
 |---|---|---|---|
 | Where a returning person looks for a seat, with `sponsor_board` seating | Only at their recorded sponsor | Up their sponsor line, to the nearest person with a seat | The policy stops at the recorded sponsor |
-| When and where a dissolved board's people sit again | At the next join, on the oldest board with room | In the same change, on the board `SeatChooser` picks | The policy seats nobody, and the history ends there |
+| When and where a dissolved board's people sit again | At the next join, on the oldest board with room | In the same change, on the board `SeatChooser` picks | The policy seats nobody. The history ends there |
 
 Both sides use the oldest board with room when the sponsor line gives no seat.
 
@@ -1401,11 +1401,11 @@ The Go side also refuses some requests the old ops accept:
 - A join from someone outside the sponsor tree. The parity tests never send one.
 - A change whose steps and cycles take more than 32 MiB of JSON. The parity tests never reach it.
 
-The old ops have no single cycle, so the parity tests never run one. The history tests do. They also cover the two differences in the table.
+The old ops have no single cycle. So the parity tests never run one. The history tests do. They also cover the two differences in the table.
 
 The parity tests go when the old ops go. The history tests stay.
 
-When you change a rule, add a fixed case for it. A case both sides agree on goes in `fixedBoardHistories`. Any other goes in `goOnlyBoardHistories`. Add a new setting value to `everyBoardSettings`, which both random tests read.
+When you change a rule, add a fixed case for it. A case both sides agree on goes in `fixedBoardHistories`. Any other goes in `goOnlyBoardHistories`. Add a new setting value to `everyBoardSettings`. Both random tests read it.
 
 ## Looking Up One Person
 

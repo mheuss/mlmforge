@@ -1879,7 +1879,7 @@ return savePay(result) // the caller's own step
 - `Link` answers a repeat with the link that is there. It refuses another saved tree with a `*LinkExistsError`.
 - `ReplaceLink` needs the UUID it expects to replace. Read a `*LinkChangedError` before asking again. Someone else may have replaced the link.
 - The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
-- A replaced link changes what the next run uses. UC-NET-015 covers a rerun, and UC-NET-054 covers carried volume.
+- A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure (UC-NET-015). UC-NET-054 covers carried volume.
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
 - `StructureLinker` cannot link streamlines or boards yet.
 - Related: UC-NET-050.
@@ -1893,7 +1893,7 @@ return savePay(result) // the caller's own step
 
 **Problem:** A binary structure carries unmatched volume into the next period. That volume belongs to positions in one tree. When the plan structure moves to another tree, the engine drops what the new tree does not hold and reports nothing.
 
-**Solution:** Each carried entry names the saved structure it was earned on. `PlanCarry` compares that with the one the run will use. When they differ, it returns a `*CarryChoiceNeededError` until the caller passes `keep` or `drop`. The run saves the choice and the volume it did not use.
+**Solution:** Each carried entry names the saved structure it was earned on. `PlanCarry` compares that with the one the run will use. When they differ and a position holds volume, it returns a `*CarryChoiceNeededError` until the caller passes a choice that is allowed. `drop` always is. `keep` needs the run to use a binary tree. The run saves the choice and the volume it did not use.
 
 **Usage:**
 ```go
@@ -1917,6 +1917,6 @@ req.CarryForward = carry.Use(teamBonusID)
 **Notes:**
 - Pass the same `CarryPlan` to `CreateRun` or `ReplaceRun`. They refuse one that was planned for another set.
 - `Held` lists the positions in a saved structure. `keep` needs the list for the one the run will use.
-- A rename needs no choice. A new `id` with an old name gets no volume. The old `id`'s volume needs a `drop`.
+- A rename needs no choice. A new `id` with an old name gets no volume. When the plan no longer has the old `id`, volume carried on it needs a `drop`.
 - A record in version 1 is refused. It is keyed by name.
 - Related: UC-NET-015, UC-NET-053.

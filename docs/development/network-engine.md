@@ -477,7 +477,7 @@ Every member of a tree whose structure a rank above the lowest names must have a
 **Only `StructureLinker` may write a link. Only `StructureResolver` may build a `ResolvedStructures`.** The guard is `structure_link_guard_test.go`. Its `linkNames` map lists each guarded name with the files that use it. The test fails when another non-test file uses one. It also fails when a listed file stops using its name. It reads Go names. It does not see SQL that writes the table.
 
 - `PlanResolution.ForRun` fails while any structure of the plan did not resolve. Its error is an `*UnresolvedStructuresError`. It lists each one and why.
-- **A commission run takes its set from `ForRun`.** It returns a `RunSet`. `RunInputs` and `CarryInputs` take no other type. The guard lets only `structure_resolver.go` build one.
+- **A commission run takes its set from `ForRun`.** It returns a `RunSet`. `RunInputs` and `CarryInputs` take no other type. The guard lets only `structure_resolver.go` build one that holds anything.
 - **Never pass `PlanResolution.Linked` to a calculation call.** The calls take a `ResolvedStructures`, so the compiler allows it. `Linked` returns only what did resolve. A run that skips the missing entries pays the rest and reports no error.
 - Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there.
 - `StructureLinker` knows trees only. To link streamlines or boards, teach its `savedKind` method to read their streams.
@@ -498,7 +498,7 @@ To run a period:
 6. For each plan structure, calculate and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
 7. Build the carried volume with `CarryForwardFrom`, and call `CompleteRun`.
 
-`plan_structure_runs_integration_test.go` runs these steps against a real worker and Postgres.
+`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. It does no rerun.
 
 **A rerun may not change its saved structures unless the caller accepts it.**
 
@@ -506,9 +506,9 @@ To run a period:
 
 - Results and carried volume are keyed by plan structure ID. The `structure` column of `commission_results` holds the name the run recorded.
 - `SaveResults` refuses a plan structure that the run did not record, or recorded only for its dropped volume.
-- `NameMoves` lists each name that has another plan structure ID than in the run before. It gives both IDs and the run it compared with. It is a warning, not a refusal. Someone may have given a renamed structure a new ID by mistake.
+- `NameMoves` lists each name that has another plan structure ID than in the run before. That is the last earlier run of the same period. A period's first run is compared with the last run made for any period. It gives both IDs and the run it compared with. It is a warning, not a refusal. Someone may have given a renamed structure a new ID by mistake.
 - Call `NameMoves` right after each new run. A voided run counts as the run before, so a run made again after a void shows no move that the voided one had.
-- Both calls lock the period with an advisory lock before they read its earlier runs.
+- `CreateRun` and `ReplaceRun` lock the period with an advisory lock before they read its earlier runs.
 
 ### Carried volume from another saved structure
 
@@ -522,7 +522,7 @@ Carried volume belongs to positions in one tree. The engine ignores volume for a
 | Every position holds zero | None needed. There is nothing to use |
 
 - `keep` uses the volume of each position that the new tree holds. `CarryInputs.Held` gives those positions.
-- The run saves the choice and the volume it did not use. That volume never feeds a later run.
+- The run saves the choice and the volume it did not use. That volume never feeds a later period. A rerun of the same period chooses again.
 - `PlanCarry` refuses a choice that no carried volume needs.
 
 ## Contract-Test Harness: `setup_raw` for Byte-Sensitive Fixtures
@@ -825,7 +825,8 @@ structure that the latest evaluation left out keeps its row, marked as not used.
 
 `SaveResult` returns a `*StructuresChangedError` when a plan structure would use
 another saved structure than in its last use in the period. It changes nothing.
-The option `AcceptingChangedStructures()` allows the change.
+`AcceptChangedStructures` in the evaluation allows the change. `EvaluateRanks` sets
+it for the option `AcceptingChangedStructures()`.
 
 `Backfill` passes one set for all its periods. It stops at the first period that
 used another saved structure, and names it.

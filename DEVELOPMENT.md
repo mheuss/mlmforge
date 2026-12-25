@@ -606,8 +606,8 @@ Built now:
 - Nothing can tell that a link names the wrong tree of the right kind. The stored person and reason are the record of who chose it.
 - No command and no API makes a link yet.
 - **Rolling back migration 000018 deletes every link and its history.** Someone has to make the links again before a plan can pay.
-- **Rolling back migration 000019 deletes the record of which saved structure each run used, and any carried volume a run left unused.**
-- Migration 000019 fails on a database that holds commission results. It changes nothing there. Someone has to decide what those rows belong to.
+- **Rolling back migration 000019 deletes the record of which saved structure each run and each rank evaluation used.** The carried volume that runs left unused goes too. So does the plan structure ID of every result.
+- Migration 000019 fails on a database that holds commission results. The schema stays as it was. The migration record is left dirty at 19. Someone has to decide what those rows belong to.
 
 ---
 

@@ -690,16 +690,19 @@ func TestMigrations_StreamlinesDownRemovesStreamlineSnapshots(t *testing.T) {
 	m := migrateShared(t)
 	pool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
 	require.NoError(t, err)
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 	_, err = pool.Exec(context.Background(), `INSERT INTO tree_snapshots (tree_id, version, tree_type, data, format)
 		VALUES (gen_random_uuid(), 1, 'streamline', '\x00', 1), (gen_random_uuid(), 1, 'unilevel', '\x00', 1)`)
 	require.NoError(t, err)
-	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "TRUNCATE tree_snapshots") })
+	t.Cleanup(func() {
+		_, err := pool.Exec(context.Background(), "TRUNCATE tree_snapshots")
+		assert.NoError(t, err)
+	})
 
 	require.NoError(t, m.Migrate(18), "migrate down to version 18")
 
-	require.False(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshots WHERE tree_type = 'streamline'"))
-	require.True(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshots WHERE tree_type = 'unilevel'"))
+	require.False(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshots WHERE tree_type = 'streamline'"), "a streamline snapshot after migrating down")
+	require.True(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshots WHERE tree_type = 'unilevel'"), "the unilevel snapshot after migrating down")
 }
 
 var streamlineTables = []string{"streamlines", "streamline_streams", "streamline_seats", "streamline_members"}

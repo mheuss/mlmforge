@@ -223,7 +223,7 @@ func (k streamlineKind) projectChanged(ctx context.Context, event platform.Event
 	return k.store.ProjectChange(writeCtx, changed.StructureID, changed.Steps, event.Version)
 }
 
-// changedRows returns how many rows steps name or open.
+// changedRows estimates how many rows steps change.
 func changedRows(steps []StreamStep) int {
 	rows := 0
 	for _, s := range steps {
@@ -244,7 +244,7 @@ func (k streamlineKind) projectRejection(ctx context.Context, event platform.Eve
 	return k.store.ProjectRejection(ctx, named.StructureID, event.Version)
 }
 
-// cannotApply reports whether err is the engine refusing last, or last carrying
+// cannotApply reports whether retryErr is the engine refusing last, or last carrying
 // something that cannot be projected.
 func (k streamlineKind) cannotApply(_ context.Context, _ string, _ StreamlineSettings, last platform.Event, retryErr error) (bool, error) {
 	var failed *CatchUpFailedError

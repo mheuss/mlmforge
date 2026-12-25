@@ -13,6 +13,13 @@ import (
 // repeatableReadStore returns a tree store whose pool defaults to REPEATABLE READ, and the pool's application_name.
 func repeatableReadStore(t *testing.T) (*PostgresTreeStore, string) {
 	t.Helper()
+	pool, app := repeatableReadPool(t)
+	return NewPostgresTreeStore(pool), app
+}
+
+// repeatableReadPool returns a pool that defaults to REPEATABLE READ, and its application_name.
+func repeatableReadPool(t *testing.T) (*pgxpool.Pool, string) {
+	t.Helper()
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
@@ -42,7 +49,7 @@ func repeatableReadStore(t *testing.T) (*PostgresTreeStore, string) {
 	require.Equal(t, "repeatable read", level,
 		"SHOW transaction_isolation in a transaction begun with no options on the pool built with default_transaction_isolation=repeatable read")
 	require.NoError(t, tx.Rollback(ctx))
-	return NewPostgresTreeStore(pool), app
+	return pool, app
 }
 
 // waitForAppLockWaiters polls until exactly n sessions named app wait on a lock, and returns their pids.

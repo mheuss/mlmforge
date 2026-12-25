@@ -578,6 +578,32 @@ Built now:
 - The commands print the same text as before.
 - Until the server exists, only someone who can reach the database can change a tree.
 
+### ADR-030: Links From Plan Structures To Saved Structures
+
+**Status:** Accepted
+
+**Context:** Each structure in a compensation plan has a permanent `id`. A saved tree has a UUID. Nothing recorded which saved tree serves which plan structure. A name cannot say. A rename changes it. A new structure can take an old name (MLM-774).
+
+**Decision:** The Network Engine's Go code owns the link. The table `structure_links` holds one row per link. A row has the plan structure ID, the saved structure's UUID and kind, who made the link, when, and why.
+
+- The Rust worker keeps no links. Each calculation and rank request names the saved structure and the plan structure.
+- The plan does not hold the link. Authors write a plan before its tree exists. An archived plan cannot change.
+- The table is relational and not event-sourced. `content/design-rationale/027-provenance-as-primary-data.md` requires commission data to outlive event retention.
+
+**Consequences:**
+- A new link can replace an old one. Nothing removes a link. The old row keeps its end time. The new row points to it.
+- Two plan structures may use one saved structure. The plan's settings decide which ones pay there.
+- `StructureLinker` reads what a saved structure is from its events. The link stores the kind. A saved structure never changes kind.
+- `StructureResolver` finds the saved structure for each structure of a plan. It refuses a kind that the plan structure's type cannot use.
+- **A pay run takes its set from `ForRun`, and never from `Linked()`.** Both return the same type. `Linked()` can leave out a structure. A run that skips the missing entries pays the rest and reports no error.
+- Rank evaluation takes `Linked()`.
+- Only the resolver may build a set. A test fails when another non-test file names the set's constructor or its field.
+- A plan with a streamline or a board plan structure cannot start a run yet. The linker reads trees only.
+- Nothing can tell that a link names the wrong tree of the right kind. The stored person and reason are the record of who chose it.
+- No command and no API makes a link yet.
+- Nothing checks carried volume or an earlier run against a replaced link yet (MLM-774).
+- **Rolling back migration 000018 deletes every link and its history.** Someone has to make the links again before a plan can pay.
+
 ---
 
 ## Context-Specific Development Guides

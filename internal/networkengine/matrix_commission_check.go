@@ -38,15 +38,19 @@ func (w *TreeWriter) RecordedShape(ctx context.Context, treeID string) (Recorded
 	return RecordedMatrixShape{tree: tree, spillover: shape.spillover}, nil
 }
 
-// checkMatrixSpillover refuses a plan that declares a different spillover from
-// the one the tree's stream records.
-func checkMatrixSpillover(structure string, recorded RecordedMatrixShape, plan MatrixPlanParams) error {
+// checkMatrixShape refuses a recorded shape of another tree than the one that
+// serves the structure, and a plan that declares another spillover.
+func checkMatrixShape(s ResolvedStructure, recorded RecordedMatrixShape, plan MatrixPlanParams) error {
 	if recorded.tree == "" {
-		return fmt.Errorf("matrix commission for structure %q: the recorded shape names no tree", structure)
+		return fmt.Errorf("matrix commission for structure %q: the recorded shape names no tree", s.Name)
+	}
+	if recorded.tree != s.SavedID.String() {
+		return fmt.Errorf("matrix commission for structure %q: the recorded shape is of tree %s, and the structure is served by tree %s",
+			s.Name, recorded.tree, s.SavedID)
 	}
 	if recorded.spillover != plan.SpilloverDirection {
 		return fmt.Errorf("matrix commission for structure %q: tree %s records spillover %q, and the plan declares %q",
-			structure, recorded.tree, recorded.spillover, plan.SpilloverDirection)
+			s.Name, recorded.tree, recorded.spillover, plan.SpilloverDirection)
 	}
 	return nil
 }

@@ -42,7 +42,7 @@ type ResolvedStructures struct {
 
 // NewResolvedStructures builds a set with one entry for each plan structure ID.
 func NewResolvedStructures(structures ...ResolvedStructure) (ResolvedStructures, error) {
-	byPlanID := make(map[config.PlanStructureID]ResolvedStructure, len(structures))
+	byID := make(map[config.PlanStructureID]ResolvedStructure, len(structures))
 	for _, s := range structures {
 		if s.SavedID == uuid.Nil {
 			return ResolvedStructures{}, fmt.Errorf("resolved structure %q (%q): the saved structure ID is all zeros", s.Name, s.PlanID)
@@ -50,12 +50,12 @@ func NewResolvedStructures(structures ...ResolvedStructure) (ResolvedStructures,
 		if !s.SavedKind.known() {
 			return ResolvedStructures{}, fmt.Errorf("resolved structure %q (%q): unknown saved kind %q", s.Name, s.PlanID, s.SavedKind)
 		}
-		if first, ok := byPlanID[s.PlanID]; ok {
+		if first, ok := byID[s.PlanID]; ok {
 			return ResolvedStructures{}, fmt.Errorf("resolved structures %q and %q have the same plan structure ID, %q", first.Name, s.Name, s.PlanID)
 		}
-		byPlanID[s.PlanID] = s
+		byID[s.PlanID] = s
 	}
-	return ResolvedStructures{byPlanID: byPlanID}, nil
+	return ResolvedStructures{byPlanID: byID}, nil
 }
 
 // Get returns the entry for a plan structure ID.

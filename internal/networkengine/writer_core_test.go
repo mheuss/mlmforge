@@ -75,13 +75,30 @@ func TestWriterCore_RestoresASnapshotWhenTheStoreHoldsNoRows(t *testing.T) {
 	assert.Empty(t, prep.warnings)
 }
 
+func TestWriterCore_RedeliversAnEarlierEventAndProjectsItsOwn(t *testing.T) {
+	ctx := context.Background()
+	env := newBoxEnv()
+	env.fill(t, "a")
+	earlier := env.save(t, boxChanged, boxPayload{Item: "b"})
+	c, engine := env.core()
+	prep, err := c.prepare(ctx, boxID, "")
+	require.NoError(t, err)
+
+	caught, err := c.catchUp(ctx, boxID, "box-"+boxID, "", *prep.last, prep.loaded, prep.found)
+
+	require.NoError(t, err)
+	assert.Equal(t, &CaughtUpEvent{EventID: earlier.ID, Version: 3, Type: boxChanged}, caught)
+	assert.Equal(t, []string{"redeliver"}, env.store.calls)
+	own := env.save(t, boxChanged, boxPayload{Item: "c"})
+	require.NoError(t, c.project(ctx, "box-"+boxID, "", own.ID, own.Version))
+	assert.Equal(t, []string{"redeliver", "project"}, env.store.calls)
+	assert.Equal(t, []string{"a", "b", "c"}, engine.boxes[boxID])
+}
+
 func TestWriterCore_MessagesNameItsKind(t *testing.T) {
 	boom := errors.New("boom")
 	ctx := context.Background()
-	for name, tc := range map[string]struct {
-		text func(t *testing.T, env *boxEnv) string
-		want string
-	}{
+	requireBoxMessages(t, map[string]messageCase{
 		"a lock wait": {func(t *testing.T, env *boxEnv) string {
 			unlock, err := env.locker.Lock(ctx, uuid.MustParse(boxID))
 			require.NoError(t, err)
@@ -173,15 +190,5 @@ func TestWriterCore_MessagesNameItsKind(t *testing.T) {
 			require.Error(t, err)
 			return err.Error()
 		}, "create box " + boxID + " in the engine; nothing was appended: build box " + boxID},
-	} {
-		t.Run(name, func(t *testing.T) {
-			env := newBoxEnv()
-			env.fill(t, "a")
-
-			got := tc.text(t, env)
-
-			assert.Contains(t, got, tc.want)
-			assert.NotContains(t, got, "tree")
-		})
-	}
+	})
 }

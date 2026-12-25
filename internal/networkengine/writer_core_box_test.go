@@ -14,8 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// boxShape is the type a box's snapshots carry. The memory snapshot store takes
-// only the types a tree can have.
+// boxShape is the type a box's snapshots carry.
 const boxShape = treeTypeUnilevel
 
 func (e *boxEngine) DropStructure(_ context.Context, id string) (bool, error) {
@@ -29,7 +28,7 @@ func (e *boxEngine) DropStructure(_ context.Context, id string) (bool, error) {
 
 func (e *boxEngine) TakeSnapshot(_ context.Context, id string) (*SnapshotResultDTO, error) {
 	data, err := json.Marshal(e.boxes[id])
-	return &SnapshotResultDTO{Format: 1, TreeType: cmp.Or(e.takes, boxShape), Data: data}, errors.Join(err, e.fail)
+	return &SnapshotResultDTO{Format: 1, TreeType: cmp.Or(e.takenType, boxShape), Data: data}, errors.Join(err, e.fail)
 }
 
 func (e *boxEngine) RestoreSnapshot(_ context.Context, id string, _ int, _ string, data json.RawMessage) error {
@@ -46,6 +45,7 @@ func (e *boxEngine) RestoreSnapshot(_ context.Context, id string, _ int, _ strin
 type boxStore struct {
 	version int64
 	items   []string
+	calls   []string // the kind's projection methods that ran, in order
 	readErr error
 	// goodReads is how many reads succeed before readErr.
 	goodReads int
@@ -112,11 +112,17 @@ func decodeBoxRejection(ev platform.Event) (rejectedEvent, error) {
 	return rejectedEvent{id: p.EventID, version: p.Version, eventType: p.Type}, err
 }
 
-func (k boxKind) redeliver(ctx context.Context, shape string, ev platform.Event) error {
-	return k.project(ctx, shape, ev)
+func (k boxKind) redeliver(_ context.Context, _ string, ev platform.Event) error {
+	k.store.calls = append(k.store.calls, "redeliver")
+	return k.apply(ev)
 }
 
 func (k boxKind) project(_ context.Context, _ string, ev platform.Event) error {
+	k.store.calls = append(k.store.calls, "project")
+	return k.apply(ev)
+}
+
+func (k boxKind) apply(ev platform.Event) error {
 	var p boxPayload
 	if err := json.Unmarshal(ev.Payload, &p); err != nil {
 		return err

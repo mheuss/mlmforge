@@ -143,7 +143,7 @@ func TestWriterCore_NamesItsKindWhenASnapshotIsNotTaken(t *testing.T) {
 			return taken(env, 9, prepared{}, keep)
 		}, "box " + boxID + " has projected version 2"},
 		"a snapshot of another type": {func(t *testing.T, env *boxEnv) string {
-			return taken(env, 2, prepared{}, func(e *boxEngine) { e.takes = treeTypeBinary })
+			return taken(env, 2, prepared{}, func(e *boxEngine) { e.takenType = treeTypeBinary })
 		}, "take_snapshot for box " + boxID + " at version 2 returned box type binary"},
 		"a failed put": {func(t *testing.T, env *boxEnv) string {
 			env.snapshots = failingPutStore{SnapshotStore: env.snapshots, err: boom}

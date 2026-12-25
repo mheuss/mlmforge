@@ -958,7 +958,7 @@ func (k treeKind) redeliver(ctx context.Context, shape treeShape, event platform
 	return k.consumer.HandleEvent(ctx, shape, event)
 }
 
-// project projects the event this write saved, or the rejection a reject resumes.
+// project projects a saved event.
 func (k treeKind) project(ctx context.Context, shape treeShape, event platform.Event) error {
 	return k.consumer.HandleEvent(ctx, shape, event)
 }

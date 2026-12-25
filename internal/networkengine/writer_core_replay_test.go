@@ -45,11 +45,11 @@ var errBoxFull = errors.New("the box is full")
 type boxEngine struct {
 	boxes    map[string][]string
 	restored int
-	fail     error // what create, restore and take return
-	dropErr  error // what a drop returns
-	// dropsNothing makes a drop report that it found no box.
+	// The rest are the failures a test injects.
+	fail         error
+	dropErr      error
 	dropsNothing bool
-	takes        string // the type a taken snapshot records, when not boxShape
+	takenType    string
 }
 
 func newBoxEngine() *boxEngine { return &boxEngine{boxes: map[string][]string{}} }

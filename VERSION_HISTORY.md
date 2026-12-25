@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2258 (Rust), 2643 (Go)
+**Test count:** 2258 (Rust), 2644 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -162,7 +162,7 @@
 - A plan check returns at most 100 entries. When it finds more, it adds one entry with the code `too_many_errors`. That entry says the list stopped early. Rule checks drop warnings before errors. The same plan gives the same list on every run. A rule message cuts a name longer than 64 bytes and gives its full length. A schema message cuts a name at the same length. An error from the YAML library is cut at 1,000 bytes. Some failed loads return one error outside that list. It cuts a structure name the same way. A list of names from the plan stops at 10 and counts the rest. (MLM-1329)
 - `CalculateMatrix` refuses a recorded shape that belongs to another tree than the one it pays on. It used to compare only the spillover. (MLM-774)
 - The five calculators that return walks refuse a calculation over 600,000 walk steps or 300,000 walk records. Both are counted across the whole response. `calculate_unilevel`, `calculate_matrix`, `calculate_stairstep`, `calculate_generation` and `calculate_streamline` answer `CALCULATION_ERROR` with the count reached and the limit. Nothing is truncated. The Go client counts again and refuses a result over either limit. A request that succeeded can now fail. (MLM-688)
-- Commission results and carried volume are keyed by plan structure ID. They used to be keyed by the structure's name. A rename lost them. The carried-volume record is now version 2. Reading version 1 is an error. `SaveResults` takes a plan structure ID. `CreateRun` and `ReplaceRun` take a `RunInputs`. `SaveResult` takes a `RankEvaluation`. `ForRun` returns a `RunSet`. Migration 000019 adds `plan_structure_id` to `commission_results`. It fails on a database that holds results. (MLM-774)
+- Commission results and carried volume are keyed by plan structure ID. They used to be keyed by the structure's name. A rename lost them. The carried-volume record is now version 2. Reading version 1 is an error. `SaveResults` takes a plan structure ID. `CompleteRun` refuses carried volume that does not match a binary tree the run used. `CreateRun` and `ReplaceRun` take a `RunInputs`. `SaveResult` takes a `RankEvaluation`. `ForRun` returns a `RunSet`. Migration 000019 adds `plan_structure_id` to `commission_results`. It fails on a database that holds results. (MLM-774)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

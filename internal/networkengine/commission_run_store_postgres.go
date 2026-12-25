@@ -50,12 +50,19 @@ const latestRunSQL = `SELECT ` + runColumns + `
                       WHERE period_id = $1
                       ORDER BY run_number DESC LIMIT 1`
 
+const latestRunIDSQL = `SELECT id
+                        FROM commission_runs
+                        WHERE period_id = $1
+                        ORDER BY run_number DESC LIMIT 1`
+
 const runOrderSQL = `SELECT run_number, period_id FROM commission_runs WHERE id = $1`
 
 const runBeforeSQL = `SELECT id
                       FROM commission_runs
                       WHERE run_number < $1
                       ORDER BY period_id = $2 DESC, run_number DESC LIMIT 1`
+
+const runStatusSQL = `SELECT status FROM commission_runs WHERE id = $1`
 
 const runStructuresSQL = `SELECT plan_structure_id, name, saved_structure_id, saved_kind, carried_choice, carried_not_used
                           FROM commission_run_structures
@@ -64,7 +71,7 @@ const runStructuresSQL = `SELECT plan_structure_id, name, saved_structure_id, sa
 
 // The volume can hold an entry for each position, so these columns take only its
 // saved structure ID.
-const structureUseColumns = `s.run_id, s.plan_structure_id, s.name, s.saved_structure_id, s.carried_choice,
+const structureUseColumns = `s.run_id, s.plan_structure_id, s.name, s.saved_structure_id, s.saved_kind, s.carried_choice,
                              s.carried_not_used->>'saved_structure_id'`
 
 const runUsesSQL = `SELECT ` + structureUseColumns + `
@@ -132,18 +139,19 @@ func checkLastUses(ctx context.Context, tx pgx.Tx, call, periodID string, in Run
 	if in.AcceptChangedStructures {
 		return nil
 	}
-	latest, err := optionalRun(ctx, tx, latestRunSQL, periodID)
+	var latest uuid.UUID
+	err := tx.QueryRow(ctx, latestRunIDSQL, periodID).Scan(&latest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("%s: read the latest run: %w", call, err)
-	}
-	if latest == nil {
-		return nil
 	}
 	uses, err := readLastUses(ctx, tx, periodID)
 	if err != nil {
 		return fmt.Errorf("%s: %w", call, err)
 	}
-	return checkSameStructures(periodID, latest.ID, !uses.inRun(latest.ID), uses, in.Structures.Resolved())
+	return checkSameStructures(periodID, latest, !uses.inRun(latest), uses, in.Structures.Resolved())
 }
 
 // insertRun stores a new run and the structures it uses.
@@ -282,16 +290,17 @@ func readStructureUses(ctx context.Context, db runReader, sql string, args ...an
 }
 
 // scanStructureUse reads structureUseColumns. It returns the run's ID, and a
-// structure with no kind and no carried positions.
+// structure with no carried positions.
 func scanStructureUse(row pgx.CollectableRow) (uuid.UUID, RunStructure, error) {
 	var s RunStructure
 	var runID, planID uuid.UUID
+	var kind string
 	var choice *string
 	var volumeOn *string
-	if err := row.Scan(&runID, &planID, &s.Name, &s.SavedID, &choice, &volumeOn); err != nil {
+	if err := row.Scan(&runID, &planID, &s.Name, &s.SavedID, &kind, &choice, &volumeOn); err != nil {
 		return uuid.Nil, RunStructure{}, err
 	}
-	s.PlanID = config.PlanStructureID(planID.String())
+	s.PlanID, s.SavedKind = config.PlanStructureID(planID.String()), SavedKind(kind)
 	if choice == nil {
 		return runID, s, nil
 	}
@@ -380,8 +389,10 @@ const completeRunSQL = `UPDATE commission_runs
 // so a concurrent complete or void makes this a zero-row update rather than a
 // lost write.
 func (s *PostgresCommissionRunStore) CompleteRun(ctx context.Context, runID uuid.UUID, carryForward json.RawMessage) error {
-	if err := validateCarryForward(carryForward); err != nil {
-		return err
+	if len(carryForward) > 0 {
+		if err := s.checkCarryForward(ctx, runID, carryForward); err != nil {
+			return err
+		}
 	}
 	// cloneRaw, not carryForward directly. pgx encodes only a nil slice as
 	// SQL NULL; an empty non-nil one is sent as an empty payload and fails
@@ -396,6 +407,28 @@ func (s *PostgresCommissionRunStore) CompleteRun(ctx context.Context, runID uuid
 		return s.explainRunGuardFailure(ctx, runID)
 	}
 	return nil
+}
+
+// checkCarryForward refuses a run that is not running, then a carry-forward that
+// the run's structures do not account for.
+func (s *PostgresCommissionRunStore) checkCarryForward(ctx context.Context, runID uuid.UUID, carryForward json.RawMessage) error {
+	var status string
+	err := s.pool.QueryRow(ctx, runStatusSQL, runID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &RunNotFoundError{RunID: runID}
+	}
+	if err != nil {
+		return fmt.Errorf("complete commission run: read the run's status: %w", err)
+	}
+	if status := CommissionRunStatus(status); status != RunStatusRunning {
+		return &RunNotRunningError{RunID: runID, Status: status}
+	}
+	// A run's structures never change, so they can be read outside the update.
+	structures, err := readStructureUses(ctx, s.pool, runUsesSQL, runID)
+	if err != nil {
+		return fmt.Errorf("complete commission run: get structures of commission run %s: %w", runID, err)
+	}
+	return checkCarriedByRun(runID, structures, carryForward)
 }
 
 // explainRunGuardFailure turns a zero-row update into the right typed error.

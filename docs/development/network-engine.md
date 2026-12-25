@@ -498,12 +498,12 @@ To run a period:
 6. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
 7. Call `NameMoves`. Show a person what it returns. If an ID is wrong, call `VoidRun`, correct the plan and start again.
 8. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
-9. Build one `CarriedVolume` for each binary structure from the `CarryForward` that its calculation returned. Give it the plan structure ID and name. Pass them all to `CarryForwardFrom`. Call `CompleteRun` with the result.
+9. Build one `CarriedVolume` for each binary structure from the `CarryForward` that its calculation returned. Give it the plan structure ID and name. Pass them all to `CarryForwardFrom`. Call `CompleteRun` with the result. It refuses volume on a saved structure that the run did not use.
 
 Four mistakes give a wrong amount and no error:
 
 - **Take carried volume only from a run whose status is `complete`.** `GetActiveRun` also returns a running run, which has no carried volume yet. A voided run still holds its old volume.
-- **Take each entry's `SavedStructureID` from the run's set.** Nothing checks it against the run. The next period decides from it whether to ask for a choice.
+- **Give `CompleteRun` an entry for every binary structure.** A missing entry is not refused. The next period then has no volume for that structure.
 - **Give `Held` every position of the tree.** It maps the saved structure the run will use to that tree's node UUIDs. Volume of a position that is not in the list goes unused.
 - **After a rerun, run each later period that used its carried volume again.** Nothing detects a run that used the old volume.
 

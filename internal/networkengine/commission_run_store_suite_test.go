@@ -481,81 +481,109 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
-	// BR7. Both carry-over shapes the calculators actually produce must
-	// survive the round trip with their numbers intact: binary leg volumes
-	// from CalculateBinaryPairing, and board cycle counts from
-	// CalculateBoardCommissions.
-	//
-	// Assert on parsed values, never on raw bytes. Postgres normalizes JSONB
-	// on write — key order is not preserved and 120.0 comes back as 120 —
-	// while the memory store hands back the exact bytes it was given. A
-	// byte-equality assertion would pass in memory and fail against Postgres,
-	// which is the opposite of what this suite is for.
+	// Compare parsed values, never raw bytes. Postgres normalizes JSONB on write,
+	// while the memory store hands back the exact bytes it was given.
 	t.Run("CompleteRun round-trips carry-forward values", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
-
 		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
-		if err != nil {
-			t.Fatalf("CreateRun: %v", err)
-		}
-		cf := []byte(`{
-			"v": 1,
-			"structures": {
-				"primary-binary": {
-					"kind": "binary_legs",
-					"carry": {"11111111-1111-1111-1111-111111111111": {"left": 120.0, "right": 80.5}}
-				},
-				"leader-board": {
-					"kind": "board_cycles",
-					"counts": {"22222222-2222-2222-2222-222222222222": 3}
-				}
-			}
-		}`)
-		if err := s.CompleteRun(ctx, id, cf); err != nil {
-			t.Fatalf("CompleteRun: %v", err)
-		}
+		require.NoError(t, err)
+
+		require.NoError(t, s.CompleteRun(ctx, id, carriedByRunWith(t)))
+
 		run, err := s.GetRun(ctx, id)
-		if err != nil {
-			t.Fatalf("GetRun: %v", err)
-		}
-		if len(run.CarryForward) == 0 {
-			t.Fatal("CarryForward should round-trip")
-		}
+		require.NoError(t, err)
+		got, err := ParseCarryForward(run.CarryForward)
+		require.NoError(t, err)
+		want, err := ParseCarryForward(carriedByRunWith(t))
+		require.NoError(t, err)
+		require.Len(t, want, 1)
+		assertSameCarryForward(t, got, want)
+	})
 
-		var got struct {
-			V          int `json:"v"`
-			Structures struct {
-				Binary struct {
-					Kind  string `json:"kind"`
-					Carry map[string]struct {
-						Left  float64 `json:"left"`
-						Right float64 `json:"right"`
-					} `json:"carry"`
-				} `json:"primary-binary"`
-				Board struct {
-					Kind   string         `json:"kind"`
-					Counts map[string]int `json:"counts"`
-				} `json:"leader-board"`
-			} `json:"structures"`
+	t.Run("CompleteRun refuses volume that the run's structures do not account for", func(t *testing.T) {
+		on := func(id config.PlanStructureID, saved uuid.UUID) CarriedVolume {
+			c := carriedOn(saved)
+			c.PlanStructureID = id
+			return c
 		}
-		if err := json.Unmarshal(run.CarryForward, &got); err != nil {
-			t.Fatalf("carry-forward is not readable JSON: %v", err)
-		}
+		binary, primary := planIDOf("binary"), planIDOf("primary")
+		for _, tc := range []struct {
+			name    string
+			run     RunInputs
+			carried []CarriedVolume
+			want    string
+		}{
+			{"on another saved structure", runWith(validHash), []CarriedVolume{on(binary, firstTree)},
+				string(binary) + ": it is on saved structure " + firstTree.String() + ", and the run used " + secondTree.String()},
+			{"for a structure the run did not record", runWith(validHash), []CarriedVolume{on(firstPlanID, secondTree)},
+				string(firstPlanID) + ": the run did not record that plan structure"},
+			{"for a structure the run only dropped volume for", dropsAndKeeps(t), []CarriedVolume{on(secondPlanID, firstTree)},
+				string(secondPlanID) + ": the run recorded only dropped volume for it"},
+			{"for a structure that is not a binary tree", runWith(validHash), []CarriedVolume{on(primary, firstTree)},
+				string(primary) + ": the run used a unilevel_tree for it, want a binary_tree"},
+			{"when only one of two entries is wrong", runWith(validHash), []CarriedVolume{on(binary, secondTree), on(primary, firstTree)},
+				string(primary) + ": the run used a unilevel_tree for it, want a binary_tree"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s := newStore(t)
+				ctx := context.Background()
+				id, err := s.CreateRun(ctx, "2026-01", tc.run)
+				require.NoError(t, err)
+				carried, err := CarryForwardFrom(tc.carried)
+				require.NoError(t, err)
 
-		if got.V != 1 {
-			t.Fatalf("v = %d, want 1", got.V)
+				err = s.CompleteRun(ctx, id, carried)
+
+				require.ErrorContains(t, err, "complete commission run "+id.String()+": the carried volume of plan structure "+tc.want)
+				run, err := s.GetRun(ctx, id)
+				require.NoError(t, err)
+				assert.Equal(t, RunStatusRunning, run.Status)
+				assert.Nil(t, run.CarryForward)
+				assert.NoError(t, s.CompleteRun(ctx, id, nil), "the run can still be completed")
+			})
 		}
-		legs, ok := got.Structures.Binary.Carry["11111111-1111-1111-1111-111111111111"]
-		if !ok {
-			t.Fatal("binary carry entry missing after round trip")
+	})
+
+	t.Run("CompleteRun accepts volume on the saved structure that a kept choice moved to", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		id, err := s.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
+		require.NoError(t, err)
+		carried, err := CarryForwardFrom([]CarriedVolume{carriedOn(secondTree)})
+		require.NoError(t, err)
+
+		assert.NoError(t, s.CompleteRun(ctx, id, carried))
+	})
+
+	t.Run("CompleteRun refuses a carry-forward it cannot read", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
+		require.NoError(t, err)
+
+		err = s.CompleteRun(ctx, id, json.RawMessage(`{"v":1}`))
+
+		require.ErrorContains(t, err, "complete commission run "+id.String()+": carry_forward: version 1")
+	})
+
+	t.Run("CompleteRun reports the run's state before a problem with its volume", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		wrong, err := CarryForwardFrom([]CarriedVolume{carriedOn(firstTree)})
+		require.NoError(t, err)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
+		require.NoError(t, err)
+		require.ErrorContains(t, s.CompleteRun(ctx, id, wrong), "did not record", "control: the volume is wrong")
+		require.NoError(t, s.CompleteRun(ctx, id, nil))
+		unknown := uuid.New()
+
+		for _, carried := range []json.RawMessage{wrong, json.RawMessage(`[1,2]`)} {
+			assert.Equal(t, &RunNotFoundError{RunID: unknown}, s.CompleteRun(ctx, unknown, carried))
+			assert.Equal(t, &RunNotRunningError{RunID: id, Status: RunStatusComplete}, s.CompleteRun(ctx, id, carried))
 		}
-		if legs.Left != 120.0 || legs.Right != 80.5 {
-			t.Fatalf("legs = %+v, want left 120 and right 80.5", legs)
-		}
-		if got.Structures.Board.Counts["22222222-2222-2222-2222-222222222222"] != 3 {
-			t.Fatalf("board counts = %v, want 3", got.Structures.Board.Counts)
-		}
+		require.NoError(t, s.VoidRun(ctx, id))
+		assert.Equal(t, &RunNotRunningError{RunID: id, Status: RunStatusVoided}, s.CompleteRun(ctx, id, wrong))
 	})
 
 	t.Run("CompleteRun accepts a nil carry-forward", func(t *testing.T) {
@@ -589,7 +617,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.CompleteRun(ctx, oldID, json.RawMessage(`{"v":1}`)); err != nil {
+		if err := s.CompleteRun(ctx, oldID, carriedByRunWith(t)); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}
 		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
@@ -631,14 +659,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			t.Errorf("SupersededBy = %v, want %s; it is aliased to store state", again.SupersededBy, newID)
 		}
 		// Parsed, not byte-compared. Postgres normalizes JSONB on read —
-		// `{"v":1}` comes back as `{"v": 1}` — so a byte assertion here would
+		// `{"v":2}` comes back as `{"v": 2}` — so a byte assertion here would
 		// pass in memory and fail against the real store, which is the exact
 		// divergence this suite exists to catch.
 		var parsed map[string]any
 		if err := json.Unmarshal(again.CarryForward, &parsed); err != nil {
 			t.Fatalf("stored carry-forward is not readable JSON: %v", err)
 		}
-		if parsed["v"] != float64(1) {
+		if parsed["v"] != float64(2) {
 			t.Errorf("CarryForward = %s, want key \"v\"; it is aliased to store state", again.CarryForward)
 		}
 	})
@@ -654,7 +682,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		cf := json.RawMessage(`{"v":1}`)
+		cf := carriedByRunWith(t)
 		if err := s.CompleteRun(ctx, id, cf); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}

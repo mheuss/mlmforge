@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
@@ -209,7 +210,43 @@ func structureForResults(runID uuid.UUID, rows []RunStructure, id config.PlanStr
 	return rows[i].Name, nil
 }
 
-// checkRecordedStructure refuses an entry that the database cannot store.
+// checkCarriedByRun refuses a carry-forward that the rows of its run do not
+// account for.
+func checkCarriedByRun(runID uuid.UUID, rows []RunStructure, carryForward json.RawMessage) error {
+	if err := validateCarryForward(carryForward); err != nil {
+		return err
+	}
+	carried, err := ParseCarryForward(carryForward)
+	if err != nil {
+		return fmt.Errorf("complete commission run %s: %w", runID, err)
+	}
+	for _, c := range carried {
+		if problem := carriedProblem(rows, c); problem != "" {
+			return fmt.Errorf("complete commission run %s: the carried volume of plan structure %s: %s", runID, c.PlanStructureID, problem)
+		}
+	}
+	return nil
+}
+
+// carriedProblem says why the rows of a run do not account for c, or returns "".
+func carriedProblem(rows []RunStructure, c CarriedVolume) string {
+	i := slices.IndexFunc(rows, func(s RunStructure) bool { return s.PlanID == c.PlanStructureID })
+	if i < 0 {
+		return "the run did not record that plan structure"
+	}
+	switch row := rows[i]; {
+	case row.Removed():
+		return "the run recorded only dropped volume for it"
+	case row.SavedID != c.SavedStructureID:
+		return fmt.Sprintf("it is on saved structure %s, and the run used %s", c.SavedStructureID, row.SavedID)
+	case row.SavedKind != SavedBinaryTree:
+		return fmt.Sprintf("the run used a %s for it, want a %s", row.SavedKind, SavedBinaryTree)
+	default:
+		return ""
+	}
+}
+
+// checkRecordedStructure refuses an entry that the run's records cannot hold.
 func checkRecordedStructure(s ResolvedStructure) error {
 	if _, err := planStructureUUID(s.PlanID); err != nil {
 		return fmt.Errorf("structure %q: %w", s.Name, err)
@@ -220,14 +257,18 @@ func checkRecordedStructure(s ResolvedStructure) error {
 	if problem := platform.TextProblem(s.Name); problem != "" {
 		return fmt.Errorf("the name of plan structure %s, %q, %s", s.PlanID, s.Name, problem)
 	}
+	// U+FFFD stands for text that was lost, so it cannot be part of a name.
+	if strings.ContainsRune(s.Name, utf8.RuneError) {
+		return fmt.Errorf("the name of plan structure %s, %q, contains U+FFFD", s.PlanID, s.Name)
+	}
 	return nil
 }
 
 // marshalCarried returns the JSON that stores c.
 func marshalCarried(c CarriedVolume) (json.RawMessage, error) {
-	stored, err := storedCarry(c)
+	stored, err := binaryLegsFrom(c)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("carried_not_used: %w", err)
 	}
 	return json.Marshal(stored)
 }

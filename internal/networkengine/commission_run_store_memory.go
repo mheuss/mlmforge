@@ -117,9 +117,6 @@ func (s *MemoryCommissionRunStore) createRunLocked(periodID, planHash string, ro
 }
 
 func (s *MemoryCommissionRunStore) CompleteRun(_ context.Context, runID uuid.UUID, carryForward json.RawMessage) error {
-	if err := validateCarryForward(carryForward); err != nil {
-		return err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -129,6 +126,11 @@ func (s *MemoryCommissionRunStore) CompleteRun(_ context.Context, runID uuid.UUI
 	}
 	if run.Status != RunStatusRunning {
 		return &RunNotRunningError{RunID: runID, Status: run.Status}
+	}
+	if len(carryForward) > 0 {
+		if err := checkCarriedByRun(runID, s.structures[runID], carryForward); err != nil {
+			return err
+		}
 	}
 	now := time.Now()
 	run.Status = RunStatusComplete

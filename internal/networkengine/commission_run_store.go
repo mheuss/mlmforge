@@ -119,7 +119,9 @@ type CommissionRunStore interface {
 	// non-nil one is sent as an empty payload that fails the jsonb insert.
 	//
 	// Returns *RunNotFoundError when the run does not exist, and
-	// *RunNotRunningError when it exists but is not running.
+	// *RunNotRunningError when it exists but is not running. Otherwise refuses
+	// carried volume for a plan structure that the run did not use, on another
+	// saved structure than the run used, or on one that is not a binary tree.
 	CompleteRun(ctx context.Context, runID uuid.UUID, carryForward json.RawMessage) error
 
 	// VoidRun voids a run without a replacement. Valid from running or

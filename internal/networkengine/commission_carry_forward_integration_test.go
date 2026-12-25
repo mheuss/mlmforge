@@ -27,7 +27,9 @@ func TestCarryForwardSurvivesThePostgresStore(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CarryForwardFrom: %v", err)
 		}
-		id, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
+		id, err := store.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t,
+			pairsOn(want[0].PlanStructureID, want[0].Name, want[0].SavedStructureID),
+			pairsOn(idle.PlanStructureID, idle.Name, idle.SavedStructureID))))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}

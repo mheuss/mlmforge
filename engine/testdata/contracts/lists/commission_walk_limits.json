@@ -1,0 +1,4 @@
+{
+    "max_walk_records_per_response": 300000,
+    "max_walk_steps_per_response": 600000
+}

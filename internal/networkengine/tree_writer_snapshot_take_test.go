@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// placeUnderRoot places n new users under writerRoot, the last through a writer and the rest by seedUnderRoot.
+// placeUnderRoot places n new users under writerRoot.
 func placeUnderRoot(t *testing.T, env *writerEnv, first, n int) {
 	t.Helper()
 	seedUnderRoot(t, env, first, n-1)

@@ -18,7 +18,7 @@ func (stoppingEvents) Append(context.Context, string, int64, []platform.NewEvent
 	return errStopped
 }
 
-// stoppingEngine fails the first change applied after a check.
+// stoppingEngine fails every change applied after a check.
 type stoppingEngine struct {
 	StreamlineEngine
 	checked bool
@@ -242,7 +242,7 @@ func (e *cancelingEngine) ApplyStreamChange(ctx context.Context, structure strin
 	return err
 }
 
-func TestStreamlineWriter_AChangeTheEngineHoldsIsProjectedAfterTheCallerGivesUp(t *testing.T) {
+func TestStreamlineWriter_AChangeTheEngineConfirmedIsProjectedAfterTheCallerGivesUp(t *testing.T) {
 	env := newCreatedStreamline(t, streamlineSettings())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

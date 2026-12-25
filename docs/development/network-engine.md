@@ -1287,7 +1287,7 @@ To add a kind:
 3. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `supportedTreeTypes`. That list also decides what a tree may be. Give the store a list of its own.
 4. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
 5. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
-6. Expect the lock's errors and the memory snapshot store's errors to say "tree". Their text is the same for every kind.
+6. Expect the lockers' errors and the memory snapshot store's errors to say "tree". Their text is the same for every kind.
 
 Some shared errors keep tree names, such as `TreeLockWaitError` and its `TreeID` field. Each of those has a private noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when the core builds one without it.
 

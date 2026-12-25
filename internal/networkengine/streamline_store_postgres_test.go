@@ -24,6 +24,11 @@ func newStreamlineStore(t *testing.T) (*PostgresStreamlineStore, *pgxpool.Pool) 
 	return store, pool
 }
 
+// openOne opens one stream for owner.
+func openOne(id uint32, owner string) StreamStep {
+	return StreamStep{Kind: StreamStepOpenStreams, FirstStreamID: id, Count: 1, OwnerID: &owner, CreatedAt: 10}
+}
+
 // projectedStreamline reads the streamline's projected version and rows.
 func projectedStreamline(t *testing.T, store StreamlineStore) (int64, *StreamlineRows) {
 	t.Helper()
@@ -140,7 +145,7 @@ func TestPostgresStreamlineStore_ALeaveNeedsBothASeatAndAMemberRow(t *testing.T)
 	one, two := testUserUUID(1), testUserUUID(2)
 	for name, tc := range map[string]struct{ remove, want string }{
 		"no seat":       {`DELETE FROM streamline_seats WHERE user_id = $1`, two + " has no active seat"},
-		"no member row": {`DELETE FROM streamline_members WHERE user_id = $1`, "changed 0 rows, not 1"},
+		"no member row": {`DELETE FROM streamline_members WHERE user_id = $1`, "changed 0 streamline_members rows, not 1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
@@ -174,6 +179,7 @@ func TestPostgresStreamlineStore_ALaterRejoinKeepsTheOldRows(t *testing.T) {
 		{{Kind: StreamStepOpenStreams, FirstStreamID: 1, Count: 1, OwnerID: &one, CreatedAt: 10}, join(20)},
 		{{Kind: StreamStepLeave, UserID: two}},
 		{join(30)},
+		{{Kind: StreamStepSetSponsor, UserIDs: []string{two}}},
 	} {
 		require.NoError(t, store.ProjectChange(ctx, historyStructure, steps, int64(i+2)))
 	}
@@ -194,6 +200,154 @@ func TestPostgresStreamlineStore_ALaterRejoinKeepsTheOldRows(t *testing.T) {
 		assert.Equal(t, []int64{4, 30}, []int64{got[1].From, got[1].At.Unix()}, table)
 		assert.Nil(t, got[1].Left, table)
 	}
+	rows, err := pool.Query(ctx, `SELECT sponsor_id::text FROM streamline_members WHERE user_id = $1 ORDER BY joined_version`, two)
+	require.NoError(t, err)
+	sponsors, err := pgx.CollectRows(rows, pgx.RowTo[*string])
+	require.NoError(t, err)
+	assert.Equal(t, []*string{&one, nil}, sponsors, "a sponsor change after the rejoin")
+}
+
+func TestPostgresStreamlineStore_AnActivePersonCannotJoinAgainInOneEvent(t *testing.T) {
+	store, _ := newStreamlineStore(t)
+	one, two := testUserUUID(1), testUserUUID(2)
+
+	err := store.ProjectChange(context.Background(), historyStructure, []StreamStep{
+		openOne(1, one), openOne(2, one),
+		{Kind: StreamStepJoin, UserID: two, StreamID: 1, SponsorID: &one, EnrolledAt: 20},
+		{Kind: StreamStepJoin, UserID: two, StreamID: 2, EnrolledAt: 30},
+	}, 2)
+
+	require.ErrorContains(t, err, "project step 3 (join)")
+	require.ErrorContains(t, err, "changed 0 streamline_members rows, not 1")
+}
+
+func TestPostgresStreamlineStore_LaterEventsSeatPeopleBelowEarlierOnes(t *testing.T) {
+	ctx := context.Background()
+	store, _ := newStreamlineStore(t)
+	one, two, three := testUserUUID(1), testUserUUID(2), testUserUUID(3)
+	join := func(user string) StreamStep {
+		return StreamStep{Kind: StreamStepJoin, UserID: user, StreamID: 1, SponsorID: &one, EnrolledAt: 20}
+	}
+
+	require.NoError(t, store.ProjectChange(ctx, historyStructure, []StreamStep{openOne(1, one), join(three)}, 2))
+	require.NoError(t, store.ProjectChange(ctx, historyStructure, []StreamStep{join(two)}, 3))
+
+	_, rows := projectedStreamline(t, store)
+	assert.Equal(t, []StreamPerson{{UserID: one, EnrolledAt: 10}, {UserID: three, EnrolledAt: 20}, {UserID: two, EnrolledAt: 20}},
+		rows.Streams[0].People)
+}
+
+func TestPostgresStreamlineStore_AChangeLeavesAnotherStreamlineAlone(t *testing.T) {
+	ctx := context.Background()
+	store, _ := newStreamlineStore(t)
+	other := testTreeUUID(2)
+	require.NoError(t, store.ProjectCreated(ctx, other, streamlineSettings(), writeTime))
+	one, two := testUserUUID(1), testUserUUID(2)
+	fill := []StreamStep{openOne(1, one), openOne(2, two), {Kind: StreamStepJoin, UserID: testUserUUID(3), StreamID: 1, SponsorID: &one, EnrolledAt: 20}}
+	require.NoError(t, store.ProjectChange(ctx, historyStructure, fill, 2))
+	require.NoError(t, store.ProjectChange(ctx, other, fill, 2))
+	_, want := projectedStreamline(t, store)
+	_, before, err := store.ProjectedRows(ctx, other)
+	require.NoError(t, err)
+	require.Equal(t, want, before)
+
+	require.NoError(t, store.ProjectChange(ctx, historyStructure, []StreamStep{
+		{Kind: StreamStepFreeze, StreamIDs: []uint32{1}},
+		{Kind: StreamStepSetOwner, StreamIDs: []uint32{1}},
+		{Kind: StreamStepSetSponsor, UserIDs: []string{testUserUUID(3)}},
+		{Kind: StreamStepLeave, UserID: two},
+		{Kind: StreamStepCloseStreams, StreamIDs: []uint32{2}},
+		openOne(3, one),
+	}, 3))
+
+	version, after, err := store.ProjectedRows(ctx, other)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), version)
+	assert.Equal(t, before, after)
+	for id, people := range map[string]int{historyStructure: 2, other: 3} {
+		count, err := store.CountMembers(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, people, count, id)
+	}
+}
+
+func TestPostgresStreamlineStore_ProjectedRowsIgnoresAProjectionBetweenItsReads(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	store, pool := newStreamlineStore(t)
+	one := testUserUUID(1)
+	require.NoError(t, store.ProjectChange(ctx, historyStructure, []StreamStep{openOne(1, one)}, 2))
+	between, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = between.Rollback(context.Background()) }()
+	// The members are read last, so this stops the read partway.
+	_, err = between.Exec(ctx, `LOCK TABLE streamline_members IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+	type read struct {
+		version int64
+		rows    *StreamlineRows
+		err     error
+	}
+	done := make(chan read, 1)
+	go func() {
+		version, rows, err := store.ProjectedRows(ctx, historyStructure)
+		done <- read{version, rows, err}
+	}()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'streamline_members'::regclass)`).Scan(&waiting)
+		return err == nil && waiting
+	}, 10*time.Second, 10*time.Millisecond, "a read waiting on streamline_members")
+	_, err = between.Exec(ctx, addMemberSQL, historyStructure, testUserUUID(2), 3, one, time.Unix(20, 0))
+	require.NoError(t, err)
+
+	require.NoError(t, between.Commit(ctx))
+
+	got := receiveWithin(t, done, 10*time.Second, "ProjectedRows")
+	require.NoError(t, got.err)
+	assert.Equal(t, int64(2), got.version)
+	assert.Equal(t, []StreamlineMember{{one, nil}}, got.rows.Members)
+	count, err := store.CountMembers(ctx, historyStructure)
+	require.NoError(t, err)
+	assert.Equal(t, 2, count, "members after the projection between the reads")
+}
+
+// The pool defaults to REPEATABLE READ, where a transaction that waited for a
+// changed row fails unless it asked for READ COMMITTED.
+func TestPostgresStreamlineStore_AVersionQueuedBehindAHigherOneChangesNothing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pool, app := repeatableReadPool(t)
+	store := NewPostgresStreamlineStore(pool)
+	require.NoError(t, store.ProjectCreated(ctx, historyStructure, streamlineSettings(), writeTime))
+	require.NoError(t, store.ProjectChange(ctx, historyStructure, []StreamStep{openOne(1, testUserUUID(1))}, 2))
+	higher, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = higher.Rollback(context.Background()) }()
+	_, err = higher.Exec(ctx, `UPDATE streamlines SET projected_version = 4`)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() {
+		done <- store.ProjectChange(ctx, historyStructure, []StreamStep{{Kind: StreamStepFreeze, StreamIDs: []uint32{1}}}, 3)
+	}()
+	waitForAppLockWaiters(t, pool, app, 1)
+
+	require.NoError(t, higher.Commit(ctx))
+
+	require.NoError(t, receiveWithin(t, done, 10*time.Second, "ProjectChange"))
+	version, rows := projectedStreamline(t, store)
+	assert.Equal(t, int64(4), version)
+	assert.False(t, rows.Streams[0].Frozen)
+}
+
+func TestPostgresStreamlineStore_AVersionBelowOneIsRefused(t *testing.T) {
+	ctx := context.Background()
+	store, _ := newStreamlineStore(t)
+
+	require.EqualError(t, store.ProjectChange(ctx, historyStructure, []StreamStep{openOne(1, testUserUUID(1))}, 0),
+		"streamline "+historyStructure+" was given event version 0, below 1; nothing was written")
+	require.EqualError(t, store.ProjectRejection(ctx, historyStructure, -1),
+		"streamline "+historyStructure+" was given event version -1, below 1; nothing was written")
 }
 
 func TestPostgresStreamlineStore_ADeliveredEventIsStoredOnceAndInOrder(t *testing.T) {
@@ -230,19 +384,23 @@ func TestPostgresStreamlineStore_AStepThatMissesARowStoresNothing(t *testing.T) 
 		want string
 	}{
 		"leave":         {StreamStep{Kind: StreamStepLeave, UserID: two}, two + " has no active seat"},
-		"set_sponsor":   {StreamStep{Kind: StreamStepSetSponsor, UserIDs: []string{one, two}}, "changed 1 rows, not 2"},
-		"set_owner":     {StreamStep{Kind: StreamStepSetOwner, StreamIDs: []uint32{7}, OwnerID: &one}, "changed 0 rows, not 1"},
-		"freeze":        {StreamStep{Kind: StreamStepFreeze, StreamIDs: []uint32{1, 7}}, "changed 1 rows, not 2"},
-		"unfreeze":      {StreamStep{Kind: StreamStepUnfreeze, StreamIDs: []uint32{7}}, "changed 0 rows, not 1"},
-		"close_streams": {StreamStep{Kind: StreamStepCloseStreams, StreamIDs: []uint32{7}}, "changed 0 rows, not 1"},
+		"set_sponsor":   {StreamStep{Kind: StreamStepSetSponsor, UserIDs: []string{one, two}}, "changed 1 streamline_members rows, not 2"},
+		"set_owner":     {StreamStep{Kind: StreamStepSetOwner, StreamIDs: []uint32{2}, OwnerID: &one}, "changed 0 streamline_streams rows, not 1"},
+		"freeze":        {StreamStep{Kind: StreamStepFreeze, StreamIDs: []uint32{1, 2}}, "changed 1 streamline_streams rows, not 2"},
+		"unfreeze":      {StreamStep{Kind: StreamStepUnfreeze, StreamIDs: []uint32{2}}, "changed 0 streamline_streams rows, not 1"},
+		"close_streams": {StreamStep{Kind: StreamStepCloseStreams, StreamIDs: []uint32{2}}, "changed 0 streamline_streams rows, not 1"},
 		"join":          {StreamStep{Kind: StreamStepJoin, UserID: one, StreamID: 1, EnrolledAt: 20}, "streamline_seats_active_idx"},
 		"swap":          {StreamStep{Kind: "swap"}, `the store has no rows for step kind "swap"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			store, _ := newStreamlineStore(t)
-			require.NoError(t, store.ProjectChange(ctx, historyStructure,
-				[]StreamStep{{Kind: StreamStepOpenStreams, FirstStreamID: 1, Count: 1, OwnerID: &one, CreatedAt: 10}}, 2))
+			// Person 2 has left, and their stream 2 is closed.
+			require.NoError(t, store.ProjectChange(ctx, historyStructure, []StreamStep{
+				openOne(1, one), openOne(2, two),
+				{Kind: StreamStepLeave, UserID: two},
+				{Kind: StreamStepCloseStreams, StreamIDs: []uint32{2}},
+			}, 2))
 			_, before := projectedStreamline(t, store)
 
 			err := store.ProjectChange(ctx, historyStructure,

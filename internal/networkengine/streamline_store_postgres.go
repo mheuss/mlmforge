@@ -77,7 +77,10 @@ func (s *PostgresStreamlineStore) ProjectedRows(ctx context.Context, structureID
 	if rows.Members, err = pgx.CollectRows(members, pgx.RowToStructByPos[StreamlineMember]); err != nil {
 		return 0, nil, err
 	}
-	return version, &rows, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return 0, nil, err
+	}
+	return version, &rows, nil
 }
 
 // readStreams reads the open streams and the people seated in them.
@@ -145,6 +148,9 @@ func (s *PostgresStreamlineStore) ProjectRejection(ctx context.Context, structur
 // project runs write in one transaction that moves the projected version from
 // from to eventVersion. It changes nothing when eventVersion is already projected.
 func (s *PostgresStreamlineStore) project(ctx context.Context, structureID string, from, eventVersion int64, write func(pgx.Tx) error) error {
+	if eventVersion < 1 {
+		return fmt.Errorf("streamline %s was given event version %d, below 1; nothing was written", structureID, eventVersion)
+	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return err
@@ -220,10 +226,10 @@ func (p stepProjection) project(ctx context.Context, step StreamStep) error {
 		return p.openStreams(ctx, step)
 	case StreamStepJoin:
 		at := time.Unix(step.EnrolledAt, 0).UTC()
-		if err := p.exec(ctx, 1, seatSQL, p.structureID, step.StreamID, p.version, p.index, step.UserID, at); err != nil {
+		if err := p.exec(ctx, "streamline_seats", 1, seatSQL, p.structureID, step.StreamID, p.version, p.index, step.UserID, at); err != nil {
 			return err
 		}
-		return p.exec(ctx, 1, addMemberSQL, p.structureID, step.UserID, p.version, step.SponsorID, at)
+		return p.exec(ctx, "streamline_members", 1, addMemberSQL, p.structureID, step.UserID, p.version, step.SponsorID, at)
 	case StreamStepLeave:
 		tag, err := p.tx.Exec(ctx, leaveSeatsSQL, p.structureID, step.UserID, p.version)
 		if err != nil {
@@ -232,15 +238,15 @@ func (p stepProjection) project(ctx context.Context, step StreamStep) error {
 		if tag.RowsAffected() == 0 {
 			return fmt.Errorf("%s has no active seat", step.UserID)
 		}
-		return p.exec(ctx, 1, leaveMemberSQL, p.structureID, step.UserID, p.version)
+		return p.exec(ctx, "streamline_members", 1, leaveMemberSQL, p.structureID, step.UserID, p.version)
 	case StreamStepSetSponsor:
-		return p.exec(ctx, len(step.UserIDs), setSponsorSQL, p.structureID, step.UserIDs, step.SponsorID)
+		return p.exec(ctx, "streamline_members", len(step.UserIDs), setSponsorSQL, p.structureID, step.UserIDs, step.SponsorID)
 	case StreamStepSetOwner:
-		return p.exec(ctx, len(step.StreamIDs), setOwnerSQL, p.structureID, step.StreamIDs, step.OwnerID)
+		return p.exec(ctx, "streamline_streams", len(step.StreamIDs), setOwnerSQL, p.structureID, step.StreamIDs, step.OwnerID)
 	case StreamStepFreeze, StreamStepUnfreeze:
-		return p.exec(ctx, len(step.StreamIDs), setFrozenSQL, p.structureID, step.StreamIDs, step.Kind == StreamStepFreeze)
+		return p.exec(ctx, "streamline_streams", len(step.StreamIDs), setFrozenSQL, p.structureID, step.StreamIDs, step.Kind == StreamStepFreeze)
 	case StreamStepCloseStreams:
-		return p.exec(ctx, len(step.StreamIDs), closeStreamsSQL, p.structureID, step.StreamIDs, p.version)
+		return p.exec(ctx, "streamline_streams", len(step.StreamIDs), closeStreamsSQL, p.structureID, step.StreamIDs, p.version)
 	default:
 		return fmt.Errorf("the store has no rows for step kind %q", step.Kind)
 	}
@@ -249,10 +255,10 @@ func (p stepProjection) project(ctx context.Context, step StreamStep) error {
 // openStreams stores new streams with their owner seated in each.
 func (p stepProjection) openStreams(ctx context.Context, step StreamStep) error {
 	at, count := time.Unix(step.CreatedAt, 0).UTC(), int(step.Count)
-	if err := p.exec(ctx, count, openStreamsSQL, p.structureID, step.FirstStreamID, step.Count, step.OwnerID, at, p.version); err != nil {
+	if err := p.exec(ctx, "streamline_streams", count, openStreamsSQL, p.structureID, step.FirstStreamID, step.Count, step.OwnerID, at, p.version); err != nil {
 		return err
 	}
-	if err := p.exec(ctx, count, seatOwnerSQL, p.structureID, step.FirstStreamID, step.Count, step.OwnerID, at, p.version, p.index); err != nil {
+	if err := p.exec(ctx, "streamline_seats", count, seatOwnerSQL, p.structureID, step.FirstStreamID, step.Count, step.OwnerID, at, p.version, p.index); err != nil {
 		return err
 	}
 	var member bool
@@ -260,22 +266,22 @@ func (p stepProjection) openStreams(ctx context.Context, step StreamStep) error 
 		return err
 	}
 	if !member {
-		if err := p.exec(ctx, 1, addMemberSQL, p.structureID, step.OwnerID, p.version, nil, at); err != nil {
+		if err := p.exec(ctx, "streamline_members", 1, addMemberSQL, p.structureID, step.OwnerID, p.version, nil, at); err != nil {
 			return err
 		}
 	}
-	return p.exec(ctx, 1, `UPDATE streamlines SET next_stream_id = $2::bigint + $3::bigint WHERE structure_id = $1`,
+	return p.exec(ctx, "streamlines", 1, `UPDATE streamlines SET next_stream_id = $2::bigint + $3::bigint WHERE structure_id = $1`,
 		p.structureID, step.FirstStreamID, step.Count)
 }
 
-// exec runs one statement, and refuses it when it changed another number of rows than want.
-func (p stepProjection) exec(ctx context.Context, want int, sql string, args ...any) error {
+// exec runs one statement on table, and refuses it when it changed another number of rows than want.
+func (p stepProjection) exec(ctx context.Context, table string, want int, sql string, args ...any) error {
 	tag, err := p.tx.Exec(ctx, sql, args...)
 	if err != nil {
 		return err
 	}
 	if changed := tag.RowsAffected(); changed != int64(want) {
-		return fmt.Errorf("a statement changed %d rows, not %d", changed, want)
+		return fmt.Errorf("a statement changed %d %s rows, not %d", changed, table, want)
 	}
 	return nil
 }

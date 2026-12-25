@@ -667,14 +667,55 @@ func TestMigrations_RunStructuresDownUp(t *testing.T) {
 		}
 		return []bool{table("commission_run_structures"), table("rank_evaluation_structures"),
 			sharedRowExists(t, `SELECT 1 FROM information_schema.columns
-				WHERE table_schema = 'public' AND table_name = 'commission_runs' AND column_name = 'run_number'`)}
+				WHERE table_schema = 'public' AND table_name = 'commission_runs' AND column_name = 'run_number'`),
+			sharedRowExists(t, `SELECT 1 FROM pg_indexes WHERE indexname = 'commission_results_run_structure_idx'
+				AND indexdef LIKE '%(run_id, plan_structure_id)'`)}
 	}
 
-	require.Equal(t, []bool{true, true, true}, present(), "at head")
+	require.Equal(t, []bool{true, true, true, true}, present(), "at head")
 	require.NoError(t, m.Migrate(18), "migrate down to version 18 (drops 000019)")
-	require.Equal(t, []bool{false, false, false}, present(), "after migrating down to 18")
+	require.Equal(t, []bool{false, false, false, false}, present(), "after migrating down to 18")
+	assert.True(t, sharedRowExists(t, `SELECT 1 FROM pg_indexes WHERE indexname = 'commission_results_run_structure_idx'
+		AND indexdef LIKE '%(run_id, structure)'`), "the index on the name is back after migrating down to 18")
+	assert.True(t, sharedRowExists(t, `SELECT 1 FROM pg_constraint WHERE conname = 'commission_results_run_id_fkey'`),
+		"the foreign key on the run is back after migrating down to 18")
 	require.NoError(t, m.Migrate(19), "migrate back up to version 19")
-	require.Equal(t, []bool{true, true, true}, present(), "after migrating up to 19")
+	require.Equal(t, []bool{true, true, true, true}, present(), "after migrating up to 19")
+}
+
+func TestMigrations_RunStructuresFailsOnATableThatHoldsResults(t *testing.T) {
+	m := migrateShared(t)
+	require.NoError(t, m.Migrate(18), "migrate down to version 18 (drops 000019)")
+	pool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	_, err = pool.Exec(context.Background(), `WITH run AS (
+			INSERT INTO commission_runs (id, period_id, plan_hash, status)
+			VALUES (gen_random_uuid(), 'seeded by the test', 'sha256:' || repeat('a', 64), 'running') RETURNING id)
+		INSERT INTO commission_results (run_id, structure, earner_id, dollar_amount, detail)
+		SELECT id, 'Team', gen_random_uuid(), 1, '{}' FROM run`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := pool.Exec(context.Background(), `TRUNCATE commission_results, commission_runs`)
+		assert.NoError(t, err, "delete the rows this test inserted")
+		_, dirty, err := m.Version()
+		if assert.NoError(t, err, "read the migration record") && dirty {
+			assert.NoError(t, m.Force(18), "set the migration record to 18, clean")
+		}
+	})
+
+	err = m.Migrate(19)
+
+	require.ErrorContains(t, err, `column "plan_structure_id" of relation "commission_results" contains null values`)
+	assert.False(t, sharedRowExists(t, `SELECT 1 FROM information_schema.tables
+		WHERE table_schema = 'public' AND table_name = 'commission_run_structures'`), "the new table is not there")
+	assert.False(t, sharedRowExists(t, `SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'commission_runs' AND column_name = 'run_number'`), "the new column is not there")
+	assert.True(t, sharedRowExists(t, `SELECT 1 FROM pg_constraint WHERE conname = 'commission_results_run_id_fkey'`),
+		"the foreign key on the run is still there")
+	assert.True(t, sharedRowExists(t, `SELECT 1 FROM pg_indexes WHERE indexname = 'commission_results_run_structure_idx'
+		AND indexdef LIKE '%(run_id, structure)'`), "the index on the name is still there")
+	assert.True(t, sharedRowExists(t, `SELECT 1 FROM commission_results WHERE structure = 'Team'`), "the result is still there")
 }
 
 func TestPostgresContainer_NewPool_TruncatesRunStructures(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
@@ -40,8 +41,8 @@ type CommissionRun struct {
 	SupersededBy *uuid.UUID
 }
 
-// CommissionResultInput is the write shape for one earning. RunID and
-// Structure come from the SaveResults call rather than from each element, so
+// CommissionResultInput is the write shape for one earning. The run and the
+// plan structure come from the SaveResults call rather than from each element, so
 // there is no mismatch case to define. ID is omitted because the database
 // assigns it and pgx.CopyFrom cannot return generated values.
 type CommissionResultInput struct {
@@ -53,8 +54,10 @@ type CommissionResultInput struct {
 // CommissionResult is the read shape for one persisted earning. DollarAmount
 // is an exact decimal read from NUMERIC text.
 type CommissionResult struct {
-	ID           int64
-	RunID        uuid.UUID
+	ID              int64
+	RunID           uuid.UUID
+	PlanStructureID config.PlanStructureID
+	// Structure is the name that the run recorded for the plan structure.
 	Structure    string
 	EarnerID     uuid.UUID
 	DollarAmount dec.Amount
@@ -92,7 +95,7 @@ type CommissionRunStore interface {
 	// counts as changed.
 	CreateRun(ctx context.Context, periodID string, in RunInputs) (uuid.UUID, error)
 
-	// SaveResults replaces every row for (runID, structure) with results.
+	// SaveResults replaces every row for (runID, planID) with results.
 	// Calling it twice for the same pair leaves one copy, which is what makes
 	// a retry after an uncertain commit safe. Different structures accumulate
 	// independently under one run.
@@ -101,8 +104,9 @@ type CommissionRunStore interface {
 	// none, which is how a structure that earned nothing is recorded.
 	//
 	// Returns *RunNotFoundError when the run does not exist, and
-	// *RunNotRunningError when it exists but is not running.
-	SaveResults(ctx context.Context, runID uuid.UUID, structure string,
+	// *RunNotRunningError when it exists but is not running. Refuses a plan
+	// structure that the run did not record, or that Removed reports true for.
+	SaveResults(ctx context.Context, runID uuid.UUID, planID config.PlanStructureID,
 		results []CommissionResultInput) error
 
 	// CompleteRun marks the run complete and records the carry-forward it
@@ -239,8 +243,8 @@ func validateRunInput(periodID, planHash string) error {
 	if periodID == "" {
 		return fmt.Errorf("commission run: period_id must be non-empty")
 	}
-	// Same reason as the structure check below: TEXT cannot hold a NUL byte
-	// or invalid UTF-8, and Postgres rejects both with SQLSTATE 22021.
+	// TEXT cannot hold a NUL byte or invalid UTF-8, and Postgres rejects both
+	// with SQLSTATE 22021.
 	// period_id is caller-supplied, so without this the memory store accepts
 	// a period the real store cannot write. plan_hash needs no equivalent —
 	// its regex already excludes everything but lowercase hex.
@@ -361,17 +365,9 @@ func validateCarryForward(cf json.RawMessage) error {
 	return nil
 }
 
-func validateResultInputs(structure string, results []CommissionResultInput) error {
-	if structure == "" {
-		return fmt.Errorf("commission results: structure must be non-empty")
-	}
-	// Postgres refuses a NUL byte in TEXT outright ("invalid byte sequence for
-	// encoding UTF8"), and invalid UTF-8 the same way. Structure names come
-	// from plan config, where the schema constrains them only to minLength 1,
-	// so this is reachable. Without it the memory store accepts a name the
-	// real store cannot write.
-	if problem := platform.TextProblem(structure); problem != "" {
-		return fmt.Errorf("commission results: structure %q %s", structure, problem)
+func validateResultInputs(planID config.PlanStructureID, results []CommissionResultInput) error {
+	if _, err := planStructureUUID(planID); err != nil {
+		return fmt.Errorf("commission results: %w", err)
 	}
 	for i, r := range results {
 		if r.EarnerID == uuid.Nil {

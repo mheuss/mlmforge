@@ -167,6 +167,19 @@ func runStructureRows(in RunInputs) ([]RunStructure, error) {
 	return rows, nil
 }
 
+// structureForResults returns the name that a run's rows hold for a plan
+// structure, and refuses one that the run did not pay.
+func structureForResults(runID uuid.UUID, rows []RunStructure, id config.PlanStructureID) (string, error) {
+	i := slices.IndexFunc(rows, func(s RunStructure) bool { return s.PlanID == id })
+	if i < 0 {
+		return "", fmt.Errorf("commission results: run %s recorded no plan structure %s", runID, id)
+	}
+	if rows[i].Removed() {
+		return "", fmt.Errorf("commission results: run %s records only dropped volume for plan structure %s", runID, id)
+	}
+	return rows[i].Name, nil
+}
+
 // checkRecordedStructure refuses an entry that the database cannot store.
 func checkRecordedStructure(s ResolvedStructure) error {
 	if _, err := planStructureUUID(s.PlanID); err != nil {

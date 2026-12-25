@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/shopspring/decimal"
 )
@@ -214,31 +215,29 @@ func TestValidateCarryForward(t *testing.T) {
 func TestValidateResultInputs(t *testing.T) {
 	cases := []struct {
 		name      string
-		structure string
+		structure config.PlanStructureID
 		input     CommissionResultInput
 		wantErr   bool
 	}{
-		{"valid", "primary",
+		{"valid", planIDOf("primary"),
 			CommissionResultInput{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1.5"), Detail: json.RawMessage(`{"v":1}`)}, false},
-		{"empty structure", "",
+		{"empty plan structure ID", "",
 			CommissionResultInput{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1.5"), Detail: json.RawMessage(`{"v":1}`)}, true},
-		{"structure with a NUL byte", "pri\x00mary",
+		{"a name in place of the ID", "primary",
 			CommissionResultInput{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1.5"), Detail: json.RawMessage(`{"v":1}`)}, true},
-		{"structure that is not valid UTF-8", "prim\xffary",
-			CommissionResultInput{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1.5"), Detail: json.RawMessage(`{"v":1}`)}, true},
-		{"amount whose text the reader refuses", "primary",
+		{"amount whose text the reader refuses", planIDOf("primary"),
 			CommissionResultInput{EarnerID: uuid.New(), DollarAmount: dec.Amount{Decimal: decimal.New(1, 70)}, Detail: json.RawMessage(`{"v":1}`)}, true},
-		{"nil earner id", "primary",
+		{"nil earner id", planIDOf("primary"),
 			CommissionResultInput{EarnerID: uuid.Nil, DollarAmount: dec.MustParse("1"), Detail: json.RawMessage(`{"v":1}`)}, true},
-		{"array detail", "primary",
+		{"array detail", planIDOf("primary"),
 			CommissionResultInput{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: json.RawMessage(`[1,2]`)}, true},
 		// detail is JSONB NOT NULL, so unlike carry_forward there is no
 		// absent-value case to allow.
-		{"nil detail", "primary",
+		{"nil detail", planIDOf("primary"),
 			CommissionResultInput{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: nil}, true},
-		{"empty detail", "primary",
+		{"empty detail", planIDOf("primary"),
 			CommissionResultInput{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: json.RawMessage(``)}, true},
-		{"JSON null detail", "primary",
+		{"JSON null detail", planIDOf("primary"),
 			CommissionResultInput{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: json.RawMessage(`null`)}, true},
 	}
 	for _, tc := range cases {
@@ -282,10 +281,10 @@ func TestCheckJSONObjectMatchesPostgresOnKnownDivergences(t *testing.T) {
 // rows and writes none, which is how a structure that earned nothing is
 // recorded.
 func TestValidateResultInputsAllowsAnEmptyBatch(t *testing.T) {
-	if err := validateResultInputs("primary", nil); err != nil {
+	if err := validateResultInputs(planIDOf("primary"), nil); err != nil {
 		t.Fatalf("a nil batch should be allowed, got: %v", err)
 	}
-	if err := validateResultInputs("primary", []CommissionResultInput{}); err != nil {
+	if err := validateResultInputs(planIDOf("primary"), []CommissionResultInput{}); err != nil {
 		t.Fatalf("an empty batch should be allowed, got: %v", err)
 	}
 }
@@ -295,7 +294,7 @@ func TestValidateResultInputsAllowsAnEmptyBatch(t *testing.T) {
 // layer has to fail a test.
 func TestValidateResultInputsAllowsNegativeAndZero(t *testing.T) {
 	for _, amount := range []string{"-12.34", "0", "12.34"} {
-		err := validateResultInputs("primary", []CommissionResultInput{
+		err := validateResultInputs(planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse(amount), Detail: json.RawMessage(`{"v":1}`)},
 		})
 		if err != nil {

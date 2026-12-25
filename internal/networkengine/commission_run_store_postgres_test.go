@@ -37,7 +37,7 @@ func TestCommissionResultCopySourceRejectsBadRows(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			src := newCommissionResultCopySource(uuid.New(), "primary", []CommissionResultInput{tc.in})
+			src := newCommissionResultCopySource(uuid.New(), uuid.New(), "primary", []CommissionResultInput{tc.in})
 			if !src.Next() {
 				t.Fatal("Next should yield the one row")
 			}
@@ -64,7 +64,7 @@ func TestCommissionResultCopySourceFormatsAmounts(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.want, func(t *testing.T) {
-			src := newCommissionResultCopySource(uuid.New(), "primary", []CommissionResultInput{
+			src := newCommissionResultCopySource(uuid.New(), uuid.New(), "primary", []CommissionResultInput{
 				{EarnerID: uuid.New(), DollarAmount: dec.MustParse(tc.amount), Detail: json.RawMessage(`{"v":1}`)},
 			})
 			if !src.Next() {
@@ -84,7 +84,7 @@ func TestCommissionResultCopySourceFormatsAmounts(t *testing.T) {
 // Next must report exhaustion rather than running past the slice, since
 // CopyFrom drives it until it returns false.
 func TestCommissionResultCopySourceStopsAtTheEnd(t *testing.T) {
-	src := newCommissionResultCopySource(uuid.New(), "primary", []CommissionResultInput{
+	src := newCommissionResultCopySource(uuid.New(), uuid.New(), "primary", []CommissionResultInput{
 		{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: json.RawMessage(`{"v":1}`)},
 	})
 	if !src.Next() {
@@ -101,7 +101,7 @@ func TestCommissionResultCopySourceStopsAtTheEnd(t *testing.T) {
 // An empty batch yields nothing at all — SaveResults skips CopyFrom entirely
 // in that case, which is what makes "clear this structure" work.
 func TestCommissionResultCopySourceHandlesAnEmptyBatch(t *testing.T) {
-	src := newCommissionResultCopySource(uuid.New(), "primary", nil)
+	src := newCommissionResultCopySource(uuid.New(), uuid.New(), "primary", nil)
 	if src.Next() {
 		t.Fatal("an empty batch should yield no rows")
 	}
@@ -123,7 +123,7 @@ func TestScanCommissionResultsRefusesNonFiniteText(t *testing.T) {
 	pool := pgContainer.NewPool(t)
 	ctx := context.Background()
 	for _, text := range []string{"NaN", "Infinity", "-Infinity"} {
-		rows, err := pool.Query(ctx, `SELECT 1::bigint, $1::uuid, 'primary'::text, $2::uuid, $3::numeric::text, '{"v":1}'::jsonb`, uuid.New(), uuid.New(), text)
+		rows, err := pool.Query(ctx, `SELECT 1::bigint, $1::uuid, $1::uuid, 'primary'::text, $2::uuid, $3::numeric::text, '{"v":1}'::jsonb`, uuid.New(), uuid.New(), text)
 		if err != nil {
 			t.Fatalf("query: %v", err)
 		}

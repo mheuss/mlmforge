@@ -34,12 +34,12 @@ func TestCommissionLifecycleEndToEnd(t *testing.T) {
 	}
 	t.Logf("run 1 opened: %s", firstID)
 
-	if err := store.SaveResults(ctx, firstID, "unilevel", []CommissionResultInput{
+	if err := store.SaveResults(ctx, firstID, planIDOf("unilevel"), []CommissionResultInput{
 		{EarnerID: earner, DollarAmount: dec.MustParse("100"), Detail: []byte(`{"v":1,"level":1,"rate":0.05}`)},
 	}); err != nil {
 		t.Fatalf("SaveResults unilevel: %v", err)
 	}
-	if err := store.SaveResults(ctx, firstID, "binary", []CommissionResultInput{
+	if err := store.SaveResults(ctx, firstID, planIDOf("binary"), []CommissionResultInput{
 		{EarnerID: earner, DollarAmount: dec.MustParse("50"), Detail: []byte(`{"v":1,"ratio":1.0,"capped":false}`)},
 	}); err != nil {
 		t.Fatalf("SaveResults binary: %v", err)
@@ -112,7 +112,7 @@ func TestCommissionLifecycleEndToEnd(t *testing.T) {
 		t.Fatalf("replacement PeriodID = %q, want the period it replaced", fresh.PeriodID)
 	}
 
-	if err := store.SaveResults(ctx, secondID, "unilevel", []CommissionResultInput{
+	if err := store.SaveResults(ctx, secondID, planIDOf("unilevel"), []CommissionResultInput{
 		{EarnerID: earner, DollarAmount: dec.MustParse("120"), Detail: []byte(`{"v":1,"level":1,"rate":0.06}`)},
 	}); err != nil {
 		t.Fatalf("SaveResults on replacement: %v", err)

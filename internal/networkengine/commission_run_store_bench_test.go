@@ -60,7 +60,7 @@ func BenchmarkSaveResultsOneMillion(b *testing.B) {
 		started := time.Now()
 
 		b.StartTimer()
-		if err := store.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := store.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			b.Fatalf("SaveResults: %v", err)
 		}
 		b.StopTimer()
@@ -114,7 +114,7 @@ func BenchmarkSaveResultsOneMillionLiveHeap(b *testing.B) {
 	for range b.N {
 		store, pool, runID := freshBenchRun(b, ctx)
 		mb := measurePeakLiveHeapMB(b, func() {
-			if err := store.SaveResults(ctx, runID, "primary", in); err != nil {
+			if err := store.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 				b.Fatalf("SaveResults: %v", err)
 			}
 		})

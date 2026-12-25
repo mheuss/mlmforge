@@ -332,8 +332,13 @@ func TestCommissionResultsSchema(t *testing.T) {
 	}
 
 	const insert = `INSERT INTO commission_results
-		(run_id, structure, earner_id, dollar_amount, detail)
-		VALUES ($1, $2, $3, $4, $5)`
+		(run_id, structure, earner_id, dollar_amount, detail, plan_structure_id)
+		VALUES ($1, $2, $3, $4, $5, '5a000000-0000-4000-8000-000000000001')`
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO commission_run_structures (run_id, plan_structure_id, name, saved_structure_id, saved_kind)
+		 VALUES ($1, '5a000000-0000-4000-8000-000000000001', 'primary', gen_random_uuid(), 'board')`, runID); err != nil {
+		t.Fatalf("seed run structure: %v", err)
+	}
 
 	// Negatives are legal. Clawbacks are the reason, and the finite-range
 	// CHECK narrows this column's domain, so a future tightening to
@@ -376,6 +381,13 @@ func TestCommissionResultsSchema(t *testing.T) {
 		if _, err := pool.Exec(ctx, insert, runID, "", uuid.New(), "1.0", `{"v":1}`); err == nil {
 			t.Fatal("expected CHECK to reject an empty structure")
 		}
+	})
+
+	t.Run("a result for a structure the run did not record is rejected", func(t *testing.T) {
+		_, err := pool.Exec(ctx, `INSERT INTO commission_results
+			(run_id, structure, earner_id, dollar_amount, detail, plan_structure_id)
+			VALUES ($1, 'primary', $2, 1, '{"v":1}', $2)`, runID, uuid.New())
+		refusedBy(t, err, "commission_results_run_structure_fkey")
 	})
 
 	t.Run("a result with no run is rejected", func(t *testing.T) {

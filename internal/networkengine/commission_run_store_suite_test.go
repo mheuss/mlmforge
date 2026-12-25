@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1055,7 +1056,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			{EarnerID: a, DollarAmount: dec.MustParse("10.5"), Detail: []byte(`{"v":1,"level":1}`)},
 			{EarnerID: b, DollarAmount: dec.MustParse("20.25"), Detail: []byte(`{"v":1,"level":2}`)},
 		}
-		if err := s.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			t.Fatalf("SaveResults: %v", err)
 		}
 		got, err := s.GetResults(ctx, runID)
@@ -1090,7 +1091,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		in := []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("12345678901234567.89"), Detail: []byte(`{"v":1}`)},
 		}
-		if err := s.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			t.Fatalf("SaveResults: %v", err)
 		}
 		got, err := s.GetResults(ctx, runID)
@@ -1113,7 +1114,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(
 				`{"v":1,"level":3,"rate":0.05,"compressed":true,"source":"11111111-1111-1111-1111-111111111111"}`)},
 		}); err != nil {
@@ -1150,10 +1151,10 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		in := []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)},
 		}
-		if err := s.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			t.Fatalf("first SaveResults: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			t.Fatalf("retry SaveResults: %v", err)
 		}
 		got, err := s.GetResults(ctx, runID)
@@ -1175,14 +1176,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 		one := []CommissionResultInput{{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}}
 		two := []CommissionResultInput{{EarnerID: uuid.New(), DollarAmount: dec.MustParse("2"), Detail: []byte(`{"v":1}`)}}
-		if err := s.SaveResults(ctx, runID, "unilevel", one); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("unilevel"), one); err != nil {
 			t.Fatalf("SaveResults unilevel: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "binary", two); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("binary"), two); err != nil {
 			t.Fatalf("SaveResults binary: %v", err)
 		}
 		// Replacing one structure must not touch the other.
-		if err := s.SaveResults(ctx, runID, "unilevel", one); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("unilevel"), one); err != nil {
 			t.Fatalf("replace unilevel: %v", err)
 		}
 		got, err := s.GetResults(ctx, runID)
@@ -1215,6 +1216,49 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
+	t.Run("two plan structures on one tree keep their own rows, even with one name", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		runID, err := s.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", firstTree), pairsOn(secondPlanID, "Pairs", firstTree))))
+		require.NoError(t, err)
+		earner := uuid.New()
+		one := func(amount string) []CommissionResultInput {
+			return []CommissionResultInput{{EarnerID: earner, DollarAmount: dec.MustParse(amount), Detail: []byte(`{"v":1}`)}}
+		}
+		require.NoError(t, s.SaveResults(ctx, runID, firstPlanID, one("1")))
+		require.NoError(t, s.SaveResults(ctx, runID, secondPlanID, one("2")))
+
+		require.NoError(t, s.SaveResults(ctx, runID, firstPlanID, one("3")))
+
+		require.NoError(t, s.CompleteRun(ctx, runID, nil))
+		stored, err := s.GetResults(ctx, runID)
+		require.NoError(t, err)
+		live, err := s.GetLiveResults(ctx, "2026-01")
+		require.NoError(t, err)
+		for _, rows := range [][]CommissionResult{stored, live} {
+			amounts := map[config.PlanStructureID]string{}
+			for _, r := range rows {
+				amounts[r.PlanStructureID] = r.DollarAmount.String()
+				assert.Equal(t, "Pairs", r.Structure)
+			}
+			assert.Len(t, rows, 2)
+			assert.Equal(t, map[config.PlanStructureID]string{firstPlanID: "3", secondPlanID: "2"}, amounts)
+		}
+	})
+
+	t.Run("SaveResults refuses a structure the run records only dropped volume for", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		runID, err := s.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
+		require.NoError(t, err)
+		require.NoError(t, s.SaveResults(ctx, runID, firstPlanID, nil), "control")
+
+		err = s.SaveResults(ctx, runID, secondPlanID, nil)
+
+		assert.ErrorContains(t, err, "commission results: run "+runID.String()+" records only dropped volume for plan structure "+string(secondPlanID))
+	})
+
 	t.Run("SaveResults with an empty slice clears that structure", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -1224,10 +1268,10 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			t.Fatalf("CreateRun: %v", err)
 		}
 		in := []CommissionResultInput{{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}}
-		if err := s.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			t.Fatalf("SaveResults: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", nil); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), nil); err != nil {
 			t.Fatalf("SaveResults empty: %v", err)
 		}
 		got, err := s.GetResults(ctx, runID)
@@ -1250,7 +1294,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err := s.CompleteRun(ctx, runID, nil); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}
-		err = s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		err = s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)},
 		})
 		var target *RunNotRunningError
@@ -1261,7 +1305,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 
 	t.Run("SaveResults on an unknown run returns RunNotFoundError", func(t *testing.T) {
 		s := newStore(t)
-		err := s.SaveResults(context.Background(), uuid.New(), "primary",
+		err := s.SaveResults(context.Background(), uuid.New(), planIDOf("primary"),
 			[]CommissionResultInput{{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}})
 		var target *RunNotFoundError
 		if !errors.As(err, &target) {
@@ -1286,7 +1330,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults: %v", err)
@@ -1317,7 +1361,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("7"), Detail: []byte(`{"v":1}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults: %v", err)
@@ -1342,7 +1386,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("7"), Detail: []byte(`{"v":1}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults: %v", err)
@@ -1381,7 +1425,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, oldID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, oldID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("7"), Detail: []byte(`{"v":1}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults old: %v", err)
@@ -1394,7 +1438,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("ReplaceRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, newID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, newID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("9"), Detail: []byte(`{"v":1}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults new: %v", err)
@@ -1457,7 +1501,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, oldID, "primary", rows(dec.MustParse("7"))); err != nil {
+		if err := s.SaveResults(ctx, oldID, planIDOf("primary"), rows(dec.MustParse("7"))); err != nil {
 			t.Fatalf("SaveResults old: %v", err)
 		}
 		if err := s.CompleteRun(ctx, oldID, nil); err != nil {
@@ -1543,7 +1587,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			report("ReplaceRun: %v", err)
 		} else {
-			if err := s.SaveResults(ctx, newID, "primary", rows(dec.MustParse("9"))); err != nil {
+			if err := s.SaveResults(ctx, newID, planIDOf("primary"), rows(dec.MustParse("9"))); err != nil {
 				report("SaveResults new: %v", err)
 			}
 			if err := s.CompleteRun(ctx, newID, nil); err != nil {
@@ -1622,27 +1666,20 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 		cases := []struct {
 			name      string
-			structure string
+			structure config.PlanStructureID
 			input     []CommissionResultInput
 		}{
-			{"empty structure", "", nil},
-			{"nil earner id", "primary", []CommissionResultInput{
+			{"empty plan structure ID", "", nil},
+			{"a name in place of the ID", "primary", nil},
+			{"a plan structure the run did not record", planIDOf("matrix"), nil},
+			{"nil earner id", planIDOf("primary"), []CommissionResultInput{
 				{EarnerID: uuid.Nil, DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}}},
-			{"array detail", "primary", []CommissionResultInput{
+			{"array detail", planIDOf("primary"), []CommissionResultInput{
 				{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`[1,2]`)}}},
-			{"JSON null detail", "primary", []CommissionResultInput{
+			{"JSON null detail", planIDOf("primary"), []CommissionResultInput{
 				{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`null`)}}},
-			{"nil detail", "primary", []CommissionResultInput{
+			{"nil detail", planIDOf("primary"), []CommissionResultInput{
 				{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: nil}}},
-			// TEXT cannot hold a NUL byte — Postgres rejects it with
-			// "invalid byte sequence for encoding UTF8". Structure names come
-			// from plan config, where the schema only requires minLength 1,
-			// so a memory store that accepted this would diverge on real
-			// input rather than on a contrived one.
-			{"NUL in structure", "pri\x00mary", []CommissionResultInput{
-				{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}}},
-			{"invalid UTF-8 in structure", "pri\xffmary", []CommissionResultInput{
-				{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}}},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1671,7 +1708,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)},
 			{EarnerID: uuid.Nil, DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)},
 		}); err == nil {
@@ -1698,7 +1735,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			t.Fatalf("CreateRun: %v", err)
 		}
 		detail := []byte(`{"v":1,"level":3}`)
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: detail},
 		}); err != nil {
 			t.Fatalf("SaveResults: %v", err)
@@ -1733,7 +1770,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1,"level":3}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults: %v", err)

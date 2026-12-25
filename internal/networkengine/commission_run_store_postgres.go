@@ -489,19 +489,23 @@ func (s *PostgresCommissionRunStore) ReplaceRun(ctx context.Context, oldRunID uu
 const copyChunkSize = 50_000
 
 const deleteStructureResultsSQL = `DELETE FROM commission_results
-                                   WHERE run_id = $1 AND structure = $2`
+                                   WHERE run_id = $1 AND plan_structure_id = $2`
 
 const lockRunSQL = `SELECT status FROM commission_runs WHERE id = $1 FOR UPDATE`
 
-// SaveResults replaces every row for (runID, structure) inside one
+// SaveResults replaces every row for (runID, planID) inside one
 // transaction. The run is locked first so it cannot complete or be voided
 // while rows are landing under it.
-func (s *PostgresCommissionRunStore) SaveResults(ctx context.Context, runID uuid.UUID, structure string, results []CommissionResultInput) error {
+func (s *PostgresCommissionRunStore) SaveResults(ctx context.Context, runID uuid.UUID, planID config.PlanStructureID, results []CommissionResultInput) error {
 	// Validate before opening a transaction, so a malformed batch never
 	// starts one. The copy source repeats the checks as a last line of
 	// defense on the write path itself.
-	if err := validateResultInputs(structure, results); err != nil {
+	if err := validateResultInputs(planID, results); err != nil {
 		return err
+	}
+	id, err := planStructureUUID(planID)
+	if err != nil {
+		return fmt.Errorf("save commission results: %w", err)
 	}
 	// READ COMMITTED explicitly, for the same reason as ReplaceRun: the
 	// FOR UPDATE below depends on re-reading the row after a concurrent
@@ -527,14 +531,23 @@ func (s *PostgresCommissionRunStore) SaveResults(ctx context.Context, runID uuid
 		return &RunNotRunningError{RunID: runID, Status: status}
 	}
 
-	if _, err := tx.Exec(ctx, deleteStructureResultsSQL, runID, structure); err != nil {
+	structures, err := readRunStructures(ctx, tx, runID)
+	if err != nil {
+		return fmt.Errorf("save commission results: %w", err)
+	}
+	name, err := structureForResults(runID, structures, planID)
+	if err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, deleteStructureResultsSQL, runID, id); err != nil {
 		return fmt.Errorf("save commission results: clear prior rows: %w", err)
 	}
 
-	columns := []string{"run_id", "structure", "earner_id", "dollar_amount", "detail"}
+	columns := []string{"run_id", "structure", "earner_id", "dollar_amount", "detail", "plan_structure_id"}
 	for start := 0; start < len(results); start += copyChunkSize {
 		end := min(start+copyChunkSize, len(results))
-		src := newCommissionResultCopySource(runID, structure, results[start:end])
+		src := newCommissionResultCopySource(runID, id, name, results[start:end])
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"commission_results"}, columns, src); err != nil {
 			return fmt.Errorf("save commission results: copy from: %w", err)
 		}
@@ -552,14 +565,15 @@ func (s *PostgresCommissionRunStore) SaveResults(ctx context.Context, runID uuid
 //
 // DollarAmount is written as its exact decimal text.
 type commissionResultCopySource struct {
-	runID     uuid.UUID
-	structure string
-	results   []CommissionResultInput
-	idx       int
+	runID   uuid.UUID
+	planID  uuid.UUID
+	name    string
+	results []CommissionResultInput
+	idx     int
 }
 
-func newCommissionResultCopySource(runID uuid.UUID, structure string, results []CommissionResultInput) *commissionResultCopySource {
-	return &commissionResultCopySource{runID: runID, structure: structure, results: results, idx: -1}
+func newCommissionResultCopySource(runID, planID uuid.UUID, name string, results []CommissionResultInput) *commissionResultCopySource {
+	return &commissionResultCopySource{runID: runID, planID: planID, name: name, results: results, idx: -1}
 }
 
 func (s *commissionResultCopySource) Next() bool {
@@ -592,16 +606,17 @@ func (s *commissionResultCopySource) Values() ([]any, error) {
 	}
 	return []any{
 		s.runID,
-		s.structure,
+		s.name,
 		r.EarnerID,
 		r.DollarAmount.String(),
 		r.Detail,
+		s.planID,
 	}, nil
 }
 
 func (s *commissionResultCopySource) Err() error { return nil }
 
-const getResultsSQL = `SELECT id, run_id, structure, earner_id,
+const getResultsSQL = `SELECT id, run_id, plan_structure_id, structure, earner_id,
                               dollar_amount::text, detail
                        FROM commission_results
                        WHERE run_id = $1
@@ -629,10 +644,12 @@ func scanCommissionResults(rows pgx.Rows) ([]CommissionResult, error) {
 	var out []CommissionResult
 	for rows.Next() {
 		var r CommissionResult
+		var planID uuid.UUID
 		var amount string
-		if err := rows.Scan(&r.ID, &r.RunID, &r.Structure, &r.EarnerID, &amount, &r.Detail); err != nil {
+		if err := rows.Scan(&r.ID, &r.RunID, &planID, &r.Structure, &r.EarnerID, &amount, &r.Detail); err != nil {
 			return nil, fmt.Errorf("scan commission_results row: %w", err)
 		}
+		r.PlanStructureID = config.PlanStructureID(planID.String())
 		v, err := dec.Parse(amount)
 		if err != nil {
 			return nil, fmt.Errorf("scan commission_results row %d: dollar_amount %q: %w", r.ID, amount, err)
@@ -650,7 +667,7 @@ func scanCommissionResults(rows pgx.Rows) ([]CommissionResult, error) {
 //
 // status = 'complete' carries the non-voided condition implicitly: a run is
 // in exactly one state, so a voided run is excluded by the same predicate.
-const getLiveResultsSQL = `SELECT r.id, r.run_id, r.structure, r.earner_id,
+const getLiveResultsSQL = `SELECT r.id, r.run_id, r.plan_structure_id, r.structure, r.earner_id,
                                   r.dollar_amount::text, r.detail
                            FROM commission_results r
                            JOIN commission_runs run ON run.id = r.run_id

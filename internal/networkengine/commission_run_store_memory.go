@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 )
 
 // Compile-time check.
@@ -309,14 +310,14 @@ func copyRun(run *CommissionRun) *CommissionRun {
 	return &cp
 }
 
-// SaveResults replaces every row for (runID, structure). Rows keep insertion
+// SaveResults replaces every row for (runID, planID). Rows keep insertion
 // order within the slice, and ids increase monotonically, matching the
 // Postgres BIGSERIAL and ORDER BY id contract.
-func (s *MemoryCommissionRunStore) SaveResults(_ context.Context, runID uuid.UUID, structure string, results []CommissionResultInput) error {
+func (s *MemoryCommissionRunStore) SaveResults(_ context.Context, runID uuid.UUID, planID config.PlanStructureID, results []CommissionResultInput) error {
 	// Validate the whole batch before touching storage, so one bad row cannot
 	// leave the good ones half-written. Postgres gets this from its
 	// transaction.
-	if err := validateResultInputs(structure, results); err != nil {
+	if err := validateResultInputs(planID, results); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -329,21 +330,26 @@ func (s *MemoryCommissionRunStore) SaveResults(_ context.Context, runID uuid.UUI
 	if run.Status != RunStatusRunning {
 		return &RunNotRunningError{RunID: runID, Status: run.Status}
 	}
+	name, err := structureForResults(runID, s.structures[runID], planID)
+	if err != nil {
+		return err
+	}
 
 	// Drop this structure's prior rows, keeping every other structure.
 	kept := make([]CommissionResult, 0, len(s.results[runID]))
 	for _, r := range s.results[runID] {
-		if r.Structure != structure {
+		if r.PlanStructureID != planID {
 			kept = append(kept, r)
 		}
 	}
 	for _, in := range results {
 		kept = append(kept, CommissionResult{
-			ID:           s.nextID,
-			RunID:        runID,
-			Structure:    structure,
-			EarnerID:     in.EarnerID,
-			DollarAmount: in.DollarAmount,
+			ID:              s.nextID,
+			RunID:           runID,
+			PlanStructureID: planID,
+			Structure:       name,
+			EarnerID:        in.EarnerID,
+			DollarAmount:    in.DollarAmount,
 			// Clone: the caller keeps its slice, and Postgres copies the
 			// bytes on write. Storing the caller's array would let a later
 			// mutation rewrite persisted state.

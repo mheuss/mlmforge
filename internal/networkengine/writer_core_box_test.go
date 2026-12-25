@@ -132,6 +132,9 @@ func (k boxKind) apply(ev platform.Event) error {
 	if err := json.Unmarshal(ev.Payload, &p); err != nil {
 		return err
 	}
+	if ev.Type == boxRejected && !boxFacts.rejectable[p.Type] {
+		return fmt.Errorf("a box event of type %q cannot be rejected", p.Type)
+	}
 	if ev.Type == boxChanged {
 		if err := k.engine.add(p.BoxID, p.Item); err != nil {
 			return err

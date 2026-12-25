@@ -22,23 +22,31 @@ const (
 )
 
 var boxFacts = kindFacts{
-	noun:          "box",
-	idField:       "box_id",
-	rejection:     boxRejected,
-	known:         map[string]bool{boxCreated: true, boxChanged: true, boxRejected: true},
-	rejectable:    map[string]bool{boxChanged: true},
-	stored:        map[string]bool{"box_closed": true},
+	noun:       "box",
+	idField:    "box_id",
+	rejection:  boxRejected,
+	known:      map[string]bool{boxCreated: true, boxChanged: true, boxRejected: true},
+	rejectable: map[string]bool{boxChanged: true},
+	refusalToStore: func(err error) (storedRefusal, bool) {
+		var refused *RefusedError
+		if !errors.As(err, &refused) || refused.Code != "box_closed" {
+			return storedRefusal{}, false
+		}
+		return storedRefusal{code: string(refused.Code), message: refused.Error()}, true
+	},
 	refusalStream: func(id string) string { return "box_refusal-" + id },
 }
 
 // boxPayload is every box event's payload. EventID, Version and Type name the
-// event a rejection rejects.
+// event a rejection rejects. Code and Message say why a write was refused.
 type boxPayload struct {
 	BoxID   string `json:"box_id"`
 	Item    string `json:"item,omitempty"`
 	EventID string `json:"event_id,omitempty"`
 	Version int64  `json:"version,omitempty"`
 	Type    string `json:"type,omitempty"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 var errBoxFull = errors.New("the box is full")
@@ -164,6 +172,18 @@ func TestReplayEvents_NamesItsKindInARefusal(t *testing.T) {
 				"event %s at version 1 of type %s failed; %s", boxID, bad.ID, tc.eventType, tc.want))
 		})
 	}
+}
+
+func TestReplayEvents_RefusesARejectionItsKindForbids(t *testing.T) {
+	events := platform.NewMemoryEventStore()
+	created := saveBoxEvent(t, events, boxCreated, boxPayload{})
+	bad := saveBoxEvent(t, events, boxRejected, boxRejectionOf(created))
+
+	_, err := replayEvents(context.Background(), events, boxReplay{newBoxEngine()}, boxID, 1, 2)
+
+	require.EqualError(t, err, fmt.Sprintf("build box %s at stage replay: reached version 0 of projected version 2; "+
+		"event %s at version 2 of type %s failed; expected a rejection of a box event type that can be rejected; "+
+		"observed a rejection of type %q", boxID, bad.ID, boxRejected, boxCreated))
 }
 
 func TestReplayEvents_NamesItsKindWhenItFails(t *testing.T) {

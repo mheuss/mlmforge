@@ -9,13 +9,13 @@ import (
 
 // treeFacts are the fixed facts about a tree.
 var treeFacts = kindFacts{
-	noun:          treeNoun,
-	idField:       "tree_id",
-	rejection:     EventTypeEventRejected,
-	known:         treeEventTypes,
-	rejectable:    rejectableEventTypes,
-	stored:        recordedRefusalCodes,
-	refusalStream: RefusalStreamName,
+	noun:           treeNoun,
+	idField:        "tree_id",
+	rejection:      EventTypeEventRejected,
+	known:          treeEventTypes,
+	rejectable:     rejectableEventTypes,
+	refusalToStore: treeRefusalToStore,
+	refusalStream:  RefusalStreamName,
 }
 
 // treeEventTypes are the event types a tree supports.

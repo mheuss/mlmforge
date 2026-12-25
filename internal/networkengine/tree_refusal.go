@@ -50,6 +50,16 @@ var recordedRefusalCodes = map[string]bool{
 	policyCodeRemovalDownlineDoesNotFit: true,
 }
 
+// treeRefusalToStore returns the policy refusal err carries when its code is one
+// that is stored.
+func treeRefusalToStore(err error) (storedRefusal, bool) {
+	var refusal *PolicyRefusal
+	if !errors.As(err, &refusal) || !recordedRefusalCodes[refusal.Code] {
+		return storedRefusal{}, false
+	}
+	return storedRefusal{code: refusal.Code, message: refusal.Message}, true
+}
+
 // refusalRecord is what a write's refusal event says besides the refusal.
 type refusalRecord struct {
 	operation string
@@ -63,7 +73,7 @@ type refusalRecord struct {
 
 // refusalEvent builds the event that records refusal, with the request's ID as
 // its own.
-func (r *refusalRecord) refusalEvent(ctx context.Context, tree string, refusal *PolicyRefusal) (platform.NewEvent, error) {
+func (r *refusalRecord) refusalEvent(ctx context.Context, tree string, refusal storedRefusal) (platform.NewEvent, error) {
 	id, err := parseActorUUID("request_id", r.requestID)
 	if err != nil {
 		return platform.NewEvent{}, err
@@ -74,7 +84,7 @@ func (r *refusalRecord) refusalEvent(ctx context.Context, tree string, refusal *
 	}
 	event, err := newTreeEvent(EventTypePlacementRefused, PlacementRefusedPayload{
 		TreeID: tree, UserID: r.user, SponsorID: sponsor, EnrolledAt: at,
-		Operation: r.operation, Code: refusal.Code, Message: refusal.Message,
+		Operation: r.operation, Code: refusal.code, Message: refusal.message,
 	}, r.meta)
 	event.ID = id
 	return event, err

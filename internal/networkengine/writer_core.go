@@ -48,9 +48,17 @@ type kindFacts struct {
 	rejection  string          // the event type that rejects the event before it
 	known      map[string]bool // the event types this kind supports
 	rejectable map[string]bool // the event types a rejection may name
-	stored     map[string]bool // the policy codes whose refusals are stored
+	// refusalToStore returns the refusal err carries. ok is false when err
+	// carries none that is stored.
+	refusalToStore func(err error) (refusal storedRefusal, ok bool)
 	// refusalStream names the stream a structure's refusals are stored on.
 	refusalStream func(id string) string
+}
+
+// storedRefusal is what a stored refusal says about why a write was refused.
+type storedRefusal struct {
+	code    string
+	message string
 }
 
 // rejectedEvent is the event a rejection names.
@@ -93,7 +101,8 @@ type structureKind[S, R any] interface {
 	// redeliver projects an event saved by an earlier write.
 	redeliver(ctx context.Context, shape S, event platform.Event) error
 	// project projects a saved event. The engine may not hold the structure when
-	// event is a rejection. A kind may implement both the same way.
+	// event is a rejection. It refuses a rejection of a type that cannot be
+	// rejected. A kind may implement both the same way.
 	project(ctx context.Context, shape S, event platform.Event) error
 	// cannotApply reports whether a failed retry of last shows that last cannot
 	// apply. retryErr may be about the load or an earlier event, which shows
@@ -103,7 +112,7 @@ type structureKind[S, R any] interface {
 
 // refusalSource builds the event that records a refusal.
 type refusalSource interface {
-	refusalEvent(ctx context.Context, id string, refusal *PolicyRefusal) (platform.NewEvent, error)
+	refusalEvent(ctx context.Context, id string, refusal storedRefusal) (platform.NewEvent, error)
 }
 
 // writerCore appends one kind of structure's events and projects them, one
@@ -137,8 +146,8 @@ type structureWrite[S any] struct {
 	// beforeAppend, when set, is given the event once its check has passed. Its
 	// error stops the append.
 	beforeAppend func(event platform.NewEvent) error
-	// refusal, when set, is what to record when plan or the check refuses the
-	// write with a code that is recorded.
+	// refusal, when set, is what to record when plan or the check returns a
+	// refusal that is stored.
 	refusal refusalSource
 }
 

@@ -9,12 +9,15 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// recordRefusal stores the refusal err carries when its code is one that is
-// stored. It returns where the refusal is, and the error to report.
+// recordRefusal stores the refusal err carries when it is one that is stored.
+// It returns where the refusal is, and the error to report.
 func (c *writerCore[S, R]) recordRefusal(ctx context.Context, id string, record refusalSource, err error) (*RecordedRefusal, error) {
+	if record == nil {
+		return nil, err
+	}
 	facts := c.kind.facts()
-	var refusal *PolicyRefusal
-	if record == nil || !errors.As(err, &refusal) || !facts.stored[refusal.Code] {
+	refusal, ok := facts.refusalToStore(err)
+	if !ok {
 		return nil, err
 	}
 	stream := facts.refusalStream(id)

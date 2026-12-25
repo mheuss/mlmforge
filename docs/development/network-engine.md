@@ -1277,7 +1277,7 @@ What `WriteResult` carries:
 | Replays the stream and skips rejected events | The event types it knows, and each one's engine call |
 | Redelivers a saved event, appends, and projects | The projection of one event |
 | Takes a snapshot every 1,000 events | The type a snapshot records |
-| Stores a refusal | The codes it stores and the refusal's stream. A write whose refusals are stored brings its own refusal event, through `refusalSource` |
+| Stores a refusal | `refusalToStore` and the refusal's stream. `refusalToStore` reads the code and message out of the error. A write whose refusals are stored brings its own refusal event, through `refusalSource` |
 | Rejects a stuck event | The types that can be rejected, and which errors show an event cannot apply |
 
 To add a kind:
@@ -1286,6 +1286,8 @@ To add a kind:
 2. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. Another kind may accept it.
 3. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `supportedTreeTypes`. That list also decides what a tree may be. Give the store a list of its own.
 4. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
+5. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
+6. Expect the lock's errors and the memory snapshot store's errors to say "tree". Their text is the same for every kind.
 
 Some shared errors keep tree names, such as `TreeLockWaitError` and its `TreeID` field. Each of those has a private noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when the core builds one without it.
 

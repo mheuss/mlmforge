@@ -112,7 +112,8 @@ func (r *replayer) flush(ctx context.Context) error {
 	return nil
 }
 
-// checkRejection refuses a rejection that does not name the held event.
+// checkRejection refuses a rejection that does not name the held event, or that
+// names a type that cannot be rejected.
 func (r *replayer) checkRejection(ev platform.Event) error {
 	p, err := r.kind.rejected(r, ev)
 	if err != nil {
@@ -127,6 +128,10 @@ func (r *replayer) checkRejection(ev platform.Event) error {
 		return r.invariantAt(ev,
 			fmt.Sprintf("event %s (%s) at version %d", prev.ID, prev.Type, prev.Version),
 			fmt.Sprintf("event %s (%s) at version %d", p.id, p.eventType, p.version))
+	}
+	if facts := r.kind.facts(); !facts.rejectable[prev.Type] {
+		return r.invariantAt(ev, fmt.Sprintf("a rejection of a %s event type that can be rejected", facts.noun),
+			fmt.Sprintf("a rejection of type %q", prev.Type))
 	}
 	return nil
 }

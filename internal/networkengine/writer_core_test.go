@@ -198,8 +198,8 @@ func TestWriterCore_MessagesNameItsKind(t *testing.T) {
 // boxRefusal records a refused box write.
 type boxRefusal struct{ t *testing.T }
 
-func (r boxRefusal) refusalEvent(_ context.Context, id string, _ *PolicyRefusal) (platform.NewEvent, error) {
-	return boxEvent(r.t, "box.refused", boxPayload{BoxID: id}), nil
+func (r boxRefusal) refusalEvent(_ context.Context, id string, refusal storedRefusal) (platform.NewEvent, error) {
+	return boxEvent(r.t, "box.refused", boxPayload{BoxID: id, Code: refusal.code, Message: refusal.message}), nil
 }
 
 // writeItem adds item to the box through a fresh core, after check.
@@ -260,19 +260,21 @@ func TestTreeWriter_ARefusedWriteWithNoRecordStoresNothing(t *testing.T) {
 }
 
 func TestWriterCore_StoresARefusalOnItsKindsStream(t *testing.T) {
-	for code, want := range map[string]int{"box_closed": 1, "box_missing": 0} {
-		t.Run(code, func(t *testing.T) {
+	for code, want := range map[RefusalCode]int{"box_closed": 1, "box_missing": 0} {
+		t.Run(string(code), func(t *testing.T) {
 			env := newBoxEnv()
 			env.fill(t)
+			refusal := refusedAs(code, errors.New("no"))
 
-			res, err := writeItem(t, env, "a", &PolicyRefusal{Code: code, Message: "no"})
+			res, err := writeItem(t, env, "a", refusal)
 
-			require.Error(t, err)
+			require.Equal(t, refusal, err)
 			stored, readErr := env.events.ReadStream(context.Background(), "box_refusal-"+boxID, 1, 0)
 			require.NoError(t, readErr)
 			require.Len(t, stored, want)
 			if want == 1 {
 				assert.Equal(t, &RecordedRefusal{Stream: "box_refusal-" + boxID, EventID: stored[0].ID}, res.Refusal)
+				assert.JSONEq(t, `{"box_id":"`+boxID+`","code":"box_closed","message":"no"}`, string(stored[0].Payload))
 			}
 		})
 	}
@@ -298,6 +300,20 @@ func TestWriterCore_RefusesToRejectWhatItsKindForbids(t *testing.T) {
 
 	require.EqualError(t, err, fmt.Sprintf("stream box-%s ends with event %s at version 1 of type %q, which reject-event does not reject; "+
 		"nothing was appended", boxID, created.ID, boxCreated))
+}
+
+func TestWriterCore_ResumingARejectionItsKindForbidsDoesNotAdvanceTheStore(t *testing.T) {
+	env := newBoxEnv()
+	created := env.save(t, boxCreated, boxPayload{})
+	env.store.version = 1
+	env.save(t, boxRejected, boxRejectionOf(created))
+
+	res, err := rejectBoxEvent(t, env, created)
+
+	require.NoError(t, err)
+	assert.Equal(t, RejectOutcomeResumed, res.Outcome)
+	require.ErrorContains(t, res.ProjectionErr, fmt.Sprintf("a box event of type %q cannot be rejected", boxCreated))
+	assert.Equal(t, int64(1), env.store.version)
 }
 
 func TestWriterCore_RulesOutEvidenceBeforeItsKindDecides(t *testing.T) {

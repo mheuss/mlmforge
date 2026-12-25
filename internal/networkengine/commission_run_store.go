@@ -121,8 +121,9 @@ type CommissionRunStore interface {
 	// Returns *RunNotFoundError when the run does not exist, and
 	// *RunNotRunningError when it exists but is not running. Otherwise refuses a
 	// carryForward that ParseCarryForward cannot read. Also refuses an entry in
-	// three cases. The run did not use the plan structure. The run used another
-	// saved structure for it. The saved structure is not a binary tree.
+	// four cases. The run did not use the plan structure. The run used another
+	// saved structure for it. The saved structure is not a binary tree. The run
+	// recorded another name for the plan structure.
 	CompleteRun(ctx context.Context, runID uuid.UUID, carryForward json.RawMessage) error
 
 	// VoidRun voids a run without a replacement. Valid from running or
@@ -299,8 +300,7 @@ func validatePlanHashOnly(planHash string) error {
 //
 // Neither is reachable from the values this package writes today, which are
 // built from UUIDs, numbers, and fixed enum strings. A caller putting
-// free-form text into Detail would meet them as a
-// Postgres-only insert failure.
+// free-form text into Detail would meet them as a Postgres-only insert failure.
 //
 // PlanHash is a third caller with a different reason: it needs "is this one
 // JSON object" as a guard before hashing, and never writes the bytes to

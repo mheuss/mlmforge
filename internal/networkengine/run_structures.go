@@ -241,6 +241,8 @@ func carriedProblem(rows []RunStructure, c CarriedVolume) string {
 		return fmt.Sprintf("it is on saved structure %s, and the run used %s", c.SavedStructureID, row.SavedID)
 	case row.SavedKind != SavedBinaryTree:
 		return fmt.Sprintf("the run used a %s for it, want a %s", row.SavedKind, SavedBinaryTree)
+	case row.Name != c.Name:
+		return fmt.Sprintf("it is named %q, and the run recorded the name %q", c.Name, row.Name)
 	default:
 		return ""
 	}

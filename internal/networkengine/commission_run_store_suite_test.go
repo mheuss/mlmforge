@@ -508,6 +508,12 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			return c
 		}
 		binary, primary := planIDOf("binary"), planIDOf("primary")
+		named := func(id config.PlanStructureID, name string) CarriedVolume {
+			c := on(id, firstTree)
+			c.Name = name
+			return c
+		}
+		oneTree := runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", firstTree), pairsOn(secondPlanID, "Capped", firstTree)))
 		for _, tc := range []struct {
 			name    string
 			run     RunInputs
@@ -522,6 +528,8 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 				string(secondPlanID) + ": the run recorded only dropped volume for it"},
 			{"for a structure that is not a binary tree", runWith(validHash), []CarriedVolume{on(primary, firstTree)},
 				string(primary) + ": the run used a unilevel_tree for it, want a binary_tree"},
+			{"with the IDs of two structures on one saved tree swapped", oneTree, []CarriedVolume{named(secondPlanID, "Pairs"), named(firstPlanID, "Capped")},
+				string(firstPlanID) + `: it is named "Capped", and the run recorded the name "Pairs"`},
 			{"when only the second of two entries is wrong", dropsAndKeeps(t), []CarriedVolume{on(firstPlanID, secondTree), on(secondPlanID, firstTree)},
 				string(secondPlanID) + ": the run recorded only dropped volume for it"},
 			{"when only the first of two entries is wrong", runWith(validHash), []CarriedVolume{on(binary, secondTree), on(primary, firstTree)},

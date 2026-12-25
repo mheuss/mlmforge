@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/shopspring/decimal"
 )
@@ -24,15 +25,21 @@ func goldenCarryForward(t *testing.T) string {
 	return strings.TrimSpace(string(b))
 }
 
-// carryForwardFixtureInput is the builder input the golden envelope encodes.
-func carryForwardFixtureInput() map[string]map[string]LegVolumesDTO {
-	return map[string]map[string]LegVolumesDTO{
-		"primary-binary": {
+// carryForwardFixtureInput is the builder input the golden envelope encodes. It
+// is in plan structure ID order.
+func carryForwardFixtureInput() []CarriedVolume {
+	return []CarriedVolume{
+		{PlanStructureID: firstPlanID, Name: "primary", SavedStructureID: uuid.MustParse(savedTree), Legs: map[string]LegVolumesDTO{
 			"11111111-1111-1111-1111-111111111111": {Left: dec.MustParse("120"), Right: dec.MustParse("80.5")},
 			"22222222-2222-2222-2222-222222222222": {Left: dec.MustParse("0"), Right: dec.MustParse("15.25")},
-		},
-		"idle-binary": nil,
+		}},
+		{PlanStructureID: secondPlanID, Name: "idle", SavedStructureID: uuid.MustParse(savedTree)},
 	}
+}
+
+// carriedAs is an entry for firstPlanID that holds legs.
+func carriedAs(legs map[string]LegVolumesDTO) CarriedVolume {
+	return CarriedVolume{PlanStructureID: firstPlanID, Name: "primary", SavedStructureID: uuid.MustParse(savedTree), Legs: legs}
 }
 
 func TestCarryForwardFromMatchesTheGoldenEnvelope(t *testing.T) {
@@ -46,7 +53,7 @@ func TestCarryForwardFromMatchesTheGoldenEnvelope(t *testing.T) {
 }
 
 func TestCarryForwardFromWithNoStructuresReturnsNil(t *testing.T) {
-	for _, in := range []map[string]map[string]LegVolumesDTO{nil, {}} {
+	for _, in := range [][]CarriedVolume{nil, {}} {
 		got, err := CarryForwardFrom(in)
 		if err != nil {
 			t.Fatalf("CarryForwardFrom(%v): %v", in, err)
@@ -58,11 +65,12 @@ func TestCarryForwardFromWithNoStructuresReturnsNil(t *testing.T) {
 }
 
 func TestCarryForwardFromStoresANilCarryAsAnEmptyObject(t *testing.T) {
-	got, err := CarryForwardFrom(map[string]map[string]LegVolumesDTO{"idle": nil})
+	got, err := CarryForwardFrom([]CarriedVolume{carriedAs(nil)})
 	if err != nil {
 		t.Fatalf("CarryForwardFrom: %v", err)
 	}
-	const want = `{"v":1,"structures":{"idle":{"kind":"binary_legs","carry":{}}}}`
+	const want = `{"v":2,"structures":{"` + string(firstPlanID) + `":{"name":"primary","saved_structure_id":"` +
+		savedTree + `","kind":"binary_legs","carry":{}}}}`
 	if string(got) != want {
 		t.Fatalf("envelope = %s, want %s", got, want)
 	}
@@ -82,8 +90,8 @@ func TestCarryForwardFixtureCarriesVersionAndKind(t *testing.T) {
 	}
 	// Literals, not the constants: a constant changed alongside a regenerated
 	// golden would otherwise move both sides together.
-	if parsed.V != 1 {
-		t.Fatalf("v = %d, want 1", parsed.V)
+	if parsed.V != 2 {
+		t.Fatalf("v = %d, want 2", parsed.V)
 	}
 	if len(parsed.Structures) == 0 {
 		t.Fatal("fixture holds no structures")
@@ -116,15 +124,41 @@ func assertRefusalNames(t *testing.T, err error, want string) {
 }
 
 func TestCarryForwardFromRefusesABadStructureName(t *testing.T) {
+	const entry = `structure "` + string(firstPlanID) + `" name `
 	for _, tc := range []struct{ name, want string }{
-		{"", "structure name must be non-empty"},
-		{"bad\xff", `structure "bad\xff" is not valid UTF-8`},
-		{"nul\x00byte", `structure "nul\x00byte" holds a NUL byte`},
-		{"bad\uFFFD", "structure \"bad\uFFFD\" contains U+FFFD"},
+		{"", entry + "must be non-empty"},
+		{"bad\xff", entry + `"bad\xff" is not valid UTF-8`},
+		{"nul\x00byte", entry + `"nul\x00byte" holds a NUL byte`},
+		{"bad\uFFFD", entry + "\"bad\uFFFD\" contains U+FFFD"},
 	} {
-		_, err := CarryForwardFrom(map[string]map[string]LegVolumesDTO{tc.name: nil})
+		in := carriedAs(nil)
+		in.Name = tc.name
+		_, err := CarryForwardFrom([]CarriedVolume{in})
 		assertRefusalNames(t, err, tc.want)
 	}
+}
+
+func TestCarryForwardFromRefusesABadID(t *testing.T) {
+	for _, tc := range []struct {
+		change func(*CarriedVolume)
+		want   string
+	}{
+		{func(c *CarriedVolume) { c.PlanStructureID = "primary" }, `entry "primary": plan structure ID "primary" is not a lowercase hyphenated UUID`},
+		{func(c *CarriedVolume) { c.PlanStructureID = config.PlanStructureID(uuid.Nil.String()) }, `entry "primary": the plan structure ID is all zeros`},
+		{func(c *CarriedVolume) { c.SavedStructureID = uuid.Nil }, `structure "` + string(firstPlanID) + `" saved_structure_id is the nil UUID`},
+	} {
+		in := carriedAs(nil)
+		tc.change(&in)
+		_, err := CarryForwardFrom([]CarriedVolume{in})
+		assertRefusalNames(t, err, tc.want)
+	}
+}
+
+func TestCarryForwardFromRefusesTwoEntriesWithOneID(t *testing.T) {
+	first, second := carriedAs(nil), carriedAs(nil)
+	second.Name = "renamed"
+	_, err := CarryForwardFrom([]CarriedVolume{first, second})
+	assertRefusalNames(t, err, `entries "primary" and "renamed" have the same plan structure ID, "`+string(firstPlanID)+`"`)
 }
 
 func TestCarryForwardFromRefusesANonCanonicalKey(t *testing.T) {
@@ -135,15 +169,13 @@ func TestCarryForwardFromRefusesANonCanonicalKey(t *testing.T) {
 		{"11111111111111111111111111111111", `key "11111111111111111111111111111111" is not canonical`},
 		{"not-a-uuid", `key "not-a-uuid" is not a UUID`},
 	} {
-		in := map[string]map[string]LegVolumesDTO{"primary": {tc.key: {}}}
-		_, err := CarryForwardFrom(in)
+		_, err := CarryForwardFrom([]CarriedVolume{carriedAs(map[string]LegVolumesDTO{tc.key: {}})})
 		assertRefusalNames(t, err, tc.want)
 	}
 }
 
 func TestCarryForwardFromRefusesTheNilUUID(t *testing.T) {
-	in := map[string]map[string]LegVolumesDTO{"primary": {uuid.Nil.String(): {}}}
-	_, err := CarryForwardFrom(in)
+	_, err := CarryForwardFrom([]CarriedVolume{carriedAs(map[string]LegVolumesDTO{uuid.Nil.String(): {}})})
 	assertRefusalNames(t, err, `key "00000000-0000-0000-0000-000000000000" is the nil UUID`)
 }
 
@@ -154,52 +186,49 @@ func TestCarryForwardFromRefusesAnAmountTheReaderCannotParse(t *testing.T) {
 		"left":  {Left: tooLong, Right: dec.MustParse("1")},
 		"right": {Left: dec.MustParse("1"), Right: tooLong},
 	} {
-		in := map[string]map[string]LegVolumesDTO{"primary": {key: leg}}
-		_, err := CarryForwardFrom(in)
-		assertRefusalNames(t, err, `structure "primary": key "`+key+`" `+name+`:`)
+		_, err := CarryForwardFrom([]CarriedVolume{carriedAs(map[string]LegVolumesDTO{key: leg})})
+		assertRefusalNames(t, err, `structure "`+string(firstPlanID)+`" key "`+key+`" `+name+`:`)
 	}
 }
 
 func TestCarryForwardFromReportsTheFirstBadKeyInSortedOrder(t *testing.T) {
-	in := map[string]map[string]LegVolumesDTO{
-		"b-structure": {"zzz": {}, "mmm": {}},
-		"a-structure": {"yyy": {}, "bbb": {}},
-	}
+	in := []CarriedVolume{carriedAs(map[string]LegVolumesDTO{"yyy": {}, "bbb": {}, "mmm": {}})}
 	for range 20 {
 		_, err := CarryForwardFrom(in)
-		if err == nil {
-			t.Fatal("expected an error")
-		}
-		if !strings.Contains(err.Error(), `"a-structure"`) || !strings.Contains(err.Error(), `"bbb"`) {
-			t.Fatalf("err = %v, want it to name structure a-structure and key bbb", err)
-		}
+		assertRefusalNames(t, err, `key "bbb"`)
 	}
 }
 
-// assertSameCarryForward compares carry-forward content, treating nil and
-// empty inner maps as equal and amounts as exact decimals.
-func assertSameCarryForward(t *testing.T, got, want map[string]map[string]LegVolumesDTO) {
+// assertSameCarryForward compares carried entries in order, treating nil and
+// empty legs as equal and amounts as exact decimals.
+func assertSameCarryForward(t *testing.T, got, want []CarriedVolume) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("got %d structures, want %d: %v", len(got), len(want), got)
 	}
-	for name, wantLegs := range want {
-		gotLegs, ok := got[name]
+	for i, w := range want {
+		g := got[i]
+		if g.PlanStructureID != w.PlanStructureID || g.Name != w.Name || g.SavedStructureID != w.SavedStructureID {
+			t.Fatalf("entry %d is %s %q on %s, want %s %q on %s", i,
+				g.PlanStructureID, g.Name, g.SavedStructureID, w.PlanStructureID, w.Name, w.SavedStructureID)
+		}
+		assertSameLegs(t, g.Legs, w.Legs)
+	}
+}
+
+// assertSameLegs compares leg volumes as exact decimals.
+func assertSameLegs(t *testing.T, got, want map[string]LegVolumesDTO) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("got legs for %d positions, want %d: %v", len(got), len(want), got)
+	}
+	for key, w := range want {
+		g, ok := got[key]
 		if !ok {
-			t.Fatalf("structure %q missing", name)
+			t.Fatalf("no legs for position %s", key)
 		}
-		if len(gotLegs) != len(wantLegs) {
-			t.Fatalf("structure %q holds %d keys, want %d", name, len(gotLegs), len(wantLegs))
-		}
-		for key, w := range wantLegs {
-			g, ok := gotLegs[key]
-			if !ok {
-				t.Fatalf("structure %q key %s missing", name, key)
-			}
-			if !g.Left.Equal(w.Left.Decimal) || !g.Right.Equal(w.Right.Decimal) {
-				t.Fatalf("structure %q key %s = left %s right %s, want left %s right %s",
-					name, key, g.Left, g.Right, w.Left, w.Right)
-			}
+		if !g.Left.Equal(w.Left.Decimal) || !g.Right.Equal(w.Right.Decimal) {
+			t.Fatalf("position %s = left %s right %s, want left %s right %s", key, g.Left, g.Right, w.Left, w.Right)
 		}
 	}
 }
@@ -210,8 +239,8 @@ func TestParseCarryForwardReadsTheGoldenEnvelope(t *testing.T) {
 		t.Fatalf("ParseCarryForward: %v", err)
 	}
 	assertSameCarryForward(t, got, carryForwardFixtureInput())
-	if got["idle-binary"] == nil {
-		t.Fatal("idle-binary parsed to a nil map, want a non-nil empty map")
+	if got[1].Legs == nil {
+		t.Fatal("the idle entry's legs parsed to a nil map, want a non-nil empty map")
 	}
 }
 
@@ -230,13 +259,24 @@ func TestParseCarryForwardWithNoInputReturnsNil(t *testing.T) {
 func TestParseCarryForwardRefusesMalformedEnvelopes(t *testing.T) {
 	const key = "11111111-1111-1111-1111-111111111111"
 	const leg = `{"left":1,"right":2}`
+	const id = string(firstPlanID)
+	const names = `"name":"primary","saved_structure_id":"` + savedTree + `",`
 	entry := func(body string) string {
-		return `{"v":1,"structures":{"primary":` + body + `}}`
+		return `{"v":2,"structures":{"` + id + `":` + body + `}}`
+	}
+	withCarry := func(carry string) string {
+		return entry(`{` + names + `"kind":"binary_legs","carry":` + carry + `}`)
 	}
 	withLeg := func(legJSON string) string {
-		return entry(`{"kind":"binary_legs","carry":{"` + key + `":` + legJSON + `}}`)
+		return withCarry(`{"` + key + `":` + legJSON + `}`)
 	}
-	const primary = `structure "primary"`
+	withName := func(name string) string {
+		return entry(`{"name":` + name + `,"saved_structure_id":"` + savedTree + `","kind":"binary_legs","carry":{}}`)
+	}
+	withSaved := func(saved string) string {
+		return entry(`{"name":"primary","saved_structure_id":` + saved + `,"kind":"binary_legs","carry":{}}`)
+	}
+	const primary = `structure "` + id + `"`
 	const atKey = primary + ` key "` + key + `"`
 	cases := []struct{ name, raw, want string }{
 		{"JSON null", `null`, "envelope is null"},
@@ -245,31 +285,45 @@ func TestParseCarryForwardRefusesMalformedEnvelopes(t *testing.T) {
 		{"a number", `1`, "envelope is not a JSON object"},
 		{"whitespace only", `   `, "envelope is not a JSON object"},
 		{"whitespace only with a newline and a tab", "\n\t ", "envelope is not a JSON object"},
-		{"truncated", `{"v":1,"structures":{}`, "envelope is not a JSON object"},
+		{"truncated", `{"v":2,"structures":{}`, "envelope is not a JSON object"},
 		{"a member value that is not JSON", `{"v":}`, `envelope member "v": `},
-		{"trailing data", `{"v":1,"structures":{}} {}`, "envelope has data after the object"},
+		{"trailing data", `{"v":2,"structures":{}} {}`, "envelope has data after the object"},
 		{"v missing", `{"structures":{}}`, `envelope field "v" is missing or null`},
 		{"v null", `{"v":null,"structures":{}}`, `envelope field "v" is missing or null`},
 		{"v 0", `{"v":0,"structures":{}}`, "version 0 has no decoder"},
-		{"v 2", `{"v":2,"structures":{}}`, "version 2 has no decoder"},
-		{"v a string", `{"v":"1","structures":{}}`, "v is not an integer"},
-		{"structures missing", `{"v":1}`, `envelope field "structures" is missing or null`},
-		{"structures null", `{"v":1,"structures":null}`, `envelope field "structures" is missing or null`},
-		{"structures an array", `{"v":1,"structures":[]}`, "structures is not a JSON object"},
-		{"unknown envelope field", `{"v":1,"structures":{},"extra":1}`, `envelope has unknown field "extra"`},
+		{"v 3", `{"v":3,"structures":{}}`, "version 3 has no decoder"},
+		{"v a string", `{"v":"2","structures":{}}`, "v is not an integer"},
+		{"structures missing", `{"v":2}`, `envelope field "structures" is missing or null`},
+		{"structures null", `{"v":2,"structures":null}`, `envelope field "structures" is missing or null`},
+		{"structures an array", `{"v":2,"structures":[]}`, "structures is not a JSON object"},
+		{"unknown envelope field", `{"v":2,"structures":{},"extra":1}`, `envelope has unknown field "extra"`},
+		{"a name as the key", `{"v":2,"structures":{"primary":{}}}`, `plan structure ID "primary" is not a lowercase hyphenated UUID`},
+		{"an all-zero plan structure ID", `{"v":2,"structures":{"00000000-0000-0000-0000-000000000000":{}}}`, "the plan structure ID is all zeros"},
+		{"lone surrogate in the plan structure ID", `{"v":2,"structures":{"\ud800":{}}}`, "plan structure ID \"\uFFFD\" is not a lowercase hyphenated UUID"},
 		{"entry null", entry(`null`), primary + " is null"},
 		{"entry a number", entry(`1`), primary + " is not a JSON object"},
 		{"entry an array", entry(`[]`), primary + " is not a JSON object"},
-		{"kind missing", entry(`{"carry":{}}`), primary + " has no kind"},
-		{"kind null", entry(`{"kind":null,"carry":{}}`), primary + " has no kind"},
-		{"kind a number", entry(`{"kind":1,"carry":{}}`), primary + " kind is not a string"},
-		{"kind an array", entry(`{"kind":["binary_legs"],"carry":{}}`), primary + " kind is not a string"},
-		{"kind board_cycles", entry(`{"kind":"board_cycles","counts":{}}`), primary + ` has kind "board_cycles"`},
-		{"kind unknown", entry(`{"kind":"matrix_legs","carry":{}}`), primary + ` has kind "matrix_legs"`},
-		{"carry missing", entry(`{"kind":"binary_legs"}`), primary + ` field "carry" is missing or null`},
-		{"carry null", entry(`{"kind":"binary_legs","carry":null}`), primary + ` field "carry" is missing or null`},
-		{"carry an array", entry(`{"kind":"binary_legs","carry":[]}`), primary + " carry is not a JSON object"},
-		{"unknown entry field", entry(`{"kind":"binary_legs","carry":{},"extra":1}`), primary + ` has unknown field "extra"`},
+		{"kind missing", entry(`{` + names + `"carry":{}}`), primary + " has no kind"},
+		{"kind null", entry(`{` + names + `"kind":null,"carry":{}}`), primary + " has no kind"},
+		{"kind a number", entry(`{` + names + `"kind":1,"carry":{}}`), primary + " kind is not a string"},
+		{"kind an array", entry(`{` + names + `"kind":["binary_legs"],"carry":{}}`), primary + " kind is not a string"},
+		{"kind board_cycles", entry(`{` + names + `"kind":"board_cycles","counts":{}}`), primary + ` has kind "board_cycles"`},
+		{"kind unknown", entry(`{` + names + `"kind":"matrix_legs","carry":{}}`), primary + ` has kind "matrix_legs"`},
+		{"carry missing", entry(`{` + names + `"kind":"binary_legs"}`), primary + ` field "carry" is missing or null`},
+		{"carry null", withCarry(`null`), primary + ` field "carry" is missing or null`},
+		{"carry an array", withCarry(`[]`), primary + " carry is not a JSON object"},
+		{"unknown entry field", entry(`{` + names + `"kind":"binary_legs","carry":{},"extra":1}`), primary + ` has unknown field "extra"`},
+		{"name missing", entry(`{"saved_structure_id":"` + savedTree + `","kind":"binary_legs","carry":{}}`), primary + ` field "name" is missing or null`},
+		{"name a number", withName(`1`), primary + " name is not a string"},
+		{"empty name", withName(`""`), primary + " name must be non-empty"},
+		{"NUL in the name", withName(`"a\u0000b"`), primary + ` name "a\x00b" holds a NUL byte`},
+		{"invalid UTF-8 in the name", withName("\"bad\xff\""), "envelope is not valid UTF-8"},
+		{"lone surrogate in the name", withName(`"a\ud800"`), primary + " name \"a\uFFFD\" contains U+FFFD"},
+		{"saved structure missing", entry(`{"name":"primary","kind":"binary_legs","carry":{}}`), primary + ` field "saved_structure_id" is missing or null`},
+		{"saved structure a number", withSaved(`1`), primary + " saved_structure_id is not a string"},
+		{"saved structure a name", withSaved(`"primary"`), primary + ` saved_structure_id "primary" is not a UUID`},
+		{"saved structure not canonical", withSaved(`"7E000000-0000-4000-8000-000000000001"`), primary + ` saved_structure_id "7E000000-0000-4000-8000-000000000001" is not canonical`},
+		{"saved structure all zeros", withSaved(`"00000000-0000-0000-0000-000000000000"`), primary + ` saved_structure_id "00000000-0000-0000-0000-000000000000" is the nil UUID`},
 		{"leg null", withLeg(`null`), atKey + " is null"},
 		{"leg an array", withLeg(`[]`), atKey + " is not a JSON object"},
 		{"leg empty", withLeg(`{}`), atKey + ` field "left" is missing or null`},
@@ -280,18 +334,14 @@ func TestParseCarryForwardRefusesMalformedEnvelopes(t *testing.T) {
 		{"left a string", withLeg(`{"left":"1","right":2}`), atKey + " left: "},
 		{"right a string", withLeg(`{"left":1,"right":"2"}`), atKey + " right: "},
 		{"unknown leg field", withLeg(`{"left":1,"right":2,"extra":1}`), atKey + ` has unknown field "extra"`},
-		{"empty structure name", `{"v":1,"structures":{"":{"kind":"binary_legs","carry":{}}}}`, "structure name must be non-empty"},
-		{"NUL in structure name", `{"v":1,"structures":{"a\u0000b":{"kind":"binary_legs","carry":{}}}}`, `structure "a\x00b" holds a NUL byte`},
-		{"invalid UTF-8 in structure name", "{\"v\":1,\"structures\":{\"bad\xff\":{\"kind\":\"binary_legs\",\"carry\":{}}}}", "envelope is not valid UTF-8"},
-		{"non-canonical key", entry(`{"kind":"binary_legs","carry":{"AAAAAAAA-1111-1111-1111-111111111111":` + leg + `}}`), `key "AAAAAAAA-1111-1111-1111-111111111111" is not canonical`},
-		{"non-UUID key", entry(`{"kind":"binary_legs","carry":{"nope":` + leg + `}}`), `key "nope" is not a UUID`},
-		{"lone surrogate in structure name", `{"v":1,"structures":{"a\ud800":{"kind":"binary_legs","carry":{}}}}`, "structure \"a\uFFFD\" contains U+FFFD"},
-		{"lone surrogate in key", entry(`{"kind":"binary_legs","carry":{"\ud800":` + leg + `}}`), "key \"\uFFFD\" is not a UUID"},
-		{"nil UUID key", entry(`{"kind":"binary_legs","carry":{"00000000-0000-0000-0000-000000000000":` + leg + `}}`), `key "00000000-0000-0000-0000-000000000000" is the nil UUID`},
-		{"duplicate envelope field", `{"v":1,"structures":{"primary":{"kind":"binary_legs","carry":{}}},"structures":{}}`, `envelope repeats member "structures"`},
-		{"duplicate structure name", `{"v":1,"structures":{"a":{"kind":"binary_legs","carry":{}},"a":{"kind":"binary_legs","carry":{}}}}`, `structures repeats member "a"`},
-		{"duplicate entry field", entry(`{"kind":"binary_legs","carry":{},"carry":{}}`), primary + ` repeats member "carry"`},
-		{"duplicate carry key", entry(`{"kind":"binary_legs","carry":{"` + key + `":` + leg + `,"` + key + `":` + leg + `}}`), primary + ` carry repeats member "` + key + `"`},
+		{"non-canonical key", withCarry(`{"AAAAAAAA-1111-1111-1111-111111111111":` + leg + `}`), `key "AAAAAAAA-1111-1111-1111-111111111111" is not canonical`},
+		{"non-UUID key", withCarry(`{"nope":` + leg + `}`), `key "nope" is not a UUID`},
+		{"lone surrogate in key", withCarry(`{"\ud800":` + leg + `}`), "key \"\uFFFD\" is not a UUID"},
+		{"nil UUID key", withCarry(`{"00000000-0000-0000-0000-000000000000":` + leg + `}`), `key "00000000-0000-0000-0000-000000000000" is the nil UUID`},
+		{"duplicate envelope field", `{"v":2,"structures":{},"structures":{}}`, `envelope repeats member "structures"`},
+		{"duplicate plan structure ID", `{"v":2,"structures":{"` + id + `":{},"` + id + `":{}}}`, `structures repeats member "` + id + `"`},
+		{"duplicate entry field", entry(`{` + names + `"kind":"binary_legs","carry":{},"carry":{}}`), primary + ` repeats member "carry"`},
+		{"duplicate carry key", withCarry(`{"` + key + `":` + leg + `,"` + key + `":` + leg + `}`), primary + ` carry repeats member "` + key + `"`},
 		{"duplicate leg field", withLeg(`{"left":9,"left":1,"right":1}`), atKey + ` repeats member "left"`},
 	}
 	for _, tc := range cases {
@@ -302,32 +352,35 @@ func TestParseCarryForwardRefusesMalformedEnvelopes(t *testing.T) {
 	}
 }
 
+func TestParseCarryForwardRefusesVersion1(t *testing.T) {
+	raw := json.RawMessage(`{"v":1,"structures":{"primary":{"kind":"binary_legs","carry":{}}}}`)
+	_, err := ParseCarryForward(raw)
+	assertRefusalNames(t, err, "version 1 is keyed by structure name, which cannot be matched to a plan structure ID")
+}
+
 func TestParseCarryForwardReadsSpacedAndReorderedInput(t *testing.T) {
-	raw := json.RawMessage(`{"structures": {"primary": {"carry": ` +
+	raw := json.RawMessage(`{"structures": {"` + string(firstPlanID) + `": {"carry": ` +
 		`{"11111111-1111-1111-1111-111111111111": {"right": 2.50, "left": 1.0}}, ` +
-		`"kind": "binary_legs"}}, "v": 1}`)
+		`"kind": "binary_legs", "saved_structure_id": "` + savedTree + `", "name": "primary"}}, "v": 2}`)
 	got, err := ParseCarryForward(raw)
 	if err != nil {
 		t.Fatalf("ParseCarryForward: %v", err)
 	}
-	assertSameCarryForward(t, got, map[string]map[string]LegVolumesDTO{
-		"primary": {
-			"11111111-1111-1111-1111-111111111111": {Left: dec.MustParse("1"), Right: dec.MustParse("2.5")},
-		},
-	})
+	assertSameCarryForward(t, got, []CarriedVolume{carriedAs(map[string]LegVolumesDTO{
+		"11111111-1111-1111-1111-111111111111": {Left: dec.MustParse("1"), Right: dec.MustParse("2.5")},
+	})})
 }
 
-func TestParseCarryForwardReportsTheFirstBadKeyInSortedOrder(t *testing.T) {
-	raw := json.RawMessage(`{"v":1,"structures":{` +
-		`"b":{"kind":"binary_legs","carry":{"zzz":{"left":1,"right":1}}},` +
-		`"a":{"kind":"binary_legs","carry":{"yyy":{"left":1,"right":1},"bbb":{"left":1,"right":1}}}}}`)
+func TestParseCarryForwardReportsTheFirstBadEntryInSortedOrder(t *testing.T) {
+	entry := func(legs string) string {
+		return `{"name":"primary","saved_structure_id":"` + savedTree + `","kind":"binary_legs","carry":{` + legs + `}}`
+	}
+	const leg = `{"left":1,"right":1}`
+	raw := json.RawMessage(`{"v":2,"structures":{` +
+		`"` + string(secondPlanID) + `":` + entry(`"zzz":`+leg) + `,` +
+		`"` + string(firstPlanID) + `":` + entry(`"yyy":`+leg+`,"bbb":`+leg) + `}}`)
 	for range 20 {
 		_, err := ParseCarryForward(raw)
-		if err == nil {
-			t.Fatal("expected an error")
-		}
-		if !strings.Contains(err.Error(), `structure "a"`) || !strings.Contains(err.Error(), `"bbb"`) {
-			t.Fatalf("err = %v, want it to name structure a and key bbb", err)
-		}
+		assertRefusalNames(t, err, `structure "`+string(firstPlanID)+`" key "bbb"`)
 	}
 }

@@ -12,12 +12,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// carryForwardVersion tags every stored carry_forward envelope.
-const carryForwardVersion = 1
+// carryForwardVersion tags every carry_forward envelope this package writes.
+const carryForwardVersion = 2
 
 // kindBinaryLegs tags a structure entry that holds binary leg volumes.
 //
@@ -27,15 +28,17 @@ const kindBinaryLegs = "binary_legs"
 
 // carryForwardEnvelope is the stored carry_forward object.
 type carryForwardEnvelope struct {
-	V          int                        `json:"v"`
-	Structures map[string]binaryLegsCarry `json:"structures"`
+	V          int                                        `json:"v"`
+	Structures map[config.PlanStructureID]binaryLegsCarry `json:"structures"`
 }
 
-// binaryLegsCarry is one binary structure's carried leg volumes, keyed by
-// position UUID.
+// binaryLegsCarry is the stored form of a CarriedVolume, without its plan
+// structure ID.
 type binaryLegsCarry struct {
-	Kind  string                     `json:"kind"`
-	Carry map[string]legVolumesCarry `json:"carry"`
+	Name             string                     `json:"name"`
+	SavedStructureID uuid.UUID                  `json:"saved_structure_id"`
+	Kind             string                     `json:"kind"`
+	Carry            map[string]legVolumesCarry `json:"carry"`
 }
 
 // legVolumesCarry is the stored form of one position's leg volumes.
@@ -44,36 +47,34 @@ type legVolumesCarry struct {
 	Right dec.Amount `json:"right"`
 }
 
-// CarryForwardFrom builds the stored carry_forward envelope from binary pairing
-// carry-forward, keyed by structure name.
-func CarryForwardFrom(binary map[string]map[string]LegVolumesDTO) (json.RawMessage, error) {
-	if len(binary) == 0 {
+// CarriedVolume is the leg volume that one binary plan structure carries, by
+// position UUID, and the saved structure the volume was earned on.
+type CarriedVolume struct {
+	PlanStructureID  config.PlanStructureID
+	Name             string
+	SavedStructureID uuid.UUID
+	Legs             map[string]LegVolumesDTO
+}
+
+// CarryForwardFrom builds the stored carry_forward envelope. With no entries it
+// returns nil.
+func CarryForwardFrom(carried []CarriedVolume) (json.RawMessage, error) {
+	if len(carried) == 0 {
 		return nil, nil
 	}
 	env := carryForwardEnvelope{
 		V:          carryForwardVersion,
-		Structures: make(map[string]binaryLegsCarry, len(binary)),
+		Structures: make(map[config.PlanStructureID]binaryLegsCarry, len(carried)),
 	}
-	for _, name := range slices.Sorted(maps.Keys(binary)) {
-		if err := checkCarryStructureName(name); err != nil {
+	for _, c := range carried {
+		entry, err := storedCarry(c)
+		if err != nil {
 			return nil, err
 		}
-		legs := binary[name]
-		carry := make(map[string]legVolumesCarry, len(legs))
-		for _, key := range slices.Sorted(maps.Keys(legs)) {
-			if err := checkCarryKey(name, key); err != nil {
-				return nil, err
-			}
-			leg := legs[key]
-			if err := checkCarryAmount(name, key, "left", leg.Left); err != nil {
-				return nil, err
-			}
-			if err := checkCarryAmount(name, key, "right", leg.Right); err != nil {
-				return nil, err
-			}
-			carry[key] = legVolumesCarry(leg)
+		if first, ok := env.Structures[c.PlanStructureID]; ok {
+			return nil, fmt.Errorf("carry_forward: entries %q and %q have the same plan structure ID, %q", first.Name, c.Name, c.PlanStructureID)
 		}
-		env.Structures[name] = binaryLegsCarry{Kind: kindBinaryLegs, Carry: carry}
+		env.Structures[c.PlanStructureID] = entry
 	}
 	out, err := json.Marshal(env)
 	if err != nil {
@@ -82,49 +83,83 @@ func CarryForwardFrom(binary map[string]map[string]LegVolumesDTO) (json.RawMessa
 	return out, nil
 }
 
+// storedCarry checks c and returns its stored form.
+func storedCarry(c CarriedVolume) (binaryLegsCarry, error) {
+	if _, err := planStructureUUID(c.PlanStructureID); err != nil {
+		return binaryLegsCarry{}, fmt.Errorf("carry_forward: entry %q: %w", c.Name, err)
+	}
+	what := carryEntryLabel(c.PlanStructureID)
+	if err := checkCarryStructureName(what, c.Name); err != nil {
+		return binaryLegsCarry{}, err
+	}
+	if c.SavedStructureID == uuid.Nil {
+		return binaryLegsCarry{}, fmt.Errorf("carry_forward: %s saved_structure_id is the nil UUID", what)
+	}
+	carry := make(map[string]legVolumesCarry, len(c.Legs))
+	for _, key := range slices.Sorted(maps.Keys(c.Legs)) {
+		if err := checkCarryUUID(what+" key", key); err != nil {
+			return binaryLegsCarry{}, err
+		}
+		leg := c.Legs[key]
+		if err := checkCarryAmount(what, key, "left", leg.Left); err != nil {
+			return binaryLegsCarry{}, err
+		}
+		if err := checkCarryAmount(what, key, "right", leg.Right); err != nil {
+			return binaryLegsCarry{}, err
+		}
+		carry[key] = legVolumesCarry(leg)
+	}
+	return binaryLegsCarry{Name: c.Name, SavedStructureID: c.SavedStructureID, Kind: kindBinaryLegs, Carry: carry}, nil
+}
+
+// carryEntryLabel names one plan structure's entry in an error.
+func carryEntryLabel(id config.PlanStructureID) string {
+	return fmt.Sprintf("structure %q", id)
+}
+
 // checkCarryStructureName refuses a structure name the envelope cannot carry
 // intact.
-func checkCarryStructureName(name string) error {
+func checkCarryStructureName(what, name string) error {
 	if name == "" {
-		return errors.New("carry_forward: structure name must be non-empty")
+		return fmt.Errorf("carry_forward: %s name must be non-empty", what)
 	}
 	// json.Marshal rewrites invalid UTF-8, and jsonb refuses a \u0000 escape.
 	if problem := platform.TextProblem(name); problem != "" {
-		return fmt.Errorf("carry_forward: structure %q %s", name, problem)
+		return fmt.Errorf("carry_forward: %s name %q %s", what, name, problem)
 	}
 	// encoding/json decodes a lone surrogate escape to U+FFFD with no error.
 	if strings.ContainsRune(name, utf8.RuneError) {
-		return fmt.Errorf("carry_forward: structure %q contains U+FFFD", name)
+		return fmt.Errorf("carry_forward: %s name %q contains U+FFFD", what, name)
 	}
 	return nil
 }
 
 // checkCarryAmount refuses an amount whose canonical text does not parse back.
-func checkCarryAmount(structure, key, side string, a dec.Amount) error {
+func checkCarryAmount(what, key, side string, a dec.Amount) error {
 	if _, err := dec.Parse(a.String()); err != nil {
-		return fmt.Errorf("carry_forward: structure %q: key %q %s: %w", structure, key, side, err)
+		return fmt.Errorf("carry_forward: %s key %q %s: %w", what, key, side, err)
 	}
 	return nil
 }
 
-// checkCarryKey refuses a carry key that is not a canonical, non-nil UUID.
-func checkCarryKey(structure, key string) error {
-	id, err := uuid.Parse(key)
+// checkCarryUUID refuses text that is not a canonical, non-nil UUID.
+func checkCarryUUID(what, text string) error {
+	id, err := uuid.Parse(text)
 	if err != nil {
-		return fmt.Errorf("carry_forward: structure %q: key %q is not a UUID: %w", structure, key, err)
+		return fmt.Errorf("carry_forward: %s %q is not a UUID: %w", what, text, err)
 	}
-	if id.String() != key {
-		return fmt.Errorf("carry_forward: structure %q: key %q is not canonical, want %q", structure, key, id.String())
+	if id.String() != text {
+		return fmt.Errorf("carry_forward: %s %q is not canonical, want %q", what, text, id.String())
 	}
 	if id == uuid.Nil {
-		return fmt.Errorf("carry_forward: structure %q: key %q is the nil UUID", structure, key)
+		return fmt.Errorf("carry_forward: %s %q is the nil UUID", what, text)
 	}
 	return nil
 }
 
-// ParseCarryForward reads a stored carry_forward envelope back into binary
-// pairing carry-forward, keyed by structure name.
-func ParseCarryForward(raw json.RawMessage) (map[string]map[string]LegVolumesDTO, error) {
+// ParseCarryForward reads a stored carry_forward envelope back, in plan
+// structure ID order. With no envelope it returns nil.
+func ParseCarryForward(raw json.RawMessage) ([]CarriedVolume, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -147,14 +182,16 @@ func ParseCarryForward(raw json.RawMessage) (map[string]map[string]LegVolumesDTO
 	}
 	switch v {
 	case 1:
-		return parseCarryForwardV1(envelope)
+		return nil, errors.New("carry_forward: version 1 is keyed by structure name, which cannot be matched to a plan structure ID")
+	case 2:
+		return parseCarryForwardV2(envelope)
 	default:
 		return nil, fmt.Errorf("carry_forward: version %d has no decoder", v)
 	}
 }
 
-// parseCarryForwardV1 reads a version 1 envelope.
-func parseCarryForwardV1(envelope map[string]json.RawMessage) (map[string]map[string]LegVolumesDTO, error) {
+// parseCarryForwardV2 reads a version 2 envelope.
+func parseCarryForwardV2(envelope map[string]json.RawMessage) ([]CarriedVolume, error) {
 	if err := requireCarryFields(envelope, "envelope", "v", "structures"); err != nil {
 		return nil, err
 	}
@@ -162,59 +199,73 @@ func parseCarryForwardV1(envelope map[string]json.RawMessage) (map[string]map[st
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]map[string]LegVolumesDTO, len(structures))
-	for _, name := range slices.Sorted(maps.Keys(structures)) {
-		if err := checkCarryStructureName(name); err != nil {
-			return nil, err
+	out := make([]CarriedVolume, 0, len(structures))
+	for _, id := range slices.Sorted(maps.Keys(structures)) {
+		if _, err := planStructureUUID(config.PlanStructureID(id)); err != nil {
+			return nil, fmt.Errorf("carry_forward: %w", err)
 		}
-		legs, err := parseBinaryLegsEntry(name, structures[name])
+		c, err := parseCarriedVolume(config.PlanStructureID(id), structures[id])
 		if err != nil {
 			return nil, err
 		}
-		out[name] = legs
+		out = append(out, c)
 	}
 	return out, nil
 }
 
-// parseBinaryLegsEntry reads one structure entry, which must be binary_legs.
-func parseBinaryLegsEntry(name string, raw json.RawMessage) (map[string]LegVolumesDTO, error) {
-	what := fmt.Sprintf("structure %q", name)
+// parseCarriedVolume reads one structure entry, which must be binary_legs.
+func parseCarriedVolume(id config.PlanStructureID, raw json.RawMessage) (CarriedVolume, error) {
+	what := carryEntryLabel(id)
 	entry, err := decodeCarryObject(raw, what)
 	if err != nil {
-		return nil, err
+		return CarriedVolume{}, err
 	}
 	// Kind is read before the field check, so a board_cycles entry reports
 	// its kind rather than its counts field.
 	kindRaw, ok := entry["kind"]
 	if !ok || isJSONNull(kindRaw) {
-		return nil, fmt.Errorf("carry_forward: %s has no kind", what)
+		return CarriedVolume{}, fmt.Errorf("carry_forward: %s has no kind", what)
 	}
-	var kind string
-	if err := json.Unmarshal(kindRaw, &kind); err != nil {
-		return nil, fmt.Errorf("carry_forward: %s kind is not a string: %w", what, err)
+	kind, err := decodeCarryString(what+" kind", kindRaw)
+	if err != nil {
+		return CarriedVolume{}, err
 	}
 	if kind != kindBinaryLegs {
-		return nil, fmt.Errorf("carry_forward: %s has kind %q, which has no decoder", what, kind)
+		return CarriedVolume{}, fmt.Errorf("carry_forward: %s has kind %q, which has no decoder", what, kind)
 	}
-	if err := requireCarryFields(entry, what, "kind", "carry"); err != nil {
-		return nil, err
+	if err := requireCarryFields(entry, what, "name", "saved_structure_id", "kind", "carry"); err != nil {
+		return CarriedVolume{}, err
+	}
+	name, err := decodeCarryString(what+" name", entry["name"])
+	if err != nil {
+		return CarriedVolume{}, err
+	}
+	if err := checkCarryStructureName(what, name); err != nil {
+		return CarriedVolume{}, err
+	}
+	saved, err := decodeCarryString(what+" saved_structure_id", entry["saved_structure_id"])
+	if err != nil {
+		return CarriedVolume{}, err
+	}
+	if err := checkCarryUUID(what+" saved_structure_id", saved); err != nil {
+		return CarriedVolume{}, err
 	}
 	carry, err := decodeCarryObject(entry["carry"], what+" carry")
 	if err != nil {
-		return nil, err
+		return CarriedVolume{}, err
 	}
 	legs := make(map[string]LegVolumesDTO, len(carry))
 	for _, key := range slices.Sorted(maps.Keys(carry)) {
-		if err := checkCarryKey(name, key); err != nil {
-			return nil, err
+		if err := checkCarryUUID(what+" key", key); err != nil {
+			return CarriedVolume{}, err
 		}
 		leg, err := parseLegVolumes(fmt.Sprintf("%s key %q", what, key), carry[key])
 		if err != nil {
-			return nil, err
+			return CarriedVolume{}, err
 		}
 		legs[key] = leg
 	}
-	return legs, nil
+	return CarriedVolume{PlanStructureID: id, Name: name, SavedStructureID: uuid.MustParse(saved), Legs: legs}, nil
 }
 
 // parseLegVolumes reads one stored leg object.
@@ -234,6 +285,15 @@ func parseLegVolumes(what string, raw json.RawMessage) (LegVolumesDTO, error) {
 		return LegVolumesDTO{}, fmt.Errorf("carry_forward: %s right: %w", what, err)
 	}
 	return leg, nil
+}
+
+// decodeCarryString decodes a JSON string.
+func decodeCarryString(what string, raw json.RawMessage) (string, error) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", fmt.Errorf("carry_forward: %s is not a string: %w", what, err)
+	}
+	return s, nil
 }
 
 // decodeCarryObject decodes exactly one non-null JSON object into its raw

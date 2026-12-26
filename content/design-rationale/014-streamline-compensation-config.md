@@ -14,7 +14,7 @@ Each stream is a linear chain. Width = 1. Each person has exactly one person abo
 
 Owner seats. A stream's owner sits at its top from the moment the stream is created. Their recruits in that stream sit below them and pay them. A person holds at most one place in any one stream. A person sits below the top in at most one stream, the stream they joined. Restore refuses a snapshot that breaks either rule. A purchase pays an upline only in the stream the member joined, because a walk from the top of a stream pays nobody.
 
-**Arena storage model.** Each stream holds a `Line`, which wraps a width-1 `UnilevelTree` with its own arena. The tree's stored depths are not kept up to date, so `Line` hides them (MLM-1234). "Node Visibility Convention" in `docs/development/network-engine.md` says how to read a depth. A `StreamlineEngine` manages the collection of streams with a user-to-streams index.
+**Arena storage model.** Each stream holds a `Line`, which wraps a width-1 `UnilevelTree` with its own arena. The tree's stored depths are not kept up to date. So `Line` hides them (MLM-1234). "Node Visibility Convention" in `docs/development/network-engine.md` says how to read a depth. A `StreamlineEngine` manages the collection of streams with a user-to-streams index.
 
 ## Commission Options
 

@@ -45,8 +45,8 @@ type replayKind interface {
 
 // replayEvents applies events from through to of the structure's stream through
 // kind, and returns the last version it applied or skipped. It skips an event
-// when the next event in that range is a rejection naming it. It calls report,
-// unless that is nil, between events while it runs past replayReportInterval.
+// when the next event in that range is a rejection naming it. Between events it
+// calls report while it runs past replayReportInterval, unless report is nil.
 func replayEvents(ctx context.Context, events platform.EventStore, kind replayKind, id string, from, to int64,
 	report func(ReplayProgress)) (int64, error) {
 	noun := kind.facts().noun

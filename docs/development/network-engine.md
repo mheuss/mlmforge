@@ -26,7 +26,7 @@ Shared arena logic lives in `tree/arena.rs`. Both UnilevelTree and BinaryTree co
 
 `TreePosition` is the enriched output type with derived data (downline counts, child count, position). Use it when consumers need computed data. Use `&Node` when they need raw traversal results.
 
-A streamline is the exception (MLM-1234). Each of its streams is one line of people. A `Stream` holds them in a `Line`, which wraps a `UnilevelTree`. A streamline change set is a list of steps. Its `Leave` step links the people on either side of the leaver and changes nobody else. Its `Join` step stores no depth for the new person. So the depths in the tree are not kept up to date, and no method of `Line` gives one out. The one exception is the fault it keeps when a snapshot held a wrong depth. That fault names the depth.
+A streamline is the exception (MLM-1234). Each of its streams is one line of people. A `Stream` holds them in a `Line`, which wraps a `UnilevelTree`. A streamline change set is a list of steps. Its `Leave` step links the people on either side of the leaver and changes nobody else. Its `Join` step stores no depth for the new person. So the depths in the tree are not kept up to date. No method of `Line` gives one out. The one exception is the fault it keeps when a snapshot held a wrong depth. That fault names the depth.
 
 - `seats`, `get_parent`, `get_sponsor` and `below` return `SeatState`, which has no depth.
 - `position` counts the people above.
@@ -1412,8 +1412,8 @@ Every load builds the tree in the engine from the tree's events, not from `tree_
 - Replay skips an event when the next event is a rejection naming it. Only a rejection at or below the projected version counts. One at the projected version plus one is a pending rejection, as before.
 - Replay never calls `HandleEvent` and never writes the store. HEU-789 stays parked while only `tree_writer.go` calls `HandleEvent`. `TestHandleEventGuardHoldsOnTheModule` fails when a non-test file other than `tree_writer.go` refers to `HandleEvent` (HEU-1108).
 - A replay that runs for ten seconds or more reports its progress (MLM-1234). This holds for trees, streamlines and board plans. There is at least ten seconds between two reports. `OnReplayProgress` sets the function that gets them. A writer with none set reports nothing. The tree commands print each report on stderr. A report names the structure, the version reached and the target version.
-- Replay reports only between two events. One slow event or one slow read delays the report until it ends. The last event can be applied after the last check, and then its time is not reported. The clock starts with the replay, so the time to restore a snapshot does not count. When a build from a snapshot fails, the full replay can report too. Its first report can show a lower version than the one before.
-- A load takes no snapshot when it ends, however long it ran (MLM-1234). A load changes no events, and a snapshot would add its cost to the load while the lock is held. A later write can take one. The snapshot rule below says when.
+- Replay reports only between two events. One slow event or one slow read delays the report until it ends. The last event can be applied after the last check. Its time is then not reported. The clock starts with the replay. So the time to restore a snapshot does not count. When a build from a snapshot fails, the full replay can report too. Its first report can show a lower version than the one before.
+- A load takes no snapshot when it ends, however long it ran (MLM-1234). A load changes no events. A snapshot would also add its cost to the load while the lock is held. A later write can take one. The snapshot rule below says when.
 - After the build, the load compares the engine's root and downline with the rows on user, depth and enrollment second. It does not compare parent, position or sponsor, and it does not read the holding tank.
 - On the snapshot path, an engine refusal during restore or replay drops the structure. So does a mismatch. The load then deletes the snapshot and replays the whole stream. It reports one warning. On the full path, either fails the load with `TreeReplayError` and attempts no drop. A transport or context failure fails the load with `TreeReplayError` and attempts no drop. So does a restore refused with `TREE_EXISTS`, because the load did not build that structure.
 - The load deletes a snapshot and warns when any of these hold. The snapshot is above the projected version. It is of another tree type. Its bytes are not valid JSON. The next event is a rejection naming its version.
@@ -1846,7 +1846,7 @@ When one differs, `Line` keeps the fault the tree check finds. Every later check
 of that stream returns it.
 
 When a streamline change set is undone, the engine checks the streams it
-touched. That check works on a copy with its depths counted again, so it cannot
+touched. That check works on a copy with its depths counted again. So it cannot
 see a stored depth that went wrong after the read. It still reports a broken
 link, a person missing from only the index or only the links, or a stream whose
 record of its last person is wrong. It does not report two people in the middle

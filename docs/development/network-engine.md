@@ -1412,6 +1412,7 @@ Every load builds the tree in the engine from the tree's events, not from `tree_
 - Replay skips an event when the next event is a rejection naming it. Only a rejection at or below the projected version counts. One at the projected version plus one is a pending rejection, as before.
 - Replay never calls `HandleEvent` and never writes the store. HEU-789 stays parked while only `tree_writer.go` calls `HandleEvent`. `TestHandleEventGuardHoldsOnTheModule` fails when a non-test file other than `tree_writer.go` refers to `HandleEvent` (HEU-1108).
 - A replay that runs for ten seconds or more reports its progress (MLM-1234). This holds for trees, streamlines and board plans. There is at least ten seconds between two reports. `OnReplayProgress` sets the function that gets them. A writer with none set reports nothing. The tree commands print each report on stderr. A report names the structure, the version reached and the target version.
+- Set the progress function before the writer is used (MLM-1234). Two replays at once can call it at the same time. The structure stays locked during the call. So the function must return quickly. It must not call the writer, because that call can wait for the same lock.
 - Replay reports only between two events. One slow event or one slow read delays the report until it ends. The last event can be applied after the last check. Its time is then not reported. The clock starts with the replay. So the time to restore a snapshot does not count. When a build from a snapshot fails, the full replay can report too. Its first report can show a lower version than the one before.
 - A load takes no snapshot when it ends, however long it ran (MLM-1234). A load changes no events. A snapshot would also add its cost to the load while the lock is held. A later write can take one. The snapshot rule below says when.
 - After the build, the load compares the engine's root and downline with the rows on user, depth and enrollment second. It does not compare parent, position or sponsor, and it does not read the holding tank.
@@ -1846,12 +1847,18 @@ When one differs, `Line` keeps the fault the tree check finds. Every later check
 of that stream returns it.
 
 When a streamline change set is undone, the engine checks the streams it
-touched. That check works on a copy with its depths counted again. So it cannot
-see a stored depth that went wrong after the read. It still reports a broken
-link, a person missing from only the index or only the links, or a stream whose
-record of its last person is wrong. It does not report two people in the middle
-who changed places with every link in agreement. The tests for that compare the
-whole saved form before and after an undo.
+touched (MLM-1234). That check works on a copy with its depths counted again. So
+it cannot see a stored depth that went wrong after the read. It reports broken
+links and a wrong record of the last person.
+
+Links can agree with each other and still give the wrong line. Two people may
+have changed places, or one person may be gone. So `Line` keeps a digest of its
+order. The digest is a sum with one hash for each person, taken with the person
+directly above them. Each change to the line updates it. An undo puts the earlier
+digest back. The check then counts the digest again from the links and compares
+the two. The digest is never saved. Reading a snapshot counts it from the links.
+A new method that changes the links of a `Line` must update the digest too.
+Without that, a sound structure is refused as `TREE_UNUSABLE` after the next undo.
 
 Streamline also proves each stream's owner lists that stream in `stream_owners`
 (MLM-1291). Each member's sponsor sits at a smaller depth than the member in

@@ -1,5 +1,7 @@
 //! The people of one stream, from the top down.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 
@@ -20,10 +22,15 @@ pub struct Line {
     tree: UnilevelTree,
     /// Set when this line was read with a depth that was not counted from the top.
     read_fault: Option<SnapshotConsistencyError>,
+    /// The wrapping sum of `pair_hash` over everyone in the line. It is not saved.
+    order: u64,
 }
 
 /// The prior values of one line.
-pub(super) struct LineJournal(Journal);
+pub(super) struct LineJournal {
+    cells: Journal,
+    order: u64,
+}
 
 /// The people on either side of someone who left.
 pub(super) struct Neighbors {
@@ -37,6 +44,7 @@ impl Line {
         Line {
             tree: UnilevelTree::new(),
             read_fault: None,
+            order: 0,
         }
     }
 
@@ -55,6 +63,17 @@ impl Line {
         let tree = self.numbered();
         tree.validate_restored()?;
         Ok(tree)
+    }
+
+    /// Describes how the links differ from the order this line has kept, if they do.
+    pub(super) fn order_fault(&self) -> Option<String> {
+        let linked = order_of(self.tree.arena());
+        (linked != self.order).then(|| {
+            format!(
+                "the links give order digest {linked:016x}; the line kept {:016x}",
+                self.order
+            )
+        })
     }
 
     /// Returns true if the person is in the line.
@@ -109,7 +128,9 @@ impl Line {
 
     /// Seats the first person.
     pub(super) fn add_root(&mut self, user_id: Uuid, enrolled_at: i64) -> Result<(), TreeError> {
-        self.tree.add_root(user_id, enrolled_at).map(drop)
+        self.tree.add_root(user_id, enrolled_at)?;
+        self.gain(None, user_id);
+        Ok(())
     }
 
     /// Seats a person directly below `parent_id`.
@@ -121,28 +142,51 @@ impl Line {
         enrolled_at: i64,
     ) -> Result<(), TreeError> {
         self.tree
-            .add_node(user_id, parent_id, sponsor_id, enrolled_at)
-            .map(drop)
+            .add_node(user_id, parent_id, sponsor_id, enrolled_at)?;
+        self.gain(Some(parent_id), user_id);
+        Ok(())
     }
 
     /// Removes the last person, unless they are also the first.
     pub(super) fn remove_node(&mut self, user_id: Uuid) -> Result<(), TreeError> {
-        self.tree.remove_node(user_id).map(drop)
+        let above = self.above(user_id)?;
+        self.tree.remove_node(user_id)?;
+        self.lose(above, user_id);
+        Ok(())
     }
 
     /// Removes the last person.
     pub(super) fn remove_node_allowing_root(&mut self, user_id: Uuid) -> Result<(), TreeError> {
-        self.tree.remove_node_allowing_root(user_id).map(drop)
+        let above = self.above(user_id)?;
+        self.tree.remove_node_allowing_root(user_id)?;
+        self.lose(above, user_id);
+        Ok(())
+    }
+
+    fn above(&self, user_id: Uuid) -> Result<Option<Uuid>, TreeError> {
+        Ok(self.tree.get_parent(user_id)?.map(|node| node.user_id))
+    }
+
+    fn gain(&mut self, above: Option<Uuid>, user_id: Uuid) {
+        self.order = self.order.wrapping_add(pair_hash(above, user_id));
+    }
+
+    fn lose(&mut self, above: Option<Uuid>, user_id: Uuid) {
+        self.order = self.order.wrapping_sub(pair_hash(above, user_id));
     }
 
     /// Starts a journal for one change set.
     pub(super) fn start_journal(&self) -> LineJournal {
-        LineJournal(Journal::start(self.tree.arena()))
+        LineJournal {
+            cells: Journal::start(self.tree.arena()),
+            order: self.order,
+        }
     }
 
     /// Puts back everything `journal` recorded.
     pub(super) fn restore(&mut self, journal: LineJournal) {
-        journal.0.restore(&mut self.tree);
+        journal.cells.restore(&mut self.tree);
+        self.order = journal.order;
     }
 
     /// Seats a person below `last`, who is the last person in the line.
@@ -153,7 +197,7 @@ impl Line {
         user_id: Uuid,
         enrolled_at: i64,
     ) {
-        let j = &mut journal.0;
+        let j = &mut journal.cells;
         let arena = self.tree.arena_mut();
         let above = last.map(|user| arena.index[&user]);
         let seat = j.alloc(
@@ -177,11 +221,12 @@ impl Line {
             None => j.set_root(arena, Some(seat)),
         }
         j.set_index(arena, user_id, Some(seat));
+        self.gain(last, user_id);
     }
 
     /// Takes a person out of the line and joins the people on either side.
     pub(super) fn close_gap(&mut self, journal: &mut LineJournal, user_id: Uuid) -> Neighbors {
-        let j = &mut journal.0;
+        let j = &mut journal.cells;
         let arena = self.tree.arena_mut();
         let seat = arena.index[&user_id];
         let above = arena.node(seat).parent;
@@ -206,6 +251,11 @@ impl Line {
         };
         j.set_index(arena, user_id, None);
         j.tombstone(arena, seat);
+        self.lose(neighbors.above, user_id);
+        if let Some(below) = neighbors.below {
+            self.lose(Some(user_id), below);
+            self.gain(neighbors.above, below);
+        }
         neighbors
     }
 
@@ -226,6 +276,7 @@ impl<'de> Deserialize<'de> for Line {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let tree = UnilevelTree::deserialize(deserializer)?;
         let mut line = Line {
+            order: order_of(tree.arena()),
             tree,
             read_fault: None,
         };
@@ -245,6 +296,23 @@ fn seat(node: &Node) -> SeatState {
         user_id: node.user_id,
         enrolled_at: node.enrolled_at,
     }
+}
+
+/// Hashes a person together with the person directly above them.
+fn pair_hash(above: Option<Uuid>, user_id: Uuid) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (above, user_id).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Counts the order digest from the links.
+fn order_of(arena: &Arena) -> u64 {
+    let seated = arena.nodes.iter().filter(|node| !node.user_id.is_nil());
+    seated.fold(0, |order, node| {
+        // A damaged tree can name a parent that does not exist.
+        let above = node.parent.and_then(|slot| arena.nodes.get(slot.0));
+        order.wrapping_add(pair_hash(above.map(|node| node.user_id), node.user_id))
+    })
 }
 
 /// Sets every depth to the number of people above.
@@ -272,6 +340,8 @@ fn number(arena: &mut Arena) {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn u(n: u128) -> Uuid {
@@ -367,10 +437,79 @@ mod tests {
 
             line.close_gap(&mut journal, u(leaver));
 
-            let mut recorded: Vec<usize> = journal.0.recorded_nodes().map(|slot| slot.0).collect();
+            let mut recorded: Vec<usize> =
+                journal.cells.recorded_nodes().map(|slot| slot.0).collect();
             recorded.sort_unstable();
             assert_eq!(recorded, slots, "person {leaver}");
             line.restore(journal);
+        }
+    }
+
+    /// Seats `person` last if they are not in the line, or takes them out.
+    fn toggle(line: &mut Line, journal: &mut LineJournal, people: &mut Vec<Uuid>, person: Uuid) {
+        match people.iter().position(|&seated| seated == person) {
+            Some(place) => {
+                let left = line.close_gap(journal, person);
+                people.remove(place);
+                assert_eq!(left.below, people.get(place).copied());
+            }
+            None => {
+                line.append(journal, people.last().copied(), person, 1);
+                people.push(person);
+            }
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn the_kept_order_matches_the_links_after_any_change(
+            changes in prop::collection::vec(
+                (0u8..6, prop::collection::vec(1u128..9, 1..6)), 1..40),
+        ) {
+            let mut line = Line::new();
+            let mut people: Vec<Uuid> = Vec::new();
+            for (kind, picks) in changes {
+                let newcomer = u(picks[0]);
+                match kind {
+                    0 | 1 => {
+                        let mut journal = line.start_journal();
+                        for &n in &picks {
+                            toggle(&mut line, &mut journal, &mut people, u(n));
+                        }
+                    }
+                    2 => {
+                        let mut journal = line.start_journal();
+                        let mut undone = people.clone();
+                        for &n in &picks {
+                            toggle(&mut line, &mut journal, &mut undone, u(n));
+                        }
+                        line.restore(journal);
+                    }
+                    3 if !people.contains(&newcomer) => {
+                        match people.last() {
+                            Some(&last) => line.add_node(newcomer, last, last, 1).unwrap(),
+                            None => line.add_root(newcomer, 1).unwrap(),
+                        }
+                        people.push(newcomer);
+                    }
+                    4 => {
+                        if let Some(&last) = people.last() {
+                            let refused = line.remove_node(last).is_err();
+                            prop_assert_eq!(refused, people.len() == 1);
+                            if refused {
+                                line.remove_node_allowing_root(last).unwrap();
+                            }
+                            people.pop();
+                        }
+                    }
+                    _ => {
+                        line = serde_json::from_value(serde_json::to_value(&line).unwrap()).unwrap();
+                    }
+                }
+                let seated: Vec<Uuid> = line.seats().map(|seat| seat.user_id).collect();
+                prop_assert_eq!(&seated, &people);
+                prop_assert_eq!(line.order_fault(), None);
+            }
         }
     }
 }

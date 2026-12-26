@@ -235,8 +235,13 @@ fn unsound_after_undo(engine: &StreamlineEngine, touched: &[u32]) -> Option<Stri
     touched
         .iter()
         .filter_map(|id| engine.streams.get(id))
-        .find_map(|stream| stream.shape_fault().or_else(|| stream.sponsor_link_fault()))
-        .map(|fault| fault.to_string())
+        .find_map(|stream| {
+            let shape = stream.shape_fault().or_else(|| stream.sponsor_link_fault());
+            shape.map(|fault| fault.to_string()).or_else(|| {
+                let fault = stream.tree.order_fault()?;
+                Some(format!("stream {}: {fault}", stream.id))
+            })
+        })
 }
 
 #[cfg(test)]
@@ -507,6 +512,57 @@ mod tests {
                         detail.contains("stream 1") && detail.contains(fault),
                         "{name}: {detail}"
                     );
+                }
+                other => panic!("{name}: answered {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_with_two_people_swapped_or_one_gone_after_an_undo_is_reported() {
+        use super::fixtures::{freeze, join, three_streams};
+        use super::refusal::StreamChangeError;
+        use crate::tree::arena::Arena;
+        use crate::tree::node::NodeIndex;
+
+        fn link(arena: &mut Arena, slots: &[usize]) {
+            for (place, &slot) in slots.iter().enumerate() {
+                let above = place.checked_sub(1).map(|p| NodeIndex(slots[p]));
+                let below: Vec<_> = slots
+                    .get(place + 1)
+                    .copied()
+                    .map(NodeIndex)
+                    .into_iter()
+                    .collect();
+                let node = &mut arena.nodes[slot];
+                (node.parent, node.sponsor) = (above, above);
+                (node.children, node.sponsored) = (below.clone(), below);
+            }
+        }
+        type Damage = fn(&mut Arena);
+        let rows: [(&str, Damage); 2] = [
+            ("two people in the middle have changed places", |arena| {
+                link(arena, &[0, 2, 1, 3]);
+            }),
+            ("a person in the middle is gone", |arena| {
+                link(arena, &[0, 2, 3]);
+                arena.index.remove(&u(2));
+                arena.tombstone(NodeIndex(1));
+            }),
+        ];
+        for (name, damage) in rows {
+            let mut engine = three_streams();
+            engine.apply_stream_change(&[join(4, 1, Some(3))]).unwrap();
+            assert_eq!(engine.check_stream_change(&[freeze(&[1])]), Ok(()));
+            engine.streams.get_mut(&1).unwrap().tree.damage(|arena| {
+                let people: Vec<_> = arena.nodes.iter().map(|node| node.user_id).collect();
+                assert_eq!(people, [u(1), u(2), u(3), u(4)]);
+                damage(arena);
+            });
+
+            match engine.check_stream_change(&[freeze(&[1])]) {
+                Err(StreamChangeError::RestoreFailed { detail, .. }) => {
+                    assert!(detail.contains("stream 1"), "{name}: {detail}");
                 }
                 other => panic!("{name}: answered {other:?}"),
             }

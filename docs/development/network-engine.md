@@ -1261,6 +1261,7 @@ Nobody has measured how many refusals that takes. The fix would be a lookup by e
 | `tree.event_rejected` | `NoticeUndone` |
 | `placement.refused` with `SPONSOR_NOT_IN_TREE` or `NO_SURVIVING_SPONSOR` | `NoticeRefused` |
 | Any other `tree.nodes_changed` or `placement.refused`, and `tree.node_removed` | None |
+| Any streamline or board plan event | None |
 | A type the reader does not know | None. The reader returns an error |
 
 Two checks come first for an event on a tree stream:
@@ -1545,8 +1546,9 @@ A refusal carries its code from where the policy or the planner makes it. An eng
 - `Leave`, `Compress`, `Dissolve`, `CycleOne` and `Reject` need a reason. `Create` and `Join` do not.
 - A change over the event store's size limit is refused with `change_too_large`. When every change is that large, run `CycleOne` until no board is full.
 - No refusal is saved.
-- `Reject` does not clear every bad last event. It accepts one that cannot be read, or that the engine refuses. The engine accepts one person on two boards. So a join for someone who already has a seat fails in the tables, on every load. Another change that seats a person on a second board is stored, and every load after that refuses the rows. `Reject` clears neither. The planner makes neither.
-- A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. When a change reads that line, it goes ahead, and `Warnings` names the person, the sponsor and the tree. `bottom` seating reads no recorded sponsor, so it gives no such warning.
+- `Reject` accepts a last event that cannot be read, or that the engine refuses.
+- Known limit: `Reject` refuses an event that only the tables refuse. Every load and write of that board plan then fails, and no `BoardWriter` call clears it. The engine lets one person sit on two boards, so an event that seats someone on a second board does this. A join like that fails in the tables. Any other change like that is stored, and the next load refuses the rows. The planner makes neither.
+- A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. A change that reads that line still goes ahead. `Warnings` then names the person, the sponsor and the tree. With `bottom` seating, only a joiner's own sponsor is checked.
 
 Five tables hold what a board plan looks like now: `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles` (migration 000021).
 
@@ -1557,7 +1559,7 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 - Every load compares the open boards with the engine's: ID, number, parent, times and people in order. It also compares the next board number.
 - Every load also checks the rows on their own. The settings must match the first event. The active members must be exactly the people who hold a seat.
 
-`TestMeasureBoards` times the commands the design limits, on 5x4 and 2x1 boards. Build the debug and release workers first. Set `MLMFORGE_MEASURE_BOARDS` to a number of people, 2,000 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on.
+`TestMeasureBoards` times a join, a leave, a dissolve, rebuilds, checks of a split and one large change, on 5x4 and 2x1 boards. Build the debug and release workers first. Set `MLMFORGE_MEASURE_BOARDS` to a number of people, 2,000 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on.
 
 ### Board rule tests
 

@@ -1873,12 +1873,13 @@ if result.ProjectionErr != nil {
 - `Compress` refuses an empty list with `invalid_request`. It skips people who have no seat. It sets `Unchanged` and saves nothing when no board has to change.
 - A `ProjectionErr` does not undo the save. After any call but `Reject`, do not send the request again. The next write or load tries the event again.
 - After a `ProjectionErr` from `Reject`, call `Reject` again with the same `EventID`. Writes and loads refuse with `RejectionPendingError` until then.
+- An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Look for that event before you send the request again.
 - A request ID does not stop you from saving the same change again. Suppose a person leaves and later joins again. Sending the first leave again saves a new event and removes them. Sending a `CycleOne` again cycles the next full board, if there is one.
 - `Leave`, `Compress`, `Dissolve`, `CycleOne` and `Reject` need a reason.
 - `CycleOne` starts with the oldest full board, and leaves the other full boards. When the returning person fills a board, that board cycles too, up to `max_cascade_depth`. Use it when every other change is refused with `change_too_large`.
 - `Dissolve` refuses a full board, and the last one.
 - A structure ID is a UUID that no tree, streamline or board plan uses. Each writer refuses an ID that another kind uses. The code is `structure_id_in_use`. `Create` refuses an ID that a board plan uses with `board_plan_already_exists`.
-- Read `Warnings`. With `sponsor_board` seating, one of them can say that a person's recorded sponsor is not in the sponsor tree.
+- Read `Warnings`. One of them can say that a person's sponsor is not in the sponsor tree. With `bottom` seating, only a joiner's own sponsor is checked.
 - `Reject` clears a last event that cannot be read, or that the engine refuses. It does not clear one that only the tables refuse. It refuses `board.created`.
 - Board events give no notices.
 - No command calls the writer yet.

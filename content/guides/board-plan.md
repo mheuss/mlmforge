@@ -67,7 +67,7 @@ Board plan structures require a companion unilevel structure. The board plan han
 | `re_entry_enabled` | boolean | Auto re-enter after cycling out |
 | `re_entry_position` | `bottom` or `sponsor_board` | Where re-entered members are placed |
 | `max_cycles_per_period` | integer >= 1 | Cap on cycle earnings per period |
-| `max_cascade_depth` | integer 1-1000 | Max chained cycles per operation (default 10) |
+| `max_cascade_depth` | integer 1-1000 | How many cycles deep one chain can go (default 10) |
 | `stall_threshold_periods` | integer >= 1 | Inactive periods before a board is stalled |
 | `inactive_compression` | boolean | Remove inactive members from boards |
 

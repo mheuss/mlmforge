@@ -373,19 +373,23 @@ Migration 000022 adds the table and claims the ID of every structure already sav
 
    **Delete events by the exact stream name, never by the ID. Both structures have the same ID.**
 
+   A tree also has a `refusal-<id>` stream. A streamline also has a `streamline_refusal-<id>` stream. Delete those events with the structure's own.
+
    | Kind | Tables that hold its rows |
    |---|---|
-   | Tree | `tree_nodes`, `holding_tank`, `tree_projections` |
+   | Tree | `tree_nodes`, `holding_tank`, `tree_projections`, `case_entries`, `cases` |
    | Streamline | `streamlines`, `streamline_streams`, `streamline_seats`, `streamline_members` |
    | Board plan | `board_plans`, `boards`, `board_seats`, `board_members`, `board_cycles` |
 
    - Before you choose, look for the ID in `structure_links.saved_structure_id`, `board_plans.sponsor_tree_id` and `cases.tree_id`. A plan, a board plan or an open case can depend on the structure you delete.
+   - Delete a tree's `case_entries` before its `cases`. An entry finds its case by `case_id`.
+   - Before you delete a tree's events, delete the rows in `event_deliveries_parked` and `case_events` that have their `event_id`. A parked event that is gone fails on every later delivery run.
    - Delete the ID's rows in `tree_snapshots` and `tree_snapshot_attempts` too. Both tables find a row by the ID alone. The structure that stays then loads from its events.
    - Keep the rows in `commission_run_structures` and `rank_evaluation_structures`. They record past runs.
 3. Run `mlmforge migrate reset-dirty`. It sets the record to 21, clean.
 4. Run `mlmforge migrate up`.
 
-The migration waits for open saves, and new saves wait behind it. To limit that wait, set `lock_timeout`, for example `PGOPTIONS='-c lock_timeout=5s' mlmforge migrate up`. When the time runs out, the command prints `canceling statement due to lock timeout`. It adds no table. The next line says what the record reads. If that is `22, dirty`, run steps 3 and 4 to try again.
+The migration waits for open saves, and new saves wait behind it. To limit that wait, set `lock_timeout`, for example `PGOPTIONS='-c lock_timeout=5s' mlmforge migrate up`. When the time runs out, the command prints `canceling statement due to lock timeout`. It adds no table. Run `mlmforge migrate version` to see the record. If it reads 22, dirty, run steps 3 and 4 to try again. If it is clean, run step 4.
 
 **Stop every binary built before this change. Then migrate. Then start the new one.** An old binary saves no claim. A new binary cannot create a structure until the migration has run. This query lists the saved structures that have no claim. After a deploy in that order it returns no rows.
 
@@ -402,7 +406,7 @@ WHERE NOT EXISTS (
 );
 ```
 
-If it returns rows, look for an old binary that is still running, and stop it. Then put `INSERT INTO event_claims (claim_key, stream)` above the query and run it again. That saves the missing claims. If it fails on a duplicate key, two saved structures share an ID. Follow steps 1 and 2, delete the claim of the structure you removed, and run it again.
+If it returns rows, look for an old binary that is still running, and stop it. Then put `INSERT INTO event_claims (claim_key, stream)` above the query and run it again. That saves the missing claims. If it fails on a duplicate key, run the query in step 1. If it lists the ID, two saved structures share it. Follow step 2 and delete the claim of the structure you removed. If it does not list the ID, the claim that holds the key is wrong or left over. Delete that claim. Then run the insert again.
 
 Stop the new binary before you roll back migration 000022. The rollback drops the claims. Applying the migration again claims the saved IDs again. It fails if two structures share one by then.
 

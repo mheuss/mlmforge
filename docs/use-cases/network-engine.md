@@ -2101,7 +2101,7 @@ mlmforge links history --plan-structure-id "$STRUCTURE"
 - A plan structure is named by its `id` in the plan file. The commands never match a name.
 - The admin ID is recorded as unverified. Nothing checks who runs the command.
 - `replace` refuses when the active link is not the one `--current-saved-id` names. It prints the active one. Someone else may have replaced the link.
-- A replaced link changes what the first run of a period uses. It does not change a rerun unless the caller accepts the change (UC-NET-053).
+- A replaced link changes what the first run of a period uses. A rerun on another saved structure is refused until the caller accepts it (UC-NET-015).
 - The binary holds the plan schema. `config.NewEmbeddedPipeline` checks a plan without a schema file. Use it in any command that takes a plan.
 - The commands cannot link a board plan structure yet.
 - "An exit code says whether the operation asked for was performed" in `docs/development/cobra-commands.md` has the exit codes.

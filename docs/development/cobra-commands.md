@@ -102,6 +102,7 @@ stored. Only a refusal whose code is one that is stored can exit 4.
    - `links create` and `links replace` exit 0 even when they then fail to print the result. A closed output pipe can end them after the link was saved, as it can `cases withdraw`. Check with `links history`.
    - `links list` exits 0 when some structures have no usable link. The operation asked for is the list. Its output counts them.
    - `links history` exits 0 when the plan structure never had a link. It reads no plan, so it cannot tell whether a plan has the ID.
+   - A closed output pipe can end `links list` and `links history` too. A shell then reports 141.
    - Each one exits 1 on any other failure.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

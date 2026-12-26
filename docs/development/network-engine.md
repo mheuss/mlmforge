@@ -1589,7 +1589,7 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 - The read takes the board plan's lock. It refuses when the stored rows are not level with the events, because a cycle could be missing. `Load` brings them level.
 - **Take the board plan's ID from the run's set, with `Resolved().Get`.** A link can be replaced. The old board plan may have no cycles in the period. Then the request is empty, the worker accepts it, and nobody is paid.
 - **Send all of a period's cycles in one request.** `max_cycles_per_period` counts the cycles in the request, and what `period_cycle_counts` adds. Two requests that each hold part of a period can pay a member past that limit, with no error.
-- **Leave `PeriodCycleCounts` empty when one request holds the whole period.** Counts from an earlier period make the worker pay too little, with no error.
+- **Leave `PeriodCycleCounts` empty when one request holds the whole period.** Counts from an earlier period can make the worker pay too little, with no error.
 - The worker does not check eligibility for a cycle. A member who fails the plan's eligibility rules is still paid. MLM-1271 has that.
 - The read refuses an end that is later than the writer's clock, with the code `period_not_ended`. It reads the clock under the lock, to the second, as changes do. A clock that steps back, or two machines whose clocks differ, can still let a later change fall inside a period already read. So can a change that loses its lock while it is being saved. The read cannot see that change. MLM-592 has the follow-up.
 - The read does not wait for the payout lag. The caller has to.

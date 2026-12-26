@@ -204,10 +204,8 @@ impl<'de> serde::de::Visitor<'de> for MinOverrideVisitor {
             .map(Into::into)
     }
 
-    fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<MinOverride, E> {
-        Err(E::custom(BARE_MIN_OVERRIDE))
-    }
-
+    // There is no float visitor. Plan text sends a bare number to visit_map,
+    // and the numeric boundary guard keeps floats out of this module.
     fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<MinOverride, E> {
         Err(E::custom(BARE_MIN_OVERRIDE))
     }

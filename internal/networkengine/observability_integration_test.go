@@ -50,8 +50,7 @@ const unilevelObservabilityPlan = `{"name":"Integration Test Plan","version":2,"
 // worker: a worker warn is demuxed from the response, converted by the observer
 // into an OTel log record, and correlated by trace id to the Go span that drove
 // the request. The warn comes from debug_emit_warning, which only a debug worker
-// has. load_plan refuses every plan that once made the engine warn (MLM-1343).
-// A commission calculation runs in the same span, to show a normal request
+// has. A commission calculation runs in the same span, to show a normal request
 // still answers on a client with a signal handler. This is forward infrastructure
 // (nothing in production passes WithSignalHandler yet); the test proves the path.
 func TestObservabilityEndToEnd(t *testing.T) {

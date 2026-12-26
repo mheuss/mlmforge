@@ -8,10 +8,8 @@ use crate::protocol::{Request, Response};
 
 /// Emit one real warning and answer ok.
 ///
-/// Tests use it to prove that a warning reaches the caller as a signal.
-/// `load_plan` refuses every plan that once made the engine warn, so no
-/// loadable plan can raise one (MLM-1343). It reads no params and touches no
-/// state.
+/// Tests use it to prove that a warning reaches the caller as a signal. It
+/// reads no params and touches no state.
 pub(crate) fn handle_debug_emit_warning(request: &Request) -> Response {
     tracing::warn!("debug_emit_warning: test warning");
     Response::success(request.id.clone(), serde_json::json!({ "emitted": true }))

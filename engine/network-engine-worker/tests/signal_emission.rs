@@ -5,8 +5,7 @@
 //! context set from the request. See design-rationale 019 and Task 6.
 //!
 //! The warning comes from `debug_emit_warning`, an operation only a debug
-//! worker has. `load_plan` refuses every plan that once made the engine warn,
-//! so no loadable plan can raise one (MLM-1343).
+//! worker has.
 
 mod common;
 

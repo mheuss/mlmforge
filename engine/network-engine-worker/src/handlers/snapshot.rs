@@ -366,8 +366,6 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
 mod tests {
     use super::*;
     use network_engine::config::board_plan::BoardPlanConfig;
-    use network_engine::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
-    use network_engine::streamline::engine::StreamlineConfig;
 
     /// Returns one empty structure of every `TreeInstance` variant.
     fn one_of_each_structure() -> Vec<TreeInstance> {
@@ -378,11 +376,6 @@ mod tests {
             "inactive_compression": false
         }))
         .expect("a board plan config parses");
-        let streamline_config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::RoundRobin,
-            enrollment_stream_choice: false,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
         let structures = vec![
             TreeInstance::Unilevel(UnilevelTree::new()),
             TreeInstance::Binary(BinaryTree::new()),
@@ -393,7 +386,7 @@ mod tests {
             TreeInstance::BoardSet(
                 BoardSet::new(2, 2, uuid::Uuid::from_u128(1), 0).expect("a 2x2 board set builds"),
             ),
-            TreeInstance::Streamline(StreamlineEngine::new(streamline_config, 0)),
+            TreeInstance::Streamline(StreamlineEngine::without_settings()),
         ];
         for structure in &structures {
             // A new TreeInstance variant breaks this match. Give it an arm here and build one in the list above.

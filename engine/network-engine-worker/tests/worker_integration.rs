@@ -4098,27 +4098,6 @@ fn streamline_get_stream_reports_a_frozen_stream() {
 }
 
 #[test]
-fn create_streamline_refuses_a_bool_freeze_on_demotion() {
-    let mut worker = common::spawn_worker();
-    let resp = common::send_receive(
-        &mut worker,
-        r#"{"id":"c","op":"create_streamline","params":{"structure":"Bool","freeze_on_demotion":true,"timestamp":1000}}"#,
-    );
-    assert!(
-        resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
-        "a bool freeze_on_demotion should be refused, got: {resp}"
-    );
-    assert!(
-        resp.contains(
-            r#"freeze_on_demotion is the boolean true; it takes \"freeze_owner\" or \"no_effect\""#
-        ),
-        "{resp}"
-    );
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
 fn create_streamline_with_no_settings_makes_a_structure_with_no_streams() {
     let mut worker = common::spawn_worker();
     let resp = common::send_receive(
@@ -4141,24 +4120,23 @@ fn create_streamline_with_no_settings_makes_a_structure_with_no_streams() {
 }
 
 #[test]
-fn create_streamline_refuses_some_settings_and_names_them() {
+fn create_streamline_refuses_settings_and_names_them() {
     let mut worker = common::spawn_worker();
     let all = [
         ("assignment_mode", serde_json::json!("sponsor_stream")),
         ("enrollment_stream_choice", serde_json::json!(false)),
-        ("freeze_on_demotion", serde_json::json!("freeze_owner")),
+        ("freeze_on_demotion", serde_json::json!(true)),
         ("timestamp", serde_json::json!(1000)),
     ];
-    // Every subset except none and all.
-    for mask in 1u8..15 {
+    // Every subset except none. A setting outside the subset is sent as null.
+    for mask in 1u8..16 {
         let mut params = serde_json::json!({"structure": "Part"});
-        let (mut sent, mut missing) = (Vec::new(), Vec::new());
+        let mut sent = Vec::new();
         for (i, (name, value)) in all.iter().enumerate() {
+            params[*name] = serde_json::Value::Null;
             if mask & (1 << i) != 0 {
                 params[*name] = value.clone();
                 sent.push(*name);
-            } else {
-                missing.push(*name);
             }
         }
         let req = serde_json::json!({"id": "c", "op": "create_streamline", "params": params});
@@ -4169,9 +4147,8 @@ fn create_streamline_refuses_some_settings_and_names_them() {
         assert_eq!(
             parsed["error"]["message"],
             format!(
-                "create_streamline takes all four settings or none; with a value: {}; without a value: {}",
-                sent.join(", "),
-                missing.join(", ")
+                "create_streamline takes no settings; sent: {}",
+                sent.join(", ")
             ),
         );
     }
@@ -4187,80 +4164,22 @@ fn create_streamline_counts_a_null_setting_as_not_sent() {
         r#"{"id":"c","op":"create_streamline","params":{"structure":"Nulls","assignment_mode":null,"enrollment_stream_choice":null,"freeze_on_demotion":null,"timestamp":null}}"#,
     );
     assert!(resp.contains(r#""ok":true"#), "create failed: {resp}");
-    let data = take_snapshot_data(&mut worker, "Nulls");
-    assert!(data.get("config").is_none(), "{data}");
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
+fn create_streamline_checks_the_name_before_the_settings() {
+    let mut worker = common::spawn_worker();
+    create_streamline_named(&mut worker, "Held");
 
     let resp = common::send_receive(
         &mut worker,
-        r#"{"id":"c","op":"create_streamline","params":{"structure":"OneNull","assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner","timestamp":null}}"#,
+        r#"{"id":"c","op":"create_streamline","params":{"structure":"Held","timestamp":1}}"#,
     );
-    assert!(resp.contains("INVALID_PARAMS"), "{resp}");
-    assert!(resp.contains("; without a value: timestamp\""), "{resp}");
 
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn create_streamline_stores_each_assignment_mode() {
-    let mut worker = common::spawn_worker();
-    for mode in ["sponsor_stream", "round_robin"] {
-        let req = serde_json::json!({"id": "c", "op": "create_streamline", "params": {
-            "structure": mode, "assignment_mode": mode, "enrollment_stream_choice": false,
-            "freeze_on_demotion": "freeze_owner", "timestamp": 1000
-        }});
-        let resp = common::send_receive(&mut worker, &req.to_string());
-        assert!(resp.contains(r#""ok":true"#), "create failed: {resp}");
-
-        let data = take_snapshot_data(&mut worker, mode);
-        assert_eq!(data["config"]["assignment_mode"], mode, "{data}");
-    }
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn create_streamline_checks_the_name_then_the_group_then_the_mode() {
-    let mut worker = common::spawn_worker();
-    create_streamline_named(&mut worker, "Held");
-    let before = take_snapshot_data(&mut worker, "Held");
-    let some = serde_json::json!({"assignment_mode": "zzz"});
-    let all = serde_json::json!({
-        "assignment_mode": "zzz", "enrollment_stream_choice": false,
-        "freeze_on_demotion": "freeze_owner", "timestamp": 1000
-    });
-    for (name, settings, code, message) in [
-        (
-            "Held",
-            &some,
-            "TREE_EXISTS",
-            "structure 'Held' already exists",
-        ),
-        (
-            "Free",
-            &some,
-            "INVALID_PARAMS",
-            "create_streamline takes all four settings or none",
-        ),
-        (
-            "Free",
-            &all,
-            "INVALID_PARAMS",
-            "unknown assignment_mode: zzz",
-        ),
-    ] {
-        let mut params = settings.clone();
-        params["structure"] = serde_json::json!(name);
-        let req = serde_json::json!({"id": "c", "op": "create_streamline", "params": params});
-        let resp = common::send_receive(&mut worker, &req.to_string());
-        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-
-        assert_eq!(parsed["error"]["code"], code, "{resp}");
-        let found = parsed["error"]["message"].as_str().unwrap();
-        assert!(found.starts_with(message), "{resp}");
-    }
-    assert_eq!(take_snapshot_data(&mut worker, "Held"), before);
-
+    assert!(resp.contains("TREE_EXISTS"), "{resp}");
     drop(worker.stdin.take());
     worker.wait().unwrap();
 }

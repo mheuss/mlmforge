@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -309,4 +310,95 @@ func TestBoardStatements_RefusesACycleWithNoSplit(t *testing.T) {
 	_, err := boardStatements(boardStructure, storedChange(4, BoardOperationJoin, change))
 
 	require.ErrorContains(t, err, "the steps split 1 boards; the event has 2 cycles")
+}
+
+// splitsInto is a change that splits boards 0, 1 and so on. Each split makes boards with one list of numbers.
+func splitsInto(numbers ...[]int64) BoardChange {
+	var c BoardChange
+	for i, seqs := range numbers {
+		step := BoardStep{Kind: BoardStepSplit, BoardID: numberedBoard(i), CycledUserID: testUserUUID(i + 1)}
+		for _, seq := range seqs {
+			step.NewBoards = append(step.NewBoards, NewBoard{BoardID: numberedBoard(int(seq)), Seq: seq, UserIDs: []string{}})
+		}
+		c.Steps = append(c.Steps, step)
+		c.Cycles = append(c.Cycles, BoardCycle{BoardID: numberedBoard(i), UserID: testUserUUID(i + 1), Outcome: CycledMemberFinished})
+	}
+	return c
+}
+
+func TestBoardStatements_RefusesNewBoardNumbersThatDoNotRunOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		numbers [][]int64
+		want    string
+	}{
+		"a gap inside a split":          {[][]int64{{1, 3}}, "step 0 (split): new board number 3 follows 1"},
+		"a gap between two splits":      {[][]int64{{1, 2}, {4, 5}}, "step 1 (split): new board number 4 follows 2"},
+		"a number twice in a split":     {[][]int64{{1, 1}}, "step 0 (split): new board number 1 follows 1"},
+		"a second split that goes back": {[][]int64{{3, 4}, {1, 2}}, "step 1 (split): new board number 1 follows 4"},
+		"a gap inside the second split": {[][]int64{{1, 2}, {3, 5}}, "step 1 (split): new board number 5 follows 3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			statements, err := boardStatements(boardStructure, storedChange(4, BoardOperationJoin, splitsInto(tc.numbers...)))
+
+			require.ErrorContains(t, err, tc.want)
+			require.Empty(t, statements)
+		})
+	}
+}
+
+func TestBoardStatements_MovesTheNextBoardNumberOnce(t *testing.T) {
+	updates := func(change BoardChange) [][]any {
+		statements, err := boardStatements(boardStructure, storedChange(4, BoardOperationJoin, change))
+		require.NoError(t, err)
+		var found [][]any
+		for _, s := range statements {
+			if s.table == "board_plans" {
+				require.Equal(t, 1, s.want)
+				found = append(found, s.args)
+			}
+		}
+		return found
+	}
+	require.Equal(t, [][]any{{boardStructure, int64(3), 6}}, updates(splitsInto([]int64{3, 4}, []int64{5, 6}, []int64{7, 8})))
+	require.Empty(t, updates(storedJoin(4, 3, nil, 2).change))
+}
+
+func nextBoardNumber(t *testing.T, s *PostgresBoardStore) int {
+	t.Helper()
+	return countOf(t, s, `SELECT next_board_seq FROM board_plans WHERE structure_id = $1`)
+}
+
+func TestPostgresBoardStore_KeepsTheNextBoardNumber(t *testing.T) {
+	ctx := context.Background()
+	s := twoSeated(t)
+	require.Equal(t, 1, nextBoardNumber(t, s), "after two joins that split nothing")
+
+	require.NoError(t, s.ProjectChange(ctx, boardStructure, storedChange(4, BoardOperationJoin, cyclingChange())))
+
+	require.Equal(t, 3, nextBoardNumber(t, s))
+	at := uint32(1)
+	require.NoError(t, s.ProjectChange(ctx, boardStructure, storedChange(5, BoardOperationJoin, BoardChange{
+		Steps:  []BoardStep{{Kind: BoardStepSeat, BoardID: numberedBoard(2), UserID: testUserUUID(4), Position: &at}},
+		Joined: &BoardJoined{UserID: testUserUUID(4)},
+	})))
+	require.Equal(t, 3, nextBoardNumber(t, s), "after a join that split nothing")
+}
+
+func TestPostgresBoardStore_RefusesASplitWhenTheStoredNextNumberDisagrees(t *testing.T) {
+	for _, stored := range []int{2, 5} {
+		t.Run(fmt.Sprintf("stored as %d", stored), func(t *testing.T) {
+			ctx := context.Background()
+			s := twoSeated(t)
+			_, err := s.pool.Exec(ctx, `UPDATE board_plans SET next_board_seq = $2 WHERE structure_id = $1`, boardStructure, stored)
+			require.NoError(t, err)
+
+			err = s.ProjectChange(ctx, boardStructure, storedChange(4, BoardOperationJoin, cyclingChange()))
+
+			require.ErrorContains(t, err, "the new boards: a statement changed 0 board_plans rows, not 1")
+			version, boards, _ := boardRowsOf(t, s)
+			require.Equal(t, int64(3), version)
+			require.Equal(t, []string{"#0[1 2]"}, boards)
+			require.Equal(t, stored, nextBoardNumber(t, s))
+		})
+	}
 }

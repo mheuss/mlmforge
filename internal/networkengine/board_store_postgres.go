@@ -273,7 +273,9 @@ func boardStatements(structureID string, c storedBoardChange) ([]boardStatement,
 			if cycled == len(c.change.Cycles) || len(step.NewBoards) == 0 {
 				return nil, fmt.Errorf("%s has %d new boards, and the event has %d cycles", part, len(step.NewBoards), len(c.change.Cycles))
 			}
-			p.split(part, i, step, cycled, c.change.Cycles[cycled])
+			if err := p.split(part, i, step, cycled, c.change.Cycles[cycled]); err != nil {
+				return nil, err
+			}
 			cycled++
 		case BoardStepDissolve:
 			p.add(part, "boards", 1, closeBoardSQL, structureID, step.BoardID, c.version, "dissolved")
@@ -284,6 +286,11 @@ func boardStatements(structureID string, c storedBoardChange) ([]boardStatement,
 	}
 	if cycled != len(c.change.Cycles) {
 		return nil, fmt.Errorf("the steps split %d boards; the event has %d cycles", cycled, len(c.change.Cycles))
+	}
+	if p.opened > 0 {
+		// First, so a stored number that disagrees is refused before any row is written.
+		p.statements = slices.Insert(p.statements, 0, boardStatement{part: "the new boards", table: "board_plans", want: 1,
+			sql: nextBoardSeqSQL, args: []any{structureID, p.lastSeq - int64(p.opened) + 1, p.opened}})
 	}
 	return p.statements, nil
 }
@@ -304,6 +311,8 @@ type boardProjection struct {
 	structureID string
 	c           storedBoardChange
 	statements  []boardStatement
+	opened      int   // how many new boards the splits so far made
+	lastSeq     int64 // the number of the last of them
 }
 
 func (p *boardProjection) add(part, table string, want int, sql string, args ...any) {
@@ -311,16 +320,20 @@ func (p *boardProjection) add(part, table string, want int, sql string, args ...
 }
 
 // split stores the split at step index at, and the cycle it records.
-func (p *boardProjection) split(part string, at int, step BoardStep, index int, cycle BoardCycle) {
+// It refuses new boards whose numbers do not run on by one.
+func (p *boardProjection) split(part string, at int, step BoardStep, index int, cycle BoardCycle) error {
 	version := p.c.version
 	ids, seqs, people := make([]string, 0, len(step.NewBoards)), make([]int64, 0, len(step.NewBoards)), 1
 	for _, b := range step.NewBoards {
+		if p.opened > 0 && b.Seq != p.lastSeq+1 {
+			return fmt.Errorf("%s: new board number %d follows %d", part, b.Seq, p.lastSeq)
+		}
+		p.opened, p.lastSeq = p.opened+1, b.Seq
 		ids, seqs, people = append(ids, b.BoardID), append(seqs, b.Seq), people+len(b.UserIDs)
 	}
 	p.add(part, "boards", 1, closeBoardSQL, p.structureID, step.BoardID, version, "cycled")
 	p.add(part, "board_seats", people, leaveBoardSQL, p.structureID, step.BoardID, version)
 	p.add(part, "boards", len(ids), insertBoardsSQL, p.structureID, ids, seqs, step.BoardID, p.c.at, version)
-	p.add(part, "board_plans", 1, nextBoardSeqSQL, p.structureID, seqs[0], len(seqs))
 	for _, b := range step.NewBoards {
 		p.add(part, "board_seats", len(b.UserIDs), insertBoardSeatsSQL, p.structureID, b.BoardID, version, at, nonNilList(b.UserIDs))
 	}
@@ -329,6 +342,7 @@ func (p *boardProjection) split(part string, at int, step BoardStep, index int, 
 	}
 	p.add(part, "board_cycles", 1, insertBoardCycleSQL, p.structureID, version, index, p.c.eventID, cycle.BoardID, cycle.UserID,
 		cycle.Outcome, cycle.ReEntryBoardID, ids, p.c.at)
+	return nil
 }
 
 func (s *PostgresBoardStore) SponsorLines(structureID, sponsorTreeID string) SponsorLines {

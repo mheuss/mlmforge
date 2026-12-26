@@ -213,6 +213,22 @@ func TestBoardReplay_AppliesOnlyTheSteps(t *testing.T) {
 	assert.Empty(t, engine.created)
 }
 
+func TestBoardKind_ReportsTheProgressOfAReplay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		events := platform.NewMemoryEventStore()
+		created, err := newTreeEvent(EventTypeBoardCreated, createdBoardPayload(), nil)
+		require.NoError(t, err)
+		require.NoError(t, events.Append(context.Background(), BoardStreamName(boardStructure), 0, []platform.NewEvent{created}))
+		var got []string
+		report := func(p ReplayProgress) { got = append(got, p.String()) }
+
+		_, err = boardKind{events: slowReadEvents{events}}.replay(context.Background(), boardStructure, savedBoardSettings(), 1, 1, report)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"replaying board " + boardStructure + ": reached version 0, target version 1"}, got)
+	})
+}
+
 func TestBoardKind_CheckRowsRefusesRowsThatDisagree(t *testing.T) {
 	good := func() *BoardPlanRows {
 		s := savedBoardSettings()

@@ -56,7 +56,7 @@ func (k boardKind) checkRows(id string, settings boardPlanSettings, rows *BoardP
 	if rows == nil {
 		return nil
 	}
-	settings.FirstBoardID = "" // the rows do not hold it
+	settings.FirstBoardID = "" // not compared
 	if rows.Settings != settings {
 		return fmt.Errorf("the board_plans row of %s holds settings %+v; the settings expected for it are %+v", id, rows.Settings, settings)
 	}
@@ -75,8 +75,12 @@ func (k boardKind) checkRows(id string, settings boardPlanSettings, rows *BoardP
 		}
 		delete(seats, m.UserID)
 	}
-	for person := range seats {
-		return fmt.Errorf("board plan %s has an active seat for %s, and no active member row for them", id, person)
+	for _, b := range rows.Boards {
+		for _, person := range b.UserIDs {
+			if seats[person] > 0 {
+				return fmt.Errorf("board plan %s has an active seat for %s, and no active member row for them", id, person)
+			}
+		}
 	}
 	return nil
 }
@@ -121,8 +125,13 @@ func (k boardKind) compareReplayed(ctx context.Context, id string, _ replayResul
 // newBoardPlanDifference states how held differs from a plan with nothing
 // stored, which has one empty board, or returns "".
 func newBoardPlanDifference(held *BoardPlanState) string {
-	if held.NextBoardSeq != 1 || len(held.Boards) != 1 || len(held.Boards[0].UserIDs) != 0 {
-		return fmt.Sprintf("the engine holds %d boards and next board number %d; the store holds no board plan", len(held.Boards), held.NextBoardSeq)
+	people := 0
+	for _, b := range held.Boards {
+		people += len(b.UserIDs)
+	}
+	if held.NextBoardSeq != 1 || len(held.Boards) != 1 || people != 0 {
+		return fmt.Sprintf("the engine holds %d boards with %d people and next board number %d; the store holds no board plan",
+			len(held.Boards), people, held.NextBoardSeq)
 	}
 	return ""
 }
@@ -253,7 +262,7 @@ func (b boardReplay) rejected(r *replayer, ev platform.Event) (rejectedEvent, er
 
 func (b boardReplay) apply(ctx context.Context, r *replayer, ev platform.Event) error {
 	if ev.Type == EventTypeBoardCreated {
-		// Only the payload is left to check.
+		// A created event applies nothing to the engine, so it is only decoded.
 		if _, err := readBoardPlanCreated(ev); err != nil {
 			return r.failEvent(ev, err)
 		}

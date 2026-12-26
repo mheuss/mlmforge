@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -67,6 +68,123 @@ func schemaObjects(schema map[string]any) (open, keyedMaps []string) {
 	}
 	visit(schema, "", true)
 	return open, keyedMaps
+}
+
+// eachSchema calls fn on every subschema of node, with its JSON Pointer.
+func eachSchema(node any, ptr string, fn func(obj map[string]any, ptr string)) {
+	obj, ok := node.(map[string]any)
+	if !ok {
+		return
+	}
+	fn(obj, ptr)
+	for _, key := range slices.Sorted(maps.Keys(obj)) {
+		switch key {
+		// Their values are data, not schemas.
+		case "enum", "const", "default", "examples":
+			continue
+		// Their keys are names, so each value is a schema.
+		case "properties", "$defs", "patternProperties", "dependentSchemas":
+			if named, ok := obj[key].(map[string]any); ok {
+				for _, name := range slices.Sorted(maps.Keys(named)) {
+					eachSchema(named[name], ptr+"/"+key+"/"+name, fn)
+				}
+			}
+			continue
+		}
+		switch child := obj[key].(type) {
+		case map[string]any:
+			eachSchema(child, ptr+"/"+key, fn)
+		case []any:
+			for i, item := range child {
+				eachSchema(item, fmt.Sprintf("%s/%s/%d", ptr, key, i), fn)
+			}
+		}
+	}
+}
+
+// branchKeys returns the keys that node's branches name, following each $ref.
+func branchKeys(schema, node map[string]any, seen map[string]bool) map[string]bool {
+	keys := map[string]bool{}
+	add := func(branch any) {
+		maps.Copy(keys, branchSchemaKeys(schema, branch, seen))
+	}
+	for _, word := range []string{"allOf", "oneOf", "anyOf"} {
+		if list, ok := node[word].([]any); ok {
+			for _, branch := range list {
+				add(branch)
+			}
+		}
+	}
+	for _, word := range []string{"if", "then", "else", "not"} {
+		add(node[word])
+	}
+	return keys
+}
+
+// branchSchemaKeys returns the keys one branch names in properties or required.
+func branchSchemaKeys(schema map[string]any, branch any, seen map[string]bool) map[string]bool {
+	obj, ok := branch.(map[string]any)
+	if !ok {
+		return nil
+	}
+	keys := branchKeys(schema, obj, seen)
+	if ref, ok := obj["$ref"].(string); ok && !seen[ref] {
+		target := any(schema)
+		for _, part := range strings.Split(strings.TrimPrefix(ref, "#/"), "/") {
+			target = target.(map[string]any)[part]
+		}
+		next := maps.Clone(seen)
+		next[ref] = true
+		maps.Copy(keys, branchSchemaKeys(schema, target, next))
+	}
+	if props, ok := obj["properties"].(map[string]any); ok {
+		for name := range props {
+			keys[name] = true
+		}
+	}
+	if required, ok := obj["required"].([]any); ok {
+		for _, name := range required {
+			keys[name.(string)] = true
+		}
+	}
+	return keys
+}
+
+// branchKeyMismatches lists each closed object whose own properties and
+// branch keys disagree.
+func branchKeyMismatches(schema map[string]any) []string {
+	var out []string
+	eachSchema(schema, "", func(obj map[string]any, ptr string) {
+		if obj["additionalProperties"] != false {
+			return
+		}
+		own, _ := obj["properties"].(map[string]any)
+		fromBranches := branchKeys(schema, obj, map[string]bool{})
+		for _, key := range slices.Sorted(maps.Keys(fromBranches)) {
+			if _, ok := own[key]; !ok {
+				out = append(out, fmt.Sprintf("#%s: branch key %q is not in properties", ptr, key))
+			}
+		}
+		for _, key := range slices.Sorted(maps.Keys(own)) {
+			if own[key] == true && !fromBranches[key] {
+				out = append(out, fmt.Sprintf("#%s: %q is true, but no branch defines it", ptr, key))
+			}
+		}
+	})
+	return out
+}
+
+// skippedKeywords lists each use of a keyword that schemaObjects does not walk.
+func skippedKeywords(schema map[string]any) []string {
+	var out []string
+	eachSchema(schema, "", func(obj map[string]any, ptr string) {
+		for _, word := range []string{"contains", "dependentSchemas", "patternProperties", "prefixItems"} {
+			if _, ok := obj[word]; ok {
+				out = append(out, "#"+ptr+"/"+word)
+			}
+		}
+	})
+	return out
 }
 
 // readSchema parses the plan schema file.
@@ -148,6 +266,50 @@ func TestSchemaObjectsFindsAPlantedOpenObject(t *testing.T) {
 			assert.Equal(t, []string{tc.want}, open)
 		})
 	}
+}
+
+func TestEveryTrueKeyMatchesABranchKey(t *testing.T) {
+	assert.Empty(t, branchKeyMismatches(readSchema(t)))
+}
+
+func TestBranchKeyMismatchesFindsPlantedOnes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		planted any
+		want    string
+	}{
+		"a true key no branch defines": {
+			map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"foo": true}},
+			`#/$defs/Planted: "foo" is true, but no branch defines it`,
+		},
+		"a branch key left off its object": {
+			map[string]any{
+				"type": "object", "additionalProperties": false, "properties": map[string]any{"a": map[string]any{"type": "string"}},
+				"oneOf": []any{map[string]any{"properties": map[string]any{"b": map[string]any{"type": "string"}}}},
+			},
+			`#/$defs/Planted: branch key "b" is not in properties`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			schema := readSchema(t)
+			schema["$defs"].(map[string]any)["Planted"] = tc.planted
+
+			assert.Equal(t, []string{tc.want}, branchKeyMismatches(schema))
+		})
+	}
+}
+
+func TestTheSchemaUsesNoKeywordTheGuardSkips(t *testing.T) {
+	assert.Empty(t, skippedKeywords(readSchema(t)), "schemaObjects does not walk these; decide how before using one")
+}
+
+func TestSkippedKeywordsFindsAPlantedOne(t *testing.T) {
+	schema := readSchema(t)
+	schema["$defs"].(map[string]any)["Planted"] = map[string]any{
+		"type": "object", "additionalProperties": false,
+		"patternProperties": map[string]any{"^x-": map[string]any{"type": "object"}},
+	}
+
+	assert.Equal(t, []string{"#/$defs/Planted/patternProperties"}, skippedKeywords(schema))
 }
 
 const fullPlan = "valid/full-unilevel.yaml"

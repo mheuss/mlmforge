@@ -59,6 +59,8 @@ type BoardStore interface {
 	// ProjectRejection records eventVersion, a rejection's version, as the
 	// projected version. It changes nothing when that version is already projected.
 	ProjectRejection(ctx context.Context, structureID string, eventVersion int64) error
+
 	// SponsorLines returns the lines of a board plan's people in their sponsor tree, for one change.
+	// The caller must close them.
 	SponsorLines(structureID, sponsorTreeID string) SponsorLines
 }

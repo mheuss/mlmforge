@@ -26,7 +26,7 @@ type SponsorLines interface {
 	// Close ends the reads. A read after it is an error.
 	Close(ctx context.Context)
 	// MissingSponsors returns the people whose line starts at a sponsor the tree
-	// never held. It can be called after Close.
+	// never held. A rejected placement does not count. It can be called after Close.
 	MissingSponsors() []MissingSponsor
 }
 
@@ -39,7 +39,7 @@ type MissingSponsor struct {
 var errSponsorLinesClosed = errors.New("the lines are closed")
 
 // RecordedSponsors returns the sponsor recorded for each of people when they joined, or "" for none.
-// It leaves out anyone who holds no seat. IDs are canonical.
+// It leaves out anyone who is not in the board plan. IDs are canonical.
 type RecordedSponsors func(ctx context.Context, people []string) (map[string]string, error)
 
 // sponsorRow is what a sponsor tree records about one person.
@@ -190,7 +190,9 @@ func (c *cachedSponsorLines) keep(row sponsorRow) {
 	}
 }
 
-func (c *cachedSponsorLines) MissingSponsors() []MissingSponsor { return c.missing }
+func (c *cachedSponsorLines) MissingSponsors() []MissingSponsor {
+	return slices.Clone(c.missing)
+}
 
 // start begins person's line at sponsor. It notes, once, a sponsor the tree has no row for.
 func (c *cachedSponsorLines) start(person, sponsor string) {

@@ -272,7 +272,22 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		lines.Close(ctx)
 		require.Equal(t, []MissingSponsor{{UserID: testUserUUID(2), SponsorID: testUserUUID(9)}}, lines.MissingSponsors())
 	})
-
+	t.Run("a sponsor whose only placement was rejected is reported", func(t *testing.T) {
+		s := company(t)
+		place(t, s, 5, 5, 1, ptr(testUserUUID(1)), 5)
+		require.NoError(t, s.ProjectRejection(ctx, tree, testNodeUUID(5), testNodeUUID(90), 6))
+		lines := s.lines(tree, map[string]string{testUserUUID(2): testUserUUID(5)})
+		defer lines.Close(ctx)
+		linesOf(t, lines, 2)
+		require.Equal(t, []MissingSponsor{{UserID: testUserUUID(2), SponsorID: testUserUUID(5)}}, lines.MissingSponsors())
+	})
+	t.Run("changing the missing sponsors changes only the copy", func(t *testing.T) {
+		lines := company(t).lines(tree, map[string]string{testUserUUID(2): testUserUUID(9)})
+		defer lines.Close(ctx)
+		linesOf(t, lines, 2)
+		lines.MissingSponsors()[0].UserID = "changed"
+		require.Equal(t, testUserUUID(2), lines.MissingSponsors()[0].UserID)
+	})
 	t.Run("a read leaves out the people already known", func(t *testing.T) {
 		lines := company(t).lines(tree, nil).(*cachedSponsorLines)
 		defer lines.Close(ctx)
@@ -331,6 +346,55 @@ func TestPostgresSponsorLines_HoldOneConnectionUntilClosed(t *testing.T) {
 	require.ErrorContains(t, err, "read-only transaction")
 	lines.Close(ctx)
 	require.Zero(t, store.pool.Stat().AcquiredConns())
+}
+
+func TestPostgresSponsorLines_TheRecordedReadOpensTheTreesTransaction(t *testing.T) {
+	ctx := context.Background()
+	store := newTestPostgresTreeStore(t)
+	recordSponsor(t, store.pool, testUserUUID(2), testUserUUID(1))
+	rows := newPostgresSponsorLines(store.pool, testTreeUUID(1), boardStructure).(*cachedSponsorLines).source.(*postgresSponsorRows)
+	defer rows.close(ctx)
+
+	recorded, err := rows.recordedSponsors(ctx, users(2, 3))
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{testUserUUID(2): testUserUUID(1)}, recorded)
+	require.Equal(t, int32(1), store.pool.Stat().AcquiredConns())
+
+	require.NoError(t, insertRow(ctx, store, makeUUIDNode(testNodeUUID(1), testTreeUUID(1), testUserUUID(1), 0, nil, nil, nil)))
+	read, err := rows.readUp(ctx, users(1), nil)
+	require.NoError(t, err)
+	require.Empty(t, read)
+	require.Equal(t, int32(1), store.pool.Stat().AcquiredConns())
+}
+
+func TestPostgresBoardStore_SponsorLinesReadOneMomentOfTheTreeAndThePlan(t *testing.T) {
+	ctx := context.Background()
+	s := twoSeated(t)
+	member := func(structureID string, person, sponsor int, reason *string) {
+		t.Helper()
+		_, err := s.pool.Exec(ctx, `INSERT INTO board_members (structure_id, user_id, joined_version, sponsor_id, joined_at, left_version, leave_reason)
+			VALUES ($1, $2, 1, $3, now(), CASE WHEN $4::text IS NOT NULL THEN 2 END, $4)`, structureID, testUserUUID(person), testUserUUID(sponsor), reason)
+		require.NoError(t, err)
+	}
+	member(boardStructure, 2, 7, ptr("removed"))
+	member(boardStructure, 6, 7, ptr("removed"))
+	member(otherBoardStructure, 2, 8, nil)
+	lines := s.SponsorLines(boardStructure, testTreeUUID(3))
+	defer lines.Close(ctx)
+
+	_, err := lines.JoinerLine(ctx, testUserUUID(5))
+	require.NoError(t, err)
+	_, err = s.pool.Exec(ctx, "UPDATE board_members SET sponsor_id = $2 WHERE user_id = $1 AND left_version IS NULL", testUserUUID(2), testUserUUID(9))
+	require.NoError(t, err)
+
+	got, err := lines.LinesOf(ctx, testUserUUID(2))
+	require.NoError(t, err)
+	require.Equal(t, []SponsorLine{{SponsorID: testUserUUID(1)}}, got)
+	_, err = lines.LinesOf(ctx, testUserUUID(6))
+	require.ErrorContains(t, err, "has no recorded sponsor entry")
+	require.Equal(t, int32(1), s.pool.Stat().AcquiredConns())
+	lines.Close(ctx)
+	require.Zero(t, s.pool.Stat().AcquiredConns())
 }
 
 func TestCachedSponsorLines_ReadEachPersonOnce(t *testing.T) {
@@ -423,23 +487,4 @@ func users(people ...int) []string {
 		ids = append(ids, testUserUUID(p))
 	}
 	return ids
-}
-
-func TestPostgresSponsorLines_TheRecordedReadOpensTheTreesTransaction(t *testing.T) {
-	ctx := context.Background()
-	store := newTestPostgresTreeStore(t)
-	recordSponsor(t, store.pool, testUserUUID(2), testUserUUID(1))
-	rows := newPostgresSponsorLines(store.pool, testTreeUUID(1), boardStructure).(*cachedSponsorLines).source.(*postgresSponsorRows)
-	defer rows.close(ctx)
-
-	recorded, err := rows.recordedSponsors(ctx, users(2, 3))
-	require.NoError(t, err)
-	require.Equal(t, map[string]string{testUserUUID(2): testUserUUID(1)}, recorded)
-	require.Equal(t, int32(1), store.pool.Stat().AcquiredConns())
-
-	require.NoError(t, insertRow(ctx, store, makeUUIDNode(testNodeUUID(1), testTreeUUID(1), testUserUUID(1), 0, nil, nil, nil)))
-	read, err := rows.readUp(ctx, users(1), nil)
-	require.NoError(t, err)
-	require.Empty(t, read)
-	require.Equal(t, int32(1), store.pool.Stat().AcquiredConns())
 }

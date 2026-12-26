@@ -613,7 +613,7 @@ func TestTranslateWritesASmallFractionInPlainDecimal(t *testing.T) {
 func TestTranslateBoardPlanConfig_SendsSeatsPerPerson(t *testing.T) {
 	for name, tc := range map[string]struct{ given, want uint8 }{
 		"left out": {0, 1},
-		"named":    {1, 1},
+		"named":    {2, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg, err := translateBoardPlanConfig(&StructureConfig{

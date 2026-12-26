@@ -1183,5 +1183,6 @@ func TestSchemaRefusesBoardSettingsOutOfRange(t *testing.T) {
 		errs := p.validateSchema(replaceInYAML(t, base, good, bad))
 		require.NotEmpty(t, errs, bad)
 		assert.Equal(t, "schema_violation", errs[0].Code, bad)
+		assert.Contains(t, errs[0].Path, strings.Split(bad, ":")[0])
 	}
 }

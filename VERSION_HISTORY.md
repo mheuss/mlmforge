@@ -191,7 +191,7 @@
 - The Go-integration mutation procedure in `docs/development/mutation-checks.md` tests the untouched copy and records its pass count before it mutates. It stops if that copy fails or the mutant does not build. Both runs pass `-count=1`. (MLM-999)
 - `board_calculate_commissions` requires `structure_id` on each `cycle_events` entry. When one is not the request's `structure`, the whole request is refused with `CYCLE_STRUCTURE_MISMATCH` and nothing is paid. `CalculateBoardCommissionsRequest.CycleEvents` takes `SavedBoardCycle`. The protocol number stays 33. Rebuild the worker. (MLM-1235)
 - `StructureLinker` refuses to link a plan structure to a saved structure of a kind its type cannot use. `LinkRequest` has a new field, `PlanType`. The link used to be stored. The resolver then refused it. (MLM-1328)
-- With `sponsor_board` seating, a board change of 100 cycles or more reads sponsor lines in batches. `networkengine.SeatChooser` is no longer exported. (MLM-1235)
+- With `sponsor_board` seating, a board change of more than 100 cycles reads sponsor lines in batches. `networkengine.SeatChooser` is no longer exported. (MLM-1235)
 
 ### Fixed
 - `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. This holds for every command except `__complete`, cobra's hidden command for shell completion. (`cmd/mlmforge/argguard.go`)

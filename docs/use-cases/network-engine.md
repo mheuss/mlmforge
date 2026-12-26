@@ -1950,6 +1950,10 @@ result, err := writer.Join(ctx, networkengine.StreamlineJoinRequest{
 if result.ReleaseErr != nil {
 	reportUnlock(result.ReleaseErr) // the caller's own step. Set on the error path too
 }
+var unrecorded *networkengine.RefusalNotRecordedError
+if errors.As(err, &unrecorded) {
+	return retryLater(actor.RequestID, err) // refused, and the refusal was not confirmed as stored
+}
 var refused *networkengine.RefusedError
 if errors.As(err, &refused) {
 	return askAgain(refused.Code) // the caller's own step
@@ -1967,6 +1971,8 @@ if result.ProjectionErr != nil {
 - Call `Create` first, with the `StreamlineSettings`. A person joining an empty streamline names no `SponsorID`. Anyone joining one with people in it must name one of them.
 - An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Look for that event before you send the request again. After any other error, the writer did not find the event in the streamline.
 - A `ProjectionErr` does not undo the save. Do not send the request again. The next write or load tries the event again.
+- Check for `RefusalNotRecordedError` before `RefusedError`. It also matches `*RefusedError`.
+- A request ID does not stop a saved change from being saved again. Suppose a total is set to 4 and then to 1. Sending the first request again saves a new event and sets the total to 4.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.
 - A structure ID is a UUID that no tree uses. `Create` refuses a tree's ID. `AddRoot` refuses a streamline's. The code is `structure_id_in_use`.
 - `Remove` and `Reject` need a reason. So does a join that names its enrollment time.

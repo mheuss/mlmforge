@@ -319,6 +319,72 @@ func TestBoardPlanner_ReadsOnceAndClosesTheSponsorsBeforeItChecks(t *testing.T) 
 	}
 }
 
+// oneByOne is a chooser that prepares for nobody.
+type oneByOne struct{ seatChooser }
+
+func (oneByOne) Prepare(context.Context, []string, SponsorLines) error { return nil }
+
+func TestBoardPlanner_ALargeChangeReadsSponsorsInBatches(t *testing.T) {
+	const boards = 3 * returnsBeforeBatch
+	for name, tc := range map[string]struct {
+		shape  boardShape
+		seated int // on each board
+		// How many times the sponsor tree is read, with batches and without.
+		batched, oneByOne int
+	}{
+		// The joiner is one read, the first 100 returns are 100, and a batch is one.
+		"a chain": {boardShape{2, 1}, 2, 102, 301},
+		// Some of the first 100 returns are of people who returned before.
+		"full boards": {boardShape{2, 1}, 3, 78, 451},
+		// The second batch reads people who were too far down for the first.
+		"full boards of two rows": {boardShape{2, 2}, 7, 102, 395},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Everyone has a sponsor of their own, who is on no board.
+			company, given := map[int]int{}, make([]testBoard, boards)
+			joiner := boards*tc.seated + 1
+			for person := 1; person <= joiner; person++ {
+				company[person], company[person+joiner] = person+joiner, 0
+			}
+			for b := range given {
+				given[b] = testBoard{seq: b, createdAt: 10}
+				for seat := range tc.seated {
+					given[b].people = append(given[b].people, b*tc.seated+seat+1)
+				}
+			}
+			plan := func(edit func(p *BoardPolicy)) (steps, cycles []string, reads int) {
+				rules := sponsorBoards()
+				rules.MaxCascadeDepth = maxBoardCascadeDepth
+				state := boardState(tc.shape.width, tc.shape.height, given...)
+				r := newBoardRig(t, rules, state, sponsoredBy(company))
+				edit(&r.planner.policy)
+				request := boardRequest{op: boardCompress, at: r.at}
+				if tc.seated == 2 {
+					request = boardRequest{op: boardJoin, people: users(joiner), at: r.at}
+				}
+				change, err := planBoardRequest(context.Background(), r.planner, request)
+				require.NoError(t, err)
+				steps, cycles = inNumbers(t, state, change)
+				for _, call := range r.calls {
+					if call == "read the sponsors" {
+						reads++
+					}
+				}
+				return steps, cycles, reads
+			}
+
+			steps, cycles, reads := plan(func(*BoardPolicy) {})
+			wantSteps, wantCycles, oneByOneReads := plan(func(p *BoardPolicy) { p.Seats = oneByOne{p.Seats} })
+
+			require.GreaterOrEqual(t, len(cycles), boards)
+			require.Equal(t, tc.batched, reads, "reads with batches")
+			require.Equal(t, tc.oneByOne, oneByOneReads, "reads without batches")
+			require.Equal(t, wantSteps, steps)
+			require.Equal(t, wantCycles, cycles)
+		})
+	}
+}
+
 func TestBoardPlanner_ACompressionThatChangesNothingHasNoSteps(t *testing.T) {
 	r := newBoardRig(t, bottomBoards(), boardState(2, 1, testBoard{0, 10, []int{1}}), nil)
 	change, err := r.planner.PlanCompress(context.Background(), users(8, 9), 50)

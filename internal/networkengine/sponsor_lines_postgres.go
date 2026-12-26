@@ -72,7 +72,7 @@ const (
 		   SELECT c.sponsor_id, r.sponsor_id, r.in_tree
 		   FROM climb AS c
 		   CROSS JOIN LATERAL (` + latestSponsorRowSQL + `c.sponsor_id` + latestSponsorRowOrderSQL + `) AS r
-		   WHERE c.sponsor_id <> ALL ($3::text[]::uuid[])
+		   WHERE c.sponsor_id NOT IN (SELECT unnest($3::text[]::uuid[]))
 		 )
 		 SELECT user_id::text, COALESCE(sponsor_id::text, ''), in_tree FROM climb`
 )

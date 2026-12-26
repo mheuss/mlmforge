@@ -73,9 +73,9 @@ An allowance counts seats. The base is the first stream a member sits in, whethe
 An allowance change creates, freezes and unfreezes owned streams only. That has two effects:
 
 - Under `freeze_owner`, an allowance of 0 freezes every stream a member owns. It leaves the seat they joined. The total above starts at 1, so no rank gives 0.
-- `streamline_update_allowance` refuses a member who owns no stream with `NO_OWNED_STREAMS`. Their first raise goes through `streamline_expand_streams`.
+- Lowering the allowance of a member who owns no stream changes nothing. Raising it above the seats they hold opens a stream they own.
 
-The engine refuses an allowance above 65,536. This is a safety limit, not a plan rule. It keeps one request from creating streams without end.
+Go refuses an allowance above 65,536. This is a safety limit, not a plan rule. It keeps one request from creating streams without end. The engine has a limit of its own. One change set opens at most 65,536 streams.
 
 Each stream operates independently. New enrollments can be directed into any stream the sponsor sits in that does not withhold the sponsor. Each stream walks independently for commission calculation.
 
@@ -117,21 +117,37 @@ When an owner leaves, each stream they owned that still has members continues wi
 
 ### True Sponsors
 
-The engine records one true sponsor per person, set when they join. The first member has none. When a member leaves, each person they recruited takes the leaver's true sponsor, in every stream.
+The engine records one true sponsor per person. The first member has none. Go names the sponsor when a person joins. When a member leaves, Go gives each person they recruited the leaver's true sponsor, in every stream.
 
-Each stream's tree also keeps an in-tree sponsor for every member below its top, because the tree requires one. When a stream's top member leaves, the new top member becomes the in-tree sponsor of the leaver's other recruits there. Their true sponsor still follows the rule above.
+Each stream's tree also keeps an in-tree sponsor for every member below its top, because the tree requires one. It is always the person directly above. It says nothing about who recruited whom. Pay reads the true sponsor.
 
 Active-leg tiers count a person's eligible true recruits across every stream. That one count sets their depth cap in every stream they sit in.
 
 ### Future Settings
 
-Three decisions are each made in one function, so a plan setting can choose another answer later. None is a setting yet.
+Go makes each of these three decisions in one place, so a plan setting can choose another answer later. None is a setting yet. "Streamline Rules Live In Go" in `docs/development/network-engine.md` names the code for each.
 
 | Decision | Built | Other options |
 |---|---|---|
 | Which streams a recruit may join | The streams the sponsor sits in that do not withhold the sponsor | Owned streams first under round robin. The sponsor's newest earned stream under sponsor stream. Round robin without the joined stream. A per-member target stream |
 | What happens to an owner's streams when the owner leaves | No owner, or deleted if empty | Transfer to the new top member. Transfer to the leaver's own sponsor |
 | How active legs are counted | Per person, across streams | Per stream |
+
+### Who Decides, and What Restore Checks
+
+Go holds a streamline's settings and decides every change (MLM-1234). The engine holds no settings. It applies the steps Go sends, or none of them.
+
+The engine used to decide. Restore then checked three rules that it no longer checks. Go keeps each of them now.
+
+| Rule | Why restore checked it | What keeps it now |
+|---|---|---|
+| One join order fits every stream at once | The old removal seated people again and needed a valid order | A join goes at the end of a stream and names a current member |
+| A true sponsor sits above their recruit in every stream that holds both | The old removal looked for sponsors in the stream | The same join rule. A leaver's recruits go to the leaver's own sponsor |
+| When `freeze_on_demotion` is `no_effect`, no stream is frozen | The engine held the setting | An allowance change plans no freeze under `no_effect` |
+
+A snapshot damaged in only those three ways restores. Loading a saved streamline compares its seats, sponsors and frozen flags with the tables. That finds the damage, unless the tables hold the same damage.
+
+Two checks are stricter than they were. The in-tree sponsor has to be the person directly above. An empty stream with no owner is always refused.
 
 ## Monoline Variant
 
@@ -173,7 +189,7 @@ Most streamline plans use dynamic compression. Uncompressed mode is the exceptio
 
 ## Implementation Status
 
-Implemented in HEU-9. StreamlineEngine manages multiple streams per structure using width-1 UnilevelTrees. Dynamic compression walk extends the shared walk in walk.rs with per-level rank thresholds. Stream freeze/unfreeze on rank change is supported. All three placement modes implemented (sponsor_stream, round_robin, explicit choice). Monoline is validated as a zero-config streamline variant. Chain compaction handles mid-chain member removal. MLM-1265 seated owners at the top of each stream they earn, added true sponsors, and counted active legs per person. MLM-1264 made freezing withhold only the owner, named the setting's values, and removed the destroy path. MLM-1305 counts the stream a member joined toward their allowance. MLM-1306 limits one allowance to 65,536 seats.
+Implemented in HEU-9. `StreamlineEngine` holds several streams per structure. Each is a width-1 tree. Dynamic compression walk extends the shared walk in walk.rs with per-level rank thresholds. Go picks the stream a recruit joins: the sponsor's stream, the smallest one, or a named one. Go also plans each freeze and unfreeze. Monoline is validated as a zero-config streamline variant. When a person leaves, the engine joins the person below them to the person above. MLM-1265 seated owners at the top of each stream they earn, added true sponsors, and counted active legs per person. MLM-1264 made freezing withhold only the owner, named the setting's values, and removed the destroy path. MLM-1305 counts the stream a member joined toward their allowance. MLM-1306 limits one allowance to 65,536 seats. MLM-1234 moved every placement rule to Go. `StreamlineEngine` now applies steps and holds no settings.
 
 ## What This Enables
 

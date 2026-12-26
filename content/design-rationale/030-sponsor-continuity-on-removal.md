@@ -1,6 +1,6 @@
 # 030: Sponsor Continuity on Removal
 
-> Status: in force. Checked 2026-12-14.
+> Status: in force. Checked 2026-12-26.
 >
 > Since MLM-554 the engine no longer chooses a new sponsor in a change set on a
 > unilevel, binary or matrix tree. Go's placement policy plans every such
@@ -9,11 +9,11 @@
 > `set_sponsor` step. The engine applies those steps and still enforces the
 > invariant at the end of every change set. A tombstone clears its live
 > recruits' sponsor. A recruit left with no live sponsor refuses the change set
-> with `SPONSORLESS_NON_ROOT`. Streamline repairs sponsors inside its own
-> engine, by compaction. Since MLM-772 it follows the same roll-up rule. Since
-> MLM-1265 a per-person true-sponsor record carries it across streams. Where this document
-> says the engine reports the recruits it moved, that was the mechanism before
-> MLM-554. MLM-554's decision record is
+> with `SPONSORLESS_NON_ROOT`. Streamline has followed the same roll-up rule
+> since MLM-772. Since MLM-1265 a per-person true-sponsor record carries it
+> across streams. Since MLM-1234, Go plans a streamline removal too. Where this
+> document says the engine reports the recruits it moved, that was the mechanism
+> before MLM-554. MLM-554's decision record is
 > `mlmforge-hub:docs/discovery/2026-12-07-mlm-554-tree-policy-realignment-design.md`.
 
 ## The Problem
@@ -67,7 +67,7 @@ That inversion is deliberate and is not a concession. A reader meeting it will a
 
 ## What We Considered
 
-Clear the edge to `None`. Smaller in the arena and larger everywhere else. It makes an unreachable error path in `StreamlineEngine::remove_member` reachable. It also widens what a null sponsor means on the wire. Today it means the node is the root. It would also mean the sponsor left. A caller reading null as "this is the root" would be silently wrong on any tree that has had a removal. That costs a protocol move.
+Clear the edge to `None`. Smaller in the arena and larger everywhere else. It would have made an unreachable error path in the streamline removal of the time reachable. It also widens what a null sponsor means on the wire. Today it means the node is the root. It would also mean the sponsor left. A caller reading null as "this is the root" would be silently wrong on any tree that has had a removal. That costs a protocol move.
 
 Keep the edge and mark it. The only option that loses nothing: the sponsor tree would record that the recruiter left without crediting anyone else. It is a schema change on `Node`, which is why it was not taken.
 
@@ -87,17 +87,17 @@ A reader who finds either contradiction should find it here rather than concludi
 
 ## Three Components, Two Answers
 
-This decision governs the three tree types directly. Michael decided on 2026-12-15 that credit rolls up to the nearest surviving sponsor in every plan type. Streamline follows that rule inside its own engine. Board plan still decides differently. The populations do not overlap, so one removal gets one answer.
+This decision governs the three tree types directly. Michael decided on 2026-12-15 that credit rolls up to the nearest surviving sponsor in every plan type. Streamline follows that rule in Go's streamline policy. Board plan still decides differently. The populations do not overlap, so one removal gets one answer.
 
 | Component | On removal, a recruit whose recruiter left |
 |---|---|
 | Unilevel, binary, matrix | Promoted to the nearest surviving sponsor |
-| `StreamlineEngine::remove_member` | Given the removed member's in-tree sponsor on that stream, and the removed member's true sponsor in the engine's per-person record. If the removed member is the stream's root, the first remaining member becomes the new root. That member also becomes the in-tree sponsor of the removed root's other recruits. Their true sponsor is still the removed member's true sponsor. |
+| Streamline | Given the removed member's true sponsor, by a `set_sponsor` step that Go plans |
 | `BoardPlanEngine` | Keeps pointing at the departed recruiter, permanently and on purpose |
 
-Streamline's compaction removes and re-adds every descendant. It reads the removed member's sponsor first and gives it to that member's recruits as they are re-added. The placement order the compaction produces is unchanged. A removed member that is not the root, and has no sponsor above it in the stream, gives its recruits its placement parent instead.
+A streamline keeps true sponsors in one record per person. The record does not depend on the streams. So a recruit can roll up to a sponsor who sits in another stream. Pay reads that record. Inside a stream, each person's in-tree sponsor is the person directly above them. A removal joins the person below the leaver to the person above.
 
-A stream's root has no in-tree sponsor, so nobody above it in the stream can take its recruits. The new root stands in on the tree. The engine's true-sponsor record carries the roll-up to the removed root's own sponsor, even when that sponsor sits in another stream. Pay reads the true-sponsor record.
+The first member of a streamline has no sponsor. When they leave, their recruits have none either. On a tree that removal is refused.
 
 Board plan keeps its `sponsor_map` entries after removal for re-entry routing, and `validate_restored` skips that map by design. That is a requirement the tree types do not have.
 

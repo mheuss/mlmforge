@@ -6,10 +6,11 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
 // maxBoardChangeBytes is the most JSON one change's steps and cycles can take.
-const maxBoardChangeBytes = 33_554_432
+const maxBoardChangeBytes = platform.MaxJSONFieldBytes
 
 // BoardEngine is the engine calls a board planner makes.
 type BoardEngine interface {

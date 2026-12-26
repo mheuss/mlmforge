@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -167,4 +168,80 @@ func (b boardStateWire) board(where string) (BoardState, error) {
 	}
 	return BoardState{BoardID: *b.BoardID, Seq: *b.Seq, ParentBoardID: b.ParentBoardID.value,
 		CreatedAt: *b.CreatedAt, LastActivityAt: *b.LastActivityAt, UserIDs: *b.UserIDs}, nil
+}
+
+// requiredField is a key a JSON object must hold, and where its value goes.
+type requiredField struct {
+	name  string
+	value any
+}
+
+// readFields reads sent into fields. It refuses a missing key, a null and an extra key. where starts its messages.
+func readFields(where string, sent map[string]json.RawMessage, fields []requiredField) error {
+	for _, f := range fields {
+		raw, ok := sent[f.name]
+		if !ok || string(raw) == "null" {
+			return fmt.Errorf("%s has no value for %q", where, f.name)
+		}
+		if err := json.Unmarshal(raw, f.value); err != nil {
+			return fmt.Errorf("%s %q: %w", where, f.name, err)
+		}
+		if i := nullEntry(raw); i >= 0 {
+			return fmt.Errorf("%s %q entry %d is null", where, f.name, i)
+		}
+		delete(sent, f.name)
+	}
+	if len(sent) > 0 {
+		return fmt.Errorf("%s does not take %q", where, slices.Sorted(maps.Keys(sent))[0])
+	}
+	return nil
+}
+
+// UnmarshalJSON reads a step, and refuses one whose keys are not those its kind takes.
+func (s *BoardStep) UnmarshalJSON(data []byte) error {
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(data, &sent); err != nil {
+		return err
+	}
+	var step BoardStep
+	if raw, ok := sent["kind"]; ok {
+		if err := json.Unmarshal(raw, &step.Kind); err != nil {
+			return fmt.Errorf("board step \"kind\": %w", err)
+		}
+	}
+	delete(sent, "kind")
+	fields := []requiredField{{"board_id", &step.BoardID}}
+	switch step.Kind {
+	case BoardStepSeat:
+		fields = append(fields, requiredField{"user_id", &step.UserID}, requiredField{"position", &step.Position})
+	case BoardStepUnseat:
+		fields = append(fields, requiredField{"user_id", &step.UserID})
+	case BoardStepSplit:
+		fields = append(fields, requiredField{"cycled_user_id", &step.CycledUserID}, requiredField{"new_boards", &step.NewBoards})
+	case BoardStepDissolve:
+		fields = append(fields, requiredField{"user_ids", &step.UserIDs})
+	default:
+		return fmt.Errorf("board step kind %q is unknown", step.Kind)
+	}
+	if err := readFields(fmt.Sprintf("board step %q", step.Kind), sent, fields); err != nil {
+		return err
+	}
+	*s = step
+	return nil
+}
+
+// UnmarshalJSON reads a new board, and refuses a missing key, a null and an extra key.
+func (b *NewBoard) UnmarshalJSON(data []byte) error {
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(data, &sent); err != nil {
+		return err
+	}
+	var board NewBoard
+	if err := readFields("new board", sent, []requiredField{
+		{"board_id", &board.BoardID}, {"seq", &board.Seq}, {"user_ids", &board.UserIDs},
+	}); err != nil {
+		return err
+	}
+	*b = board
+	return nil
 }

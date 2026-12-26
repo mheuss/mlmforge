@@ -26,7 +26,7 @@ Shared arena logic lives in `tree/arena.rs`. Both UnilevelTree and BinaryTree co
 
 `TreePosition` is the enriched output type with derived data (downline counts, child count, position). Use it when consumers need computed data. Use `&Node` when they need raw traversal results.
 
-A streamline is the exception (MLM-1234). Each of its streams is one line of people. A `Stream` holds them in a `Line`, which wraps a `UnilevelTree`. A streamline change set is a list of steps. Its `Leave` step links the people on either side of the leaver and changes nobody else. Its `Join` step stores no depth for the new person. So the depths in the tree are not kept up to date, and no method of `Line` gives one out.
+A streamline is the exception (MLM-1234). Each of its streams is one line of people. A `Stream` holds them in a `Line`, which wraps a `UnilevelTree`. A streamline change set is a list of steps. Its `Leave` step links the people on either side of the leaver and changes nobody else. Its `Join` step stores no depth for the new person. So the depths in the tree are not kept up to date, and no method of `Line` gives one out. The one exception is the fault it keeps when a snapshot held a wrong depth. That fault names the depth.
 
 - `seats`, `get_parent`, `get_sponsor` and `below` return `SeatState`, which has no depth.
 - `position` counts the people above.
@@ -1848,10 +1848,10 @@ of that stream returns it.
 When a streamline change set is undone, the engine checks the streams it
 touched. That check works on a copy with its depths counted again, so it cannot
 see a stored depth that went wrong after the read. It still reports a broken
-link, a missing person, or a stream whose record of its last person is wrong. It
-does not report two people in the middle who changed places with every link in
-agreement. The tests for that compare the whole saved form before and after an
-undo.
+link, a person missing from only the index or only the links, or a stream whose
+record of its last person is wrong. It does not report two people in the middle
+who changed places with every link in agreement. The tests for that compare the
+whole saved form before and after an undo.
 
 Streamline also proves each stream's owner lists that stream in `stream_owners`
 (MLM-1291). Each member's sponsor sits at a smaller depth than the member in

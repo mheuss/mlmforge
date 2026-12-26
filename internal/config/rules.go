@@ -137,7 +137,7 @@ func validateU8MapKeys(m map[string]dec.Amount, path string) []ValidationError {
 		n, err := strconv.ParseUint(key, 10, 8)
 		if err != nil {
 			errs = append(errs, ValidationError{
-				Path:     path + "/" + key,
+				Path:     path + "/" + pointerToken(key),
 				Code:     "invalid_value",
 				Message:  fmt.Sprintf("rate key %s must be an integer in [0, 255]", quoteKey(key)),
 				Severity: SeverityError,
@@ -170,7 +170,7 @@ func validateU8MapKeys(m map[string]dec.Amount, path string) []ValidationError {
 func validateRateTableU8Keys(rt map[string]map[string]dec.Amount, path string) []ValidationError {
 	var errs []ValidationError
 	for _, rank := range slices.Sorted(maps.Keys(rt)) {
-		errs = append(errs, validateU8MapKeys(rt[rank], path+"/"+rank)...)
+		errs = append(errs, validateU8MapKeys(rt[rank], path+"/"+pointerToken(rank))...)
 	}
 	return errs
 }
@@ -772,7 +772,7 @@ func validateStructureRefs(plan *CompensationPlan, ranks map[string]bool) []Vali
 				sl := rc.DynamicCompression[level]
 				if sl.MinRank != "" && !ranks[sl.MinRank] {
 					errs = append(errs, ValidationError{
-						Path:     fmt.Sprintf("/structures/%d/commission/dynamic_compression/%s/min_rank", i, level),
+						Path:     fmt.Sprintf("/structures/%d/commission/dynamic_compression/%s/min_rank", i, pointerToken(level)),
 						Code:     "undefined_reference",
 						Message:  fmt.Sprintf("structure %s dynamic_compression level %s references undefined rank %s", quoteKey(s.Name), quoteKey(level), quoteKey(sl.MinRank)),
 						Severity: SeverityError,
@@ -1187,7 +1187,7 @@ func validateStreamlineCommission(plan *CompensationPlan) []ValidationError {
 			n, err := strconv.Atoi(key)
 			if err != nil || n < 1 {
 				errs = append(errs, ValidationError{
-					Path:     path + "/dynamic_compression/" + key,
+					Path:     path + "/dynamic_compression/" + pointerToken(key),
 					Code:     "invalid_level_key",
 					Message:  fmt.Sprintf("level key %s must be a positive integer", quoteKey(key)),
 					Severity: SeverityError,
@@ -1219,7 +1219,7 @@ func validateStreamlineCommission(plan *CompensationPlan) []ValidationError {
 		// by validateStructureRefs, so no duplicate check here.
 		for _, key := range slices.Sorted(maps.Keys(c.DynamicCompression)) {
 			level := c.DynamicCompression[key]
-			levelPath := path + "/dynamic_compression/" + key
+			levelPath := path + "/dynamic_compression/" + pointerToken(key)
 			if level.Percent.IsNegative() || level.Percent.GreaterThan(one) {
 				errs = append(errs, ValidationError{
 					Path:     levelPath + "/percent",
@@ -1425,7 +1425,7 @@ func walkAmounts(v reflect.Value, path string, visit func(string, dec.Amount)) {
 		keys := v.MapKeys()
 		sort.Slice(keys, func(i, j int) bool { return fmt.Sprint(keys[i]) < fmt.Sprint(keys[j]) })
 		for _, k := range keys {
-			walkAmounts(v.MapIndex(k), path+"/"+fmt.Sprint(k), visit)
+			walkAmounts(v.MapIndex(k), path+"/"+pointerToken(fmt.Sprint(k)), visit)
 		}
 	}
 }

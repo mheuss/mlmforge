@@ -77,12 +77,12 @@ func validateMinorUnits(plan *CompensationPlan) []ValidationError {
 	if b.MatrixCompletion != nil {
 		check("/bonuses/matrix_completion/full_matrix", b.MatrixCompletion.FullMatrix)
 		for _, level := range slices.Sorted(maps.Keys(b.MatrixCompletion.PerLevel)) {
-			check("/bonuses/matrix_completion/per_level/"+level, b.MatrixCompletion.PerLevel[level])
+			check("/bonuses/matrix_completion/per_level/"+pointerToken(level), b.MatrixCompletion.PerLevel[level])
 		}
 	}
 	if b.RankAdvancement != nil {
 		for _, rank := range slices.Sorted(maps.Keys(b.RankAdvancement.Amounts)) {
-			check("/bonuses/rank_advancement/amounts/"+rank, b.RankAdvancement.Amounts[rank])
+			check("/bonuses/rank_advancement/amounts/"+pointerToken(rank), b.RankAdvancement.Amounts[rank])
 		}
 	}
 	if b.Lifestyle != nil {

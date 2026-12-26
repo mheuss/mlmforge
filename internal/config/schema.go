@@ -62,7 +62,7 @@ func (p *Pipeline) validateSchema(yamlBytes []byte) []ValidationError {
 		}}
 	}
 
-	return flattenValidationErrors(verr, doc)
+	return flattenValidationErrors(verr, doc, p.schema)
 }
 
 // schemaFinding is one leaf error of a ValidationError tree, ready to report.
@@ -73,9 +73,12 @@ type schemaFinding struct {
 
 // flattenValidationErrors reports the leaf errors of a ValidationError tree in
 // a fixed order, up to maxPlanErrors.
-func flattenValidationErrors(root *jsonschema.ValidationError, doc any) []ValidationError {
+func flattenValidationErrors(root *jsonschema.ValidationError, doc any, sch *jsonschema.Schema) []ValidationError {
 	var findings []schemaFinding
-	collectLeafErrors(root, doc, &findings)
+	var refused []refusedKey
+	collectLeafErrors(root, doc, &findings, &refused)
+	placed, _ := keyFindings(refused, sch, doc)
+	findings = append(findings, placed...)
 	// Without this sort, the order changes between runs.
 	slices.SortFunc(findings, func(a, b schemaFinding) int {
 		return cmp.Or(
@@ -108,8 +111,15 @@ func compareTokens(a, b string) int {
 
 // collectLeafErrors recursively walks the error tree. Errors with no
 // causes are leaf violations. Errors with causes are groupings that
-// wrap the real problems.
-func collectLeafErrors(ve *jsonschema.ValidationError, doc any, out *[]schemaFinding) {
+// wrap the real problems. A refused map key goes to refused, because the
+// library gives it no location.
+func collectLeafErrors(ve *jsonschema.ValidationError, doc any, out *[]schemaFinding, refused *[]refusedKey) {
+	if names, ok := ve.ErrorKind.(*kind.PropertyNames); ok {
+		for _, leaf := range leafErrors(ve) {
+			*refused = append(*refused, refusedKey{url: ve.SchemaURL, key: names.Property, message: leafMessage(leaf)})
+		}
+		return
+	}
 	if len(ve.Causes) == 0 {
 		messages, isID := structureIDMessages(ve, doc)
 		if !isID {
@@ -119,8 +129,20 @@ func collectLeafErrors(ve *jsonschema.ValidationError, doc any, out *[]schemaFin
 		return
 	}
 	for _, cause := range ve.Causes {
-		collectLeafErrors(cause, doc, out)
+		collectLeafErrors(cause, doc, out, refused)
 	}
+}
+
+// leafErrors returns the errors under ve that have no causes, or ve itself.
+func leafErrors(ve *jsonschema.ValidationError) []*jsonschema.ValidationError {
+	if len(ve.Causes) == 0 {
+		return []*jsonschema.ValidationError{ve}
+	}
+	var leaves []*jsonschema.ValidationError
+	for _, cause := range ve.Causes {
+		leaves = append(leaves, leafErrors(cause)...)
+	}
+	return leaves
 }
 
 // structureIDMessages returns the messages for a leaf violation of a plan
@@ -229,7 +251,20 @@ func buildInstancePath(tokens []string) string {
 	if len(tokens) == 0 {
 		return ""
 	}
-	return "/" + strings.Join(tokens, "/")
+	var b strings.Builder
+	for _, token := range tokens {
+		b.WriteString("/")
+		b.WriteString(pointerToken(token))
+	}
+	return b.String()
+}
+
+// pointerEscaper writes a key as a JSON Pointer token, per RFC 6901.
+var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
+
+// pointerToken escapes key for a JSON Pointer path.
+func pointerToken(key string) string {
+	return pointerEscaper.Replace(key)
 }
 
 // maxYAMLNodes bounds how many nodes and merges conversion may visit.
@@ -273,7 +308,7 @@ func (p *yamlPath) String() string {
 	var b strings.Builder
 	for i := len(segments) - 1; i >= 0; i-- {
 		b.WriteString("/")
-		b.WriteString(shortKey(segments[i]))
+		b.WriteString(shortPathKey(segments[i]))
 	}
 	return b.String()
 }
@@ -468,12 +503,19 @@ func shortText(text string) string {
 	return fmt.Sprintf("%s... (%d bytes)", cutText(text, maxErrorText), len(text))
 }
 
-// shortKey is a path segment for key, marked with "..." when it was cut.
+// shortKey cuts key, marked with "..." when it was cut. It does not escape.
+// The library escapes message tokens, and shortPathKey escapes path tokens.
 func shortKey(key string) string {
 	if len(key) <= maxPathKey {
 		return key
 	}
 	return cutText(key, maxPathKey) + "..."
+}
+
+// shortPathKey is an escaped path token for key. It cuts before it escapes,
+// so the cut never splits an escape pair.
+func shortPathKey(key string) string {
+	return pointerToken(shortKey(key))
 }
 
 // quoteKey quotes a key for a message, stating the full length outside the

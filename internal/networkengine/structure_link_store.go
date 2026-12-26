@@ -35,8 +35,8 @@ type StructureLinkStore interface {
 	LinkHistory(ctx context.Context, id config.PlanStructureID) ([]StructureLink, error)
 }
 
-// LinkRequest names a plan structure and the saved structure that should serve
-// it, and says who asks and why.
+// LinkRequest names a plan structure, its type and the saved structure that
+// should serve it, and says who asks and why.
 type LinkRequest struct {
 	PlanID   config.PlanStructureID
 	PlanType string

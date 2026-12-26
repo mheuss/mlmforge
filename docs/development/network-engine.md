@@ -518,7 +518,7 @@ Five mistakes give a wrong amount and no error:
 - Results and carried volume are keyed by plan structure ID. The `structure` column of `commission_results` holds the name the run recorded.
 - `SaveResults` refuses a plan structure that the run did not record, or recorded only for its dropped volume.
 - `NameMoves` lists each name that has another plan structure ID than in a run of an earlier period. It gives both IDs. It is a warning, not a refusal. Someone may have given a renamed structure a new ID by mistake.
-- `NameMoves` never compares a run with another run of its own period. It compares with the run that is not voided of the nearest earlier period that has one. Periods are in the order of their first runs. So a voided run and the run made again after it are compared with the same run. That changes only when an earlier period was run or voided in between.
+- `NameMoves` never compares a run with another run of its own period. It finds the nearest earlier period with a run that is not voided, and compares with that run. Periods are in the order of their first runs. So a voided run and the run made again after it are compared with the same run. That changes only when an earlier period was run or voided in between.
 - `ComparedWith` names the run it compared with, also when no name moved. It is nil when there was no run to compare with.
 - Call `NameMoves` right after each new run.
 - `NameMoves` can miss an ID that changed between a run and its own rerun. It shows the change only if the earlier period's run also had that name, with another ID than the rerun has.

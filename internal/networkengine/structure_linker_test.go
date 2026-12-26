@@ -116,18 +116,28 @@ func TestStructureLinker_RefusesASavedStructureItCannotRead(t *testing.T) {
 func TestStructureLinker_LinksOnlyAKindThePlanStructuresTypeCanUse(t *testing.T) {
 	ctx := context.Background()
 	unused := unreadableEvents{platform.NewMemoryEventStore(), "tree-" + writerTree, errors.New("read for a type that the linker cannot link")}
-	for treeType, saved := range treeKinds {
+	type savedStructure struct {
+		id     string
+		events platform.EventStore
+	}
+	streamlines := platform.NewMemoryEventStore()
+	appendStreamlineEvent(t, streamlines, EventTypeStreamlineCreated, createdPayload())
+	structures := map[SavedKind]savedStructure{SavedStreamline: {historyStructure, streamlines}}
+	for treeType, kind := range treeKinds {
 		env := newWriterEnv()
 		mustAddRoot(t, env, treeType)
+		structures[kind] = savedStructure{writerTree, env.events}
+	}
+	for kind, saved := range structures {
 		for planType, needed := range servingKinds {
-			t.Run(planType+" on "+string(saved), func(t *testing.T) {
-				links, events := NewMemoryStructureLinkStore(), platform.EventStore(env.events)
+			t.Run(planType+" on "+string(kind), func(t *testing.T) {
+				links, events := NewMemoryStructureLinkStore(), saved.events
 				want := "the plan structure has type " + planType + ", which needs a saved " + string(needed) +
-					", and saved structure " + writerTree + " is a " + string(saved)
+					", and saved structure " + saved.id + " is a " + string(kind)
 				if planType == "board_plan" {
 					events, want = unused, "the plan structure has type board_plan, and linking a board is not supported yet"
 				}
-				requireLinkerAnswer(t, ctx, links, events, askFor(planType, uuid.MustParse(writerTree)), needed == saved, want)
+				requireLinkerAnswer(t, ctx, links, events, askFor(planType, uuid.MustParse(saved.id)), needed == kind, want)
 			})
 		}
 	}
@@ -151,8 +161,8 @@ func requireLinkerAnswer(t *testing.T, ctx context.Context, links StructureLinkS
 	assert.Len(t, historyOf(t, links, ask.PlanID), map[bool]int{true: 1}[stored])
 
 	ask.PlanID = secondPlanID
-	first := mustLink(t, links, linkTo(secondPlanID, firstTree))
-	_, err = linker.ReplaceLink(ctx, ask, firstTree)
+	first := mustLink(t, links, linkTo(secondPlanID, secondTree))
+	_, err = linker.ReplaceLink(ctx, ask, secondTree)
 	if stored {
 		require.NoError(t, err)
 		return

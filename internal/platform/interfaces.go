@@ -61,6 +61,10 @@ type EventStore interface {
 	//
 	// Use expectedVersion=0 to assert the stream is new.
 	// Use expectedVersion=-1 to skip the version check (append unconditionally).
+	//
+	// When an event has a ClaimKey that another stream holds, Append returns a
+	// *ClaimTakenError and stores nothing. The claim and the events commit
+	// together or not at all. A stale expectedVersion is reported first.
 	Append(ctx context.Context, stream string, expectedVersion int64, events []NewEvent) error
 
 	// ReadStream returns events from a single stream, ordered by version,

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2276 (Rust), 2645 (Go)
+**Test count:** 2281 (Rust), 2670 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -166,6 +166,9 @@
 - `load_plan` refuses a plan when one of five commission settings names a rank the plan does not have. It checks compression `rank_threshold` in `skip_below_rank` mode, even when `enabled` is false. It checks the breakaway `threshold_rank`, the breakaway generation override's `boundary_rank`, a generation structure's `boundary_rank`, and each streamline level's `min_rank`. It does not check tables keyed by rank name, such as `rank_rates`. The code is `INVALID_PLAN`. The message names the structure, the setting and the rank. Go validation already refused such a plan. `load_plan` used to accept it. A calculation that used the setting then logged a warning. It paid as if the compression or breakaway setting were off. For a generation structure's `boundary_rank`, it paid no generation commissions. For a streamline level, the calculation failed instead. An empty streamline `min_rank` still means no threshold. An empty generation `boundary_rank` is still allowed in `same_rank` mode. A null `rank_threshold` in `skip_below_rank` mode still loads. (MLM-1341)
 - Commission results and carried volume are keyed by plan structure ID. They used to be keyed by the structure's name. A rename lost them. The carried-volume record is now version 2. Reading version 1 is an error. `SaveResults` takes a plan structure ID. `CompleteRun` refuses carried volume that does not match a binary tree the run used, or the name it recorded. `CreateRun` and `ReplaceRun` take a `RunInputs`. `SaveResult` takes a `RankEvaluation`. `ForRun` returns a `RunSet`. Migration 000019 adds `plan_structure_id` to `commission_results`. It fails on a database that holds results. (MLM-774)
 
+- A bare number for `min_override` is refused with a message that names the tagged form: `min_override takes the tagged form {"type": "rate" or "currency", "value": <number>}, not a bare number`. It used to say ``missing field `type` ``. Every other input keeps its message. A refusal parsed straight from a `min_override` container reports a column one earlier. A plan the worker parses gives the same position as before. (MLM-988)
+- The Go-integration mutation procedure in `docs/development/mutation-checks.md` tests the untouched copy and records its pass count before it mutates. It stops if that copy fails or the mutant does not build. Both runs pass `-count=1`. (MLM-999)
+
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`
 - `cv_amount` validation added (rejects negative and NaN)
@@ -216,6 +219,8 @@
 - The tree lock stays held when the database is set to close idle connections. The server could close the lock's connection while a command was still working. A second command could then change the same tree. The lock connection now turns off `idle_session_timeout`. That setting needs Postgres 14 or later. (MLM-1320)
 - Some stream names are too long for the database index. Saving an event to one at expected version -1 or 0 now returns the database's error. At -1 the save used to retry until its context ended. At 0 it used to return a `ConcurrencyError` that was not true. (MLM-1321)
 - One person missing from one tree no longer makes the whole rank run fail. A rank above the lowest can name a tree. A person who is not in that tree does not meet the rank. They get the highest rank they do meet. Everyone else is ranked as usual. The run could fail with `EVALUATION_ERROR`. When it did, nobody got a rank. (MLM-1338)
+- Plan error paths escape map keys as RFC 6901 says. `~` becomes `~0` and `/` becomes `~1`. A rank named `Gold/Silver` used to read as two path segments. This covers schema, YAML and rule errors, and the minor-units checks. (MLM-976)
+- A map key refused by the plan schema, such as a level `x1` in a rate table, names the table that holds it. Its path used to be empty. A key in two tables gives one error for each. The walk that finds them follows only where the validator reports an error. (MLM-1339)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

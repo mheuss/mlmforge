@@ -1374,14 +1374,12 @@ To add a kind:
 4. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `snapshotTypes`. The shared snapshot suite stores one snapshot of each type. Add the new type there too.
 5. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
 6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
-7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot` and `StreamlineWriter.Create`. A snapshot and a lock are found by ID alone, so two kinds with one ID would share them.
+7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot` and `StreamlineWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them.
 8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
 
-A write's `plan` can find that nothing has to change. It then returns `errNothingToChange`. The core appends nothing and sets `Unchanged` on the result.
-
-The core refuses a write that has neither a `plan` nor a check from `build`. A write that needs no check returns one that always passes.
-
-The lockers and the memory snapshot store say "structure" in their errors, whatever the kind.
+- A write's `plan` can find that nothing has to change. It then returns `errNothingToChange`. The core appends nothing and sets `Unchanged` on the result.
+- The core refuses a write that has neither a `plan` nor a check from `build`. A write that needs no check returns one that always passes.
+- The lockers and the memory snapshot store say "structure" in their errors, whatever the kind.
 
 Some shared errors keep tree names, such as `TreeLockWaitError` and its `TreeID` field. Each of those has a private noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when the core builds one without it.
 
@@ -1473,11 +1471,11 @@ The `TestStreamlineParity_*` tests compare the policy with the engine's old stre
 | `streamline.changed` | The steps, the policy that planned them, and the request | Yes |
 | `streamline.event_rejected` | The event it rejects | No |
 
-- Replay applies the steps. It reads neither the policy nor the request, so an old streamline does not change when the rules do.
-- `changed_at` in a `streamline.changed` payload is when the change takes effect. For a join that is its enrollment time, which can be in the past. The event's own timestamp says when it was saved.
-- A refused join is saved only when its code is `sponsor_not_in_streamline`. It goes on the `streamline_refusal-<id>` stream as a `streamline.join_refused` event. That event's ID is the request ID, so a retry with the same ID saves it once.
+- Replay applies the steps. It reads neither the policy nor the request. An old streamline therefore does not change when the rules do.
+- `changed_at` in a `streamline.changed` payload is when the change takes effect. For a join that is its enrollment time. That time can be in the past. The event's own timestamp says when it was saved.
+- A refused join is saved only when its code is `sponsor_not_in_streamline`. It goes on the `streamline_refusal-<id>` stream as a `streamline.join_refused` event. That event's ID is the request ID. A retry with the same ID saves it once.
 - A `streamline.changed` payload over the event store's size limit is refused before the append. Nothing changes.
-- A step's time must be in the years 0 to 9999. An event with any other step time is refused when it is read, and `Reject` can clear it.
+- A step's time must be in the years 0 to 9999. An event with any other step time is refused when it is read. `Reject` can clear it.
 - The engine applies a change before the tables do. The tables then get it on a context that outlives the caller's.
 
 Four tables hold what a streamline looks like now: `streamlines`, `streamline_streams`, `streamline_seats` and `streamline_members` (migration 000020).
@@ -1490,7 +1488,7 @@ Four tables hold what a streamline looks like now: `streamlines`, `streamline_st
 - A load does not compare `joined_at`, the streamline's `created_at` or the version columns with the engine.
 - One change can seat a person, remove them and seat them again. Their second member row then takes the place of the first, because both have the same `joined_version`.
 
-`TestMeasureStreamline` times joins, removals and loads. Their cost grows with a streamline's length. It also times some engine calls on their own. Build the debug and release workers first. Set `MLMFORGE_MEASURE_STREAMLINE` to a number of people, 40 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. The shared test container turns `fsync` off, so a write there never waits for the disk.
+`TestMeasureStreamline` times joins, removals and loads. Their cost grows with a streamline's length. It also times some engine calls on their own. Build the debug and release workers first. Set `MLMFORGE_MEASURE_STREAMLINE` to a number of people, 40 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. The shared test container turns `fsync` off. A write there never waits for the disk.
 
 ### Streamline refusal codes
 

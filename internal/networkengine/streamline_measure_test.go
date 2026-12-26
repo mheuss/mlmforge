@@ -68,8 +68,7 @@ func (l measuredLine) steps(version int64) []StreamStep {
 	return steps
 }
 
-// event returns the event at version, with the request and the metadata a
-// writer would save.
+// event returns the event at version, with its request and metadata.
 func (l measuredLine) event(t *testing.T, version int64) platform.NewEvent {
 	t.Helper()
 	payload := changeOf(l.steps(version)...)
@@ -250,8 +249,8 @@ func (c streamlineCase) run(t *testing.T, worker string) measured {
 	return measured{command, comparison, snapshot.Version > snapshotAt}
 }
 
-// chooseTimes returns how long rounds round-robin choices take a sponsor of 100
-// streams, when longest people join the first of them and when 10 do.
+// chooseTimes returns how long rounds round-robin choices take a sponsor of many
+// streams, when longest people join the first of them and when few do.
 func chooseTimes(t *testing.T, engine *EngineClient, longest, rounds int) (long, short time.Duration) {
 	t.Helper()
 	const streams, others = 100, 10
@@ -455,7 +454,6 @@ func durablePostgres(t *testing.T) {
 }
 
 // TestMeasureStreamline times joins, removals, loads and engine calls on a long streamline.
-// Set MLMFORGE_MEASURE_STREAMLINE to a number of people to run it.
 func TestMeasureStreamline(t *testing.T) {
 	setting := os.Getenv("MLMFORGE_MEASURE_STREAMLINE")
 	if setting == "" {
@@ -465,7 +463,7 @@ func TestMeasureStreamline(t *testing.T) {
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, people, minMeasuredPeople)
 	newer, err := staleWorkerBinary(releaseWorkerPath, engineSourceRoot)
-	require.NoError(t, err, "run 'cargo build --release --package network-engine-worker' in engine/")
+	require.NoError(t, err, "check whether %s is older than its source; 'cargo build --release --package network-engine-worker' in engine/ builds it", releaseWorkerPath)
 	require.Empty(t, newer, "this source is newer than %s", releaseWorkerPath)
 	findWorkerBinary(t)
 	durablePostgres(t)

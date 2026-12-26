@@ -761,13 +761,13 @@ func TestMigrations_StreamlinesDownUp(t *testing.T) {
 	}
 
 	require.Equal(t, len(streamlineTables), tables(), "streamline tables at head")
-	require.True(t, takesStreamlineSnapshots(), "the snapshot type check names streamline at head")
+	require.True(t, takesStreamlineSnapshots(), "whether the snapshot type check names streamline at head")
 	require.NoError(t, m.Migrate(19), "migrate down to version 19")
 	require.Zero(t, tables(), "streamline tables after migrating down to 19")
-	require.False(t, takesStreamlineSnapshots(), "the snapshot type check names streamline after migrating down to 19")
+	require.False(t, takesStreamlineSnapshots(), "whether the snapshot type check names streamline after migrating down to 19")
 	require.NoError(t, m.Migrate(20), "migrate back up to version 20")
 	require.Equal(t, len(streamlineTables), tables(), "streamline tables after migrating up to 20")
-	require.True(t, takesStreamlineSnapshots(), "the snapshot type check names streamline after migrating up to 20")
+	require.True(t, takesStreamlineSnapshots(), "whether the snapshot type check names streamline after migrating up to 20")
 }
 
 // TestMigrations_StreamlinesDownRemovesStreamlineSnapshots checks that the down

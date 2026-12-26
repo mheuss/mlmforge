@@ -276,7 +276,7 @@ func (s streamlineReplay) rejected(r *replayer, ev platform.Event) (rejectedEven
 
 func (s streamlineReplay) apply(ctx context.Context, r *replayer, ev platform.Event) error {
 	if ev.Type == EventTypeStreamlineCreated {
-		// Only the payload is left to check.
+		// A created event applies nothing to the engine, so it is only decoded.
 		if _, err := readStreamlineCreated(ev); err != nil {
 			return r.failEvent(ev, err)
 		}

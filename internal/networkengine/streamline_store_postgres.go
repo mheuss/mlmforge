@@ -141,7 +141,7 @@ func (s *PostgresStreamlineStore) ProjectChange(ctx context.Context, structureID
 }
 
 func (s *PostgresStreamlineStore) ProjectRejection(ctx context.Context, structureID string, eventVersion int64) error {
-	// The rejected event wrote no rows, so the projected version is still the one before it.
+	// Skips the rejected event's version, which is expected to have no rows.
 	return s.project(ctx, structureID, eventVersion-2, eventVersion, func(pgx.Tx) error { return nil })
 }
 

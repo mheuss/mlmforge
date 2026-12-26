@@ -329,8 +329,8 @@ func TestPostgresStreamlineStore_ProjectedRowsIgnoresAProjectionBetweenItsReads(
 	assert.Equal(t, 2, count, "members after the projection between the reads")
 }
 
-// The pool defaults to REPEATABLE READ, where a transaction that waited for a
-// changed row fails unless it asked for READ COMMITTED.
+// Under REPEATABLE READ, a transaction that waited for a changed row fails.
+// Under READ COMMITTED it goes on.
 func TestPostgresStreamlineStore_AVersionQueuedBehindAHigherOneChangesNothing(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -412,7 +412,6 @@ func TestPostgresStreamlineStore_AStepThatMissesARowStoresNothing(t *testing.T) 
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			store, _ := newStreamlineStore(t)
-			// Person 2 has left, and their stream 2 is closed.
 			require.NoError(t, store.ProjectChange(ctx, historyStructure, []StreamStep{
 				openOne(1, one), openOne(2, two),
 				{Kind: StreamStepLeave, UserID: two},

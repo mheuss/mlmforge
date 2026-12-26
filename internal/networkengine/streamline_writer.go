@@ -25,7 +25,7 @@ type StreamlineJoinRequest struct {
 	UserID      string
 	SponsorID   string
 	StreamID    *uint32
-	EnrolledAt  time.Time // stored to the whole second; zero means the writer's current time; a named time needs a Reason
+	EnrolledAt  time.Time // stored to the whole second; zero means the writer's current time
 	Actor       Actor
 	Reason      string // required with EnrolledAt
 }

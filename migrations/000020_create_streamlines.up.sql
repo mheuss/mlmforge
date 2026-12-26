@@ -48,7 +48,8 @@ CREATE TABLE streamline_seats (
 CREATE UNIQUE INDEX streamline_seats_active_idx ON streamline_seats (structure_id, user_id, stream_id)
     WHERE left_version IS NULL;
 
--- One row per time a person joined. left_version is null while they are in.
+-- One row for each event that made a person a member. left_version is null while
+-- they are in.
 CREATE TABLE streamline_members (
     structure_id   UUID NOT NULL,
     user_id        UUID NOT NULL,

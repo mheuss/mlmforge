@@ -1490,7 +1490,7 @@ Four tables hold what a streamline looks like now: `streamlines`, `streamline_st
 - A load does not compare `joined_at`, the streamline's `created_at` or the version columns with the engine.
 - One change can seat a person, remove them and seat them again. Their second member row then takes the place of the first, because both have the same `joined_version`.
 
-`TestMeasureStreamline` times the commands whose cost grows with a streamline's length. Build the debug and release workers first. Set `MLMFORGE_MEASURE_STREAMLINE` to a number of people, 40 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. The shared test container turns `fsync` off, so a write there never waits for the disk.
+`TestMeasureStreamline` times joins, removals and loads. Their cost grows with a streamline's length. It also times some engine calls on their own. Build the debug and release workers first. Set `MLMFORGE_MEASURE_STREAMLINE` to a number of people, 40 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. The shared test container turns `fsync` off, so a write there never waits for the disk.
 
 ### Streamline refusal codes
 

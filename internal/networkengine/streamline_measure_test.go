@@ -454,7 +454,7 @@ func durablePostgres(t *testing.T) {
 	require.Equal(t, []string{"on", "on"}, []string{fsync, commit}, "fsync and synchronous_commit")
 }
 
-// TestMeasureStreamline times the commands whose cost grows with a streamline.
+// TestMeasureStreamline times joins, removals, loads and engine calls on a long streamline.
 // Set MLMFORGE_MEASURE_STREAMLINE to a number of people to run it.
 func TestMeasureStreamline(t *testing.T) {
 	setting := os.Getenv("MLMFORGE_MEASURE_STREAMLINE")

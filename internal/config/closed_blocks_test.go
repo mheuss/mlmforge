@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -72,6 +73,43 @@ func TestEveryCommissionFixtureStillLoads(t *testing.T) {
 			assert.Empty(t, errs)
 			assert.NotNil(t, engineJSON)
 		})
+	}
+}
+
+func TestAStructureRefusesABlockItsTypeDoesNotHave(t *testing.T) {
+	boardPlan := struct{ fixture, structure, block string }{
+		"valid/board-plan.yaml", "Sales Board", "      max_seats_per_person: 1\n    commission:\n",
+	}
+	cases := map[string]struct {
+		plan   struct{ fixture, structure, block string }
+		blocks []string
+	}{"board_plan": {boardPlan, []string{"pruning"}}}
+	for kind, plan := range commissionBlocks {
+		if kind != "matrix" {
+			cases[kind] = struct {
+				plan   struct{ fixture, structure, block string }
+				blocks []string
+			}{plan, []string{"structure", "pruning"}}
+		}
+	}
+	for kind, tc := range cases {
+		for _, block := range tc.blocks {
+			t.Run(kind+" "+block, func(t *testing.T) {
+				anchor := tc.plan.block
+				at := strings.LastIndex(anchor, "    commission:\n")
+				doc := replaceInYAML(t, readFixture(t, tc.plan.fixture), anchor, anchor[:at]+"    "+block+": {}\n"+anchor[at:])
+
+				engineJSON, errs := loadPlan(t, doc)
+
+				assert.Nil(t, engineJSON)
+				require.Equal(t, []ValidationError{{
+					Path:     fmt.Sprintf("/structures/%d/%s", structureIndex(t, doc, tc.plan.structure), block),
+					Code:     "schema_violation",
+					Message:  fmt.Sprintf("a structure of this type takes no %q block", block),
+					Severity: SeverityError,
+				}}, errs)
+			})
+		}
 	}
 }
 

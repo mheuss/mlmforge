@@ -588,7 +588,9 @@
               "commission": {
                 "$ref": "#/$defs/UnilevelCommission",
                 "description": "Unilevel commission configuration."
-              }
+              },
+              "structure": false,
+              "pruning": false
             }
           }
         },
@@ -606,7 +608,9 @@
               "commission": {
                 "$ref": "#/$defs/BinaryCommission",
                 "description": "Binary commission configuration."
-              }
+              },
+              "structure": false,
+              "pruning": false
             }
           }
         },
@@ -650,7 +654,9 @@
               "commission": {
                 "$ref": "#/$defs/StairstepCommission",
                 "description": "Stairstep commission configuration."
-              }
+              },
+              "structure": false,
+              "pruning": false
             }
           }
         },
@@ -668,7 +674,9 @@
               "commission": {
                 "$ref": "#/$defs/GenerationCommission",
                 "description": "Generation commission configuration."
-              }
+              },
+              "structure": false,
+              "pruning": false
             }
           }
         },
@@ -686,7 +694,9 @@
               "commission": {
                 "$ref": "#/$defs/StreamlineCommission",
                 "description": "Streamline commission configuration."
-              }
+              },
+              "structure": false,
+              "pruning": false
             }
           }
         },
@@ -708,7 +718,8 @@
               "commission": {
                 "$ref": "#/$defs/BoardPlanCommission",
                 "description": "Board plan commission configuration."
-              }
+              },
+              "pruning": false
             }
           }
         }

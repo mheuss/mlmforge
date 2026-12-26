@@ -348,9 +348,9 @@ fn streamline_generator_reaches_every_restore_shape() {
     const CASES: usize = 2048;
     let mut runner = TestRunner::deterministic();
     let mut reached: BTreeMap<&str, usize> = BTreeMap::new();
-    for _ in 0..CASES {
+    for case in 0..CASES {
         let sequence = picks().new_tree(&mut runner).unwrap().current();
-        let mut engine = StreamlineEngine::without_settings();
+        let mut engine = build_engine(1 + case % 29);
         let mut saw = BTreeSet::new();
         for (at, pick) in (1i64..).zip(sequence) {
             let steps = plan(&engine, pick, at);

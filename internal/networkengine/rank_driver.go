@@ -3,6 +3,7 @@ package networkengine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -53,7 +54,10 @@ func (d *RankDriver) guardAfterStart(asOf time.Time) error {
 // the strictly-prior axis (sized by MaxHistoryDepth), fetches that history,
 // and evaluates with persistence. The axis is empty only when the plan has no
 // time gate (depth 0), so HEU-446's TimeGateWithoutHistory guard never trips.
-func (d *RankDriver) EvaluatePeriod(ctx context.Context, structures ResolvedStructures, asOf time.Time) (*EvaluationResultDTO, error) {
+//
+// The error wraps *StructuresChangedError when the period was ranked on other
+// saved structures and opts does not hold AcceptingChangedStructures.
+func (d *RankDriver) EvaluatePeriod(ctx context.Context, structures ResolvedStructures, asOf time.Time, opts ...EvaluateRanksOption) (*EvaluationResultDTO, error) {
 	if err := d.guardAfterStart(asOf); err != nil {
 		return nil, err
 	}
@@ -102,7 +106,9 @@ func (d *RankDriver) EvaluatePeriod(ctx context.Context, structures ResolvedStru
 		HistoryWindow: axis,
 		History:       hist,
 	}
-	result, err := d.client.EvaluateRanks(ctx, structures, req, WithPersistence(periodID, d.store))
+	// Last, so that opts cannot send the ranks to another period or store.
+	opts = append(slices.Clone(opts), WithPersistence(periodID, d.store))
+	result, err := d.client.EvaluateRanks(ctx, structures, req, opts...)
 	if err != nil {
 		return result, fmt.Errorf("rank driver: evaluate %s: %w", periodID, err)
 	}
@@ -114,8 +120,11 @@ func (d *RankDriver) EvaluatePeriod(ctx context.Context, structures ResolvedStru
 // earlier periods' freshly persisted rows. It is fail-stop: the first failing
 // period stops the run and is named in the error. On failure, periods evaluated
 // before the failing one stay persisted; re-running re-evaluates and replaces
-// them (SaveResult is a full replacement), so partial progress is safe to retry.
-func (d *RankDriver) Backfill(ctx context.Context, structures ResolvedStructures, from, to time.Time) error {
+// them, so partial progress is safe to retry with the same structures.
+//
+// A period that was ranked on other saved structures is a failure, unless opts
+// holds AcceptingChangedStructures.
+func (d *RankDriver) Backfill(ctx context.Context, structures ResolvedStructures, from, to time.Time, opts ...EvaluateRanksOption) error {
 	if err := d.guardAfterStart(from); err != nil {
 		return err
 	}
@@ -124,7 +133,7 @@ func (d *RankDriver) Backfill(ctx context.Context, structures ResolvedStructures
 		return fmt.Errorf("rank driver: empty backfill range from=%s to=%s", from.Format("2006-01-02"), to.Format("2006-01-02"))
 	}
 	for _, asOf := range starts {
-		if _, err := d.EvaluatePeriod(ctx, structures, asOf); err != nil {
+		if _, err := d.EvaluatePeriod(ctx, structures, asOf, opts...); err != nil {
 			return fmt.Errorf("rank driver: backfill stopped at %s: %w", d.seq.Label(asOf), err)
 		}
 	}

@@ -7,6 +7,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mlmforge/mlmforge/internal/config"
+	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
 // Compile-time check.
@@ -42,16 +44,44 @@ const getByUsersAndPeriodRangeSQL = `SELECT ` + qualHistoryColumns + `
                                        AND period_id BETWEEN $2 AND $3
                                      ORDER BY period_id ASC, user_id ASC`
 
-func (s *PostgresQualificationHistoryStore) SaveResult(ctx context.Context, periodID string, entries []QualificationHistoryEntry) error {
+const getRankStructuresSQL = `SELECT plan_structure_id, saved_structure_id, in_latest
+                              FROM rank_evaluation_structures
+                              WHERE period_id = $1`
+
+const leaveOutRankStructuresSQL = `UPDATE rank_evaluation_structures SET in_latest = false
+                                   WHERE period_id = $1 AND in_latest`
+
+const recordRankStructuresSQL = `INSERT INTO rank_evaluation_structures
+                                     (period_id, plan_structure_id, saved_structure_id, in_latest)
+                                 SELECT $1, used.plan_id, used.saved_id, true
+                                 FROM unnest($2::uuid[], $3::uuid[]) AS used (plan_id, saved_id)
+                                 ON CONFLICT (period_id, plan_structure_id) DO UPDATE
+                                 SET saved_structure_id = EXCLUDED.saved_structure_id, in_latest = true`
+
+const periodHasRanksSQL = `SELECT EXISTS (SELECT 1 FROM qualification_history WHERE period_id = $1)`
+
+func (s *PostgresQualificationHistoryStore) SaveResult(ctx context.Context, periodID string, e RankEvaluation) error {
 	if periodID == "" {
 		return fmt.Errorf("save qualification history: period_id must be non-empty")
 	}
+	if err := checkRankStructures(e.Structures); err != nil {
+		return fmt.Errorf("save qualification history: %w", err)
+	}
 
-	tx, err := s.pool.Begin(ctx)
+	// Under REPEATABLE READ, the comparison would miss an evaluation that
+	// committed while this call waited for the lock.
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return fmt.Errorf("save qualification history: begin tx: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }() // no-op after Commit
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }() // no-op after Commit
+
+	if err := lockPeriod(ctx, tx, platform.RankPeriodLockNamespace, periodID); err != nil {
+		return fmt.Errorf("save qualification history: %w", err)
+	}
+	if err := recordRankStructures(ctx, tx, periodID, e); err != nil {
+		return fmt.Errorf("save qualification history: %w", err)
+	}
 
 	// BR5: complete replacement.
 	if _, err := tx.Exec(ctx,
@@ -60,8 +90,8 @@ func (s *PostgresQualificationHistoryStore) SaveResult(ctx context.Context, peri
 		return fmt.Errorf("save qualification history: delete prior rows: %w", err)
 	}
 
-	if len(entries) > 0 {
-		src := newQualificationHistoryCopySource(periodID, entries)
+	if len(e.Entries) > 0 {
+		src := newQualificationHistoryCopySource(periodID, e.Entries)
 		if _, err := tx.CopyFrom(ctx,
 			pgx.Identifier{"qualification_history"},
 			[]string{"period_id", "user_id", "rank", "ordinal"},
@@ -75,6 +105,73 @@ func (s *PostgresQualificationHistoryStore) SaveResult(ctx context.Context, peri
 		return fmt.Errorf("save qualification history: commit: %w", err)
 	}
 	return nil
+}
+
+// recordRankStructures compares e with the structures recorded for the period,
+// then records e's as the latest. tx must hold the period's lock.
+func recordRankStructures(ctx context.Context, tx pgx.Tx, periodID string, e RankEvaluation) error {
+	recorded, err := readRankStructures(ctx, tx, periodID)
+	if err != nil {
+		return err
+	}
+	var ranked bool
+	if err := tx.QueryRow(ctx, periodHasRanksSQL, periodID).Scan(&ranked); err != nil {
+		return fmt.Errorf("look for the period's ranks: %w", err)
+	}
+	if err := checkSameRankStructures(periodID, ranked, recorded, e); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, leaveOutRankStructuresSQL, periodID); err != nil {
+		return fmt.Errorf("mark the recorded structures as not in the latest evaluation: %w", err)
+	}
+	var planIDs, savedIDs []uuid.UUID
+	for _, r := range e.Structures.sorted() {
+		planID, err := planStructureUUID(r.PlanID)
+		if err != nil {
+			return err
+		}
+		planIDs, savedIDs = append(planIDs, planID), append(savedIDs, r.SavedID)
+	}
+	if _, err := tx.Exec(ctx, recordRankStructuresSQL, periodID, planIDs, savedIDs); err != nil {
+		return fmt.Errorf("record the structures: %w", err)
+	}
+	return nil
+}
+
+// GetStructures returns the structures that periodID's latest evaluation used.
+func (s *PostgresQualificationHistoryStore) GetStructures(ctx context.Context, periodID string) (map[config.PlanStructureID]uuid.UUID, error) {
+	recorded, err := readRankStructures(ctx, s.pool, periodID)
+	if err != nil {
+		return nil, err
+	}
+	return recorded.latest(), nil
+}
+
+// LastUses returns the last use of each plan structure in periodID's evaluations.
+func (s *PostgresQualificationHistoryStore) LastUses(ctx context.Context, periodID string) (StructureUses, error) {
+	recorded, err := readRankStructures(ctx, s.pool, periodID)
+	if err != nil {
+		return nil, err
+	}
+	return recorded.uses(), nil
+}
+
+func readRankStructures(ctx context.Context, db runReader, periodID string) (rankedStructures, error) {
+	rows, err := db.Query(ctx, getRankStructuresSQL, periodID)
+	if err != nil {
+		return nil, fmt.Errorf("get the structures ranked for period %q: %w", periodID, err)
+	}
+	recorded := rankedStructures{}
+	var planID uuid.UUID
+	var used rankedStructure
+	_, err = pgx.ForEachRow(rows, []any{&planID, &used.SavedID, &used.InLatest}, func() error {
+		recorded[config.PlanStructureID(planID.String())] = used
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get the structures ranked for period %q: %w", periodID, err)
+	}
+	return recorded, nil
 }
 
 // qualificationHistoryCopySource is a pgx.CopyFromSource over a slice of

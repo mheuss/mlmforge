@@ -12,7 +12,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Valid digests for tests. plan_hash must be "sha256:" plus exactly 64 hex
@@ -33,7 +36,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -64,25 +67,309 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
-	// Both implementations validate before touching storage, so malformed
-	// input fails the same way in memory as it would against the table CHECK.
+	t.Run("a run's structures and choices read back in plan structure ID order", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		in := dropsAndKeeps(t)
+		id, err := s.CreateRun(ctx, "2026-01", in)
+		require.NoError(t, err)
+
+		for range 2 {
+			got, err := s.GetRunStructures(ctx, id)
+
+			require.NoError(t, err)
+			require.Len(t, got, 2)
+			assert.Equal(t, pairsOn(firstPlanID, "Pairs", secondTree), got[0].ResolvedStructure)
+			assert.Equal(t, pairsOn(secondPlanID, "Old pairs", firstTree), got[1].ResolvedStructure)
+			assert.Equal(t, []CarryChoice{CarryKeep, CarryDrop}, []CarryChoice{got[0].Carry.Choice, got[1].Carry.Choice})
+			unused, dropped := carriedOn(firstTree), carriedOn(firstTree)
+			delete(unused.Legs, firstPosition)
+			dropped.PlanStructureID, dropped.Name = secondPlanID, "Old pairs"
+			assertSameCarryForward(t, []CarriedVolume{got[0].Carry.NotUsed, got[1].Carry.NotUsed}, []CarriedVolume{unused, dropped})
+			// Neither change may reach the store.
+			got[1].Carry.NotUsed.Legs[firstPosition] = legs("99", "99")
+			in.Carry.decided[secondPlanID].NotUsed.Legs[firstPosition] = legs("99", "99")
+		}
+	})
+
+	t.Run("a run with nothing to choose records no choice", func(t *testing.T) {
+		s := newStore(t)
+		id, err := s.CreateRun(context.Background(), "2026-01", runWith(validHash))
+		require.NoError(t, err)
+
+		got, err := s.GetRunStructures(context.Background(), id)
+
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+		for _, row := range got {
+			assert.Nil(t, row.Carry, row.Name)
+		}
+	})
+
+	t.Run("GetRunStructures on an unknown id returns RunNotFoundError", func(t *testing.T) {
+		_, err := newStore(t).GetRunStructures(context.Background(), uuid.New())
+
+		var notFound *RunNotFoundError
+		assert.ErrorAs(t, err, &notFound)
+	})
+
+	t.Run("LatestRun returns the period's newest run, voided or not", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		none, err := s.LatestRun(ctx, "2026-01")
+		require.NoError(t, err)
+		require.Nil(t, none)
+		first, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
+		require.NoError(t, err)
+		second, err := s.ReplaceRun(ctx, first, runWith(otherHash))
+		require.NoError(t, err)
+		_, err = s.CreateRun(ctx, "2026-02", runWith(validHash))
+		require.NoError(t, err)
+		require.NoError(t, s.VoidRun(ctx, second))
+
+		got, err := s.LatestRun(ctx, "2026-01")
+
+		require.NoError(t, err)
+		assert.Equal(t, second, got.ID)
+		assert.Equal(t, RunStatusVoided, got.Status)
+		old, err := s.GetRun(ctx, first)
+		require.NoError(t, err)
+		assert.Greater(t, got.RunNumber, old.RunNumber)
+	})
+
+	t.Run("a run with no structures is refused, and ReplaceRun leaves the old run alone", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		empty := RunInputs{PlanHash: validHash}
+		_, err := s.CreateRun(ctx, "2026-01", empty)
+		require.ErrorContains(t, err, "the set of structures is empty")
+		old, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
+		require.NoError(t, err)
+
+		_, err = s.ReplaceRun(ctx, old, empty)
+
+		require.ErrorContains(t, err, "the set of structures is empty")
+		active, err := s.GetActiveRun(ctx, "2026-01")
+		require.NoError(t, err)
+		assert.Equal(t, old, active.ID)
+	})
+
+	t.Run("a run on another saved structure than before is refused until accepted", func(t *testing.T) {
+		on := func(saved uuid.UUID) RunInputs {
+			return runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", saved)))
+		}
+		accepted := func(in RunInputs) RunInputs {
+			in.AcceptChangedStructures = true
+			return in
+		}
+		for name, voidFirst := range map[string]bool{"ReplaceRun": false, "CreateRun after a void": true} {
+			t.Run(name, func(t *testing.T) {
+				s := newStore(t)
+				ctx := context.Background()
+				latest, err := s.CreateRun(ctx, "2026-01", on(firstTree))
+				require.NoError(t, err)
+				rerun := func(in RunInputs) (uuid.UUID, error) {
+					if voidFirst {
+						require.NoError(t, s.VoidRun(ctx, latest))
+						return s.CreateRun(ctx, "2026-01", in)
+					}
+					return s.ReplaceRun(ctx, latest, in)
+				}
+
+				_, err = rerun(on(secondTree))
+
+				assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: latest, Changes: []SavedStructureChange{
+					{PlanID: firstPlanID, Name: "Pairs", RunID: latest, Before: firstTree, Now: secondTree}}}, err)
+				active, err := s.GetActiveRun(ctx, "2026-01")
+				require.NoError(t, err)
+				assert.Equal(t, voidFirst, active == nil, "a refusal changes no run")
+
+				first := latest
+				latest, err = rerun(accepted(on(secondTree)))
+				require.NoError(t, err)
+				for run, saved := range map[uuid.UUID]uuid.UUID{first: firstTree, latest: secondTree} {
+					rows, err := s.GetRunStructures(ctx, run)
+					require.NoError(t, err)
+					require.Len(t, rows, 1)
+					assert.Equal(t, saved, rows[0].SavedID, "each run keeps its own record")
+				}
+				_, err = rerun(on(secondTree))
+				assert.NoError(t, err, "the accepted run is now the last use")
+			})
+		}
+	})
+
+	t.Run("a rerun may add and remove structures", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		first, err := s.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", firstTree), pairsOn(planIDOf("removed"), "Removed", firstTree))))
+		require.NoError(t, err)
+
+		_, err = s.ReplaceRun(ctx, first, runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", firstTree), pairsOn(secondPlanID, "New", secondTree))))
+
+		assert.NoError(t, err)
+	})
+
+	t.Run("a structure that comes back is compared with the run that last used it", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		both := func(saved uuid.UUID) RunInputs {
+			return runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", saved), pairsOn(secondPlanID, "More pairs", firstTree)))
+		}
+		_, err := s.CreateRun(ctx, "2026-02", both(secondTree))
+		require.NoError(t, err)
+		none, err := s.LastUses(ctx, "2026-01")
+		require.NoError(t, err)
+		assert.Empty(t, none)
+		first, err := s.CreateRun(ctx, "2026-01", both(firstTree))
+		require.NoError(t, err)
+		second, err := s.ReplaceRun(ctx, first, runOf(validHash, runOn(t, pairsOn(secondPlanID, "More pairs", firstTree))))
+		require.NoError(t, err)
+		uses, err := s.LastUses(ctx, "2026-01")
+		require.NoError(t, err)
+		assert.Equal(t, StructureUses{firstPlanID: {RunID: first, SavedID: firstTree}, secondPlanID: {RunID: second, SavedID: firstTree}}, uses)
+
+		_, err = s.ReplaceRun(ctx, second, both(secondTree))
+
+		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: second, Changes: []SavedStructureChange{
+			{PlanID: firstPlanID, Name: "Pairs", RunID: first, Before: firstTree, Now: secondTree}}}, err)
+
+		accepted := both(secondTree)
+		accepted.AcceptChangedStructures = true
+		third, err := s.ReplaceRun(ctx, second, accepted)
+		require.NoError(t, err)
+		_, err = s.ReplaceRun(ctx, third, both(firstTree))
+		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: third, Changes: []SavedStructureChange{
+			{PlanID: firstPlanID, Name: "Pairs", RunID: third, Before: secondTree, Now: firstTree}}}, err)
+		_, err = s.ReplaceRun(ctx, third, both(secondTree))
+		assert.NoError(t, err)
+	})
+
+	t.Run("a run that only dropped a structure's volume did not use it", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		first, err := s.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", secondTree), pairsOn(secondPlanID, "Old pairs", secondTree))))
+		require.NoError(t, err)
+		second, err := s.ReplaceRun(ctx, first, dropsAndKeeps(t))
+		require.NoError(t, err)
+
+		_, err = s.ReplaceRun(ctx, second, runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", secondTree), pairsOn(secondPlanID, "Old pairs", firstTree))))
+
+		assert.Equal(t, &StructuresChangedError{PeriodID: "2026-01", RunID: second, Changes: []SavedStructureChange{
+			{PlanID: secondPlanID, Name: "Old pairs", RunID: first, Before: secondTree, Now: firstTree}}}, err)
+	})
+
+	t.Run("a period with an active run reports that run before any changed structure", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		_, err := s.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", firstTree))))
+		require.NoError(t, err)
+
+		_, err = s.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", secondTree))))
+
+		var live *LiveRunExistsError
+		assert.ErrorAs(t, err, &live)
+	})
+
+	t.Run("NameMoves gives a name that has another ID than in the run before", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		pairsAs := func(id config.PlanStructureID, name string) RunInputs {
+			return runOf(validHash, runOn(t, pairsOn(id, name, firstTree), pairsOn(planIDOf("Team"), "Team", firstTree)))
+		}
+		create := func(period string, in RunInputs) uuid.UUID {
+			id, err := s.CreateRun(ctx, period, in)
+			require.NoError(t, err)
+			return id
+		}
+		replace := func(old uuid.UUID, in RunInputs) uuid.UUID {
+			id, err := s.ReplaceRun(ctx, old, in)
+			require.NoError(t, err)
+			return id
+		}
+		january := create("2026-01", pairsAs(firstPlanID, "Pairs"))
+		february := create("2026-02", pairsAs(secondPlanID, "Pairs"))
+		januaryAgain := replace(january, pairsAs(firstPlanID, "Pairs"))
+		renamed := replace(february, pairsAs(secondPlanID, "New name"))
+		back := replace(renamed, pairsAs(firstPlanID, "Pairs"))
+		moved := []NameMove{{Name: "Pairs", RunID: january, Before: firstPlanID, Now: secondPlanID}}
+		for name, tc := range map[string]struct {
+			run  uuid.UUID
+			want []NameMove
+		}{
+			"the first run": {january, nil},
+			"a period's first run, after another period": {february, moved},
+			"a rerun, compared with its own period":      {januaryAgain, nil},
+			"a new name for the same ID":                 {renamed, nil},
+			"a name the previous run did not have":       {back, nil},
+		} {
+			t.Run(name, func(t *testing.T) {
+				got, err := s.NameMoves(ctx, tc.run)
+
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
+		_, err := s.NameMoves(ctx, uuid.New())
+		var notFound *RunNotFoundError
+		assert.ErrorAs(t, err, &notFound)
+	})
+
+	t.Run("NameMoves compares a period's first run with the run created last", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		var before, last uuid.UUID
+		for _, r := range []struct {
+			period string
+			pairs  config.PlanStructureID
+		}{{"2026-01", firstPlanID}, {"2025-12", secondPlanID}, {"2026-02", planIDOf("new")}} {
+			var err error
+			before = last
+			last, err = s.CreateRun(ctx, r.period, runOf(validHash, runOn(t, pairsOn(r.pairs, "Pairs", firstTree))))
+			require.NoError(t, err)
+		}
+
+		got, err := s.NameMoves(ctx, last)
+
+		require.NoError(t, err)
+		assert.Equal(t, []NameMove{{Name: "Pairs", RunID: before, Before: secondPlanID, Now: planIDOf("new")}}, got)
+	})
+
+	t.Run("NameMoves skips the name of a removed structure", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		_, err := s.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
+		require.NoError(t, err)
+		id, err := s.CreateRun(ctx, "2026-02", runOf(validHash, runOn(t, pairsOn(planIDOf("new"), "Old pairs", firstTree))))
+		require.NoError(t, err)
+
+		got, err := s.NameMoves(ctx, id)
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
 	t.Run("CreateRun rejects malformed input", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 
-		if _, err := s.CreateRun(ctx, "", validHash); err == nil {
+		if _, err := s.CreateRun(ctx, "", runWith(validHash)); err == nil {
 			t.Fatal("an empty period should be rejected")
 		}
-		if _, err := s.CreateRun(ctx, "2026-01", "sha256:anything"); err == nil {
+		if _, err := s.CreateRun(ctx, "2026-01", runWith("sha256:anything")); err == nil {
 			t.Fatal("a malformed plan hash should be rejected")
 		}
 		// TEXT cannot hold these, so Postgres rejects with SQLSTATE 22021.
 		// period_id is caller-supplied, so a memory store accepting them
 		// would diverge on input a caller can actually produce.
-		if _, err := s.CreateRun(ctx, "2026\x0001", validHash); err == nil {
+		if _, err := s.CreateRun(ctx, "2026\x0001", runWith(validHash)); err == nil {
 			t.Fatal("a NUL byte in the period should be rejected")
 		}
-		if _, err := s.CreateRun(ctx, "2026\xff01", validHash); err == nil {
+		if _, err := s.CreateRun(ctx, "2026\xff01", runWith(validHash)); err == nil {
 			t.Fatal("invalid UTF-8 in the period should be rejected")
 		}
 	})
@@ -91,11 +378,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		first, err := s.CreateRun(ctx, "2026-01", validHash)
+		first, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("first CreateRun: %v", err)
 		}
-		_, err = s.CreateRun(ctx, "2026-01", otherHash)
+		_, err = s.CreateRun(ctx, "2026-01", runWith(otherHash))
 		var target *LiveRunExistsError
 		if !errors.As(err, &target) {
 			t.Fatalf("want *LiveRunExistsError, got %v", err)
@@ -111,14 +398,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		first, err := s.CreateRun(ctx, "2026-01", validHash)
+		first, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		if err := s.CompleteRun(ctx, first, nil); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}
-		_, err = s.CreateRun(ctx, "2026-01", otherHash)
+		_, err = s.CreateRun(ctx, "2026-01", runWith(otherHash))
 		var target *LiveRunExistsError
 		if !errors.As(err, &target) {
 			t.Fatalf("want *LiveRunExistsError, got %v", err)
@@ -129,10 +416,10 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		if _, err := s.CreateRun(ctx, "2026-01", validHash); err != nil {
+		if _, err := s.CreateRun(ctx, "2026-01", runWith(validHash)); err != nil {
 			t.Fatalf("first: %v", err)
 		}
-		if _, err := s.CreateRun(ctx, "2026-02", validHash); err != nil {
+		if _, err := s.CreateRun(ctx, "2026-02", runWith(validHash)); err != nil {
 			t.Fatalf("second period should be allowed, got: %v", err)
 		}
 	})
@@ -141,7 +428,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -166,7 +453,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -194,88 +481,128 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
-	// BR7. Both carry-over shapes the calculators actually produce must
-	// survive the round trip with their numbers intact: binary leg volumes
-	// from CalculateBinaryPairing, and board cycle counts from
-	// CalculateBoardCommissions.
-	//
-	// Assert on parsed values, never on raw bytes. Postgres normalizes JSONB
-	// on write — key order is not preserved and 120.0 comes back as 120 —
-	// while the memory store hands back the exact bytes it was given. A
-	// byte-equality assertion would pass in memory and fail against Postgres,
-	// which is the opposite of what this suite is for.
+	// Compare parsed values, never raw bytes. A store may normalize the JSON on
+	// write.
 	t.Run("CompleteRun round-trips carry-forward values", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
+		require.NoError(t, err)
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
-		if err != nil {
-			t.Fatalf("CreateRun: %v", err)
-		}
-		cf := []byte(`{
-			"v": 1,
-			"structures": {
-				"primary-binary": {
-					"kind": "binary_legs",
-					"carry": {"11111111-1111-1111-1111-111111111111": {"left": 120.0, "right": 80.5}}
-				},
-				"leader-board": {
-					"kind": "board_cycles",
-					"counts": {"22222222-2222-2222-2222-222222222222": 3}
-				}
-			}
-		}`)
-		if err := s.CompleteRun(ctx, id, cf); err != nil {
-			t.Fatalf("CompleteRun: %v", err)
-		}
+		require.NoError(t, s.CompleteRun(ctx, id, carriedByRunWith(t)))
+
 		run, err := s.GetRun(ctx, id)
-		if err != nil {
-			t.Fatalf("GetRun: %v", err)
-		}
-		if len(run.CarryForward) == 0 {
-			t.Fatal("CarryForward should round-trip")
-		}
+		require.NoError(t, err)
+		got, err := ParseCarryForward(run.CarryForward)
+		require.NoError(t, err)
+		want, err := ParseCarryForward(carriedByRunWith(t))
+		require.NoError(t, err)
+		require.Len(t, want, 1)
+		assertSameCarryForward(t, got, want)
+	})
 
-		var got struct {
-			V          int `json:"v"`
-			Structures struct {
-				Binary struct {
-					Kind  string `json:"kind"`
-					Carry map[string]struct {
-						Left  float64 `json:"left"`
-						Right float64 `json:"right"`
-					} `json:"carry"`
-				} `json:"primary-binary"`
-				Board struct {
-					Kind   string         `json:"kind"`
-					Counts map[string]int `json:"counts"`
-				} `json:"leader-board"`
-			} `json:"structures"`
+	t.Run("CompleteRun refuses volume that the run's structures do not account for", func(t *testing.T) {
+		on := func(id config.PlanStructureID, saved uuid.UUID) CarriedVolume {
+			c := carriedOn(saved)
+			c.PlanStructureID = id
+			return c
 		}
-		if err := json.Unmarshal(run.CarryForward, &got); err != nil {
-			t.Fatalf("carry-forward is not readable JSON: %v", err)
+		binary, primary := planIDOf("binary"), planIDOf("primary")
+		named := func(id config.PlanStructureID, name string, saved uuid.UUID) CarriedVolume {
+			c := on(id, saved)
+			c.Name = name
+			return c
 		}
+		oneTree := runOf(validHash, runOn(t, pairsOn(firstPlanID, "Pairs", firstTree), pairsOn(secondPlanID, "Capped", firstTree)))
+		for _, tc := range []struct {
+			name    string
+			run     RunInputs
+			carried []CarriedVolume
+			want    string
+		}{
+			{"on another saved structure", runWith(validHash), []CarriedVolume{on(binary, firstTree)},
+				string(binary) + ": it is on saved structure " + firstTree.String() + ", and the run used " + secondTree.String()},
+			{"for a structure the run did not record", runWith(validHash), []CarriedVolume{on(firstPlanID, secondTree)},
+				string(firstPlanID) + ": the run did not record that plan structure"},
+			{"for a structure the run only dropped volume for", dropsAndKeeps(t), []CarriedVolume{on(secondPlanID, firstTree)},
+				string(secondPlanID) + ": the run recorded only dropped volume for it"},
+			{"for a structure that is not a binary tree", runWith(validHash), []CarriedVolume{on(primary, firstTree)},
+				string(primary) + ": the run used a unilevel_tree for it, want a binary_tree"},
+			{"with the IDs of two structures on one saved tree swapped", oneTree, []CarriedVolume{named(secondPlanID, "Pairs", firstTree), named(firstPlanID, "Capped", firstTree)},
+				string(firstPlanID) + `: it is named "Capped", and the run recorded the name "Pairs"`},
+			{"when only the second of two entries is wrong", dropsAndKeeps(t), []CarriedVolume{on(firstPlanID, secondTree), on(secondPlanID, firstTree)},
+				string(secondPlanID) + ": the run recorded only dropped volume for it"},
+			{"when only the first of two entries is wrong", runWith(validHash), []CarriedVolume{named(binary, "binary", secondTree), on(primary, firstTree)},
+				string(primary) + ": the run used a unilevel_tree for it, want a binary_tree"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s := newStore(t)
+				ctx := context.Background()
+				id, err := s.CreateRun(ctx, "2026-01", tc.run)
+				require.NoError(t, err)
+				carried, err := CarryForwardFrom(tc.carried)
+				require.NoError(t, err)
 
-		if got.V != 1 {
-			t.Fatalf("v = %d, want 1", got.V)
+				err = s.CompleteRun(ctx, id, carried)
+
+				require.ErrorContains(t, err, "complete commission run "+id.String()+": the carried volume of plan structure "+tc.want)
+				run, err := s.GetRun(ctx, id)
+				require.NoError(t, err)
+				assert.Equal(t, RunStatusRunning, run.Status)
+				assert.Nil(t, run.CarryForward)
+				assert.NoError(t, s.CompleteRun(ctx, id, nil), "the run can still be completed")
+			})
 		}
-		legs, ok := got.Structures.Binary.Carry["11111111-1111-1111-1111-111111111111"]
-		if !ok {
-			t.Fatal("binary carry entry missing after round trip")
+	})
+
+	t.Run("CompleteRun accepts volume on the saved structure that a kept choice moved to", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		id, err := s.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
+		require.NoError(t, err)
+		carried, err := CarryForwardFrom([]CarriedVolume{carriedOn(secondTree)})
+		require.NoError(t, err)
+
+		assert.NoError(t, s.CompleteRun(ctx, id, carried))
+	})
+
+	t.Run("CompleteRun refuses a carry-forward it cannot read", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
+		require.NoError(t, err)
+
+		err = s.CompleteRun(ctx, id, json.RawMessage(`{"v":1}`))
+
+		require.ErrorContains(t, err, "complete commission run "+id.String()+": carry_forward: version 1")
+		require.ErrorContains(t, s.CompleteRun(ctx, id, json.RawMessage(`[1,2]`)),
+			"complete commission run "+id.String()+": carry_forward must be a JSON object")
+	})
+
+	t.Run("CompleteRun reports the run's state before a problem with its volume", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		wrong, err := CarryForwardFrom([]CarriedVolume{carriedOn(firstTree)})
+		require.NoError(t, err)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
+		require.NoError(t, err)
+		require.ErrorContains(t, s.CompleteRun(ctx, id, wrong), "did not record", "control: the volume is wrong")
+		require.NoError(t, s.CompleteRun(ctx, id, nil))
+		unknown := uuid.New()
+
+		for _, carried := range []json.RawMessage{wrong, json.RawMessage(`[1,2]`)} {
+			assert.Equal(t, &RunNotFoundError{RunID: unknown}, s.CompleteRun(ctx, unknown, carried))
+			assert.Equal(t, &RunNotRunningError{RunID: id, Status: RunStatusComplete}, s.CompleteRun(ctx, id, carried))
 		}
-		if legs.Left != 120.0 || legs.Right != 80.5 {
-			t.Fatalf("legs = %+v, want left 120 and right 80.5", legs)
-		}
-		if got.Structures.Board.Counts["22222222-2222-2222-2222-222222222222"] != 3 {
-			t.Fatalf("board counts = %v, want 3", got.Structures.Board.Counts)
-		}
+		require.NoError(t, s.VoidRun(ctx, id))
+		assert.Equal(t, &RunNotRunningError{RunID: id, Status: RunStatusVoided}, s.CompleteRun(ctx, id, wrong))
 	})
 
 	t.Run("CompleteRun accepts a nil carry-forward", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -298,14 +625,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.CompleteRun(ctx, oldID, json.RawMessage(`{"v":1}`)); err != nil {
+		if err := s.CompleteRun(ctx, oldID, carriedByRunWith(t)); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}
-		newID, err := s.ReplaceRun(ctx, oldID, otherHash)
+		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		if err != nil {
 			t.Fatalf("ReplaceRun: %v", err)
 		}
@@ -343,15 +670,13 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		if *again.SupersededBy != newID {
 			t.Errorf("SupersededBy = %v, want %s; it is aliased to store state", again.SupersededBy, newID)
 		}
-		// Parsed, not byte-compared. Postgres normalizes JSONB on read —
-		// `{"v":1}` comes back as `{"v": 1}` — so a byte assertion here would
-		// pass in memory and fail against the real store, which is the exact
-		// divergence this suite exists to catch.
+		// Parsed, not byte-compared. Postgres normalizes JSONB on read, so
+		// `{"v":2}` comes back as `{"v": 2}`.
 		var parsed map[string]any
 		if err := json.Unmarshal(again.CarryForward, &parsed); err != nil {
 			t.Fatalf("stored carry-forward is not readable JSON: %v", err)
 		}
-		if parsed["v"] != float64(1) {
+		if parsed["v"] != float64(2) {
 			t.Errorf("CarryForward = %s, want key \"v\"; it is aliased to store state", again.CarryForward)
 		}
 	})
@@ -363,11 +688,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		cf := json.RawMessage(`{"v":1}`)
+		cf := carriedByRunWith(t)
 		if err := s.CompleteRun(ctx, id, cf); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}
@@ -395,7 +720,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -415,7 +740,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -437,9 +762,8 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
-	// BR2 and NFR5. The guarantee is supposed to come from the database, not
-	// from an application check, so it has to hold under real concurrency.
-	// Sequential calls would pass even with a naive read-then-write.
+	// BR2 and NFR5. Sequential calls would pass even with a naive
+	// read-then-write.
 	t.Run("concurrent CreateRun yields exactly one winner", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
@@ -453,7 +777,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		for i := 0; i < racers; i++ {
 			go func(i int) {
 				defer wg.Done()
-				ids[i], errs[i] = s.CreateRun(ctx, "2026-01", validHash)
+				ids[i], errs[i] = s.CreateRun(ctx, "2026-01", runWith(validHash))
 			}(i)
 		}
 		wg.Wait()
@@ -493,7 +817,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -514,7 +838,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -546,7 +870,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -571,14 +895,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		id, err := s.CreateRun(ctx, "2026-01", validHash)
+		id, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		if err := s.VoidRun(ctx, id); err != nil {
 			t.Fatalf("VoidRun: %v", err)
 		}
-		if _, err := s.CreateRun(ctx, "2026-01", otherHash); err != nil {
+		if _, err := s.CreateRun(ctx, "2026-01", runWith(otherHash)); err != nil {
 			t.Fatalf("CreateRun after voiding should succeed, got: %v", err)
 		}
 		active, err := s.GetActiveRun(ctx, "2026-01")
@@ -594,14 +918,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		if err := s.CompleteRun(ctx, oldID, nil); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}
-		newID, err := s.ReplaceRun(ctx, oldID, otherHash)
+		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		if err != nil {
 			t.Fatalf("ReplaceRun: %v", err)
 		}
@@ -649,11 +973,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		newID, err := s.ReplaceRun(ctx, oldID, otherHash)
+		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		if err != nil {
 			t.Fatalf("ReplaceRun: %v", err)
 		}
@@ -675,14 +999,12 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
-	// The one-active-run invariant under a real race. Sequential cases would
-	// pass even without the row lock that actually enforces it: drop
-	// FOR UPDATE and this is the only case that notices.
+	// The one-active-run invariant under a real race.
 	t.Run("concurrent ReplaceRun yields exactly one winner", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -695,7 +1017,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		for i := 0; i < racers; i++ {
 			go func(i int) {
 				defer wg.Done()
-				ids[i], errs[i] = s.ReplaceRun(ctx, oldID, otherHash)
+				ids[i], errs[i] = s.ReplaceRun(ctx, oldID, runWith(otherHash))
 			}(i)
 		}
 		wg.Wait()
@@ -739,11 +1061,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if _, err := s.ReplaceRun(ctx, oldID, otherHash); err != nil {
+		if _, err := s.ReplaceRun(ctx, oldID, runWith(otherHash)); err != nil {
 			t.Fatalf("ReplaceRun on a running run should succeed, got: %v", err)
 		}
 	})
@@ -755,14 +1077,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		if err := s.VoidRun(ctx, oldID); err != nil {
 			t.Fatalf("VoidRun: %v", err)
 		}
-		_, err = s.ReplaceRun(ctx, oldID, otherHash)
+		_, err = s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		var target *RunNotRunningError
 		if !errors.As(err, &target) {
 			t.Fatalf("want *RunNotRunningError, got %v", err)
@@ -785,11 +1107,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if _, err := s.ReplaceRun(ctx, oldID, "sha256:anything"); err == nil {
+		if _, err := s.ReplaceRun(ctx, oldID, runWith("sha256:anything")); err == nil {
 			t.Fatal("a malformed plan hash should be rejected")
 		}
 		old, err := s.GetRun(ctx, oldID)
@@ -810,7 +1132,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 
 	t.Run("ReplaceRun on an unknown id returns RunNotFoundError", func(t *testing.T) {
 		s := newStore(t)
-		_, err := s.ReplaceRun(context.Background(), uuid.New(), otherHash)
+		_, err := s.ReplaceRun(context.Background(), uuid.New(), runWith(otherHash))
 		var target *RunNotFoundError
 		if !errors.As(err, &target) {
 			t.Fatalf("want *RunNotFoundError, got %v", err)
@@ -823,7 +1145,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 	// opening its transaction, so the hash error is the one both must give.
 	t.Run("ReplaceRun rejects a bad hash before an unknown id", func(t *testing.T) {
 		s := newStore(t)
-		_, err := s.ReplaceRun(context.Background(), uuid.New(), "sha256:anything")
+		_, err := s.ReplaceRun(context.Background(), uuid.New(), runWith("sha256:anything"))
 		if err == nil {
 			t.Fatal("expected an error")
 		}
@@ -841,7 +1163,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -850,7 +1172,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			{EarnerID: a, DollarAmount: dec.MustParse("10.5"), Detail: []byte(`{"v":1,"level":1}`)},
 			{EarnerID: b, DollarAmount: dec.MustParse("20.25"), Detail: []byte(`{"v":1,"level":2}`)},
 		}
-		if err := s.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			t.Fatalf("SaveResults: %v", err)
 		}
 		got, err := s.GetResults(ctx, runID)
@@ -867,7 +1189,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			t.Fatalf("amounts = %v, %v", got[0].DollarAmount, got[1].DollarAmount)
 		}
 		if got[0].RunID != runID || got[0].Structure != "primary" {
-			t.Fatalf("run id and structure should be stamped from the call, got %+v", got[0])
+			t.Fatalf("want the run id from the call and the structure name from the run's record, got %+v", got[0])
 		}
 		if got[0].ID == 0 || got[1].ID <= got[0].ID {
 			t.Fatalf("ids should be assigned and increasing, got %d and %d", got[0].ID, got[1].ID)
@@ -878,14 +1200,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		in := []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("12345678901234567.89"), Detail: []byte(`{"v":1}`)},
 		}
-		if err := s.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			t.Fatalf("SaveResults: %v", err)
 		}
 		got, err := s.GetResults(ctx, runID)
@@ -904,11 +1226,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(
 				`{"v":1,"level":3,"rate":0.05,"compressed":true,"source":"11111111-1111-1111-1111-111111111111"}`)},
 		}); err != nil {
@@ -938,17 +1260,17 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		in := []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)},
 		}
-		if err := s.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			t.Fatalf("first SaveResults: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			t.Fatalf("retry SaveResults: %v", err)
 		}
 		got, err := s.GetResults(ctx, runID)
@@ -964,20 +1286,20 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		one := []CommissionResultInput{{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}}
 		two := []CommissionResultInput{{EarnerID: uuid.New(), DollarAmount: dec.MustParse("2"), Detail: []byte(`{"v":1}`)}}
-		if err := s.SaveResults(ctx, runID, "unilevel", one); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("unilevel"), one); err != nil {
 			t.Fatalf("SaveResults unilevel: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "binary", two); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("binary"), two); err != nil {
 			t.Fatalf("SaveResults binary: %v", err)
 		}
 		// Replacing one structure must not touch the other.
-		if err := s.SaveResults(ctx, runID, "unilevel", one); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("unilevel"), one); err != nil {
 			t.Fatalf("replace unilevel: %v", err)
 		}
 		got, err := s.GetResults(ctx, runID)
@@ -1010,19 +1332,62 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 	})
 
+	t.Run("two plan structures on one tree keep their own rows, even with one name", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		runID, err := s.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t,
+			pairsOn(firstPlanID, "Pairs", firstTree), pairsOn(secondPlanID, "Pairs", firstTree))))
+		require.NoError(t, err)
+		earner := uuid.New()
+		one := func(amount string) []CommissionResultInput {
+			return []CommissionResultInput{{EarnerID: earner, DollarAmount: dec.MustParse(amount), Detail: []byte(`{"v":1}`)}}
+		}
+		require.NoError(t, s.SaveResults(ctx, runID, firstPlanID, one("1")))
+		require.NoError(t, s.SaveResults(ctx, runID, secondPlanID, one("2")))
+
+		require.NoError(t, s.SaveResults(ctx, runID, firstPlanID, one("3")))
+
+		require.NoError(t, s.CompleteRun(ctx, runID, nil))
+		stored, err := s.GetResults(ctx, runID)
+		require.NoError(t, err)
+		live, err := s.GetLiveResults(ctx, "2026-01")
+		require.NoError(t, err)
+		for _, rows := range [][]CommissionResult{stored, live} {
+			amounts := map[config.PlanStructureID]string{}
+			for _, r := range rows {
+				amounts[r.PlanStructureID] = r.DollarAmount.String()
+				assert.Equal(t, "Pairs", r.Structure)
+			}
+			assert.Len(t, rows, 2)
+			assert.Equal(t, map[config.PlanStructureID]string{firstPlanID: "3", secondPlanID: "2"}, amounts)
+		}
+	})
+
+	t.Run("SaveResults refuses a structure the run records only dropped volume for", func(t *testing.T) {
+		s := newStore(t)
+		ctx := context.Background()
+		runID, err := s.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
+		require.NoError(t, err)
+		require.NoError(t, s.SaveResults(ctx, runID, firstPlanID, nil), "control")
+
+		err = s.SaveResults(ctx, runID, secondPlanID, nil)
+
+		assert.ErrorContains(t, err, "commission results: run "+runID.String()+" records only dropped volume for plan structure "+string(secondPlanID))
+	})
+
 	t.Run("SaveResults with an empty slice clears that structure", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		in := []CommissionResultInput{{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}}
-		if err := s.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			t.Fatalf("SaveResults: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", nil); err != nil {
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), nil); err != nil {
 			t.Fatalf("SaveResults empty: %v", err)
 		}
 		got, err := s.GetResults(ctx, runID)
@@ -1038,14 +1403,14 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		if err := s.CompleteRun(ctx, runID, nil); err != nil {
 			t.Fatalf("CompleteRun: %v", err)
 		}
-		err = s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		err = s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)},
 		})
 		var target *RunNotRunningError
@@ -1056,7 +1421,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 
 	t.Run("SaveResults on an unknown run returns RunNotFoundError", func(t *testing.T) {
 		s := newStore(t)
-		err := s.SaveResults(context.Background(), uuid.New(), "primary",
+		err := s.SaveResults(context.Background(), uuid.New(), planIDOf("primary"),
 			[]CommissionResultInput{{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}})
 		var target *RunNotFoundError
 		if !errors.As(err, &target) {
@@ -1077,11 +1442,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults: %v", err)
@@ -1108,11 +1473,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("7"), Detail: []byte(`{"v":1}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults: %v", err)
@@ -1133,11 +1498,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("7"), Detail: []byte(`{"v":1}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults: %v", err)
@@ -1172,11 +1537,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, oldID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, oldID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("7"), Detail: []byte(`{"v":1}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults old: %v", err)
@@ -1185,11 +1550,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			t.Fatalf("CompleteRun old: %v", err)
 		}
 
-		newID, err := s.ReplaceRun(ctx, oldID, otherHash)
+		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		if err != nil {
 			t.Fatalf("ReplaceRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, newID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, newID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("9"), Detail: []byte(`{"v":1}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults new: %v", err)
@@ -1248,11 +1613,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			return out
 		}
 
-		oldID, err := s.CreateRun(ctx, "2026-01", validHash)
+		oldID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, oldID, "primary", rows(dec.MustParse("7"))); err != nil {
+		if err := s.SaveResults(ctx, oldID, planIDOf("primary"), rows(dec.MustParse("7"))); err != nil {
 			t.Fatalf("SaveResults old: %v", err)
 		}
 		if err := s.CompleteRun(ctx, oldID, nil); err != nil {
@@ -1334,11 +1699,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		}
 
 		started.Wait()
-		newID, err := s.ReplaceRun(ctx, oldID, otherHash)
+		newID, err := s.ReplaceRun(ctx, oldID, runWith(otherHash))
 		if err != nil {
 			report("ReplaceRun: %v", err)
 		} else {
-			if err := s.SaveResults(ctx, newID, "primary", rows(dec.MustParse("9"))); err != nil {
+			if err := s.SaveResults(ctx, newID, planIDOf("primary"), rows(dec.MustParse("9"))); err != nil {
 				report("SaveResults new: %v", err)
 			}
 			if err := s.CompleteRun(ctx, newID, nil); err != nil {
@@ -1392,7 +1757,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 			t.Errorf("GetLiveResults on an unknown period = %#v, want nil", got)
 		}
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -1411,33 +1776,26 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		cases := []struct {
 			name      string
-			structure string
+			structure config.PlanStructureID
 			input     []CommissionResultInput
 		}{
-			{"empty structure", "", nil},
-			{"nil earner id", "primary", []CommissionResultInput{
+			{"empty plan structure ID", "", nil},
+			{"a name in place of the ID", "primary", nil},
+			{"a plan structure the run did not record", planIDOf("matrix"), nil},
+			{"nil earner id", planIDOf("primary"), []CommissionResultInput{
 				{EarnerID: uuid.Nil, DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}}},
-			{"array detail", "primary", []CommissionResultInput{
+			{"array detail", planIDOf("primary"), []CommissionResultInput{
 				{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`[1,2]`)}}},
-			{"JSON null detail", "primary", []CommissionResultInput{
+			{"JSON null detail", planIDOf("primary"), []CommissionResultInput{
 				{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`null`)}}},
-			{"nil detail", "primary", []CommissionResultInput{
+			{"nil detail", planIDOf("primary"), []CommissionResultInput{
 				{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: nil}}},
-			// TEXT cannot hold a NUL byte — Postgres rejects it with
-			// "invalid byte sequence for encoding UTF8". Structure names come
-			// from plan config, where the schema only requires minLength 1,
-			// so a memory store that accepted this would diverge on real
-			// input rather than on a contrived one.
-			{"NUL in structure", "pri\x00mary", []CommissionResultInput{
-				{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}}},
-			{"invalid UTF-8 in structure", "pri\xffmary", []CommissionResultInput{
-				{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)}}},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1462,11 +1820,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)},
 			{EarnerID: uuid.Nil, DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1}`)},
 		}); err == nil {
@@ -1488,12 +1846,12 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
 		detail := []byte(`{"v":1,"level":3}`)
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: detail},
 		}); err != nil {
 			t.Fatalf("SaveResults: %v", err)
@@ -1524,11 +1882,11 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		s := newStore(t)
 		ctx := context.Background()
 
-		runID, err := s.CreateRun(ctx, "2026-01", validHash)
+		runID, err := s.CreateRun(ctx, "2026-01", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := s.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+		if err := s.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 			{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: []byte(`{"v":1,"level":3}`)},
 		}); err != nil {
 			t.Fatalf("SaveResults: %v", err)

@@ -2,6 +2,8 @@ package networkengine
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
@@ -71,6 +73,15 @@ func (r ResolvedStructures) resolve(op string, id config.PlanStructureID) (Resol
 		return ResolvedStructure{}, fmt.Errorf("%s: no resolved structure has the plan structure ID %q", op, id)
 	}
 	return s, nil
+}
+
+// sorted returns the entries in plan structure ID order.
+func (r ResolvedStructures) sorted() []ResolvedStructure {
+	entries := make([]ResolvedStructure, 0, len(r.byPlanID))
+	for _, id := range slices.Sorted(maps.Keys(r.byPlanID)) {
+		entries = append(entries, r.byPlanID[id])
+	}
+	return entries
 }
 
 // savedIDs maps each plan structure ID to its saved structure. It is never nil.

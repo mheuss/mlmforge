@@ -534,6 +534,26 @@ exist. Queue on a row that keeps matching. Then read the active row in a second
 statement. That statement sees what the first caller committed. Pin READ
 COMMITTED for both. Under REPEATABLE READ the waiting statement raises `40001`.
 
+## Lock a key that has no row yet
+
+MLM-774, 2026-12-24.
+
+`FOR UPDATE` cannot lock a row that does not exist. Two callers can both see
+that a period has no run. `lockPeriod` closes that gap. It takes
+`pg_advisory_xact_lock(namespace, key)`. Call it before you read the period's
+runs. The lock ends with the transaction. `ReplaceRun` has to read the old run's
+`period_id` first. That value never changes.
+
+- Give each kind of lock its own namespace, so that it waits only for its own
+  kind.
+- The key is a 32-bit hash. Two periods can share one. Then they wait for each
+  other and nothing else happens.
+- Pin READ COMMITTED. Under REPEATABLE READ the statement that waits for the lock
+  also fixes the snapshot. The next read would miss what the first caller
+  committed.
+- Take the advisory lock before any row lock. A caller that takes them in the other
+  order can deadlock with this one.
+
 ## A test of an isolation pin needs a pool that defaults to the other level
 
 HEU-1113, 2026-11-25.

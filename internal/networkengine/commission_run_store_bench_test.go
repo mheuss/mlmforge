@@ -60,7 +60,7 @@ func BenchmarkSaveResultsOneMillion(b *testing.B) {
 		started := time.Now()
 
 		b.StartTimer()
-		if err := store.SaveResults(ctx, runID, "primary", in); err != nil {
+		if err := store.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 			b.Fatalf("SaveResults: %v", err)
 		}
 		b.StopTimer()
@@ -114,7 +114,7 @@ func BenchmarkSaveResultsOneMillionLiveHeap(b *testing.B) {
 	for range b.N {
 		store, pool, runID := freshBenchRun(b, ctx)
 		mb := measurePeakLiveHeapMB(b, func() {
-			if err := store.SaveResults(ctx, runID, "primary", in); err != nil {
+			if err := store.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 				b.Fatalf("SaveResults: %v", err)
 			}
 		})
@@ -216,7 +216,7 @@ func freshBenchRun(b *testing.B, ctx context.Context) (*PostgresCommissionRunSto
 	b.Helper()
 	pool := pgContainer.NewPool(b)
 	store := NewPostgresCommissionRunStore(pool)
-	runID, err := store.CreateRun(ctx, "2026-01", validHash)
+	runID, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
 	if err != nil {
 		b.Fatalf("CreateRun: %v", err)
 	}

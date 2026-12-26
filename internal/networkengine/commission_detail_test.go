@@ -276,11 +276,11 @@ func TestMappedResultsSurviveTheWritePath(t *testing.T) {
 	}
 	all := []CommissionResultInput{unilevel, binary, board}
 
-	if err := validateResultInputs("primary", all); err != nil {
+	if err := validateResultInputs(planIDOf("primary"), all); err != nil {
 		t.Fatalf("mapper output rejected by the store's validator: %v", err)
 	}
 
-	src := newCommissionResultCopySource(uuid.New(), "primary", all)
+	src := newCommissionResultCopySource(uuid.New(), uuid.New(), "primary", all)
 	for i := range all {
 		if !src.Next() {
 			t.Fatalf("copy source stopped at row %d of %d", i, len(all))
@@ -289,8 +289,8 @@ func TestMappedResultsSurviveTheWritePath(t *testing.T) {
 		if err != nil {
 			t.Fatalf("row %d rejected by the copy source: %v", i, err)
 		}
-		if len(vals) != 5 {
-			t.Fatalf("row %d produced %d values, want 5 columns", i, len(vals))
+		if len(vals) != 6 {
+			t.Fatalf("row %d produced %d values, want 6 columns", i, len(vals))
 		}
 	}
 	if src.Next() {
@@ -323,7 +323,7 @@ func TestNilEarnerIDSurvivesMappingAndIsCaughtByTheStore(t *testing.T) {
 	if got.EarnerID != uuid.Nil {
 		t.Fatalf("EarnerID = %s, want the nil UUID", got.EarnerID)
 	}
-	if err := validateResultInputs("primary", []CommissionResultInput{got}); err == nil {
+	if err := validateResultInputs(planIDOf("primary"), []CommissionResultInput{got}); err == nil {
 		t.Fatal("the store must reject a nil earner id")
 	}
 }

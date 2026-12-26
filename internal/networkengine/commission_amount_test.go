@@ -24,7 +24,7 @@ func TestDollarAmountRoundTripsThroughNumeric(t *testing.T) {
 	store := NewPostgresCommissionRunStore(pgContainer.NewPool(t))
 	ctx := context.Background()
 
-	runID, err := store.CreateRun(ctx, "2026-01", validHash)
+	runID, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
 	if err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestDollarAmountRoundTripsThroughNumeric(t *testing.T) {
 			Detail:       []byte(`{"v":1}`),
 		}
 	}
-	if err := store.SaveResults(ctx, runID, "primary", in); err != nil {
+	if err := store.SaveResults(ctx, runID, planIDOf("primary"), in); err != nil {
 		t.Fatalf("SaveResults: %v", err)
 	}
 
@@ -100,7 +100,7 @@ func TestAFailedWriteLeavesPriorRowsIntact(t *testing.T) {
 	store := NewPostgresCommissionRunStore(pgContainer.NewPool(t))
 	ctx := context.Background()
 
-	runID, err := store.CreateRun(ctx, "2026-01", validHash)
+	runID, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
 	if err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestAFailedWriteLeavesPriorRowsIntact(t *testing.T) {
 		{EarnerID: uuid.New(), DollarAmount: dec.MustParse("10"), Detail: []byte(`{"v":1}`)},
 		{EarnerID: uuid.New(), DollarAmount: dec.MustParse("20"), Detail: []byte(`{"v":1}`)},
 	}
-	if err := store.SaveResults(ctx, runID, "primary", good); err != nil {
+	if err := store.SaveResults(ctx, runID, planIDOf("primary"), good); err != nil {
 		t.Fatalf("seed SaveResults: %v", err)
 	}
 
@@ -122,7 +122,7 @@ func TestAFailedWriteLeavesPriorRowsIntact(t *testing.T) {
 		t.Fatalf("premise broken: Go should accept the lone surrogate, got %v", err)
 	}
 
-	err = store.SaveResults(ctx, runID, "primary", []CommissionResultInput{
+	err = store.SaveResults(ctx, runID, planIDOf("primary"), []CommissionResultInput{
 		{EarnerID: uuid.New(), DollarAmount: dec.MustParse("30"), Detail: poison},
 	})
 	if err == nil {

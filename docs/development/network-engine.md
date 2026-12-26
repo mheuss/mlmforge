@@ -472,16 +472,69 @@ Every member of a tree whose structure a rank above the lowest names must have a
 |---|---|
 | `StructureLinkStore` | Stores links. It has a Postgres twin and a memory twin |
 | `StructureLinker` | Makes and replaces links. It reads the saved structure's kind from its events |
-| `StructureResolver` | Turns a plan into a `ResolvedStructures` |
+| `StructureResolver` | Finds the saved structure for each structure of a plan. `Resolve` reads today's links. `ResolveRecorded` uses the record that the caller passes. `SavedIDs()` of `LastUses` is one such record. A structure the record does not have gets today's link |
 
 **Only `StructureLinker` may write a link. Only `StructureResolver` may build a `ResolvedStructures`.** The guard is `structure_link_guard_test.go`. Its `linkNames` map lists each guarded name with the files that use it. The test fails when another non-test file uses one. It also fails when a listed file stops using its name. It reads Go names. It does not see SQL that writes the table.
 
 - `PlanResolution.ForRun` fails while any structure of the plan did not resolve. Its error is an `*UnresolvedStructuresError`. It lists each one and why.
-- **A pay run never uses `PlanResolution.Linked`.** It returns only what did resolve. Its type is the same as the one `ForRun` returns. A run that skips the missing entries pays the rest and reports no error.
+- **A commission run takes its set from `ForRun`.** It returns a `RunSet`. `RunInputs` and `CarryInputs` take no other type. The guard refuses another non-test file that names its field or writes `RunSet{x}`. It does not see the inner literal of `[]RunSet{{x}}`.
+- **Never pass `PlanResolution.Linked` to a calculation call.** The calls take a `ResolvedStructures`. The compiler allows it. `Linked` returns only what did resolve. A run that skips the missing entries pays the rest and reports no error.
 - Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there.
 - `StructureLinker` knows trees only. To link streamlines or boards, teach its `savedKind` method to read their streams.
 - `ReplaceLink` takes the saved structure the caller expects to replace. When the active link names another, it returns a `*LinkChangedError` with the current link. A repeat of a replacement that landed gets that error too. Its current link then names the new saved structure.
 - `CalculateMatrix` takes the shape `RecordedShape` read. It refuses the shape of any tree but the one the set names.
+
+## What A Commission Run Records
+
+Each run saves which saved structure served each plan structure. `commission_run_structures` holds one row for each. ADR-030 has the decision (MLM-774).
+
+To run a period:
+
+1. Call `ResolveRecorded` with `SavedIDs()` of what the run store's `LastUses` returns for the period. A period with no runs has no uses. It gets today's links. **Resolve once.** Use the same `PlanResolution` for the ranks and the run. The ranks take `Linked()`. The run takes `ForRun()`. Nothing compares the two.
+2. Load the plan and each saved tree of the set into the worker.
+3. Evaluate the period's ranks with `RankDriver.EvaluatePeriod` and `Linked()`. This comes before the calculations. The snapshots of a commission request hold each person's rank.
+4. Read the carried volume of the earlier period's active run with `ParseCarryForward`. `GetActiveRun` returns that run.
+5. Call `PlanCarry`. When it returns a `*CarryChoiceNeededError`, ask a person for each choice it lists. Then call it again with `Choices`. For `keep`, also pass `Held`.
+6. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
+7. Call `NameMoves`. Show a person what it returns. If an ID is wrong, call `VoidRun`, correct the plan and start again.
+8. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
+9. Build one `CarriedVolume` for each binary structure from the `CarryForward` that its calculation returned. Give it the plan structure ID and name, and the saved structure ID from the run's set. Pass them all to `CarryForwardFrom`. Call `CompleteRun` with the result. It refuses an entry whose saved structure or name differs from the run's record.
+
+Five mistakes give a wrong amount and no error:
+
+- **Take carried volume only from a run whose status is `complete`.** `GetActiveRun` also returns a running run, which has no carried volume yet. A voided run still holds its old volume.
+- **Give `CompleteRun` an entry for every binary structure.** A missing entry is not refused. The next period then has no volume for that structure.
+- **Give each entry the `CarryForward` of its own calculation.** Nothing notices when two entries have each other's leg amounts.
+- **Give `Held` every position of the tree.** It maps the saved structure the run will use to that tree's node UUIDs. Volume of a position that is not in the list goes unused.
+- **After a rerun, run each later period that used its carried volume again.** Nothing detects a run that used the old volume.
+
+`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
+
+**A rerun may not change its saved structures unless the caller accepts it.**
+
+`CreateRun` and `ReplaceRun` compare each plan structure with the last run of the period that used it, voided or not. A row that only holds dropped volume is not a use. A difference returns a `*StructuresChangedError` with the run and both UUIDs. A latest run that recorded no structures is refused too. `AcceptChangedStructures` allows both.
+
+- Results and carried volume are keyed by plan structure ID. The `structure` column of `commission_results` holds the name the run recorded.
+- `SaveResults` refuses a plan structure that the run did not record, or recorded only for its dropped volume.
+- `NameMoves` lists each name that has another plan structure ID than in the run before. That is the last earlier run of the same period. A period's first run is compared with the last run made before it, for any period. It gives both IDs and the run it compared with. It is a warning, not a refusal. Someone may have given a renamed structure a new ID by mistake.
+- Call `NameMoves` right after each new run. A voided run counts as the run before. A run made again after a void shows no move that the voided one had.
+- A rerun uses the recorded saved tree as it is now. It does not read the tree as it was at period end (MLM-713).
+- `CreateRun` and `ReplaceRun` lock the period with an advisory lock before they read its earlier runs.
+
+### Carried volume from another saved structure
+
+Carried volume belongs to positions in one tree. The engine ignores volume for a position its tree does not hold. It reports nothing. So `PlanCarry` compares the saved structure of each entry with the one the run uses.
+
+| Case | Allowed choices |
+|---|---|
+| Same saved structure | None needed. The volume is used |
+| Another saved binary tree | `keep` or `drop` |
+| The plan does not have the plan structure, or its saved structure is not a binary tree | `drop` |
+| Every position holds zero | None needed. There is nothing to use |
+
+- `keep` uses the volume of each position that `CarryInputs.Held` lists for the new tree.
+- The run saves the choice and the volume it did not use. That volume never feeds a later period. A rerun of the same period chooses again. Nothing compares the two choices. Read the earlier one with `GetRunStructures`. Show it to the person.
+- `PlanCarry` refuses a choice that no carried volume needs.
 
 ## Contract-Test Harness: `setup_raw` for Byte-Sensitive Fixtures
 
@@ -768,11 +821,39 @@ persisted on the Go side via `QualificationHistoryStore`, behind the opt-in
 
 ### Write semantics
 
-`SaveResult(ctx, periodID, entries)` replaces the period completely. The
+`SaveResult(ctx, periodID, evaluation)` replaces the period completely. The
 Postgres implementation runs `DELETE FROM qualification_history WHERE
 period_id = $1` followed by `pgx.CopyFrom` inside one transaction. This is
 the only correct pattern: per-row UPSERT cannot remove users dropped from a
 re-evaluation, breaking BR5 from the design.
+
+### The recorded structures
+
+`SaveResult` also records the saved structure that each plan structure used, in
+the same transaction. `GetStructures` reads what the latest evaluation used. A
+structure that the latest evaluation left out keeps its row, marked as not used.
+`LastUses` reads those rows too.
+
+`SaveResult` returns a `*StructuresChangedError` when a plan structure would use
+another saved structure than in its last use in the period. It changes nothing.
+`AcceptChangedStructures` in the evaluation allows the change. `EvaluateRanks` sets
+it for the option `AcceptingChangedStructures()`.
+
+To rank a period again on the saved structures it used, pass `SavedIDs()` of this
+store's `LastUses` to `ResolveRecorded`. Accept a change only when a person says
+that the old structure was wrong.
+
+`Backfill` passes one set for all its periods. It stops at the first period that
+used another saved structure. It names that period. Backfill the periods before
+and after a move in separate calls.
+
+When the latest evaluation recorded no structures, the next one that has some is
+refused until the caller accepts it. That holds even when an earlier evaluation
+of the period did record some. The period's current ranks came from the latest
+evaluation. Nothing says which saved structures it used. The store cannot
+tell an evaluation that used none from one saved before migration 000019. A
+period with no ranks is not refused for this. An evaluation that uses no
+structures is not refused either.
 
 ### period_id contract
 
@@ -809,7 +890,8 @@ threshold.
 `EvaluateRanks` returns the engine result and a wrapped store error when
 the worker call succeeded but the store write failed. NFR4 guarantees no
 half-replaced data — prior period rows are intact. The caller can retry
-the store write or surface the failure.
+the store write or surface the failure. A retry does not help with a
+`*StructuresChangedError`. The returned ranks were not saved.
 
 ## Period ID Labels (`internal/period`)
 

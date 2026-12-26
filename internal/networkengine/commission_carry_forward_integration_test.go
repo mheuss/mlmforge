@@ -17,18 +17,19 @@ func TestCarryForwardSurvivesThePostgresStore(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("binary carry reads back as exact decimals", func(t *testing.T) {
-		want := map[string]map[string]LegVolumesDTO{
-			"primary-binary": {
-				"11111111-1111-1111-1111-111111111111": {Left: dec.MustParse("120.0"), Right: dec.MustParse("80.5")},
-				"22222222-2222-2222-2222-222222222222": {Left: dec.MustParse("0.1"), Right: dec.MustParse("1234567.89")},
-			},
-			"idle-binary": {},
-		}
+		idle := carriedAs(map[string]LegVolumesDTO{})
+		idle.PlanStructureID, idle.Name = secondPlanID, "idle"
+		want := []CarriedVolume{carriedAs(map[string]LegVolumesDTO{
+			"11111111-1111-1111-1111-111111111111": {Left: dec.MustParse("120.0"), Right: dec.MustParse("80.5")},
+			"22222222-2222-2222-2222-222222222222": {Left: dec.MustParse("0.1"), Right: dec.MustParse("1234567.89")},
+		}), idle}
 		raw, err := CarryForwardFrom(want)
 		if err != nil {
 			t.Fatalf("CarryForwardFrom: %v", err)
 		}
-		id, err := store.CreateRun(ctx, "2026-01", validHash)
+		id, err := store.CreateRun(ctx, "2026-01", runOf(validHash, runOn(t,
+			pairsOn(want[0].PlanStructureID, want[0].Name, want[0].SavedStructureID),
+			pairsOn(idle.PlanStructureID, idle.Name, idle.SavedStructureID))))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
@@ -44,8 +45,8 @@ func TestCarryForwardSurvivesThePostgresStore(t *testing.T) {
 			t.Fatalf("ParseCarryForward(%s): %v", run.CarryForward, err)
 		}
 		assertSameCarryForward(t, got, want)
-		if got["idle-binary"] == nil {
-			t.Fatalf("idle-binary read back as a nil map from %s, want a non-nil empty map", run.CarryForward)
+		if got[1].Legs == nil {
+			t.Fatalf("the idle entry's legs read back as a nil map from %s, want a non-nil empty map", run.CarryForward)
 		}
 	})
 
@@ -54,7 +55,7 @@ func TestCarryForwardSurvivesThePostgresStore(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CarryForwardFrom: %v", err)
 		}
-		id, err := store.CreateRun(ctx, "2026-02", validHash)
+		id, err := store.CreateRun(ctx, "2026-02", runWith(validHash))
 		if err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}

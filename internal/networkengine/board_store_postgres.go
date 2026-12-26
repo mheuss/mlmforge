@@ -288,7 +288,7 @@ func boardStatements(structureID string, c storedBoardChange) ([]boardStatement,
 		return nil, fmt.Errorf("the steps split %d boards; the event has %d cycles", cycled, len(c.change.Cycles))
 	}
 	if p.opened > 0 {
-		// First, so a stored number that disagrees is refused before any row is written.
+		// First, so a stored number that disagrees is the error reported.
 		p.statements = slices.Insert(p.statements, 0, boardStatement{part: "the new boards", table: "board_plans", want: 1,
 			sql: nextBoardSeqSQL, args: []any{structureID, p.lastSeq - int64(p.opened) + 1, p.opened}})
 	}

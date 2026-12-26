@@ -320,6 +320,25 @@ mod tests {
     }
 
     #[test]
+    fn a_line_read_with_a_missing_parent_or_a_loop_is_refused() {
+        for (name, parents, depth) in [
+            ("a parent past the last slot", [0, 99], 1),
+            ("two people above each other", [2, 1], 1),
+            ("a loop at the deepest depth", [2, 1], u32::MAX),
+        ] {
+            let mut json = serde_json::to_value(line_of(3)).unwrap();
+            for (slot, parent) in [1, 2].into_iter().zip(parents) {
+                json["arena"]["nodes"][slot]["parent"] = serde_json::json!(parent);
+                json["arena"]["nodes"][slot]["depth"] = serde_json::json!(depth);
+            }
+
+            let line: Line = serde_json::from_value(json).unwrap();
+
+            assert!(line.checked().is_err(), "{name}");
+        }
+    }
+
+    #[test]
     fn a_line_read_with_a_wrong_depth_is_refused_even_after_a_change() {
         let mut json = serde_json::to_value(after_three_leave()).unwrap();
         // Slot 4 holds person 5.

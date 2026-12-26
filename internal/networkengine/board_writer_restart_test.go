@@ -115,7 +115,13 @@ func TestBoardWriter_ARestartRestoresCreate(t *testing.T) {
 }
 
 func TestBoardWriter_ARestartRestoresJoin(t *testing.T) {
-	require.Len(t, requireRestart(t, bottomBoards(), boardShape{2, 1}, allOf(joining(1, 2, 3)...)...).Cycles, 1)
+	cycles := requireRestart(t, bottomBoards(), boardShape{2, 1}, allOf(joining(1, 2, 3)...)...).Cycles
+	require.Len(t, cycles, 1)
+	require.Equal(t, CycledMemberReentered, cycles[0].Outcome)
+}
+
+func TestBoardWriter_ARestartRestoresAJoinThatFillsNoBoard(t *testing.T) {
+	require.Empty(t, requireRestart(t, bottomBoards(), boardShape{2, 1}, allOf(joining(1, 2)...)...).Cycles)
 }
 
 func TestBoardWriter_ARestartRestoresChain(t *testing.T) {

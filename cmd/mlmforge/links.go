@@ -89,7 +89,7 @@ func newLinksCreateCmd(dbURL *string) *cobra.Command {
 		Use:   "create",
 		Short: "Make a plan structure's first link",
 		Long: "Links a structure of a pay plan to the saved tree, streamline or board plan it pays on. " +
-			"The link records the admin, as unverified, and the reason. Several plan structures can link to one saved tree.\n\n" +
+			"The link records the admin, as unverified, and the reason. Several plan structures can link to one saved structure.\n\n" +
 			"The plan structure is named by its ID, never by its name. " +
 			"The command refuses a saved ID that does not exist, and a saved structure of a kind that the plan structure's type cannot use.\n\n" +
 			"If the plan structure already has this link, the command saves nothing and says so. " +

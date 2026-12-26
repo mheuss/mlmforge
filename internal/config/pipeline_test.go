@@ -332,7 +332,6 @@ func TestPipelinePassUpOnBinaryRejected(t *testing.T) {
 	assert.True(t, hasErrors(errs), "pass_up on binary should produce a validation error")
 	assert.Nil(t, jsonBytes, "invalid fixture should not produce JSON output")
 
-	// The schema refuses it before the business rule that also does is reached.
 	assert.Equal(t, []ValidationError{{
 		Path:     "/structures/0/commission",
 		Code:     "schema_violation",

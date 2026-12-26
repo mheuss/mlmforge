@@ -1047,9 +1047,8 @@ func validateEligibility(plan *CompensationPlan) []ValidationError {
 func validatePassUp(plan *CompensationPlan) []ValidationError {
 	var errs []ValidationError
 
-	// Reject pass_up on non-unilevel structures. Only UnilevelCommission
-	// has a PassUp field in Go; other commission types silently drop it
-	// during deserialization. Check the raw commission map to catch it.
+	// Reject pass_up on non-unilevel structures. Read the raw commission
+	// map, since only UnilevelCommission has a PassUp field.
 	for i, s := range plan.Structures {
 		if s.Type == "unilevel" {
 			continue

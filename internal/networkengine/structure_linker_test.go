@@ -112,7 +112,7 @@ func TestStructureLinker_RefusesASavedStructureItCannotRead(t *testing.T) {
 	}
 }
 
-// unreadableEvents is an event store that fails each read of one stream.
+// unreadableEvents is an event store whose ReadStream fails for one stream.
 type unreadableEvents struct {
 	platform.EventStore
 	stream string

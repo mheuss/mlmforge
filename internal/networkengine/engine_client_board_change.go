@@ -230,7 +230,7 @@ func (s *BoardStep) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// UnmarshalJSON reads a new board, and refuses a missing key, a null and an extra key.
+// UnmarshalJSON reads a new board, and refuses a missing key, a null, an extra key and a negative seq.
 func (b *NewBoard) UnmarshalJSON(data []byte) error {
 	var sent map[string]json.RawMessage
 	if err := json.Unmarshal(data, &sent); err != nil {
@@ -241,6 +241,9 @@ func (b *NewBoard) UnmarshalJSON(data []byte) error {
 		{"board_id", &board.BoardID}, {"seq", &board.Seq}, {"user_ids", &board.UserIDs},
 	}); err != nil {
 		return err
+	}
+	if board.Seq < 0 {
+		return fmt.Errorf("new board has seq %d", board.Seq)
 	}
 	*b = board
 	return nil

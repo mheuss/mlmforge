@@ -87,7 +87,7 @@ func TestSchemaMessagesCutLongText(t *testing.T) {
 			"/structures/0/commission/rate_table/" + long + "/1",
 			"at '/structures/0/commission/rate_table/" + strings.Repeat("a", 64) + ".../1': maximum: got 5, want 1"},
 		{"a refused map key", replaceInYAML(t, minimal, "        Associate:\n", "        Associate:\n          "+long+": 0.01\n"),
-			"", cut + ` does not match pattern ^0*(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$`},
+			"/structures/0/commission/rate_table/Associate", cut + ` does not match pattern ^0*(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$`},
 		{"an unknown freeze_on_demotion", replaceInYAML(t, streamline, "freeze_on_demotion: ", "freeze_on_demotion: "+long+" #"),
 			"/structures/1/commission/streams/freeze_on_demotion", "freeze_on_demotion is " + cut + `; it takes "freeze_owner" or "no_effect"`},
 	}

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2276 (Rust), 2709 (Go)
+**Test count:** 2281 (Rust), 2734 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -169,6 +169,9 @@
 - `tree add-root` and `TreeWriter.AddRoot` refuse an ID that a saved streamline uses. Nothing is saved. The code is `structure_id_in_use`. (MLM-1234)
 - The errors from opening, querying and releasing a lock say "structure" where they said "tree". (MLM-1234)
 
+- A bare number for `min_override` is refused with a message that names the tagged form: `min_override takes the tagged form {"type": "rate" or "currency", "value": <number>}, not a bare number`. It used to say ``missing field `type` ``. Every other input keeps its message. A refusal parsed straight from a `min_override` container reports a column one earlier. A plan the worker parses gives the same position as before. (MLM-988)
+- The Go-integration mutation procedure in `docs/development/mutation-checks.md` tests the untouched copy and records its pass count before it mutates. It stops if that copy fails or the mutant does not build. Both runs pass `-count=1`. (MLM-999)
+
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`
 - `cv_amount` validation added (rejects negative and NaN)
@@ -219,6 +222,8 @@
 - The tree lock stays held when the database is set to close idle connections. The server could close the lock's connection while a command was still working. A second command could then change the same tree. The lock connection now turns off `idle_session_timeout`. That setting needs Postgres 14 or later. (MLM-1320)
 - Some stream names are too long for the database index. Saving an event to one at expected version -1 or 0 now returns the database's error. At -1 the save used to retry until its context ended. At 0 it used to return a `ConcurrencyError` that was not true. (MLM-1321)
 - One person missing from one tree no longer makes the whole rank run fail. A rank above the lowest can name a tree. A person who is not in that tree does not meet the rank. They get the highest rank they do meet. Everyone else is ranked as usual. The run could fail with `EVALUATION_ERROR`. When it did, nobody got a rank. (MLM-1338)
+- Plan error paths escape map keys as RFC 6901 says. `~` becomes `~0` and `/` becomes `~1`. A rank named `Gold/Silver` used to read as two path segments. This covers schema, YAML and rule errors, and the minor-units checks. (MLM-976)
+- A map key refused by the plan schema, such as a level `x1` in a rate table, names the table that holds it. Its path used to be empty. A key in two tables gives one error for each. The walk that finds them follows only where the validator reports an error. (MLM-1339)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

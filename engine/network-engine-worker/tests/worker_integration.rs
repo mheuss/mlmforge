@@ -4122,11 +4122,12 @@ fn create_streamline_with_no_settings_makes_a_structure_with_no_streams() {
 #[test]
 fn create_streamline_refuses_settings_and_names_them() {
     let mut worker = common::spawn_worker();
+    // Odd types on purpose. A setting is refused whatever its value.
     let all = [
-        ("assignment_mode", serde_json::json!("sponsor_stream")),
-        ("enrollment_stream_choice", serde_json::json!(false)),
+        ("assignment_mode", serde_json::json!(7)),
+        ("enrollment_stream_choice", serde_json::json!("x")),
         ("freeze_on_demotion", serde_json::json!(true)),
-        ("timestamp", serde_json::json!(1000)),
+        ("timestamp", serde_json::json!({"a": [1]})),
     ];
     // Every subset except none. A setting outside the subset is sent as null.
     for mask in 1u8..16 {

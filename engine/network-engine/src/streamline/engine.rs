@@ -151,8 +151,7 @@ pub struct StreamlineConfig {
 /// Tracks stream membership, ownership, and lifecycle.
 /// Does NOT implement TreeNavigator because streamline's
 /// one-user-to-many-positions model violates the single-position
-/// assumption. Individual streams are UnilevelTrees that do
-/// implement TreeNavigator.
+/// assumption.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(from = "StoredStreamline")]
 pub struct StreamlineEngine {

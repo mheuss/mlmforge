@@ -430,7 +430,6 @@ mod tests {
         use crate::tree::arena::Arena;
         use crate::tree::node::NodeIndex;
 
-        // Slots 0, 1 and 2 of stream 1 hold people 1, 2 and 3.
         let swap_two_and_three = |arena: &mut Arena| {
             for (slot, above, below) in [
                 (0, None, Some(2)),
@@ -449,7 +448,7 @@ mod tests {
             (
                 "one link points at the wrong person",
                 Box::new(|arena| arena.nodes[0].children = vec![NodeIndex(2)]),
-                "children",
+                "children on node slot",
             ),
             (
                 "two people have changed places",
@@ -471,17 +470,22 @@ mod tests {
                     arena.nodes[2].parent = Some(NodeIndex(0));
                     arena.nodes[2].sponsor = Some(NodeIndex(0));
                 }),
-                "children",
+                "children on node slot",
             ),
             (
                 "the links loop",
-                Box::new(|arena| arena.nodes[2].children = vec![NodeIndex(0)]),
-                "children",
+                Box::new(|arena| {
+                    arena.nodes[2].children = vec![NodeIndex(0)];
+                    arena.nodes[2].sponsored = vec![NodeIndex(0)];
+                    arena.nodes[0].parent = Some(NodeIndex(2));
+                    arena.nodes[0].sponsor = Some(NodeIndex(2));
+                }),
+                "depth",
             ),
             (
                 "a link points at no slot",
                 Box::new(|arena| arena.nodes[2].children = vec![NodeIndex(99)]),
-                "children",
+                "children on node slot",
             ),
             (
                 "the free list names a seated person",
@@ -491,7 +495,11 @@ mod tests {
         ];
         for (name, damage, fault) in rows {
             let mut engine = three_streams();
-            engine.streams.get_mut(&1).unwrap().tree.damage(damage);
+            engine.streams.get_mut(&1).unwrap().tree.damage(|arena| {
+                let people: Vec<_> = arena.nodes.iter().map(|node| node.user_id).collect();
+                assert_eq!(people, [u(1), u(2), u(3)]);
+                damage(arena);
+            });
 
             match engine.check_stream_change(&[freeze(&[1])]) {
                 Err(StreamChangeError::RestoreFailed { detail, .. }) => {

@@ -15,8 +15,8 @@ use crate::tree::unilevel::UnilevelTree;
 /// One stream's people, each linked to the person above and the person below.
 #[derive(Debug)]
 pub struct Line {
-    /// The depths in here go out of date when a person leaves. Returning this
-    /// tree or one of its nodes would let a caller read them.
+    /// The depths in here are not kept up to date. Returning this tree or one
+    /// of its nodes would let a caller read them.
     tree: UnilevelTree,
     /// Set when this line was read with a depth that was not counted from the top.
     read_fault: Option<SnapshotConsistencyError>,

@@ -3315,7 +3315,7 @@ fn load_streamline_test_plan(worker: &mut std::process::Child) {
     );
 }
 
-/// Opens stream 1 for `user` when `sponsor` is `ROOT`. Otherwise joins stream 1 below its bottom.
+/// Opens stream 1 for `user` when `sponsor` is `ROOT`. Otherwise joins stream 1.
 fn sl_add_member(worker: &mut std::process::Child, user: &str, sponsor: &str, ts: i64) {
     let step = if sponsor == ROOT {
         open_streams(1, 1, user, ts)
@@ -4739,9 +4739,6 @@ fn calculate_streamline_uses_the_loaded_plan_structure() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
     create_streamline(&mut worker);
-    // ROOT is not a stream member, so SL_USER1 becomes the stream root and
-    // SL_USER2 sits one level below it. Same shape the other streamline tests
-    // use (streamline_create_and_add_members).
     sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
     sl_add_member(&mut worker, SL_USER2, SL_USER1, 1002);
 

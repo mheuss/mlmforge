@@ -33,12 +33,13 @@ equal() {
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# A go that writes down its arguments, prints a canned test record and exits
+# A go that writes down its directory and arguments, prints a canned test record and exits
 # with a chosen status.
 shim=$work/shim
 mkdir -p "$shim"
 cat > "$shim/go" <<'SHIM'
 #!/usr/bin/env bash
+pwd -P > "$SHIM_ARGS.dir"
 printf '%s\n' "$@" > "$SHIM_ARGS"
 cat "$SHIM_RECORD"
 exit "$SHIM_RC"
@@ -82,17 +83,16 @@ after() {
 out=$work/out.json
 expect 0 "1 slow tests passed" "a slow run that passed"       passed       0 slow "$out"
 only=$(after -run)
-equal "the slow run skips no name" "" "$(after -skip)"
-equal "the slow run asks for the race detector" "-race" "$(grep -xF -e -race "$work/args")"
-equal "the slow run refuses cached results" "-count=1" "$(grep -xF -e -count=1 "$work/args")"
-equal "the slow run covers every package" "./..." "$(grep -xF ./... "$work/args")"
+equal "the slow run's whole command" \
+  "test -race -count=1 -timeout 30m -run $only ./... -json" "$(paste -sd ' ' "$work/args")"
+equal "the slow run starts at the repo root" "$(cd "$root" && pwd -P)" "$(cat "$work/args.dir")"
 equal "the test record is saved" "$(cat "$work/passed")" "$(cat "$out")"
 
 expect 0 ""                    "a run of the rest that passed" other       0 rest "$out"
 skipped=$(after -skip)
-equal "the run of the rest filters to no name" "" "$(after -run)"
-equal "the run of the rest asks for the race detector" "-race" "$(grep -xF -e -race "$work/args")"
-equal "the run of the rest covers every package" "./..." "$(grep -xF ./... "$work/args")"
+equal "the whole command of the run of the rest" \
+  "test -race -count=1 -timeout 30m -skip $skipped ./... -json" "$(paste -sd ' ' "$work/args")"
+equal "the run of the rest starts at the repo root" "$(cd "$root" && pwd -P)" "$(cat "$work/args.dir")"
 
 if [ -n "$only" ]; then
   record yes "the slow run names a pattern" ""
@@ -123,7 +123,7 @@ else
   record no "an unreadable test record" "wanted a non-zero exit, got rc=0"
 fi
 
-# The real go, because the split rests on how it reads -run and -skip.
+# These use the real go, not the shim.
 module=$work/module
 mkdir -p "$module/a" "$module/b"
 printf 'module example.com/fixture\n\ngo 1.21\n' > "$module/go.mod"
@@ -174,23 +174,32 @@ else
   record no "renamed tests fail the slow run" "rc=$rc: $run_out"
 fi
 
-# Prints a workflow without its full-line comments.
+# Prints a workflow without its full-line comments, with continued lines joined.
 active() {
-  grep -v '^[[:space:]]*#' "$1"
+  grep -v '^[[:space:]]*#' "$1" | sed -e ':a' -e '/\\$/{N;s/\\\n//;ta' -e '}'
 }
 
+# Whole lines, so an added argument, || true or a leading comment sign differs.
 calls() {
-  active "$1" | grep -oE 'scripts/race-tests\.sh +[a-z]+' | tr -s ' '
+  active "$1" | grep -F 'race-tests.sh' | sed 's/^ *//'
 }
 
-equal "ci.yml runs the rest, once" "scripts/race-tests.sh rest" "$(calls "$ci")"
-equal "race-nightly.yml runs the slow tests, once" "scripts/race-tests.sh slow" "$(calls "$nightly")"
+equal "ci.yml runs the rest, once" \
+  'run: scripts/race-tests.sh rest "$RUNNER_TEMP/gotest-race.json"' "$(calls "$ci")"
+equal "race-nightly.yml runs the slow tests, once" \
+  'run: scripts/race-tests.sh slow "$RUNNER_TEMP/gotest-race-slow.json"' "$(calls "$nightly")"
+equal "race-nightly.yml has a schedule" "1" \
+  "$(active "$nightly" | grep -A1 -xF '  schedule:' | grep -cE '^    - cron: "[^"]+"$')"
 for wf in "$root"/.github/workflows/*; do
   name=${wf##*/}
   equal "$name calls go test -race nowhere itself" "" "$(active "$wf" | grep -E 'go test.* -race')"
   equal "$name holds no copy of the pattern" "" "$(grep -F SnapshotBackoff "$wf")"
+  equal "$name has no condition on a whole job" "" "$(active "$wf" | grep -E '^    "?if"? *:')"
+  equal "$name lets no failure through" "" "$(active "$wf" | grep -F continue-on-error)"
 done
-equal "ci.yml has no schedule" "" "$(active "$ci" | grep -E '^ *schedule:')"
+equal "ci.yml has no schedule" "" "$(active "$ci" | grep -iE 'schedule|cron')"
+equal "no test file is left out of a race build" "" \
+  "$(grep -rlE --include='*_test.go' '^//go:build.*!race' "$root/cmd" "$root/internal")"
 
 echo "$pass passed, $fail failed, of $((pass + fail))"
 [ "$fail" = 0 ]

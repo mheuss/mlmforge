@@ -19,8 +19,7 @@ module=${3:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 slow='^TestTreeWriterSnapshotBackoff_'
 
 case "$run" in
-  # -count=1 because go can answer from its cache without running a test.
-  slow) args=(-count=1 -run "$slow") ;;
+  slow) args=(-run "$slow") ;;
   rest) args=(-skip "$slow") ;;
   *)
     echo "unknown run \"$run\"; $usage" >&2
@@ -28,7 +27,8 @@ case "$run" in
     ;;
 esac
 
-(cd "$module" && go test -race -timeout 30m "${args[@]}" ./... -json) \
+# -count=1 because go can answer from its cache without running a test.
+(cd "$module" && go test -race -count=1 -timeout 30m "${args[@]}" ./... -json) \
   | tee "$record" \
   | jq -j 'select(.Action == "output" or .Action == "build-output") | .Output'
 

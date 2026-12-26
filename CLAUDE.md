@@ -231,7 +231,7 @@ and paste from the repo root as written.
 | All tests | `go test -timeout 20m ./... && (cd engine && cargo test)` |
 | All format | `gofmt -w . && (cd engine && cargo fmt)` |
 | All lint | `scripts/lint-go.sh && (cd engine && cargo clippy --all-targets --workspace -- -D warnings)` |
-| Check Go version pins | `scripts/check-go-pins.sh` |
+| Check Go version pins | `scripts/check-go-pins.sh && scripts/check-go-pins.sh .github/workflows/race-nightly.yml` |
 | Test the pin check | `scripts/check-go-pins-test.sh` |
 | Test the lint check | `scripts/lint-go-test.sh` |
 | Test that lint can fail | `scripts/mutate-lint-go.sh` |

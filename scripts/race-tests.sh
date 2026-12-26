@@ -44,7 +44,7 @@ skipped=$(jq -r --arg slow "$slow" \
   'select(.Action == "skip" and (.Test // "" | test($slow))) | .Test' \
   "$record" | wc -l)
 
-echo "$passed slow tests passed, $skipped skipped (subtests included); -run was $slow"
+echo "$passed slow tests passed (top level only), $skipped skipped (subtests included); -run was $slow"
 if [ "$passed" -eq 0 ] || [ "$skipped" -gt 0 ]; then
   echo "wanted at least 1 passed and 0 skipped" >&2
   exit 1

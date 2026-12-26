@@ -20,9 +20,8 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        # Naming bash explicitly is what turns on pipefail. Without it a step
-        # ending in a pipe reports only the last command's status, so an
-        # earlier stage can fail and the step still passes.
+        # Naming bash turns on pipefail, so a failure early in a pipe fails the
+        # step.
         shell: bash
     steps:
       - uses: actions/checkout@v4

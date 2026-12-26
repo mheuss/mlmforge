@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Asserts that the two race runs split the tests between them, and that the
-# slow run fails when it ran nothing. Fixtures live in a temp directory.
+# slow run fails when it ran nothing.
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

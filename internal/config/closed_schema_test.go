@@ -281,6 +281,10 @@ func TestBranchKeyMismatchesFindsPlantedOnes(t *testing.T) {
 			map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"foo": true}},
 			`#/$defs/Planted: "foo" takes any value, but no branch defines it`,
 		},
+		"an empty-schema key no branch defines": {
+			map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"foo": map[string]any{}}},
+			`#/$defs/Planted: "foo" takes any value, but no branch defines it`,
+		},
 		"a branch key left off its object": {
 			map[string]any{
 				"type": "object", "additionalProperties": false, "properties": map[string]any{"a": map[string]any{"type": "string"}},

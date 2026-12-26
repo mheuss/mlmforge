@@ -195,7 +195,7 @@ type StreamlineSponsor struct {
 	SponsorID string
 }
 
-// StreamlineEngine is what builds, changes and reads a streamline made without settings.
+// StreamlineEngine is what builds, changes and reads a streamline.
 type StreamlineEngine interface {
 	CreateEmptyStreamline(ctx context.Context, structure string) error
 	CheckStreamChange(ctx context.Context, structure string, steps []StreamStep) error
@@ -293,7 +293,7 @@ func isIDOrNull(k nullableKey[string]) bool {
 	return k.sent && (k.value == nil || *k.value != "")
 }
 
-// CreateEmptyStreamline creates a streamline with no streams and no settings.
+// CreateEmptyStreamline creates a streamline with no streams.
 func (c *EngineClient) CreateEmptyStreamline(ctx context.Context, structure string) error {
 	return c.callConfirmed(ctx, "create_streamline", "created", map[string]any{"structure": structure})
 }

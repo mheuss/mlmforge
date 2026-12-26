@@ -178,6 +178,7 @@ func TestV1StreamAllowance_PlansTheMoveToATotal(t *testing.T) {
 		"two above follow created time, then ID":   {mixed, 6, []StreamStep{thaw(9, 2)}},
 		"every frozen stream":                      {mixed, 7, []StreamStep{thaw(9, 2, 3)}},
 		"past the frozen ones opens the rest":      {mixed, 9, []StreamStep{thaw(9, 2, 3), open(2)}},
+		"created times past 32 bits":               {[]StreamSeat{owned(2, 1<<32+10, false), owned(3, 50, false)}, 1, []StreamStep{freeze(2)}},
 		"a stream another owner has frozen counts": {[]StreamSeat{{ID: 1, Frozen: true, MemberCount: 9}}, 1, nil},
 	} {
 		t.Run(name, func(t *testing.T) {

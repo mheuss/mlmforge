@@ -213,6 +213,8 @@ func TestStreamlinePlanner_RefusesWithACode(t *testing.T) {
 	requireCode(t, err, "person_not_in_streamline")
 	_, err = p.allow("x", 1, 50)
 	requireCode(t, err, "invalid_request")
+	_, err = p.allow(zero, 1, 50)
+	requireCode(t, err, "person_not_in_streamline")
 	_, err = p.allow(absent, 1, 50)
 	requireCode(t, err, "person_not_in_streamline")
 	_, err = p.allow("x", 65_537, 50)

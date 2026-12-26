@@ -323,69 +323,6 @@ type CalculateBoardCommissionsRequest struct {
 
 // --- Streamline wire types ---
 
-// StreamlineAddMemberRequest is the input for adding a member to a streamline.
-type StreamlineAddMemberRequest struct {
-	UserID           string  `json:"user_id"`
-	SponsorID        string  `json:"sponsor_id"`
-	Timestamp        int64   `json:"timestamp"`
-	StreamIDOverride *uint32 `json:"stream_id_override,omitempty"`
-}
-
-// StreamlineAddMemberResultDTO is the result of adding a member.
-type StreamlineAddMemberResultDTO struct {
-	StreamID uint32 `json:"stream_id"`
-	Position int    `json:"position"`
-}
-
-// StreamlineExpandRequest is the input for expanding a user's streams.
-type StreamlineExpandRequest struct {
-	UserID       string `json:"user_id"`
-	TotalAllowed uint32 `json:"total_allowed"`
-	Timestamp    int64  `json:"timestamp"`
-}
-
-// StreamlineExpandResultDTO is the result of stream expansion.
-type StreamlineExpandResultDTO struct {
-	NewStreamIDs []uint32 `json:"new_stream_ids"`
-	Unfrozen     []uint32 `json:"unfrozen"`
-}
-
-// UnmarshalJSON refuses a result whose new_stream_ids or unfrozen list is absent or null.
-func (r *StreamlineExpandResultDTO) UnmarshalJSON(data []byte) error {
-	type plain StreamlineExpandResultDTO
-	var p plain
-	if err := json.Unmarshal(data, &p); err != nil {
-		return err
-	}
-	if p.NewStreamIDs == nil {
-		return fmt.Errorf("streamline_expand_streams result has new_stream_ids absent or null: %s", data)
-	}
-	if p.Unfrozen == nil {
-		return fmt.Errorf("streamline_expand_streams result has unfrozen absent or null: %s", data)
-	}
-	*r = StreamlineExpandResultDTO(p)
-	return nil
-}
-
-// StreamlineUpdateAllowanceRequest is the input for freeze/unfreeze.
-type StreamlineUpdateAllowanceRequest struct {
-	UserID       string `json:"user_id"`
-	TotalAllowed uint32 `json:"total_allowed"`
-	Timestamp    int64  `json:"timestamp"`
-}
-
-// StreamlineFreezeResultDTO is the result of updating stream allowance.
-type StreamlineFreezeResultDTO struct {
-	Frozen   []uint32 `json:"frozen"`
-	Unfrozen []uint32 `json:"unfrozen"`
-	Created  []uint32 `json:"created"`
-}
-
-// StreamlineRemoveMemberResultDTO is the result of removing a member.
-type StreamlineRemoveMemberResultDTO struct {
-	RemovedFrom []uint32 `json:"removed_from"`
-}
-
 // StreamlineMemberInfoDTO contains a member's positions across streams.
 type StreamlineMemberInfoDTO struct {
 	Streams []StreamPositionDTO `json:"streams"`

@@ -2326,6 +2326,7 @@ mod tests {
                 name: "main".to_string(),
                 width: 2,
                 height: 2,
+                max_seats_per_person: 1,
                 board_cycling,
             }),
             sub_error,

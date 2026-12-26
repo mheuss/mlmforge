@@ -140,6 +140,7 @@
         },
         "height": 2,
         "id": "5a000000-0000-4000-8000-000000000002",
+        "max_seats_per_person": 1,
         "name": "Sales Board",
         "width": 2
       }

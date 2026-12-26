@@ -55,6 +55,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-049: Changing a streamline whole or not at all](#uc-net-049-changing-a-streamline-whole-or-not-at-all)
 - [UC-NET-050: Giving a plan structure a permanent identity](#uc-net-050-giving-a-plan-structure-a-permanent-identity)
 - [UC-NET-051: Planning a streamline change in Go](#uc-net-051-planning-a-streamline-change-in-go)
+- [UC-NET-052: Saving a board plan and its changes](#uc-net-052-saving-a-board-plan-and-its-changes)
 - [UC-NET-053: Linking a plan structure to its saved structure](#uc-net-053-linking-a-plan-structure-to-its-saved-structure)
 - [UC-NET-054: Deciding what to do with volume carried on another tree](#uc-net-054-deciding-what-to-do-with-volume-carried-on-another-tree)
 - [UC-NET-055: Saving a streamline and its changes](#uc-net-055-saving-a-streamline-and-its-changes)
@@ -1835,6 +1836,55 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 - An error with no `RefusedError` is a fault, not a mistake in the request.
 - Related: UC-NET-040, UC-NET-049, UC-NET-055.
 
+### UC-NET-052: Saving a board plan and its changes
+
+**Added:** Unreleased (MLM-1235)
+**Files:** `internal/networkengine/board_writer.go`, `internal/networkengine/board_kind.go`, `internal/networkengine/board_events.go`, `internal/networkengine/board_store_postgres.go`, `migrations/000021_create_board_plans.up.sql`
+
+**Problem:** A board plan has to outlive the engine process. Each cycle pays money, so each one needs a record of the change that caused it.
+
+**Solution:** `BoardWriter` saves each change as one event under the board plan's lock. The event holds the steps and the cycles. The engine and five tables are then brought level with it. A later command builds the boards again from the events, or from a snapshot and the events after it.
+
+**Usage:**
+```go
+writer := networkengine.NewBoardWriter(events, networkengine.NewPostgresBoardStore(pool), snapshots, engine, locker)
+
+result, err := writer.Join(ctx, networkengine.BoardJoinRequest{StructureID: boards, UserID: recruit, Actor: actor})
+if result.ReleaseErr != nil {
+	reportUnlock(result.ReleaseErr) // the caller's own step. Set on the error path too
+}
+var refused *networkengine.RefusedError
+if errors.As(err, &refused) {
+	return askAgain(refused.Code) // the caller's own step
+}
+if err != nil {
+	return err // not known to be saved
+}
+if result.ProjectionErr != nil {
+	return reportSaved(result.EventID, result.ProjectionErr) // saved. The next write or load tries it again
+}
+```
+
+**Notes:**
+- Build a new writer over a new worker for each call, as UC-NET-055 says.
+- Call `Create` first, with a plan from `config.Pipeline.Load`, the ID of its board plan structure, and a unilevel tree for the sponsors.
+- A person has to be in the sponsor tree to join. Someone who has left the tree can still cycle, return and leave.
+- `Leave` can find that a cycle finished the person first. The event is saved and `LeaverFinished` is true.
+- `Compress` refuses an empty list with `invalid_request`. It skips people who have no seat. It sets `Unchanged` and saves nothing when no board has to change.
+- A `ProjectionErr` does not undo the save. After a `ProjectionErr` from any call but `Reject`, do not send the request again. The next write or load tries the event again.
+- After a `ProjectionErr` from `Reject`, call `Reject` again with the same `EventID`. Writes and loads refuse with `RejectionPendingError` until then.
+- An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Look for that event before you send the request again.
+- A request ID does not stop you from saving the same change again. Suppose a person leaves and later joins again. Sending the first leave again saves a new event and removes them. Sending a `CycleOne` again cycles the next full board, if there is one.
+- `Leave`, `Compress`, `Dissolve`, `CycleOne` and `Reject` need a reason.
+- `CycleOne` starts with the oldest full board, and leaves the other full boards. When the returning person fills a board, that board cycles too, up to `max_cascade_depth`. Use `CycleOne` when every other change is refused with `change_too_large`.
+- `Dissolve` refuses a full board, and the last one.
+- A structure ID is a UUID that no tree, streamline or board plan uses. Each writer refuses an ID that another kind uses. The code is `structure_id_in_use`. When a board plan already uses the ID, `Create` answers `board_plan_already_exists`.
+- Read `Warnings`. One of them can say that a person's sponsor is not in the sponsor tree. With `bottom` seating, only a joiner's own sponsor is checked.
+- `Reject` clears a last event that cannot be read, or that the engine refuses. It does not clear one that only the tables refuse. It refuses `board.created`.
+- Board events give no notices.
+- No command calls the writer yet.
+- Related: UC-NET-050, UC-NET-055, UC-NET-056.
+
 ### UC-NET-053: Linking a plan structure to its saved structure
 
 **Added:** Unreleased (MLM-774)
@@ -1976,14 +2026,14 @@ if result.ProjectionErr != nil {
 - Check for `RefusalNotRecordedError` before `RefusedError`. A `RefusalNotRecordedError` also matches `*RefusedError`.
 - A request ID does not stop you from saving the same change again. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again saves a new event and sets the total to 4.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.
-- A structure ID is a UUID that no tree uses. `Create` refuses a tree's ID. `AddRoot` refuses a streamline's. The code is `structure_id_in_use`.
+- A structure ID is a UUID that no tree or board plan uses. `Create` refuses the ID of either. The tree's `AddRoot` and the board plan's `Create` refuse a streamline's. The code is `structure_id_in_use`.
 - `Remove` and `Reject` need a reason. So does a join that names its enrollment time.
 - Enrollment times are cut to whole seconds before the change is planned.
 - `Reject` clears a last event that can never be applied. It refuses `streamline.created`.
 - Streamline events give no notices.
 - No command calls the writer yet.
 - To pay a saved streamline, link a plan structure to it (UC-NET-053).
-- Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-053, UC-NET-056.
+- Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-052, UC-NET-053, UC-NET-056.
 
 ---
 
@@ -2023,4 +2073,4 @@ return w.write(ctx, structureWrite[StreamlineSettings]{
 - `newTreeEvent` builds an event for any kind, whatever its name says.
 - A writer makes one call per structure per engine, as UC-NET-055 says.
 - The core's own messages take the kind's noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when one says "tree".
-- Related: UC-NET-037, UC-NET-055.
+- Related: UC-NET-037, UC-NET-052, UC-NET-055.

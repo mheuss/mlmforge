@@ -456,13 +456,11 @@ func derefSchema(t *testing.T, schema map[string]any, node any) any {
 	}
 }
 
-// toInt converts a JSON-decoded schema number to int64. encoding/json decodes
-// bare numbers into float64; every schema maximum (<= 4294967295) is exactly
-// representable as a float64, so the conversion is lossless.
+// toInt converts a JSON-decoded schema number to int64.
 func toInt(t *testing.T, v any) int64 {
 	t.Helper()
 	f, ok := v.(float64)
-	require.True(t, ok, "schema maximum is %T, not a JSON number", v)
+	require.True(t, ok, "schema value is %T, not a JSON number", v)
 	return int64(f)
 }
 

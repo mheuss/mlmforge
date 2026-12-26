@@ -1261,6 +1261,7 @@ Nobody has measured how many refusals that takes. The fix would be a lookup by e
 | `tree.event_rejected` | `NoticeUndone` |
 | `placement.refused` with `SPONSOR_NOT_IN_TREE` or `NO_SURVIVING_SPONSOR` | `NoticeRefused` |
 | Any other `tree.nodes_changed` or `placement.refused`, and `tree.node_removed` | None |
+| Any streamline or board plan event | None |
 | A type the reader does not know | None. The reader returns an error |
 
 Two checks come first for an event on a tree stream:
@@ -1354,7 +1355,7 @@ What `WriteResult` carries:
 
 ### The core that writers share
 
-`TreeWriter` and `StreamlineWriter` embed `writerCore`, which holds the parts of a write that any event-sourced structure needs. A `structureKind` supplies the rest. `treeKind` is the tree's. `streamlineKind` is the streamline's.
+`TreeWriter`, `StreamlineWriter` and `BoardWriter` embed `writerCore`, which holds the parts of a write that any event-sourced structure needs. A `structureKind` supplies the rest. `treeKind` is the tree's. `streamlineKind` is the streamline's. `boardKind` is the board plan's.
 
 | The core does | The kind supplies |
 |---|---|
@@ -1370,11 +1371,11 @@ To add a kind:
 
 1. Write its events, its tables and its store. The store returns the projected version and the active rows from one consistent read.
 2. Write its `kindFacts`, its `structureKind` and its `replayKind`.
-3. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. A streamline accepts one, because everyone can leave it.
+3. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. A streamline accepts one, because everyone can leave it. A board plan accepts one too. It then has one or more empty boards.
 4. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `snapshotTypes`. The shared snapshot suite stores one snapshot of each type. Add the new type there too.
 5. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
 6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
-7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot` and `StreamlineWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them.
+7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot`, `StreamlineWriter.Create` and `BoardWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them.
 8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
 9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, only `savedKind` is left to do.
 
@@ -1503,7 +1504,7 @@ Four tables hold what a streamline looks like now: `streamlines`, `streamline_st
 
 `resolveBoardPolicy` returns the rules for a board plan's recorded settings (MLM-1235). `boardPlanner` turns a join, a leave, a compression, a dissolve or a single cycle into steps. It reads the boards once and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
 
-The planner needs a structure that holds no settings. Create it with `CreateChangeSetBoardPlan`. Nothing saves the settings or calls the planner yet.
+The planner needs a structure that holds no settings. Create it with `CreateChangeSetBoardPlan`. `BoardWriter` creates one, saves the settings and calls the planner.
 
 | Rule | Where |
 |---|---|
@@ -1528,6 +1529,39 @@ The engine can refuse only an ID that a board holds now. `newBoardPlanner` gives
 A board that fills at the cascade limit stays full. The next join, leave or compression cycles it. So does a dissolve of another board. A dissolve of the full board itself is refused. A single cycle takes only the oldest full board.
 
 A refusal carries its code from where the policy or the planner makes it. An engine check that refuses a plan keeps no code.
+
+### Saving a board plan
+
+`BoardWriter` saves a board plan through the shared core (MLM-1235). It has `Create`, `Join`, `Leave`, `Compress`, `Dissolve`, `CycleOne`, `Load` and `Reject`. The planner decides each change under the lock, after the boards are loaded.
+
+| Event | What it holds | Can be rejected |
+|---|---|---|
+| `board.created` | The settings, the sponsor tree and the first board's ID. It is always version 1 | No |
+| `board.changed` | The steps, the cycles they caused, the joiner's sponsor, the policy and the request | Yes |
+| `board.event_rejected` | The event it rejects | No |
+
+- `Create` copies the settings from a loaded plan. A later change to that plan does not reach a structure that already exists.
+- Replay applies the steps. It runs no board rule. It reads neither the policy nor the request, so an old board plan does not change when the rules do.
+- `cycles` has one entry for each `split` step, in order. An event whose cycles do not match its steps is refused before the append and again when it is read.
+- `changed_at` is read under the lock, so a change that waited does not carry an older time. A machine's clock can still step back. The engine and the rows order boards by the same whole-second time and number, so they still agree.
+- `Leave`, `Compress`, `Dissolve`, `CycleOne` and `Reject` need a reason. `Create` and `Join` do not.
+- A change over the event store's size limit is refused with `change_too_large`. When every change is that large, run `CycleOne` until no board is full.
+- No refusal is saved.
+- `Reject` accepts a last event that cannot be read, or that the engine refuses.
+- Known limit: `Reject` refuses an event that only the tables refuse. Every load and write of that board plan then fails, and no `BoardWriter` call clears it. The engine lets one person sit on two boards, so an event that seats someone on a second board can cause this. A join like that fails in the tables. Any other change like that is stored, and the next load refuses the rows. The planner makes neither.
+- Known slow case: with `sponsor_board` seating, a change reads the sponsor line of each returning person on its own. Each read of the sponsor tree also sends every ID read so far. The number of IDs sent grows with the square of the number of cycles. A chain stops at `max_cascade_depth`, which is 10 by default and at most 1,000. The large change in `TestMeasureBoards` has no sponsor reads, so its times leave this out.
+- A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. A change that reads that line still goes ahead. `Warnings` then names the person, the sponsor and the tree. With `bottom` seating, only a joiner's own sponsor is checked.
+
+Five tables hold what a board plan looks like now: `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles` (migration 000021).
+
+- A closed board keeps its row, with `closed_version` and `close_reason`. A seat someone left keeps its row, with `left_version`. A member who left keeps theirs, with `left_version` and `leave_reason`.
+- `(seated_version, seated_step, seated_index)` orders the people on a board from the top seat down.
+- `board_members` holds the sponsor each person joined with. A sponsor line starts there, and then climbs the sponsor tree. Both are read in one transaction.
+- The tables have no foreign keys. Projection is the only thing that writes them.
+- Every load compares the open boards with the engine's: ID, number, parent, times and people in order. It also compares the next board number.
+- Every load also checks the rows on their own. The settings must match the first event. The active members must be exactly the people who hold a seat.
+
+`TestMeasureBoards` times a join, a leave, a dissolve, rebuilds and one large change, on 5x4 and 2x1 boards. It also compares the cost of a step on a large plan and a small one. Build the debug and release workers first. Set `MLMFORGE_MEASURE_BOARDS` to a number of people, 2,000 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. What it prints as "the rest" includes starting the worker and taking the lock.
 
 ### Board rule tests
 

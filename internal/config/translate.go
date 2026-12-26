@@ -239,11 +239,12 @@ func translateBoardPlanConfig(s *StructureConfig) (map[string]any, error) {
 		return nil, fmt.Errorf("board plan structure %s requires width and height but Structure is nil", quoteKey(s.Name))
 	}
 	cfg := map[string]any{
-		"id":            s.ID,
-		"name":          s.Name,
-		"width":         s.Structure.Width,
-		"height":        s.Structure.Height,
-		"board_cycling": c.BoardCycling,
+		"id":                   s.ID,
+		"name":                 s.Name,
+		"width":                s.Structure.Width,
+		"height":               s.Structure.Height,
+		"board_cycling":        c.BoardCycling,
+		"max_seats_per_person": s.Structure.seatsPerPerson(),
 	}
 	return cfg, nil
 }

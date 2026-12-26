@@ -34,7 +34,7 @@ A single JSON Schema file (`schemas/compensation-plan.schema.json`) validates co
 
 - **The cost is forward compatibility.** An older program refuses a plan file that uses a newer setting. A new setting goes into the schema before any plan can use it.
 - **Maps keyed by names the author picks take keys the author names.** A `rate_table` is keyed by rank, and a streamline's `dynamic_compression` by level. Their key rules stay, such as `dynamic_compression` levels 1 to 255. The schema still checks their values. A value that is an object refuses unknown settings too.
-- **A key that only one variant uses is listed on its object.** Some objects take a variant that a field such as `type` picks. The object lists each variant's keys in its own `properties` as `true`. The variant's branch gives their rules. A key that belongs to another variant still passes. MLM-1355 tracks it.
+- **A key that only a branch defines is listed on its object as `true`.** `LegPredicate`, breakaway `overrides` and `StructureConfig` do this. The branch gives the key's rules. On some objects, a key that belongs to another variant still passes. MLM-1355 tracks it.
 - **A top-level `$schema` key and `x-` blocks are refused** like any other unknown key. The `yaml-language-server` comment below still links a YAML file to the schema, because a comment is no key.
 - **`unevaluatedProperties` is not used.** It counts a key from a branch that does not apply as unevaluated. The plan check would then give an extra `false schema` error beside the real one.
 

@@ -23,7 +23,7 @@ func NewStructureLinker(links StructureLinkStore, events platform.EventStore) *S
 // SavedStructureNotFoundError reports a saved structure ID with no saved events.
 type SavedStructureNotFoundError struct {
 	SavedID uuid.UUID
-	Streams []string // every stream that was read
+	Streams []string
 }
 
 func (e *SavedStructureNotFoundError) Error() string {

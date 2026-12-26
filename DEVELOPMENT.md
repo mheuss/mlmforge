@@ -346,6 +346,10 @@ Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events a
 
 **Rolling back migration 000020 makes every changed streamline unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed streamline back. Its writer then refuses to load it, change it or reject its last event.
 
+Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events are the source of truth. The `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles` tables (migration 000021) and the engine are projections of them. A board plan's writer calls the engine itself. It has no consumer.
+
+**Rolling back migration 000021 makes every changed board plan unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed board plan back. Its writer then refuses to load it, change it or reject its last event.
+
 **Context:** Tree topology lives in the Rust engine's in-memory arena at runtime. The engine is ephemeral. Without persistence, tree state is lost on restart and invisible to reporting tools.
 
 **Decision:** Tree mutations are events appended to the EventStore (extends ADR-003). A synchronous in-process consumer projects each event into two targets: a PostgreSQL adjacency table (the read model for reporting and admin tools) and the Rust engine (the runtime authority). The EventStore is the single source of truth. The adjacency table and engine are derived projections that can be rebuilt from events.

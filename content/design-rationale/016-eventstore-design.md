@@ -66,7 +66,7 @@ A caller that uses its request ID as the event ID can therefore save the same re
 
 An event can carry a `ClaimKey`. The first stream to save an event with a key owns that key. `Append` refuses the key from any other stream with a `ClaimTakenError` and stores nothing. The owner can use its key again. Network Engine uses this so that no two structures share an ID.
 
-The claim commits with the events. In Postgres it is a row in `event_claims`. The claim key is the primary key. An append that meets another append's open claim waits for it. If the first commits, the second is refused. If the first rolls back, the second goes ahead.
+The claim commits with the events. In Postgres it is a row in `event_claims`. The claim key is the primary key. An append that meets another stream's open claim waits for it. If the first commits, the second is refused. If the first rolls back, the second goes ahead.
 
 An append takes one claim key at most. It refuses more with `ErrInvalidEvent`. Two appends can therefore never wait for each other's claims.
 

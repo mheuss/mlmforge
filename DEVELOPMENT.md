@@ -350,7 +350,7 @@ Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events a
 
 **Rolling back migration 000021 makes every changed board plan unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed board plan back. Its writer then refuses to load it, change it or reject its last event.
 
-Amended 2026-12-26 by MLM-1346: one ID belongs to one tree, streamline or board plan. The first event of each claims its ID in the `event_claims` table. The claim commits with the event. The database refuses a second claim, so the rule holds even when a writer has lost its lock. A create of another kind that loses answers `structure_id_in_use` and saves nothing. A create of the same kind that loses gets the concurrency error, as before, and saves nothing.
+Amended 2026-12-26 by MLM-1346: one ID belongs to one tree, streamline or board plan. The first event of each claims its ID in the `event_claims` table. The claim commits with the event. The database refuses a second claim, so the rule holds even when a writer has lost its lock. A create of another kind that loses answers `structure_id_in_use` and saves nothing. When both creates are the same kind, the second save gets the concurrency error, as before, and stores nothing.
 
 Migration 000022 adds the table and claims the ID of every structure already saved. It fails when two saved structures share an ID. The tables stay as they were. The migration record is left dirty at 22. To recover:
 
@@ -373,6 +373,8 @@ Migration 000022 adds the table and claims the ID of every structure already sav
 3. Run `mlmforge migrate reset-dirty`. It sets the record to 21, clean.
 4. Run `mlmforge migrate up`.
 
+The migration waits for open saves, and new saves wait behind it. To limit that wait, set `lock_timeout`, for example `PGOPTIONS='-c lock_timeout=5s' mlmforge migrate up`. When the time runs out, the command prints `canceling statement due to lock timeout`. It adds no table and leaves the record dirty at 22. Run steps 3 and 4 to try again.
+
 **Stop every binary built before this change. Then migrate. Then start the new one.** An old binary still checks for a used ID under its lock, but it saves no claim. A new binary cannot create a structure until the migration has run. This query lists the saved structures that have no claim. After a deploy in that order it returns no rows.
 
 ```sql
@@ -385,7 +387,7 @@ WHERE version = 1
 
 If it returns rows, an old binary was still running. Stop it. Then insert one row for each stream. Its `claim_key` is `structure:` and the lowercase ID. Rolling back migration 000022 drops the claims. Applying it again claims the saved IDs again.
 
-**After migration 000022, deleting a structure's events by hand means deleting its `event_claims` row too.** The ID stays taken until that row is gone. The row's `claim_key` is `structure:` and the lowercase ID.
+**After migration 000022, deleting a structure's events by hand means deleting its `event_claims` row too.** Until that row is gone, no other kind of structure can use the ID. The row's `claim_key` is `structure:` and the lowercase ID.
 
 **Context:** Tree topology lives in the Rust engine's in-memory arena at runtime. The engine is ephemeral. Without persistence, tree state is lost on restart and invisible to reporting tools.
 

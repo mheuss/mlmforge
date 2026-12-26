@@ -448,7 +448,7 @@ mod tests {
             (
                 "one link points at the wrong person",
                 Box::new(|arena| arena.nodes[0].children = vec![NodeIndex(2)]),
-                "children on node slot",
+                "children on node slot 0 names",
             ),
             (
                 "two people have changed places",
@@ -470,7 +470,7 @@ mod tests {
                     arena.nodes[2].parent = Some(NodeIndex(0));
                     arena.nodes[2].sponsor = Some(NodeIndex(0));
                 }),
-                "children on node slot",
+                "children on node slot 1 names",
             ),
             (
                 "the links loop",
@@ -485,7 +485,7 @@ mod tests {
             (
                 "a link points at no slot",
                 Box::new(|arena| arena.nodes[2].children = vec![NodeIndex(99)]),
-                "children on node slot",
+                "children on node slot 2 names",
             ),
             (
                 "the free list names a seated person",

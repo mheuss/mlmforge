@@ -422,4 +422,86 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_line_that_is_out_of_order_or_short_after_an_undo_is_reported() {
+        use super::fixtures::{freeze, three_streams};
+        use super::refusal::StreamChangeError;
+        use crate::tree::arena::Arena;
+        use crate::tree::node::NodeIndex;
+
+        // Slots 0, 1 and 2 of stream 1 hold people 1, 2 and 3.
+        let swap_two_and_three = |arena: &mut Arena| {
+            for (slot, above, below) in [
+                (0, None, Some(2)),
+                (2, Some(0), Some(1)),
+                (1, Some(2), None),
+            ] {
+                let node = &mut arena.nodes[slot];
+                node.parent = above.map(NodeIndex);
+                node.sponsor = node.parent;
+                node.children = below.into_iter().map(NodeIndex).collect();
+                node.sponsored = node.children.clone();
+            }
+        };
+        type Damage = Box<dyn Fn(&mut Arena)>;
+        let rows: Vec<(&str, Damage, &str)> = vec![
+            (
+                "one link points at the wrong person",
+                Box::new(|arena| arena.nodes[0].children = vec![NodeIndex(2)]),
+                "children",
+            ),
+            (
+                "two people have changed places",
+                Box::new(swap_two_and_three),
+                "bottom",
+            ),
+            (
+                "a person is missing from the index",
+                Box::new(|arena| {
+                    arena.index.remove(&u(2));
+                }),
+                "index",
+            ),
+            (
+                "a person is missing from the links",
+                Box::new(|arena| {
+                    arena.nodes[0].children = vec![NodeIndex(2)];
+                    arena.nodes[0].sponsored = vec![NodeIndex(2)];
+                    arena.nodes[2].parent = Some(NodeIndex(0));
+                    arena.nodes[2].sponsor = Some(NodeIndex(0));
+                }),
+                "children",
+            ),
+            (
+                "the links loop",
+                Box::new(|arena| arena.nodes[2].children = vec![NodeIndex(0)]),
+                "children",
+            ),
+            (
+                "a link points at no slot",
+                Box::new(|arena| arena.nodes[2].children = vec![NodeIndex(99)]),
+                "children",
+            ),
+            (
+                "the free list names a seated person",
+                Box::new(|arena| arena.free_list.push(NodeIndex(1))),
+                "free",
+            ),
+        ];
+        for (name, damage, fault) in rows {
+            let mut engine = three_streams();
+            engine.streams.get_mut(&1).unwrap().tree.damage(damage);
+
+            match engine.check_stream_change(&[freeze(&[1])]) {
+                Err(StreamChangeError::RestoreFailed { detail, .. }) => {
+                    assert!(
+                        detail.contains("stream 1") && detail.contains(fault),
+                        "{name}: {detail}"
+                    );
+                }
+                other => panic!("{name}: answered {other:?}"),
+            }
+        }
+    }
 }

@@ -214,6 +214,12 @@ impl Line {
         j.tombstone(arena, seat);
         neighbors
     }
+
+    /// Damages the line for a test.
+    #[cfg(test)]
+    pub(super) fn damage(&mut self, edit: impl FnOnce(&mut Arena)) {
+        edit(self.tree.arena_mut());
+    }
 }
 
 impl Serialize for Line {

@@ -655,7 +655,7 @@ func measureBoards(t *testing.T, worker string, shape boardShape, people, rounds
 		saved, err := readBoardPlanChanged(lastEvent(t, m.env.events, BoardStreamName(boardStructure)))
 		require.NoError(t, err)
 		c.check(short, saved)
-		require.Equal(t, c.readsSponsor, clock.sponsors > 0, "%s read sponsors for %s", c.name, clock.sponsors)
+		require.Equal(t, c.readsSponsor || len(saved.Cycles) > 0, clock.sponsors > 0, "%s read sponsors for %s", c.name, clock.sponsors)
 		report(c.name, 5*time.Second, clock)
 		m.reload(t)
 	}

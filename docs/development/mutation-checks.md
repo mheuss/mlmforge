@@ -603,13 +603,20 @@ it.
 2. Build the untouched copy with its own `CARGO_TARGET_DIR`.
 3. Copy `internal/networkengine/transport_test.go` into the scratch directory.
    Point both `workerBinaryPath` and `engineSourceRoot` at the scratch copy.
-4. Run `go test -overlay` with an overlay that replaces `transport_test.go` with
-   that copy. Record how many tests passed. Stop if any failed. A copy that
-   fails before the mutation proves nothing about the mutation.
+4. Run `go test -count=1 -overlay` with an overlay that replaces
+   `transport_test.go` with that copy. Record how many tests passed. Stop if
+   any failed. A copy that fails before the mutation proves nothing about the
+   mutation.
 5. Apply the mutation to the copy.
-6. Rebuild the copy with the same `CARGO_TARGET_DIR`.
-7. Run the same `go test -overlay` again. Compare its counts with step 4's. The
-   mutation is caught when a test that passed in step 4 now fails.
+6. Rebuild the copy with the same `CARGO_TARGET_DIR`. Stop if the rebuild
+   fails. A mutant that does not build is not a caught mutation.
+7. Run the same `go test -count=1 -overlay` again. Compare its counts with
+   step 4's. The mutation is caught when a test that passed in step 4 now
+   fails.
+
+`-count=1` is required on both runs. The suite runs the worker as a program,
+so Go's test cache does not see it change. Without the flag, step 7 can replay
+step 4's cached pass.
 
 Overlaying only the binary path works until a tracked `.rs` file changes. The
 suite refuses a worker binary older than the sources under `engineSourceRoot`.

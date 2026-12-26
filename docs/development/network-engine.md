@@ -1452,7 +1452,7 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 
 ## Streamline Rules Live In Go
 
-Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The engine holds none of them. `CreateEmptyStreamline` makes the structure it changes. The first event of a saved streamline records its settings.
+Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The engine holds none of them. Create the engine's structure with `CreateEmptyStreamline`. The first event of a saved streamline records its settings.
 
 `resolveStreamlinePolicy` returns the rules for those settings. `streamlinePlanner` turns a join, a removal or an allowance change into steps. It reads at most one view and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
 
@@ -1884,11 +1884,13 @@ sponsor's place above their recruit, one join order that fits every stream, and
 no frozen stream under `no_effect`. "Streamline Rules Live In Go" names the test
 for them.
 
-Each check went for its own reason (MLM-1234). The engine's old removal looked
-for a leaver's sponsor inside the stream, so the sponsor had to sit above. That
-removal is gone. No order of joins could build a structure that broke the join
-order rule, so restore took one as damage. The frozen check needed a setting the
-engine no longer holds. Design rationale 014 has the full table.
+Two of the checks were placement rules, not shape, and Go owns those now
+(MLM-1234). No series of joins and removals could build a structure that broke
+the sponsor rule or the join order rule. So restore took one as damage. The
+frozen check needed a setting the engine no longer holds. Design rationale 014
+has the full table.
+
+This gap is recorded rather than fixed.
 
 A restored board that is already full is accepted. A cascade that reaches
 `max_cascade_depth` leaves a full board standing until a later operation

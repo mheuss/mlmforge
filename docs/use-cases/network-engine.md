@@ -60,6 +60,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-054: Deciding what to do with volume carried on another tree](#uc-net-054-deciding-what-to-do-with-volume-carried-on-another-tree)
 - [UC-NET-055: Saving a streamline and its changes](#uc-net-055-saving-a-streamline-and-its-changes)
 - [UC-NET-056: Saving a new kind of structure](#uc-net-056-saving-a-new-kind-of-structure)
+- [UC-NET-057: Linking plan structures from the command line](#uc-net-057-linking-plan-structures-from-the-command-line)
 
 ---
 
@@ -1941,7 +1942,8 @@ return savePay(result) // the caller's own step
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
 - When a tree or streamline can serve `PlanType`, `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree or streamline has. The error names each stream it read.
 - `StructureLinker` cannot link boards yet. `ForRun` refuses a plan that has a board plan structure.
-- Related: UC-NET-050, UC-NET-055.
+- `mlmforge links` does this from the command line (UC-NET-057).
+- Related: UC-NET-050, UC-NET-055, UC-NET-057.
 
 ---
 
@@ -2075,3 +2077,32 @@ return w.write(ctx, structureWrite[StreamlineSettings]{
 - A writer makes one call per structure per engine, as UC-NET-055 says.
 - The core's own messages take the kind's noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when one says "tree".
 - Related: UC-NET-037, UC-NET-052, UC-NET-055.
+
+---
+
+### UC-NET-057: Linking plan structures from the command line
+
+**Added:** Unreleased (MLM-1328)
+**Files:** `cmd/mlmforge/links.go`, `internal/config/embedded_schema.go`, `schemas/schemas.go`
+
+**Problem:** A plan cannot pay until each of its structures is linked to a saved tree or streamline. An operator needs to make those links, correct a wrong one, and see who made each one.
+
+**Solution:** `mlmforge links` has four commands. `list` shows what each structure of a plan links to. `create` makes a first link. `replace` points a structure at another saved structure. `history` shows every link a structure has had.
+
+**Usage:**
+```bash
+mlmforge links list --plan plan.yaml
+mlmforge links create --plan plan.yaml --plan-structure-id "$STRUCTURE" --saved-id "$TREE" --admin-id "$ADMIN" --reason "launch"
+mlmforge links replace --plan plan.yaml --plan-structure-id "$STRUCTURE" --current-saved-id "$TREE" --saved-id "$OTHER_TREE" --admin-id "$ADMIN" --reason "wrong tree"
+mlmforge links history --plan-structure-id "$STRUCTURE"
+```
+
+**Notes:**
+- A plan structure is named by its `id` in the plan file. The commands never match a name.
+- The admin ID is recorded as unverified. Nothing checks who runs the command.
+- `replace` refuses when the active link is not the one `--current-saved-id` names. It prints the active one. Someone else may have replaced the link.
+- A replaced link changes what the first run of a period uses. It does not change a rerun unless the caller accepts the change (UC-NET-053).
+- The binary holds the plan schema. `config.NewEmbeddedPipeline` checks a plan without a schema file. Use it in any command that takes a plan.
+- The commands cannot link a board plan structure yet.
+- "An exit code says whether the operation asked for was performed" in `docs/development/cobra-commands.md` has the exit codes.
+- Related: UC-NET-044, UC-NET-050, UC-NET-053.

@@ -69,6 +69,8 @@ When you add a field to a Go config struct that gets serialized:
 
 The schema is what tells plan authors when they typo a field name. Missing the schema declaration means typos produce empty/default values silently. The Go and Rust layers do not catch them either. The exceptions are `StructureQualification` (HEU-960) and `MinOverride`. The schema closes both with `additionalProperties: false`, and Rust reads both with `deny_unknown_fields`.
 
+The schema also closes the six commission blocks, `MatrixStructureParams` and the board plan blocks, with no matching Rust attribute. A plan that sets a field one of those blocks does not define is refused. So a new field in one of them goes into the schema before any plan can use it (MLM-248, MLM-1349).
+
 ### Invalid fixtures: mutate a valid one
 
 The steps above cover valid fixtures. Invalid ones work differently. They are registered in no list, and each gets its own named test.

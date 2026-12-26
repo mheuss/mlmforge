@@ -34,6 +34,47 @@ func TestAMatrixStructureRefusesASettingItDoesNotHave(t *testing.T) {
 	}
 }
 
+// commissionBlocks maps each structure type with an open commission block
+// before MLM-248 to a fixture, the structure's name, and the text that starts
+// its commission block.
+var commissionBlocks = map[string]struct{ fixture, structure, block string }{
+	"unilevel":   {"valid/minimal-unilevel.yaml", "Primary", "    commission:\n"},
+	"binary":     {"valid/binary-plan.yaml", "BinaryTree", "    commission:\n"},
+	"matrix":     {"valid/matrix-plan.yaml", "Matrix", "    commission:\n"},
+	"stairstep":  {"valid/stairstep-plan.yaml", "StairstepTree", "    commission:\n"},
+	"generation": {"valid/generation-plan.yaml", "GenTree", "    commission:\n"},
+	"streamline": {"valid/streamline-plan.yaml", "StreamlineTree", "    commission:\n      commissionable_depth: 10\n"},
+}
+
+func TestACommissionBlockRefusesASettingItDoesNotHave(t *testing.T) {
+	for kind, plan := range commissionBlocks {
+		t.Run(kind, func(t *testing.T) {
+			doc := replaceInYAML(t, readFixture(t, plan.fixture), plan.block, plan.block+"      typo_setting: 1\n")
+
+			engineJSON, errs := loadPlan(t, doc)
+
+			assert.Nil(t, engineJSON)
+			require.Equal(t, []ValidationError{{
+				Path:     fmt.Sprintf("/structures/%d/commission", structureIndex(t, doc, plan.structure)),
+				Code:     "schema_violation",
+				Message:  `additional properties "typo_setting" not allowed`,
+				Severity: SeverityError,
+			}}, errs)
+		})
+	}
+}
+
+func TestEveryCommissionFixtureStillLoads(t *testing.T) {
+	for kind, plan := range commissionBlocks {
+		t.Run(kind, func(t *testing.T) {
+			engineJSON, errs := loadPlan(t, readFixture(t, plan.fixture))
+
+			assert.Empty(t, errs)
+			assert.NotNil(t, engineJSON)
+		})
+	}
+}
+
 func TestABoardPlanStillTakesMaxSeatsPerPerson(t *testing.T) {
 	doc := readFixture(t, "valid/board-plan.yaml")
 	require.Contains(t, string(doc), "max_seats_per_person:")

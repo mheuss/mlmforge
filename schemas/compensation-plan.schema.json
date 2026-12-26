@@ -718,6 +718,7 @@
       "type": "object",
       "description": "Commission configuration for unilevel compensation structures.",
       "required": ["commissionable_depth", "rate_table"],
+      "additionalProperties": false,
       "properties": {
         "broad_commission_percent": {
           "type": "number",
@@ -776,6 +777,7 @@
       "type": "object",
       "description": "Commission configuration for binary compensation structures.",
       "required": ["mode"],
+      "additionalProperties": false,
       "properties": {
         "volume_to_dollar_multiplier": {
           "oneOf": [
@@ -851,6 +853,7 @@
       "type": "object",
       "description": "Commission configuration for matrix compensation structures.",
       "required": ["commissionable_depth", "rate_table"],
+      "additionalProperties": false,
       "properties": {
         "broad_commission_percent": {
           "type": "number",
@@ -898,6 +901,7 @@
       "type": "object",
       "description": "Commission configuration for stairstep breakaway compensation structures.",
       "required": ["commissionable_depth", "rate_table"],
+      "additionalProperties": false,
       "properties": {
         "broad_commission_percent": {
           "type": "number",
@@ -956,6 +960,7 @@
       "type": "object",
       "description": "Commission configuration for generation-based compensation structures.",
       "required": ["generation", "level_commissions_enabled"],
+      "additionalProperties": false,
       "properties": {
         "level_commissions_enabled": {
           "type": "boolean",
@@ -1026,6 +1031,7 @@
       "type": "object",
       "description": "Commission configuration for streamline compensation structures.",
       "required": ["commissionable_depth", "dynamic_compression"],
+      "additionalProperties": false,
       "properties": {
         "volume_to_dollar_multiplier": {
           "oneOf": [

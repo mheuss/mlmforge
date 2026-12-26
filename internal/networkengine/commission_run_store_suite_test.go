@@ -317,7 +317,7 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 				map[int]answer{2: {-1, nil}}},
 			"the period before has only voided runs, and one before it does not": {
 				[]step{{period: jan, pairs: firstPlanID}, {period: feb, pairs: secondPlanID}, {period: feb, void: true}, {period: mar, pairs: thirdPlanID}},
-				map[int]answer{3: {0, moved(firstPlanID, thirdPlanID)}}},
+				map[int]answer{1: {0, moved(firstPlanID, secondPlanID)}, 3: {0, moved(firstPlanID, thirdPlanID)}}},
 			"periods are in the order of their first runs, and not of their names": {
 				[]step{{period: feb, pairs: firstPlanID}, {period: jan, pairs: secondPlanID}, {period: mar, pairs: thirdPlanID}},
 				map[int]answer{1: {0, moved(firstPlanID, secondPlanID)}, 2: {1, moved(secondPlanID, thirdPlanID)}}},

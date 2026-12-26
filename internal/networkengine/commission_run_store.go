@@ -166,9 +166,9 @@ type CommissionRunStore interface {
 
 	// NameMoves finds each structure name that has another plan structure ID in
 	// runID than in a run of an earlier period, or returns *RunNotFoundError. It
-	// compares with the nearest earlier period that has a run that is not voided,
-	// and with that run. Periods are in the order of their first runs. A structure
-	// recorded only for its dropped volume is left out.
+	// compares with the run that is not voided of the nearest earlier period that
+	// has one. Periods are in the order of their first runs. A structure recorded
+	// only for its dropped volume is left out.
 	NameMoves(ctx context.Context, runID uuid.UUID) (NameComparison, error)
 
 	// GetResults returns one run's results ordered by id ascending,

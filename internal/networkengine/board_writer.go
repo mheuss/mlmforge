@@ -183,6 +183,49 @@ func (w *BoardWriter) existing(ctx context.Context, structureID string) (uuid.UU
 	return id, created.settings(), nil
 }
 
+// SavedCycles returns the cycles a board plan saved at or after from and before
+// to, in the order they happened. It refuses a to that has not passed, and a
+// board plan whose stored rows are not level with its events.
+func (w *BoardWriter) SavedCycles(ctx context.Context, structureID string, from, to time.Time) (cycles []SavedBoardCycle, err error) {
+	if !from.Before(to) {
+		return nil, fmt.Errorf("read the cycles of board plan %s: the start %s is not before the end %s",
+			structureID, from.Format(time.RFC3339), to.Format(time.RFC3339))
+	}
+	parsed, _, err := w.existing(ctx, structureID)
+	if err != nil {
+		return nil, err
+	}
+	id := parsed.String()
+	// Without the lock, a change that is being saved could be missed.
+	unlock, err := w.lock(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	// A later change is stamped with the whole second, so a part of a second could let one in.
+	if now := w.wholeSecond(); to.After(now) {
+		return nil, refusedAs(RefusalPeriodNotEnded, fmt.Errorf("read the cycles of board plan %s: the end %s is later than the writer's clock, which reads %s to the second; no cycles were read",
+			id, to.Format(time.RFC3339Nano), now.Format(time.RFC3339)))
+	}
+	stream := BoardStreamName(id)
+	last, err := w.events.ReadLastEvent(ctx, stream)
+	if err != nil {
+		return nil, fmt.Errorf("read the last event of stream %s: %w", stream, err)
+	}
+	projected, _, err := w.store.ProjectedVersion(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read the projected version of board plan %s: %w", id, err)
+	}
+	if projected != last.Version {
+		return nil, fmt.Errorf("board plan %s has projected version %d, and stream %s ends at version %d; no cycles were read",
+			id, projected, stream, last.Version)
+	}
+	if cycles, err = w.store.SavedCycles(ctx, id, from, to); err != nil {
+		return nil, fmt.Errorf("read the cycles of board plan %s: %w", id, err)
+	}
+	return cycles, nil
+}
+
 // wholeSecond returns the writer's current time without its fraction of a second.
 func (w *BoardWriter) wholeSecond() time.Time { return w.now().UTC().Truncate(time.Second) }
 

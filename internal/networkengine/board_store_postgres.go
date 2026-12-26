@@ -33,6 +33,9 @@ const (
 	activeBoardMembersSQL = `SELECT user_id::text, sponsor_id::text FROM board_members
 		 WHERE structure_id = $1 AND left_version IS NULL ORDER BY board_members.user_id`
 
+	savedBoardCyclesSQL = `SELECT structure_id, board_id::text, user_id::text, new_board_ids::text[], re_entry_board_id::text, outcome
+		 FROM board_cycles WHERE structure_id = $1 AND cycled_at >= $2 AND cycled_at < $3 ORDER BY version, cycle_index`
+
 	insertBoardPlanSQL = `INSERT INTO board_plans (structure_id, width, height, re_entry_enabled, re_entry_position, max_cascade_depth,
 		 max_seats_per_person, sponsor_tree_id, next_board_seq, projected_version, created_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1, 1, $9) ON CONFLICT (structure_id) DO NOTHING`
@@ -343,6 +346,18 @@ func (p *boardProjection) split(part string, at int, step BoardStep, index int, 
 	p.add(part, "board_cycles", 1, insertBoardCycleSQL, p.structureID, version, index, p.c.eventID, cycle.BoardID, cycle.UserID,
 		cycle.Outcome, cycle.ReEntryBoardID, ids, p.c.at)
 	return nil
+}
+
+func (s *PostgresBoardStore) SavedCycles(ctx context.Context, structureID string, from, to time.Time) ([]SavedBoardCycle, error) {
+	rows, err := s.pool.Query(ctx, savedBoardCyclesSQL, structureID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SavedBoardCycle, error) {
+		var c SavedBoardCycle
+		err := row.Scan(&c.StructureID, &c.BoardID, &c.CycledMember, &c.NewBoards, &c.ReEntryBoard, &c.CycledMemberOutcome)
+		return c, err
+	})
 }
 
 func (s *PostgresBoardStore) SponsorLines(structureID, sponsorTreeID string) SponsorLines {

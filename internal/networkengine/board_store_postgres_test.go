@@ -206,6 +206,40 @@ func TestPostgresBoardStore_RefusesWhatDoesNotMatchItsRows(t *testing.T) {
 	assert.Equal(t, before, after)
 }
 
+func TestPostgresBoardStore_SavedCyclesAreTheOnesInTheTimesGiven(t *testing.T) {
+	ctx, start, end := context.Background(), writeTime, writeTime.Add(time.Hour)
+	s := newTestBoardStore(t)
+	require.NoError(t, s.ProjectCreated(ctx, boardStructure, savedBoardSettings()))
+	insert := func(structureID string, version int64, index, board, person int, outcome CycledMemberOutcome, reEntry *string, at time.Time) {
+		t.Helper()
+		_, err := s.pool.Exec(ctx, insertBoardCycleSQL, structureID, version, index, nextEventUUID(), numberedBoard(board), testUserUUID(person),
+			outcome, reEntry, []string{numberedBoard(board + 100), numberedBoard(board + 200)}, at)
+		require.NoError(t, err)
+	}
+	settings := savedBoardSettings()
+	settings.FirstBoardID = numberedBoard(8)
+	require.NoError(t, s.ProjectCreated(ctx, otherBoardStructure, settings))
+	insert(boardStructure, 5, 0, 5, 5, CycledMemberFinished, nil, end)
+	insert(boardStructure, 4, 1, 2, 2, CycledMemberFinished, nil, end.Add(-time.Second))
+	insert(boardStructure, 4, 0, 4, 4, CycledMemberReentered, ptr(numberedBoard(104)), end.Add(-time.Second))
+	insert(boardStructure, 3, 0, 3, 3, CycledMemberFinished, nil, start)
+	insert(boardStructure, 2, 0, 1, 1, CycledMemberFinished, nil, start.Add(-time.Second))
+	insert(otherBoardStructure, 2, 0, 6, 6, CycledMemberFinished, nil, start)
+	saved := func(board int, outcome CycledMemberOutcome, reEntry *string) SavedBoardCycle {
+		return SavedBoardCycle{StructureID: firstTree, CycleEventDTO: CycleEventDTO{BoardID: numberedBoard(board), CycledMember: testUserUUID(board),
+			NewBoards: []string{numberedBoard(board + 100), numberedBoard(board + 200)}, ReEntryBoard: reEntry, CycledMemberOutcome: outcome}}
+	}
+
+	got, err := s.SavedCycles(ctx, boardStructure, start, end)
+
+	require.NoError(t, err)
+	require.Equal(t, []SavedBoardCycle{
+		saved(3, CycledMemberFinished, nil),
+		saved(4, CycledMemberReentered, ptr(numberedBoard(104))),
+		saved(2, CycledMemberFinished, nil),
+	}, got)
+}
+
 func TestPostgresBoardStore_ARejectionMovesOnlyTheVersion(t *testing.T) {
 	ctx := context.Background()
 	s := twoSeated(t)

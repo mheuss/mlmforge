@@ -110,7 +110,7 @@ When both are enabled, both calculations run on the same volume events. They pro
 | max_generations | integer | — | Maximum number of generations to pay. |
 | generation_rates | map (gen number to rate) | — | Commission percentage per generation. |
 | boundary_mode | "threshold_rank" or "same_rank" | — | How boundaries are determined. |
-| boundary_rank | rank name | — | Rank that creates boundaries (ThresholdRank mode). Ignored in SameRank mode. |
+| boundary_rank | rank name | — | Rank that creates boundaries (ThresholdRank mode). Sets no boundary in SameRank mode. There it can be empty, but a name must still be one of the plan's ranks. |
 | empty_generation_consumes_number | boolean | false | Whether empty generations advance the counter. |
 | volume_to_dollar_multiplier | float or null | plan-level | CV to currency conversion. Null uses plan default. |
 | ineligible_creates_boundary | boolean | true | Whether ineligible boundary-rank distributors still define structure. |

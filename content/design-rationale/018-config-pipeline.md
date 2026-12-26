@@ -60,7 +60,7 @@ This pattern applies wherever the YAML format uses a string-or-object union. The
 
 **Validation in the Rust engine.** Let Go pass through raw JSON and let Rust validate business rules. This pushes Go-domain logic (rank name references, structure name references, cross-section dependencies) into Rust, where the Go types are not available. Go has the full parsed plan in memory. It is the right place for referential integrity checks.
 
-Go is still where a plan author gets a list of errors rather than only the first one. The engine's `load_plan` also checks the rank names inside a rank's qualification. A plan can reach the engine without going through Go. `load_plan` stops at the first fault it finds.
+Go is still where a plan author gets a list of errors rather than only the first one. The engine's `load_plan` also checks the rank names inside a rank's qualification. It checks the ones in compression, breakaway, generation and streamline settings too. It does not check tables keyed by rank name, or the ranks named in bonus settings. A plan can reach the engine without going through Go. `load_plan` stops at the first fault it finds.
 
 ## What This Enables
 

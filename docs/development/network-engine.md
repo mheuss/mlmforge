@@ -483,6 +483,7 @@ Every member of a tree whose structure a rank above the lowest names must have a
 - `servingKinds` says which saved kind each plan structure type needs. `StructureLinker` and `StructureResolver` both read it through `kindServing`. A request to the linker gives the type in `LinkRequest.PlanType`.
 - `StructureLinker` reads trees and streamlines. It refuses a plan structure of type `board_plan`. To link boards, teach its `savedKind` method to read their streams, and remove that refusal from `usableKind`.
 - `ReplaceLink` takes the saved structure the caller expects to replace. It checks the kind of the new one first. Then, when the active link names another than expected, it returns a `*LinkChangedError` with the current link. A repeat of a replacement that landed gets that error too. Its current link then names the new saved structure.
+- `mlmforge links create` and `links replace` call `StructureLinker`. `links list` calls `StructureResolver`. `links history` reads the store (UC-NET-057).
 - `CalculateMatrix` takes the shape `RecordedShape` read. It refuses the shape of any tree but the one the set names.
 
 ## What A Commission Run Records
@@ -1381,7 +1382,7 @@ To add a kind:
 6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
 7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot`, `StreamlineWriter.Create` and `BoardWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them.
 8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
-9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, `savedKind` is left to do. So is the refusal of boards in `StructureLinker.usableKind`, which has to go.
+9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, `savedKind` is left to do. So is the refusal of boards in `StructureLinker.usableKind`, which has to go. The help of `links create` and UC-NET-057 say that boards cannot be linked. Change both.
 
 - A write's `plan` can find that nothing has to change. It then returns `errNothingToChange`. The core appends nothing and sets `Unchanged` on the result.
 - The core refuses a write that has neither a `plan` nor a check from `build`. A write that needs no check returns one that always passes.

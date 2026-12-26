@@ -96,7 +96,7 @@
 - A saved streamline can be paid by plan structure ID. `StructureLinker` links a plan structure to a saved streamline as it does to a saved tree. It refuses a UUID that no saved tree or streamline has. The error names each stream it read. A plan with a board plan structure still cannot start a run. (MLM-774)
 - Board plans can be saved. `BoardWriter` records each change as an event, with the cycles it caused. A change is a join, leave, compression, dissolve or single cycle. The boards come back the same after a restart. Migration 000021 adds five tables. Plan files take `max_seats_per_person`. It can only be 1 for now. `max_cascade_depth` stops at 1,000. No command calls the writer yet. (MLM-1235, `internal/networkengine/board_writer.go`)
 - `mlmforge links` links the structures of a plan to saved trees and streamlines. `links create` makes a first link. `links replace` replaces one, and refuses when the active link is not the one the operator named. `links list` shows what each structure of a plan file links to. `links history` shows each link, who made it and why. (MLM-1328, `cmd/mlmforge/links.go`)
-- `config.NewEmbeddedPipeline` checks a plan against the schema built into the binary. It needs no schema file. (MLM-1328, `schemas/schemas.go`)
+- `config.NewEmbeddedPipeline` checks a plan against the schema built into the binary. It needs no schema file. (MLM-1328, `internal/config/embedded_schema.go`)
 
 ### Changed
 - Doc block accuracy fixes in `error.rs` (panic documentation), `unilevel.rs` (get_node description, downline count terminology)

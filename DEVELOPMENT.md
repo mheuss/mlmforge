@@ -406,7 +406,7 @@ WHERE NOT EXISTS (
 );
 ```
 
-If it returns rows, look for an old binary that is still running, and stop it. Then put `INSERT INTO event_claims (claim_key, stream)` above the query and run it again. That saves the missing claims. If it fails on a duplicate key, run the query in step 1. If it lists the ID, two saved structures share it. Follow step 2 and delete the claim of the structure you removed. If it does not list the ID, the claim that holds the key is wrong or left over. Delete that claim. Then run the insert again.
+If it returns rows, look for an old binary that is still running, and stop it. Then put `INSERT INTO event_claims (claim_key, stream)` above the query and run it again. That saves the missing claims. If it fails on a duplicate key, run the query in step 1. If it lists the ID, two saved structures share it. Follow step 2 and delete the claim of the structure you removed. If it does not list the ID, the claim that holds the key is wrong or left over. Delete that claim. In both cases, run the insert again afterward.
 
 Stop the new binary before you roll back migration 000022. The rollback drops the claims. Applying the migration again claims the saved IDs again. It fails if two structures share one by then.
 

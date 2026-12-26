@@ -1891,9 +1891,9 @@ if result.ProjectionErr != nil {
 **Added:** Unreleased (MLM-774)
 **Files:** `internal/networkengine/structure_linker.go`, `internal/networkengine/structure_resolver.go`, `internal/networkengine/structure_link_store.go`, `migrations/000018_create_structure_links.up.sql`
 
-**Problem:** A plan says how each structure pays. It does not say which saved tree or streamline holds its people.
+**Problem:** A plan says how each structure pays. It does not say which saved tree, streamline or board plan holds its people.
 
-**Solution:** `StructureLinker` stores a link from a plan structure's ID to the UUID of a saved tree or streamline. The link also holds a person and a reason. `StructureResolver` reads the links for a plan and returns the `ResolvedStructures` that the pay and rank calls take.
+**Solution:** `StructureLinker` stores a link from a plan structure's ID to the UUID of a saved tree, streamline or board plan. The link also holds a person and a reason. `StructureResolver` reads the links for a plan and returns the `ResolvedStructures` that the pay and rank calls take.
 
 **Usage:**
 ```go
@@ -1940,8 +1940,7 @@ return savePay(result) // the caller's own step
 - The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure. UC-NET-054 covers carried volume.
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
-- When a tree or streamline can serve `PlanType`, `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree or streamline has. The error names each stream it read.
-- `StructureLinker` cannot link boards yet. `ForRun` refuses a plan that has a board plan structure.
+- `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree, streamline or board plan has. The error names each stream it read. `Link` checks `PlanType` first, and an unknown type gets a plain error.
 - `mlmforge links` does this from the command line (UC-NET-057).
 - Related: UC-NET-050, UC-NET-055, UC-NET-057.
 
@@ -2101,12 +2100,11 @@ mlmforge links history --plan-structure-id "$STRUCTURE"
 
 **Notes:**
 - A plan structure is named by its `id` in the plan file. The commands never match a name.
-- The saved ID of a tree is the `--tree-id` it was made with. No command lists the saved trees or streamlines.
+- The saved ID of a tree is the `--tree-id` it was made with. No command lists the saved trees, streamlines or board plans.
 - `create` refuses when the structure is linked to another saved structure. Use `replace` to change that link.
 - The admin ID is recorded as unverified. Nothing checks who runs the command.
 - `replace` refuses when the active link is not the one `--current-saved-id` names. It prints the active one. Someone else may have replaced the link. Or an earlier try of yours was saved. Read `links history` before you run it again.
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the saved structure that the period's earlier run recorded (UC-NET-053). A rerun on another one is refused until the caller accepts it (UC-NET-015).
 - The binary holds the plan schema. `config.NewEmbeddedPipeline` checks a plan without a schema file. Use it in any command that takes a plan.
-- The commands cannot link a board plan structure yet.
 - "An exit code says whether the operation asked for was performed" in `docs/development/cobra-commands.md` has the exit codes.
 - Related: UC-NET-015, UC-NET-044, UC-NET-050, UC-NET-053, UC-NET-054.

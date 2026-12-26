@@ -165,22 +165,32 @@ func (w *BoardWriter) existing(ctx context.Context, structureID string) (uuid.UU
 	if err != nil {
 		return id, boardPlanSettings{}, err
 	}
-	stream := BoardStreamName(id.String())
-	first, err := w.events.ReadStream(ctx, stream, 1, 1)
+	settings, found, err := readBoardPlanSettings(ctx, w.events, id.String())
+	if err == nil && !found {
+		err = refusedAs(RefusalBoardPlanNotFound, fmt.Errorf("board plan %s: stream %s has no events", id, BoardStreamName(id.String())))
+	}
+	return id, settings, err
+}
+
+// readBoardPlanSettings reads the settings that version 1 of a board plan's
+// stream records. found is false for an empty stream.
+func readBoardPlanSettings(ctx context.Context, events platform.EventStore, id string) (settings boardPlanSettings, found bool, err error) {
+	stream := BoardStreamName(id)
+	first, err := events.ReadStream(ctx, stream, 1, 1)
 	if err != nil {
-		return id, boardPlanSettings{}, fmt.Errorf("read version 1 of stream %s: %w", stream, err)
+		return boardPlanSettings{}, false, fmt.Errorf("read version 1 of stream %s: %w", stream, err)
 	}
 	if len(first) == 0 {
-		return id, boardPlanSettings{}, refusedAs(RefusalBoardPlanNotFound, fmt.Errorf("board plan %s: stream %s has no events", id, stream))
+		return boardPlanSettings{}, false, nil
 	}
 	if first[0].Type != EventTypeBoardCreated {
-		return id, boardPlanSettings{}, fmt.Errorf("stream %s holds %q at version 1, not %s", stream, first[0].Type, EventTypeBoardCreated)
+		return boardPlanSettings{}, false, fmt.Errorf("stream %s holds %q at version 1, not %s", stream, first[0].Type, EventTypeBoardCreated)
 	}
 	created, err := readBoardPlanCreated(first[0])
 	if err != nil {
-		return id, boardPlanSettings{}, err
+		return boardPlanSettings{}, false, err
 	}
-	return id, created.settings(), nil
+	return created.settings(), true, nil
 }
 
 // SavedCycles returns the cycles a board plan saved at or after from and before

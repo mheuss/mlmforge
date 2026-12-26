@@ -10,7 +10,7 @@ import (
 )
 
 func TestNewEmbeddedPipeline_ChecksPlansAsTheSchemaFileDoes(t *testing.T) {
-	fromFile, err := NewPipeline(filepath.Join("..", "..", "schemas", "compensation-plan.schema.json"))
+	fromFile, err := NewPipeline(schemaPath(t))
 	require.NoError(t, err)
 	embedded, err := NewEmbeddedPipeline()
 	require.NoError(t, err)
@@ -24,6 +24,8 @@ func TestNewEmbeddedPipeline_ChecksPlansAsTheSchemaFileDoes(t *testing.T) {
 				require.NoError(t, err)
 				want, wantProblems, err := fromFile.Load(data)
 				require.NoError(t, err)
+				require.Equal(t, dir == "valid", want != nil)
+				require.Equal(t, dir == "invalid", len(wantProblems) > 0)
 
 				got, problems, err := embedded.Load(data)
 
@@ -33,4 +35,12 @@ func TestNewEmbeddedPipeline_ChecksPlansAsTheSchemaFileDoes(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestNewEmbeddedPipeline_WorksInADirectoryWhoseNameIsNoURL(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a%zz")
+	require.NoError(t, os.Mkdir(dir, 0o755))
+	t.Chdir(dir)
+	_, err := NewEmbeddedPipeline()
+	require.NoError(t, err)
 }

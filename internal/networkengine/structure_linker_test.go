@@ -115,7 +115,9 @@ func TestStructureLinker_RefusesASavedStructureItCannotRead(t *testing.T) {
 
 func TestStructureLinker_LinksOnlyAKindThePlanStructuresTypeCanUse(t *testing.T) {
 	ctx := context.Background()
-	unused := unreadableEvents{platform.NewMemoryEventStore(), "tree-" + writerTree, errors.New("read for a type that the linker cannot link")}
+	unused := func(id string) platform.EventStore {
+		return unreadableEvents{platform.NewMemoryEventStore(), "tree-" + id, errors.New("read for a type that the linker cannot link")}
+	}
 	type savedStructure struct {
 		id     string
 		events platform.EventStore
@@ -135,14 +137,14 @@ func TestStructureLinker_LinksOnlyAKindThePlanStructuresTypeCanUse(t *testing.T)
 				want := "the plan structure has type " + planType + ", which needs a saved " + string(needed) +
 					", and saved structure " + saved.id + " is a " + string(kind)
 				if planType == "board_plan" {
-					events, want = unused, "the plan structure has type board_plan, and linking a board is not supported yet"
+					events, want = unused(saved.id), "the plan structure has type board_plan, and linking a board is not supported yet"
 				}
 				requireLinkerAnswer(t, ctx, links, events, askFor(planType, uuid.MustParse(saved.id)), needed == kind, want)
 			})
 		}
 	}
 	t.Run("an unknown type", func(t *testing.T) {
-		requireLinkerAnswer(t, ctx, NewMemoryStructureLinkStore(), unused, askFor("pyramid", uuid.MustParse(writerTree)), false,
+		requireLinkerAnswer(t, ctx, NewMemoryStructureLinkStore(), unused(writerTree), askFor("pyramid", uuid.MustParse(writerTree)), false,
 			`the plan structure has unknown type "pyramid"`)
 	})
 }

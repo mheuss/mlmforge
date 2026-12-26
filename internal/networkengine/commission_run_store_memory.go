@@ -298,8 +298,8 @@ func (s *MemoryCommissionRunStore) NameMoves(_ context.Context, runID uuid.UUID)
 	return NameComparison{ComparedWith: &id, Moves: nameMoves(s.structures[id], s.structures[runID])}, nil
 }
 
-// runOfEarlierPeriodLocked returns the run that is not voided of the nearest
-// earlier period that has one, or nil. The caller must hold the lock.
+// runOfEarlierPeriodLocked finds the nearest earlier period with a run that is not
+// voided, and returns that run or nil. The caller must hold the lock.
 func (s *MemoryCommissionRunStore) runOfEarlierPeriodLocked(periodID string) *CommissionRun {
 	first := map[string]int64{}
 	for _, r := range s.runs {

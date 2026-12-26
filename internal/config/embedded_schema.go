@@ -15,7 +15,8 @@ func NewEmbeddedPipeline() (*Pipeline, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the built-in plan schema: %w", err)
 	}
-	const name = "compensation-plan.schema.json"
+	// A relative name would be resolved against the working directory.
+	const name = "https://mlmforge.dev/schemas/compensation-plan.schema.json"
 	c := jsonschema.NewCompiler()
 	if err := c.AddResource(name, doc); err != nil {
 		return nil, fmt.Errorf("add the built-in plan schema: %w", err)

@@ -24,6 +24,13 @@ Shared arena logic lives in `tree/arena.rs`. Both UnilevelTree and BinaryTree co
 - `user_id`, `depth`, `enrolled_at` are `pub` — the consumer-facing read surface.
 - `parent`, `children` are `pub(crate)` — arena indices that are meaningless outside the tree.
 
+A stream's people are the exception (MLM-1234). A `Stream` holds a `Line`, which wraps the tree. A removal links the people on either side of the leaver and changes nobody else. A join stores no depth. The stored depths are not kept up to date, so no method of `Line` gives one out.
+
+- `seats`, `get_parent`, `get_sponsor` and `below` return `SeatState`, which has no depth.
+- `position` counts the people above.
+- `numbered` returns a copy of the tree with every depth counted from the top. Call it once and keep the copy when you need many depths.
+- Saving a `Line` saves a numbered copy. The saved form is a `UnilevelTree`'s.
+
 `TreePosition` is the enriched output type with derived data (downline counts, child count, position). Use it when consumers need computed data. Use `&Node` when they need raw traversal results.
 
 ## Traversal Pattern
@@ -1360,7 +1367,7 @@ What `WriteResult` carries:
 |---|---|
 | Takes the lock and reports its release error | The noun its messages use. That noun also starts the stream name |
 | Builds the structure from a snapshot or the stream, and compares it with the rows | The rows, the check on them, the create call, and both comparisons |
-| Replays the stream and skips rejected events | The event types it knows, and each one's engine call |
+| Replays the stream and skips rejected events. Reports the progress of a long replay | The event types it knows, and each one's engine call |
 | Redelivers a saved event, appends, and projects | The projection of one event |
 | Takes a snapshot every 1,000 events | The type a snapshot records |
 | Stores a refusal | `refusalToStore` and the refusal's stream. `refusalToStore` reads the code and message out of the error. A write whose refusals are stored brings its own refusal event, through `refusalSource` |
@@ -1402,6 +1409,9 @@ Every load builds the tree in the engine from the tree's events, not from `tree_
 - With a usable snapshot, the load restores it and replays the events after it through the projected version. Otherwise it replays the whole stream. Replay stops at the projected version. `catchUp` keeps the stream's last event.
 - Replay skips an event when the next event is a rejection naming it. Only a rejection at or below the projected version counts. One at the projected version plus one is a pending rejection, as before.
 - Replay never calls `HandleEvent` and never writes the store. HEU-789 stays parked while only `tree_writer.go` calls `HandleEvent`. `TestHandleEventGuardHoldsOnTheModule` fails when a non-test file other than `tree_writer.go` refers to `HandleEvent` (HEU-1108).
+- A replay that runs for ten seconds or more reports its progress (MLM-1234). There is at least ten seconds between two reports. `OnReplayProgress` sets the function that gets them. A writer with none set reports nothing. The tree commands print each report on stderr. A report names the structure, the version reached and the target version.
+- Replay reports only between two events. One slow event or one slow read delays the report until it ends. The clock starts with the replay, so the time to restore a snapshot does not count. When a build from a snapshot fails, the full replay can report too. Its first report can show a lower version than the one before.
+- A load takes no snapshot when it ends, however long it ran (MLM-1234). A load changes no events, and a snapshot would add its cost to the load while the lock is held. The next write takes one once the stream is 1000 events past the last.
 - After the build, the load compares the engine's root and downline with the rows on user, depth and enrollment second. It does not compare parent, position or sponsor, and it does not read the holding tank.
 - On the snapshot path, an engine refusal during restore or replay drops the structure. So does a mismatch. The load then deletes the snapshot and replays the whole stream. It reports one warning. On the full path, either fails the load with `TreeReplayError` and attempts no drop. A transport or context failure fails the load with `TreeReplayError` and attempts no drop. So does a restore refused with `TREE_EXISTS`, because the load did not build that structure.
 - The load deletes a snapshot and warns when any of these hold. The snapshot is above the projected version. It is of another tree type. Its bytes are not valid JSON. The next event is a rejection naming its version.
@@ -1794,6 +1804,15 @@ it. A board's top seat legitimately has a sponsor.
 
 A cycle through `parent` edges never needed its own check. The depth pass
 requires a child to sit one below its parent, so a parent chain cannot return.
+
+A stream's saved depths are checked when the snapshot is read (MLM-1234). `Line`
+compares each one with the depth counted from the top. When one differs, `Line`
+keeps the fault the tree check finds. Every later check of that stream returns
+it. The check after an undo works on a numbered copy, so it cannot see a wrong
+stored depth. It still reports a broken link, a missing person or a wrong bottom.
+It does not report two people in the middle who changed places with every link in
+agreement. The tests for that compare the whole saved form before and after an
+undo.
 
 Streamline also proves each stream's owner lists that stream in `stream_owners`
 (MLM-1291). Each member's sponsor sits at a smaller depth than the member in

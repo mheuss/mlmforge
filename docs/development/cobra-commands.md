@@ -98,3 +98,5 @@ stored. Only a refusal whose code is one that is stored can exit 4.
 9. `cases withdraw` exits 0 when it closed the case (MLM-1314). It exits 0 even when it then fails to print the result. A closed output pipe is different. SIGPIPE can end the command after the case has closed. A shell then reports 141. Check with `cases show`. It exits 1 when the case is a `tank` case or is already closed. It also exits 1 on any other failure.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.
+
+A tree command can print `replaying tree <id>: reached version N, target version M` on stderr (MLM-1234). It means that replaying the tree's events has taken ten seconds or more so far. It is not a failure, and it does not change the exit code. A closed stderr pipe is different. SIGPIPE can end the command when it prints the line.

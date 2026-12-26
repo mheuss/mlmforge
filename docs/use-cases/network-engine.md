@@ -89,7 +89,7 @@ let ctx = walk::build_pass_up_context(tree, &pass_up_config, &participant_ids);
 
 **Problem:** Board plan engines manage many small boards with cycling history. Full event replay becomes expensive over time. All tree-layer data structures must support serialization for snapshot persistence.
 
-**Solution:** All types in the tree layer derive `serde::Serialize` and `serde::Deserialize`. Those types are Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardPlanEngine, BoardSet and Board. Snapshot persistence uses `serde_json`. Go stores one snapshot per structure in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
+**Solution:** All types in the tree layer derive `serde::Serialize` and `serde::Deserialize`. Those types are Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardPlanEngine, BoardSet and Board. `Line`, which holds a stream's people, implements both by hand. It saves a `UnilevelTree` with every depth counted from the top (MLM-1234). Snapshot persistence uses `serde_json`. Go stores one snapshot per structure in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
 
 **Usage:**
 ```rust
@@ -2020,5 +2020,6 @@ return w.write(ctx, structureWrite[StreamlineSettings]{
 - A `plan` that has already checked its steps returns a nil `writeCheck`.
 - `newTreeEvent` builds an event for any kind, whatever its name says.
 - A writer makes one call per structure per engine, as UC-NET-055 says.
+- `OnReplayProgress` sets a function that gets the progress of a long replay. It is optional. Set it before the first call.
 - The core's own messages take the kind's noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when one says "tree".
 - Related: UC-NET-037, UC-NET-055.

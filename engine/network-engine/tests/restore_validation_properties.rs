@@ -1,12 +1,10 @@
 mod common;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use common::streamline_ops::{
-    Op, fresh_id, ops, removal_target, streamline_config, streamline_step,
-};
-use network_engine::config::streamline::FreezeOnDemotion;
-use network_engine::streamline::engine::StreamlineEngine;
+use common::streamline_ops::{Op, fresh_id, ops, picks, plan};
+use network_engine::streamline::StreamlineEngine;
+use network_engine::streamline::change::StreamStep;
 use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::change::{ChangeError, ChangeSets, Step, StepRefusal};
 use network_engine::tree::error::TreeError;
@@ -143,6 +141,13 @@ fn matrix_step(tree: &mut MatrixTree, live: &mut Vec<Uuid>, next: &mut usize, op
         let target = live[a % live.len()];
         remove_step(tree, live, target, c % 2 == 1);
     }
+}
+
+/// Plans one change set and applies it. A refused one changes nothing.
+fn streamline_step(engine: &mut StreamlineEngine, _: &mut Vec<Uuid>, next: &mut usize, op: Op) {
+    *next += 1;
+    let steps = plan(engine, op, *next as i64);
+    let _ = engine.apply_stream_change(&steps);
 }
 
 /// Asserts that a structure restored mid-sequence stays equal to the original
@@ -285,45 +290,49 @@ proptest! {
     }
 
     #[test]
-    fn streamline_mutators_leave_a_restorable_engine(
-        round_robin in any::<bool>(),
-        choice in any::<bool>(),
-        freeze in prop_oneof![Just(FreezeOnDemotion::FreezeOwner), Just(FreezeOnDemotion::NoEffect)],
-        ops in ops(),
-    ) {
-        let mut engine = StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
-        let (mut live, mut next) = (Vec::new(), 0);
-        for op in ops {
-            streamline_step(&mut engine, &mut live, &mut next, op);
-            prop_assert_eq!(
-                engine.validate_restored(),
-                Ok(()),
-                "after {:?}; state {}",
-                op,
-                serde_json::to_string(&engine).unwrap()
-            );
-        }
-        let restored: StreamlineEngine =
-            serde_json::from_str(&serde_json::to_string(&engine).unwrap()).unwrap();
-        prop_assert_eq!(restored.validate_restored(), Ok(()));
-        prop_assert_eq!(
-            serde_json::to_value(&restored).unwrap(),
-            serde_json::to_value(&engine).unwrap(),
-            "the restored re-export differs from the original"
-        );
+    fn streamline_restored_engine_tracks_the_original(picks in picks(), split in 0usize..60) {
+        let engine = StreamlineEngine::without_settings();
+        assert_restored_twin_tracks_original(engine, &picks, split, streamline_step)?;
     }
+}
 
-    #[test]
-    fn streamline_restored_engine_tracks_the_original(
-        round_robin in any::<bool>(),
-        choice in any::<bool>(),
-        freeze in prop_oneof![Just(FreezeOnDemotion::FreezeOwner), Just(FreezeOnDemotion::NoEffect)],
-        ops in ops(),
-        split in 0usize..80,
-    ) {
-        let engine = StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
-        assert_restored_twin_tracks_original(engine, &ops, split, streamline_step)?;
+/// Names each shape restore has to check that the last change set led to.
+fn restore_shapes(
+    engine: &StreamlineEngine,
+    seats_of_leaver: usize,
+    frozen_before: &[u32],
+) -> BTreeSet<&'static str> {
+    let mut shapes = BTreeSet::new();
+    let mut owned: BTreeMap<Uuid, usize> = BTreeMap::new();
+    for stream in engine.list_streams() {
+        let ownerless = stream.owner_id.is_nil();
+        for (name, is) in [
+            ("frozen", stream.frozen),
+            (
+                "frozen with recruits",
+                stream.frozen && stream.member_count > 1,
+            ),
+            ("ownerless", ownerless),
+            (
+                "frozen owner left",
+                ownerless && frozen_before.contains(&stream.id),
+            ),
+        ] {
+            if is {
+                shapes.insert(name);
+            }
+        }
+        if !ownerless {
+            *owned.entry(stream.owner_id).or_default() += 1;
+        }
     }
+    if owned.values().any(|&n| n >= 2) {
+        shapes.insert("two or more owned");
+    }
+    if seats_of_leaver >= 2 {
+        shapes.insert("multi-seat member removed");
+    }
+    shapes
 }
 
 /// How many generated streamline sequences reached each shape that restore has to check.
@@ -331,103 +340,48 @@ proptest! {
 fn streamline_generator_reaches_every_restore_shape() {
     use proptest::strategy::ValueTree;
     use proptest::test_runner::TestRunner;
-    use std::collections::HashMap;
 
+    const CASES: usize = 2048;
     let mut runner = TestRunner::deterministic();
-    let (
-        mut frozen,
-        mut frozen_with_recruits,
-        mut ownerless,
-        mut two_owned,
-        mut removal_after_expand,
-        mut frozen_owner_left,
-        mut multi_seat_removed,
-        mut cases,
-    ) = (0, 0, 0, 0, 0, 0, 0, 0);
-    for round_robin in [false, true] {
-        for choice in [false, true] {
-            for freeze in [FreezeOnDemotion::FreezeOwner, FreezeOnDemotion::NoEffect] {
-                for _ in 0..256 {
-                    cases += 1;
-                    let sequence = ops().new_tree(&mut runner).unwrap().current();
-                    let mut engine =
-                        StreamlineEngine::new(streamline_config(round_robin, choice, freeze), 1000);
-                    let (mut live, mut next) = (Vec::new(), 0);
-                    let (mut saw, mut expanded) = ([false; 7], false);
-                    for op in sequence {
-                        let (kind, a, b, c) = op;
-                        let adds = live.is_empty() || kind <= 5;
-                        let removes = !adds && kind == 6;
-                        let expands = !adds && kind != 6 && c % 2 == 0;
-                        let before = engine.stream_count();
-                        let frozen_before: Vec<u32> = engine
-                            .list_streams()
-                            .iter()
-                            .filter(|s| s.frozen && s.member_count > 1)
-                            .map(|s| s.id)
-                            .collect();
-                        let removed_held_two_seats = removes
-                            && engine
-                                .get_member_streams(removal_target(&engine, &live, a, b))
-                                .is_some_and(|ids| ids.len() >= 2);
-                        streamline_step(&mut engine, &mut live, &mut next, op);
-                        // Counts an expand that created a stream. An expand that only unfroze is not counted.
-                        if expands && engine.stream_count() > before {
-                            expanded = true;
-                        }
-                        if removes && expanded {
-                            saw[3] = true;
-                        }
-                        saw[6] |= removed_held_two_seats;
-                        let streams = engine.list_streams();
-                        // A frozen stream with recruits whose owner just left.
-                        saw[5] |= streams
-                            .iter()
-                            .any(|s| frozen_before.contains(&s.id) && s.owner_id.is_nil());
-                        saw[0] |= streams.iter().any(|s| s.frozen);
-                        saw[4] |= streams.iter().any(|s| s.frozen && s.member_count > 1);
-                        saw[1] |= streams
-                            .iter()
-                            .any(|s| s.owner_id.is_nil() && s.member_count > 0);
-                        let mut owned: HashMap<_, usize> = HashMap::new();
-                        for s in streams.iter().filter(|s| !s.owner_id.is_nil()) {
-                            *owned.entry(s.owner_id).or_default() += 1;
-                        }
-                        saw[2] |= owned.values().any(|&n| n >= 2);
-                        if freeze == FreezeOnDemotion::NoEffect {
-                            assert!(
-                                !streams.iter().any(|s| s.frozen),
-                                "no_effect froze a stream"
-                            );
-                        }
-                    }
-                    frozen += usize::from(saw[0]);
-                    frozen_with_recruits += usize::from(saw[4]);
-                    ownerless += usize::from(saw[1]);
-                    two_owned += usize::from(saw[2]);
-                    removal_after_expand += usize::from(saw[3]);
-                    frozen_owner_left += usize::from(saw[5]);
-                    multi_seat_removed += usize::from(saw[6]);
-                }
+    let mut reached: BTreeMap<&str, usize> = BTreeMap::new();
+    for _ in 0..CASES {
+        let sequence = picks().new_tree(&mut runner).unwrap().current();
+        let mut engine = StreamlineEngine::without_settings();
+        let mut saw = BTreeSet::new();
+        for (at, pick) in (1i64..).zip(sequence) {
+            let steps = plan(&engine, pick, at);
+            let frozen: Vec<u32> = engine
+                .list_streams()
+                .iter()
+                .filter(|s| s.frozen)
+                .map(|s| s.id)
+                .collect();
+            let leaver_seats = steps.iter().find_map(|step| match step {
+                StreamStep::Leave { user_id } => engine.get_member_streams(*user_id),
+                _ => None,
+            });
+            let leaver_seats = leaver_seats.map_or(0, Vec::len);
+            if engine.apply_stream_change(&steps).is_ok() {
+                saw.extend(restore_shapes(&engine, leaver_seats, &frozen));
             }
         }
+        for name in saw {
+            *reached.entry(name).or_default() += 1;
+        }
     }
-    eprintln!(
-        "restore reach over {cases} cases: frozen {frozen}, frozen with recruits {frozen_with_recruits}, ownerless {ownerless}, two or more owned {two_owned}, removal after expand {removal_after_expand}, frozen owner left {frozen_owner_left}, multi-seat member removed {multi_seat_removed}"
-    );
-    for (name, count) in [
-        ("frozen", frozen),
-        ("frozen with recruits", frozen_with_recruits),
-        ("ownerless", ownerless),
-        ("two or more owned", two_owned),
-        ("removal after expand", removal_after_expand),
-        ("frozen owner left", frozen_owner_left),
-        ("multi-seat member removed", multi_seat_removed),
+    eprintln!("restore reach over {CASES} cases: {reached:?}");
+    for name in [
+        "frozen",
+        "frozen with recruits",
+        "ownerless",
+        "two or more owned",
+        "frozen owner left",
+        "multi-seat member removed",
     ] {
-        assert!(count > 0, "the generator never reached a {name} state");
+        let count = reached.get(name).copied().unwrap_or(0);
+        assert!(
+            count * 256 >= 10 * CASES,
+            "{name} in {count} of {CASES} cases, under 10 per 256"
+        );
     }
-    assert!(
-        frozen_owner_left * 256 >= 10 * cases,
-        "frozen owner left in {frozen_owner_left} of {cases} cases, under 10 per 256"
-    );
 }

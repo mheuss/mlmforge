@@ -6,7 +6,7 @@ pub mod fault;
 #[cfg(not(any(test, feature = "fault-injection")))]
 mod fault;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 mod journal;
 pub mod refusal;
 mod steps;

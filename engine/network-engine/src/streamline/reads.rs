@@ -150,101 +150,76 @@ impl StreamlineEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::super::engine::{StreamlineConfig, StreamlineEngine};
-    use crate::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
+    use super::super::change::fixtures::{
+        built, freeze, join, leave, open, set_owner, set_sponsor, u,
+    };
+    use super::super::engine::StreamlineEngine;
     use serde_json::json;
-    use uuid::Uuid;
-
-    fn u(n: u128) -> Uuid {
-        Uuid::from_u128(n)
-    }
 
     /// 1, 2, 3 and 4 in stream 1. 1 and 5 in stream 2, frozen. 3 and 4 are recruits of 2.
-    fn with_settings() -> StreamlineEngine {
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: true,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
-        engine.add_member(u(1), u(99), 1001, None).unwrap();
-        engine.add_member(u(2), u(1), 1002, None).unwrap();
-        engine.add_member(u(3), u(2), 1003, None).unwrap();
-        engine.add_member(u(4), u(2), 1004, None).unwrap();
-        engine.expand_streams(u(1), 2, 1005).unwrap();
-        engine.add_member(u(5), u(1), 1006, Some(2)).unwrap();
-        engine.update_stream_allowance(u(1), 1, 1007).unwrap();
-        engine
-    }
-
-    /// The same structure, read back with its settings removed.
-    fn without_settings() -> StreamlineEngine {
-        let mut json = serde_json::to_value(with_settings()).unwrap();
-        json.as_object_mut().unwrap().remove("config").unwrap();
-        serde_json::from_value(json).unwrap()
+    fn two_streams() -> StreamlineEngine {
+        built(&[
+            open(1, 1, 1),
+            join(2, 1, Some(1)),
+            join(3, 1, Some(2)),
+            join(4, 1, Some(2)),
+            open(2, 1, 1),
+            join(5, 2, Some(1)),
+            freeze(&[2]),
+        ])
     }
 
     #[test]
     fn view_describes_the_people_asked_for_in_order_and_leaves_out_the_rest() {
-        for (kind, engine) in [
-            ("with settings", with_settings()),
-            ("without settings", without_settings()),
-        ] {
-            let view = engine.view(&[u(3), u(1), u(3), u(9)], true);
+        let view = two_streams().view(&[u(3), u(1), u(3), u(9)], true);
 
-            assert_eq!(
-                serde_json::to_value(&view).unwrap(),
-                json!({
-                    "next_stream_id": 3,
-                    "member_count": 5,
-                    "people": [
-                        {"user_id": u(3), "sponsor_id": u(2), "recruits": [], "streams": [
-                            {"id": 1, "owned": false, "frozen": false, "created_at": 1000, "member_count": 4}
-                        ]},
-                        {"user_id": u(1), "sponsor_id": null, "recruits": [u(2), u(5)], "streams": [
-                            {"id": 1, "owned": true, "frozen": false, "created_at": 1000, "member_count": 4},
-                            {"id": 2, "owned": true, "frozen": true, "created_at": 1005, "member_count": 2}
-                        ]}
-                    ]
-                }),
-                "{kind}"
-            );
-        }
+        assert_eq!(
+            serde_json::to_value(&view).unwrap(),
+            json!({
+                "next_stream_id": 3,
+                "member_count": 5,
+                "people": [
+                    {"user_id": u(3), "sponsor_id": u(2), "recruits": [], "streams": [
+                        {"id": 1, "owned": false, "frozen": false, "created_at": 11, "member_count": 4}
+                    ]},
+                    {"user_id": u(1), "sponsor_id": null, "recruits": [u(2), u(5)], "streams": [
+                        {"id": 1, "owned": true, "frozen": false, "created_at": 11, "member_count": 4},
+                        {"id": 2, "owned": true, "frozen": true, "created_at": 12, "member_count": 2}
+                    ]}
+                ]
+            })
+        );
     }
 
     #[test]
     fn a_snapshot_never_holds_the_recruit_index() {
-        let stored = [
-            "next_stream_id",
-            "stream_owners",
-            "streams",
-            "true_sponsors",
-            "user_streams",
-        ];
-        let bare = without_settings();
-        let full = with_settings();
-        assert_eq!(bare.recruits.len(), 2);
-        assert!(full.recruits.is_empty(), "{:?}", full.recruits);
+        let engine = two_streams();
+        assert_eq!(engine.recruits.len(), 2);
 
-        for (engine, extra) in [(bare, None), (full, Some("config"))] {
-            let json = serde_json::to_value(&engine).unwrap();
-            let mut found: Vec<&str> = json
-                .as_object()
-                .unwrap()
-                .keys()
-                .map(String::as_str)
-                .collect();
-            found.sort_unstable();
-            let mut expected: Vec<&str> = stored.into_iter().chain(extra).collect();
-            expected.sort_unstable();
+        let json = serde_json::to_value(&engine).unwrap();
+        let mut found: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        found.sort_unstable();
 
-            assert_eq!(found, expected);
-        }
+        assert_eq!(
+            found,
+            [
+                "next_stream_id",
+                "stream_owners",
+                "streams",
+                "true_sponsors",
+                "user_streams",
+            ]
+        );
     }
 
     #[test]
     fn view_says_a_stream_is_frozen_to_someone_who_does_not_own_it() {
-        let view = without_settings().view(&[u(5)], false);
+        let view = two_streams().view(&[u(5)], false);
 
         let seat = &view.people[0].streams[0];
         assert_eq!((seat.id, seat.owned, seat.frozen), (2, false, true));
@@ -252,7 +227,7 @@ mod tests {
 
     #[test]
     fn view_answers_null_recruits_when_not_asked() {
-        let view = without_settings().view(&[u(2)], false);
+        let view = two_streams().view(&[u(2)], false);
 
         assert_eq!(
             serde_json::to_value(&view).unwrap()["people"][0]["recruits"],
@@ -262,12 +237,10 @@ mod tests {
 
     #[test]
     fn view_lists_recruits_in_id_order() {
-        for engine in [with_settings(), without_settings()] {
-            assert_eq!(
-                engine.view(&[u(2)], true).people[0].recruits,
-                Some(vec![u(3), u(4)])
-            );
-        }
+        assert_eq!(
+            two_streams().view(&[u(2)], true).people[0].recruits,
+            Some(vec![u(3), u(4)])
+        );
     }
 
     #[test]
@@ -275,15 +248,15 @@ mod tests {
         let expected = json!({
             "next_stream_id": 3,
             "streams": [
-                {"id": 1, "owner_id": u(1), "frozen": false, "created_at": 1000, "people": [
-                    {"user_id": u(1), "enrolled_at": 1001},
-                    {"user_id": u(2), "enrolled_at": 1002},
-                    {"user_id": u(3), "enrolled_at": 1003},
-                    {"user_id": u(4), "enrolled_at": 1004}
+                {"id": 1, "owner_id": u(1), "frozen": false, "created_at": 11, "people": [
+                    {"user_id": u(1), "enrolled_at": 11},
+                    {"user_id": u(2), "enrolled_at": 102},
+                    {"user_id": u(3), "enrolled_at": 103},
+                    {"user_id": u(4), "enrolled_at": 104}
                 ]},
-                {"id": 2, "owner_id": u(1), "frozen": true, "created_at": 1005, "people": [
-                    {"user_id": u(1), "enrolled_at": 1005},
-                    {"user_id": u(5), "enrolled_at": 1006}
+                {"id": 2, "owner_id": u(1), "frozen": true, "created_at": 12, "people": [
+                    {"user_id": u(1), "enrolled_at": 12},
+                    {"user_id": u(5), "enrolled_at": 105}
                 ]}
             ],
             "sponsors": [
@@ -293,15 +266,21 @@ mod tests {
                 {"user_id": u(5), "sponsor_id": u(1)}
             ]
         });
-        for engine in [with_settings(), without_settings()] {
-            assert_eq!(serde_json::to_value(engine.state()).unwrap(), expected);
-        }
+        assert_eq!(
+            serde_json::to_value(two_streams().state()).unwrap(),
+            expected
+        );
     }
 
     #[test]
     fn state_answers_a_null_owner_for_an_ownerless_stream() {
-        let mut engine = with_settings();
-        engine.remove_member(u(1), 1008).unwrap();
+        let engine = built(&[
+            open(1, 1, 1),
+            join(2, 1, Some(1)),
+            set_sponsor(&[2], None),
+            leave(1),
+            set_owner(&[1], None),
+        ]);
 
         let state = serde_json::to_value(engine.state()).unwrap();
 

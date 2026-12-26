@@ -236,14 +236,15 @@ mod tests {
     use super::*;
     use crate::commission::StepOutcome;
     use crate::commission::test_helpers;
-    use crate::config::streamline::{
-        FreezeOnDemotion, StreamAssignmentMode, StreamlineCommissionConfig, StreamlineLevel,
+    use crate::config::streamline::{StreamlineCommissionConfig, StreamlineLevel};
+    use crate::streamline::change::fixtures::{
+        built, close, freeze, join, leave, open, set_owner, set_sponsor, u,
     };
-    use crate::streamline::engine::StreamlineConfig;
+    use crate::tree::unilevel::UnilevelTree;
     use crate::{assert_d, d};
 
     fn test_uuid(n: u8) -> Uuid {
-        crate::tree::test_helpers::test_uuid(n)
+        u(n.into())
     }
 
     fn make_structure(levels: Vec<StreamlineLevel>, max_depth: u8) -> StreamlineStructureConfig {
@@ -259,25 +260,11 @@ mod tests {
         }
     }
 
+    /// Member 1 owns stream 1, with everyone else below in ID order and sponsored by 1.
     fn make_engine(n_members: u8) -> StreamlineEngine {
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: false,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
-        for i in 1..=n_members {
-            if i == 1 {
-                engine
-                    .add_member(test_uuid(i), test_uuid(99), 1000 + i as i64, None)
-                    .unwrap();
-            } else {
-                engine
-                    .add_member(test_uuid(i), test_uuid(1), 1000 + i as i64, None)
-                    .unwrap();
-            }
-        }
-        engine
+        let mut steps = vec![open(1, 1, 1)];
+        steps.extend((2..=n_members).map(|n| join(n.into(), 1, Some(1))));
+        built(&steps)
     }
 
     fn rank_def(name: &str, ordinal: u16) -> crate::config::rank::RankDefinition {
@@ -294,31 +281,14 @@ mod tests {
 
     #[test]
     fn a_removed_members_recruits_count_as_active_legs_of_its_sponsor() {
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: false,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
-        engine
-            .add_member(test_uuid(1), test_uuid(99), 1001, None)
-            .unwrap();
-        for (member, sponsor) in [(2, 1), (3, 2), (4, 2)] {
-            engine
-                .add_member(
-                    test_uuid(member),
-                    test_uuid(sponsor),
-                    1000 + member as i64,
-                    None,
-                )
-                .unwrap();
-        }
-        engine.remove_member(test_uuid(2), 1010).unwrap();
-        let stream = engine.get_stream(1).unwrap();
-        for member in [3, 4] {
-            let sponsor = stream.tree.get_sponsor(test_uuid(member)).unwrap();
-            assert_eq!(sponsor.map(|s| s.user_id), Some(test_uuid(1)));
-        }
+        let engine = built(&[
+            open(1, 1, 1),
+            join(2, 1, Some(1)),
+            join(3, 1, Some(2)),
+            join(4, 1, Some(2)),
+            set_sponsor(&[3, 4], Some(1)),
+            leave(2),
+        ]);
 
         let structure = make_structure(
             vec![
@@ -372,34 +342,13 @@ mod tests {
 
     #[test]
     fn a_streamline_pays_the_same_after_people_leave_as_after_a_restore_or_a_fresh_build() {
-        use crate::streamline::change::StreamStep;
-
-        let join = |n: u8| StreamStep::Join {
-            user_id: test_uuid(n),
-            stream_id: 1,
-            sponsor_id: None,
-            enrolled_at: n as i64,
+        let line = |people: &[u128]| {
+            let mut steps = vec![open(1, 1, people[0])];
+            steps.extend(people[1..].iter().map(|&n| join(n, 1, None)));
+            built(&steps)
         };
-        let leave = |n: u8| StreamStep::Leave {
-            user_id: test_uuid(n),
-        };
-        let built = |people: &[u8]| {
-            let mut engine = StreamlineEngine::without_settings();
-            let mut steps = vec![StreamStep::OpenStreams {
-                first_stream_id: 1,
-                count: 1,
-                owner_id: test_uuid(people[0]),
-                created_at: people[0] as i64,
-            }];
-            steps.extend(people[1..].iter().map(|&n| join(n)));
-            engine.apply_stream_change(&steps).unwrap();
-            engine
-        };
-        let ownerless = StreamStep::SetOwner {
-            stream_ids: vec![1],
-            owner_id: None,
-        };
-        let mut changed = built(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        let ownerless = set_owner(&[1], None);
+        let mut changed = line(&[1, 2, 3, 4, 5, 6, 7, 8]);
         for steps in [
             vec![leave(1), ownerless.clone()],
             vec![leave(4)],
@@ -410,7 +359,7 @@ mod tests {
         let saved = serde_json::to_string(&changed).unwrap();
         let restored: StreamlineEngine = serde_json::from_str(&saved).unwrap();
         assert_eq!(restored.validate_restored(), Ok(()));
-        let mut fresh = built(&[2, 3, 5, 6, 7]);
+        let mut fresh = line(&[2, 3, 5, 6, 7]);
         fresh.apply_stream_change(&[ownerless]).unwrap();
 
         let structure = make_structure(
@@ -714,19 +663,7 @@ mod tests {
 
     #[test]
     fn an_owner_earns_from_a_recruit_in_their_earned_stream() {
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: true,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
-        engine
-            .add_member(test_uuid(1), test_uuid(99), 1000, None)
-            .unwrap();
-        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
-        engine
-            .add_member(test_uuid(2), test_uuid(1), 1002, Some(2))
-            .unwrap();
+        let engine = built(&[open(1, 2, 1), join(2, 2, Some(1))]);
 
         let structure = make_structure(vec![level(1, "associate", d!(0.10))], 5);
         let plan = test_helpers::build_test_plan(
@@ -763,8 +700,7 @@ mod tests {
 
     #[test]
     fn an_owners_own_purchase_walks_each_seat_and_pays_nobody() {
-        let mut engine = make_engine(1);
-        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
+        let engine = built(&[open(1, 2, 1)]);
 
         let structure = make_structure(vec![level(1, "associate", d!(0.10))], 5);
         let plan = test_helpers::build_test_plan(
@@ -868,28 +804,13 @@ mod tests {
     /// Member 1 sits atop streams 1 and 2, with recruit 2 in stream 1 and
     /// recruit 3 in stream 2. Member 4 is under 2, and member 5 is under 3.
     fn one_recruit_in_each_of_two_streams() -> (StreamlineEngine, StreamlineStructureConfig) {
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: true,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
-        engine
-            .add_member(test_uuid(1), test_uuid(99), 1000, None)
-            .unwrap();
-        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
-        engine
-            .add_member(test_uuid(2), test_uuid(1), 1002, None)
-            .unwrap();
-        engine
-            .add_member(test_uuid(3), test_uuid(1), 1003, Some(2))
-            .unwrap();
-        engine
-            .add_member(test_uuid(4), test_uuid(2), 1004, None)
-            .unwrap();
-        engine
-            .add_member(test_uuid(5), test_uuid(3), 1005, None)
-            .unwrap();
+        let engine = built(&[
+            open(1, 2, 1),
+            join(2, 1, Some(1)),
+            join(3, 2, Some(1)),
+            join(4, 1, Some(2)),
+            join(5, 2, Some(3)),
+        ]);
         let structure = make_structure(
             vec![
                 level(1, "associate", d!(0.05)),
@@ -931,23 +852,16 @@ mod tests {
 
     #[test]
     fn a_removed_roots_recruits_stop_counting_as_legs_of_the_new_root() {
-        let mut engine = make_engine(1);
-        for (member, sponsor) in [(2, 1), (3, 1), (4, 1), (5, 4)] {
-            engine
-                .add_member(
-                    test_uuid(member),
-                    test_uuid(sponsor),
-                    1000 + member as i64,
-                    None,
-                )
-                .unwrap();
-        }
-        engine.remove_member(test_uuid(1), 1010).unwrap();
-        let stream = engine.get_stream(1).unwrap();
-        for member in [3, 4] {
-            let sponsor = stream.tree.get_sponsor(test_uuid(member)).unwrap();
-            assert_eq!(sponsor.map(|s| s.user_id), Some(test_uuid(2)));
-        }
+        let engine = built(&[
+            open(1, 1, 1),
+            join(2, 1, Some(1)),
+            join(3, 1, Some(1)),
+            join(4, 1, Some(1)),
+            join(5, 1, Some(4)),
+            set_sponsor(&[2, 3, 4], None),
+            leave(1),
+            set_owner(&[1], None),
+        ]);
         let structure = make_structure(
             vec![
                 level(1, "associate", d!(0.05)),
@@ -966,23 +880,12 @@ mod tests {
 
     #[test]
     fn a_frozen_stream_the_source_is_not_in_leaves_its_pay_alone() {
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: false,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
-        engine
-            .add_member(test_uuid(1), test_uuid(99), 1000, None)
-            .unwrap();
-        engine
-            .add_member(test_uuid(2), test_uuid(1), 1001, None)
-            .unwrap();
-        engine.expand_streams(test_uuid(1), 2, 1002).unwrap();
-        // Freeze stream 2.
-        engine
-            .update_stream_allowance(test_uuid(1), 1, 2000)
-            .unwrap();
+        let engine = built(&[
+            open(1, 1, 1),
+            join(2, 1, Some(1)),
+            open(2, 1, 1),
+            freeze(&[2]),
+        ]);
 
         let levels = vec![StreamlineLevel {
             level: 1,
@@ -1073,16 +976,7 @@ mod tests {
 
     #[test]
     fn an_owner_alone_in_two_streams_earns_nothing() {
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: false,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
-        engine
-            .add_member(test_uuid(1), test_uuid(99), 1000, None)
-            .unwrap();
-        engine.expand_streams(test_uuid(1), 2, 1001).unwrap();
+        let engine = built(&[open(1, 2, 1)]);
 
         let levels = vec![StreamlineLevel {
             level: 1,
@@ -1842,37 +1736,21 @@ mod tests {
     }
 
     #[test]
-    fn a_re_bootstrapped_engine_pays_like_a_fresh_one() {
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: false,
-            freeze_on_demotion: FreezeOnDemotion::NoEffect,
-        };
-        let mut fresh = StreamlineEngine::new(config.clone(), 1000);
-        fresh
-            .add_member(test_uuid(2), test_uuid(1), 1002, None)
-            .unwrap();
-        fresh
-            .add_member(test_uuid(3), test_uuid(2), 1003, None)
-            .unwrap();
-
-        let mut rebuilt = StreamlineEngine::new(config, 1000);
-        rebuilt
-            .add_member(test_uuid(1), test_uuid(99), 1001, None)
-            .unwrap();
-        rebuilt.remove_member(test_uuid(1), 1001).unwrap();
-        rebuilt
-            .add_member(test_uuid(2), test_uuid(1), 1002, None)
-            .unwrap();
-        rebuilt
-            .add_member(test_uuid(3), test_uuid(2), 1003, None)
-            .unwrap();
+    fn a_structure_everyone_left_pays_like_a_fresh_one() {
+        let fresh = built(&[open(1, 1, 2), join(3, 1, Some(2))]);
+        let rebuilt = built(&[
+            open(1, 1, 1),
+            leave(1),
+            close(&[1]),
+            open(2, 1, 2),
+            join(3, 2, Some(2)),
+        ]);
 
         let fresh_earnings = earnings_from_member_three(&fresh);
         assert_eq!(
             fresh_earnings,
             vec![(test_uuid(2), test_uuid(3), 1, d!(10.0))],
-            "the fresh engine should pay member 2 on member 3's volume"
+            "the fresh structure should pay member 2 on member 3's volume"
         );
         assert_eq!(earnings_from_member_three(&rebuilt), fresh_earnings);
     }
@@ -1882,10 +1760,7 @@ mod tests {
     #[test]
     fn frozen_stream_member_with_no_snapshot_is_rejected() {
         let (mut engine, plan, structure, mut snapshots) = validation_fixture();
-        // Dropping the owner's allowance to 0 freezes every stream it owns.
-        engine
-            .update_stream_allowance(test_uuid(1), 0, 2000)
-            .unwrap();
+        engine.apply_stream_change(&[freeze(&[1])]).unwrap();
         snapshots.remove(&test_uuid(3));
         let volume: Vec<VolumeSource> = vec![];
 
@@ -1906,15 +1781,12 @@ mod tests {
 
     /// Member 1 owns stream 1 with 2 below them and 3 below 2, and stream 1 is frozen.
     fn frozen_chain_of_three() -> StreamlineEngine {
-        let mut engine = make_engine(2);
-        engine
-            .add_member(test_uuid(3), test_uuid(2), 1003, None)
-            .unwrap();
-        engine
-            .update_stream_allowance(test_uuid(1), 0, 2000)
-            .unwrap();
-        assert!(engine.get_stream(1).unwrap().frozen);
-        engine
+        built(&[
+            open(1, 1, 1),
+            join(2, 1, Some(1)),
+            join(3, 1, Some(2)),
+            freeze(&[1]),
+        ])
     }
 
     fn frozen_walk(owner_rank: &str) -> CommissionCalculationResult {
@@ -1986,17 +1858,9 @@ mod tests {
     #[test]
     fn a_frozen_owner_is_paid_in_a_stream_they_do_not_own() {
         let (mut engine, plan, structure, _) = validation_fixture();
-        let owned = engine
-            .expand_streams(test_uuid(2), 2, 1010)
-            .unwrap()
-            .new_stream_ids;
-        assert_eq!(owned.len(), 1);
         engine
-            .update_stream_allowance(test_uuid(2), 0, 2000)
+            .apply_stream_change(&[open(2, 1, 2), freeze(&[2])])
             .unwrap();
-        let stream = engine.get_stream(owned[0]).unwrap();
-        assert!(stream.frozen, "member 2's own stream should be frozen");
-        assert_eq!(stream.owner_id, test_uuid(2));
 
         assert_eq!(
             earners_of(&engine, &plan, &structure, &[3], &[]),
@@ -2008,9 +1872,7 @@ mod tests {
     #[test]
     fn a_frozen_streams_source_pays_its_non_owner_upline() {
         let (mut engine, plan, structure, snapshots) = validation_fixture();
-        engine
-            .update_stream_allowance(test_uuid(1), 0, 2000)
-            .unwrap();
+        engine.apply_stream_change(&[freeze(&[1])]).unwrap();
         let volume = vec![VolumeSource {
             source_id: test_uuid(3),
             cv_amount: d!(100.0),
@@ -2119,38 +1981,15 @@ mod tests {
         );
     }
 
-    /// One stream holding `a` and its child `b`, as snapshot JSON.
-    fn one_stream_snapshot(a: u8, b: u8) -> serde_json::Value {
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: false,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
-        engine
-            .add_member(test_uuid(a), test_uuid(99), 1000, None)
-            .unwrap();
-        engine
-            .add_member(test_uuid(b), test_uuid(a), 1001, None)
-            .unwrap();
-        serde_json::to_value(&engine).unwrap()
-    }
-
     /// Two streams, neither frozen: 1 -> 2 as stream 1 and 3 -> 4 as stream 2.
     fn two_stream_snapshot() -> String {
-        let mut first = one_stream_snapshot(1, 2);
-        let second = one_stream_snapshot(3, 4);
-        let mut stream = second["streams"]["1"].clone();
-        stream["id"] = serde_json::json!(2);
-        first["streams"]["2"] = stream;
-        for user in [3u8, 4] {
-            first["user_streams"][test_uuid(user).to_string()] = serde_json::json!([2]);
-        }
-        first["stream_owners"][test_uuid(3).to_string()] = serde_json::json!([2]);
-        first["true_sponsors"][test_uuid(4).to_string()] =
-            serde_json::json!(test_uuid(3).to_string());
-        first["next_stream_id"] = serde_json::json!(3);
-        first.to_string()
+        let engine = built(&[
+            open(1, 1, 1),
+            join(2, 1, Some(1)),
+            open(2, 1, 3),
+            join(4, 2, Some(3)),
+        ]);
+        serde_json::to_string(&engine).unwrap()
     }
 
     #[test]
@@ -2211,39 +2050,50 @@ mod tests {
 
     proptest::proptest! {
         #[test]
-        fn per_person_and_per_stream_leg_counts_agree_without_expansion_or_root_removal(
+        fn leg_counts_match_a_tree_with_the_same_sponsors(
             ops in proptest::collection::vec((0usize..64, proptest::bool::ANY), 1..40)
         ) {
             let mut engine = make_engine(1);
-            let mut live = vec![test_uuid(1)];
-            let mut next: u8 = 2;
+            // Everyone but member 1, in join order, with their sponsor.
+            let mut recruits: Vec<(u128, u128)> = Vec::new();
+            let mut next = 2;
             for (pick, remove) in ops {
-                if remove && live.len() > 1 {
-                    let target = live[1 + pick % (live.len() - 1)];
-                    engine.remove_member(target, 2000).unwrap();
-                    live.retain(|user| *user != target);
+                if remove && !recruits.is_empty() {
+                    let (leaver, heir) = recruits.remove(pick % recruits.len());
+                    let mut steps = vec![leave(leaver)];
+                    let orphans: Vec<u128> =
+                        recruits.iter().filter(|r| r.1 == leaver).map(|r| r.0).collect();
+                    if !orphans.is_empty() {
+                        steps.insert(0, set_sponsor(&orphans, Some(heir)));
+                    }
+                    engine.apply_stream_change(&steps).unwrap();
+                    recruits.iter_mut().filter(|r| r.1 == leaver).for_each(|r| r.1 = heir);
                 } else {
-                    let sponsor = live[pick % live.len()];
-                    engine
-                        .add_member(test_uuid(next), sponsor, 1000 + next as i64, None)
-                        .unwrap();
-                    live.push(test_uuid(next));
+                    let sponsor = match pick % (recruits.len() + 1) {
+                        0 => 1,
+                        n => recruits[n - 1].0,
+                    };
+                    engine.apply_stream_change(&[join(next, 1, Some(sponsor))]).unwrap();
+                    recruits.push((next, sponsor));
                     next += 1;
                 }
             }
-            proptest::prop_assert_eq!(engine.list_streams().len(), 1);
+            let mut tree = UnilevelTree::new();
+            tree.add_root(u(1), 0).unwrap();
+            for &(user, sponsor) in &recruits {
+                tree.add_node(u(user), u(sponsor), u(sponsor), 0).unwrap();
+            }
             let snapshots: HashMap<Uuid, DistributorSnapshot> = (1..next)
-                .map(|n| (test_uuid(n), test_helpers::eligible_snapshot()))
+                .map(|n| (u(n), test_helpers::eligible_snapshot()))
                 .collect();
             let eligibility = test_helpers::default_eligibility();
 
             let per_person = active_leg_counts(&engine, &snapshots, &eligibility);
 
-            let tree = &engine.get_stream(1).unwrap().tree.numbered();
-            for user in &live {
+            for user in engine.member_ids() {
                 proptest::prop_assert_eq!(
-                    per_person.get(user).copied().unwrap_or(0),
-                    walk::count_active_legs(tree, *user, &snapshots, &eligibility),
+                    per_person.get(&user).copied().unwrap_or(0),
+                    walk::count_active_legs(&tree, user, &snapshots, &eligibility),
                     "member {}", user
                 );
             }
@@ -2252,22 +2102,14 @@ mod tests {
 
     #[test]
     fn a_member_in_a_joined_and_an_earned_stream_pays_their_upline_once() {
-        let config = StreamlineConfig {
-            assignment_mode: StreamAssignmentMode::SponsorStream,
-            enrollment_stream_choice: true,
-            freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-        };
-        let mut engine = StreamlineEngine::new(config, 1000);
         let (a, b, c) = (test_uuid(1), test_uuid(2), test_uuid(3));
-        engine.add_member(a, test_uuid(99), 1000, None).unwrap();
-        let joined = engine.add_member(b, a, 1001, None).unwrap().stream_id;
-        let earned = *engine
-            .expand_streams(b, 2, 1002)
-            .unwrap()
-            .new_stream_ids
-            .first()
-            .expect("the expansion creates a stream");
-        engine.add_member(c, b, 1003, Some(earned)).unwrap();
+        let (joined, earned) = (1, 2);
+        let engine = built(&[
+            open(1, 1, 1),
+            join(2, joined, Some(1)),
+            open(earned, 1, 2),
+            join(3, earned, Some(2)),
+        ]);
 
         let structure = make_structure(
             vec![

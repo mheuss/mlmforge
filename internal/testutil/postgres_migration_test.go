@@ -1003,6 +1003,7 @@ func TestMigrations_BoardPlansTablesCheckTheirValues(t *testing.T) {
 		"board_cycles_cycle_index_not_negative":  {"board_cycles", []columns{{"cycle_index": "-1"}}},
 		"board_cycles_known_outcome":             {"board_cycles", []columns{{"outcome": "'left'"}}},
 		"board_cycles_reentered_with_board":      {"board_cycles", []columns{{"outcome": "'reentered'"}, {"re_entry_board_id": "gen_random_uuid()"}}},
+		"board_cycles_has_new_boards":            {"board_cycles", []columns{{"new_board_ids": "'{}'"}}},
 	}
 	for constraint, tc := range refused {
 		for _, row := range tc.rows {
@@ -1071,4 +1072,10 @@ func TestMigrations_BoardPlansKeepOneOpenRow(t *testing.T) {
 
 	require.NoError(t, insert("boards", map[string]string{"seq": "7"}))
 	require.ErrorContains(t, insert("boards", map[string]string{"seq": "7"}), `"boards_seq_unique"`, "a second board with the same seq")
+
+	require.NoError(t, insert("board_cycles", map[string]string{"board_id": board1}))
+	require.ErrorContains(t, insert("board_cycles", map[string]string{"board_id": board1, "version": "3"}), `"board_cycles_board_unique"`, "a second cycle of the same board")
+	require.NoError(t, insert("board_cycles", map[string]string{"cycle_index": "1"}), "a cycle of another board")
+	require.NoError(t, insert("board_cycles", map[string]string{"structure_id": "gen_random_uuid()", "board_id": board1}),
+		"a cycle of the same board in another board plan")
 }

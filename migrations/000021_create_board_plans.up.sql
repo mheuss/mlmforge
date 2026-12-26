@@ -95,7 +95,9 @@ CREATE TABLE board_cycles (
     CONSTRAINT board_cycles_version_positive CHECK (version >= 1),
     CONSTRAINT board_cycles_cycle_index_not_negative CHECK (cycle_index >= 0),
     CONSTRAINT board_cycles_known_outcome CHECK (outcome IN ('finished', 'reentered')),
-    CONSTRAINT board_cycles_reentered_with_board CHECK ((outcome = 'reentered') = (re_entry_board_id IS NOT NULL))
+    CONSTRAINT board_cycles_board_unique UNIQUE (structure_id, board_id),
+    CONSTRAINT board_cycles_reentered_with_board CHECK ((outcome = 'reentered') = (re_entry_board_id IS NOT NULL)),
+    CONSTRAINT board_cycles_has_new_boards CHECK (cardinality(new_board_ids) >= 1)
 );
 
 ALTER TABLE tree_snapshots

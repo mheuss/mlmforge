@@ -133,7 +133,7 @@ and rank handlers when they read the loaded plan. See [028](028-commission-confi
 Every change to a streamline goes through a change set (MLM-1234). A refused step
 arrives as `CHANGE_STEP_REFUSED`, with its rule named in the message, such as
 `STREAM_NOT_FOUND`. Go refuses a request its own rules do not allow before it
-sends a change set. Those refusals are Go errors and never cross the wire.
+applies a change set. Those refusals are Go errors and never cross the wire.
 
 **Calculation and state.**
 

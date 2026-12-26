@@ -1,6 +1,6 @@
 -- The event stream rebuilds what a snapshot holds, so a streamline's snapshots
--- and the record of its attempts can go. The DROPs lose every
--- streamline row. Applying the migration again creates empty tables.
+-- and the record of its attempts can go. The DROPs lose every streamline row.
+-- Applying the migration again creates empty tables.
 DELETE FROM tree_snapshots WHERE tree_type = 'streamline';
 DELETE FROM tree_snapshot_attempts WHERE tree_id IN (SELECT structure_id FROM streamlines);
 

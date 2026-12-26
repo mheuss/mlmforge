@@ -1286,13 +1286,14 @@ What `WriteResult` carries:
 
 To add a kind:
 
-1. Write its `kindFacts`, its `structureKind` and its `replayKind`.
-2. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. A streamline accepts one, because everyone can leave it.
-3. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `snapshotTypes`. The shared snapshot suite stores one snapshot of each type. Add the new type there too.
-4. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
-5. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
-6. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. A snapshot and a lock are found by ID alone, so two kinds with one ID would share them.
-7. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
+1. Write its events, its tables and its store. The store returns the projected version and the active rows from one consistent read.
+2. Write its `kindFacts`, its `structureKind` and its `replayKind`.
+3. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. A streamline accepts one, because everyone can leave it.
+4. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `snapshotTypes`. The shared snapshot suite stores one snapshot of each type. Add the new type there too.
+5. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
+6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
+7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot` and `StreamlineWriter.Create`. A snapshot and a lock are found by ID alone, so two kinds with one ID would share them.
+8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
 
 A write's `plan` can find that nothing has to change. It then returns `errNothingToChange`. The core appends nothing and sets `Unchanged` on the result.
 
@@ -1401,7 +1402,10 @@ Four tables hold what a streamline looks like now: `streamlines`, `streamline_st
 
 - A seat or a member who leaves keeps their row, with `left_version` set. A closed stream keeps its row, with `closed_version` set.
 - `(seated_version, seated_step)` orders a stream from the top down. No seat below changes when somebody above leaves.
-- The tables have no foreign keys. Projection is the only thing that writes them. Every load compares the active rows with the engine's copy. It compares the next stream ID, each open stream with its seats in order, and each person's sponsor. It compares the settings with those in the first event. It does not compare `joined_at`, the streamline's `created_at` or the version columns with the engine.
+- The tables have no foreign keys. Projection is the only thing that writes them.
+- Every load compares the active rows with the engine's copy. It compares the next stream ID and each person's sponsor. It compares each open stream's owner, frozen flag, creation time and seats in order, with their enrollment times.
+- Every load also checks the rows on their own. The settings must match the first event. The active members must be exactly the people who hold a seat.
+- A load does not compare `joined_at`, the streamline's `created_at` or the version columns with the engine.
 - One change can seat a person, remove them and seat them again. Their second member row then takes the place of the first, because both have the same `joined_version`.
 
 `TestMeasureStreamline` times the commands whose cost grows with a streamline's length. Build the debug and release workers first. Set `MLMFORGE_MEASURE_STREAMLINE` to a number of people, 40 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. The shared test container turns `fsync` off, so a write there never waits for the disk.

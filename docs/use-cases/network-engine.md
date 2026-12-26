@@ -1899,6 +1899,9 @@ writer := networkengine.NewStreamlineWriter(events, networkengine.NewPostgresStr
 result, err := writer.Join(ctx, networkengine.StreamlineJoinRequest{
 	StructureID: streamline, UserID: recruit, SponsorID: sponsor, Actor: actor,
 })
+if result.ReleaseErr != nil {
+	reportUnlock(result.ReleaseErr) // the caller's own step; set on the error path too
+}
 var refused *networkengine.RefusedError
 if errors.As(err, &refused) {
 	return askAgain(refused.Code) // the caller's own step
@@ -1912,7 +1915,9 @@ if result.ProjectionErr != nil {
 ```
 
 **Notes:**
-- An `AppendOutcomeUnknownError` means the event may have been saved. Read the stream before you send the request again. After any other error, the writer did not find the event in the streamline.
+- Build a new writer over a new worker for each call. Each call builds the streamline in the engine. A second call for the same streamline through one engine is refused with `TREE_EXISTS`.
+- Call `Create` first, with the `StreamlineSettings`. The first person joins with no `SponsorID`. Everyone later must name one.
+- An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Look for that event before you send the request again. After any other error, the writer did not find the event in the streamline.
 - A `ProjectionErr` does not undo the save. Do not send the request again. The next write or load tries the event again.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.
 - A structure ID is a UUID that no tree uses. `Create` refuses a tree's ID, and `AddRoot` refuses a streamline's. The code is `structure_id_in_use`.
@@ -1921,7 +1926,7 @@ if result.ProjectionErr != nil {
 - `Reject` clears a last event that can never be applied. It refuses `streamline.created`.
 - Streamline events give no notices.
 - No command calls the writer yet.
-- Related: UC-NET-044, UC-NET-051, UC-NET-056.
+- Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-056.
 
 ### UC-NET-056: Saving a new kind of structure
 
@@ -1934,6 +1939,7 @@ if result.ProjectionErr != nil {
 
 **Usage:**
 ```go
+// planSteps, payloadOf and meta stand for the kind's own code.
 return w.write(ctx, structureWrite[StreamlineSettings]{
 	id:    id,
 	shape: settings,
@@ -1955,5 +1961,7 @@ return w.write(ctx, structureWrite[StreamlineSettings]{
 - "To add a kind" in `docs/development/network-engine.md` lists the steps.
 - Use `plan` when the change depends on the loaded structure. Use `build` when it does not. `build` must return a check.
 - A `plan` that has already checked its steps returns a nil `writeCheck`.
+- `newTreeEvent` builds an event for any kind, whatever its name says.
+- A writer makes one call per structure per engine, as UC-NET-055 says.
 - The core's own messages take the kind's noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when one says "tree".
 - Related: UC-NET-037, UC-NET-055.

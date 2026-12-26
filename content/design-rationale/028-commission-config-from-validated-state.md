@@ -39,7 +39,7 @@ So "valid by construction" is a claim about the plan, not about all of `WorkerSt
 
 The class it removes is config-versus-structure mismatch. It does not cover a tree paired with the wrong plan structure. The worker checks that the tree is of a kind the calculation can walk. It cannot tell whether that tree belongs to that plan structure. In Go, the pairs come from one `ResolvedStructures` value. `StructureResolver` builds it from the stored links (ADR-030 in `DEVELOPMENT.md`).
 
-It does not cover data-versus-structure mismatch either. A check covers that for boards. Each `cycle_events` entry in `board_calculate_commissions` names the saved structure it came from. One that differs from the request's `structure` refuses the whole request with `CYCLE_STRUCTURE_MISMATCH`. The result does not say which plan paid it. MLM-614 tracks that.
+It does not cover data-versus-structure mismatch either. For boards, a check covers one part of that. Each `cycle_events` entry in `board_calculate_commissions` names the saved structure it came from. One that differs from the request's `structure` refuses the whole request with `CYCLE_STRUCTURE_MISMATCH`. The worker still cannot tell whether `structure` belongs to `plan_structure_id`. The result does not say which plan paid it. MLM-614 tracks that.
 
 **The guard the gate restores is narrower than it sounds.** `BoardPlanConfig::validate` checks one thing: `cycle_commission` is non-negative. Decimal values cannot be NaN or infinite, so there is no non-finite case to check.
 

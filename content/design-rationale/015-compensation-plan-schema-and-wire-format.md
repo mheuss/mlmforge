@@ -30,7 +30,7 @@ A single JSON Schema file (`schemas/compensation-plan.schema.json`) validates co
 
 **Descriptions on every property.** Each field has a 1-3 sentence description so plan authors get inline help without opening documentation.
 
-**Every object refuses a setting it does not define (MLM-1352).** Each object in the schema has `additionalProperties: false`. An unknown setting fails the plan check, and the error names the object that holds it. An example is `/payout: additional properties "min_payuot" not allowed`. A dropped pay setting changes what people are paid, so the check refuses it before the plan loads.
+**Every object refuses a setting it does not define (MLM-1352).** Each object in the schema has `additionalProperties: false`. Maps keyed by names the author picks are the exception. An unknown setting fails the plan check, and the error names the object that holds it. An example is `/payout: additional properties "min_payuot" not allowed`. A dropped pay setting changes what people are paid, so the check refuses it before the plan loads.
 
 - **The cost is forward compatibility.** An older program refuses a plan file that uses a newer setting. A new setting goes into the schema before any plan can use it.
 - **Maps keyed by names the author picks take keys the author names.** A `rate_table` is keyed by rank, and a streamline's `dynamic_compression` by level. Their key rules stay, such as `dynamic_compression` levels 1 to 255. The schema still checks their values. A value that is an object refuses unknown settings too.

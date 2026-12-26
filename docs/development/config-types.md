@@ -77,7 +77,7 @@ A structure also refuses a `structure` or `pruning` block its type does not have
 - A key that only an `allOf`, `oneOf` or `then` branch defines goes in the object's own `properties` as `true`. The branch keeps the key's rules. Without that line, the object refuses the key even where the branch allows it.
 - A map keyed by names the author picks gets a schema as its `additionalProperties`. Add its pointer to `TestOnlyMapsKeyedByAuthorNamesTakeAnyKey`.
 - Use `additionalProperties`, not `unevaluatedProperties`. Decision 015 says why.
-- An unknown setting inside a block that is one branch of a `oneOf` gets more than the refusal. The other branch adds its own error. Most often that branch is null, and the error says the block should be null. A few blocks repeat the refusal. MLM-1356 tracks it. In a test, match the refusal by path and message, as `TestAnUnknownSettingInAnOptionalBlockIsRefusedWhereItIs` does.
+- An unknown setting inside a block that is one branch of a `oneOf` gets more than the refusal. The other branch adds its own error. Most often that branch is null, and the error says the block should be null. Some blocks also repeat the refusal. Examples are a pool's velocity block and a breakaway's `differential` and `fixed_override` blocks. MLM-1356 tracks it. In a test, match the refusal by path and message, as `TestAnUnknownSettingInAnOptionalBlockIsRefusedWhereItIs` does.
 
 ### Invalid fixtures: mutate a valid one
 

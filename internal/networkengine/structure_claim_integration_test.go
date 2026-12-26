@@ -65,7 +65,7 @@ func claimHolder(t *testing.T, it *writerIntegration, id string) string {
 	return stream
 }
 
-func TestCreates_OnlyOneOfTwoKindsGetsAnIDWhenTheFirstLosesItsLock(t *testing.T) {
+func TestCreates_OnlyOneOfTwoGetsAnIDWhenTheFirstLosesItsLock(t *testing.T) {
 	for _, slow := range structureCreators() {
 		for _, fast := range structureCreators() {
 			t.Run("a "+fast.kind+" is saved while a "+slow.kind+" is being created", func(t *testing.T) {
@@ -100,7 +100,7 @@ func TestCreates_OnlyOneOfTwoKindsGetsAnIDWhenTheFirstLosesItsLock(t *testing.T)
 }
 
 // lostReplyEvents saves its first append and then returns errLostReply for it.
-// readErr, when set, is what each later read returns.
+// readErr, when set, is what each later ReadStream returns.
 type lostReplyEvents struct {
 	platform.EventStore
 	readErr error

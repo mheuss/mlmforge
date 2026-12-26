@@ -600,12 +600,16 @@ it.
    On 2026-11-30 this turned up `internal/currency/minor_units.csv`. A copy that
    misses such a file fails to build, and rustc names the path it could not
    read.
-2. Apply the mutation to the copy.
-3. Build the copy with its own `CARGO_TARGET_DIR`.
-4. Copy `internal/networkengine/transport_test.go` into the scratch directory.
+2. Build the untouched copy with its own `CARGO_TARGET_DIR`.
+3. Copy `internal/networkengine/transport_test.go` into the scratch directory.
    Point both `workerBinaryPath` and `engineSourceRoot` at the scratch copy.
-5. Run `go test -overlay` with an overlay that replaces `transport_test.go` with
-   that copy.
+4. Run `go test -overlay` with an overlay that replaces `transport_test.go` with
+   that copy. Record how many tests passed. Stop if any failed. A copy that
+   fails before the mutation proves nothing about the mutation.
+5. Apply the mutation to the copy.
+6. Rebuild the copy with the same `CARGO_TARGET_DIR`.
+7. Run the same `go test -overlay` again. Compare its counts with step 4's. The
+   mutation is caught when a test that passed in step 4 now fails.
 
 Overlaying only the binary path works until a tracked `.rs` file changes. The
 suite refuses a worker binary older than the sources under `engineSourceRoot`.

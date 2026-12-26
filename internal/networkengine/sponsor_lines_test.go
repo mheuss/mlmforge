@@ -38,6 +38,31 @@ func TestPostgresSponsorLines(t *testing.T) {
 	})
 }
 
+// wholeLine is a sponsor line with everyone above read.
+type wholeLine struct {
+	InTree    bool
+	SponsorID string
+	Above     []string
+}
+
+// wholeLineOf reads everyone on a line.
+func wholeLineOf(line SponsorLine) (wholeLine, error) {
+	above, err := aboveOf(line)
+	return wholeLine{InTree: line.InTree, SponsorID: line.SponsorID, Above: above}, err
+}
+
+// aboveOf reads everyone above a person.
+func aboveOf(line SponsorLine) ([]string, error) {
+	var above []string
+	for sponsor, err := range line.Above {
+		if err != nil {
+			return nil, err
+		}
+		above = append(above, sponsor)
+	}
+	return above, nil
+}
+
 // recordSponsor stores an active member of boardStructure, with no sponsor when sponsor is empty.
 func recordSponsor(t *testing.T, pool *pgxpool.Pool, person, sponsor string) {
 	t.Helper()
@@ -68,25 +93,35 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		}
 		return s
 	}
-	linesOf := func(t *testing.T, lines SponsorLines, people ...int) []SponsorLine {
+	whole := func(t *testing.T, line SponsorLine) wholeLine {
 		t.Helper()
-		got, err := lines.LinesOf(ctx, users(people...)...)
+		got, err := wholeLineOf(line)
 		require.NoError(t, err)
 		return got
 	}
-	// joinerLinesOf asks for each person's line as if they were joining.
-	joinerLinesOf := func(t *testing.T, lines SponsorLines, people ...int) []SponsorLine {
+	linesOf := func(t *testing.T, lines SponsorLines, people ...int) []wholeLine {
 		t.Helper()
-		var all []SponsorLine
-		for _, person := range users(people...) {
-			line, err := lines.JoinerLine(ctx, person)
-			require.NoError(t, err)
-			all = append(all, line)
+		got, err := lines.LinesOf(ctx, users(people...)...)
+		require.NoError(t, err)
+		var all []wholeLine
+		for _, line := range got {
+			all = append(all, whole(t, line))
 		}
 		return all
 	}
-	in := func(sponsor int, above ...int) SponsorLine {
-		line := SponsorLine{InTree: true}
+	// joinerLinesOf asks for each person's line as if they were joining.
+	joinerLinesOf := func(t *testing.T, lines SponsorLines, people ...int) []wholeLine {
+		t.Helper()
+		var all []wholeLine
+		for _, person := range users(people...) {
+			line, err := lines.JoinerLine(ctx, person)
+			require.NoError(t, err)
+			all = append(all, whole(t, line))
+		}
+		return all
+	}
+	in := func(sponsor int, above ...int) wholeLine {
+		line := wholeLine{InTree: true}
 		if sponsor != 0 {
 			line.SponsorID = testUserUUID(sponsor)
 		}
@@ -95,7 +130,7 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		}
 		return line
 	}
-	out := func(sponsor int, above ...int) SponsorLine {
+	out := func(sponsor int, above ...int) wholeLine {
 		line := in(sponsor, above...)
 		line.InTree = false
 		return line
@@ -104,27 +139,27 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 	t.Run("a line runs from the sponsor to the root", func(t *testing.T) {
 		lines := company(t).lines(tree, nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(3, 3, 2, 1), in(0), in(1, 1)}, joinerLinesOf(t, lines, 4, 1, 2))
+		require.Equal(t, []wholeLine{in(3, 3, 2, 1), in(0), in(1, 1)}, joinerLinesOf(t, lines, 4, 1, 2))
 	})
 	t.Run("a person asked for twice gets the line twice", func(t *testing.T) {
 		lines := company(t).lines(tree, nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(1, 1), in(1, 1)}, joinerLinesOf(t, lines, 2, 2))
+		require.Equal(t, []wholeLine{in(1, 1), in(1, 1)}, joinerLinesOf(t, lines, 2, 2))
 	})
 	t.Run("a person the tree never held has no line", func(t *testing.T) {
 		lines := company(t).lines(tree, nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{out(0)}, joinerLinesOf(t, lines, 9))
+		require.Equal(t, []wholeLine{out(0)}, joinerLinesOf(t, lines, 9))
 	})
 	t.Run("a person in another tree has no line", func(t *testing.T) {
 		lines := company(t).lines(testTreeUUID(2), nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{out(0)}, joinerLinesOf(t, lines, 4))
+		require.Equal(t, []wholeLine{out(0)}, joinerLinesOf(t, lines, 4))
 	})
 	t.Run("a tree ID in upper case names the same tree", func(t *testing.T) {
 		lines := company(t).lines(strings.ToUpper(tree), nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(1, 1)}, joinerLinesOf(t, lines, 2))
+		require.Equal(t, []wholeLine{in(1, 1)}, joinerLinesOf(t, lines, 2))
 	})
 	t.Run("a root that sponsors itself has no sponsor", func(t *testing.T) {
 		s := newStore(t)
@@ -132,7 +167,7 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		place(t, s, 2, 2, 1, ptr(testUserUUID(1)), 2)
 		lines := s.lines(tree, nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(0), in(1, 1)}, joinerLinesOf(t, lines, 1, 2))
+		require.Equal(t, []wholeLine{in(0), in(1, 1)}, joinerLinesOf(t, lines, 1, 2))
 	})
 	t.Run("a line passes people who left", func(t *testing.T) {
 		s := company(t)
@@ -140,14 +175,14 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		require.NoError(t, tombstoneUser(ctx, s.TreeStore, tree, testUserUUID(2)))
 		lines := s.lines(tree, nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(3, 1), out(2, 1)}, joinerLinesOf(t, lines, 4, 3))
+		require.Equal(t, []wholeLine{in(3, 1), out(2, 1)}, joinerLinesOf(t, lines, 4, 3))
 	})
 	t.Run("a line stops at a sponsor the tree never held", func(t *testing.T) {
 		s := company(t)
 		place(t, s, 5, 5, 1, ptr(testUserUUID(9)), 5)
 		lines := s.lines(tree, nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(9)}, joinerLinesOf(t, lines, 5))
+		require.Equal(t, []wholeLine{in(9)}, joinerLinesOf(t, lines, 5))
 	})
 	t.Run("a person who came back has their new sponsor", func(t *testing.T) {
 		s := company(t)
@@ -155,7 +190,7 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		place(t, s, 5, 4, 1, ptr(testUserUUID(1)), 5)
 		lines := s.lines(tree, nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(1, 1)}, joinerLinesOf(t, lines, 4))
+		require.Equal(t, []wholeLine{in(1, 1)}, joinerLinesOf(t, lines, 4))
 	})
 	t.Run("a person who left twice has their last sponsor", func(t *testing.T) {
 		s := company(t)
@@ -164,7 +199,7 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		require.NoError(t, tombstoneUser(ctx, s.TreeStore, tree, testUserUUID(4)))
 		lines := s.lines(tree, nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{out(1, 1)}, joinerLinesOf(t, lines, 4))
+		require.Equal(t, []wholeLine{out(1, 1)}, joinerLinesOf(t, lines, 4))
 	})
 	t.Run("a rejected placement does not count", func(t *testing.T) {
 		s := company(t)
@@ -175,7 +210,7 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		require.NoError(t, s.ProjectRejection(ctx, tree, testNodeUUID(6), testNodeUUID(91), 8))
 		lines := s.lines(tree, nil)
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{out(3, 3, 2, 1), out(0)}, joinerLinesOf(t, lines, 4, 6))
+		require.Equal(t, []wholeLine{out(3, 3, 2, 1), out(0)}, joinerLinesOf(t, lines, 4, 6))
 	})
 	t.Run("later requests see the tree as the first one did", func(t *testing.T) {
 		s := company(t)
@@ -183,11 +218,11 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		defer lines.Close(ctx)
 		joinerLinesOf(t, lines, 1)
 		require.NoError(t, tombstoneUser(ctx, s.TreeStore, tree, testUserUUID(3)))
-		require.Equal(t, []SponsorLine{in(3, 3, 2, 1)}, joinerLinesOf(t, lines, 4))
+		require.Equal(t, []wholeLine{in(3, 3, 2, 1)}, joinerLinesOf(t, lines, 4))
 
 		fresh := s.lines(tree, nil)
 		defer fresh.Close(ctx)
-		require.Equal(t, []SponsorLine{in(3, 2, 1)}, joinerLinesOf(t, fresh, 4))
+		require.Equal(t, []wholeLine{in(3, 2, 1)}, joinerLinesOf(t, fresh, 4))
 	})
 	t.Run("a loop is an error", func(t *testing.T) {
 		s := company(t)
@@ -195,8 +230,24 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		place(t, s, 6, 6, 1, ptr(testUserUUID(5)), 6)
 		lines := s.lines(tree, nil)
 		defer lines.Close(ctx)
-		_, err := lines.JoinerLine(ctx, testUserUUID(5))
+		line, err := lines.JoinerLine(ctx, testUserUUID(5))
+		require.NoError(t, err)
+		_, err = aboveOf(line)
 		require.EqualError(t, err, "the sponsor line of "+testUserUUID(5)+" reaches "+testUserUUID(6)+" twice")
+	})
+	t.Run("a line is climbed only as far as it is read", func(t *testing.T) {
+		s := company(t)
+		place(t, s, 5, 5, 1, ptr(testUserUUID(6)), 5)
+		place(t, s, 6, 6, 1, ptr(testUserUUID(5)), 6)
+		lines := s.lines(tree, nil)
+		defer lines.Close(ctx)
+		line, err := lines.JoinerLine(ctx, testUserUUID(5))
+		require.NoError(t, err)
+		for sponsor, err := range line.Above {
+			require.NoError(t, err)
+			require.Equal(t, testUserUUID(6), sponsor)
+			break
+		}
 	})
 	t.Run("a loop among people who left is an error", func(t *testing.T) {
 		s := company(t)
@@ -207,8 +258,10 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		require.NoError(t, tombstoneUser(ctx, s.TreeStore, tree, testUserUUID(6)))
 		lines := s.lines(tree, nil)
 		defer lines.Close(ctx)
-		_, err := lines.JoinerLine(ctx, testUserUUID(7))
-		require.EqualError(t, err, "the sponsor line of "+testUserUUID(7)+": choose sponsor: the sponsor chain from the start reaches "+testUserUUID(5)+" twice")
+		line, err := lines.JoinerLine(ctx, testUserUUID(7))
+		require.NoError(t, err)
+		_, err = aboveOf(line)
+		require.EqualError(t, err, "the sponsor line of "+testUserUUID(7)+" reaches "+testUserUUID(5)+" twice")
 	})
 	t.Run("a seated person's line starts at their recorded sponsor", func(t *testing.T) {
 		s := company(t)
@@ -216,7 +269,7 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		require.NoError(t, tombstoneUser(ctx, s.TreeStore, tree, testUserUUID(3)))
 		lines := s.lines(tree, map[string]string{testUserUUID(4): testUserUUID(5), testUserUUID(5): testUserUUID(3), testUserUUID(2): "", testUserUUID(1): ""})
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(5, 5, 1), in(3, 2, 1), in(0), in(0)}, linesOf(t, lines, 4, 5, 2, 1))
+		require.Equal(t, []wholeLine{in(5, 5, 1), in(3, 2, 1), in(0), in(0)}, linesOf(t, lines, 4, 5, 2, 1))
 	})
 	t.Run("a person with no recorded sponsor entry is an error", func(t *testing.T) {
 		lines := company(t).lines(tree, map[string]string{testUserUUID(4): testUserUUID(3)})
@@ -228,32 +281,32 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		lines := company(t).lines(tree, nil)
 		defer lines.Close(ctx)
 		joinerLinesOf(t, lines, 3)
-		require.Equal(t, []SponsorLine{in(2, 2, 1)}, linesOf(t, lines, 3))
+		require.Equal(t, []wholeLine{in(2, 2, 1)}, linesOf(t, lines, 3))
 	})
 	t.Run("a person with a line from their recorded sponsor cannot join", func(t *testing.T) {
 		lines := company(t).lines(tree, map[string]string{testUserUUID(4): testUserUUID(1)})
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(1, 1)}, linesOf(t, lines, 4))
+		require.Equal(t, []wholeLine{in(1, 1)}, linesOf(t, lines, 4))
 		_, err := lines.JoinerLine(ctx, testUserUUID(4))
 		require.EqualError(t, err, "read sponsor lines: person "+testUserUUID(4)+" already has a line from their recorded sponsor")
-		require.Equal(t, []SponsorLine{in(1, 1)}, linesOf(t, lines, 4))
+		require.Equal(t, []wholeLine{in(1, 1)}, linesOf(t, lines, 4))
 	})
 	t.Run("a line passes the person it is for", func(t *testing.T) {
 		lines := company(t).lines(tree, map[string]string{testUserUUID(2): testUserUUID(4)})
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(4, 4, 3, 1)}, linesOf(t, lines, 2))
+		require.Equal(t, []wholeLine{in(4, 4, 3, 1)}, linesOf(t, lines, 2))
 	})
 	t.Run("a line passes the person it is for when their recorded sponsor left", func(t *testing.T) {
 		s := company(t)
 		require.NoError(t, tombstoneUser(ctx, s.TreeStore, tree, testUserUUID(3)))
 		lines := s.lines(tree, map[string]string{testUserUUID(2): testUserUUID(3)})
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(3, 1)}, linesOf(t, lines, 2))
+		require.Equal(t, []wholeLine{in(3, 1)}, linesOf(t, lines, 2))
 	})
 	t.Run("a recorded sponsor the tree never held gives no line", func(t *testing.T) {
 		lines := company(t).lines(tree, map[string]string{testUserUUID(2): testUserUUID(9)})
 		defer lines.Close(ctx)
-		require.Equal(t, []SponsorLine{in(9)}, linesOf(t, lines, 2))
+		require.Equal(t, []wholeLine{in(9)}, linesOf(t, lines, 2))
 	})
 	t.Run("a joiner's sponsor the tree never held is reported once", func(t *testing.T) {
 		s := company(t)
@@ -270,6 +323,15 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		lines := s.lines(tree, map[string]string{testUserUUID(1): "", testUserUUID(2): testUserUUID(9), testUserUUID(4): testUserUUID(3)})
 		linesOf(t, lines, 1, 2, 4, 2)
 		lines.Close(ctx)
+		require.Equal(t, []MissingSponsor{{UserID: testUserUUID(2), SponsorID: testUserUUID(9)}}, lines.MissingSponsors())
+	})
+	t.Run("a missing sponsor is reported once the line is climbed", func(t *testing.T) {
+		lines := company(t).lines(tree, map[string]string{testUserUUID(2): testUserUUID(9)})
+		defer lines.Close(ctx)
+		_, err := lines.LinesOf(ctx, testUserUUID(2))
+		require.NoError(t, err)
+		require.Empty(t, lines.MissingSponsors())
+		linesOf(t, lines, 2)
 		require.Equal(t, []MissingSponsor{{UserID: testUserUUID(2), SponsorID: testUserUUID(9)}}, lines.MissingSponsors())
 	})
 	t.Run("a sponsor whose only placement was rejected is reported", func(t *testing.T) {
@@ -391,7 +453,10 @@ func TestPostgresBoardStore_SponsorLinesReadOneMomentOfTheTreeAndThePlan(t *test
 
 	got, err := lines.LinesOf(ctx, testUserUUID(2))
 	require.NoError(t, err)
-	require.Equal(t, []SponsorLine{{SponsorID: testUserUUID(1)}}, got)
+	require.Len(t, got, 1)
+	line, err := wholeLineOf(got[0])
+	require.NoError(t, err)
+	require.Equal(t, wholeLine{SponsorID: testUserUUID(1)}, line)
 	_, err = lines.LinesOf(ctx, testUserUUID(6))
 	require.ErrorContains(t, err, "has no recorded sponsor entry")
 	require.Equal(t, int32(1), s.pool.Stat().AcquiredConns())

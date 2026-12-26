@@ -126,7 +126,10 @@ func (climbsPastFullBoards) ChooseBoard(ctx context.Context, person string, boar
 	if err != nil {
 		return nil, err
 	}
-	for _, sponsor := range found[0].Above {
+	for sponsor, err := range found[0].Above {
+		if err != nil {
+			return nil, err
+		}
 		for _, b := range boards.boardsOf(sponsor) {
 			if boards.hasRoomFor(b, person) {
 				return b, nil

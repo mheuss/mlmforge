@@ -135,11 +135,10 @@ func (measuredLines) Close(context.Context)             {}
 func (measuredLines) MissingSponsors() []MissingSponsor { return nil }
 
 func (l measuredLines) line(person string) SponsorLine {
-	line := SponsorLine{InTree: true, SponsorID: l[person]}
-	for sponsor := line.SponsorID; sponsor != ""; sponsor = l[sponsor] {
-		line.Above = append(line.Above, sponsor)
-	}
-	return line
+	return SponsorLine{InTree: true, SponsorID: l[person], Above: func(yield func(string, error) bool) {
+		for sponsor := l[person]; sponsor != "" && yield(sponsor, nil); sponsor = l[sponsor] {
+		}
+	}}
 }
 
 // measuredBoards is a saved board plan that grows. Its draft plans the changes.

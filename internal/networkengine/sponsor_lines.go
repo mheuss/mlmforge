@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 )
@@ -11,8 +12,10 @@ import (
 // SponsorLine is a person's place in a sponsor tree.
 type SponsorLine struct {
 	InTree    bool
-	SponsorID string   // the sponsor the line starts at, or "" when there is none
-	Above     []string // the people above them who are in the tree, nearest first
+	SponsorID string // the sponsor the line starts at, or "" when there is none
+	// Above yields the people above them who are in the tree, nearest first. It climbs
+	// only as far as it is read. A line that loops ends with an error.
+	Above iter.Seq2[string, error]
 }
 
 // SponsorLines gives people's sponsor lines for one change.
@@ -26,7 +29,8 @@ type SponsorLines interface {
 	// Close ends the reads. A read after it is an error.
 	Close(ctx context.Context)
 	// MissingSponsors returns the people whose line starts at a sponsor the tree
-	// never held. A rejected placement does not count. It can be called after Close.
+	// never held. A rejected placement does not count. It lists joiners, and people
+	// whose Above was read. It can be called after Close.
 	MissingSponsors() []MissingSponsor
 }
 
@@ -64,14 +68,14 @@ type cachedSponsorLines struct {
 	starts   map[string]string // the sponsor each person's line starts at
 	joiners  map[string]bool   // the people whose start came from the tree
 	rows     map[string]sponsorRow
-	outside  map[string]bool // the people read who are not in the tree
 	closed   bool
 	absent   map[string]bool // the people the tree has no row for
+	noted    map[string]bool // the people in missing
 	missing  []MissingSponsor
 }
 
 func newCachedSponsorLines(source sponsorRows, recorded RecordedSponsors) *cachedSponsorLines {
-	return &cachedSponsorLines{source: source, recorded: recorded, starts: map[string]string{}, joiners: map[string]bool{}, rows: map[string]sponsorRow{}, outside: map[string]bool{}, absent: map[string]bool{}}
+	return &cachedSponsorLines{source: source, recorded: recorded, starts: map[string]string{}, joiners: map[string]bool{}, rows: map[string]sponsorRow{}, absent: map[string]bool{}, noted: map[string]bool{}}
 }
 
 func (c *cachedSponsorLines) JoinerLine(ctx context.Context, person string) (SponsorLine, error) {
@@ -84,9 +88,10 @@ func (c *cachedSponsorLines) JoinerLine(ctx context.Context, person string) (Spo
 	if err := c.readRows(ctx, []string{person}); err != nil {
 		return SponsorLine{}, fmt.Errorf("read sponsor lines: %w", err)
 	}
-	c.start(person, c.rows[person].sponsorID)
+	c.starts[person] = c.rows[person].sponsorID
 	c.joiners[person] = true
-	return c.line(person)
+	c.noteMissing(person)
+	return c.line(person), nil
 }
 
 func (c *cachedSponsorLines) LinesOf(ctx context.Context, people ...string) ([]SponsorLine, error) {
@@ -98,21 +103,13 @@ func (c *cachedSponsorLines) LinesOf(ctx context.Context, people ...string) ([]S
 	}
 	lines := make([]SponsorLine, 0, len(people))
 	for _, person := range people {
-		line, err := c.line(person)
-		if err != nil {
-			return nil, err
-		}
-		lines = append(lines, line)
+		lines = append(lines, c.line(person))
 	}
 	return lines, nil
 }
 
-func (c *cachedSponsorLines) line(person string) (SponsorLine, error) {
-	above, err := c.above(person)
-	if err != nil {
-		return SponsorLine{}, err
-	}
-	return SponsorLine{InTree: c.rows[person].inTree, SponsorID: c.starts[person], Above: above}, nil
+func (c *cachedSponsorLines) line(person string) SponsorLine {
+	return SponsorLine{InTree: c.rows[person].inTree, SponsorID: c.starts[person], Above: c.climb(person)}
 }
 
 func (c *cachedSponsorLines) Close(ctx context.Context) {
@@ -122,12 +119,7 @@ func (c *cachedSponsorLines) Close(ctx context.Context) {
 
 // readSeated finds where each line starts, and reads whoever is on it and has not been read.
 func (c *cachedSponsorLines) readSeated(ctx context.Context, people []string) error {
-	var starting []string
-	for _, person := range people {
-		if _, known := c.starts[person]; !known && !slices.Contains(starting, person) {
-			starting = append(starting, person)
-		}
-	}
+	starting := notIn(c.starts, people)
 	if len(starting) == 0 {
 		return nil
 	}
@@ -149,19 +141,27 @@ func (c *cachedSponsorLines) readSeated(ctx context.Context, people []string) er
 		return err
 	}
 	for _, person := range starting {
-		c.start(person, recorded[person])
+		c.starts[person] = recorded[person]
 	}
 	return nil
 }
 
-// readRows reads the rows of people, and of everyone above them, that have not been read.
-func (c *cachedSponsorLines) readRows(ctx context.Context, people []string) error {
-	var missing []string
+// notIn returns the people who are not keys of known, each once.
+func notIn[V any](known map[string]V, people []string) []string {
+	var left []string
+	seen := map[string]bool{}
 	for _, person := range people {
-		if _, known := c.rows[person]; !known && !slices.Contains(missing, person) {
-			missing = append(missing, person)
+		if _, found := known[person]; !found && !seen[person] {
+			seen[person] = true
+			left = append(left, person)
 		}
 	}
+	return left
+}
+
+// readRows reads the rows of people, and of everyone above them, that have not been read.
+func (c *cachedSponsorLines) readRows(ctx context.Context, people []string) error {
+	missing := notIn(c.rows, people)
 	if len(missing) == 0 {
 		return nil
 	}
@@ -170,7 +170,7 @@ func (c *cachedSponsorLines) readRows(ctx context.Context, people []string) erro
 		return err
 	}
 	for _, row := range rows {
-		c.keep(row)
+		c.rows[row.userID] = row
 	}
 	for _, person := range missing {
 		c.keepAbsent(person)
@@ -183,58 +183,44 @@ func (c *cachedSponsorLines) readRows(ctx context.Context, people []string) erro
 	return nil
 }
 
-func (c *cachedSponsorLines) keep(row sponsorRow) {
-	c.rows[row.userID] = row
-	if !row.inTree {
-		c.outside[row.userID] = true
-	}
-}
-
 func (c *cachedSponsorLines) MissingSponsors() []MissingSponsor {
 	return slices.Clone(c.missing)
 }
 
-// start begins person's line at sponsor. The first time, it notes a sponsor the tree has no row for.
-func (c *cachedSponsorLines) start(person, sponsor string) {
-	if _, started := c.starts[person]; !started && c.absent[sponsor] {
+// noteMissing lists person as missing a sponsor, once, when the tree has no row for the start of their line.
+func (c *cachedSponsorLines) noteMissing(person string) {
+	if sponsor := c.starts[person]; c.absent[sponsor] && !c.noted[person] {
+		c.noted[person] = true
 		c.missing = append(c.missing, MissingSponsor{UserID: person, SponsorID: sponsor})
 	}
-	c.starts[person] = sponsor
 }
 
 // keepAbsent records that the tree has no row for person, unless one was read.
 func (c *cachedSponsorLines) keepAbsent(person string) {
 	if _, known := c.rows[person]; !known {
 		c.absent[person] = true
-		c.keep(sponsorRow{userID: person})
+		c.rows[person] = sponsorRow{userID: person}
 	}
 }
 
-// above climbs from the start of person's line to the top of the tree. It leaves out person and
-// everyone who is not in the tree.
-func (c *cachedSponsorLines) above(person string) ([]string, error) {
-	sponsorOf := func(id string) (string, bool) {
-		row, found := c.rows[id]
-		return row.sponsorID, found
-	}
-	var above []string
-	seen := map[string]bool{}
-	for from, first := "the start", c.starts[person]; ; {
-		next, _, err := nearestSurvivor(from, first, c.outside, sponsorOf)
-		if err != nil {
-			return nil, fmt.Errorf("the sponsor line of %s: %w", person, err)
+// climb yields the people on person's line who are in the tree, nearest first. It leaves out person.
+func (c *cachedSponsorLines) climb(person string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		c.noteMissing(person)
+		seen := map[string]bool{}
+		for next := c.starts[person]; next != ""; next = c.rows[next].sponsorID {
+			if seen[next] {
+				yield("", fmt.Errorf("the sponsor line of %s reaches %s twice", person, next))
+				return
+			}
+			seen[next] = true
+			// The recorded sponsor can now be below person, so the climb can reach person.
+			if next == person || !c.rows[next].inTree {
+				continue
+			}
+			if !yield(next, nil) {
+				return
+			}
 		}
-		if next == "" {
-			return above, nil
-		}
-		if seen[next] {
-			return nil, fmt.Errorf("the sponsor line of %s reaches %s twice", person, next)
-		}
-		seen[next] = true
-		// The recorded sponsor can now be below person, so the climb can reach person.
-		if next != person {
-			above = append(above, next)
-		}
-		from, first = next, c.rows[next].sponsorID
 	}
 }

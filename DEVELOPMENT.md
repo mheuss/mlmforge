@@ -383,13 +383,13 @@ Migration 000022 adds the table and claims the ID of every structure already sav
 
    - Before you choose, look for the ID in `structure_links.saved_structure_id`, `board_plans.sponsor_tree_id` and `cases.tree_id`. A plan, a board plan or an open case can depend on the structure you delete.
    - Delete a tree's `case_entries` before its `cases`. An entry finds its case by `case_id`.
-   - Before you delete a tree's events, delete the rows in `event_deliveries_parked` and `case_events` that have their `event_id`. A parked event that is gone fails on every later delivery run.
+   - Before you delete the events in `tree-<id>` and `refusal-<id>`, delete the rows in `event_deliveries_parked` and `case_events` that have their `event_id`. Do this for both streams. A parked event that is gone fails on every later delivery run.
    - Delete the ID's rows in `tree_snapshots` and `tree_snapshot_attempts` too. Both tables find a row by the ID alone. The structure that stays then loads from its events.
    - Keep the rows in `commission_run_structures` and `rank_evaluation_structures`. They record past runs.
 3. Run `mlmforge migrate reset-dirty`. It sets the record to 21, clean.
 4. Run `mlmforge migrate up`.
 
-The migration waits for open saves. New saves wait behind it. To limit that wait, set `lock_timeout`, for example `PGOPTIONS='-c lock_timeout=5s' mlmforge migrate up`. When the time runs out, the command prints `canceling statement due to lock timeout`. It adds no table. Run `mlmforge migrate version` to see the record. If it reads 22, dirty, run steps 3 and 4 to try again. If it is clean, run step 4.
+The migration waits for open saves. New saves wait behind it. To limit that wait, set `lock_timeout`, for example `PGOPTIONS='-c lock_timeout=5s' mlmforge migrate up`. `PGOPTIONS` is ignored when the database URL has an `options` parameter. Then add `lock_timeout=5s` to the URL as its own parameter. When the time runs out, the command prints `canceling statement due to lock timeout`. It adds no table. Run `mlmforge migrate version` to see the record. If it reads 22, dirty, run steps 3 and 4 to try again. If it is clean, run step 4.
 
 **Stop every binary built before this change. Then migrate. Then start the new one.**
 

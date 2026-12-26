@@ -9105,6 +9105,69 @@ fn load_plan_refuses_a_min_rank_that_is_not_lower() {
 }
 
 #[test]
+fn load_plan_refuses_an_unknown_rank_in_a_commission_setting() {
+    let compression =
+        serde_json::json!({"enabled": true, "mode": "skip_below_rank", "rank_threshold": "ghost"});
+    let breakaway = |threshold: &str, boundary: &str| {
+        serde_json::json!({
+            "threshold_rank": threshold,
+            "group_volume_excludes_breakaway": false,
+            "overrides": {
+                "type": "single_walk",
+                "override_calculation": "fixed_override",
+                "differential": null,
+                "fixed_override": {"rank_rates": {}},
+                "generation": {
+                    "max_generations": 1, "generation_rates": {"1": 0.05}, "boundary_rank": boundary
+                }
+            }
+        })
+    };
+    for (plan, pointer, value, expected) in [
+        (
+            TEST_PLAN_JSON,
+            "/structures/0/config/compression",
+            compression,
+            "structure 'Test': compression.rank_threshold",
+        ),
+        (
+            STAIRSTEP_TEST_PLAN_JSON,
+            "/structures/0/config/breakaway",
+            breakaway("ghost", "member"),
+            "structure 'Test': breakaway.threshold_rank",
+        ),
+        (
+            STAIRSTEP_TEST_PLAN_JSON,
+            "/structures/0/config/breakaway",
+            breakaway("member", "ghost"),
+            "structure 'Test': breakaway.overrides.generation.boundary_rank",
+        ),
+        (
+            GENERATION_TEST_PLAN_JSON,
+            "/structures/0/config/generation_commission/boundary_rank",
+            "ghost".into(),
+            "structure 'GenTree': generation_commission.boundary_rank",
+        ),
+        (
+            STREAMLINE_TEST_PLAN_JSON,
+            "/structures/0/config/streamline_commission/dynamic_compression/0/min_rank",
+            "ghost".into(),
+            "structure 'TestStreamline': dynamic_compression level 1 min_rank",
+        ),
+    ] {
+        let mut plan: serde_json::Value = serde_json::from_str(plan).unwrap();
+        *plan.pointer_mut(pointer).unwrap() = value;
+        assert_eq!(
+            load_plan_refusal(&plan.to_string()),
+            (
+                "INVALID_PLAN".to_string(),
+                format!("plan failed validation: {expected} references undefined rank 'ghost'")
+            )
+        );
+    }
+}
+
+#[test]
 fn evaluate_ranks_reads_one_tree_for_two_ranked_structures() {
     for (on_test, on_other, rank) in [
         (160.0, 160.0, "silver"),

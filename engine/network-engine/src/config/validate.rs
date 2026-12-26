@@ -16,8 +16,9 @@
 //! breakaway tiers non-empty and `<= 255`, matrix
 //! parameters the engine can actually run (`width >= 2`, breadth-first
 //! spillover only), structure names unique across the plan so name-based
-//! lookup is unambiguous, structure IDs unique across the plan, and the rank
-//! names inside a rank's qualification defined in the plan.
+//! lookup is unambiguous, structure IDs unique across the plan, and the plan
+//! defining each rank named inside a rank's qualification or by a
+//! structure's compression, breakaway, generation boundary or streamline level.
 //!
 //! Streamline `dynamic_compression` is checked too: non-empty, a contiguous
 //! ascending run from 1, and no longer than `commissionable_depth` (HEU-612).
@@ -34,8 +35,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::binary::{BinaryCommissionConfig, BinaryCommissionMode, PairingConfig};
 use super::board_plan::BoardPlanConfig;
-use super::commission::LevelCommissionConfig;
-use super::generation::GenerationCommissionConfig;
+use super::commission::{CompressionConfig, CompressionMode, LevelCommissionConfig};
+use super::generation::{GenerationBoundaryMode, GenerationCommissionConfig};
 use super::matrix::{MatrixStructureParams, SpilloverDirection};
 use super::payout::CapsConfig;
 use super::rank::{LegPredicate, RankQualification, StructureQualification};
@@ -98,6 +99,14 @@ fn check_optional_non_negative(field: &str, v: Option<AuthoredDec>) -> Result<()
     }
 }
 
+/// The ordinal of the rank `name`, or an error saying `at` names an undefined rank.
+fn defined_ordinal(ordinals: &HashMap<&str, u16>, at: &str, name: &str) -> Result<u16, String> {
+    ordinals
+        .get(name)
+        .copied()
+        .ok_or_else(|| format!("{at} references undefined rank '{name}'"))
+}
+
 // --- top-level orchestration ---------------------------------------------
 
 impl CompensationPlan {
@@ -130,7 +139,7 @@ impl CompensationPlan {
         for structure in &mut self.structures {
             structure.validate()?;
         }
-        Ok(())
+        self.check_structure_rank_references()
     }
 
     /// Reject a plan with no ranks.
@@ -290,17 +299,8 @@ impl CompensationPlan {
 
     /// Reject a rank qualification naming an undefined rank, or a min_rank not below its own rank.
     fn check_rank_references(&self) -> Result<(), String> {
-        let ordinals: HashMap<&str, u16> = self
-            .ranks
-            .iter()
-            .map(|r| (r.name.as_str(), r.ordinal))
-            .collect();
-        let ordinal_of = |at: &str, name: &str| {
-            ordinals
-                .get(name)
-                .copied()
-                .ok_or_else(|| format!("{at} references undefined rank '{name}'"))
-        };
+        let ordinals = self.rank_ordinals();
+        let ordinal_of = |at: &str, name: &str| defined_ordinal(&ordinals, at, name);
         for rank in &self.ranks {
             let check_lower = |at: &str, name: &str| {
                 let ordinal = ordinal_of(at, name)?;
@@ -341,6 +341,78 @@ impl CompensationPlan {
             }
         }
         Ok(())
+    }
+
+    /// Reject an undefined rank in a compression, breakaway, generation boundary or streamline level setting.
+    fn check_structure_rank_references(&self) -> Result<(), String> {
+        let ordinals = self.rank_ordinals();
+        for structure in &self.structures {
+            let check = |setting: &str, name: &str| {
+                let at = format!("structure '{}': {setting}", structure.name());
+                defined_ordinal(&ordinals, &at, name).map(|_| ())
+            };
+            let check_compression = |compression: &Option<CompressionConfig>| match compression {
+                Some(CompressionConfig {
+                    mode: CompressionMode::SkipBelowRank,
+                    rank_threshold: Some(name),
+                    ..
+                }) => check("compression.rank_threshold", name),
+                _ => Ok(()),
+            };
+            match structure {
+                StructureConfig::Unilevel(c) => check_compression(&c.compression)?,
+                StructureConfig::Matrix(c) => check_compression(&c.compression)?,
+                StructureConfig::Stairstep(c) => {
+                    check_compression(&c.compression)?;
+                    if let Some(breakaway) = &c.breakaway {
+                        check("breakaway.threshold_rank", &breakaway.threshold_rank)?;
+                        if let OverrideStrategy::SingleWalk {
+                            generation_overrides: Some(generation),
+                            ..
+                        } = &breakaway.overrides
+                        {
+                            check(
+                                "breakaway.overrides.generation.boundary_rank",
+                                &generation.boundary_rank,
+                            )?;
+                        }
+                    }
+                }
+                StructureConfig::Generation(c) => {
+                    check_compression(&c.compression)?;
+                    let generation = &c.generation_commission;
+                    let unset = generation.boundary_mode == GenerationBoundaryMode::SameRank
+                        && generation.boundary_rank.is_empty();
+                    if !unset {
+                        check(
+                            "generation_commission.boundary_rank",
+                            &generation.boundary_rank,
+                        )?;
+                    }
+                }
+                StructureConfig::Streamline(c) => {
+                    for level in &c.streamline_commission.levels {
+                        // An empty name means the level has no rank threshold.
+                        if !level.min_rank.is_empty() {
+                            check(
+                                &format!("dynamic_compression level {} min_rank", level.level),
+                                &level.min_rank,
+                            )?;
+                        }
+                    }
+                }
+                StructureConfig::Binary(_) | StructureConfig::BoardPlan(_) => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Each rank's ordinal, by name.
+    fn rank_ordinals(&self) -> HashMap<&str, u16> {
+        self.ranks
+            .iter()
+            .map(|r| (r.name.as_str(), r.ordinal))
+            .collect()
     }
 
     /// Reject a per-leg cap or cap fraction out of range, or both caps set, on any rank.
@@ -705,7 +777,6 @@ mod tests {
     use crate::config::binary::{PairingCalculation, VolumeAfterPayout};
     use crate::config::board_plan::ReEntryPosition;
     use crate::config::eligibility::CommissionEligibility;
-    use crate::config::generation::GenerationBoundaryMode;
     use crate::config::matrix::SpilloverDirection;
     use crate::config::payout::CapEnforcement;
     use crate::config::stairstep::{
@@ -713,7 +784,8 @@ mod tests {
     };
     use crate::config::streamline::StreamlineLevel;
     use crate::config::{
-        GenerationStructureConfig, StreamlineStructureConfig, UnilevelStructureConfig,
+        GenerationStructureConfig, MatrixStructureConfig, StairstepStructureConfig,
+        StreamlineStructureConfig, UnilevelStructureConfig,
     };
     use crate::test_support::build_test_plan;
 
@@ -815,7 +887,7 @@ mod tests {
             max_generations_per_rank: BTreeMap::new(),
             rates: BTreeMap::from([(1u8, d!(0.10))]),
             boundary_mode: GenerationBoundaryMode::ThresholdRank,
-            boundary_rank: "Silver".to_string(),
+            boundary_rank: "associate".to_string(),
             empty_generation_consumes_number: false,
             volume_to_dollar_multiplier: None,
             ineligible_creates_boundary: true,
@@ -1865,6 +1937,242 @@ mod tests {
         for name in ["associate", "gold", "platinum"] {
             assert_eq!(validate_with_gold_window(name), Ok(()), "window on {name}");
             assert_eq!(validate_with_gold_tenure(name), Ok(()), "tenure on {name}");
+        }
+    }
+
+    /// Compression that skips people below `threshold`.
+    fn skip_below(threshold: Option<&str>) -> CompressionConfig {
+        CompressionConfig {
+            enabled: true,
+            mode: CompressionMode::SkipBelowRank,
+            rank_threshold: threshold.map(str::to_string),
+        }
+    }
+
+    /// Structures of several types, each with `compression`.
+    fn compressed_structures(compression: &CompressionConfig) -> Vec<StructureConfig> {
+        let id = crate::test_support::plan_structure_id(2);
+        let name = "main".to_string();
+        let level_commission = level_config(d!(0.40), None, d!(0.05));
+        let compression = Some(compression.clone());
+        vec![
+            StructureConfig::Unilevel(UnilevelStructureConfig {
+                id,
+                name: name.clone(),
+                level_commission: level_commission.clone(),
+                compression: compression.clone(),
+                pass_up: None,
+            }),
+            StructureConfig::Matrix(MatrixStructureConfig {
+                id,
+                name: name.clone(),
+                matrix_params: MatrixStructureParams {
+                    width: 3,
+                    height: 5,
+                    spillover: SpilloverDirection::BreadthFirst,
+                },
+                level_commission: level_commission.clone(),
+                compression: compression.clone(),
+                pruning: None,
+            }),
+            StructureConfig::Stairstep(StairstepStructureConfig {
+                id,
+                name: name.clone(),
+                level_commission,
+                compression: compression.clone(),
+                breakaway: None,
+            }),
+            StructureConfig::Generation(GenerationStructureConfig {
+                id,
+                name,
+                level_commission: None,
+                compression,
+                generation_commission: generation_config(1),
+                level_commissions_enabled: false,
+            }),
+        ]
+    }
+
+    /// A stairstep structure "main" with `breakaway`.
+    fn stairstep_with(breakaway: BreakawayConfig) -> StructureConfig {
+        StructureConfig::Stairstep(StairstepStructureConfig {
+            id: crate::test_support::plan_structure_id(2),
+            name: "main".to_string(),
+            level_commission: level_config(d!(0.40), None, d!(0.05)),
+            compression: None,
+            breakaway: Some(breakaway),
+        })
+    }
+
+    /// A single walk that breaks away at `threshold`, with generation overrides on `boundary`.
+    fn single_walk_on(threshold: &str, boundary: &str) -> StructureConfig {
+        let mut breakaway = single_walk_generation_breakaway(1);
+        breakaway.threshold_rank = threshold.to_string();
+        let OverrideStrategy::SingleWalk {
+            generation_overrides: Some(generation),
+            ..
+        } = &mut breakaway.overrides
+        else {
+            panic!("expected a single walk with generation overrides");
+        };
+        generation.boundary_rank = boundary.to_string();
+        stairstep_with(breakaway)
+    }
+
+    /// A one-tier breakaway at `threshold`.
+    fn multi_tier_on(threshold: &str) -> StructureConfig {
+        let mut breakaway = multi_tier_breakaway(vec![BreakawayTier {
+            min_split_out_groups: 1,
+            rate: d!(0.05),
+        }]);
+        breakaway.threshold_rank = threshold.to_string();
+        stairstep_with(breakaway)
+    }
+
+    /// A generation structure "main" whose boundary is `boundary` in `mode`.
+    fn generation_on(mode: GenerationBoundaryMode, boundary: &str) -> StructureConfig {
+        let mut structure = named_generation("main", false, None);
+        let StructureConfig::Generation(c) = &mut structure else {
+            panic!("expected a generation structure");
+        };
+        c.generation_commission.boundary_mode = mode;
+        c.generation_commission.boundary_rank = boundary.to_string();
+        structure
+    }
+
+    /// A streamline structure "main" whose second level needs `min_rank`.
+    fn streamline_on(min_rank: &str) -> StructureConfig {
+        let mut streamline_commission = streamline_with_levels(&[1, 2], 3);
+        streamline_commission.levels[1].min_rank = min_rank.to_string();
+        StructureConfig::Streamline(StreamlineStructureConfig {
+            id: crate::test_support::plan_structure_id(2),
+            name: "main".to_string(),
+            streamline_commission,
+        })
+    }
+
+    /// Validates a plan that holds only `structure`.
+    fn validate_structure(structure: StructureConfig) -> Result<(), String> {
+        let mut plan = plan_with_two_ranks();
+        plan.structures = vec![structure];
+        plan.validate()
+    }
+
+    fn undefined(setting: &str, name: &str) -> Result<(), String> {
+        Err(format!(
+            "structure 'main': {setting} references undefined rank '{name}'"
+        ))
+    }
+
+    #[test]
+    fn plan_rejects_a_compression_rank_it_does_not_have() {
+        for enabled in [true, false] {
+            for name in ["ghost", "Gold", ""] {
+                let mut compression = skip_below(Some(name));
+                compression.enabled = enabled;
+                for structure in compressed_structures(&compression) {
+                    let label = format!("enabled: {enabled}, {structure:?}");
+                    assert_eq!(
+                        validate_structure(structure),
+                        undefined("compression.rank_threshold", name),
+                        "{label}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn plan_accepts_a_compression_rank_it_has_or_does_not_use() {
+        let mut inactive = skip_below(Some("ghost"));
+        inactive.mode = CompressionMode::SkipInactive;
+        for compression in [skip_below(Some("gold")), skip_below(None), inactive] {
+            for structure in compressed_structures(&compression) {
+                let label = format!("{structure:?}");
+                assert_eq!(validate_structure(structure), Ok(()), "{label}");
+            }
+        }
+    }
+
+    #[test]
+    fn plan_rejects_a_breakaway_rank_it_does_not_have() {
+        for name in ["ghost", ""] {
+            for structure in [single_walk_on(name, "gold"), multi_tier_on(name)] {
+                assert_eq!(
+                    validate_structure(structure),
+                    undefined("breakaway.threshold_rank", name)
+                );
+            }
+            assert_eq!(
+                validate_structure(single_walk_on("gold", name)),
+                undefined("breakaway.overrides.generation.boundary_rank", name)
+            );
+        }
+    }
+
+    #[test]
+    fn plan_accepts_defined_breakaway_ranks() {
+        assert_eq!(
+            validate_structure(single_walk_on("associate", "gold")),
+            Ok(())
+        );
+        assert_eq!(validate_structure(multi_tier_on("gold")), Ok(()));
+    }
+
+    #[test]
+    fn plan_rejects_a_generation_boundary_rank_it_does_not_have() {
+        for (mode, name) in [
+            (GenerationBoundaryMode::ThresholdRank, "ghost"),
+            (GenerationBoundaryMode::ThresholdRank, ""),
+            (GenerationBoundaryMode::SameRank, "ghost"),
+        ] {
+            assert_eq!(
+                validate_structure(generation_on(mode, name)),
+                undefined("generation_commission.boundary_rank", name),
+                "{mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn plan_accepts_a_defined_or_unused_generation_boundary_rank() {
+        for (mode, name) in [
+            (GenerationBoundaryMode::ThresholdRank, "gold"),
+            (GenerationBoundaryMode::SameRank, "gold"),
+            (GenerationBoundaryMode::SameRank, ""),
+        ] {
+            assert_eq!(
+                validate_structure(generation_on(mode, name)),
+                Ok(()),
+                "{mode:?} on '{name}'"
+            );
+        }
+    }
+
+    #[test]
+    fn plan_checks_the_rank_of_each_streamline_level() {
+        assert_eq!(
+            validate_structure(streamline_on("ghost")),
+            undefined("dynamic_compression level 2 min_rank", "ghost")
+        );
+        for name in ["gold", ""] {
+            assert_eq!(validate_structure(streamline_on(name)), Ok(()), "'{name}'");
+        }
+    }
+
+    #[test]
+    fn plan_checks_the_rank_references_of_its_first_and_last_structure() {
+        for swapped in [false, true] {
+            let mut plan = plan_with_two_ranks();
+            plan.structures = vec![named_streamline("other"), streamline_on("ghost")];
+            if swapped {
+                plan.structures.swap(0, 1);
+            }
+            assert_eq!(
+                plan.validate(),
+                undefined("dynamic_compression level 2 min_rank", "ghost"),
+                "swapped: {swapped}"
+            );
         }
     }
 }

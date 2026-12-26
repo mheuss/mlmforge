@@ -231,7 +231,7 @@ and paste from the repo root as written.
 | All tests | `go test -timeout 20m ./... && (cd engine && cargo test)` |
 | All format | `gofmt -w . && (cd engine && cargo fmt)` |
 | All lint | `scripts/lint-go.sh && (cd engine && cargo clippy --all-targets --workspace -- -D warnings)` |
-| Check Go version pins | `scripts/check-go-pins.sh` |
+| Check Go version pins | `scripts/check-go-pins.sh && scripts/check-go-pins.sh .github/workflows/race-nightly.yml` |
 | Test the pin check | `scripts/check-go-pins-test.sh` |
 | Test the lint check | `scripts/lint-go-test.sh` |
 | Test that lint can fail | `scripts/mutate-lint-go.sh` |
@@ -240,6 +240,7 @@ and paste from the repo root as written.
 | Audit (Rust) | `cargo audit --file engine/Cargo.lock` |
 | Show what the audit scans | `scripts/audit-go.sh --list` |
 | Test the audit scope | `scripts/audit-go-test.sh` |
+| Test how the race runs split the tests | `scripts/race-tests-test.sh` |
 
 **A fresh clone runs `mise trust .` once.**
 

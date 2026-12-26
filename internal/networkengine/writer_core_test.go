@@ -239,6 +239,36 @@ func TestWriterCore_WritesAndLoadsAnotherKind(t *testing.T) {
 	assert.Equal(t, 3, loaded.Nodes)
 }
 
+// claimRecorder records the claim key of each event it appends.
+type claimRecorder struct {
+	platform.EventStore
+	keys []string
+}
+
+func (e *claimRecorder) Append(ctx context.Context, stream string, expected int64, events []platform.NewEvent) error {
+	for _, ev := range events {
+		e.keys = append(e.keys, ev.ClaimKey)
+	}
+	return e.EventStore.Append(ctx, stream, expected, events)
+}
+
+func TestWriterCore_OnlyAStructuresFirstEventClaimsItsID(t *testing.T) {
+	env := newBoxEnv()
+	events := &claimRecorder{EventStore: env.events}
+	env.events = events
+	create := func() (platform.NewEvent, writeCheck, error) {
+		event, err := newTreeEvent(boxCreated, boxPayload{BoxID: boxID}, nil)
+		return event, nil, err
+	}
+
+	created, err := planned(t, env, create)
+	require.NoError(t, errors.Join(err, created.ProjectionErr))
+	changed, err := writeItem(t, env, "a", nil)
+	require.NoError(t, errors.Join(err, changed.ProjectionErr))
+
+	assert.Equal(t, []string{"structure:" + boxID, ""}, events.keys)
+}
+
 // planned runs a write of the box through a fresh core, with plan in place of build.
 func planned(t *testing.T, env *boxEnv, plan func() (platform.NewEvent, writeCheck, error)) (WriteResult, error) {
 	t.Helper()

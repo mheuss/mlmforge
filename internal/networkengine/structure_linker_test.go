@@ -25,9 +25,10 @@ func TestStructureLinker_StoresTheKindTheTreesEventsRecord(t *testing.T) {
 			env := newWriterEnv()
 			mustAddRoot(t, env, treeType)
 			tree := uuid.MustParse(writerTree)
+			events := unreadableEvents{env.events, "streamline-" + writerTree, errors.New("read after the tree was found")}
 
 			links := NewMemoryStructureLinkStore()
-			linked, err := NewStructureLinker(links, env.events).Link(ctx, askFor(tree))
+			linked, err := NewStructureLinker(links, events).Link(ctx, askFor(tree))
 			require.NoError(t, err)
 			assert.Equal(t, SavedKind(treeType+"_tree"), linked.SavedKind)
 			assert.Equal(t, askFor(tree), LinkRequest{PlanID: linked.PlanID, SavedID: linked.SavedID, Actor: linked.Actor, Reason: linked.Reason})
@@ -35,7 +36,7 @@ func TestStructureLinker_StoresTheKindTheTreesEventsRecord(t *testing.T) {
 
 			links = NewMemoryStructureLinkStore()
 			old := mustLink(t, links, linkTo(firstPlanID, firstTree))
-			replaced, err := NewStructureLinker(links, env.events).ReplaceLink(ctx, askFor(tree), firstTree)
+			replaced, err := NewStructureLinker(links, events).ReplaceLink(ctx, askFor(tree), firstTree)
 			require.NoError(t, err)
 			assert.Equal(t, SavedKind(treeType+"_tree"), replaced.SavedKind)
 			assert.Equal(t, &old.ID, replaced.Replaces)
@@ -86,8 +87,8 @@ func TestStructureLinker_RefusesASavedStructureItCannotRead(t *testing.T) {
 			`stream tree-` + writerTree + ` holds "tree.node_placed" at version 1, not tree.root_added`},
 		"a streamline stream that does not start with its creation": {env.events, uuid.MustParse(historyStructure),
 			`stream streamline-` + historyStructure + ` holds "streamline.changed" at version 1, not streamline.created`},
-		"a tree read that fails": {unreadableEvents{env.events, tree, broken}, secondTree,
-			"read version 1 of stream " + tree + ": connection lost"},
+		"a tree read that fails": {unreadableEvents{env.events, "tree-" + historyStructure, broken}, uuid.MustParse(historyStructure),
+			"read version 1 of stream tree-" + historyStructure + ": connection lost"},
 		"a streamline read that fails": {unreadableEvents{env.events, streamline, broken}, secondTree,
 			"read version 1 of stream " + streamline + ": connection lost"},
 	} {

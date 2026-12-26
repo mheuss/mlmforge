@@ -88,7 +88,7 @@ let ctx = walk::build_pass_up_context(tree, &pass_up_config, &participant_ids);
 
 **Problem:** Board plan engines manage many small boards with cycling history. Full event replay becomes expensive over time. All tree-layer data structures must support serialization for snapshot persistence.
 
-**Solution:** All types in the tree layer derive `serde::Serialize` and `serde::Deserialize`. Those types are Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardPlanEngine, BoardSet and Board. Snapshot persistence uses `serde_json`. Go stores one snapshot per tree in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
+**Solution:** All types in the tree layer derive `serde::Serialize` and `serde::Deserialize`. Those types are Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardPlanEngine, BoardSet and Board. Snapshot persistence uses `serde_json`. Go stores one snapshot per structure in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
 
 **Usage:**
 ```rust
@@ -1287,7 +1287,7 @@ let paid = matched.mul_div_ratio(pairing.percent, multiplier, min_leg, max_leg)?
 
 **Problem:** A step that is expensive and can fail every time must not run again on every command, even though the CLI builds a new `TreeWriter` per command.
 
-**Solution:** `tree_snapshot_attempts` holds one row per tree with the version of the last attempt, whether it stored, and what it observed. The writer reads `LastAttempt` before the step and backs off while that attempt is recent. After the step, it records the attempt with `RecordAttempt`.
+**Solution:** `tree_snapshot_attempts` holds one row per structure with the version of the last attempt, whether it stored, and what it observed. The writer reads `LastAttempt` before the step and backs off while that attempt is recent. After the step, it records the attempt with `RecordAttempt`.
 
 **Usage:**
 ```go
@@ -1904,15 +1904,16 @@ if errors.As(err, &refused) {
 	return askAgain(refused.Code) // the caller's own step
 }
 if err != nil {
-	return err // nothing was saved
+	return err // not known to be saved
 }
 if result.ProjectionErr != nil {
-	return reportSaved(result.EventID, result.ProjectionErr) // saved; the next write or load finishes it
+	return reportSaved(result.EventID, result.ProjectionErr) // saved; the next write or load tries it again
 }
 ```
 
 **Notes:**
-- A `ProjectionErr` does not undo the save. Do not send the request again. The next write or load applies the event.
+- An `AppendOutcomeUnknownError` means the event may have been saved. Read the stream before you send the request again. After any other error, nothing was saved to the streamline.
+- A `ProjectionErr` does not undo the save. Do not send the request again. The next write or load tries the event again.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.
 - A structure ID is a UUID that no tree uses. `Create` refuses a tree's ID, and `AddRoot` refuses a streamline's. The code is `structure_id_in_use`.
 - `Remove` and `Reject` need a reason. So does a join that names its enrollment time.

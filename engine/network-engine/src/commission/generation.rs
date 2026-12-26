@@ -2134,6 +2134,65 @@ mod calculate_tests {
         assert_eq!(err, CalculationError::DistributorNotInSnapshot(uuid(2)));
     }
 
+    /// A source outside the tree fails even when `boundary_rank` is missing
+    /// from the plan's rank ladder (MLM-633).
+    #[test]
+    fn generation_only_rejects_a_source_not_in_tree_when_boundary_rank_missing() {
+        let tree = build_chain(2);
+        let plan = two_rank_plan();
+        let structure = threshold_structure("nonexistent_rank", 3, BTreeMap::from([(1, d!(0.10))]));
+        let mut snapshots = HashMap::new();
+        snapshots.insert(uuid(0), eligible_snapshot());
+        snapshots.insert(uuid(1), eligible_snapshot());
+
+        let volume = vec![VolumeSource {
+            source_id: uuid(99),
+            cv_amount: d!(100.0),
+        }];
+
+        let err = calculate_generation(
+            &tree,
+            &plan,
+            &structure,
+            &snapshots,
+            &volume,
+            &crate::test_support::test_plan_identity(),
+        )
+        .expect_err("a source outside the tree must fail even when boundary_rank is missing");
+        assert_eq!(err, CalculationError::SourceNotInTree(uuid(99)));
+    }
+
+    /// A negative CV fails even when `boundary_rank` is missing from the
+    /// plan's rank ladder (MLM-633).
+    #[test]
+    fn generation_only_rejects_a_negative_cv_when_boundary_rank_missing() {
+        let tree = build_chain(2);
+        let plan = two_rank_plan();
+        let structure = threshold_structure("nonexistent_rank", 3, BTreeMap::from([(1, d!(0.10))]));
+        let mut snapshots = HashMap::new();
+        snapshots.insert(uuid(0), eligible_snapshot());
+        snapshots.insert(uuid(1), eligible_snapshot());
+
+        let volume = vec![VolumeSource {
+            source_id: uuid(1),
+            cv_amount: d!(-50.0),
+        }];
+
+        let err = calculate_generation(
+            &tree,
+            &plan,
+            &structure,
+            &snapshots,
+            &volume,
+            &crate::test_support::test_plan_identity(),
+        )
+        .expect_err("a negative cv must fail even when boundary_rank is missing");
+        assert!(
+            matches!(err, CalculationError::InvalidCvAmount(..)),
+            "expected InvalidCvAmount, got {err:?}"
+        );
+    }
+
     /// Combined level + generation with an invalid generation boundary_rank.
     /// Level earnings should still be returned even though generation
     /// commissions can't be calculated.

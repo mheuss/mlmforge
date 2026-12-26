@@ -4,7 +4,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use common::streamline_ops::{picks, plan};
+use common::streamline_ops::{ALWAYS_APPLY, picks, plan};
 use network_engine::streamline::StreamlineEngine;
 use network_engine::streamline::change::StreamStep;
 use network_engine::streamline::change::refusal::{FinalRefusal, StreamChangeError};
@@ -13,9 +13,6 @@ use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use proptest::test_runner::{TestCaseError, TestRunner};
 use uuid::Uuid;
-
-/// The kinds of pick whose change set always applies.
-const VALID: std::ops::RangeInclusive<u8> = 4..=9;
 
 /// Whether `steps`, planned from `kind`, are known to be valid on `state`.
 fn must_apply(state: &StreamlineState, kind: u8, steps: &[StreamStep]) -> bool {
@@ -40,7 +37,7 @@ fn must_apply(state: &StreamlineState, kind: u8, steps: &[StreamStep]) -> bool {
             let mut chain = std::iter::successors(*sponsor_id, |user| sponsor_of(*user));
             !chain.any(|user| user_ids.contains(&user))
         }
-        _ => VALID.contains(&kind),
+        _ => ALWAYS_APPLY.contains(&kind),
     }
 }
 

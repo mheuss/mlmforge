@@ -1,5 +1,6 @@
 mod common;
 
+use common::streamline_ops::build_engine;
 use common::{cents, uuid_from_index, walk_order_fingerprint};
 use network_engine::d;
 use network_engine::decimal::Dec;
@@ -25,18 +26,6 @@ fn join(user_id: Uuid, stream_id: u32, sponsor_id: Uuid) -> StreamStep {
         sponsor_id: Some(sponsor_id),
         enrolled_at: 1000,
     }
-}
-
-/// Builds an engine with `member_count` members in one line, all sponsored by the first.
-fn build_engine(member_count: usize) -> StreamlineEngine {
-    let first = uuid_from_index(1);
-    let mut steps = vec![open(1, 1, first)];
-    steps.extend((2..=member_count).map(|i| join(uuid_from_index(i), 1, first)));
-    let mut engine = StreamlineEngine::without_settings();
-    engine
-        .apply_stream_change(&steps)
-        .expect("fixture construction should succeed");
-    engine
 }
 
 // ---------------------------------------------------------------------------
@@ -577,6 +566,7 @@ fn each_source_pays_each_upline_once_from_one_stream() {
 
     let mut runner = TestRunner::deterministic();
     let mut reached = 0usize;
+    let mut deepest_paid = 0usize;
     let mut cases = 0usize;
     for run in 0..1024 {
         let case = format!("run={run}");
@@ -584,7 +574,7 @@ fn each_source_pays_each_upline_once_from_one_stream() {
             .new_tree(&mut runner)
             .unwrap_or_else(|e| panic!("{case}: no sequence generated: {e}"))
             .current();
-        let mut engine = StreamlineEngine::without_settings();
+        let mut engine = build_engine(1 + run % 30);
         for (at, pick) in (1i64..).zip(sequence) {
             let steps = plan_steps(&engine, pick, at);
             let _ = engine.apply_stream_change(&steps);
@@ -605,6 +595,8 @@ fn each_source_pays_each_upline_once_from_one_stream() {
         let result =
             calculate_streamline(&engine, &plan, &structure, &snapshots, &volume, &identity)
                 .unwrap_or_else(|e| panic!("{case}: calculation failed: {e}"));
+
+        deepest_paid += usize::from(result.earnings.iter().any(|e| e.level == 5));
 
         let owners: HashSet<_> = engine.list_streams().iter().map(|s| s.owner_id).collect();
         for source in &members {
@@ -648,10 +640,14 @@ fn each_source_pays_each_upline_once_from_one_stream() {
         }
     }
     eprintln!(
-        "pays-once reach: {reached} sources below the top that also own a stream and paid, over {cases} cases"
+        "pays-once reach: {reached} sources below the top that also own a stream and paid, and {deepest_paid} cases that paid level 5, over {cases} cases"
     );
     assert!(
-        reached > 0,
-        "the generator never built the shape this test exists for"
+        reached >= 1024,
+        "{reached} sources below the top own a stream and paid, under 1024"
+    );
+    assert!(
+        deepest_paid >= 512,
+        "{deepest_paid} of {cases} cases paid level 5, under 512"
     );
 }

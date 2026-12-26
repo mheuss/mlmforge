@@ -2,7 +2,7 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use common::streamline_ops::{Op, fresh_id, ops, picks, plan};
+use common::streamline_ops::{Op, build_engine, fresh_id, ops, picks, plan};
 use network_engine::streamline::StreamlineEngine;
 use network_engine::streamline::change::StreamStep;
 use network_engine::tree::binary::BinaryTree;
@@ -290,8 +290,12 @@ proptest! {
     }
 
     #[test]
-    fn streamline_restored_engine_tracks_the_original(picks in picks(), split in 0usize..60) {
-        let engine = StreamlineEngine::without_settings();
+    fn streamline_restored_engine_tracks_the_original(
+        members in 1usize..30,
+        picks in picks(),
+        split in 0usize..60,
+    ) {
+        let engine = build_engine(members);
         assert_restored_twin_tracks_original(engine, &picks, split, streamline_step)?;
     }
 }

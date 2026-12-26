@@ -29,9 +29,29 @@ pub fn picks() -> impl Strategy<Value = Vec<Op>> {
     prop::collection::vec((0u8..14, 0usize..1024, 0usize..1024, 0usize..1024), 1..60)
 }
 
+/// Builds an engine with `member_count` members in one line, all sponsored by the first.
+pub fn build_engine(member_count: usize) -> StreamlineEngine {
+    let first = uuid_from_index(1);
+    let mut steps = vec![open(1, 1, first, 1000)];
+    steps.extend((2..=member_count).map(|i| StreamStep::Join {
+        user_id: uuid_from_index(i),
+        stream_id: 1,
+        sponsor_id: Some(first),
+        enrolled_at: 1000,
+    }));
+    let mut engine = StreamlineEngine::without_settings();
+    engine
+        .apply_stream_change(&steps)
+        .expect("fixture construction should succeed");
+    engine
+}
+
 fn person(n: usize) -> Uuid {
     Uuid::from_u128(n as u128 + 1)
 }
+
+/// The kinds of pick that `plan` always turns into a valid change set.
+pub const ALWAYS_APPLY: std::ops::RangeInclusive<u8> = 4..=9;
 
 /// Plans one change set, valid or not.
 pub fn plan(engine: &StreamlineEngine, (kind, a, b, c): Op, at: i64) -> Vec<StreamStep> {

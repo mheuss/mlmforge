@@ -243,6 +243,20 @@ func TestBoardWriter_ACompressionThatChangesNothingSavesNothing(t *testing.T) {
 	require.Len(t, streamEvents(t, env.events, BoardStreamName(boardStructure)), 2)
 }
 
+func TestBoardWriter_ACompressionThatNamesNobodyIsRefused(t *testing.T) {
+	env := newCreatedBoards(t, limitedBoards())
+	fillABoardAtTheLimit(t, env)
+	stream := BoardStreamName(boardStructure)
+	before := lastEvent(t, env.events, stream)
+
+	_, err := env.writer(t).Compress(context.Background(),
+		BoardCompressRequest{StructureID: boardStructure, Actor: testActor, Reason: testReason})
+
+	requireCode(t, err, RefusalInvalidRequest)
+	require.ErrorContains(t, err, "user_ids is empty; nothing was appended")
+	require.Equal(t, before, lastEvent(t, env.events, stream))
+}
+
 func TestBoardWriter_DissolvingTheLastBoardIsRefused(t *testing.T) {
 	env := newCreatedBoards(t, bottomBoards())
 

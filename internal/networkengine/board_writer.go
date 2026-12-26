@@ -205,7 +205,7 @@ type BoardLeaveRequest struct {
 // BoardCompressRequest asks for people to be taken off their boards, in order.
 type BoardCompressRequest struct {
 	StructureID string
-	UserIDs     []string
+	UserIDs     []string // at least one
 	Actor       Actor
 	Reason      string // required
 }
@@ -269,6 +269,9 @@ func (w *BoardWriter) Leave(ctx context.Context, r BoardLeaveRequest) (BoardWrit
 // Compress appends a board.changed event that takes people off the boards, and
 // projects it. It appends nothing when nothing has to change.
 func (w *BoardWriter) Compress(ctx context.Context, r BoardCompressRequest) (BoardWriteResult, error) {
+	if len(r.UserIDs) == 0 {
+		return BoardWriteResult{}, refusedAs(RefusalInvalidRequest, errors.New("user_ids is empty; nothing was appended"))
+	}
 	users := make([]string, 0, len(r.UserIDs))
 	for i, userID := range r.UserIDs {
 		user, err := nonNilRequestID(fmt.Sprintf("user_ids entry %d", i), userID)

@@ -109,17 +109,17 @@ A board plan is a cycling matrix variant implemented as its own structure type (
 ### How Cycling Works
 
 1. The top position "cycles out" and earns a cycle commission.
-2. The board splits into two new boards, each headed by one of the original second-level members.
-3. The cycled-out member re-enters at the bottom of a new board (re-entry).
+2. The board splits into one new board per second-level member. A width-3 board becomes three. Each new board is headed by one of those members.
+3. The cycled-out member re-enters at the first open position of the board the re-entry position picks (re-entry).
 
 ### Board Plan Options
 
 | Option | Type | What it controls |
 |--------|------|-----------------|
 | **Cycle commission** | float | Amount earned when cycling out of a board. |
-| **Re-entry enabled** | boolean | Whether cycled-out members automatically re-enter a new board. |
-| **Re-entry position** | `bottom` or `sponsor_board` | Where re-entered members are placed. Bottom: lowest available position in any board. Sponsor board: placed in the same board as their sponsor. |
-| **Max cycles per period** | integer (>= 1) | Cap on how many times a member can cycle per period. Prevents runaway earnings on fast-filling boards. |
+| **Re-entry enabled** | boolean | Whether cycled-out members automatically re-enter a board. The re-entry position picks which one. |
+| **Re-entry position** | `bottom` or `sponsor_board` | Where new and re-entering members are placed. New members follow it too, despite the name. Bottom: the first open position on the oldest board with room. Sponsor board: the board of the nearest person in the sponsor line who is on one, if it has room. Otherwise the oldest board with room. A board the member already sits on never counts as having room. The Go planner uses this rule for joins and re-entry. On re-entry, the Rust engine still checks only the direct sponsor. MLM-1304 holds that difference. |
+| **Max cycles per period** | integer (>= 1) | Cap on how many of a member's cycles are paid per period. Cycles past the cap still happen and pay nothing. Prevents runaway earnings on fast-filling boards. |
 | **Stall threshold periods** | integer (>= 1) | Periods a board can go without filling before it is flagged as stalled. |
 | **Inactive compression** | boolean | Whether inactive members are compressed out when a board cycles. |
 | **Max cascade depth** | integer (>= 1) | How far a single cycle may cascade into further cycles. Optional. |

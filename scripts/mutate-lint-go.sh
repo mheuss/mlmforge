@@ -145,7 +145,7 @@ M caught       "EXIT trap on the refusal paths dropped"  's|^trap .rm -f "$versi
 M not-applied  "control: matches nothing"               's|NOT_PRESENT_ANYWHERE|x|'
 # Proves a mutated copy can come back green at all. Without it nothing shows the
 # suite is discriminating rather than merely sensitive to any edit.
-M equivalent   "control: comment text only"             's|# Trims the whole value|# trims the whole value|'
+M equivalent   "control: a line appended at the end"    '$a\# control line appended to the copy'
 
 echo "$pass passed, $fail failed, of $((pass + fail))"
 

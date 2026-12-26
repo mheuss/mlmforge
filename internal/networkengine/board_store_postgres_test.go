@@ -3,6 +3,7 @@ package networkengine
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -169,15 +170,16 @@ func TestPostgresBoardStore_ADissolveSeatsPeopleAgain(t *testing.T) {
 	ctx := context.Background()
 	s := twoSeated(t)
 	require.NoError(t, s.ProjectChange(ctx, boardStructure, storedChange(4, BoardOperationJoin, cyclingChange())))
-	position := uint32(2)
+	first, second := uint32(1), uint32(2)
 	require.NoError(t, s.ProjectChange(ctx, boardStructure, storedChange(5, BoardOperationDissolve, BoardChange{Steps: []BoardStep{
-		{Kind: BoardStepDissolve, BoardID: numberedBoard(2), UserIDs: users(3)},
-		{Kind: BoardStepSeat, BoardID: numberedBoard(1), UserID: testUserUUID(3), Position: &position},
+		{Kind: BoardStepDissolve, BoardID: numberedBoard(1), UserIDs: users(2, 1)},
+		{Kind: BoardStepSeat, BoardID: numberedBoard(2), UserID: testUserUUID(1), Position: &first},
+		{Kind: BoardStepSeat, BoardID: numberedBoard(2), UserID: testUserUUID(2), Position: &second},
 	}})))
 
 	_, boards, members := boardRowsOf(t, s)
 
-	assert.Equal(t, []string{"#1[2 1 3]"}, boards)
+	assert.Equal(t, []string{"#2[3 1 2]"}, boards)
 	assert.Equal(t, users(1, 2, 3), members)
 	assert.Equal(t, 1, countOf(t, s, `SELECT count(*) FROM boards WHERE structure_id = $1 AND close_reason = 'dissolved'`))
 }
@@ -187,15 +189,19 @@ func TestPostgresBoardStore_RefusesWhatDoesNotMatchItsRows(t *testing.T) {
 	s := twoSeated(t)
 	leaver := storedChange(4, BoardOperationLeave, BoardChange{
 		Steps: []BoardStep{{Kind: BoardStepUnseat, BoardID: numberedBoard(0), UserID: testUserUUID(9)}}})
+	leaver.at = writeTime.Add(time.Hour)
+	_, before, err := s.ProjectedRows(ctx, boardStructure)
+	require.NoError(t, err)
 
 	assert.ErrorContains(t, s.ProjectChange(ctx, boardStructure, leaver), "changed 0 board_seats rows, not 1")
 	assert.ErrorContains(t, s.ProjectChange(ctx, boardStructure, storedJoin(5, 3, nil, 2)), "has projected version 3, not 4")
 	assert.ErrorContains(t, s.ProjectChange(ctx, testTreeUUID(9), storedJoin(2, 3, nil, 0)), "has no board_plans row")
 	require.NoError(t, s.ProjectChange(ctx, boardStructure, storedJoin(3, 3, nil, 2)), "a version already projected")
 
-	version, boards, _ := boardRowsOf(t, s)
+	version, after, err := s.ProjectedRows(ctx, boardStructure)
+	require.NoError(t, err)
 	assert.Equal(t, int64(3), version)
-	assert.Equal(t, []string{"#0[1 2]"}, boards)
+	assert.Equal(t, before, after)
 }
 
 func TestPostgresBoardStore_ARejectionMovesOnlyTheVersion(t *testing.T) {
@@ -208,7 +214,87 @@ func TestPostgresBoardStore_ARejectionMovesOnlyTheVersion(t *testing.T) {
 	assert.Equal(t, int64(5), version)
 	assert.Equal(t, []string{"#0[1 2]"}, boards)
 	assert.Equal(t, users(1, 2), members)
-	other, _, err := s.ProjectedVersion(ctx, otherBoardStructure)
+	other, found, err := s.ProjectedVersion(ctx, otherBoardStructure)
 	require.NoError(t, err)
+	assert.True(t, found)
 	assert.Equal(t, int64(1), other)
+	_, found, err = s.ProjectedVersion(ctx, testTreeUUID(9))
+	require.NoError(t, err)
+	assert.False(t, found)
+	for id, want := range map[string]int{boardStructure: 2, otherBoardStructure: 0} {
+		count, err := s.CountMembers(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, want, count, "members of %s", id)
+	}
+}
+
+func TestPostgresBoardStore_KeepsEachMembersSponsor(t *testing.T) {
+	ctx := context.Background()
+	s := newTestBoardStore(t)
+	require.NoError(t, s.ProjectCreated(ctx, boardStructure, savedBoardSettings()))
+	require.NoError(t, s.ProjectChange(ctx, boardStructure, storedJoin(2, 2, nil, 0)))
+	require.NoError(t, s.ProjectChange(ctx, boardStructure, storedJoin(3, 1, ptr(testUserUUID(2)), 1)))
+
+	_, rows, err := s.ProjectedRows(ctx, boardStructure)
+
+	require.NoError(t, err)
+	require.Equal(t, []BoardMember{{UserID: testUserUUID(1), SponsorID: ptr(testUserUUID(2))}, {UserID: testUserUUID(2)}}, rows.Members)
+}
+
+func TestPostgresBoardStore_StoresAChangeOfSeveralBatches(t *testing.T) {
+	s := twoSeated(t)
+	var change BoardChange
+	want := users(1, 2)
+	for person := 3; person <= boardBatchSize; person++ {
+		at := uint32(person - 1)
+		change.Steps = append(change.Steps, BoardStep{Kind: BoardStepSeat, BoardID: numberedBoard(0), UserID: testUserUUID(person), Position: &at})
+		want = append(want, testUserUUID(person))
+	}
+	statements, err := boardStatements(boardStructure, storedChange(4, BoardOperationDissolve, change))
+	require.NoError(t, err)
+	require.Greater(t, len(statements), boardBatchSize)
+
+	require.NoError(t, s.ProjectChange(context.Background(), boardStructure, storedChange(4, BoardOperationDissolve, change)))
+
+	_, rows, err := s.ProjectedRows(context.Background(), boardStructure)
+	require.NoError(t, err)
+	require.Equal(t, want, rows.Boards[0].UserIDs)
+}
+
+func TestPostgresBoardStore_OrdersBoardsByTheSecondTheyOpened(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first, second time.Duration
+		want          []string
+	}{
+		"a clock that stepped back":    {10 * time.Second, 0, []string{"#3[1]", "#4[]", "#2[3]"}},
+		"two times in the same second": {900 * time.Millisecond, 100 * time.Millisecond, []string{"#2[3]", "#3[1]", "#4[]"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s := twoSeated(t)
+			split := storedChange(4, BoardOperationJoin, cyclingChange())
+			split.at = writeTime.Add(tc.first)
+			require.NoError(t, s.ProjectChange(ctx, boardStructure, split))
+			again := storedChange(5, BoardOperationCycleOne, BoardChange{
+				Steps: []BoardStep{{Kind: BoardStepSplit, BoardID: numberedBoard(1), CycledUserID: testUserUUID(2), NewBoards: []NewBoard{
+					{BoardID: numberedBoard(3), Seq: 3, UserIDs: users(1)}, {BoardID: numberedBoard(4), Seq: 4}}}},
+				Cycles: []BoardCycle{{BoardID: numberedBoard(1), UserID: testUserUUID(2), Outcome: CycledMemberFinished}},
+			})
+			again.at = writeTime.Add(tc.second)
+			require.NoError(t, s.ProjectChange(ctx, boardStructure, again))
+
+			_, boards, _ := boardRowsOf(t, s)
+
+			require.Equal(t, tc.want, boards)
+		})
+	}
+}
+
+func TestBoardStatements_RefusesACycleWithNoSplit(t *testing.T) {
+	change := cyclingChange()
+	change.Cycles = append(change.Cycles, change.Cycles[0])
+
+	_, err := boardStatements(boardStructure, storedChange(4, BoardOperationJoin, change))
+
+	require.ErrorContains(t, err, "the steps split 1 boards; the event has 2 cycles")
 }

@@ -163,6 +163,8 @@ func (s *PostgresBoardStore) ProjectCreated(ctx context.Context, structureID str
 }
 
 func (s *PostgresBoardStore) ProjectChange(ctx context.Context, structureID string, c storedBoardChange) error {
+	// Boards are ordered by the second they opened, then by number.
+	c.at = time.Unix(c.at.Unix(), 0).UTC()
 	statements, err := boardStatements(structureID, c)
 	if err != nil {
 		return fmt.Errorf("project the event at version %d in board plan %s: %w", c.version, structureID, err)
@@ -279,6 +281,9 @@ func boardStatements(structureID string, c storedBoardChange) ([]boardStatement,
 		default:
 			return nil, fmt.Errorf("the store has no rows for step kind %q", step.Kind)
 		}
+	}
+	if cycled != len(c.change.Cycles) {
+		return nil, fmt.Errorf("the steps split %d boards; the event has %d cycles", cycled, len(c.change.Cycles))
 	}
 	return p.statements, nil
 }

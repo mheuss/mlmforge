@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2258 (Rust), 2595 (Go)
+**Test count:** 2267 (Rust), 2595 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -161,6 +161,7 @@
 - A plan check returns at most 100 entries. When it finds more, it adds one entry with the code `too_many_errors`. That entry says the list stopped early. Rule checks drop warnings before errors. The same plan gives the same list on every run. A rule message cuts a name longer than 64 bytes and gives its full length. A schema message cuts a name at the same length. An error from the YAML library is cut at 1,000 bytes. Some failed loads return one error outside that list. It cuts a structure name the same way. A list of names from the plan stops at 10 and counts the rest. (MLM-1329)
 - `CalculateMatrix` refuses a recorded shape that belongs to another tree than the one it pays on. It used to compare only the spillover. (MLM-774)
 - The five calculators that return walks refuse a calculation over 600,000 walk steps or 300,000 walk records. Both are counted across the whole response. `calculate_unilevel`, `calculate_matrix`, `calculate_stairstep`, `calculate_generation` and `calculate_streamline` answer `CALCULATION_ERROR` with the count reached and the limit. Nothing is truncated. The Go client counts again and refuses a result over either limit. A request that succeeded can now fail. (MLM-688)
+- `load_plan` refuses a plan whose rank qualification names a rank the plan does not have. It checks `distributor_count.min_rank`, a `leg_quality` predicate's `min_rank`, and the `threshold_rank` of `window` and `tenure`. A `min_rank` must also be lower than the rank that names it. The code is `INVALID_PLAN`. The message names the rank, the field and the rank it refers to. Go validation already refused such a plan. `load_plan` used to accept it. A rank run then failed on an unknown name only when it got as far as that check for some person. Otherwise it finished and reported nothing. (MLM-1340)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

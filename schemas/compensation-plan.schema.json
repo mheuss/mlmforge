@@ -1530,7 +1530,7 @@
         },
         "boundary_rank": {
           "type": "string",
-          "description": "Rank used for boundary calculation. Must be non-empty when boundary_mode is threshold_rank. Not used when boundary_mode is same_rank."
+          "description": "Rank used for boundary calculation. Must be non-empty when boundary_mode is threshold_rank. Sets no boundary when boundary_mode is same_rank. It can be empty there, but a name must be one of the plan's ranks."
         },
         "empty_generation_consumes_number": {
           "type": "boolean",

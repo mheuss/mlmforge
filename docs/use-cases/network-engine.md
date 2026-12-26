@@ -2087,7 +2087,7 @@ return w.write(ctx, structureWrite[StreamlineSettings]{
 **Added:** Unreleased (MLM-1328)
 **Files:** `cmd/mlmforge/links.go`, `internal/config/embedded_schema.go`, `schemas/schemas.go`
 
-**Problem:** A plan cannot pay until each of its structures is linked to a saved tree or streamline. An operator needs to make those links, correct a wrong one, and see who made each one.
+**Problem:** A plan cannot pay until each of its structures is linked to a saved structure. An operator needs to make those links, correct a wrong one, and see who made each one.
 
 **Solution:** `mlmforge links` has four commands. `list` shows what each structure of a plan links to. `create` makes a first link. `replace` points a structure at another saved structure. `history` shows every link a structure has had.
 

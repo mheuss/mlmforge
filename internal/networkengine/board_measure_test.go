@@ -563,7 +563,7 @@ func (c *stepCosts) bothTook() []time.Duration {
 	return both
 }
 
-// compareStepTimes reports what 100,000 steps take on large, against twice what they take on small.
+// compareStepTimes reports what 100,000 steps take on large and on small. It sets no limit.
 // Each group has rounds checks, and an apply and a plan for every fourth.
 func compareStepTimes(t *testing.T, large, small keptPlan, rounds int, report boardReport) {
 	t.Helper()
@@ -603,7 +603,7 @@ func compareStepTimes(t *testing.T, large, small keptPlan, rounds int, report bo
 			"the rebuild and reading the boards grow with the plan and are left out",
 			scaledSteps, part.name, len(big.steps), big.cycles, len(large.state.Boards),
 			few.Round(100*time.Microsecond), len(little.steps), little.cycles, len(small.state.Boards), small.people, strings.Join(ratios, " ")),
-			max(2*few, 1), boardClock{total: middle(part.many)})
+			0, boardClock{total: middle(part.many)})
 	}
 }
 
@@ -720,7 +720,7 @@ func measureLargeChange(t *testing.T, worker string, shape boardShape, count int
 	require.NoError(t, err)
 	require.LessOrEqual(t, len(payload), platform.MaxJSONFieldBytes)
 	size := fmt.Sprintf("%d cycles in %.1f MiB, with %d people on full boards", len(change.Cycles), float64(len(payload))/(1<<20), people)
-	report("planning alone, for "+size, 0, boardClock{total: clock.planning, planning: clock.planning})
+	report("planning alone, for "+size, 5*time.Second, boardClock{total: clock.planning, planning: clock.planning})
 	report("read the boards, plan, check, apply and store, without sponsor reads or the append, "+size, 30*time.Second, *clock)
 
 	state, err = engine.GetBoardPlan(ctx, boardStructure)

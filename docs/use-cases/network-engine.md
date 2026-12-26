@@ -1933,13 +1933,13 @@ return savePay(result) // the caller's own step
 - The worker must already hold the plan and every tree and streamline a call reads. `Resolve` loads none of them.
 - A rename keeps the link, because the plan structure's `id` stays. A structure with a new `id` has no link, even when it takes an old name.
 - Two plans that share an `id` share its link. Give a copied plan new IDs (UC-NET-050).
-- `Link` answers a repeat with the link that is there. It refuses another saved structure with a `*LinkExistsError`.
+- `Link` and `ReplaceLink` first refuse a saved structure of a kind that `PlanType` cannot use. The caller takes `PlanType` from the plan. Nothing else checks that it is the structure's type.
+- After that check, `Link` answers a repeat with the link that is there. It refuses another saved structure with a `*LinkExistsError`.
 - `ReplaceLink` needs the UUID it expects to replace. Read a `*LinkChangedError` before asking again. Someone else may have replaced the link.
 - The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure. UC-NET-054 covers carried volume.
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
-- `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree or streamline has. The error names each stream it read.
-- `Link` and `ReplaceLink` refuse a saved structure of a kind that `PlanType` cannot use. The caller takes `PlanType` from the plan. Nothing else checks that it is the structure's type.
+- When a tree or streamline can serve `PlanType`, `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree or streamline has. The error names each stream it read.
 - `StructureLinker` cannot link boards yet. `ForRun` refuses a plan that has a board plan structure.
 - Related: UC-NET-050, UC-NET-055.
 

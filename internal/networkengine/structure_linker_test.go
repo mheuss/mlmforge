@@ -115,7 +115,7 @@ func TestStructureLinker_RefusesASavedStructureItCannotRead(t *testing.T) {
 
 func TestStructureLinker_LinksOnlyAKindThePlanStructuresTypeCanUse(t *testing.T) {
 	ctx := context.Background()
-	unused := unreadableEvents{platform.NewMemoryEventStore(), "tree-" + writerTree, errors.New("read for a type that no saved structure can serve")}
+	unused := unreadableEvents{platform.NewMemoryEventStore(), "tree-" + writerTree, errors.New("read for a type that the linker cannot link")}
 	for treeType, saved := range treeKinds {
 		env := newWriterEnv()
 		mustAddRoot(t, env, treeType)

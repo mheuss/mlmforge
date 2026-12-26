@@ -38,9 +38,7 @@ type StructureLinkStore interface {
 // LinkRequest names a plan structure and the saved structure that should serve
 // it, and says who asks and why.
 type LinkRequest struct {
-	PlanID config.PlanStructureID
-	// PlanType is the plan structure's type. StructureLinker checks the saved
-	// structure against it. It is not stored.
+	PlanID   config.PlanStructureID
 	PlanType string
 	SavedID  uuid.UUID
 	Actor    Actor

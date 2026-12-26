@@ -482,7 +482,7 @@ Every member of a tree whose structure a rank above the lowest names must have a
 - Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there. It also refuses when that rank names a streamline or a board. MLM-1230 has the decision to keep that refusal.
 - `servingKinds` says which saved kind each plan structure type needs. `StructureLinker` and `StructureResolver` both read it through `kindServing`. A request to the linker gives the type in `LinkRequest.PlanType`.
 - `StructureLinker` reads trees and streamlines. It refuses a plan structure of type `board_plan`. To link boards, teach its `savedKind` method to read their streams, and remove that refusal from `usableKind`.
-- `ReplaceLink` takes the saved structure the caller expects to replace. When the active link names another, it returns a `*LinkChangedError` with the current link. A repeat of a replacement that landed gets that error too. Its current link then names the new saved structure.
+- `ReplaceLink` takes the saved structure the caller expects to replace. It checks the kind of the new one first. Then, when the active link names another than expected, it returns a `*LinkChangedError` with the current link. A repeat of a replacement that landed gets that error too. Its current link then names the new saved structure.
 - `CalculateMatrix` takes the shape `RecordedShape` read. It refuses the shape of any tree but the one the set names.
 
 ## What A Commission Run Records

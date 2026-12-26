@@ -427,9 +427,10 @@ func TestBounds(t *testing.T) {
 		{"semi_month", dateUTC(2026, time.February, 16), dateUTC(2026, time.February, 16), dateUTC(2026, time.March, 1)},
 		{"month", dateUTC(2026, time.December, 31), dateUTC(2026, time.December, 1), dateUTC(2027, time.January, 1)},
 		{"quarter", dateUTC(2026, time.November, 5), dateUTC(2026, time.October, 1), dateUTC(2027, time.January, 1)},
+		{"month", time.Date(2026, time.December, 31, 20, 0, 0, 0, time.FixedZone("UTC-8", -8*3600)), dateUTC(2026, time.December, 1), dateUTC(2027, time.January, 1)},
 	}
 	for _, tc := range cases {
-		t.Run(tc.length+" "+tc.t.Format("2006-01-02"), func(t *testing.T) {
+		t.Run(tc.length+" "+tc.t.Format(time.RFC3339), func(t *testing.T) {
 			t.Parallel()
 			s, err := NewSequence(tc.length, "2026-01-01")
 			require.NoError(t, err)

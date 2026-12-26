@@ -226,7 +226,7 @@ func TestReplayStreamMessages(t *testing.T) {
 	t.Run("a failed read", func(t *testing.T) {
 		events := &failingReadEvents{MemoryEventStore: platform.NewMemoryEventStore(), from: 1, err: errors.New("boom")}
 
-		_, err := replayStream(context.Background(), events, newFakeWriterEngine(), writerTree, unilevelShape, 1, 1)
+		_, err := replayStream(context.Background(), events, newFakeWriterEngine(), writerTree, unilevelShape, 1, 1, nil)
 
 		require.EqualError(t, err, fmt.Sprintf("build tree %[1]s at stage replay: reached version 0 of projected version 1: "+
 			"read stream tree-%[1]s from version 1: boom", writerTree))

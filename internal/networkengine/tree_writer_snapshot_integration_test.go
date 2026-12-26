@@ -74,7 +74,7 @@ func TestTreeWriterSnapshot_AStrayWritersSnapshotMatchesTheStreamAtItsVersion(t 
 	require.NoError(t, restored.RestoreSnapshot(ctx, tree, snap.Format, snap.TreeType, json.RawMessage(snap.Data)))
 	replayed := it.engine(t)
 	require.NoError(t, replayed.CreateTree(ctx, tree, treeTypeUnilevel))
-	_, err = replayStream(ctx, it.events, replayed, tree, treeShape{treeType: treeTypeUnilevel}, 1, snap.Version)
+	_, err = replayStream(ctx, it.events, replayed, tree, treeShape{treeType: treeTypeUnilevel}, 1, snap.Version, nil)
 	require.NoError(t, err)
 
 	wantDown, err := replayed.GetDownline(ctx, tree, root, 0)

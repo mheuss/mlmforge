@@ -105,6 +105,15 @@ func testClaims(t *testing.T, newStore func(t *testing.T) EventStore) {
 		require.NoError(t, s.Append(ctx, "board-1", 0, []NewEvent{claimEvent("structure:1")}), "the first key after the refusal")
 	})
 
+	t.Run("an append with one claim key twice is refused and nothing is written", func(t *testing.T) {
+		s := newStore(t)
+
+		err := s.Append(ctx, "tree-1", 0, []NewEvent{claimEvent("structure:1"), claimEvent("structure:1")})
+
+		require.ErrorIs(t, err, ErrInvalidEvent)
+		requireStreamLen(t, s, "tree-1", 0)
+	})
+
 	t.Run("the longest key is accepted", func(t *testing.T) {
 		s := newStore(t)
 
@@ -176,6 +185,35 @@ func TestPostgresAppend_AClaimThatWaitsWinsWhenTheFirstRollsBack(t *testing.T) {
 		require.NoError(t, base.QueryRow(ctx, `SELECT stream FROM event_claims WHERE claim_key = 'structure:1'`).Scan(&holder))
 		assert.Equal(t, "board-1", holder)
 	})
+}
+
+func TestPostgresAppend_AnUnconditionalAppendThatRetriesKeepsItsClaim(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	base := pgContainer.NewPool(t)
+	pool, app := appNamedPool(t, "mlm1346-retry")
+	first, err := base.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = first.Rollback(ctx) })
+	_, err = first.Exec(ctx, `INSERT INTO events (id, stream, type, version, payload) VALUES (gen_random_uuid(), 'tree-1', 'First', 1, '{}')`)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- NewPostgresEventStore(pool).Append(t.Context(), "tree-1", -1, []NewEvent{claimEvent("structure:1")})
+	}()
+	waitForAppLockWaiters(t, base, app, 1)
+	require.NoError(t, first.Commit(ctx))
+
+	require.NoError(t, receiveWithin(t, done, 10*time.Second, "the append at expected version -1"))
+	stored, err := NewPostgresEventStore(base).ReadStream(ctx, "tree-1", 1, 0)
+	require.NoError(t, err)
+	assert.Len(t, stored, 2)
+	var holder string
+	require.NoError(t, base.QueryRow(ctx, `SELECT stream FROM event_claims WHERE claim_key = 'structure:1'`).Scan(&holder))
+	assert.Equal(t, "tree-1", holder)
 }
 
 func TestPostgresAppend_TwoClaimsOfOneKeyByOneStreamGiveOneConcurrencyError(t *testing.T) {

@@ -226,6 +226,6 @@ if errors.As(err, &taken) {
 - Give one spelling to each value, such as a lowercase UUID. Two spellings are two keys.
 - An append takes one key at most. A key holds 255 bytes at most.
 - No code frees a key. Deleting the events by hand leaves its row in `event_claims`.
-- The claim commits with the events. A failed append claims nothing.
+- The claim commits with the events. An append that does not commit claims nothing.
 
 ---

@@ -49,8 +49,9 @@ func newLinePayer(t *testing.T) *linePayer {
 	_, err = NewStreamlineWriter(env.eventStore, env.store, env.snapshots, p.engine, env.locker).Load(ctx, p.line.String())
 	require.NoError(t, err)
 	linker := NewStructureLinker(links, it.events)
-	for id, saved := range map[config.PlanStructureID]uuid.UUID{firstPlanID: p.tree, secondPlanID: p.line} {
-		_, err := linker.Link(ctx, LinkRequest{PlanID: id, SavedID: saved, Actor: testActor, Reason: "launch"})
+	for _, link := range []LinkRequest{{PlanID: firstPlanID, PlanType: "unilevel", SavedID: p.tree}, {PlanID: secondPlanID, PlanType: "streamline", SavedID: p.line}} {
+		link.Actor, link.Reason = testActor, "launch"
+		_, err := linker.Link(ctx, link)
 		require.NoError(t, err)
 	}
 	return p
@@ -128,7 +129,7 @@ func TestSavedStreamlineRuns_ARenameKeepsThePay(t *testing.T) {
 		secondPlanID: {one + " 100", one + " 50", two + " 70", three + " 100"},
 	}
 
-	_, before := p.pay(t, string(fixture), firstWeek)
+	first, before := p.pay(t, string(fixture), firstWeek)
 	run, after := p.pay(t, replacedOnce(t, string(fixture), "StreamlineTree", "Fast line"), firstWeek.AddDate(0, 1, 0))
 
 	assert.Equal(t, want, before, "pay before the rename")
@@ -141,5 +142,5 @@ func TestSavedStreamlineRuns_ARenameKeepsThePay(t *testing.T) {
 	}, recorded)
 	moves, err := p.runs.NameMoves(ctx, run)
 	require.NoError(t, err)
-	assert.Empty(t, moves)
+	assert.Equal(t, NameComparison{ComparedWith: &first}, moves)
 }

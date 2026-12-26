@@ -13,7 +13,7 @@
 //
 // Usage:
 //
-//	p, err := config.NewPipeline("schemas/compensation-plan.schema.json")
+//	p, err := config.NewEmbeddedPipeline() // or NewPipeline(schemaPath)
 //	if err != nil { ... }
 //	jsonBytes, errs, err := p.LoadAndValidate(yamlBytes)
 package config

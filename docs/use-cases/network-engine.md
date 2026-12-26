@@ -60,6 +60,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-054: Deciding what to do with volume carried on another tree](#uc-net-054-deciding-what-to-do-with-volume-carried-on-another-tree)
 - [UC-NET-055: Saving a streamline and its changes](#uc-net-055-saving-a-streamline-and-its-changes)
 - [UC-NET-056: Saving a new kind of structure](#uc-net-056-saving-a-new-kind-of-structure)
+- [UC-NET-057: Linking plan structures from the command line](#uc-net-057-linking-plan-structures-from-the-command-line)
 
 ---
 
@@ -1792,7 +1793,7 @@ structures:
 **Notes:**
 - The set comes from the stored links. UC-NET-053 shows how. The worker cannot tell whether a tree belongs to a plan structure.
 - `PLAN_STRUCTURE_NOT_FOUND` means the loaded plan does not have the ID, or has it under another type. `STRUCTURE_NOT_FOUND` means the worker does not hold the structure. `board_calculate_commissions` does not need a held board and never returns it.
-- Saved results and carried volume are keyed by the ID (UC-NET-015, UC-NET-054). `NameMoves` lists each name that has another ID than in the run before.
+- Saved results and carried volume are keyed by the ID (UC-NET-015, UC-NET-054). `NameMoves` lists each name that has another ID than in a run of an earlier period.
 - Keep the `id` in a rename and in a new version of the plan. A different plan started from a copy needs a new `id` for every structure.
 
 ### UC-NET-051: Planning a streamline change in Go
@@ -1897,7 +1898,7 @@ if result.ProjectionErr != nil {
 **Usage:**
 ```go
 if _, err := linker.Link(ctx, networkengine.LinkRequest{
-	PlanID: teamBonusID, SavedID: treeID, Actor: actor, Reason: "launch",
+	PlanID: teamBonusID, PlanType: "unilevel", SavedID: treeID, Actor: actor, Reason: "launch",
 }); err != nil {
 	return err
 }
@@ -1933,14 +1934,16 @@ return savePay(result) // the caller's own step
 - The worker must already hold the plan and every tree and streamline a call reads. `Resolve` loads none of them.
 - A rename keeps the link, because the plan structure's `id` stays. A structure with a new `id` has no link, even when it takes an old name.
 - Two plans that share an `id` share its link. Give a copied plan new IDs (UC-NET-050).
-- `Link` answers a repeat with the link that is there. It refuses another saved structure with a `*LinkExistsError`.
+- `Link` and `ReplaceLink` first refuse a saved structure of a kind that `PlanType` cannot use. The caller takes `PlanType` from the plan. Nothing else checks that it is the structure's type.
+- After that check, `Link` answers a repeat with the link that is there. It refuses another saved structure with a `*LinkExistsError`.
 - `ReplaceLink` needs the UUID it expects to replace. Read a `*LinkChangedError` before asking again. Someone else may have replaced the link.
 - The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure. UC-NET-054 covers carried volume.
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
-- `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree or streamline has. The error names each stream it read.
+- When a tree or streamline can serve `PlanType`, `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree or streamline has. The error names each stream it read.
 - `StructureLinker` cannot link boards yet. `ForRun` refuses a plan that has a board plan structure.
-- Related: UC-NET-050, UC-NET-055.
+- `mlmforge links` does this from the command line (UC-NET-057).
+- Related: UC-NET-050, UC-NET-055, UC-NET-057.
 
 ---
 
@@ -2076,3 +2079,34 @@ return w.write(ctx, structureWrite[StreamlineSettings]{
 - A new exported method on `TreeWriter` needs an entry in `tree_writer_nil_tree_id_test.go`. This includes a method that `TreeWriter` gets from the core. Put it in `nilTreeRequests` when it refuses the nil tree ID, and in `allowed` when it does not. `TestTreeWriter_EveryExportedMethodHasANilTreeIDDecision` fails without one. A `-run` filter can leave that test out.
 - The core's own messages take the kind's noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when one says "tree".
 - Related: UC-NET-037, UC-NET-052, UC-NET-055.
+
+---
+
+### UC-NET-057: Linking plan structures from the command line
+
+**Added:** Unreleased (MLM-1328)
+**Files:** `cmd/mlmforge/links.go`, `internal/config/embedded_schema.go`, `schemas/schemas.go`
+
+**Problem:** A plan cannot pay until each of its structures is linked to a saved structure. An operator needs to make those links, correct a wrong one, and see who made each one.
+
+**Solution:** `mlmforge links` has four commands. `list` shows what each structure of a plan links to. `create` makes a first link. `replace` points a structure at another saved structure. `history` shows every link a structure has had.
+
+**Usage:**
+```bash
+mlmforge links list --plan plan.yaml
+mlmforge links create --plan plan.yaml --plan-structure-id "$STRUCTURE" --saved-id "$TREE" --admin-id "$ADMIN" --reason "launch"
+mlmforge links replace --plan plan.yaml --plan-structure-id "$STRUCTURE" --current-saved-id "$TREE" --saved-id "$OTHER_TREE" --admin-id "$ADMIN" --reason "wrong tree"
+mlmforge links history --plan-structure-id "$STRUCTURE"
+```
+
+**Notes:**
+- A plan structure is named by its `id` in the plan file. The commands never match a name.
+- The saved ID of a tree is the `--tree-id` it was made with. No command lists the saved trees or streamlines.
+- `create` refuses when the structure is linked to another saved structure. Use `replace` to change that link.
+- The admin ID is recorded as unverified. Nothing checks who runs the command.
+- `replace` refuses when the active link is not the one `--current-saved-id` names. It prints the active one. Someone else may have replaced the link. Or an earlier try of yours was saved. Read `links history` before you run it again.
+- A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the saved structure that the period's earlier run recorded (UC-NET-053). A rerun on another one is refused until the caller accepts it (UC-NET-015).
+- The binary holds the plan schema. `config.NewEmbeddedPipeline` checks a plan without a schema file. Use it in any command that takes a plan.
+- The commands cannot link a board plan structure yet.
+- "An exit code says whether the operation asked for was performed" in `docs/development/cobra-commands.md` has the exit codes.
+- Related: UC-NET-015, UC-NET-044, UC-NET-050, UC-NET-053, UC-NET-054.

@@ -473,7 +473,14 @@ impl CompensationPlan {
 impl StructureConfig {
     fn validate(&mut self) -> Result<(), String> {
         let name = self.name().to_string();
-        let result = match self {
+        self.validate_config()
+            .map_err(|e| format!("structure '{name}': {e}"))
+    }
+
+    /// Validate the structure's own config. Its errors carry no structure
+    /// name. `validate` adds it, so an early return here still gets one.
+    fn validate_config(&mut self) -> Result<(), String> {
+        match self {
             StructureConfig::Unilevel(c) => c.level_commission.validate(),
             StructureConfig::Binary(c) => c.binary_commission.validate(),
             StructureConfig::Matrix(c) => c
@@ -503,8 +510,7 @@ impl StructureConfig {
             }
             StructureConfig::Streamline(c) => c.streamline_commission.validate(),
             StructureConfig::BoardPlan(c) => c.board_cycling.validate(),
-        };
-        result.map_err(|e| format!("structure '{name}': {e}"))
+        }
     }
 
     /// The structure's name in the plan.
@@ -2174,5 +2180,156 @@ mod tests {
                 "swapped: {swapped}"
             );
         }
+    }
+
+    // --- every structure error names its structure (MLM-964) ---
+
+    /// Asserts that a plan holding only `structure`, named "main", is refused
+    /// with `sub_error` behind the structure prefix.
+    fn assert_names_main(structure: StructureConfig, sub_error: String) {
+        assert_eq!(
+            validate_structure(structure),
+            Err(format!("structure 'main': {sub_error}"))
+        );
+    }
+
+    fn bad_level() -> LevelCommissionConfig {
+        level_config(d!(1.5), None, d!(0.05))
+    }
+
+    #[test]
+    fn a_unilevel_level_commission_error_names_the_structure() {
+        assert_names_main(
+            StructureConfig::Unilevel(UnilevelStructureConfig {
+                id: crate::test_support::plan_structure_id(2),
+                name: "main".to_string(),
+                level_commission: bad_level(),
+                compression: None,
+                pass_up: None,
+            }),
+            bad_level().validate().unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn a_binary_commission_error_names_the_structure() {
+        let binary_commission = BinaryCommissionConfig {
+            volume_to_dollar_multiplier: None,
+            mode: BinaryCommissionMode::Pairing(PairingConfig {
+                percent: d!(1.2),
+                calculation: PairingCalculation::WeakerLeg,
+                cap_per_period: None,
+                volume_after_payout: VolumeAfterPayout::FullFlush,
+                carry_forward_cap: None,
+                multi_position_cap_mode: Default::default(),
+            }),
+        };
+        let sub_error = binary_commission.clone().validate().unwrap_err();
+        assert_names_main(
+            StructureConfig::Binary(crate::config::BinaryStructureConfig {
+                id: crate::test_support::plan_structure_id(2),
+                name: "main".to_string(),
+                binary_commission,
+            }),
+            sub_error,
+        );
+    }
+
+    #[test]
+    fn a_matrix_level_commission_error_names_the_structure() {
+        assert_names_main(
+            StructureConfig::Matrix(MatrixStructureConfig {
+                id: crate::test_support::plan_structure_id(2),
+                name: "main".to_string(),
+                matrix_params: MatrixStructureParams {
+                    width: 3,
+                    height: 5,
+                    spillover: SpilloverDirection::BreadthFirst,
+                },
+                level_commission: bad_level(),
+                compression: None,
+                pruning: None,
+            }),
+            bad_level().validate().unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn a_stairstep_level_commission_error_names_the_structure() {
+        assert_names_main(
+            StructureConfig::Stairstep(StairstepStructureConfig {
+                id: crate::test_support::plan_structure_id(2),
+                name: "main".to_string(),
+                level_commission: bad_level(),
+                compression: None,
+                breakaway: None,
+            }),
+            bad_level().validate().unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn a_stairstep_breakaway_error_names_the_structure() {
+        let breakaway = multi_tier_breakaway(vec![]);
+        let sub_error = breakaway.validate().unwrap_err();
+        assert_names_main(stairstep_with(breakaway), sub_error);
+    }
+
+    #[test]
+    fn a_generation_commission_error_names_the_structure() {
+        let mut structure = named_generation("main", false, None);
+        let StructureConfig::Generation(c) = &mut structure else {
+            panic!("expected a generation structure");
+        };
+        c.generation_commission.max_generations = 0;
+        let sub_error = c.generation_commission.validate().unwrap_err();
+        assert_names_main(structure, sub_error);
+    }
+
+    #[test]
+    fn a_generation_level_commission_error_names_the_structure() {
+        assert_names_main(
+            named_generation("main", true, Some(bad_level())),
+            bad_level().validate().unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn a_streamline_commission_error_names_the_structure() {
+        let streamline_commission = streamline_with_levels(&[], 3);
+        let sub_error = streamline_commission.validate().unwrap_err();
+        assert_names_main(
+            StructureConfig::Streamline(StreamlineStructureConfig {
+                id: crate::test_support::plan_structure_id(2),
+                name: "main".to_string(),
+                streamline_commission,
+            }),
+            sub_error,
+        );
+    }
+
+    #[test]
+    fn a_board_plan_cycling_error_names_the_structure() {
+        let board_cycling = BoardPlanConfig {
+            cycle_commission: d!(-1.0),
+            re_entry_enabled: true,
+            re_entry_position: ReEntryPosition::Bottom,
+            max_cycles_per_period: 3,
+            max_cascade_depth: NonZeroU32::new(10).unwrap(),
+            stall_threshold_periods: 2,
+            inactive_compression: false,
+        };
+        let sub_error = board_cycling.validate().unwrap_err();
+        assert_names_main(
+            StructureConfig::BoardPlan(crate::config::BoardPlanStructureConfig {
+                id: crate::test_support::plan_structure_id(2),
+                name: "main".to_string(),
+                width: 2,
+                height: 2,
+                max_seats_per_person: 1,
+                board_cycling,
+            }),
+            sub_error,
+        );
     }
 }

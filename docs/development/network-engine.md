@@ -486,8 +486,8 @@ Every member of a tree whose structure a rank above the lowest names must have a
 - `PlanResolution.ForRun` fails while any structure of the plan did not resolve. Its error is an `*UnresolvedStructuresError`. It lists each one and why.
 - **A commission run takes its set from `ForRun`.** It returns a `RunSet`. `RunInputs` and `CarryInputs` take no other type. The guard refuses another non-test file that names its field or writes `RunSet{x}`. It does not see the inner literal of `[]RunSet{{x}}`.
 - **Never pass `PlanResolution.Linked` to a calculation call.** The calls take a `ResolvedStructures`. The compiler allows it. `Linked` returns only what did resolve. A run that skips the missing entries pays the rest and reports no error.
-- Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there.
-- `StructureLinker` knows trees only. To link streamlines or boards, teach its `savedKind` method to read their streams.
+- Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there. It also refuses when that rank names a streamline or a board. MLM-1230 has the decision to keep that refusal.
+- `StructureLinker` reads trees and streamlines. To link boards, teach its `savedKind` method to read their streams.
 - `ReplaceLink` takes the saved structure the caller expects to replace. When the active link names another, it returns a `*LinkChangedError` with the current link. A repeat of a replacement that landed gets that error too. Its current link then names the new saved structure.
 - `CalculateMatrix` takes the shape `RecordedShape` read. It refuses the shape of any tree but the one the set names.
 
@@ -498,8 +498,8 @@ Each run saves which saved structure served each plan structure. `commission_run
 To run a period:
 
 1. Call `ResolveRecorded` with `SavedIDs()` of what the run store's `LastUses` returns for the period. A period with no runs has no uses. It gets today's links. **Resolve once.** Use the same `PlanResolution` for the ranks and the run. The ranks take `Linked()`. The run takes `ForRun()`. Nothing compares the two.
-2. Load the plan and each saved tree of the set into the worker.
-3. Evaluate the period's ranks with `RankDriver.EvaluatePeriod` and `Linked()`. This comes before the calculations. The snapshots of a commission request hold each person's rank.
+2. Load the plan and each saved tree and streamline of the set into the worker. `TreeWriter.Load` loads a tree. `StreamlineWriter.Load` loads a streamline. Build each of these writers over the worker that will calculate.
+3. Evaluate the period's ranks with `RankDriver.EvaluatePeriod` and `Linked()`. It fails when a rank above the lowest names a streamline or a board. This comes before the calculations. The snapshots of a commission request hold each person's rank.
 4. Read the carried volume of the earlier period's active run with `ParseCarryForward`. `GetActiveRun` returns that run.
 5. Call `PlanCarry`. When it returns a `*CarryChoiceNeededError`, ask a person for each choice it lists. Then call it again with `Choices`. For `keep`, also pass `Held`.
 6. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
@@ -515,7 +515,7 @@ Five mistakes give a wrong amount and no error:
 - **Give `Held` every position of the tree.** It maps the saved structure the run will use to that tree's node UUIDs. Volume of a position that is not in the list goes unused.
 - **After a rerun, run each later period that used its carried volume again.** Nothing detects a run that used the old volume.
 
-`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
+`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `saved_streamline_runs_integration_test.go` pays two periods of a plan with a streamline. It renames the streamline between them. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
 
 **A rerun may not change its saved structures unless the caller accepts it.**
 
@@ -525,7 +525,7 @@ Five mistakes give a wrong amount and no error:
 - `SaveResults` refuses a plan structure that the run did not record, or recorded only for its dropped volume.
 - `NameMoves` lists each name that has another plan structure ID than in the run before. That is the last earlier run of the same period. A period's first run is compared with the last run made before it, for any period. It gives both IDs and the run it compared with. It is a warning, not a refusal. Someone may have given a renamed structure a new ID by mistake.
 - Call `NameMoves` right after each new run. A voided run counts as the run before. A run made again after a void shows no move that the voided one had.
-- A rerun uses the recorded saved tree as it is now. It does not read the tree as it was at period end (MLM-713).
+- A rerun uses the recorded saved structure as it is now. It does not read the structure as it was at period end (MLM-713).
 - `CreateRun` and `ReplaceRun` lock the period with an advisory lock before they read its earlier runs.
 
 ### Carried volume from another saved structure
@@ -1268,6 +1268,7 @@ Nobody has measured how many refusals that takes. The fix would be a lookup by e
 | `tree.event_rejected` | `NoticeUndone` |
 | `placement.refused` with `SPONSOR_NOT_IN_TREE` or `NO_SURVIVING_SPONSOR` | `NoticeRefused` |
 | Any other `tree.nodes_changed` or `placement.refused`, and `tree.node_removed` | None |
+| Any streamline or board plan event | None |
 | A type the reader does not know | None. The reader returns an error |
 
 Two checks come first for an event on a tree stream:
@@ -1361,7 +1362,7 @@ What `WriteResult` carries:
 
 ### The core that writers share
 
-`TreeWriter` and `StreamlineWriter` embed `writerCore`, which holds the parts of a write that any event-sourced structure needs. A `structureKind` supplies the rest. `treeKind` is the tree's. `streamlineKind` is the streamline's.
+`TreeWriter`, `StreamlineWriter` and `BoardWriter` embed `writerCore`, which holds the parts of a write that any event-sourced structure needs. A `structureKind` supplies the rest. `treeKind` is the tree's. `streamlineKind` is the streamline's. `boardKind` is the board plan's.
 
 | The core does | The kind supplies |
 |---|---|
@@ -1377,12 +1378,13 @@ To add a kind:
 
 1. Write its events, its tables and its store. The store returns the projected version and the active rows from one consistent read.
 2. Write its `kindFacts`, its `structureKind` and its `replayKind`.
-3. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. A streamline accepts one, because everyone can leave it.
+3. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. A streamline accepts one, because everyone can leave it. A board plan accepts one too. It then has one or more empty boards.
 4. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `snapshotTypes`. The shared snapshot suite stores one snapshot of each type. Add the new type there too.
 5. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
 6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
-7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot` and `StreamlineWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them.
+7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot`, `StreamlineWriter.Create` and `BoardWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them.
 8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
+9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, only `savedKind` is left to do.
 
 - A write's `plan` can find that nothing has to change. It then returns `errNothingToChange`. The core appends nothing and sets `Unchanged` on the result.
 - The core refuses a write that has neither a `plan` nor a check from `build`. A write that needs no check returns one that always passes.
@@ -1512,7 +1514,7 @@ Four tables hold what a streamline looks like now: `streamlines`, `streamline_st
 
 `resolveBoardPolicy` returns the rules for a board plan's recorded settings (MLM-1235). `boardPlanner` turns a join, a leave, a compression, a dissolve or a single cycle into steps. It reads the boards once and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
 
-The planner needs a structure that holds no settings. Create it with `CreateChangeSetBoardPlan`. Nothing saves the settings or calls the planner yet.
+The planner needs a structure that holds no settings. Create it with `CreateChangeSetBoardPlan`. `BoardWriter` creates one, saves the settings and calls the planner.
 
 | Rule | Where |
 |---|---|
@@ -1537,6 +1539,39 @@ The engine can refuse only an ID that a board holds now. `newBoardPlanner` gives
 A board that fills at the cascade limit stays full. The next join, leave or compression cycles it. So does a dissolve of another board. A dissolve of the full board itself is refused. A single cycle takes only the oldest full board.
 
 A refusal carries its code from where the policy or the planner makes it. An engine check that refuses a plan keeps no code.
+
+### Saving a board plan
+
+`BoardWriter` saves a board plan through the shared core (MLM-1235). It has `Create`, `Join`, `Leave`, `Compress`, `Dissolve`, `CycleOne`, `Load` and `Reject`. The planner decides each change under the lock, after the boards are loaded.
+
+| Event | What it holds | Can be rejected |
+|---|---|---|
+| `board.created` | The settings, the sponsor tree and the first board's ID. It is always version 1 | No |
+| `board.changed` | The steps, the cycles they caused, the joiner's sponsor, the policy and the request | Yes |
+| `board.event_rejected` | The event it rejects | No |
+
+- `Create` copies the settings from a loaded plan. A later change to that plan does not reach a structure that already exists.
+- Replay applies the steps. It runs no board rule. It reads neither the policy nor the request, so an old board plan does not change when the rules do.
+- `cycles` has one entry for each `split` step, in order. An event whose cycles do not match its steps is refused before the append and again when it is read.
+- `changed_at` is read under the lock, so a change that waited does not carry an older time. A machine's clock can still step back. The engine and the rows order boards by the same whole-second time and number, so they still agree.
+- `Leave`, `Compress`, `Dissolve`, `CycleOne` and `Reject` need a reason. `Create` and `Join` do not.
+- A change over the event store's size limit is refused with `change_too_large`. When every change is that large, run `CycleOne` until no board is full.
+- No refusal is saved.
+- `Reject` accepts a last event that cannot be read, or that the engine refuses.
+- Known limit: `Reject` refuses an event that only the tables refuse. Every load and write of that board plan then fails, and no `BoardWriter` call clears it. The engine lets one person sit on two boards, so an event that seats someone on a second board can cause this. A join like that fails in the tables. Any other change like that is stored, and the next load refuses the rows. The planner makes neither.
+- Known slow case: with `sponsor_board` seating, a change reads the sponsor line of each returning person on its own. Each read of the sponsor tree also sends every ID read so far. The number of IDs sent grows with the square of the number of cycles. A chain stops at `max_cascade_depth`, which is 10 by default and at most 1,000. The large change in `TestMeasureBoards` has no sponsor reads, so its times leave this out.
+- A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. A change that reads that line still goes ahead. `Warnings` then names the person, the sponsor and the tree. With `bottom` seating, only a joiner's own sponsor is checked.
+
+Five tables hold what a board plan looks like now: `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles` (migration 000021).
+
+- A closed board keeps its row, with `closed_version` and `close_reason`. A seat someone left keeps its row, with `left_version`. A member who left keeps theirs, with `left_version` and `leave_reason`.
+- `(seated_version, seated_step, seated_index)` orders the people on a board from the top seat down.
+- `board_members` holds the sponsor each person joined with. A sponsor line starts there, and then climbs the sponsor tree. Both are read in one transaction.
+- The tables have no foreign keys. Projection is the only thing that writes them.
+- Every load compares the open boards with the engine's: ID, number, parent, times and people in order. It also compares the next board number.
+- Every load also checks the rows on their own. The settings must match the first event. The active members must be exactly the people who hold a seat.
+
+`TestMeasureBoards` times a join, a leave, a dissolve, rebuilds and one large change, on 5x4 and 2x1 boards. It also compares the cost of a step on a large plan and a small one. Build the debug and release workers first. Set `MLMFORGE_MEASURE_BOARDS` to a number of people, 2,000 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. What it prints as "the rest" includes starting the worker and taking the lock.
 
 ### Board rule tests
 

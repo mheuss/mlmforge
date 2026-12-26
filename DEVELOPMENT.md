@@ -346,6 +346,10 @@ Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events a
 
 **Rolling back migration 000020 makes every changed streamline unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed streamline back. Its writer then refuses to load it, change it or reject its last event.
 
+Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events are the source of truth. The engine and five tables are projections of them. The tables are `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles`. Migration 000021 adds them. A board plan's writer calls the engine itself. It has no consumer.
+
+**Rolling back migration 000021 makes every changed board plan unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed board plan back. Its writer then refuses to load it, change it or reject its last event.
+
 **Context:** Tree topology lives in the Rust engine's in-memory arena at runtime. The engine is ephemeral. Without persistence, tree state is lost on restart and invisible to reporting tools.
 
 **Decision:** Tree mutations are events appended to the EventStore (extends ADR-003). A synchronous in-process consumer projects each event into two targets: a PostgreSQL adjacency table (the read model for reporting and admin tools) and the Rust engine (the runtime authority). The EventStore is the single source of truth. The adjacency table and engine are derived projections that can be rebuilt from events.
@@ -438,7 +442,7 @@ Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events a
 
 **Context:** Four Go version numbers disagreed. `go.mod` declared `go 1.25.0` with `toolchain go1.25.11`, CI pinned 1.25.13, and developer machines ran whatever mise last installed. A local `govulncheck` reported nine findings where CI reported zero. Five were standard-library advisories that existed only on the local toolchain. Four of those traced into production code. They read as the serious half of the report. A local `go mod tidy` once rewrote `go.mod` into a tree CI refused to build. Commit `782490c` raised CI's pin alone and left the toolchain directive behind. CI stayed green, because a CI Go newer than the directive raises no error.
 
-**Decision:** Pin the Go toolchain in a tracked `mise.toml` setting both `[tools] go` and `[env] GOTOOLCHAIN`. Keep `go.mod`'s two directives and every Go tool version in `.github/workflows/ci.yml` on the same line. Move them in one commit. Give the vulnerability scan one tracked definition in `scripts/audit-go.sh` that CI and the local audit command both invoke. Assert the pins agree in CI with `scripts/check-go-pins.sh`. Test both scripts against fixtures.
+**Decision:** Pin the Go toolchain in a tracked `mise.toml` setting both `[tools] go` and `[env] GOTOOLCHAIN`. Keep `go.mod`'s two directives and every Go tool version in the workflow files on the same line. Move them in one commit. Give the vulnerability scan one tracked definition in `scripts/audit-go.sh` that CI and the local audit command both invoke. Assert the pins agree in CI with `scripts/check-go-pins.sh`. Test both scripts against fixtures.
 
 **Consequences:**
 - The two `go.mod` directives do different jobs. `toolchain` raises a too-old local Go to exactly its version, downloading it if needed. Neither directive can hold a newer local Go down. The directive covers machines behind the pin. `mise.toml` covers machines ahead of it. Both are load-bearing for opposite populations.
@@ -466,7 +470,7 @@ Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events a
 - A rejected event did not happen. Rejecting a removal leaves the user in the tree.
 - Version 1 still defines the tree's type and matrix shape after its root is rejected. A tree's shape belongs to its compensation plan.
 - Every projection of a rejection first checks that the event before it is the one it names. A reader that replays or repairs a stream must look ahead for rejections, and must run the same check before projecting one.
-- Resuming a pending rejection does not retry its event or re-check the evidence. It trusts a well-formed rejection's evidence, because only `reject-event` and `StreamlineWriter.Reject` produce one. That trust rests on two things. `EventStore.Append` is internal to this module. Only the writers built on `writerCore` call it outside tests. That last part is a convention.
+- Resuming a pending rejection does not retry its event or re-check the evidence. It trusts a well-formed rejection's evidence, because only `reject-event`, `StreamlineWriter.Reject` and `BoardWriter.Reject` produce one. That trust rests on two things. `EventStore.Append` is internal to this module. Only the writers built on `writerCore` call it outside tests. That last part is a convention.
 - A write or `tree load` on a stream ending in a rejection the store is one or two versions behind refuses and names `reject-event`. Rerunning `reject-event` projects the rejection without appending another.
 
 ---
@@ -606,8 +610,8 @@ Built now:
 - Results and carried volume are keyed by plan structure ID. A rename changes neither.
 - Volume carried on another saved structure needs a choice, `keep` or `drop`. The run saves the choice and the volume it did not use.
 - Only the resolver may build a set. A test fails when another non-test file names the set's constructor or its field.
-- A plan with a streamline or a board plan structure cannot start a run yet. The linker reads trees only.
-- Nothing can tell that a link names the wrong tree of the right kind. The stored person and reason are the record of who chose it.
+- A plan with a board plan structure cannot start a run yet. The linker reads trees and streamlines.
+- Nothing can tell that a link names the wrong saved structure of the right kind. The stored person and reason are the record of who chose it.
 - No command and no API makes a link yet.
 - **Rolling back migration 000018 deletes every link and its history.** Someone has to make the links again before a plan can pay.
 - **Rolling back migration 000019 deletes the structure records of every run and rank evaluation.** The carried volume that runs left unused goes too. So do the plan structure ID of every result and the number that orders the runs. If the database holds results, the migration cannot be applied again.

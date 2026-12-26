@@ -478,6 +478,8 @@ func TestNoticeReader_KnowsEveryEventTypeOfThePackage(t *testing.T) {
 				e.Stream = StreamlineRefusalStreamName(writerTree)
 			case strings.HasPrefix(eventType, "streamline."):
 				e.Stream = StreamlineStreamName(writerTree)
+			case strings.HasPrefix(eventType, "board."):
+				e.Stream = BoardStreamName(writerTree)
 			}
 
 			_, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(), e)
@@ -536,4 +538,21 @@ func changedAt(t *testing.T, e platform.Event) time.Time {
 	require.NoError(t, json.Unmarshal(e.Payload, &p))
 	require.False(t, p.ChangedAt.IsZero())
 	return p.ChangedAt
+}
+
+func TestNoticeReader_BoardEventsGiveNoNotices(t *testing.T) {
+	tree := noticeTree(t)
+	for eventType, known := range map[string]bool{
+		EventTypeBoardCreated: true, EventTypeBoardChanged: true, EventTypeBoardEventRejected: true, "board.renamed": false,
+	} {
+		notices, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(),
+			platform.Event{ID: "e", Stream: BoardStreamName(writerTree), Type: eventType, Version: 9, Payload: []byte(`{}`)})
+
+		assert.Empty(t, notices, eventType)
+		if known {
+			assert.NoError(t, err, eventType)
+		} else {
+			assert.ErrorContains(t, err, fmt.Sprintf("the notice reader knows no event type %q in this stream", eventType))
+		}
+	}
 }

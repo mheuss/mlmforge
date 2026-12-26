@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 
@@ -517,11 +518,20 @@ const (
 
 // --- Matrix ---
 
-// MatrixStructureParams defines matrix tree shape parameters.
+// MatrixStructureParams defines the shape of a matrix tree or of a board.
 type MatrixStructureParams struct {
 	Width              uint8  `yaml:"width" json:"width"`
 	Height             uint8  `yaml:"height" json:"height"`
 	SpilloverDirection string `yaml:"spillover_direction" json:"spillover_direction"`
+	// MaxSeatsPerPerson is a board plan's setting. Zero means the plan leaves it out.
+	MaxSeatsPerPerson uint8 `yaml:"max_seats_per_person" json:"-"`
+}
+
+const defaultMaxSeatsPerPerson = 1
+
+// seatsPerPerson returns the seats one person can hold, or the default when the plan leaves it out.
+func (p *MatrixStructureParams) seatsPerPerson() uint8 {
+	return cmp.Or(p.MaxSeatsPerPerson, defaultMaxSeatsPerPerson)
 }
 
 // PruningConfig controls handling of inactive nodes in a matrix.

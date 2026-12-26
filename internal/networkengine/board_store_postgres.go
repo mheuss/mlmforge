@@ -248,7 +248,7 @@ func runBoardStatements(ctx context.Context, tx pgx.Tx, statements []boardStatem
 // boardStatements returns the statements that store c, in order.
 func boardStatements(structureID string, c storedBoardChange) ([]boardStatement, error) {
 	p := boardProjection{structureID: structureID, c: c}
-	// A cycle in the same event can close the joiner's row, so it comes first.
+	// The joiner's row is written before any step that can close a member row.
 	if j := c.change.Joined; j != nil {
 		p.add("the joiner", "board_members", 1, insertBoardMemberSQL, structureID, j.UserID, c.version, j.SponsorID, c.at)
 	}
@@ -291,7 +291,7 @@ func unseatReason(operation string) (string, error) {
 	case BoardOperationCompress:
 		return leaveReasonCompressed, nil
 	}
-	return "", fmt.Errorf("operation %q takes nobody off a board", operation)
+	return "", fmt.Errorf("operation %q has no reason for a member to leave", operation)
 }
 
 // boardProjection collects the statements that store one event.

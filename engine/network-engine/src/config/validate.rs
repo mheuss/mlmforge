@@ -2189,7 +2189,7 @@ mod tests {
     fn assert_names_main(structure: StructureConfig, sub_error: String) {
         assert_eq!(
             validate_structure(structure),
-            Err(format!("structure \x27main\x27: {sub_error}"))
+            Err(format!("structure 'main': {sub_error}"))
         );
     }
 

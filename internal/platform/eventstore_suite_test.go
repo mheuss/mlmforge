@@ -950,7 +950,7 @@ func unstorableEvents() []unstorableEvent {
 	}
 }
 
-// unstorableClaimKeys returns Append inputs whose ClaimKey is not text Postgres can store.
+// unstorableClaimKeys returns inputs whose claim key is not text Postgres can store.
 func unstorableClaimKeys() []unstorableEvent {
 	return []unstorableEvent{
 		{"a NUL in ClaimKey", "order-abc", claimEvent("structure:\x00"), `index 0 has ClaimKey "structure:\x00", which holds a NUL byte`},

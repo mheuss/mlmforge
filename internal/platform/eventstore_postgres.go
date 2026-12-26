@@ -26,7 +26,7 @@ const highestPositionSQL = `SELECT COALESCE(MAX(global_position), 0) FROM events
 const streamVersionSQL = `SELECT COALESCE(MAX(version), 0) FROM events WHERE stream = $1`
 
 // claimSQL takes a claim key for a stream and returns the stream that holds it.
-// The update changes nothing. It makes a statement that finds the key held return that row.
+// The update changes nothing. It is there so RETURNING gives the row when the key is already held.
 const claimSQL = `INSERT INTO event_claims (claim_key, stream) VALUES ($1, $2)
 	ON CONFLICT (claim_key) DO UPDATE SET stream = event_claims.stream RETURNING stream`
 

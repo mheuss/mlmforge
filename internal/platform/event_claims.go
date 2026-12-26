@@ -2,7 +2,7 @@ package platform
 
 import "fmt"
 
-// maxClaimKeyBytes is the most bytes a ClaimKey may hold.
+// maxClaimKeyBytes is the most bytes a claim key may hold.
 const maxClaimKeyBytes = 255
 
 // ClaimTakenError reports an append whose claim key another stream holds.

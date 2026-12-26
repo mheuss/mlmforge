@@ -99,7 +99,7 @@ func TestCreates_OnlyOneOfTwoGetsAnIDWhenTheFirstLosesItsLock(t *testing.T) {
 	}
 }
 
-// lostReplyEvents saves its first append and then returns errLostReply for it.
+// lostReplyEvents saves its first append and then returns an error for it.
 // readErr, when set, is what each later ReadStream returns.
 type lostReplyEvents struct {
 	platform.EventStore

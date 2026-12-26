@@ -350,7 +350,7 @@ Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events a
 
 **Rolling back migration 000021 makes every changed board plan unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed board plan back. Its writer then refuses to load it, change it or reject its last event.
 
-Amended 2026-12-26 by MLM-1346: one ID belongs to one tree, streamline or board plan. The first event of each claims its ID in the `event_claims` table. The claim commits with the event. The database refuses a second claim, so the rule holds even when a writer has lost its lock. A create of another kind that loses answers `structure_id_in_use` and saves nothing. When both creates are the same kind, the second save gets the concurrency error, as before, and stores nothing.
+Amended 2026-12-26 by MLM-1346: one ID belongs to one tree, streamline or board plan. The first event of each claims its ID in the `event_claims` table. The claim commits with the event. The database refuses a second claim. So the rule holds even when a writer has lost its lock. A create of another kind that loses answers `structure_id_in_use` and saves nothing. When both creates are the same kind, the second save gets the concurrency error and stores nothing. That has not changed.
 
 Migration 000022 adds the table and claims the ID of every structure already saved. It fails when two saved structures share an ID. The tables stay as they were. The migration record is left dirty at 22. To recover:
 
@@ -369,7 +369,7 @@ Migration 000022 adds the table and claims the ID of every structure already sav
    HAVING count(*) > 1;
    ```
 
-2. Decide which structure keeps each ID. No command removes the other one. Someone has to delete it by hand. Take a backup first, and delete in one transaction.
+2. Decide which structure keeps each ID. No command removes the other one. Someone has to delete it by hand. Take a backup first. Delete in one transaction.
 
    **Delete events by the exact stream name, never by the ID. Both structures have the same ID.**
 
@@ -389,9 +389,11 @@ Migration 000022 adds the table and claims the ID of every structure already sav
 3. Run `mlmforge migrate reset-dirty`. It sets the record to 21, clean.
 4. Run `mlmforge migrate up`.
 
-The migration waits for open saves, and new saves wait behind it. To limit that wait, set `lock_timeout`, for example `PGOPTIONS='-c lock_timeout=5s' mlmforge migrate up`. When the time runs out, the command prints `canceling statement due to lock timeout`. It adds no table. Run `mlmforge migrate version` to see the record. If it reads 22, dirty, run steps 3 and 4 to try again. If it is clean, run step 4.
+The migration waits for open saves. New saves wait behind it. To limit that wait, set `lock_timeout`, for example `PGOPTIONS='-c lock_timeout=5s' mlmforge migrate up`. When the time runs out, the command prints `canceling statement due to lock timeout`. It adds no table. Run `mlmforge migrate version` to see the record. If it reads 22, dirty, run steps 3 and 4 to try again. If it is clean, run step 4.
 
-**Stop every binary built before this change. Then migrate. Then start the new one.** An old binary saves no claim. A new binary cannot create a structure until the migration has run. This query lists the saved structures that have no claim. After a deploy in that order it returns no rows.
+**Stop every binary built before this change. Then migrate. Then start the new one.**
+
+An old binary saves no claim. A new binary cannot create a structure until the migration has run. This query lists the saved structures that have no claim. After a deploy in that order it returns no rows.
 
 ```sql
 SELECT claim_key, stream
@@ -410,7 +412,9 @@ If it returns rows, look for an old binary that is still running, and stop it. T
 
 Stop the new binary before you roll back migration 000022. The rollback drops the claims. Applying the migration again claims the saved IDs again. It fails if two structures share one by then.
 
-**After migration 000022, deleting a structure's events by hand means deleting its `event_claims` row too.** Until that row is gone, no other kind of structure can use the ID. Find the row by its `stream`, not by its key. Another structure can hold the key.
+**After migration 000022, deleting a structure's events by hand means deleting its `event_claims` row too.**
+
+Until that row is gone, no other kind of structure can use the ID. Find the row by its `stream`, not by its key. Another structure can hold the key.
 
 **Context:** Tree topology lives in the Rust engine's in-memory arena at runtime. The engine is ephemeral. Without persistence, tree state is lost on restart and invisible to reporting tools.
 

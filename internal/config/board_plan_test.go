@@ -69,6 +69,10 @@ func TestBoardPlanSettings_OfAPlanBuiltByHand(t *testing.T) {
 	plan.Structures[0].resolvedCommission = nil
 	_, err = plan.BoardPlanSettings(salesBoard)
 	require.ErrorContains(t, err, "holds commission settings of type <nil>")
+
+	plan.Structures[0].resolvedCommission, plan.Structures[0].Structure = &BoardPlanCommission{}, nil
+	_, err = plan.BoardPlanSettings(salesBoard)
+	require.ErrorContains(t, err, "structure settings <nil>")
 }
 
 func TestBoardPlanSettings_RefusesAnotherStructure(t *testing.T) {

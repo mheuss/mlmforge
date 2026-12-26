@@ -1196,7 +1196,7 @@ func TestMigrations_EventClaimsWaitsForAnOpenAppend(t *testing.T) {
 		var waiting bool
 		err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation = 'events'::regclass AND NOT granted)").Scan(&waiting)
 		return err == nil && waiting
-	}, 10*time.Second, 20*time.Millisecond, "pg_locks showed no ungranted lock on events within 10s")
+	}, 10*time.Second, 20*time.Millisecond, "no read of pg_locks returned an ungranted lock on events within 10s")
 	require.NoError(t, open.Commit(ctx))
 
 	select {

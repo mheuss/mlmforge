@@ -57,8 +57,8 @@ pub struct GenerationCommissionConfig {
     ///
     /// Required for `ThresholdRank` mode. Each downline leader at or
     /// above this rank starts a new generation. For `SameRank` mode,
-    /// each earner's own rank is used instead. This field is still
-    /// present but ignored in `SameRank` mode.
+    /// each earner's own rank is used instead. This field then sets no
+    /// boundary and can be empty.
     pub boundary_rank: String,
 
     /// Whether empty generations consume a generation number.

@@ -1875,10 +1875,10 @@ if result.ProjectionErr != nil {
 - After a `ProjectionErr` from `Reject`, call `Reject` again with the same `EventID`. Writes and loads refuse with `RejectionPendingError` until then.
 - A request ID does not stop you from saving the same change again. Suppose a person leaves and later joins again. Sending the first leave again saves a new event and removes them. Sending a `CycleOne` again cycles the next full board, if there is one.
 - `Leave`, `Compress`, `Dissolve`, `CycleOne` and `Reject` need a reason.
-- `CycleOne` cycles only the oldest full board. Use it when every other change is refused with `change_too_large`.
+- `CycleOne` starts with the oldest full board, and leaves the other full boards. When the returning person fills a board, that board cycles too, up to `max_cascade_depth`. Use it when every other change is refused with `change_too_large`.
 - `Dissolve` refuses a full board, and the last one.
 - A structure ID is a UUID that no tree, streamline or board plan uses. Each writer refuses an ID that another kind uses. The code is `structure_id_in_use`. `Create` refuses an ID that a board plan uses with `board_plan_already_exists`.
-- Read `Warnings`. One of them can say that a person's recorded sponsor is not in the sponsor tree.
+- Read `Warnings`. With `sponsor_board` seating, one of them can say that a person's recorded sponsor is not in the sponsor tree.
 - `Reject` clears a last event that cannot be read, or that the engine refuses. It does not clear one that only the tables refuse. It refuses `board.created`.
 - Board events give no notices.
 - No command calls the writer yet.
@@ -2024,7 +2024,7 @@ if result.ProjectionErr != nil {
 - Check for `RefusalNotRecordedError` before `RefusedError`. A `RefusalNotRecordedError` also matches `*RefusedError`.
 - A request ID does not stop you from saving the same change again. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again saves a new event and sets the total to 4.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.
-- A structure ID is a UUID that no tree uses. `Create` refuses a tree's ID. `AddRoot` refuses a streamline's. The code is `structure_id_in_use`.
+- A structure ID is a UUID that no tree or board plan uses. `Create` refuses the ID of either. The tree's `AddRoot` and the board plan's `Create` refuse a streamline's. The code is `structure_id_in_use`.
 - `Remove` and `Reject` need a reason. So does a join that names its enrollment time.
 - Enrollment times are cut to whole seconds before the change is planned.
 - `Reject` clears a last event that can never be applied. It refuses `streamline.created`.

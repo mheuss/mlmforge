@@ -1545,12 +1545,12 @@ A refusal carries its code from where the policy or the planner makes it. An eng
 - `Leave`, `Compress`, `Dissolve`, `CycleOne` and `Reject` need a reason. `Create` and `Join` do not.
 - A change over the event store's size limit is refused with `change_too_large`. When every change is that large, run `CycleOne` until no board is full.
 - No refusal is saved.
-- `Reject` does not clear every bad last event. It accepts one that cannot be read, or that the engine refuses. The engine accepts one person on two boards, so only the tables catch that. A load of such a board plan keeps failing, and `Reject` refuses the event. Examples are a join for someone who already has a seat, and a change that seats a person twice. The planner makes neither.
-- A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. The write goes ahead, and `Warnings` names the person, the sponsor and the tree.
+- `Reject` does not clear every bad last event. It accepts one that cannot be read, or that the engine refuses. The engine accepts one person on two boards. So a join for someone who already has a seat fails in the tables, on every load. Another change that seats a person on a second board is stored, and every load after that refuses the rows. `Reject` clears neither. The planner makes neither.
+- A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. When a change reads that line, it goes ahead, and `Warnings` names the person, the sponsor and the tree. `bottom` seating reads no recorded sponsor, so it gives no such warning.
 
 Five tables hold what a board plan looks like now: `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles` (migration 000021).
 
-- A closed board keeps its row, with `closed_version` and `close_reason`. So does a seat, and a member who left.
+- A closed board keeps its row, with `closed_version` and `close_reason`. A seat someone left keeps its row, with `left_version`. A member who left keeps theirs, with `left_version` and `leave_reason`.
 - `(seated_version, seated_step, seated_index)` orders the people on a board from the top seat down.
 - `board_members` holds the sponsor each person joined with. A sponsor line starts there, and then climbs the sponsor tree. Both are read in one transaction.
 - The tables have no foreign keys. Projection is the only thing that writes them.

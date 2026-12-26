@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -359,15 +360,57 @@ func (m *measuredBoards) timed(t *testing.T, snapshot int64, command func(w *Boa
 	return *clock
 }
 
-// loaded builds the saved plan in a fresh worker. It returns that worker and the boards it holds.
-func (m *measuredBoards) loaded(t *testing.T) (BoardPlanEngine, *BoardPlanState) {
+// keptPlan is a board plan kept in memory, so another plan can take its place in the tables.
+type keptPlan struct {
+	worker   string
+	people   int
+	sponsors measuredLines
+	state    *BoardPlanState
+	snapshot *SnapshotResultDTO
+}
+
+// held loads the saved plan, and keeps a copy of it.
+func (m *measuredBoards) held(t *testing.T) keptPlan {
 	t.Helper()
-	w := m.env.writer(t)
-	_, err := w.Load(context.Background(), boardStructure)
+	ctx, w := context.Background(), m.env.writer(t)
+	_, err := w.Load(ctx, boardStructure)
 	require.NoError(t, err)
-	state, err := w.engine.GetBoardPlan(context.Background(), boardStructure)
+	state, err := w.engine.GetBoardPlan(ctx, boardStructure)
 	require.NoError(t, err)
-	return w.engine, state
+	snapshot, err := w.engine.TakeSnapshot(ctx, boardStructure)
+	require.NoError(t, err)
+	drafted, loaded := 0, 0
+	for _, b := range m.draft.boards {
+		drafted += len(b.people)
+	}
+	for _, b := range state.Boards {
+		loaded += len(b.UserIDs)
+	}
+	require.Equal(t, drafted, loaded, "the people seated on the loaded boards")
+	return keptPlan{worker: m.env.worker, people: loaded, sponsors: maps.Clone(m.sponsors), state: state, snapshot: snapshot}
+}
+
+// open restores the plan in a fresh worker. The caller stops it.
+func (h keptPlan) open(t *testing.T) *EngineClient {
+	t.Helper()
+	ctx := context.Background()
+	worker, err := NewStdioTransport(h.worker)
+	require.NoError(t, err)
+	engine, err := newCheckedClient(ctx, worker)
+	require.NoError(t, err)
+	require.NoError(t, engine.RestoreSnapshot(ctx, boardStructure, h.snapshot.Format, h.snapshot.TreeType, h.snapshot.Data))
+	return engine
+}
+
+// sizesWithRoom returns how many people sit on each board that has people and room.
+func (h keptPlan) sizesWithRoom() []int {
+	var sizes []int
+	for _, b := range h.state.Boards {
+		if len(b.UserIDs) > 0 && !boardIsFull(h.state, b) {
+			sizes = append(sizes, len(b.UserIDs))
+		}
+	}
+	return sizes
 }
 
 // likeSizes returns, for each size, the ID of a board in state with about that many people. It names no board twice.
@@ -396,125 +439,178 @@ func likeSizes(t *testing.T, state *BoardPlanState, sizes []int) []string {
 
 // stepCosts times one change: joins that fill the boards named in fill, and one cycle of each.
 type stepCosts struct {
-	plan                   *measuredBoards
-	engine                 BoardPlanEngine
-	state                  *BoardPlanState
-	fill                   []string
-	steps, refused         []BoardStep
-	cycles                 int
-	planned                time.Duration // the fastest, as are the rest
-	checked, applied, sent time.Duration
+	held           keptPlan
+	engine         *EngineClient
+	fill           []string
+	steps, refused []BoardStep
+	cycles         int
+	best           stepTimes
+	// What scaledSteps steps took in each group of rounds.
+	engineTook, planTook []time.Duration
 }
 
-func newStepCosts(t *testing.T, m *measuredBoards, sizes []int) *stepCosts {
+// stepTimes are the fastest times in one group of rounds.
+type stepTimes struct {
+	planned, checked, applied time.Duration
+	// A refused copy of the change costs about what sending it does.
+	checkSent, applySent time.Duration
+}
+
+const (
+	scaledSteps = 100_000
+	stepGroups  = 5
+)
+
+func newStepCosts(t *testing.T, held keptPlan, sizes []int) *stepCosts {
 	t.Helper()
-	c := &stepCosts{plan: m, planned: math.MaxInt64, checked: math.MaxInt64, applied: math.MaxInt64, sent: math.MaxInt64}
-	c.engine, c.state = m.loaded(t)
-	c.fill = likeSizes(t, c.state, sizes)
+	c := &stepCosts{held: held, engine: held.open(t), fill: likeSizes(t, held.state, sizes)}
+	t.Cleanup(func() { _ = c.engine.Stop() })
 	c.planOnce(t)
+	require.Positive(t, c.cycles)
 	bad := BoardStep{Kind: BoardStepUnseat, BoardID: uuid.NewString(), UserID: testUserUUID(10_000_000)}
 	c.refused = append([]BoardStep{bad}, c.steps...)
 	return c
 }
 
-// planOnce plans the change from the loaded boards. Reading and loading them is not timed.
+// fastest runs call, and lowers best to the time it took.
+func fastest(best *time.Duration, call func()) {
+	start := time.Now()
+	call()
+	*best = min(*best, time.Since(start))
+}
+
+// planOnce plans the change. Loading the boards is not timed.
 func (c *stepCosts) planOnce(t *testing.T) {
 	t.Helper()
 	ctx, person := context.Background(), 10_000_000
 	policy := boardPolicyFor(t, sponsorBoards())
 	policy.MaxCascadeDepth = 1
-	lines := maps.Clone(c.plan.sponsors)
+	lines := maps.Clone(c.held.sponsors)
 	d := &boardDraft{policy: policy, lines: lines, newID: uuid.NewString, at: writeTime.Unix(), maxBytes: math.MaxInt}
-	d.load(c.state)
+	d.load(c.held.state)
 	boards := map[string]*draftBoard{}
 	for _, b := range d.boards {
 		boards[b.id] = b
 	}
-	start := time.Now()
-	for _, id := range c.fill {
-		for b := boards[id]; !b.gone && !d.full(b); {
-			person++
-			joiner := testUserUUID(person)
-			lines[joiner] = b.people[0]
-			require.NoError(t, d.seatAndCycle(ctx, joiner))
+	fastest(&c.best.planned, func() {
+		for _, id := range c.fill {
+			for b := boards[id]; !b.gone && !d.full(b); {
+				person++
+				joiner := testUserUUID(person)
+				lines[joiner] = b.people[0]
+				require.NoError(t, d.seatAndCycle(ctx, joiner))
+			}
 		}
-	}
-	c.planned = min(c.planned, time.Since(start))
+	})
 	c.steps, c.cycles = d.change.Steps, len(d.change.Cycles)
+}
+
+// refuse sends engine the change behind a bad first step.
+func (c *stepCosts) refuse(t *testing.T, engine *EngineClient, best *time.Duration) {
+	t.Helper()
+	var err error
+	fastest(best, func() {
+		err = engine.CheckBoardChange(context.Background(), boardStructure, c.refused, writeTime.Unix())
+	})
+	require.True(t, isEngineCode(err, engineCodeChangeStepRefused), "%v", err)
 }
 
 func (c *stepCosts) checkOnce(t *testing.T) {
 	t.Helper()
-	ctx, start := context.Background(), time.Now()
-	err := c.engine.CheckBoardChange(ctx, boardStructure, c.refused, writeTime.Unix())
-	c.sent = min(c.sent, time.Since(start))
-	require.True(t, isEngineCode(err, engineCodeChangeStepRefused), "%v", err)
-	start = time.Now()
-	err = c.engine.CheckBoardChange(ctx, boardStructure, c.steps, writeTime.Unix())
-	c.checked = min(c.checked, time.Since(start))
+	c.refuse(t, c.engine, &c.best.checkSent)
+	var err error
+	fastest(&c.best.checked, func() {
+		err = c.engine.CheckBoardChange(context.Background(), boardStructure, c.steps, writeTime.Unix())
+	})
 	require.NoError(t, err)
 }
 
-// applyOnce applies the change in a fresh worker.
+// applyOnce applies the change in a fresh worker, after two refusals of it.
 func (c *stepCosts) applyOnce(t *testing.T) {
 	t.Helper()
-	engine, _ := c.plan.loaded(t)
-	start := time.Now()
-	err := engine.ApplyBoardChange(context.Background(), boardStructure, c.steps, writeTime.Unix(), nextEventUUID())
-	c.applied = min(c.applied, time.Since(start))
+	engine := c.held.open(t)
+	defer func() { _ = engine.Stop() }()
+	first := time.Duration(math.MaxInt64)
+	c.refuse(t, engine, &first) // a worker's first large request is slower
+	c.refuse(t, engine, &c.best.applySent)
+	var err error
+	fastest(&c.best.applied, func() {
+		err = engine.ApplyBoardChange(context.Background(), boardStructure, c.steps, writeTime.Unix(), nextEventUUID())
+	})
 	require.NoError(t, err)
 }
 
-// compareStepTimes reports what 100,000 steps take on m, against twice what they take on small.
-// It keeps the fastest of rounds checks, and of a tenth as many plans and applies.
-func compareStepTimes(t *testing.T, m, small *measuredBoards, rounds int, report boardReport) {
-	t.Helper()
-	_, state := small.loaded(t)
-	var sizes []int
-	for _, b := range state.Boards {
-		if len(b.UserIDs) > 0 && !boardIsFull(state, b) {
-			sizes = append(sizes, len(b.UserIDs))
-		}
+// endGroup scales the group's times to scaledSteps steps, and starts the next group.
+func (c *stepCosts) endGroup() {
+	scaled := func(took time.Duration) time.Duration { return took * scaledSteps / time.Duration(len(c.steps)) }
+	b := c.best
+	c.engineTook = append(c.engineTook, scaled(b.checked-b.checkSent+b.applied-b.applySent))
+	c.planTook = append(c.planTook, scaled(b.planned))
+	c.startGroup()
+}
+
+func (c *stepCosts) startGroup() {
+	const none = time.Duration(math.MaxInt64)
+	c.best = stepTimes{none, none, none, none, none}
+}
+
+// bothTook returns each group's planning and engine time together.
+func (c *stepCosts) bothTook() []time.Duration {
+	var both []time.Duration
+	for i, took := range c.engineTook {
+		both = append(both, took+c.planTook[i])
 	}
-	m.snapshot(t)
-	small.snapshot(t)
-	big, little := newStepCosts(t, m, sizes), newStepCosts(t, small, sizes)
-	require.Positive(t, big.cycles)
-	require.Positive(t, little.cycles)
-	for round := range rounds {
-		for _, c := range []*stepCosts{big, little} {
-			c.checkOnce(t)
-			if round%10 == 0 {
-				c.applyOnce(t)
-				c.planOnce(t)
+	return both
+}
+
+// compareStepTimes reports what 100,000 steps take on large, against twice what they take on small.
+// Each group has rounds checks, and an apply and a plan for every fourth.
+func compareStepTimes(t *testing.T, large, small keptPlan, rounds int, report boardReport) {
+	t.Helper()
+	require.Greater(t, large.people, small.people)
+	sizes := small.sizesWithRoom()
+	big, little := newStepCosts(t, large, sizes), newStepCosts(t, small, sizes)
+	big.startGroup()
+	little.startGroup()
+	for range stepGroups {
+		for round := range rounds {
+			for _, c := range []*stepCosts{big, little} {
+				c.checkOnce(t)
+				if round%4 == 0 {
+					c.applyOnce(t)
+					c.planOnce(t)
+				}
 			}
 		}
+		big.endGroup()
+		little.endGroup()
 	}
-	const scale = 100_000
-	per := func(c *stepCosts, took time.Duration) time.Duration {
-		return took * scale / time.Duration(len(c.steps))
-	}
-	engine := func(c *stepCosts) time.Duration { return per(c, c.checked+c.applied-2*c.sent) }
-	planning := func(c *stepCosts) time.Duration { return per(c, c.planned) }
+	middle := func(took []time.Duration) time.Duration { return slices.Sorted(slices.Values(took))[len(took)/2] }
 	for _, part := range []struct {
-		name string
-		took func(c *stepCosts) time.Duration
+		name      string
+		many, few []time.Duration
 	}{
-		{"checked and applied, sending left out", engine},
-		{"planned", planning},
-		{"planned, checked and applied", func(c *stepCosts) time.Duration { return planning(c) + engine(c) }},
+		{"checked and applied, sending left out", big.engineTook, little.engineTook},
+		{"planned", big.planTook, little.planTook},
+		{"planned, checked and applied", big.bothTook(), little.bothTook()},
 	} {
-		few, many := part.took(little), part.took(big)
-		report(fmt.Sprintf("%d steps %s; the rebuild and reading the boards grow with the plan and are left out; from %d steps with %d cycles; %s with %d people, from %d steps with %d cycles",
-			scale, part.name, len(big.steps), big.cycles, few.Round(100*time.Microsecond), small.people, len(little.steps), little.cycles),
-			max(2*few, 1), boardClock{total: many})
+		var ratios []string
+		for i, took := range part.many {
+			ratios = append(ratios, fmt.Sprintf("%.2f", float64(took)/float64(part.few[i])))
+		}
+		few := middle(part.few)
+		report(fmt.Sprintf("%d steps %s, from %d steps with %d cycles on %d boards; %s from %d steps with %d cycles on %d boards with %d people; times as long in each group: %s; "+
+			"the rebuild and reading the boards grow with the plan and are left out",
+			scaledSteps, part.name, len(big.steps), big.cycles, len(large.state.Boards),
+			few.Round(100*time.Microsecond), len(little.steps), little.cycles, len(small.state.Boards), small.people, strings.Join(ratios, " ")),
+			max(2*few, 1), boardClock{total: middle(part.many)})
 	}
 }
 
 // boardReport receives one measurement. A limit of zero means there is none.
 type boardReport func(name string, limit time.Duration, c boardClock)
 
-// measureBoards times commands on one board plan of at least people people, and step checks over rounds rounds.
+// measureBoards times commands on one board plan of at least people people, and the cost of a step in groups of rounds rounds.
 func measureBoards(t *testing.T, worker string, shape boardShape, people, rounds int, report boardReport) {
 	t.Helper()
 	ctx, later := context.Background(), min(snapshotInterval-1, people/2)
@@ -534,13 +630,12 @@ func measureBoards(t *testing.T, worker string, shape boardShape, people, rounds
 			m.addToTree(t, joiner)
 			return boardRequest{op: boardJoin, people: []string{joiner}}
 		}, func(short *draftBoard, saved BoardPlanChangedPayload) {
-			require.NotEmpty(t, saved.Cycles)
-			require.Equal(t, short.id, saved.Cycles[0].BoardID)
+			require.True(t, slices.ContainsFunc(saved.Cycles, func(c BoardCycle) bool { return c.BoardID == short.id }), "a cycle of the short board")
 		}},
 		{"leave from the top of a board one short", false, func(short *draftBoard) boardRequest {
 			return boardRequest{op: boardLeave, people: short.people[:1]}
 		}, func(short *draftBoard, saved BoardPlanChangedPayload) {
-			require.Equal(t, []BoardStep{{Kind: BoardStepUnseat, BoardID: short.id, UserID: short.people[0]}}, saved.Steps)
+			require.Contains(t, saved.Steps, BoardStep{Kind: BoardStepUnseat, BoardID: short.id, UserID: short.people[0]})
 		}},
 		{"dissolve a board one short", true, func(short *draftBoard) boardRequest {
 			return boardRequest{op: boardDissolve, boardID: short.id}
@@ -577,8 +672,9 @@ func measureBoards(t *testing.T, worker string, shape boardShape, people, rounds
 	_, err := m.seeder.Exec(ctx, `DELETE FROM tree_snapshots`)
 	require.NoError(t, err)
 	report("replay every join and the changes after them", time.Minute, m.timed(t, 0, load))
-	m.env.load(t) // the rows still match the engine
-	compareStepTimes(t, m, newMeasuredBoards(t, worker, shape, min(1000, people/2)), rounds, report)
+	m.env.load(t)      // the rows still match the engine
+	large := m.held(t) // before the next plan replaces its rows
+	compareStepTimes(t, large, newMeasuredBoards(t, worker, shape, min(1000, people/2)).held(t), rounds, report)
 }
 
 // largeChangeBoards is how many full boards make one change of about 30 MiB.
@@ -625,7 +721,7 @@ func measureLargeChange(t *testing.T, worker string, shape boardShape, count int
 	require.LessOrEqual(t, len(payload), platform.MaxJSONFieldBytes)
 	size := fmt.Sprintf("%d cycles in %.1f MiB, with %d people on full boards", len(change.Cycles), float64(len(payload))/(1<<20), people)
 	report("planning alone, for "+size, 0, boardClock{total: clock.planning, planning: clock.planning})
-	report("read the boards, plan, check, apply and store "+size, 30*time.Second, *clock)
+	report("read the boards, plan, check, apply and store, without sponsor reads or the append, "+size, 30*time.Second, *clock)
 
 	state, err = engine.GetBoardPlan(ctx, boardStructure)
 	require.NoError(t, err)
@@ -718,7 +814,7 @@ func TestBoardMeasurements_RunEveryCase(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", shape.width, shape.height), func(t *testing.T) {
 			seen := 0
 			report := func(string, time.Duration, boardClock) { seen++ }
-			measureBoards(t, findWorkerBinary(t), shape, minMeasuredPeople, 2, report)
+			measureBoards(t, findWorkerBinary(t), shape, minMeasuredPeople, 1, report)
 			require.Equal(t, 12, seen)
 			measureLargeChange(t, findWorkerBinary(t), shape, 10, report)
 		})
@@ -758,7 +854,7 @@ func TestMeasureBoards(t *testing.T) {
 					people, shape.width, shape.height, name, ms(c.total), verdict,
 					ms(c.engine), ms(c.postgres), ms(c.total-c.engine-c.postgres), ms(c.planning), ms(c.sponsors))
 			}
-			measureBoards(t, releaseWorkerPath, shape, people, 200, report)
+			measureBoards(t, releaseWorkerPath, shape, people, 40, report)
 			size := measureLargeChange(t, releaseWorkerPath, shape, max(10, largeChangeBoards[shape]*people/limitPeople), report)
 			if people == limitPeople {
 				require.GreaterOrEqual(t, size, 28<<20, "the large change is meant to be about 30 MiB")

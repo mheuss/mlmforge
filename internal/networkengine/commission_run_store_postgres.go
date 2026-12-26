@@ -55,12 +55,17 @@ const latestRunIDSQL = `SELECT id
                         WHERE period_id = $1
                         ORDER BY run_number DESC LIMIT 1`
 
-const runOrderSQL = `SELECT run_number, period_id FROM commission_runs WHERE id = $1`
-
-const runBeforeSQL = `SELECT id
-                      FROM commission_runs
-                      WHERE run_number < $1
-                      ORDER BY period_id = $2 DESC, run_number DESC LIMIT 1`
+const runOfEarlierPeriodSQL = `WITH periods AS (
+                                   SELECT period_id, min(run_number) AS first_run
+                                   FROM commission_runs
+                                   GROUP BY period_id
+                               )
+                               SELECT r.id
+                               FROM commission_runs r
+                               JOIN periods p ON p.period_id = r.period_id
+                               WHERE r.status <> 'voided'
+                                 AND p.first_run < (SELECT first_run FROM periods WHERE period_id = $1)
+                               ORDER BY p.first_run DESC LIMIT 1`
 
 const runStatusSQL = `SELECT status FROM commission_runs WHERE id = $1`
 
@@ -210,34 +215,33 @@ func (s *PostgresCommissionRunStore) GetRunStructures(ctx context.Context, runID
 	return readRunStructures(ctx, s.pool, runID)
 }
 
-// NameMoves returns the structure names that moved to another plan structure ID.
-func (s *PostgresCommissionRunStore) NameMoves(ctx context.Context, runID uuid.UUID) ([]NameMove, error) {
-	var number int64
+// NameMoves finds the structure names that moved to another plan structure ID.
+func (s *PostgresCommissionRunStore) NameMoves(ctx context.Context, runID uuid.UUID) (NameComparison, error) {
 	var periodID string
-	err := s.pool.QueryRow(ctx, runOrderSQL, runID).Scan(&number, &periodID)
+	err := s.pool.QueryRow(ctx, runPeriodSQL, runID).Scan(&periodID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, &RunNotFoundError{RunID: runID}
+		return NameComparison{}, &RunNotFoundError{RunID: runID}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get the number of commission run %s: %w", runID, err)
+		return NameComparison{}, fmt.Errorf("get the period of commission run %s: %w", runID, err)
 	}
 	var before uuid.UUID
-	err = s.pool.QueryRow(ctx, runBeforeSQL, number, periodID).Scan(&before)
+	err = s.pool.QueryRow(ctx, runOfEarlierPeriodSQL, periodID).Scan(&before)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+		return NameComparison{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get the run before commission run %s: %w", runID, err)
+		return NameComparison{}, fmt.Errorf("get the run to compare commission run %s with: %w", runID, err)
 	}
 	was, err := readStructureUses(ctx, s.pool, runUsesSQL, before)
 	if err != nil {
-		return nil, fmt.Errorf("get structures of commission run %s: %w", before, err)
+		return NameComparison{}, fmt.Errorf("get structures of commission run %s: %w", before, err)
 	}
 	now, err := readStructureUses(ctx, s.pool, runUsesSQL, runID)
 	if err != nil {
-		return nil, fmt.Errorf("get structures of commission run %s: %w", runID, err)
+		return NameComparison{}, fmt.Errorf("get structures of commission run %s: %w", runID, err)
 	}
-	return nameMoves(before, was, now), nil
+	return NameComparison{ComparedWith: &before, Moves: nameMoves(was, now)}, nil
 }
 
 func readRunStructures(ctx context.Context, db runReader, runID uuid.UUID) ([]RunStructure, error) {

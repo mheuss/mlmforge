@@ -332,15 +332,12 @@ func TestPipelinePassUpOnBinaryRejected(t *testing.T) {
 	assert.True(t, hasErrors(errs), "pass_up on binary should produce a validation error")
 	assert.Nil(t, jsonBytes, "invalid fixture should not produce JSON output")
 
-	var found bool
-	for _, e := range errs {
-		if e.Code == "unsupported_field" {
-			found = true
-			assert.Contains(t, e.Message, "only supported on unilevel")
-			break
-		}
-	}
-	assert.Truef(t, found, "expected unsupported_field error for pass_up on binary, got: %v", errs)
+	assert.Equal(t, []ValidationError{{
+		Path:     "/structures/0/commission",
+		Code:     "schema_violation",
+		Message:  `additional properties "pass_up" not allowed`,
+		Severity: SeverityError,
+	}}, errs)
 }
 
 func TestPipelineBoardPlanNoUnilevelRejected(t *testing.T) {

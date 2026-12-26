@@ -64,8 +64,8 @@ func (k treeKind) create(ctx context.Context, tree string, shape treeShape) erro
 	return k.engine.CreateTree(ctx, tree, shape.treeType)
 }
 
-func (k treeKind) replay(ctx context.Context, tree string, shape treeShape, from, to int64) (replayResult, error) {
-	return replayStream(ctx, k.events, k.engine, tree, shape, from, to)
+func (k treeKind) replay(ctx context.Context, tree string, shape treeShape, from, to int64, report func(ReplayProgress)) (replayResult, error) {
+	return replayStream(ctx, k.events, k.engine, tree, shape, from, to, report)
 }
 
 // compareRestored compares the engine's tree with rows. A tree restored from a

@@ -2,7 +2,7 @@
 
 What each database driver does with a connection string it cannot use, and where that text can carry the password.
 
-`mlmforge` hands one connection string to three drivers. `migrate` uses golang-migrate, which hands it to lib/pq. `tree` and `events` use pgx. Each one refuses a bad string in its own way, and each has printed part of the password while doing it (HEU-867).
+`mlmforge` hands one connection string to three drivers. `migrate` uses golang-migrate, which hands it to lib/pq. The other commands that open the database use pgx. Each one refuses a bad string in its own way, and each has printed part of the password while doing it (HEU-867).
 
 Every fact below names the library version it was read at, and the test that pins it. A fact no test pins says so. After a driver upgrade, run the pinning tests first. A fact marked "not pinned" has to be re-read in the new source.
 

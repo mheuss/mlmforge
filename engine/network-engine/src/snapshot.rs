@@ -10,7 +10,7 @@ use uuid::Uuid;
 pub(crate) const MAX_RESTORED_BOARD_SEQ: u64 = u64::MAX / 2;
 
 /// A restored structure whose stored references disagree with what they name.
-#[derive(Debug, PartialEq, Error)]
+#[derive(Debug, Clone, PartialEq, Error)]
 pub enum SnapshotConsistencyError {
     #[error("the index maps {user_id} to node slot {slot}; the arena holds {node_count} slots")]
     IndexSlotOutOfRange {

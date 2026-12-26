@@ -69,6 +69,10 @@ When you add a field to a Go config struct that gets serialized:
 
 The schema is what tells plan authors when they typo a field name. Missing the schema declaration means typos produce empty/default values silently. The Go and Rust layers do not catch them either. The exceptions are `StructureQualification` (HEU-960) and `MinOverride`. The schema closes both with `additionalProperties: false`, and Rust reads both with `deny_unknown_fields`.
 
+The schema also closes the six commission blocks, `MatrixStructureParams` and the board plan blocks, with no matching Rust attribute. A plan that sets a field one of those blocks does not define is refused. So a new field in one of them goes into the schema before any plan can use it (MLM-248, MLM-1349).
+
+A structure also refuses a `structure` or `pruning` block its type does not have. Other unknown keys on a structure still pass, and MLM-1352 tracks them. Only matrix and board plan structures take `structure`. Only a matrix takes `pruning`. Each type's branch in `StructureConfig`'s `allOf` sets the blocks it lacks to `false`. Each branch's `if` requires `type`, so a structure with no type gets one error, `missing property 'type'`. Without that `required`, every branch matches a structure with no type (MLM-1349).
+
 ### Invalid fixtures: mutate a valid one
 
 The steps above cover valid fixtures. Invalid ones work differently. They are registered in no list, and each gets its own named test.
@@ -246,3 +250,4 @@ Put `"type": "number"` beside each keyword inside the `not`. Then the `not` matc
 - An override can name what the error is about. `structureIDMessages` reads the structure's name from the converted plan at `ve.InstanceLocation`. A leaf that reports several missing fields needs one message for the overridden field and one for the rest (MLM-774).
 - Limit what an override prints of the author's value. Cut long text with `quoteKey`. Name a list or a mapping by its kind. YAML aliases can make a short plan hold a very long list (MLM-774).
 - Check what the library prints before you add a new schema keyword. Its messages for `pattern` and `additionalProperties` print the plan's own text in full. `leafMessage` replaces both (MLM-1329).
+- A `false` schema reports only "false schema". For a block under `StructureConfig`'s `allOf`, `leafMessage` prints `a structure of this type takes no "<block>" block` instead. A `false` schema anywhere else needs its own override (MLM-1349).

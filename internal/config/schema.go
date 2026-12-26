@@ -230,6 +230,10 @@ func leafMessage(ve *jsonschema.ValidationError) string {
 			return fmt.Sprintf("freeze_on_demotion is %s; %s", quoteKey(fmt.Sprint(k.Got)), accepted)
 		}
 	}
+	// The library reports only "false schema" for a block a structure type refuses.
+	if _, isFalse := ve.ErrorKind.(*kind.FalseSchema); isFalse && strings.Contains(ve.SchemaURL, "#/$defs/StructureConfig/allOf/") && len(ve.InstanceLocation) > 0 {
+		return fmt.Sprintf("a structure of this type takes no %q block", ve.InstanceLocation[len(ve.InstanceLocation)-1])
+	}
 	// A workaround: the library prints the plan's own text in full for these two.
 	switch k := ve.ErrorKind.(type) {
 	case *kind.Pattern:

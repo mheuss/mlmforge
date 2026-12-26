@@ -30,11 +30,19 @@ A single JSON Schema file (`schemas/compensation-plan.schema.json`) validates co
 
 **Descriptions on every property.** Each field has a 1-3 sentence description so plan authors get inline help without opening documentation.
 
-**`additionalProperties: false` off by default.** Extra fields are silently accepted almost everywhere. This favors forward compatibility over typo detection. A few definitions opt in and are closed: `BoardCyclingConfig`, `BoardPlanStructureParams`, `BoardPlanCommission`, `MinOverride`, and `StructureQualification`. They are the "selectively later" case this decision left room for.
+**`additionalProperties: false` off by default.** Extra fields are silently accepted almost everywhere. This favors forward compatibility over typo detection. A few definitions opt in and are closed. They are the "selectively later" case this decision left room for.
+
+- `BoardCyclingConfig`, `BoardPlanStructureParams` and `BoardPlanCommission`
+- `MinOverride`
+- `StructureQualification`
+- `MatrixStructureParams`
+- The six commission definitions: `UnilevelCommission`, `BinaryCommission`, `MatrixCommission`, `StairstepCommission`, `GenerationCommission` and `StreamlineCommission`
+
+**Amendment: commission and matrix blocks closed (MLM-248, MLM-1349).** The six commission definitions and `MatrixStructureParams` were open. A typo there, or a setting that belongs to another structure type, passed the schema. Go then ignored it, and the plan author got no error. An example is `max_seats_per_person` on a matrix. `pass_up` was the exception, because a business rule refused it on every structure but unilevel. These blocks now refuse any setting they do not define. Go dropped unknown keys in these blocks, so an older binary never kept a newer setting, and the open schema only hid that. A structure also refuses a `structure` or `pruning` block its type does not have. Only matrix and board plan structures take `structure`, and only a matrix takes `pruning`. Such a plan usually loaded, and the block was ignored. A matrix rule could still refuse it or warn on it. Nested blocks such as `CompressionConfig` and `PairingConfig` stay open, and so do the rest of a structure's top-level keys. Whether to close the rest of the schema is still open. MLM-1352 tracks it.
 
 **Nullable fields use `oneOf`.** Fields that accept null in YAML use `"oneOf": [{"$ref": "..."}, {"type": "null"}]`.
 
-The schema lives in a top-level `schemas/` directory. It is a shared artifact consumed by Go, the admin UI, and IDE tooling. It does not belong in the Go source tree or the Rust crate.
+The schema lives in a top-level `schemas/` directory. It is a shared artifact consumed by Go, the admin UI, and IDE tooling. The file `schemas/schemas.go` sits beside the schema file. It is a one-file Go package that embeds the schema in the binary.
 
 YAML files reference the schema for IDE autocomplete:
 
@@ -95,7 +103,7 @@ Five structural differences between the YAML wire format and the Rust types requ
 Each structure carries a required `id`. It says which structure this is. The `name` says what to call it. References inside the plan use the name, because a person reads and edits the plan.
 
 - A rename keeps the `id`. Every reference to the old name has to change in the same edit. The Go pipeline refuses a forgotten rank or placement reference.
-- That check looks only for the name. If a new structure takes the old name in the same edit, a forgotten reference points at the new structure. No plan check reports it. Go's `NameMoves` lists each name that has another `id` than in the run before.
+- That check looks only for the name. If a new structure takes the old name in the same edit, a forgotten reference points at the new structure. No plan check reports it. Go's `NameMoves` lists each name that has another `id` than in a run of an earlier period.
 - A new version of the plan keeps the `id` of each structure it carries over.
 - A new structure gets a new `id`, even when it reuses an old name.
 - A different plan started from a copy gives every structure a new `id`.

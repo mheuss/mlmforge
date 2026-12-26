@@ -238,6 +238,13 @@ jobs:
             | tee "$RUNNER_TEMP/release-assert.log"
           grep 'test result: ok. 2 passed' "$RUNNER_TEMP/release-assert.log"
 
+      - name: Release worker has no debug operations
+        run: |
+          cargo test --release -p network-engine-worker --test signal_emission \
+            release_worker_answers_debug_emit_warning_as_unknown 2>&1 \
+            | tee "$RUNNER_TEMP/release-debug-ops.log"
+          grep 'test result: ok. 1 passed' "$RUNNER_TEMP/release-debug-ops.log"
+
       - name: Format check
         run: cargo fmt --all --check
 

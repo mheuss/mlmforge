@@ -603,7 +603,8 @@ Built now:
 - A new link can replace an old one. Nothing removes a link. The old row keeps its end time. The new row points to it.
 - Two plan structures may use one saved structure. The plan's settings decide which ones pay there.
 - `StructureLinker` reads what a saved structure is from its events. The link stores the kind. A saved structure never changes kind.
-- `StructureResolver` finds the saved structure for each structure of a plan. It refuses a kind that the plan structure's type cannot use.
+- `StructureLinker` refuses a kind that the plan structure's type cannot use. The plan can change the type later.
+- `StructureResolver` finds the saved structure for each structure of a plan. It refuses the same kinds.
 - **A commission run takes its set from `ForRun`, and never from `Linked()`.** `Linked()` can leave out a structure. A run that skips the missing entries pays the rest and reports no error. `ForRun` returns its own type, `RunSet`. The run store takes no other. A calculation call still takes either set. Its caller has to use the run's.
 - Rank evaluation takes `Linked()`.
 - A run records the saved structure and the name of each plan structure. A rank evaluation records the saved structure. Doing either again on another saved structure is refused until the caller accepts it. The system cannot tell a corrected link from a move to a new tree. A person has to say which it is.
@@ -612,7 +613,7 @@ Built now:
 - Only the resolver may build a set. A test fails when another non-test file names the set's constructor or its field.
 - A plan with a board plan structure cannot start a run yet. The linker reads trees and streamlines.
 - Nothing can tell that a link names the wrong saved structure of the right kind. The stored person and reason are the record of who chose it.
-- No command and no API makes a link yet.
+- `mlmforge links` makes, replaces and shows links (MLM-1328). It takes a plan structure by its ID, and never by its name. No API makes a link yet.
 - **Rolling back migration 000018 deletes every link and its history.** Someone has to make the links again before a plan can pay.
 - **Rolling back migration 000019 deletes the structure records of every run and rank evaluation.** The carried volume that runs left unused goes too. So do the plan structure ID of every result and the number that orders the runs. If the database holds results, the migration cannot be applied again.
 - Migration 000019 fails on a database that holds commission results. The schema stays as it was. The migration record is left dirty at 19. ADR-022 says when `migrate reset-dirty` may clear it. Someone has to decide what those rows belong to.

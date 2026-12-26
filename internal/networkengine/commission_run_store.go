@@ -164,12 +164,12 @@ type CommissionRunStore interface {
 	// plan structure ID order, or *RunNotFoundError.
 	GetRunStructures(ctx context.Context, runID uuid.UUID) ([]RunStructure, error)
 
-	// NameMoves returns, in name order, each structure name that has another
-	// plan structure ID in runID than in the run before it, or
-	// *RunNotFoundError. The run before is the last one created earlier for the
-	// period, voided or not, or for any period when runID is the period's
-	// first. A structure recorded only for its dropped volume is left out.
-	NameMoves(ctx context.Context, runID uuid.UUID) ([]NameMove, error)
+	// NameMoves finds each structure name that has another plan structure ID in
+	// runID than in a run of an earlier period, or returns *RunNotFoundError. It
+	// finds the nearest earlier period with a run that is not voided, and compares
+	// with that run. Periods are in the order of their first runs. A structure
+	// recorded only for its dropped volume is left out.
+	NameMoves(ctx context.Context, runID uuid.UUID) (NameComparison, error)
 
 	// GetResults returns one run's results ordered by id ascending,
 	// regardless of the run's status. A voided run's rows stay readable, which

@@ -105,7 +105,7 @@ func newPayer(t *testing.T) *payer {
 
 func (p *payer) link(t *testing.T, id config.PlanStructureID) {
 	t.Helper()
-	_, err := p.linker.Link(context.Background(), LinkRequest{PlanID: id, SavedID: p.tree, Actor: testActor, Reason: "launch"})
+	_, err := p.linker.Link(context.Background(), LinkRequest{PlanID: id, PlanType: "binary", SavedID: p.tree, Actor: testActor, Reason: "launch"})
 	require.NoError(t, err)
 }
 
@@ -228,7 +228,7 @@ func TestPlanStructureRuns_ARenameKeepsPayVolumeAndRanks(t *testing.T) {
 		require.NoError(t, err)
 		moves, err := p.runs.NameMoves(context.Background(), got.Run)
 		require.NoError(t, err)
-		assert.Empty(t, moves)
+		assert.Equal(t, NameComparison{ComparedWith: &first.Run}, moves)
 		recorded, err := p.runs.GetRunStructures(context.Background(), got.Run)
 		require.NoError(t, err)
 		require.Len(t, recorded, 2)
@@ -280,7 +280,7 @@ func TestPlanStructureRuns_ANewStructureWithAnOldNameInheritsNothing(t *testing.
 	assert.Equal(t, CarryDrop, recorded[0].Carry.Choice)
 	moves, err := p.runs.NameMoves(ctx, got.Run)
 	require.NoError(t, err)
-	assert.Equal(t, []NameMove{{Name: "Pairs", RunID: first.Run, Before: firstPlanID, Now: newID}}, moves)
+	assert.Equal(t, NameComparison{ComparedWith: &first.Run, Moves: []NameMove{{Name: "Pairs", Before: firstPlanID, Now: newID}}}, moves)
 }
 
 func TestPlanStructureRuns_ARenameThatLeavesAnOldNameIsRefused(t *testing.T) {

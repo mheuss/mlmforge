@@ -1,6 +1,7 @@
 # 008: Common Compensation Plan Configuration
 
-> Status: config is real. Four sections of it are read by nothing.
+> Status: config is real. Four sections of it are read by nothing outside the
+> config packages.
 > Everything here is parsed and validated by `internal/config` and
 > `engine/network-engine/src/config`. For bonuses, payout, caps and placement,
 > that is the extent of it. **No bonus is calculated anywhere.**

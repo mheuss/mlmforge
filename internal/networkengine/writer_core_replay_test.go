@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -144,7 +146,7 @@ func TestReplayEvents_AppliesAnotherKindsStream(t *testing.T) {
 	saveBoxEvent(t, events, boxRejected, boxRejectionOf(bad))
 	saveBoxEvent(t, events, boxChanged, boxPayload{Item: "c"})
 
-	reached, err := replayEvents(context.Background(), events, boxReplay{engine}, boxID, 1, 5)
+	reached, err := replayEvents(context.Background(), events, boxReplay{engine}, boxID, 1, 5, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), reached)
@@ -166,7 +168,7 @@ func TestReplayEvents_NamesItsKindInARefusal(t *testing.T) {
 			events := platform.NewMemoryEventStore()
 			bad := saveBoxEvent(t, events, tc.eventType, tc.payload)
 
-			_, err := replayEvents(context.Background(), events, boxReplay{newBoxEngine()}, boxID, 1, 1)
+			_, err := replayEvents(context.Background(), events, boxReplay{newBoxEngine()}, boxID, 1, 1, nil)
 
 			require.EqualError(t, err, fmt.Sprintf("build box %s at stage replay: reached version 0 of projected version 1; "+
 				"event %s at version 1 of type %s failed; %s", boxID, bad.ID, tc.eventType, tc.want))
@@ -179,7 +181,7 @@ func TestReplayEvents_RefusesARejectionItsKindForbids(t *testing.T) {
 	created := saveBoxEvent(t, events, boxCreated, boxPayload{})
 	bad := saveBoxEvent(t, events, boxRejected, boxRejectionOf(created))
 
-	_, err := replayEvents(context.Background(), events, boxReplay{newBoxEngine()}, boxID, 1, 2)
+	_, err := replayEvents(context.Background(), events, boxReplay{newBoxEngine()}, boxID, 1, 2, nil)
 
 	require.EqualError(t, err, fmt.Sprintf("build box %s at stage replay: reached version 0 of projected version 2; "+
 		"event %s at version 2 of type %s failed; expected a rejection of a box event type that can be rejected; "+
@@ -208,10 +210,103 @@ func TestReplayEvents_NamesItsKindWhenItFails(t *testing.T) {
 				source.from = 1
 			}
 
-			_, err := replayEvents(context.Background(), source, boxReplay{newBoxEngine()}, boxID, 1, tc.to)
+			_, err := replayEvents(context.Background(), source, boxReplay{newBoxEngine()}, boxID, 1, tc.to, nil)
 
 			require.ErrorContains(t, err, "build box "+boxID+" at stage replay")
 			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+// slowReplay takes each to apply one event.
+type slowReplay struct {
+	boxReplay
+	each time.Duration
+}
+
+func (s slowReplay) apply(context.Context, *replayer, platform.Event) error {
+	time.Sleep(s.each)
+	return nil
+}
+
+func TestReplayEvents_ReportsItsProgressAtMostEveryTenSeconds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		each time.Duration
+		want []int64
+	}{
+		"a replay under ten seconds": {time.Second, nil},
+		"a replay of 42 seconds":     {6 * time.Second, []int64{2, 4, 6}},
+		"events of 25 seconds each":  {25 * time.Second, []int64{1, 2, 3, 4, 5, 6}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				events := platform.NewMemoryEventStore()
+				for range 7 {
+					saveBoxEvent(t, events, boxChanged, boxPayload{})
+				}
+				var got []int64
+				report := func(p ReplayProgress) {
+					assert.Equal(t, ReplayProgress{Kind: "box", ID: boxID, Reached: p.Reached, Target: 7}, p)
+					got = append(got, p.Reached)
+				}
+
+				reached, err := replayEvents(context.Background(), events, slowReplay{each: tc.each}, boxID, 1, 7, report)
+
+				require.NoError(t, err)
+				assert.Equal(t, int64(7), reached)
+				assert.Equal(t, tc.want, got)
+			})
+		})
+	}
+}
+
+func TestReplayEvents_RunsLongWithNoReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		events := platform.NewMemoryEventStore()
+		for range 3 {
+			saveBoxEvent(t, events, boxChanged, boxPayload{})
+		}
+
+		reached, err := replayEvents(context.Background(), events, slowReplay{each: time.Minute}, boxID, 1, 3, nil)
+
+		require.NoError(t, err)
+		assert.Equal(t, int64(3), reached)
+	})
+}
+
+// slowReadEvents takes ten seconds to read a page of a stream.
+type slowReadEvents struct{ platform.EventStore }
+
+func (e slowReadEvents) ReadStream(ctx context.Context, stream string, from, limit int64) ([]platform.Event, error) {
+	time.Sleep(10 * time.Second)
+	return e.EventStore.ReadStream(ctx, stream, from, limit)
+}
+
+func TestWriterCore_ReportsTheProgressOfEachReplay(t *testing.T) {
+	for name, tc := range map[string]struct {
+		snapshot bool
+		want     string
+	}{
+		"from the start":  {false, "replaying box " + boxID + ": reached version 0, target version 3"},
+		"from a snapshot": {true, "replaying box " + boxID + ": reached version 1, target version 3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				env := newBoxEnv()
+				env.fill(t, "a", "b")
+				if tc.snapshot {
+					env.snapshot(t, 1, boxShape, "[]")
+				}
+				env.events = slowReadEvents{env.events}
+				c, _ := env.core()
+				var got []string
+				c.OnReplayProgress(func(p ReplayProgress) { got = append(got, p.String()) })
+
+				_, err := c.prepare(context.Background(), boxID, "")
+
+				require.NoError(t, err)
+				assert.Equal(t, []string{tc.want}, got)
+			})
 		})
 	}
 }

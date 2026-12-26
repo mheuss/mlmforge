@@ -109,7 +109,7 @@ func (c *writerCore[S, R]) buildFromSnapshot(ctx context.Context, id string, sha
 		return false, &TreeReplayError{TreeID: id, Stage: TreeReplayStageRestore, ProjectedVersion: projected,
 			Err: fmt.Errorf("restore the snapshot at version %d: %w", snap.Version, err), noun: c.kind.facts().noun}
 	}
-	res, err := c.kind.replay(ctx, id, shape, snap.Version+1, projected)
+	res, err := c.kind.replay(ctx, id, shape, snap.Version+1, projected, c.progress)
 	if err != nil {
 		return true, err
 	}
@@ -187,7 +187,7 @@ func (c *writerCore[S, R]) buildFromStream(ctx context.Context, id string, shape
 		return fmt.Errorf("create %s %s in the engine; nothing was appended: %w", noun, id,
 			&TreeReplayError{TreeID: id, Stage: TreeReplayStageCreate, ProjectedVersion: projected, Err: err, noun: noun})
 	}
-	res, err := c.kind.replay(ctx, id, shape, 1, projected)
+	res, err := c.kind.replay(ctx, id, shape, 1, projected, c.progress)
 	if err != nil {
 		return fmt.Errorf("load %s %s; nothing was appended: %w", noun, id, err)
 	}

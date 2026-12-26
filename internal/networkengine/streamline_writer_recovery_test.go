@@ -235,7 +235,7 @@ func TestStreamlineWriter_AProjectedEventDeliveredAgainChangesNothing(t *testing
 		engine := startWorker(t)
 		kind := streamlineKind{events: env.events, store: env.store, engine: engine}
 		require.NoError(t, engine.CreateEmptyStreamline(ctx, historyStructure))
-		_, err := kind.replay(ctx, historyStructure, streamlineSettings(), 1, ev.Version-1)
+		_, err := kind.replay(ctx, historyStructure, streamlineSettings(), 1, ev.Version-1, nil)
 		require.NoError(t, err)
 
 		require.NoError(t, kind.redeliver(ctx, streamlineSettings(), ev), "version %d", ev.Version)
@@ -310,7 +310,7 @@ func TestStreamlineRejections_AreRefusedWhenTheyNameTheWrongThing(t *testing.T) 
 			require.NoError(t, engine.CreateEmptyStreamline(ctx, historyStructure))
 			kind := streamlineKind{events: env.events, store: env.store, engine: engine}
 
-			_, err := kind.replay(ctx, historyStructure, streamlineSettings(), 1, 3)
+			_, err := kind.replay(ctx, historyStructure, streamlineSettings(), 1, 3, nil)
 			assert.ErrorContains(t, err, tc.replay)
 
 			assert.ErrorContains(t, kind.project(ctx, streamlineSettings(), rejection), tc.projection)

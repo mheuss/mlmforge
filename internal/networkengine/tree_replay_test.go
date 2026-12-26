@@ -48,7 +48,7 @@ func (e *replayEnv) reject(t *testing.T, target platform.Event) platform.Event {
 }
 
 func (e *replayEnv) replay(from, to int64) (replayResult, error) {
-	return replayStream(context.Background(), e.events, e.engine, writerTree, unilevelShape, from, to)
+	return replayStream(context.Background(), e.events, e.engine, writerTree, unilevelShape, from, to, nil)
 }
 
 func (e *replayEnv) users() []string {
@@ -238,8 +238,7 @@ func TestReplayStream_RefusesAGapInVersions(t *testing.T) {
 	env.place(t, writerChild)
 	env.place(t, writerOther)
 
-	_, err := replayStream(context.Background(), &gappedEvents{MemoryEventStore: env.events, drop: 2},
-		env.engine, writerTree, unilevelShape, 1, 3)
+	_, err := replayStream(context.Background(), &gappedEvents{MemoryEventStore: env.events, drop: 2}, env.engine, writerTree, unilevelShape, 1, 3, nil)
 
 	requireReplayInvariant(t, err, "version 2", "version 3")
 }
@@ -314,7 +313,7 @@ func TestReplayStream_ReplaysAStreamAfterRejectEventSkipsABadPlacement(t *testin
 	engine := newFakeWriterEngine()
 	require.NoError(t, engine.CreateTree(context.Background(), writerTree, treeTypeUnilevel))
 
-	res, err := replayStream(context.Background(), env.events, engine, writerTree, unilevelShape, 1, 3)
+	res, err := replayStream(context.Background(), env.events, engine, writerTree, unilevelShape, 1, 3, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), res.reached)
@@ -326,8 +325,7 @@ func TestReplayStream_ReportsAFailedStreamRead(t *testing.T) {
 	env.place(t, writerChild)
 	cause := errors.New("connection reset")
 
-	_, err := replayStream(context.Background(), &failingReadEvents{MemoryEventStore: env.events, from: 1, err: cause},
-		env.engine, writerTree, unilevelShape, 1, 2)
+	_, err := replayStream(context.Background(), &failingReadEvents{MemoryEventStore: env.events, from: 1, err: cause}, env.engine, writerTree, unilevelShape, 1, 2, nil)
 
 	var replay *TreeReplayError
 	require.ErrorAs(t, err, &replay)
@@ -351,7 +349,7 @@ func TestReplayStream_RefusesAnEventPastTo(t *testing.T) {
 	env.place(t, writerChild)
 	env.place(t, writerOther)
 
-	_, err := replayStream(context.Background(), unlimitedEvents{env.events}, env.engine, writerTree, unilevelShape, 1, 2)
+	_, err := replayStream(context.Background(), unlimitedEvents{env.events}, env.engine, writerTree, unilevelShape, 1, 2, nil)
 
 	requireReplayInvariant(t, err, "events through version 2", "event at version 3")
 	assert.NotContains(t, env.users(), writerOther)
@@ -411,7 +409,7 @@ func TestReplayStream_LeavesNoRootWhenTheRootIsRejected(t *testing.T) {
 	engine := newFakeWriterEngine()
 	require.NoError(t, engine.CreateTree(context.Background(), writerTree, treeTypeUnilevel))
 
-	res, err := replayStream(context.Background(), events, engine, writerTree, unilevelShape, 1, 2)
+	res, err := replayStream(context.Background(), events, engine, writerTree, unilevelShape, 1, 2, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, replayResult{reached: 2}, res)
@@ -506,7 +504,7 @@ func TestReplayStream_ReplaysAMatrixRemoval(t *testing.T) {
 	removal.Steps = NewChangeSet().DetachSubtree(writerChild, true).Steps()
 	appendDirect(t, events, EventTypeNodesChanged, removal)
 
-	res, err := replayStream(context.Background(), events, engine, writerTree, shape, 1, 3)
+	res, err := replayStream(context.Background(), events, engine, writerTree, shape, 1, 3, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), res.reached)
@@ -594,7 +592,7 @@ func TestReplayStream_RefusesANodesChangedItCannotApply(t *testing.T) {
 			tc.mutate(&payload)
 			removed := appendDirect(t, events, EventTypeNodesChanged, payload)
 
-			_, err := replayStream(context.Background(), events, engine, writerTree, shape, 1, 3)
+			_, err := replayStream(context.Background(), events, engine, writerTree, shape, 1, 3, nil)
 
 			var replayErr *TreeReplayError
 			require.ErrorAs(t, err, &replayErr)
@@ -635,7 +633,7 @@ func TestReplayStream_RefusesAnIDThatIsNotCanonical(t *testing.T) {
 			bad := appendDirect(t, events, c.eventType, c.payload)
 			engine := &stubMutator{}
 
-			_, err := replayStream(context.Background(), events, engine, writerTree, unilevelShape, 1, 2)
+			_, err := replayStream(context.Background(), events, engine, writerTree, unilevelShape, 1, 2, nil)
 
 			var replay *TreeReplayError
 			require.ErrorAs(t, err, &replay)
@@ -656,7 +654,7 @@ func TestReplayStream_RefusesARootWhoseSponsorIsNotCanonical(t *testing.T) {
 	})
 	engine := &stubMutator{}
 
-	_, err := replayStream(context.Background(), events, engine, writerTree, unilevelShape, 1, 1)
+	_, err := replayStream(context.Background(), events, engine, writerTree, unilevelShape, 1, 1, nil)
 
 	var replay *TreeReplayError
 	require.ErrorAs(t, err, &replay)
@@ -674,7 +672,7 @@ func TestReplayStream_AppliesARootWhoseSponsorIsTheNilUUID(t *testing.T) {
 	})
 	engine := &stubMutator{}
 
-	res, err := replayStream(context.Background(), events, engine, writerTree, unilevelShape, 1, 1)
+	res, err := replayStream(context.Background(), events, engine, writerTree, unilevelShape, 1, 1, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, replayResult{reached: 1, root: writerRoot}, res)

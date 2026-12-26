@@ -11,9 +11,9 @@ import (
 // replayStream applies events from through to of tree's stream to engine. It
 // skips an event when the next event in that range is a rejection naming it.
 func replayStream(ctx context.Context, events platform.EventStore, engine TreeMutator,
-	tree string, shape treeShape, from, to int64) (replayResult, error) {
+	tree string, shape treeShape, from, to int64, report func(ReplayProgress)) (replayResult, error) {
 	kind := &treeReplay{engine: engine, shape: shape}
-	reached, err := replayEvents(ctx, events, kind, tree, from, to)
+	reached, err := replayEvents(ctx, events, kind, tree, from, to, report)
 	return replayResult{reached: reached, root: kind.root}, err
 }
 

@@ -33,8 +33,7 @@ func TestReplayStream_ADropReachesItsVersionWithNoEngineCall(t *testing.T) {
 	events := dropStream(t, validDrop())
 	transport := newRecordingTransport()
 
-	res, err := replayStream(context.Background(), events, newEngineClientWithTransport(transport),
-		writerTree, matrixShapeOf(3), 2, 2)
+	res, err := replayStream(context.Background(), events, newEngineClientWithTransport(transport), writerTree, matrixShapeOf(3), 2, 2, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, replayResult{reached: 2}, res)
@@ -47,8 +46,7 @@ func TestReplayStream_RefusesADropOnAStreamThatIsNotAMatrix(t *testing.T) {
 			events := dropStream(t, validDrop())
 			transport := newRecordingTransport()
 
-			_, err := replayStream(context.Background(), events, newEngineClientWithTransport(transport),
-				writerTree, shape, 2, 2)
+			_, err := replayStream(context.Background(), events, newEngineClientWithTransport(transport), writerTree, shape, 2, 2, nil)
 
 			var replay *TreeReplayError
 			require.ErrorAs(t, err, &replay)
@@ -65,8 +63,7 @@ func TestReplayStream_RefusesADropNamingAnotherTree(t *testing.T) {
 	events := dropStream(t, other)
 	transport := newRecordingTransport()
 
-	_, err := replayStream(context.Background(), events, newEngineClientWithTransport(transport),
-		writerTree, matrixShapeOf(3), 2, 2)
+	_, err := replayStream(context.Background(), events, newEngineClientWithTransport(transport), writerTree, matrixShapeOf(3), 2, 2, nil)
 
 	requireReplayInvariant(t, err, "tree_id "+writerTree, "tree_id "+testTreeUUID(2))
 	var replay *TreeReplayError
@@ -79,8 +76,7 @@ func TestReplayStream_RefusesADropWhosePayloadDoesNotDecode(t *testing.T) {
 	events := dropStream(t, json.RawMessage(`{"tree_id":7}`))
 	transport := newRecordingTransport()
 
-	_, err := replayStream(context.Background(), events, newEngineClientWithTransport(transport),
-		writerTree, matrixShapeOf(3), 2, 2)
+	_, err := replayStream(context.Background(), events, newEngineClientWithTransport(transport), writerTree, matrixShapeOf(3), 2, 2, nil)
 
 	var replay *TreeReplayError
 	require.ErrorAs(t, err, &replay)
@@ -98,8 +94,7 @@ func TestReplayStream_RefusesAMalformedDropUnlessARejectionNamesIt(t *testing.T)
 	t.Run("with no rejection", func(t *testing.T) {
 		events := dropStream(t, bad)
 
-		_, err := replayStream(context.Background(), events, newEngineClientWithTransport(newRecordingTransport()),
-			writerTree, matrixShapeOf(3), 2, 2)
+		_, err := replayStream(context.Background(), events, newEngineClientWithTransport(newRecordingTransport()), writerTree, matrixShapeOf(3), 2, 2, nil)
 
 		var replay *TreeReplayError
 		require.ErrorAs(t, err, &replay)
@@ -112,8 +107,7 @@ func TestReplayStream_RefusesAMalformedDropUnlessARejectionNamesIt(t *testing.T)
 		appendDirect(t, events, EventTypeEventRejected, EventRejectedPayload{TreeID: writerTree,
 			RejectedEventID: drop.ID, RejectedVersion: drop.Version, RejectedType: drop.Type, Reason: "test"})
 
-		res, err := replayStream(context.Background(), events, newEngineClientWithTransport(newRecordingTransport()),
-			writerTree, matrixShapeOf(3), 2, 3)
+		res, err := replayStream(context.Background(), events, newEngineClientWithTransport(newRecordingTransport()), writerTree, matrixShapeOf(3), 2, 3, nil)
 
 		require.NoError(t, err)
 		assert.Equal(t, int64(3), res.reached)

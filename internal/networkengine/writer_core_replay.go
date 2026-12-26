@@ -3,12 +3,29 @@ package networkengine
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
 // replayPageSize is how many events one stream read asks for during replay.
 const replayPageSize = 500
+
+// replayReportInterval is how long a replay runs before it first reports its
+// progress, and the least time between two reports.
+const replayReportInterval = 10 * time.Second
+
+// ReplayProgress is how far a running replay has got.
+type ReplayProgress struct {
+	Kind    string // the kind of structure, such as "streamline"
+	ID      string // the structure's ID
+	Reached int64  // the last version applied or skipped
+	Target  int64  // the version the replay stops at
+}
+
+func (p ReplayProgress) String() string {
+	return fmt.Sprintf("replaying %s %s: reached version %d, target version %d", p.Kind, p.ID, p.Reached, p.Target)
+}
 
 // replayResult is how far a replay got.
 type replayResult struct {
@@ -28,10 +45,14 @@ type replayKind interface {
 
 // replayEvents applies events from through to of the structure's stream through
 // kind, and returns the last version it applied or skipped. It skips an event
-// when the next event in that range is a rejection naming it.
-func replayEvents(ctx context.Context, events platform.EventStore, kind replayKind, id string, from, to int64) (int64, error) {
-	stream := kind.facts().noun.stream(id)
+// when the next event in that range is a rejection naming it. It calls report,
+// unless that is nil, between events while it runs past replayReportInterval.
+func replayEvents(ctx context.Context, events platform.EventStore, kind replayKind, id string, from, to int64,
+	report func(ReplayProgress)) (int64, error) {
+	noun := kind.facts().noun
+	stream := noun.stream(id)
 	r := &replayer{kind: kind, id: id, to: to, reached: from - 1}
+	reported := time.Now()
 	next := from
 	for next <= to {
 		page, err := events.ReadStream(ctx, stream, next, min(int64(replayPageSize), to-next+1))
@@ -53,6 +74,10 @@ func replayEvents(ctx context.Context, events platform.EventStore, kind replayKi
 				return r.reached, err
 			}
 			next++
+			if report != nil && time.Since(reported) >= replayReportInterval {
+				report(ReplayProgress{Kind: noun.String(), ID: id, Reached: r.reached, Target: to})
+				reported = time.Now()
+			}
 		}
 	}
 	if next != to+1 {

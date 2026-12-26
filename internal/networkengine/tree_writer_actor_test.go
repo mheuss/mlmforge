@@ -279,7 +279,7 @@ func replayedTree(t *testing.T, events platform.EventStore, shape treeShape, to 
 	t.Helper()
 	engine := newFakeWriterEngine()
 	require.NoError(t, engine.CreateMatrixTree(context.Background(), writerTree, shape.width, shape.spillover))
-	_, err := replayStream(context.Background(), events, engine, writerTree, shape, 1, to)
+	_, err := replayStream(context.Background(), events, engine, writerTree, shape, 1, to, nil)
 	require.NoError(t, err)
 	return engine.trees[writerTree]
 }

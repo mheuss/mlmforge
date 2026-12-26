@@ -562,7 +562,10 @@ mod tests {
 
             match engine.check_stream_change(&[freeze(&[1])]) {
                 Err(StreamChangeError::RestoreFailed { detail, .. }) => {
-                    assert!(detail.contains("stream 1"), "{name}: {detail}");
+                    assert!(
+                        detail.contains("stream 1") && detail.contains("order digest"),
+                        "{name}: {detail}"
+                    );
                 }
                 other => panic!("{name}: answered {other:?}"),
             }

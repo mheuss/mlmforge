@@ -1858,7 +1858,8 @@ directly above them. Each change to the line updates it. An undo puts the earlie
 digest back. The check then counts the digest again from the links and compares
 the two. The digest is never saved. Reading a snapshot counts it from the links.
 A new method that changes the links of a `Line` must update the digest too.
-Without that, a sound structure is refused as `TREE_UNUSABLE` after the next undo.
+Without that, a sound structure is refused as `TREE_UNUSABLE` after the next undo
+that touches that stream.
 
 Streamline also proves each stream's owner lists that stream in `stream_owners`
 (MLM-1291). Each member's sponsor sits at a smaller depth than the member in

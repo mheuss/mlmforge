@@ -22,7 +22,7 @@ pub struct Line {
     tree: UnilevelTree,
     /// Set when this line was read with a depth that was not counted from the top.
     read_fault: Option<SnapshotConsistencyError>,
-    /// The wrapping sum of `pair_hash` over everyone in the line. It is not saved.
+    /// The wrapping sum of `pair_hash` over everyone in the line.
     order: u64,
 }
 
@@ -65,7 +65,7 @@ impl Line {
         Ok(tree)
     }
 
-    /// Describes how the links differ from the order this line has kept, if they do.
+    /// Reports that the links do not match the order this line has kept, if so.
     pub(super) fn order_fault(&self) -> Option<String> {
         let linked = order_of(self.tree.arena());
         (linked != self.order).then(|| {

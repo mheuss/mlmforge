@@ -78,7 +78,7 @@ A database URL goes in `--db-url`. It can hold a password, and cobra's errors pr
 
 `newRootCmd` sets up the argument check and the flag check. `execute` checks the error for an unknown command at the root. A test walks the tree, so a new command is covered.
 
-An error that quotes a flag's value can still print a URL given to the wrong flag. `--plan` and `--saved-id` are examples. `__complete`, cobra's hidden command for shell completion, can print one too.
+An error that quotes a flag's value can still print a URL given to the wrong flag. `--plan` and `--saved-id` are examples. The same goes for `__complete`, cobra's hidden command for shell completion.
 
 ## An exit code says whether the operation asked for was performed
 

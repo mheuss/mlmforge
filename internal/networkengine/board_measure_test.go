@@ -24,7 +24,7 @@ import (
 )
 
 // boardClock adds up what the parts of a command took. planning includes
-// sponsors. When a writer runs the command, postgres includes the sponsors' queries.
+// sponsors, and postgres includes the sponsors' queries.
 type boardClock struct {
 	total, postgres, engine, sponsors, planning time.Duration
 	answered                                    time.Time // when the engine last answered
@@ -287,7 +287,7 @@ func (m *measuredBoards) addToTree(t *testing.T, people ...string) {
 	require.NoError(t, err)
 }
 
-// deepen puts depth new people between person 1 and people in people's sponsor lines. None of the new ones is on a board.
+// deepen lengthens people's sponsor lines by depth people who are on no board.
 func (m *measuredBoards) deepen(t *testing.T, people []string, depth int) {
 	t.Helper()
 	sponsor := testUserUUID(1)
@@ -717,7 +717,6 @@ func measureBoards(t *testing.T, worker string, shape boardShape, people, rounds
 const firstBatchCycles = returnsBeforeBatch + 1
 
 // measureFirstBatch times one join that cycles firstBatchCycles boards, on a plan of at least people people.
-// The join starts from a snapshot and later changes.
 func measureFirstBatch(t *testing.T, worker string, shape boardShape, people int, report boardReport) {
 	t.Helper()
 	ctx, env := context.Background(), newEmptyBoardEnv(t)
@@ -758,7 +757,7 @@ func measureFirstBatch(t *testing.T, worker string, shape boardShape, people int
 	require.Greater(t, clock.batched, len(state.Boards), "the people in the largest sponsor read")
 	report(fmt.Sprintf("join that cycles %d boards of %d, from a snapshot and %d later changes", len(saved.Cycles), len(state.Boards), len(later)),
 		5*time.Second, clock)
-	report(fmt.Sprintf("the sponsor batch in that join, for %d people", clock.batched), 0, boardClock{total: clock.batch})
+	report(fmt.Sprintf("the sponsor batch in that join, for %d people", clock.batched), 0, boardClock{total: clock.batch, postgres: clock.batch, sponsors: clock.batch, planning: clock.batch})
 	env.load(t) // the rows still match the events
 }
 
@@ -817,21 +816,29 @@ func measureLargeChange(t *testing.T, worker string, shape boardShape, c largeCh
 	require.NoError(t, err)
 	appending := time.Now()
 	require.NoError(t, env.events.Append(ctx, BoardStreamName(boardStructure), 1, []platform.NewEvent{event}))
+	appended, err := env.events.ReadStream(ctx, BoardStreamName(boardStructure), 2, 1)
+	require.NoError(t, err)
+	require.Len(t, appended, 1)
+	clock.postgres = clock.sponsors + time.Since(appending)
+	saved, err := readBoardPlanChanged(appended[0])
+	require.NoError(t, err)
 	applying := time.Now()
-	require.NoError(t, engine.ApplyBoardChange(ctx, boardStructure, change.Steps, at.Unix(), event.ID))
+	require.NoError(t, engine.ApplyBoardChange(ctx, boardStructure, saved.Steps, saved.ChangedAt.Unix(), appended[0].ID))
 	applied := time.Now()
 	clock.engine += applied.Sub(applying)
-	require.NoError(t, store.ProjectChange(ctx, boardStructure, storedBoardChange{version: 2, eventID: event.ID, at: at,
-		operation: operation, change: change}))
-	clock.postgres, clock.total = applying.Sub(appending)+time.Since(applied), time.Since(start)
+	require.NoError(t, store.ProjectChange(ctx, boardStructure, storedBoardChange{version: 2, eventID: appended[0].ID, at: saved.ChangedAt,
+		operation: saved.Operation, change: saved.change()}))
+	clock.postgres += time.Since(applied)
+	clock.total = time.Since(start)
 	require.Positive(t, clock.planning)
 	require.GreaterOrEqual(t, len(change.Cycles), c.boards)
 	require.Equal(t, c.seating == ReEntrySponsorBoard, clock.sponsors > 0, "sponsor reads took %s", clock.sponsors)
+	require.LessOrEqual(t, clock.engine+clock.postgres, clock.total)
 	require.LessOrEqual(t, len(event.Payload), platform.MaxJSONFieldBytes)
 	size := fmt.Sprintf("%s, %d cycles in %.1f MiB, with %d people on %d boards", c, len(change.Cycles), float64(len(event.Payload))/(1<<20), people, len(state.Boards))
 	alone := clock.planning - clock.sponsors
 	report("planning alone, for "+size, 5*time.Second, boardClock{total: alone, planning: alone})
-	report("read the boards, plan, check, append, apply and store, "+size, 30*time.Second, *clock)
+	report("read the boards, plan, check, append, read back, apply and store, "+size, 30*time.Second, *clock)
 
 	state, err = engine.GetBoardPlan(ctx, boardStructure)
 	require.NoError(t, err)
@@ -841,8 +848,7 @@ func measureLargeChange(t *testing.T, worker string, shape boardShape, c largeCh
 	return len(event.Payload)
 }
 
-// seedFilledBoards saves a plan of at least count boards with short open seats on each. Its stream holds only the
-// created event. It returns an engine that holds the plan, the plan, and a person who can join.
+// seedFilledBoards saves a plan of at least count boards with short open seats on each. It also returns a person who can join.
 func seedFilledBoards(t *testing.T, env *boardEnv, settings boardPlanSettings, count, short int) (*EngineClient, *BoardPlanState, string) {
 	t.Helper()
 	ctx, engine := context.Background(), env.engine(t)
@@ -918,9 +924,7 @@ func storeBoards(t *testing.T, pool *pgxpool.Pool, state *BoardPlanState) {
 	require.NoError(t, err)
 }
 
-// storeSponsors makes everyone in state a member, and gives them a place in the sponsor tree. The top person of
-// each board but the last is under someone on the next board, and everyone else is under one person who is on no board. It
-// returns a person who can join, under someone on the first board.
+// storeSponsors makes everyone in state a member, and gives them a place in the sponsor tree. It returns a person who can join.
 func storeSponsors(t *testing.T, pool *pgxpool.Pool, state *BoardPlanState) string {
 	t.Helper()
 	ctx, root, joiner := context.Background(), uuid.NewString(), uuid.NewString()
@@ -980,6 +984,7 @@ func TestBoardMeasurements_RunEveryCase(t *testing.T) {
 			for _, c := range largeChanges(10, 10) {
 				measureLargeChange(t, findWorkerBinary(t), shape, c, report)
 			}
+			require.Equal(t, 22, seen)
 		})
 	}
 }

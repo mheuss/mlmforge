@@ -122,6 +122,13 @@ pub struct DifferentialConfig {
     pub min_override: MinOverride,
 }
 
+/// The one key of the map that serde_json's `arbitrary_precision` feature
+/// hands a visitor in place of a bare number.
+const PRIVATE_NUMBER_KEY: &str = "$serde_json::private::Number";
+
+/// The refusal for a `min_override` written as a bare number.
+const BARE_MIN_OVERRIDE: &str = r#"min_override takes the tagged form {"type": "rate" or "currency", "value": <number>}, not a bare number"#;
+
 /// A minimum override floor, tagged with the unit it is measured in.
 ///
 /// `Rate` multiplies the leg's commission pool. `Currency` is drawn from that
@@ -131,11 +138,117 @@ pub struct DifferentialConfig {
 /// representation accepts struct variants, unit variants, and newtypes around
 /// a struct or map, but not a newtype around a bare scalar, so `Rate(AuthoredDec)`
 /// would compile and fail to round-trip.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+///
+/// Deserialize is written by hand only to name the tagged form when it gets a
+/// bare number. Every other input goes to `MinOverrideRepr`, the derived form.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MinOverride {
     Rate { value: AuthoredDec },
     Currency { value: AuthoredDec },
+}
+
+/// The derived Deserialize for [`MinOverride`]. The rename keeps its messages
+/// naming `MinOverride`.
+#[derive(Deserialize)]
+#[serde(
+    rename = "MinOverride",
+    tag = "type",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+enum MinOverrideRepr {
+    Rate { value: AuthoredDec },
+    Currency { value: AuthoredDec },
+}
+
+impl From<MinOverrideRepr> for MinOverride {
+    fn from(repr: MinOverrideRepr) -> Self {
+        match repr {
+            MinOverrideRepr::Rate { value } => MinOverride::Rate { value },
+            MinOverrideRepr::Currency { value } => MinOverride::Currency { value },
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for MinOverride {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(MinOverrideVisitor)
+    }
+}
+
+struct MinOverrideVisitor;
+
+impl<'de> serde::de::Visitor<'de> for MinOverrideVisitor {
+    type Value = MinOverride;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("internally tagged enum MinOverride")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<MinOverride, A::Error> {
+        let first: Option<String> = map.next_key()?;
+        if first.as_deref() == Some(PRIVATE_NUMBER_KEY) {
+            return Err(serde::de::Error::custom(BARE_MIN_OVERRIDE));
+        }
+        let replay = ReplayFirstKey { first, rest: map };
+        MinOverrideRepr::deserialize(serde::de::value::MapAccessDeserializer::new(replay))
+            .map(Into::into)
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, seq: A) -> Result<MinOverride, A::Error> {
+        MinOverrideRepr::deserialize(serde::de::value::SeqAccessDeserializer::new(seq))
+            .map(Into::into)
+    }
+
+    fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<MinOverride, E> {
+        Err(E::custom(BARE_MIN_OVERRIDE))
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<MinOverride, E> {
+        Err(E::custom(BARE_MIN_OVERRIDE))
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<MinOverride, E> {
+        Err(E::custom(BARE_MIN_OVERRIDE))
+    }
+}
+
+/// A map that gives back the key already read from it, then the rest.
+struct ReplayFirstKey<A> {
+    first: Option<String>,
+    rest: A,
+}
+
+impl<'de, A: serde::de::MapAccess<'de>> serde::de::MapAccess<'de> for ReplayFirstKey<A> {
+    type Error = A::Error;
+
+    fn next_key_seed<K: serde::de::DeserializeSeed<'de>>(
+        &mut self,
+        seed: K,
+    ) -> Result<Option<K::Value>, A::Error> {
+        match self.first.take() {
+            Some(key) => seed
+                .deserialize(serde::de::IntoDeserializer::<A::Error>::into_deserializer(
+                    key,
+                ))
+                .map(Some),
+            None => self.rest.next_key_seed(seed),
+        }
+    }
+
+    fn next_value_seed<V: serde::de::DeserializeSeed<'de>>(
+        &mut self,
+        seed: V,
+    ) -> Result<V::Value, A::Error> {
+        self.rest.next_value_seed(seed)
+    }
+
+    fn size_hint(&self) -> Option<usize> {
+        self.rest
+            .size_hint()
+            .map(|n| n + usize::from(self.first.is_some()))
+    }
 }
 
 /// Configuration for fixed override calculation.
@@ -343,18 +456,130 @@ mod tests {
     use super::*;
     use crate::{assert_d, d};
 
-    #[test]
-    fn differential_rejects_a_bare_min_override() {
-        let json = r#"{
-            "rank_rates": {"director": 0.10},
-            "min_override": 0.02
-        }"#;
-        let err = serde_json::from_str::<DifferentialConfig>(json)
-            .expect_err("a bare number carries no unit and must be rejected");
-        assert!(
-            err.to_string().contains("missing field `type`"),
-            "error should name the missing tag: {err}"
+    /// Parses `min_override` written as `value`, alone in a differential.
+    fn parse_alone(value: &str) -> Result<MinOverride, String> {
+        let json = format!(r#"{{"rank_rates": {{"director": 0.10}}, "min_override": {value}}}"#);
+        serde_json::from_str::<DifferentialConfig>(&json)
+            .map(|c| c.min_override)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Parses a whole plan whose one `min_override` is written as `value`.
+    fn parse_in_plan(value: &str) -> Result<(), String> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../testdata/config_contract/fixtures/stairstep.json"
         );
+        let text = std::fs::read_to_string(path).expect("read the stairstep fixture");
+        let start = text
+            .find("\"min_override\": {")
+            .expect("the fixture has a min_override");
+        let end = start + text[start..].find('}').expect("its object closes") + 1;
+        let doc = format!(
+            "{}\"min_override\": {value}{}",
+            &text[..start],
+            &text[end..]
+        );
+        serde_json::from_str::<crate::config::CompensationPlan>(&doc)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Asserts both parses refuse `value` with a message holding `want`.
+    fn assert_refused(value: &str, want: &str) {
+        for (how, got) in [
+            ("alone", parse_alone(value).map(|_| ())),
+            ("in a plan", parse_in_plan(value)),
+        ] {
+            let err = got.expect_err(&format!("{value} must be refused {how}"));
+            assert!(err.contains(want), "{value} {how}: {err}");
+        }
+    }
+
+    const TAGGED_FORM: &str = r#"min_override takes the tagged form {"type": "rate" or "currency", "value": <number>}, not a bare number"#;
+
+    #[test]
+    fn a_bare_min_override_number_names_the_tagged_form() {
+        assert_refused("0.02", TAGGED_FORM);
+        assert_refused("5", TAGGED_FORM);
+    }
+
+    #[test]
+    fn a_bare_number_reaches_a_visitor_as_the_private_number_map() {
+        // MinOverride's Deserialize recognizes this key. A serde_json release
+        // that renames it must fail here, not leave a bare number misnamed.
+        struct FirstKey;
+        impl<'de> serde::de::Visitor<'de> for FirstKey {
+            type Value = Option<String>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("anything")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                map.next_key::<String>()
+            }
+        }
+        let mut de = serde_json::Deserializer::from_str("0.02");
+        let key = serde::Deserializer::deserialize_any(&mut de, FirstKey).expect("a number");
+        assert_eq!(key.as_deref(), Some(PRIVATE_NUMBER_KEY));
+    }
+
+    // The forms below behave as they did before the bare-number message.
+    // These pins keep them that way. They are not rulings that each is right.
+
+    #[test]
+    fn min_override_keeps_refusing_a_duplicate_field() {
+        assert_refused(
+            r#"{"type": "rate", "value": 0.02, "value": 0.5}"#,
+            "duplicate field `value`",
+        );
+        assert_refused(
+            r#"{"type": "rate", "type": "currency", "value": 0.02}"#,
+            "duplicate field `type`",
+        );
+    }
+
+    #[test]
+    fn min_override_keeps_accepting_the_list_form() {
+        assert_eq!(
+            parse_alone(r#"["rate", 0.02]"#),
+            Ok(MinOverride::Rate { value: d!(0.02) })
+        );
+        assert_eq!(parse_in_plan(r#"["currency", 10]"#), Ok(()));
+        assert_refused(
+            r#"["rate", {"value": 0.02}]"#,
+            "expected field with custom name",
+        );
+    }
+
+    #[test]
+    fn min_override_keeps_its_other_refusals() {
+        let wrong_type =
+            |got: &str| format!("invalid type: {got}, expected internally tagged enum MinOverride");
+        assert_refused(r#""0.02""#, &wrong_type(r#"string "0.02""#));
+        assert_refused("true", &wrong_type("boolean `true`"));
+        assert_refused("null", &wrong_type("null"));
+        assert_refused(r#"{"value": 0.02}"#, "missing field `type`");
+        assert_refused("{}", "missing field `type`");
+        assert_refused(
+            r#"{"type": "pct", "value": 0.02}"#,
+            "unknown variant `pct`, expected `rate` or `currency`",
+        );
+    }
+
+    #[test]
+    fn min_override_keeps_accepting_both_tagged_forms() {
+        assert_eq!(
+            parse_alone(r#"{"type": "rate", "value": 0.02}"#),
+            Ok(MinOverride::Rate { value: d!(0.02) })
+        );
+        assert_eq!(
+            parse_alone(r#"{"value": 10, "type": "currency"}"#),
+            Ok(MinOverride::Currency { value: d!(10) })
+        );
+        assert_eq!(parse_in_plan(r#"{"type": "rate", "value": 0.02}"#), Ok(()));
     }
 
     #[test]

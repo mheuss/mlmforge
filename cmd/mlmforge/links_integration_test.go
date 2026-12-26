@@ -98,6 +98,10 @@ problem: has no link
 	assert.Contains(t, listed, "without a usable link: 1\n")
 	assert.Contains(t, listed, "type: unilevel\nsaved structure: "+testTreeID(2)+" (unilevel_tree)\n")
 	assert.Contains(t, listed, "type: binary\nproblem: has no link\n")
+
+	run(linkArgs("create", map[string]string{"plan-structure-id": planSecondID, "saved-id": testTreeID(3)})...)
+	assert.Contains(t, run("links", "list", "--plan", streamlinePlan), "type: streamline\nproblem: has type streamline, which needs a saved streamline, "+
+		"and is linked to saved structure "+testTreeID(3)+" (binary_tree)\n")
 }
 
 func TestLinks_Refusals(t *testing.T) {
@@ -129,12 +133,6 @@ func TestLinks_Refusals(t *testing.T) {
 			"link " + second + "the plan structure has type binary, which needs a saved binary_tree, and saved structure " + testTreeID(5) + " is a streamline"},
 		"create for a board": {linkArgs("create", with(unlinked, "plan", boardPlan)),
 			"link " + second + "the plan structure has type board_plan, and linking a board is not supported yet"},
-		"create with an admin that is no UUID": {linkArgs("create", with(unlinked, "saved-id", testTreeID(3), "admin-id", "mike")),
-			"link " + second + `actor_id "mike" is not a UUID: invalid UUID length: 4`},
-		"create with a blank admin": {append(linkArgs("create", with(unlinked, "saved-id", testTreeID(3))), "--admin-id", ""),
-			"link " + second + `actor_id "" is not a UUID: invalid UUID length: 0`},
-		"replace with a blank admin": {append(linkArgs("replace", with(nil, "saved-id", testTreeID(2), "current-saved-id", testTreeID(1))), "--admin-id", ""),
-			"replace the link of " + first + `actor_id "" is not a UUID: invalid UUID length: 0`},
 		"replace when another structure is linked": {linkArgs("replace", with(nil, "saved-id", testTreeID(2), "current-saved-id", testTreeID(4))),
 			"plan structure " + planFirstID + " is linked to saved structure " + testTreeID(1) +
 				" (unilevel_tree), and the replacement expected " + testTreeID(4)},
@@ -166,10 +164,6 @@ func TestLinks_Refusals(t *testing.T) {
 			assert.ErrorContains(t, err, testTreeID(9))
 			assert.Equal(t, before, history(t, pool, planFirstID))
 		})
-	}
-	for _, id := range []string{"UniTeam", ""} {
-		_, _, err = runRoot("links", "history", "--plan-structure-id", id)
-		require.ErrorContains(t, err, `plan structure ID "`+id+`" is not a lowercase hyphenated UUID`)
 	}
 }
 

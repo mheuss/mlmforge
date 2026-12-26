@@ -81,12 +81,13 @@ func TestLinksCreateAndReplace_RefuseABadRequestBeforeTheDatabase(t *testing.T) 
 			"no reason":                  {map[string]string{"reason": ""}, `required flag(s) "reason" not set`},
 			"a blank reason":             {map[string]string{"reason": " "}, `--reason " " is blank`},
 			"a saved ID that is no UUID": {map[string]string{"saved-id": "tree"}, `--saved-id "tree" is not a UUID`},
+			"an admin that is no UUID":   {map[string]string{"admin-id": "mike"}, `--admin-id "mike" is not a UUID`},
 			"a saved ID in stray characters": {map[string]string{"saved-id": "1" + testTreeID(1) + "2"},
 				`--saved-id "1` + testTreeID(1) + `2" is not a UUID`},
 			"a structure's name": {map[string]string{"plan-structure-id": "UniTeam"},
 				`plan "Hybrid Unilevel-Binary" has no structure with the ID "UniTeam"`},
 			"a plan file that is not there": {map[string]string{"plan": absent}, "read the plan: open " + absent + ": no such file or directory"},
-			"a plan with errors":            {map[string]string{"plan": invalid}, "plan " + invalid + " has errors:\n  "},
+			"a plan with errors":            {map[string]string{"plan": invalid}, "plan \"" + invalid + "\" has errors:\n  /: at '': missing properties 'version', "},
 		} {
 			t.Run(command+"/"+name, func(t *testing.T) {
 				stdout, _, err := executeRootCaptured(append(linkArgs(command, tc.set), "--db-url", "postgres://x")...)
@@ -104,7 +105,8 @@ func TestLinksCreateAndReplace_RefuseABadRequestBeforeTheDatabase(t *testing.T) 
 func TestLinksCommands_RefuseABlankRequiredFlag(t *testing.T) {
 	for _, command := range []string{"create", "replace"} {
 		wants := map[string]string{
-			"plan": "read the plan: open : no such file or directory", "plan-structure-id": `plan "Hybrid Unilevel-Binary" has no structure with the ID ""`,
+			"admin-id": `--admin-id "" is not a UUID`,
+			"plan":     "read the plan: open : no such file or directory", "plan-structure-id": `plan "Hybrid Unilevel-Binary" has no structure with the ID ""`,
 			"saved-id": `--saved-id "" is not a UUID`, "reason": `--reason "" is blank`,
 		}
 		if command == "replace" {
@@ -120,6 +122,39 @@ func TestLinksCommands_RefuseABlankRequiredFlag(t *testing.T) {
 	}
 	_, _, err := executeRootCaptured("links", "list", "--plan", "", "--db-url", "postgres://x")
 	require.EqualError(t, err, "read the plan: open : no such file or directory")
+	for _, id := range []string{"", "UniTeam"} {
+		_, _, err := executeRootCaptured("links", "history", "--plan-structure-id", id, "--db-url", "postgres://x")
+		require.EqualError(t, err, `--plan-structure-id "`+id+`" is not a UUID`)
+	}
+}
+
+func TestReadPlan(t *testing.T) {
+	minimal, err := os.ReadFile("../../internal/config/testdata/valid/minimal-unilevel.yaml")
+	require.NoError(t, err)
+	planWith := func(old, changed string) string {
+		require.Contains(t, string(minimal), old)
+		path := filepath.Join(t.TempDir(), "plan.yaml")
+		require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(minimal), old, changed, 1)), 0o600))
+		return path
+	}
+
+	t.Run("a plan with only warnings is accepted", func(t *testing.T) {
+		plan, err := readPlan(planWith("payout_lag_days: 14", "payout_lag_days: 45"))
+		require.NoError(t, err)
+		assert.NotNil(t, plan)
+	})
+	t.Run("a key of the plan cannot forge a line", func(t *testing.T) {
+		path := planWith("      rate_table:\n", "      rate_table:\n        \"x\\n  /: forged\\e[31m\":\n          \"1\": not-a-number\n")
+		_, err := readPlan(path)
+		require.Error(t, err)
+		lines := strings.Split(err.Error(), "\n")
+		assert.Equal(t, `plan "`+path+`" has errors:`, lines[0])
+		assert.Contains(t, err.Error(), `  "/structures/0/commission/rate_table/x\n  ~1: forged\x1b[31m/1": at `)
+		assert.NotContains(t, err.Error(), "\x1b")
+		for _, line := range lines[1:] {
+			assert.NotRegexp(t, "^ *(/|~1): forged", line)
+		}
+	})
 }
 
 func TestPrintLinkHistory(t *testing.T) {

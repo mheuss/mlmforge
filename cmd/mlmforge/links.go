@@ -65,6 +65,9 @@ func (f *linkFlags) request(cmd *cobra.Command, permission string) (networkengin
 	if err := checkReasonFlag(cmd, f.reason); err != nil {
 		return fail(err)
 	}
+	if _, err := uuidFlag("admin-id", f.adminID); err != nil {
+		return fail(err)
+	}
 	saved, err := uuidFlag("saved-id", f.savedID)
 	if err != nil {
 		return fail(err)
@@ -210,6 +213,9 @@ func newLinksHistoryCmd(dbURL *string) *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if _, err := uuidFlag("plan-structure-id", id); err != nil {
+				return err
+			}
 			return withPool(cmd.Context(), *dbURL, func(pool *pgxpool.Pool) error {
 				links, err := networkengine.NewPostgresStructureLinkStore(pool).LinkHistory(cmd.Context(), config.PlanStructureID(id))
 				if err != nil {
@@ -257,16 +263,16 @@ func readPlan(path string) (*config.CompensationPlan, error) {
 	}
 	plan, problems, err := pipeline.Load(data)
 	if err != nil {
-		return nil, fmt.Errorf("read plan %s: %w", path, err)
+		return nil, fmt.Errorf("read plan %q: %w", path, err)
 	}
 	if plan != nil {
 		return plan, nil
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "plan %s has errors:", path)
+	fmt.Fprintf(&b, "plan %q has errors:", path)
 	for _, p := range problems {
 		if p.Severity == config.SeverityError {
-			fmt.Fprintf(&b, "\n  %s: %s", orText(p.Path, "/"), p.Message)
+			fmt.Fprintf(&b, "\n  %s: %s", printable(orText(p.Path, "/")), p.Message)
 		}
 	}
 	return nil, errors.New(b.String())

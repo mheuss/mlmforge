@@ -85,8 +85,7 @@ type structureKind[S, R any] interface {
 	snapshotType(shape S) string
 	// create creates the empty structure shape describes in the engine.
 	create(ctx context.Context, id string, shape S) error
-	// replay applies events from through to of the stream to the engine. While
-	// it runs long it calls report, unless that is nil.
+	// replay applies events from through to of the stream to the engine.
 	replay(ctx context.Context, id string, shape S, from, to int64, report func(ReplayProgress)) (replayResult, error)
 	// compareRestored compares a structure built from a snapshot with rows. It
 	// returns what differs. mismatch is "" when nothing differs. It is also ""
@@ -129,10 +128,7 @@ type writerCore[S, R any] struct {
 	progress  func(ReplayProgress) // may be nil
 }
 
-// OnReplayProgress sets what the writer calls while a long replay runs. Set it
-// before using the writer. Two replays at once can call report at the same time.
-// The structure stays locked during the call, so report must return quickly and
-// must not call the writer.
+// OnReplayProgress sets what the writer calls while a long replay runs.
 func (c *writerCore[S, R]) OnReplayProgress(report func(ReplayProgress)) { c.progress = report }
 
 // errNothingToChange is what a plan returns when the structure is already as the

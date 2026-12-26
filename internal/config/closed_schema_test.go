@@ -80,7 +80,7 @@ func eachSchema(node any, ptr string, fn func(obj map[string]any, ptr string)) {
 	for _, key := range slices.Sorted(maps.Keys(obj)) {
 		switch key {
 		// Their values are data, not schemas.
-		case "enum", "const", "default", "examples":
+		case "enum", "const", "default", "examples", "dependentRequired":
 			continue
 		// Their keys are names, so each value is a schema.
 		case "properties", "$defs", "patternProperties", "dependentSchemas":
@@ -166,8 +166,8 @@ func branchKeyMismatches(schema map[string]any) []string {
 			}
 		}
 		for _, key := range slices.Sorted(maps.Keys(own)) {
-			if own[key] == true && !fromBranches[key] {
-				out = append(out, fmt.Sprintf("#%s: %q is true, but no branch defines it", ptr, key))
+			if empty, _ := own[key].(map[string]any); (own[key] == true || empty != nil && len(empty) == 0) && !fromBranches[key] {
+				out = append(out, fmt.Sprintf("#%s: %q takes any value, but no branch defines it", ptr, key))
 			}
 		}
 	})
@@ -279,7 +279,7 @@ func TestBranchKeyMismatchesFindsPlantedOnes(t *testing.T) {
 	}{
 		"a true key no branch defines": {
 			map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"foo": true}},
-			`#/$defs/Planted: "foo" is true, but no branch defines it`,
+			`#/$defs/Planted: "foo" takes any value, but no branch defines it`,
 		},
 		"a branch key left off its object": {
 			map[string]any{
@@ -299,7 +299,7 @@ func TestBranchKeyMismatchesFindsPlantedOnes(t *testing.T) {
 }
 
 func TestTheSchemaUsesNoKeywordTheGuardSkips(t *testing.T) {
-	assert.Empty(t, skippedKeywords(readSchema(t)), "schemaObjects does not walk these; decide how before using one")
+	assert.Empty(t, skippedKeywords(readSchema(t)), "schemaObjects does not walk these. Decide how before using one.")
 }
 
 func TestSkippedKeywordsFindsAPlantedOne(t *testing.T) {

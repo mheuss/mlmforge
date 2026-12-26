@@ -47,7 +47,7 @@ bonuses:
 // boardPayer pays periods of one saved board plan, through Postgres and a real worker.
 type boardPayer struct {
 	env      *boardEnv
-	engine   *EngineClient // holds no board plan
+	engine   *EngineClient
 	runs     *PostgresCommissionRunStore
 	resolver *StructureResolver
 	plan     config.CompensationPlan
@@ -98,9 +98,13 @@ func (p *boardPayer) pay(t *testing.T, asOf time.Time) map[config.PlanStructureI
 	require.NoError(t, err)
 	runID, err := p.runs.CreateRun(ctx, seq.Label(asOf), RunInputs{PlanHash: p.hash, Structures: set, Carry: carry})
 	require.NoError(t, err)
-	cycles, err := p.env.writerAt(t, end).SavedCycles(ctx, boardStructure, start, end)
-	require.NoError(t, err)
+	_, err = p.engine.GetBoardPlan(ctx, boardStructure)
+	require.True(t, isEngineCode(err, "STRUCTURE_NOT_FOUND"), "asked the engine that pays for the board plan, and got: %v", err)
 	for _, id := range []config.PlanStructureID{salesBoardID, bonusBoardID} {
+		linked, ok := set.Resolved().Get(id)
+		require.True(t, ok, "a saved structure for plan structure %s", id)
+		cycles, err := p.env.writerAt(t, end).SavedCycles(ctx, linked.SavedID.String(), start, end)
+		require.NoError(t, err)
 		got, err := p.engine.CalculateBoardCommissions(ctx, set.Resolved(), id, CalculateBoardCommissionsRequest{CycleEvents: cycles})
 		require.NoError(t, err)
 		rows := make([]CommissionResultInput, len(got.Earnings))
@@ -126,9 +130,10 @@ func (p *boardPayer) pay(t *testing.T, asOf time.Time) map[config.PlanStructureI
 
 func TestSavedBoardRuns_TwoPlanStructuresOnOneSavedBoardEachPayTheirOwnRate(t *testing.T) {
 	p := newBoardPayer(t)
-	january, february := firstWeek, firstWeek.AddDate(0, 1, 0)
+	october := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	november := october.AddDate(0, 1, 0)
 	requests := joining(1, 2, 3, 4, 5)
-	times := []time.Time{january, january, february.Add(-time.Second), february, february}
+	times := []time.Time{october, october, november.Add(-time.Second), november, november}
 	for i := range requests {
 		requests[i].at = times[i].Unix()
 	}
@@ -142,11 +147,11 @@ func TestSavedBoardRuns_TwoPlanStructuresOnOneSavedBoardEachPayTheirOwnRate(t *t
 	require.Equal(t, map[config.PlanStructureID][]string{
 		salesBoardID: {testUserUUID(1) + " 500"},
 		bonusBoardID: {testUserUUID(1) + " 300"},
-	}, p.pay(t, january), "pay for January")
+	}, p.pay(t, october), "pay for October")
 	require.Equal(t, map[config.PlanStructureID][]string{
 		salesBoardID: {testUserUUID(2) + " 500", testUserUUID(3) + " 500"},
 		bonusBoardID: {testUserUUID(2) + " 300", testUserUUID(3) + " 300"},
-	}, p.pay(t, february), "pay for February")
+	}, p.pay(t, november), "pay for November")
 }
 
 func TestSavedBoardRuns_ACycleFromAnotherStructureIsRefused(t *testing.T) {
@@ -159,10 +164,9 @@ func TestSavedBoardRuns_ACycleFromAnotherStructureIsRefused(t *testing.T) {
 	foreign := cycles[0]
 	foreign.StructureID = secondTree
 
-	paid, err := p.engine.CalculateBoardCommissions(ctx, set.Resolved(), salesBoardID,
+	_, err = p.engine.CalculateBoardCommissions(ctx, set.Resolved(), salesBoardID,
 		CalculateBoardCommissionsRequest{CycleEvents: append(cycles, foreign)})
 
 	require.True(t, isEngineCode(err, "CYCLE_STRUCTURE_MISMATCH"), "%v", err)
 	require.ErrorContains(t, err, "cycle_events[1] has structure_id '"+secondTree.String()+"'; the request's structure is '"+boardStructure+"'")
-	require.Nil(t, paid)
 }

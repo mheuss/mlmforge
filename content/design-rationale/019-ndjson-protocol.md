@@ -134,8 +134,10 @@ Every change to a streamline goes through a change set (MLM-1234). A refused ste
 arrives as `CHANGE_STEP_REFUSED`, with its rule named in the message, such as
 `STREAM_NOT_FOUND`. Go refuses a request its own rules do not allow before it
 applies a change set. Those refusals are Go errors and never cross the wire.
-`stream_step_rules.json` lists the step rules. "Streamline refusal codes" in
-`docs/development/network-engine.md` says which Go code each one gets.
+`stream_step_rules.json` lists the step rules. `streamStepRuleCodes` in
+`internal/networkengine/streamline_refusal_code.go` gives each one a Go code.
+"Streamline refusal codes" in `docs/development/network-engine.md` says when the
+planner uses it.
 
 **Calculation and state.**
 

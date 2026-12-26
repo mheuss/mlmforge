@@ -11,7 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1657,18 +1656,11 @@ func TestEngineClient_CalculateStreamline(t *testing.T) {
 
 	// 1. Create the streamline and build a 2-member sponsor chain:
 	//    member1 is the stream root, member2 sits one level below it.
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
-	require.NoError(t, err)
-
-	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
-		UserID: member1, SponsorID: "00000000-0000-0000-0000-000000000009", Timestamp: 1000,
-	})
-	require.NoError(t, err)
-
-	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
-		UserID: member2, SponsorID: member1, Timestamp: 2000,
-	})
-	require.NoError(t, err)
+	require.NoError(t, client.CreateEmptyStreamline(ctx, structure))
+	require.NoError(t, client.ApplyStreamChange(ctx, structure, []StreamStep{
+		{Kind: StreamStepOpenStreams, FirstStreamID: 1, Count: 1, OwnerID: &member1, CreatedAt: 1000},
+		{Kind: StreamStepJoin, UserID: member2, StreamID: 1, SponsorID: &member1, EnrolledAt: 2000},
+	}, "e-1"))
 
 	// 2. Calculate streamline commissions. The plan and structure config come
 	//    from the plan loaded above, not the request (HEU-583).
@@ -2571,191 +2563,45 @@ func (m *mockTransport) Close() error {
 
 // --- Streamline contract tests ---
 
-func TestEngineClient_StreamlineLifecycle(t *testing.T) {
-	client, err := NewEngineClient(context.Background(), findWorkerBinary(t))
-	require.NoError(t, err)
-	defer func() { _ = client.Stop() }()
-
+func TestEngineClient_StreamlineReads(t *testing.T) {
 	ctx := context.Background()
-	structure := "TestStreamline"
-	user1 := "00000000-0000-0000-0000-000000000011"
-	user2 := "00000000-0000-0000-0000-000000000012"
-	user3 := "00000000-0000-0000-0000-000000000013"
+	client := startWorker(t)
+	one, two, three := testUserUUID(1), testUserUUID(2), testUserUUID(3)
+	require.NoError(t, client.CreateEmptyStreamline(ctx, "s"))
+	require.NoError(t, client.ApplyStreamChange(ctx, "s", []StreamStep{
+		{Kind: StreamStepOpenStreams, FirstStreamID: 1, Count: 2, OwnerID: &one, CreatedAt: 1001},
+		{Kind: StreamStepJoin, UserID: two, StreamID: 1, SponsorID: &one, EnrolledAt: 1002},
+		{Kind: StreamStepJoin, UserID: three, StreamID: 1, SponsorID: &one, EnrolledAt: 1003},
+		{Kind: StreamStepFreeze, StreamIDs: []uint32{2}},
+	}, "e-1"))
 
-	// Create streamline.
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
+	info, err := client.StreamlineGetMember(ctx, "s", two)
 	require.NoError(t, err)
+	require.Len(t, info.Streams, 1)
+	require.Equal(t, uint32(1), info.Streams[0].StreamID)
 
-	// Add 3 members.
-	r1, err := client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
-		UserID: user1, SponsorID: "00000000-0000-0000-0000-000000000099", Timestamp: 1001,
-	})
+	streams, err := client.StreamlineListStreams(ctx, "s")
 	require.NoError(t, err)
-	assert.Equal(t, uint32(1), r1.StreamID)
-	assert.Equal(t, 0, r1.Position)
+	require.Len(t, streams, 2)
+	require.Equal(t, 3, streams[0].MemberCount)
 
-	r2, err := client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
-		UserID: user2, SponsorID: user1, Timestamp: 1002,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, uint32(1), r2.StreamID)
-	assert.Equal(t, 1, r2.Position)
-
-	r3, err := client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
-		UserID: user3, SponsorID: user1, Timestamp: 1003,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, uint32(1), r3.StreamID)
-
-	// Verify member info.
-	info, err := client.StreamlineGetMember(ctx, structure, user2)
-	require.NoError(t, err)
-	assert.Len(t, info.Streams, 1)
-	assert.Equal(t, uint32(1), info.Streams[0].StreamID)
-
-	// List streams.
-	streams, err := client.StreamlineListStreams(ctx, structure)
-	require.NoError(t, err)
-	assert.Len(t, streams, 1)
-	assert.Equal(t, 3, streams[0].MemberCount)
-
-	// Get stream detail.
-	stream, err := client.StreamlineGetStream(ctx, structure, 1)
-	require.NoError(t, err)
-	assert.Equal(t, 3, stream.MemberCount)
-	assert.False(t, stream.Frozen)
-}
-
-func TestEngineClient_StreamlineExpandFreeze(t *testing.T) {
-	client, err := NewEngineClient(context.Background(), findWorkerBinary(t))
-	require.NoError(t, err)
-	defer func() { _ = client.Stop() }()
-
-	ctx := context.Background()
-	structure := "TestStreamline"
-	user1 := "00000000-0000-0000-0000-000000000011"
-
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
-	require.NoError(t, err)
-
-	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
-		UserID: user1, SponsorID: "00000000-0000-0000-0000-000000000099", Timestamp: 1001,
-	})
-	require.NoError(t, err)
-
-	// Expand to 3 streams.
-	expandResult, err := client.StreamlineExpandStreams(ctx, structure, StreamlineExpandRequest{
-		UserID: user1, TotalAllowed: 3, Timestamp: 1002,
-	})
-	require.NoError(t, err)
-	assert.Len(t, expandResult.NewStreamIDs, 2)
-
-	// Freeze back to 1.
-	freezeResult, err := client.StreamlineUpdateAllowance(ctx, structure, StreamlineUpdateAllowanceRequest{
-		UserID: user1, TotalAllowed: 1, Timestamp: 2000,
-	})
-	require.NoError(t, err)
-	assert.Len(t, freezeResult.Frozen, 2)
-
-	// Verify frozen.
-	stream2, err := client.StreamlineGetStream(ctx, structure, 2)
-	require.NoError(t, err)
-	assert.True(t, stream2.Frozen)
-
-	// Promote back to 3.
-	promoted, err := client.StreamlineExpandStreams(ctx, structure, StreamlineExpandRequest{
-		UserID: user1, TotalAllowed: 3, Timestamp: 2001,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, []uint32{2, 3}, promoted.Unfrozen)
-	assert.Empty(t, promoted.NewStreamIDs)
-}
-
-func TestStreamlineExpandResultRequiresBothLists(t *testing.T) {
-	var ok StreamlineExpandResultDTO
-	require.NoError(t, json.Unmarshal([]byte(`{"new_stream_ids":[],"unfrozen":[]}`), &ok))
-	require.NotNil(t, ok.NewStreamIDs)
-	require.NotNil(t, ok.Unfrozen)
-	assert.Empty(t, ok.NewStreamIDs)
-	assert.Empty(t, ok.Unfrozen)
-
-	for raw, field := range map[string]string{
-		`{"new_stream_ids":[3]}`:                 "unfrozen",
-		`{"new_stream_ids":[3],"unfrozen":null}`: "unfrozen",
-		`{"unfrozen":[2]}`:                       "new_stream_ids",
-		`{"new_stream_ids":null,"unfrozen":[2]}`: "new_stream_ids",
-	} {
-		var got StreamlineExpandResultDTO
-		err := json.Unmarshal([]byte(raw), &got)
-		require.Error(t, err, "%s should be refused", raw)
-		assert.Contains(t, err.Error(), "has "+field+" absent or null", raw)
+	for id, want := range map[int]struct {
+		members int
+		frozen  bool
+	}{1: {3, false}, 2: {1, true}} {
+		stream, err := client.StreamlineGetStream(ctx, "s", id)
+		require.NoError(t, err)
+		require.Equal(t, want.members, stream.MemberCount, "stream %d", id)
+		require.Equal(t, want.frozen, stream.Frozen, "stream %d", id)
 	}
-}
 
-func TestEngineClient_StreamlineRemoveMember(t *testing.T) {
-	client, err := NewEngineClient(context.Background(), findWorkerBinary(t))
+	snapshot, err := client.TakeSnapshot(ctx, "s")
 	require.NoError(t, err)
-	defer func() { _ = client.Stop() }()
-
-	ctx := context.Background()
-	structure := "TestStreamline"
-	user1 := "00000000-0000-0000-0000-000000000011"
-	user2 := "00000000-0000-0000-0000-000000000012"
-
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
+	require.Equal(t, "streamline", snapshot.TreeType)
+	require.NoError(t, client.RestoreSnapshot(ctx, "Restored", snapshot.Format, snapshot.TreeType, snapshot.Data))
+	restored, err := client.StreamlineGetMember(ctx, "Restored", two)
 	require.NoError(t, err)
-
-	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
-		UserID: user1, SponsorID: "00000000-0000-0000-0000-000000000099", Timestamp: 1001,
-	})
-	require.NoError(t, err)
-
-	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
-		UserID: user2, SponsorID: user1, Timestamp: 1002,
-	})
-	require.NoError(t, err)
-
-	// Remove user2.
-	removeResult, err := client.StreamlineRemoveMember(ctx, structure, user2, 1003)
-	require.NoError(t, err)
-	assert.Len(t, removeResult.RemovedFrom, 1)
-
-	// Verify stream now has 1 member.
-	stream, err := client.StreamlineGetStream(ctx, structure, 1)
-	require.NoError(t, err)
-	assert.Equal(t, 1, stream.MemberCount)
-}
-
-func TestEngineClient_StreamlineSnapshotRoundTrip(t *testing.T) {
-	client, err := NewEngineClient(context.Background(), findWorkerBinary(t))
-	require.NoError(t, err)
-	defer func() { _ = client.Stop() }()
-
-	ctx := context.Background()
-	structure := "TestStreamline"
-	user1 := "00000000-0000-0000-0000-000000000011"
-
-	err = client.CreateStreamline(ctx, structure, "sponsor_stream", false, config.FreezeOnDemotionFreezeOwner, 1000)
-	require.NoError(t, err)
-
-	_, err = client.StreamlineAddMember(ctx, structure, StreamlineAddMemberRequest{
-		UserID: user1, SponsorID: "00000000-0000-0000-0000-000000000099", Timestamp: 1001,
-	})
-	require.NoError(t, err)
-
-	// Take snapshot.
-	snapshot, err := client.TakeSnapshot(ctx, structure)
-	require.NoError(t, err)
-	assert.Equal(t, "streamline", snapshot.TreeType)
-
-	// Restore under different name.
-	err = client.RestoreSnapshot(ctx, "Restored", snapshot.Format, snapshot.TreeType, snapshot.Data)
-	require.NoError(t, err)
-
-	// Verify restored.
-	info, err := client.StreamlineGetMember(ctx, "Restored", user1)
-	require.NoError(t, err)
-	assert.Len(t, info.Streams, 1)
+	require.Equal(t, info, restored)
 }
 
 // --- Nil collection wire shapes (HEU-626) ---

@@ -3210,113 +3210,93 @@ const STREAMLINE_TEST_PLAN_JSON: &str = r#"{
     "placement": { "donated_placement": null, "holding_tank": null, "binary_placement": null }
 }"#;
 
-/// Creates a streamline under the given name.
+/// Creates an empty streamline under the given name.
 fn create_streamline_named(worker: &mut std::process::Child, name: &str) {
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"sl-create","op":"create_streamline","params":{{"structure":"{}","assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner","timestamp":1000}}}}"#,
-            name
-        ),
-    );
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "create_streamline failed: {}",
-        resp
-    );
-}
-
-fn create_streamline_freezing(worker: &mut std::process::Child, value: &str) {
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"sl-create","op":"create_streamline","params":{{"structure":"{}","assignment_mode":"sponsor_stream","enrollment_stream_choice":true,"freeze_on_demotion":"{}","timestamp":1000}}}}"#,
-            SL_STRUCTURE, value
-        ),
-    );
+    let req = serde_json::json!({
+        "id": "sl-create", "op": "create_streamline", "params": {"structure": name}
+    });
+    let resp = common::send_receive(worker, &req.to_string());
     assert!(
         resp.contains(r#""ok":true"#),
         "create_streamline failed: {resp}"
     );
 }
 
-/// A demotion and then a promotion restore placement and pay, under each value.
+/// Sends one stream change set for `structure`.
+fn send_stream_steps(
+    worker: &mut std::process::Child,
+    structure: &str,
+    steps: serde_json::Value,
+) -> String {
+    let req = serde_json::json!({
+        "id": "sl-steps", "op": "apply_stream_change",
+        "params": {"structure": structure, "event_id": "e-1", "steps": steps}
+    });
+    common::send_receive(worker, &req.to_string())
+}
+
+/// Applies `steps` to the test streamline.
+fn apply_stream_steps(worker: &mut std::process::Child, steps: serde_json::Value) {
+    let resp = send_stream_steps(worker, SL_STRUCTURE, steps);
+    assert!(
+        resp.contains(r#""ok":true"#),
+        "apply_stream_change failed: {resp}"
+    );
+}
+
+fn open_streams(first: u32, count: u32, owner: &str, created_at: i64) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "open_streams", "first_stream_id": first, "count": count,
+        "owner_id": owner, "created_at": created_at
+    })
+}
+
+fn join_stream(
+    user: &str,
+    stream: u32,
+    sponsor: Option<&str>,
+    enrolled_at: i64,
+) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "join", "user_id": user, "stream_id": stream,
+        "sponsor_id": sponsor, "enrolled_at": enrolled_at
+    })
+}
+
+fn freeze_streams(ids: &[u32]) -> serde_json::Value {
+    serde_json::json!({"kind": "freeze", "stream_ids": ids})
+}
+
+fn unfreeze_streams(ids: &[u32]) -> serde_json::Value {
+    serde_json::json!({"kind": "unfreeze", "stream_ids": ids})
+}
+
+/// A stream's owner is paid on it again once it is unfrozen.
 #[test]
-fn a_promotion_through_expand_streams_restores_placement_and_pay() {
-    for value in ["freeze_owner", "no_effect"] {
-        let mut worker = common::spawn_worker();
-        load_streamline_test_plan(&mut worker);
-        create_streamline_freezing(&mut worker, value);
-        sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
-        let expand = |worker: &mut std::process::Child, total: u32, ts: i64| {
-            let resp = common::send_receive(
-                worker,
-                &format!(
-                    r#"{{"id":"sl-exp","op":"streamline_expand_streams","params":{{"structure":"{}","user_id":"{}","total_allowed":{},"timestamp":{}}}}}"#,
-                    SL_STRUCTURE, SL_USER1, total, ts
-                ),
-            );
-            serde_json::from_str::<serde_json::Value>(&resp).expect(&resp)
-        };
-        let allowance = 2;
-        let earned: Vec<u64> = expand(&mut worker, allowance, 1002)["result"]["new_stream_ids"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_u64().unwrap())
-            .collect();
+fn an_unfrozen_stream_pays_its_owner_again() {
+    let mut worker = common::spawn_worker();
+    load_streamline_test_plan(&mut worker);
+    create_streamline(&mut worker);
+    apply_stream_steps(
+        &mut worker,
+        serde_json::json!([
+            open_streams(1, 2, SL_USER1, 1001),
+            join_stream(SL_USER2, 2, Some(SL_USER1), 1002),
+            freeze_streams(&[2]),
+        ]),
+    );
+    let paid = |worker: &mut std::process::Child| -> serde_json::Value {
+        let resp = calculate_streamline_for(worker, SL_USER2, 100.0);
+        serde_json::from_str::<serde_json::Value>(&resp).unwrap()["result"]["earnings"].clone()
+    };
+    assert_eq!(paid(&mut worker), serde_json::json!([]));
 
-        let demote = common::send_receive(
-            &mut worker,
-            &format!(
-                r#"{{"id":"sl-dem","op":"streamline_update_allowance","params":{{"structure":"{}","user_id":"{}","total_allowed":1,"timestamp":2000}}}}"#,
-                SL_STRUCTURE, SL_USER1
-            ),
-        );
-        let demoted: serde_json::Value = serde_json::from_str(&demote).unwrap();
-        let mut frozen: Vec<u64> = demoted["result"]["frozen"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_u64().unwrap())
-            .collect();
-        frozen.sort_unstable();
-        assert_eq!(frozen.is_empty(), value == "no_effect", "{value}: {demote}");
+    apply_stream_steps(&mut worker, serde_json::json!([unfreeze_streams(&[2])]));
 
-        let promoted = expand(&mut worker, allowance, 2001);
-        let unfrozen: Vec<u64> = promoted["result"]["unfrozen"]
-            .as_array()
-            .expect("unfrozen is always present")
-            .iter()
-            .map(|v| v.as_u64().unwrap())
-            .collect();
-        assert_eq!(unfrozen, frozen, "{value}: {promoted}");
-        assert_eq!(
-            promoted["result"]["new_stream_ids"],
-            serde_json::json!([]),
-            "{value}"
-        );
+    assert_eq!(paid(&mut worker)[0]["earner_id"], SL_USER1);
 
-        let target = frozen.first().copied().unwrap_or_else(|| earned[0]);
-        let placed = common::send_receive(
-            &mut worker,
-            &format!(
-                r#"{{"id":"sl-m2","op":"streamline_add_member","params":{{"structure":"{}","user_id":"{}","sponsor_id":"{}","timestamp":2002,"stream_id_override":{}}}}}"#,
-                SL_STRUCTURE, SL_USER2, SL_USER1, target
-            ),
-        );
-        assert!(placed.contains(r#""ok":true"#), "{value}: {placed}");
-
-        let paid: serde_json::Value =
-            serde_json::from_str(&calculate_streamline_for(&mut worker, SL_USER2, 100.0)).unwrap();
-        assert_eq!(
-            paid["result"]["earnings"][0]["earner_id"], SL_USER1,
-            "{value}: {paid}"
-        );
-
-        drop(worker.stdin.take());
-        worker.wait().unwrap();
-    }
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
 }
 
 fn create_streamline(worker: &mut std::process::Child) {
@@ -3335,42 +3315,14 @@ fn load_streamline_test_plan(worker: &mut std::process::Child) {
     );
 }
 
-fn sl_add_member(worker: &mut std::process::Child, id: &str, user: &str, sponsor: &str, ts: i64) {
-    let resp = common::send_receive(
-        worker,
-        &format!(
-            r#"{{"id":"{}","op":"streamline_add_member","params":{{"structure":"{}","user_id":"{}","sponsor_id":"{}","timestamp":{}}}}}"#,
-            id, SL_STRUCTURE, user, sponsor, ts
-        ),
-    );
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "streamline_add_member failed: {}",
-        resp
-    );
-}
-
-/// Freezes every stream `owner` owns.
-///
-/// Fails rather than quietly doing nothing when `owner` owns no streams.
-fn freeze_streams_owned_by(worker: &mut std::process::Child, owner: &str) {
-    let request = format!(
-        r#"{{"id":"sl-freeze","op":"streamline_update_allowance","params":{{"structure":"{}","user_id":"{}","total_allowed":0,"timestamp":2000}}}}"#,
-        SL_STRUCTURE, owner
-    );
-    let resp = common::send_receive(worker, &request);
-    let v: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
-    assert_eq!(
-        v["ok"],
-        serde_json::json!(true),
-        "expected ok:true from the freeze, got: {}",
-        resp
-    );
-    assert!(
-        !v["result"]["frozen"].as_array().expect(&resp).is_empty(),
-        "expected at least one frozen stream, got: {}",
-        resp
-    );
+/// Opens stream 1 for `user` when `sponsor` is `ROOT`. Otherwise joins stream 1 below its bottom.
+fn sl_add_member(worker: &mut std::process::Child, user: &str, sponsor: &str, ts: i64) {
+    let step = if sponsor == ROOT {
+        open_streams(1, 1, user, ts)
+    } else {
+        join_stream(user, 1, Some(sponsor), ts)
+    };
+    apply_stream_steps(worker, serde_json::json!([step]));
 }
 
 /// Snapshots for `SL_USER1` and `SL_USER2`.
@@ -3402,10 +3354,10 @@ fn calculate_streamline_pays_non_owners_in_a_frozen_stream() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
-    sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
-    sl_add_member(&mut worker, "sl-m3", SL_USER3, SL_USER2, 1003);
-    freeze_streams_owned_by(&mut worker, SL_USER1);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER2, SL_USER1, 1002);
+    sl_add_member(&mut worker, SL_USER3, SL_USER2, 1003);
+    apply_stream_steps(&mut worker, serde_json::json!([freeze_streams(&[1])]));
 
     let snapshot =
         r#"{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}"#;
@@ -3455,8 +3407,8 @@ fn calculate_streamline_carries_no_skip_list() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
-    freeze_streams_owned_by(&mut worker, SL_USER1);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
+    apply_stream_steps(&mut worker, serde_json::json!([freeze_streams(&[1])]));
 
     let resp = calculate_streamline_for(&mut worker, SL_USER1, 100.0);
     let v: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
@@ -3479,7 +3431,7 @@ fn calculate_streamline_rejects_volume_with_no_stream() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
 
     // SL_USER3 is never added, so no stream holds it.
     let request = format!(
@@ -3513,7 +3465,7 @@ fn calculate_streamline_rejects_volume_with_no_stream() {
 
 /// Two streams, stream 1 unfrozen and stream 2 frozen. `SL_USER2` sits under
 /// `SL_USER1` in stream 1 and at the top of stream 2, which `SL_USER2` owns.
-const SL_MIXED_SNAPSHOT: &str = r#"{"config":{"assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"freeze_owner"},"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":false,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[1,2]}}"#;
+const SL_MIXED_SNAPSHOT: &str = r#"{"next_stream_id":3,"stream_owners":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[2]},"streams":{"1":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1000,"frozen":false,"id":1,"owner_id":"00000000-0000-0000-0000-000000000011","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000011":0,"00000000-0000-0000-0000-000000000012":1},"nodes":[{"children":[1],"depth":0,"enrolled_at":1001,"parent":null,"sponsor":null,"sponsored":[1],"user_id":"00000000-0000-0000-0000-000000000011"},{"children":[],"depth":1,"enrolled_at":1003,"parent":0,"sponsor":0,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}},"2":{"bottom":"00000000-0000-0000-0000-000000000012","created_at":1002,"frozen":true,"id":2,"owner_id":"00000000-0000-0000-0000-000000000012","tree":{"arena":{"free_list":[],"index":{"00000000-0000-0000-0000-000000000012":0},"nodes":[{"children":[],"depth":0,"enrolled_at":1002,"parent":null,"sponsor":null,"sponsored":[],"user_id":"00000000-0000-0000-0000-000000000012"}],"root":0}}}},"true_sponsors":{"00000000-0000-0000-0000-000000000012":"00000000-0000-0000-0000-000000000011"},"user_streams":{"00000000-0000-0000-0000-000000000011":[1],"00000000-0000-0000-0000-000000000012":[1,2]}}"#;
 
 // --- Board plan commission integration tests ---
 
@@ -4050,13 +4002,13 @@ fn board_calculate_ignores_malformed_request_config() {
 }
 
 #[test]
-fn streamline_create_and_add_members() {
+fn streamline_reads_show_the_people_who_joined() {
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);
 
-    sl_add_member(&mut worker, "sl-add-1", SL_USER1, ROOT, 1001);
-    sl_add_member(&mut worker, "sl-add-2", SL_USER2, SL_USER1, 1002);
-    sl_add_member(&mut worker, "sl-add-3", SL_USER3, SL_USER1, 1003);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER2, SL_USER1, 1002);
+    sl_add_member(&mut worker, SL_USER3, SL_USER1, 1003);
 
     // Verify list_streams shows 1 stream with 3 members.
     let resp = common::send_receive(
@@ -4091,38 +4043,14 @@ fn streamline_create_and_add_members() {
 }
 
 #[test]
-fn streamline_expand_and_freeze() {
+fn streamline_get_stream_reports_a_frozen_stream() {
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-add-1", SL_USER1, ROOT, 1001);
-
-    // Expand to 3 streams.
-    let resp = common::send_receive(
+    apply_stream_steps(
         &mut worker,
-        &format!(
-            r#"{{"id":"sl-expand","op":"streamline_expand_streams","params":{{"structure":"{}","user_id":"{}","total_allowed":3,"timestamp":1002}}}}"#,
-            SL_STRUCTURE, SL_USER1
-        ),
+        serde_json::json!([open_streams(1, 3, SL_USER1, 1001), freeze_streams(&[2, 3])]),
     );
-    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    assert!(parsed["ok"].as_bool().unwrap());
-    let new_ids = parsed["result"]["new_stream_ids"].as_array().unwrap();
-    assert_eq!(new_ids.len(), 2);
 
-    // Freeze back to 1.
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"sl-freeze","op":"streamline_update_allowance","params":{{"structure":"{}","user_id":"{}","total_allowed":1,"timestamp":2000}}}}"#,
-            SL_STRUCTURE, SL_USER1
-        ),
-    );
-    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    assert!(parsed["ok"].as_bool().unwrap());
-    let frozen = parsed["result"]["frozen"].as_array().unwrap();
-    assert_eq!(frozen.len(), 2);
-
-    // Verify stream 2 is frozen.
     let resp = common::send_receive(
         &mut worker,
         &format!(
@@ -4334,8 +4262,8 @@ fn restore_snapshot_refuses_a_bool_freeze_on_demotion() {
 fn streamline_snapshot_round_trip() {
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-add-1", SL_USER1, ROOT, 1001);
-    sl_add_member(&mut worker, "sl-add-2", SL_USER2, SL_USER1, 1002);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER2, SL_USER1, 1002);
 
     // Take snapshot.
     let resp = common::send_receive(
@@ -4550,21 +4478,10 @@ fn calculate_streamline_at_depth_255() {
     //
     // This has to be an integration test. `make_engine` in the streamline unit
     // tests takes `n_members: u8`, so 256 ancestors is unreachable from there.
-    //
-    // The bootstrap discards its sponsor argument, so 999 is arbitrary. It is a
-    // high number for the same reason make_engine uses test_uuid(99): it reads
-    // as "not one of the members".
     let uid = |i: u32| format!("00000000-0000-0000-0000-{:012}", i);
-    for i in 1..=257u32 {
-        let sponsor = if i == 1 { uid(999) } else { uid(i - 1) };
-        sl_add_member(
-            &mut worker,
-            &format!("m-{i}"),
-            &uid(i),
-            &sponsor,
-            1000 + i as i64,
-        );
-    }
+    let mut steps = vec![open_streams(1, 1, &uid(1), 1001)];
+    steps.extend((2..=257u32).map(|i| join_stream(&uid(i), 1, Some(&uid(i - 1)), 1000 + i as i64)));
+    apply_stream_steps(&mut worker, steps.into());
 
     let snapshots: Vec<String> = (1..=257u32)
         .map(|i| {
@@ -4825,8 +4742,8 @@ fn calculate_streamline_uses_the_loaded_plan_structure() {
     // ROOT is not a stream member, so SL_USER1 becomes the stream root and
     // SL_USER2 sits one level below it. Same shape the other streamline tests
     // use (streamline_create_and_add_members).
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
-    sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER2, SL_USER1, 1002);
 
     let params = format!(
         r#"{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}},"{}":{{"rank":"member","personal_volume":100.0,"status":"active","has_order_in_period":true}}}},"volume":[{{"source_id":"{}","cv_amount":100.0}}]}}"#,
@@ -4896,8 +4813,8 @@ fn calculate_streamline_ignores_request_scoped_config() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
-    sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER2, SL_USER1, 1002);
 
     // percent 5.0 and a 1000x multiplier: if either were honoured the payout
     // would be wildly larger than the plan's $10.
@@ -4943,8 +4860,8 @@ fn calculate_streamline_accepts_a_null_volume() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
-    sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER2, SL_USER1, 1002);
 
     let request = format!(
         r#"{{"id":"sl-null","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{},"volume":null}}}}"#,
@@ -4974,7 +4891,7 @@ fn calculate_streamline_still_requires_snapshots() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
 
     let request = format!(
         r#"{{"id":"sl-nosnap","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","volume":[]}}}}"#,
@@ -5002,8 +4919,8 @@ fn calculate_streamline_refuses_null_snapshots_for_a_populated_engine() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
-    sl_add_member(&mut worker, "sl-m2", SL_USER2, SL_USER1, 1002);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER2, SL_USER1, 1002);
 
     let request = format!(
         r#"{{"id":"sl-null-snap","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":null,"volume":[]}}}}"#,
@@ -5024,7 +4941,7 @@ fn calculate_streamline_still_requires_volume() {
     let mut worker = common::spawn_worker();
     load_streamline_test_plan(&mut worker);
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-m1", SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
 
     let request = format!(
         r#"{{"id":"sl-novol","op":"calculate_streamline","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000001","snapshots":{{}}}}}}"#,
@@ -5307,11 +5224,7 @@ fn evaluate_ranks_refuses_a_held_board_with_no_settings_as_unsupported() {
 fn evaluate_ranks_refuses_a_held_streamline_as_unsupported() {
     let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
         "id": "sl", "op": "create_streamline",
-        "params": {
-            "structure": "held", "assignment_mode": "sponsor_stream",
-            "enrollment_stream_choice": false,
-            "freeze_on_demotion": "no_effect", "timestamp": 1000
-        }
+        "params": {"structure": "held"}
     }));
     assert_eq!(parsed["ok"], false, "got: {}", parsed);
     assert_eq!(parsed["error"]["code"], "UNSUPPORTED_OP", "got: {}", parsed);
@@ -5386,11 +5299,7 @@ fn navigation_on_a_streamline_names_its_type() {
     assert_navigation_refused(
         serde_json::json!({
             "id": "sl", "op": "create_streamline",
-            "params": {
-                "structure": "Held", "assignment_mode": "sponsor_stream",
-                "enrollment_stream_choice": false,
-                "freeze_on_demotion": "no_effect", "timestamp": 1000
-            }
+            "params": {"structure": "Held"}
         }),
         "operation not supported for streamline structures",
     );
@@ -7485,7 +7394,7 @@ fn restore_rejects_a_streamline_user_not_in_the_stream_tree() {
     // does not hold the user.
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-a", SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
 
     let mut data = take_snapshot_data(&mut worker, SL_STRUCTURE);
     data["user_streams"]
@@ -7515,7 +7424,7 @@ fn restore_rejects_a_streamline_nested_arena_fault() {
     // names which stream failed.
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-a", SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
 
     let mut data = take_snapshot_data(&mut worker, SL_STRUCTURE);
     let streams = data["streams"].as_object_mut().expect("streams map");
@@ -7985,24 +7894,14 @@ fn board_plan_snapshot_round_trip_survives_a_cycled_board() {
 fn streamline_snapshot_round_trip_survives_a_frozen_stream() {
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-1", SL_USER1, ROOT, 1001);
-    sl_add_member(&mut worker, "sl-2", SL_USER2, SL_USER1, 1002);
-    let resp = common::send_receive(
+    apply_stream_steps(
         &mut worker,
-        &format!(
-            r#"{{"id":"sl-exp","op":"streamline_expand_streams","params":{{"structure":"{}","user_id":"{}","total_allowed":2,"timestamp":2000}}}}"#,
-            SL_STRUCTURE, SL_USER1
-        ),
+        serde_json::json!([
+            open_streams(1, 2, SL_USER1, 1001),
+            join_stream(SL_USER2, 1, Some(SL_USER1), 1002),
+            freeze_streams(&[2]),
+        ]),
     );
-    assert!(resp.contains(r#""ok":true"#), "expand failed: {}", resp);
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"sl-fr","op":"streamline_update_allowance","params":{{"structure":"{}","user_id":"{}","total_allowed":1,"timestamp":2001}}}}"#,
-            SL_STRUCTURE, SL_USER1
-        ),
-    );
-    assert!(resp.contains(r#""ok":true"#), "freeze failed: {}", resp);
 
     let data = take_snapshot_data(&mut worker, SL_STRUCTURE);
     restore_expecting_success(&mut worker, "SLRT", "streamline", data);
@@ -8051,20 +7950,19 @@ fn streamline_snapshot_round_trip_survives_a_frozen_stream() {
 }
 
 #[test]
-fn an_owners_exit_unfreezes_their_stream_across_a_restore() {
+fn an_ownerless_stream_survives_a_restore() {
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-1", SL_USER1, ROOT, 1001);
-    sl_add_member(&mut worker, "sl-2", SL_USER2, SL_USER1, 1002);
-    freeze_streams_owned_by(&mut worker, SL_USER1);
-    let resp = common::send_receive(
+    apply_stream_steps(
         &mut worker,
-        &format!(
-            r#"{{"id":"rm","op":"streamline_remove_member","params":{{"structure":"{}","user_id":"{}","timestamp":3000}}}}"#,
-            SL_STRUCTURE, SL_USER1
-        ),
+        serde_json::json!([
+            open_streams(1, 1, SL_USER1, 1001),
+            join_stream(SL_USER2, 1, Some(SL_USER1), 1002),
+            {"kind": "set_sponsor", "user_ids": [SL_USER2], "sponsor_id": null},
+            {"kind": "leave", "user_id": SL_USER1},
+            {"kind": "set_owner", "stream_ids": [1], "owner_id": null},
+        ]),
     );
-    assert!(resp.contains(r#""ok":true"#), "remove failed: {resp}");
 
     let data = take_snapshot_data(&mut worker, SL_STRUCTURE);
     restore_expecting_success(&mut worker, "SLEXIT", "streamline", data);
@@ -8581,46 +8479,32 @@ fn drop_structure_leaves_the_loaded_plan_in_place() {
 }
 
 #[test]
-fn streamline_enrols_again_after_its_last_member_left() {
+fn a_streamline_everyone_left_takes_a_new_stream() {
     let mut worker = common::spawn_worker();
-    for (id, req) in [
-        (
-            "c",
-            r#"{"id":"c","op":"create_streamline","params":{"structure":"Gone","assignment_mode":"sponsor_stream","enrollment_stream_choice":false,"freeze_on_demotion":"no_effect","timestamp":1000}}"#,
-        ),
-        (
-            "a1",
-            r#"{"id":"a1","op":"streamline_add_member","params":{"structure":"Gone","user_id":"00000000-0000-0000-0000-000000000011","sponsor_id":"00000000-0000-0000-0000-000000000099","timestamp":1001}}"#,
-        ),
-        (
-            "u",
-            r#"{"id":"u","op":"streamline_update_allowance","params":{"structure":"Gone","user_id":"00000000-0000-0000-0000-000000000011","total_allowed":0,"timestamp":1002}}"#,
-        ),
-        (
-            "r",
-            r#"{"id":"r","op":"streamline_remove_member","params":{"structure":"Gone","user_id":"00000000-0000-0000-0000-000000000011","timestamp":1003}}"#,
-        ),
-    ] {
-        let resp = common::send_receive(&mut worker, req);
-        assert!(resp.contains(r#""ok":true"#), "{} failed: {}", id, resp);
-        if id == "u" {
-            let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
-            assert_eq!(
-                parsed["result"],
-                serde_json::json!({ "frozen": [], "unfrozen": [], "created": [] }),
-                "{resp}"
-            );
-        }
-    }
-
-    let resp = common::send_receive(
+    create_streamline(&mut worker);
+    apply_stream_steps(
         &mut worker,
-        r#"{"id":"a2","op":"streamline_add_member","params":{"structure":"Gone","user_id":"00000000-0000-0000-0000-000000000012","sponsor_id":"00000000-0000-0000-0000-000000000011","timestamp":1004}}"#,
+        serde_json::json!([open_streams(1, 1, SL_USER1, 1001)]),
     );
-    assert!(
-        resp.contains(r#""ok":true"#) && resp.contains(r#""stream_id":2"#),
-        "expected the member seated in a new stream 2, got: {}",
-        resp
+    apply_stream_steps(
+        &mut worker,
+        serde_json::json!([
+            {"kind": "leave", "user_id": SL_USER1},
+            {"kind": "close_streams", "stream_ids": [1]},
+        ]),
+    );
+
+    apply_stream_steps(
+        &mut worker,
+        serde_json::json!([open_streams(2, 1, SL_USER2, 1004)]),
+    );
+
+    let data = take_snapshot_data(&mut worker, SL_STRUCTURE);
+    assert_eq!(data["next_stream_id"], 3, "{data}");
+    assert_eq!(
+        data["user_streams"][SL_USER2],
+        serde_json::json!([2]),
+        "{data}"
     );
 
     drop(worker.stdin.take());
@@ -8628,113 +8512,27 @@ fn streamline_enrols_again_after_its_last_member_left() {
 }
 
 #[test]
-fn streamline_refuses_an_allowance_above_the_limit() {
+fn a_restored_streamline_out_of_stream_ids_opens_no_more() {
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-add-1", SL_USER1, ROOT, 1001);
-    let before = take_snapshot_data(&mut worker, SL_STRUCTURE);
-
-    let four_hundred_digits = "9".repeat(400);
-    for op in ["streamline_expand_streams", "streamline_update_allowance"] {
-        for sent in [
-            "65537",
-            "4294967295",
-            "4294967296",
-            "18446744073709551616",
-            four_hundred_digits.as_str(),
-        ] {
-            let resp = common::send_receive(
-                &mut worker,
-                &format!(
-                    r#"{{"id":"over","op":"{op}","params":{{"structure":"{SL_STRUCTURE}","user_id":"{SL_USER1}","total_allowed":{sent},"timestamp":1002}}}}"#
-                ),
-            );
-            let parsed: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
-            assert_eq!(parsed["error"]["code"], "INVALID_PARAMS", "{op}: {resp}");
-            assert_eq!(
-                parsed["error"]["message"],
-                format!("total_allowed is {sent}; the limit is 65536"),
-                "{op}"
-            );
-        }
-    }
-
-    assert_eq!(take_snapshot_data(&mut worker, SL_STRUCTURE), before);
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn a_restored_streamline_out_of_stream_ids_refuses_a_raise() {
-    let mut worker = common::spawn_worker();
-    create_streamline(&mut worker);
-    sl_add_member(&mut worker, "sl-add-1", SL_USER1, ROOT, 1001);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
     let mut data = take_snapshot_data(&mut worker, SL_STRUCTURE);
     data["next_stream_id"] = serde_json::json!(u32::MAX - 1);
-    let resp = common::send_receive(
+    restore_expecting_success(&mut worker, "NearEnd", "streamline", data.clone());
+
+    let resp = send_stream_steps(
         &mut worker,
-        &format!(
-            r#"{{"id":"r","op":"restore_snapshot","params":{{"structure":"NearEnd","format":2,"tree_type":"streamline","data":{data}}}}}"#
-        ),
+        "NearEnd",
+        serde_json::json!([open_streams(u32::MAX - 1, 1, SL_USER1, 1002)]),
     );
-    assert!(resp.contains(r#""ok":true"#), "restore failed: {resp}");
 
-    for op in ["streamline_expand_streams", "streamline_update_allowance"] {
-        let resp = common::send_receive(
-            &mut worker,
-            &format!(
-                r#"{{"id":"end","op":"{op}","params":{{"structure":"NearEnd","user_id":"{SL_USER1}","total_allowed":2,"timestamp":1002}}}}"#
-            ),
-        );
-        let parsed: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
-        assert_eq!(
-            parsed["error"]["code"], "STREAM_IDS_EXHAUSTED",
-            "{op}: {resp}"
-        );
-        assert_eq!(
-            parsed["error"]["message"], "the request needs 1 new stream ids; 0 are left",
-            "{op}"
-        );
-    }
-
+    let parsed: serde_json::Value = serde_json::from_str(&resp).expect(&resp);
+    assert_eq!(parsed["error"]["code"], "CHANGE_STEP_REFUSED", "{resp}");
+    assert_eq!(
+        parsed["error"]["message"],
+        "step 0 (open_streams) refused: STREAM_IDS_EXHAUSTED: the step needs 1 new stream ids; 0 are left",
+    );
     assert_eq!(take_snapshot_data(&mut worker, "NearEnd"), data);
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn streamline_refuses_a_named_stream_the_sponsor_does_not_sit_in() {
-    let mut worker = common::spawn_worker();
-    for req in [
-        r#"{"id":"c","op":"create_streamline","params":{"structure":"Named","assignment_mode":"sponsor_stream","freeze_on_demotion":"freeze_owner","enrollment_stream_choice":true,"timestamp":1000}}"#,
-        r#"{"id":"a1","op":"streamline_add_member","params":{"structure":"Named","user_id":"00000000-0000-0000-0000-000000000011","sponsor_id":"00000000-0000-0000-0000-000000000099","timestamp":1001}}"#,
-        r#"{"id":"a2","op":"streamline_add_member","params":{"structure":"Named","user_id":"00000000-0000-0000-0000-000000000012","sponsor_id":"00000000-0000-0000-0000-000000000011","timestamp":1002}}"#,
-        r#"{"id":"e","op":"streamline_expand_streams","params":{"structure":"Named","user_id":"00000000-0000-0000-0000-000000000011","total_allowed":2,"timestamp":1003}}"#,
-    ] {
-        let resp = common::send_receive(&mut worker, req);
-        assert!(resp.contains(r#""ok":true"#), "setup failed: {}", resp);
-    }
-
-    let resp = common::send_receive(
-        &mut worker,
-        r#"{"id":"a3","op":"streamline_add_member","params":{"structure":"Named","user_id":"00000000-0000-0000-0000-000000000013","sponsor_id":"00000000-0000-0000-0000-000000000012","timestamp":1004,"stream_id_override":2}}"#,
-    );
-
-    assert!(
-        resp.contains(r#""ok":false"#) && resp.contains("SPONSOR_NOT_IN_STREAM"),
-        "expected SPONSOR_NOT_IN_STREAM, got: {}",
-        resp
-    );
-    let resp = common::send_receive(
-        &mut worker,
-        r#"{"id":"g","op":"streamline_get_member","params":{"structure":"Named","user_id":"00000000-0000-0000-0000-000000000013"}}"#,
-    );
-    assert!(
-        resp.contains("MEMBER_NOT_FOUND"),
-        "expected the refused member to be absent, got: {}",
-        resp
-    );
-
     drop(worker.stdin.take());
     worker.wait().unwrap();
 }

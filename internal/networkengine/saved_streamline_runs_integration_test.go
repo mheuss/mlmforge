@@ -17,8 +17,7 @@ import (
 )
 
 // linePayer runs commission periods on a saved unilevel tree and a saved
-// streamline, through Postgres and a real worker. Both hold the same four
-// people, each below their sponsor.
+// streamline, through Postgres and a real worker.
 type linePayer struct {
 	engine   *EngineClient
 	runs     *PostgresCommissionRunStore
@@ -73,7 +72,6 @@ func (p *linePayer) pay(t *testing.T, planYAML string, asOf time.Time) (uuid.UUI
 
 	volume := []VolumeSourceDTO{{SourceID: testUserUUID(2), CVAmount: dec.MustParse("1000")}, {SourceID: testUserUUID(4), CVAmount: dec.MustParse("1000")}}
 	inputs := PeriodInputs{Distributors: map[string]DistributorPrimitivesDTO{}, VolumeSources: volume}
-	// Only the first person has the personal volume that Team Lead needs.
 	for person, personal := range map[int]string{1: "100", 2: "60", 3: "60", 4: "60"} {
 		inputs.Distributors[testUserUUID(person)] = DistributorPrimitivesDTO{PersonalVolume: dec.MustParse(personal), Status: "active", HasOrderInPeriod: true}
 	}
@@ -127,7 +125,7 @@ func TestSavedStreamlineRuns_ARenameKeepsThePay(t *testing.T) {
 	one, two, three := testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	want := map[config.PlanStructureID][]string{
 		firstPlanID: {one + " 28", two + " 12", three + " 20"},
-		// The first person earns 50 at level 3, which pays Team Lead and above.
+		// The 50 depends on the first person's rank.
 		secondPlanID: {one + " 100", one + " 50", two + " 70", three + " 100"},
 	}
 

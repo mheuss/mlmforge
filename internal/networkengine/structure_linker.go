@@ -3,6 +3,7 @@ package networkengine
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -22,11 +23,11 @@ func NewStructureLinker(links StructureLinkStore, events platform.EventStore) *S
 // SavedStructureNotFoundError reports a saved structure ID with no saved events.
 type SavedStructureNotFoundError struct {
 	SavedID uuid.UUID
-	Stream  string
+	Streams []string
 }
 
 func (e *SavedStructureNotFoundError) Error() string {
-	return fmt.Sprintf("saved structure %s: stream %s has no events", e.SavedID, e.Stream)
+	return fmt.Sprintf("saved structure %s: streams %s have no events", e.SavedID, strings.Join(e.Streams, " and "))
 }
 
 // Link stores a plan structure's first link.
@@ -56,13 +57,20 @@ var treeKinds = map[string]SavedKind{
 
 // savedKind reads what a saved structure is.
 func (l *StructureLinker) savedKind(ctx context.Context, id uuid.UUID) (SavedKind, error) {
-	stream := TreeStreamName(id.String())
-	shape, found, err := readStreamShape(ctx, l.events, stream)
+	tree := TreeStreamName(id.String())
+	shape, found, err := readStreamShape(ctx, l.events, tree)
 	if err != nil {
 		return "", err
 	}
-	if !found {
-		return "", &SavedStructureNotFoundError{SavedID: id, Stream: stream}
+	if found {
+		return treeKinds[shape.treeType], nil
 	}
-	return treeKinds[shape.treeType], nil
+	_, found, err = readStreamlineSettings(ctx, l.events, id.String())
+	if err != nil {
+		return "", err
+	}
+	if found {
+		return SavedStreamline, nil
+	}
+	return "", &SavedStructureNotFoundError{SavedID: id, Streams: []string{tree, StreamlineStreamName(id.String())}}
 }

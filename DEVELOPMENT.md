@@ -442,7 +442,7 @@ Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events a
 
 **Context:** Four Go version numbers disagreed. `go.mod` declared `go 1.25.0` with `toolchain go1.25.11`, CI pinned 1.25.13, and developer machines ran whatever mise last installed. A local `govulncheck` reported nine findings where CI reported zero. Five were standard-library advisories that existed only on the local toolchain. Four of those traced into production code. They read as the serious half of the report. A local `go mod tidy` once rewrote `go.mod` into a tree CI refused to build. Commit `782490c` raised CI's pin alone and left the toolchain directive behind. CI stayed green, because a CI Go newer than the directive raises no error.
 
-**Decision:** Pin the Go toolchain in a tracked `mise.toml` setting both `[tools] go` and `[env] GOTOOLCHAIN`. Keep `go.mod`'s two directives and every Go tool version in `.github/workflows/ci.yml` on the same line. Move them in one commit. Give the vulnerability scan one tracked definition in `scripts/audit-go.sh` that CI and the local audit command both invoke. Assert the pins agree in CI with `scripts/check-go-pins.sh`. Test both scripts against fixtures.
+**Decision:** Pin the Go toolchain in a tracked `mise.toml` setting both `[tools] go` and `[env] GOTOOLCHAIN`. Keep `go.mod`'s two directives and every Go tool version in the workflow files on the same line. Move them in one commit. Give the vulnerability scan one tracked definition in `scripts/audit-go.sh` that CI and the local audit command both invoke. Assert the pins agree in CI with `scripts/check-go-pins.sh`. Test both scripts against fixtures.
 
 **Consequences:**
 - The two `go.mod` directives do different jobs. `toolchain` raises a too-old local Go to exactly its version, downloading it if needed. Neither directive can hold a newer local Go down. The directive covers machines behind the pin. `mise.toml` covers machines ahead of it. Both are load-bearing for opposite populations.
@@ -610,8 +610,8 @@ Built now:
 - Results and carried volume are keyed by plan structure ID. A rename changes neither.
 - Volume carried on another saved structure needs a choice, `keep` or `drop`. The run saves the choice and the volume it did not use.
 - Only the resolver may build a set. A test fails when another non-test file names the set's constructor or its field.
-- A plan with a streamline or a board plan structure cannot start a run yet. The linker reads trees only.
-- Nothing can tell that a link names the wrong tree of the right kind. The stored person and reason are the record of who chose it.
+- A plan with a board plan structure cannot start a run yet. The linker reads trees and streamlines.
+- Nothing can tell that a link names the wrong saved structure of the right kind. The stored person and reason are the record of who chose it.
 - No command and no API makes a link yet.
 - **Rolling back migration 000018 deletes every link and its history.** Someone has to make the links again before a plan can pay.
 - **Rolling back migration 000019 deletes the structure records of every run and rank evaluation.** The carried volume that runs left unused goes too. So do the plan structure ID of every result and the number that orders the runs. If the database holds results, the migration cannot be applied again.

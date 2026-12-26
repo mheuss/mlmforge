@@ -479,8 +479,8 @@ Every member of a tree whose structure a rank above the lowest names must have a
 - `PlanResolution.ForRun` fails while any structure of the plan did not resolve. Its error is an `*UnresolvedStructuresError`. It lists each one and why.
 - **A commission run takes its set from `ForRun`.** It returns a `RunSet`. `RunInputs` and `CarryInputs` take no other type. The guard refuses another non-test file that names its field or writes `RunSet{x}`. It does not see the inner literal of `[]RunSet{{x}}`.
 - **Never pass `PlanResolution.Linked` to a calculation call.** The calls take a `ResolvedStructures`. The compiler allows it. `Linked` returns only what did resolve. A run that skips the missing entries pays the rest and reports no error.
-- Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there.
-- `StructureLinker` knows trees only. To link streamlines or boards, teach its `savedKind` method to read their streams.
+- Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there. It also refuses when that rank names a streamline or a board. MLM-1230 has the decision to keep that refusal.
+- `StructureLinker` reads trees and streamlines. To link boards, teach its `savedKind` method to read their streams.
 - `ReplaceLink` takes the saved structure the caller expects to replace. When the active link names another, it returns a `*LinkChangedError` with the current link. A repeat of a replacement that landed gets that error too. Its current link then names the new saved structure.
 - `CalculateMatrix` takes the shape `RecordedShape` read. It refuses the shape of any tree but the one the set names.
 
@@ -491,8 +491,8 @@ Each run saves which saved structure served each plan structure. `commission_run
 To run a period:
 
 1. Call `ResolveRecorded` with `SavedIDs()` of what the run store's `LastUses` returns for the period. A period with no runs has no uses. It gets today's links. **Resolve once.** Use the same `PlanResolution` for the ranks and the run. The ranks take `Linked()`. The run takes `ForRun()`. Nothing compares the two.
-2. Load the plan and each saved tree of the set into the worker.
-3. Evaluate the period's ranks with `RankDriver.EvaluatePeriod` and `Linked()`. This comes before the calculations. The snapshots of a commission request hold each person's rank.
+2. Load the plan and each saved tree and streamline of the set into the worker. `TreeWriter.Load` loads a tree. `StreamlineWriter.Load` loads a streamline. Build each of these writers over the worker that will calculate.
+3. Evaluate the period's ranks with `RankDriver.EvaluatePeriod` and `Linked()`. It fails when a rank above the lowest names a streamline or a board. This comes before the calculations. The snapshots of a commission request hold each person's rank.
 4. Read the carried volume of the earlier period's active run with `ParseCarryForward`. `GetActiveRun` returns that run.
 5. Call `PlanCarry`. When it returns a `*CarryChoiceNeededError`, ask a person for each choice it lists. Then call it again with `Choices`. For `keep`, also pass `Held`.
 6. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
@@ -508,7 +508,7 @@ Five mistakes give a wrong amount and no error:
 - **Give `Held` every position of the tree.** It maps the saved structure the run will use to that tree's node UUIDs. Volume of a position that is not in the list goes unused.
 - **After a rerun, run each later period that used its carried volume again.** Nothing detects a run that used the old volume.
 
-`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
+`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `saved_streamline_runs_integration_test.go` pays two periods of a plan with a streamline. It renames the streamline between them. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
 
 **A rerun may not change its saved structures unless the caller accepts it.**
 
@@ -518,7 +518,7 @@ Five mistakes give a wrong amount and no error:
 - `SaveResults` refuses a plan structure that the run did not record, or recorded only for its dropped volume.
 - `NameMoves` lists each name that has another plan structure ID than in the run before. That is the last earlier run of the same period. A period's first run is compared with the last run made before it, for any period. It gives both IDs and the run it compared with. It is a warning, not a refusal. Someone may have given a renamed structure a new ID by mistake.
 - Call `NameMoves` right after each new run. A voided run counts as the run before. A run made again after a void shows no move that the voided one had.
-- A rerun uses the recorded saved tree as it is now. It does not read the tree as it was at period end (MLM-713).
+- A rerun uses the recorded saved structure as it is now. It does not read the structure as it was at period end (MLM-713).
 - `CreateRun` and `ReplaceRun` lock the period with an advisory lock before they read its earlier runs.
 
 ### Carried volume from another saved structure
@@ -1377,6 +1377,7 @@ To add a kind:
 6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
 7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot`, `StreamlineWriter.Create` and `BoardWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them.
 8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
+9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, only `savedKind` is left to do.
 
 - A write's `plan` can find that nothing has to change. It then returns `errNothingToChange`. The core appends nothing and sets `Unchanged` on the result.
 - The core refuses a write that has neither a `plan` nor a check from `build`. A write that needs no check returns one that always passes.

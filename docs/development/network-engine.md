@@ -500,13 +500,13 @@ Each run saves which saved structure served each plan structure. `commission_run
 To run a period:
 
 1. Call `ResolveRecorded` with `SavedIDs()` of what the run store's `LastUses` returns for the period. A period with no runs has no uses. It gets today's links. **Resolve once.** Use the same `PlanResolution` for the ranks and the run. The ranks take `Linked()`. The run takes `ForRun()`. Nothing compares the two.
-2. Load the plan and each saved tree and streamline of the set into the worker. `TreeWriter.Load` loads a tree. `StreamlineWriter.Load` loads a streamline. Build each of these writers over the worker that will calculate.
+2. Load the plan and each saved tree and streamline of the set into the worker. `TreeWriter.Load` loads a tree. `StreamlineWriter.Load` loads a streamline. Build each of these writers over the worker that will calculate. A board plan needs no load to be paid.
 3. Evaluate the period's ranks with `RankDriver.EvaluatePeriod` and `Linked()`. It fails when a rank above the lowest names a streamline or a board. This comes before the calculations. The snapshots of a commission request hold each person's rank.
 4. Read the carried volume of the earlier period's active run with `ParseCarryForward`. `GetActiveRun` returns that run.
 5. Call `PlanCarry`. When it returns a `*CarryChoiceNeededError`, ask a person for each choice it lists. Then call it again with `Choices`. For `keep`, also pass `Held`.
 6. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
 7. Call `NameMoves`. Show a person which run it compared with, and each name that moved. When there was no run to compare with, say that. If an ID is wrong, call `VoidRun`, correct the plan and start again.
-8. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
+8. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. A board plan is paid from its saved cycles. "Paying a board plan" has the steps. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
 9. Build one `CarriedVolume` for each binary structure from the `CarryForward` that its calculation returned. Give it the plan structure ID and name, and the saved structure ID from the run's set. Pass them all to `CarryForwardFrom`. Call `CompleteRun` with the result. It refuses an entry whose saved structure or name differs from the run's record.
 
 Five mistakes give a wrong amount and no error:
@@ -1526,16 +1526,16 @@ The planner needs a structure that holds no settings. Create it with `CreateChan
 
 | Rule | Where |
 |---|---|
-| Which board a person sits on | `SeatChooser` |
+| Which board a person sits on | `BoardPolicy.Seats` |
 | How a full board splits | `BoardPolicy.Split` |
 | Whether a cycled person returns | `BoardPolicy.ReturnAfterCycle` |
 | How many cycles deep one chain can go | `BoardPolicy.MaxCascadeDepth` |
 | Whether the number of boards allows a dissolve | `BoardPolicy.CheckDissolve` |
 | Who is seated after a dissolve | `BoardPolicy.AfterDissolve` |
 
-One `SeatChooser` seats joiners, returning people and the people of a dissolved board.
+`BoardPolicy.Seats` seats joiners, returning people and the people of a dissolved board.
 
-`SponsorLines` gives the people above someone who are still in the sponsor tree, nearest first. One change uses one `SponsorLines`. It opens its transaction on the first read, reads each person once, and is closed before the engine check. A read after that is an error.
+`SponsorLines` gives the people above someone who are still in the sponsor tree, nearest first. One change uses one `SponsorLines`. It opens its transaction on the first read, reads each person once, and is closed before the engine check. A read after that is an error. A line's `Above` climbs only as far as the caller reads it. A line that loops gives its error there.
 
 - `LinesOf` starts a seated person's line at the sponsor recorded when they joined. `RecordedSponsors` gives that sponsor. A seated person it leaves out is an error, unless `JoinerLine` gave their line first.
 - `JoinerLine` starts a joiner's line at the sponsor the tree holds. It is an error for a person who already has a line from their recorded sponsor.
@@ -1567,8 +1567,8 @@ A refusal carries its code from where the policy or the planner makes it. An eng
 - No refusal is saved.
 - `Reject` accepts a last event that cannot be read, or that the engine refuses.
 - Known limit: `Reject` refuses an event that only the tables refuse. Every load and write of that board plan then fails, and no `BoardWriter` call clears it. The engine lets one person sit on two boards, so an event that seats someone on a second board can cause this. A join like that fails in the tables. Any other change like that is stored, and the next load refuses the rows. The planner makes neither.
-- Known slow case: with `sponsor_board` seating, a change reads the sponsor line of each returning person on its own. Each read of the sponsor tree also sends every ID read so far. The number of IDs sent grows with the square of the number of cycles. A chain stops at `max_cascade_depth`, which is 10 by default and at most 1,000. The large change in `TestMeasureBoards` has no sponsor reads, so its times leave this out.
-- A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. A change that reads that line still goes ahead. `Warnings` then names the person, the sponsor and the tree. With `bottom` seating, only a joiner's own sponsor is checked.
+- With `sponsor_board` seating, a change reads the sponsor lines of its first 100 returning people one at a time. At 100 cycles, and each time that number doubles, it reads the top two rows of every board in one call (`prepareReturns`). Those people come off next. Every read of the sponsor tree also sends each ID read so far, so many small reads cost more than a few large ones.
+- A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. A change that reads that line still goes ahead. `Warnings` then names the person, the sponsor and the tree. With `bottom` seating, only a joiner's own sponsor is checked. With `sponsor_board` seating, so is the sponsor of each person whose line was climbed.
 
 Five tables hold what a board plan looks like now: `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles` (migration 000021).
 
@@ -1579,7 +1579,19 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 - Every load compares the open boards with the engine's: ID, number, parent, times and people in order. It also compares the next board number.
 - Every load also checks the rows on their own. The settings must match the first event. The active members must be exactly the people who hold a seat.
 
-`TestMeasureBoards` times a join, a leave, a dissolve, rebuilds and one large change, on 5x4 and 2x1 boards. It also compares the cost of a step on a large plan and a small one. Build the debug and release workers first. Set `MLMFORGE_MEASURE_BOARDS` to a number of people, 2,000 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. What it prints as "the rest" includes starting the worker and taking the lock.
+`TestMeasureBoards` times two joins, a leave, two dissolves, rebuilds and three large changes, on 5x4 and 2x1 boards. One join cycles 101 full boards, so it reads one batch of sponsors. One dissolve is of people with a long sponsor line. The large changes are full boards with each kind of seating, and one chain of 1,000 cycles. Their times include the event append and leave out the rebuild. It also compares the cost of a step on a large plan and a small one. Build the debug and release workers first. Set `MLMFORGE_MEASURE_BOARDS` to a number of people, 2,000 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. What it prints as "the rest" includes starting the worker and taking the lock.
+
+### Paying a board plan
+
+`BoardWriter.SavedCycles` returns the cycles a board plan saved between two times, in the order they happened. `period.Sequence.Bounds` gives the two times for a period, both at midnight UTC. `CalculateBoardCommissions` takes the cycles as they are. UC-NET-058 has the calls.
+
+- A cycle belongs to the period that holds its `cycled_at`, which is the time of the change that caused it. A period holds its start and not its end.
+- The read takes the board plan's lock. It refuses when the stored rows are not level with the events, because a cycle could be missing. `Load` brings them level.
+- **Send all of a period's cycles in one request.** `max_cycles_per_period` counts the cycles in the request, and what `period_cycle_counts` adds.
+- The read refuses an end that is later than the writer's clock, with the code `period_not_ended`. It reads the clock under the lock, to the second, as changes do. A clock that steps back, or two machines whose clocks differ, can still let a later change fall inside a period already read. So can a change that loses its lock while it is being saved. The read cannot see that change. MLM-592 has the follow-up.
+- A `CycleOne` that is sent again cycles the next full board. `SavedCycles` returns that extra cycle like any other, and a request ID does not stop it. MLM-1326 has the decision about a change that is sent again. It comes before anything pays people from these cycles.
+- The worker does not need to hold the board plan. A cycle can be paid after its board is gone.
+- Two plan structures can link to one saved board plan. Each pays its own rate for the same cycles.
 
 ### Board rule tests
 
@@ -1590,7 +1602,7 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 | Rule | Old ops | Go policy | In the parity tests |
 |---|---|---|---|
 | Where a returning person looks for a seat, with `sponsor_board` seating | Only at their recorded sponsor | Up their sponsor line, to the nearest person with a seat | The policy stops at the recorded sponsor |
-| When and where a dissolved board's people sit again | At the next join, on the oldest board with room | In the same change, on the board `SeatChooser` picks | The policy seats nobody. The history ends there |
+| When and where a dissolved board's people sit again | At the next join, on the oldest board with room | In the same change, on the board `BoardPolicy.Seats` picks | The policy seats nobody. The history ends there |
 
 Both sides use the oldest board with room when the sponsor line gives no seat.
 

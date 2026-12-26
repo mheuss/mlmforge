@@ -98,6 +98,7 @@
 - `mlmforge links` links the structures of a plan to saved structures. `links create` makes a first link. `links replace` replaces one. It refuses when the active link is not the one the operator named. `links list` shows what each structure of a plan file links to. `links history` shows each link, who made it and why. (MLM-1328, `cmd/mlmforge/links.go`)
 - `config.NewEmbeddedPipeline` checks a plan against the schema built into the binary. It needs no schema file. (MLM-1328, `internal/config/embedded_schema.go`)
 - A plan structure of type `board_plan` can link to a saved board plan, with `StructureLinker` or `mlmforge links`. A plan that has one can now start a commission run. (MLM-1235, `internal/networkengine/structure_linker.go`)
+- Go can pay a board plan from its saved cycles. `BoardWriter.SavedCycles` returns the cycles a board plan saved between two times. It refuses an end that has not passed. `period.Sequence.Bounds` gives the start and the end of a period. No command pays a board plan yet. (MLM-1235, `internal/networkengine/board_writer.go`)
 
 ### Changed
 - Doc block accuracy fixes in `error.rs` (panic documentation), `unilevel.rs` (get_node description, downline count terminology)
@@ -190,6 +191,7 @@
 - The Go-integration mutation procedure in `docs/development/mutation-checks.md` tests the untouched copy and records its pass count before it mutates. It stops if that copy fails or the mutant does not build. Both runs pass `-count=1`. (MLM-999)
 - `board_calculate_commissions` requires `structure_id` on each `cycle_events` entry. When one is not the request's `structure`, the whole request is refused with `CYCLE_STRUCTURE_MISMATCH` and nothing is paid. `CalculateBoardCommissionsRequest.CycleEvents` takes `SavedBoardCycle`. The protocol number stays 33. Rebuild the worker. (MLM-1235)
 - `StructureLinker` refuses to link a plan structure to a saved structure of a kind its type cannot use. `LinkRequest` has a new field, `PlanType`. The link used to be stored. The resolver then refused it. (MLM-1328)
+- With `sponsor_board` seating, a board change of 100 cycles or more reads sponsor lines in batches. `networkengine.SeatChooser` is no longer exported. (MLM-1235)
 
 ### Fixed
 - `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. This holds for every command except `__complete`, cobra's hidden command for shell completion. (`cmd/mlmforge/argguard.go`)

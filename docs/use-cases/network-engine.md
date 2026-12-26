@@ -61,6 +61,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-055: Saving a streamline and its changes](#uc-net-055-saving-a-streamline-and-its-changes)
 - [UC-NET-056: Saving a new kind of structure](#uc-net-056-saving-a-new-kind-of-structure)
 - [UC-NET-057: Linking plan structures from the command line](#uc-net-057-linking-plan-structures-from-the-command-line)
+- [UC-NET-058: Paying a board plan from its saved cycles](#uc-net-058-paying-a-board-plan-from-its-saved-cycles)
 
 ---
 
@@ -2108,3 +2109,41 @@ mlmforge links history --plan-structure-id "$STRUCTURE"
 - The binary holds the plan schema. `config.NewEmbeddedPipeline` checks a plan without a schema file. Use it in any command that takes a plan.
 - "An exit code says whether the operation asked for was performed" in `docs/development/cobra-commands.md` has the exit codes.
 - Related: UC-NET-015, UC-NET-044, UC-NET-050, UC-NET-053, UC-NET-054.
+
+---
+
+### UC-NET-058: Paying a board plan from its saved cycles
+
+**Added:** Unreleased (MLM-1235)
+**Files:** `internal/networkengine/board_writer.go`, `internal/networkengine/wire_types.go`, `internal/period/period.go`
+
+**Problem:** A board plan pays for each cycle. A run has to pay every cycle of its period once, at the rates of the right plan structure.
+
+**Solution:** `BoardWriter.SavedCycles` returns the cycles a board plan saved in a period. `CalculateBoardCommissions` pays them at the rates of one plan structure. Each cycle names the board plan it came from. The worker refuses the whole request when one came from another.
+
+**Usage:**
+```go
+start, end := periods.Bounds(asOf) // periods is the plan's *period.Sequence
+cycles, err := boards.SavedCycles(ctx, boardPlan, start, end) // boards is a *networkengine.BoardWriter
+if err != nil {
+	return err
+}
+// structures is the RunSet that ForRun returned. salesBoardID is linked to boardPlan.
+result, err := client.CalculateBoardCommissions(ctx, structures.Resolved(), salesBoardID,
+	networkengine.CalculateBoardCommissionsRequest{CycleEvents: cycles})
+if err != nil {
+	return err
+}
+return savePay(result) // the caller's own step
+```
+
+**Notes:**
+- `SavedCycles` refuses a period that has not ended, with the code `period_not_ended`. It does not wait for the payout lag.
+- Send all of a period's cycles in one request. `max_cycles_per_period` counts the cycles in the request.
+- `SavedCycles` refuses a board plan whose stored rows are not level with its events. Call `BoardWriter.Load`, then read again.
+- A `CycleOne` that is sent again saves an extra cycle. `SavedCycles` returns it like any other, and a request ID does not stop it. MLM-1326 has to decide what happens then, before anything pays people from these cycles.
+- When two plan structures link to one board plan, pay each of them with the same cycles.
+- The worker has to hold the plan. It does not have to hold the board plan.
+- `ResultFromBoardCycleEarning` turns an earning into a row that the run store saves.
+- Nothing pays a board plan from a command yet.
+- Related: UC-NET-050, UC-NET-053, UC-NET-056.

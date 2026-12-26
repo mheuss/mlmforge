@@ -38,7 +38,7 @@ structures:
 
 Each structure has a permanent `id`. Keep it when you rename the structure or write a new version of the plan. Give a new structure a new UUID. When you copy a plan to start a different one, give every structure a new UUID.
 
-Saved results and carried volume are still stored under the structure's name. A rename does not move them yet, even when the `id` stays the same.
+Saved results and carried volume are stored under the `id`. A rename keeps them. A structure with a new `id` starts with none, even when it reuses an old name.
 
 ### Dimension Caps
 

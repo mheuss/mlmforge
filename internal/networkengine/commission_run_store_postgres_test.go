@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -38,7 +37,7 @@ func TestCommissionResultCopySourceRejectsBadRows(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			src := newCommissionResultCopySource(uuid.New(), "primary", []CommissionResultInput{tc.in})
+			src := newCommissionResultCopySource(uuid.New(), uuid.New(), "primary", []CommissionResultInput{tc.in})
 			if !src.Next() {
 				t.Fatal("Next should yield the one row")
 			}
@@ -65,7 +64,7 @@ func TestCommissionResultCopySourceFormatsAmounts(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.want, func(t *testing.T) {
-			src := newCommissionResultCopySource(uuid.New(), "primary", []CommissionResultInput{
+			src := newCommissionResultCopySource(uuid.New(), uuid.New(), "primary", []CommissionResultInput{
 				{EarnerID: uuid.New(), DollarAmount: dec.MustParse(tc.amount), Detail: json.RawMessage(`{"v":1}`)},
 			})
 			if !src.Next() {
@@ -85,7 +84,7 @@ func TestCommissionResultCopySourceFormatsAmounts(t *testing.T) {
 // Next must report exhaustion rather than running past the slice, since
 // CopyFrom drives it until it returns false.
 func TestCommissionResultCopySourceStopsAtTheEnd(t *testing.T) {
-	src := newCommissionResultCopySource(uuid.New(), "primary", []CommissionResultInput{
+	src := newCommissionResultCopySource(uuid.New(), uuid.New(), "primary", []CommissionResultInput{
 		{EarnerID: uuid.New(), DollarAmount: dec.MustParse("1"), Detail: json.RawMessage(`{"v":1}`)},
 	})
 	if !src.Next() {
@@ -102,7 +101,7 @@ func TestCommissionResultCopySourceStopsAtTheEnd(t *testing.T) {
 // An empty batch yields nothing at all — SaveResults skips CopyFrom entirely
 // in that case, which is what makes "clear this structure" work.
 func TestCommissionResultCopySourceHandlesAnEmptyBatch(t *testing.T) {
-	src := newCommissionResultCopySource(uuid.New(), "primary", nil)
+	src := newCommissionResultCopySource(uuid.New(), uuid.New(), "primary", nil)
 	if src.Next() {
 		t.Fatal("an empty batch should yield no rows")
 	}
@@ -124,7 +123,7 @@ func TestScanCommissionResultsRefusesNonFiniteText(t *testing.T) {
 	pool := pgContainer.NewPool(t)
 	ctx := context.Background()
 	for _, text := range []string{"NaN", "Infinity", "-Infinity"} {
-		rows, err := pool.Query(ctx, `SELECT 1::bigint, $1::uuid, 'primary'::text, $2::uuid, $3::numeric::text, '{"v":1}'::jsonb`, uuid.New(), uuid.New(), text)
+		rows, err := pool.Query(ctx, `SELECT 1::bigint, $1::uuid, $1::uuid, 'primary'::text, $2::uuid, $3::numeric::text, '{"v":1}'::jsonb`, uuid.New(), uuid.New(), text)
 		if err != nil {
 			t.Fatalf("query: %v", err)
 		}
@@ -163,29 +162,10 @@ func TestPostgresCreateRun_APeriodIDTooLongForAnIndexIsRefusedAfterOneAttempt(t 
 	_, err = rand.NewChaCha8([32]byte{}).Read(raw)
 	require.NoError(t, err)
 
-	_, err = NewPostgresCommissionRunStore(pool).CreateRun(context.Background(), base64.RawStdEncoding.EncodeToString(raw), validHash)
+	_, err = NewPostgresCommissionRunStore(pool).CreateRun(context.Background(), base64.RawStdEncoding.EncodeToString(raw), runWith(validHash))
 
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, err, &pgErr)
 	assert.Equal(t, "54000", pgErr.Code, "SQLSTATE of the refusal")
 	assert.Equal(t, 1, inserts.sent, "inserts sent")
-}
-
-func TestIsActiveRunConflict_NeedsTheCodeAndTheIndexName(t *testing.T) {
-	cases := map[string]struct {
-		code, constraint string
-		want             bool
-	}{
-		"a duplicate active period":                {"23505", "commission_runs_active_period_idx", true},
-		"a value too large for the active index":   {"54000", "commission_runs_active_period_idx", false},
-		"a value too large for the id-period key":  {"54000", "commission_runs_id_period_id_key", false},
-		"a duplicate of another key on this table": {"23505", "commission_runs_id_period_id_key", false},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			err := fmt.Errorf("insert: %w", &pgconn.PgError{Code: tc.code, ConstraintName: tc.constraint})
-
-			assert.Equal(t, tc.want, isActiveRunConflict(err))
-		})
-	}
 }

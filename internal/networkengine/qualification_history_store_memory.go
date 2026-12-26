@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 )
 
 // Compile-time check.
@@ -21,26 +22,44 @@ type memQualKey struct {
 // MemoryQualificationHistoryStore is an in-memory QualificationHistoryStore for tests.
 // Safe for concurrent reads; SaveResult takes a write lock.
 type MemoryQualificationHistoryStore struct {
-	mu   sync.RWMutex
-	rows map[memQualKey]QualificationHistoryRow
+	mu         sync.RWMutex
+	rows       map[memQualKey]QualificationHistoryRow
+	structures map[string]rankedStructures // by period
 }
 
 // NewMemoryQualificationHistoryStore returns an empty in-memory store.
 func NewMemoryQualificationHistoryStore() *MemoryQualificationHistoryStore {
-	return &MemoryQualificationHistoryStore{rows: map[memQualKey]QualificationHistoryRow{}}
+	return &MemoryQualificationHistoryStore{
+		rows:       map[memQualKey]QualificationHistoryRow{},
+		structures: map[string]rankedStructures{},
+	}
 }
 
-// SaveResult replaces all rows for periodID with entries.
-func (s *MemoryQualificationHistoryStore) SaveResult(ctx context.Context, periodID string, entries []QualificationHistoryEntry) error {
+// SaveResult replaces the period's rows and records its structures.
+func (s *MemoryQualificationHistoryStore) SaveResult(ctx context.Context, periodID string, evaluation RankEvaluation) error {
 	if periodID == "" {
 		return fmt.Errorf("save qualification history: period_id must be non-empty")
+	}
+	if err := checkRankStructures(evaluation.Structures); err != nil {
+		return fmt.Errorf("save qualification history: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("save qualification history: %w", err)
 	}
 
-	seen := make(map[uuid.UUID]struct{}, len(entries))
-	for _, e := range entries {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	ranked := false
+	for k := range s.rows {
+		ranked = ranked || k.PeriodID == periodID
+	}
+	if err := checkSameRankStructures(periodID, ranked, s.structures[periodID], evaluation); err != nil {
+		return fmt.Errorf("save qualification history: %w", err)
+	}
+
+	seen := make(map[uuid.UUID]struct{}, len(evaluation.Entries))
+	for _, e := range evaluation.Entries {
 		if (e.Rank == nil) != (e.Ordinal == nil) {
 			return fmt.Errorf("save qualification history: rank and ordinal must both be set or both be nil (user %s)", e.UserID)
 		}
@@ -53,8 +72,14 @@ func (s *MemoryQualificationHistoryStore) SaveResult(ctx context.Context, period
 		seen[e.UserID] = struct{}{}
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	recorded := rankedStructures{}
+	for id, saved := range s.structures[periodID].uses().SavedIDs() {
+		recorded[id] = rankedStructure{SavedID: saved}
+	}
+	for id, saved := range evaluation.Structures.savedIDs() {
+		recorded[id] = rankedStructure{SavedID: saved, InLatest: true}
+	}
+	s.structures[periodID] = recorded
 
 	// BR5: complete replacement — drop all prior rows for this period.
 	for k := range s.rows {
@@ -64,7 +89,7 @@ func (s *MemoryQualificationHistoryStore) SaveResult(ctx context.Context, period
 	}
 
 	now := time.Now().Round(0).Truncate(time.Microsecond)
-	for _, e := range entries {
+	for _, e := range evaluation.Entries {
 		s.rows[memQualKey{PeriodID: periodID, UserID: e.UserID}] = QualificationHistoryRow{
 			PeriodID:    periodID,
 			UserID:      e.UserID,
@@ -74,6 +99,22 @@ func (s *MemoryQualificationHistoryStore) SaveResult(ctx context.Context, period
 		}
 	}
 	return nil
+}
+
+// GetStructures returns the structures that periodID's latest evaluation used.
+func (s *MemoryQualificationHistoryStore) GetStructures(_ context.Context, periodID string) (map[config.PlanStructureID]uuid.UUID, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.structures[periodID].latest(), nil
+}
+
+// LastUses returns the last use of each plan structure in periodID's evaluations.
+func (s *MemoryQualificationHistoryStore) LastUses(_ context.Context, periodID string) (StructureUses, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.structures[periodID].uses(), nil
 }
 
 // GetByPeriod returns every distributor's evaluated rank for periodID,

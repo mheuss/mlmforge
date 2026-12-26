@@ -19,8 +19,30 @@ import (
 var linkNames = map[string][]string{
 	"NewResolvedStructures": {"resolved_structures.go", "structure_resolver.go"},
 	"byPlanID":              {"resolved_structures.go"},
+	"forRun":                {"structure_resolver.go"},
 	"NewStructureLink":      {"structure_link_store.go", "structure_link_store_memory.go", "structure_link_store_postgres.go", "structure_linker.go"},
 	"LinkReplacement":       {"structure_link_store.go", "structure_link_store_memory.go", "structure_link_store_postgres.go", "structure_linker.go"},
+}
+
+// setFields gives the guarded field that an unkeyed literal of each type fills.
+var setFields = map[string]string{"ResolvedStructures": "byPlanID", "RunSet": "forRun"}
+
+// guardedName returns the name that n uses, or an empty string. RunSet{x} uses
+// forRun without naming it. The inner literal of []RunSet{{x}} is not seen.
+func guardedName(n ast.Node) string {
+	switch n := n.(type) {
+	case *ast.Ident:
+		return n.Name
+	case *ast.CompositeLit:
+		of, named := n.Type.(*ast.Ident)
+		if !named || len(n.Elts) == 0 {
+			return ""
+		}
+		if _, keyed := n.Elts[0].(*ast.KeyValueExpr); !keyed {
+			return setFields[of.Name]
+		}
+	}
+	return ""
 }
 
 // findLinkNames returns "path:line: name" for each guarded name that a non-test
@@ -30,19 +52,16 @@ func findLinkNames(root string) (found []string, used map[string][]string, err e
 	used = map[string][]string{}
 	err = walkModuleGoFiles(root, func(rel string, fset *token.FileSet, file *ast.File) error {
 		ast.Inspect(file, func(n ast.Node) bool {
-			id, ok := n.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			allowed, guarded := linkNames[id.Name]
+			uses := guardedName(n)
+			allowed, guarded := linkNames[uses]
 			if !guarded {
 				return true
 			}
 			name, inPackage := strings.CutPrefix(rel, writerPackageDir+"/")
 			if !inPackage || !slices.Contains(allowed, name) {
-				found = append(found, fmt.Sprintf("%s:%d: %s", rel, fset.Position(id.Pos()).Line, id.Name))
-			} else if !slices.Contains(used[id.Name], name) {
-				used[id.Name] = append(used[id.Name], name)
+				found = append(found, fmt.Sprintf("%s:%d: %s", rel, fset.Position(n.Pos()).Line, uses))
+			} else if !slices.Contains(used[uses], name) {
+				used[uses] = append(used[uses], name)
 			}
 			return true
 		})
@@ -63,6 +82,10 @@ func TestFindLinkNames_NamesEachUseOutsideItsFiles(t *testing.T) {
 var set, _ = NewResolvedStructures()
 
 var bypass = ResolvedStructures{byPlanID: nil}
+
+var unkeyed = ResolvedStructures{nil}
+
+var allowed = RunSet{set}
 `)
 	write(writerPackageDir+"/run.go", `package networkengine
 
@@ -70,6 +93,10 @@ var bypass = ResolvedStructures{byPlanID: nil}
 var build = NewResolvedStructures
 
 func f(s StructureLinkStore) { s.Link(ctx, NewStructureLink{}) }
+
+var partial = RunSet{r.Linked()}
+
+var empty = RunSet{}
 `)
 	write("cmd/tool/main.go", `package main
 
@@ -90,9 +117,11 @@ func main() {
 		"cmd/tool/structure_resolver.go:3: NewResolvedStructures",
 		"internal/networkengine/run.go:4: NewResolvedStructures",
 		"internal/networkengine/run.go:6: NewStructureLink",
+		"internal/networkengine/run.go:8: forRun",
 		"internal/networkengine/structure_resolver.go:5: byPlanID",
+		"internal/networkengine/structure_resolver.go:7: byPlanID",
 	}, found)
-	assert.Equal(t, map[string][]string{"NewResolvedStructures": {"structure_resolver.go"}}, used)
+	assert.Equal(t, map[string][]string{"NewResolvedStructures": {"structure_resolver.go"}, "forRun": {"structure_resolver.go"}}, used)
 }
 
 func TestOnlyTheListedFilesUseTheLinkNames(t *testing.T) {

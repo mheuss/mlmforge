@@ -1,13 +1,16 @@
 package networkengine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 )
 
 // Compile-time check.
@@ -23,18 +26,20 @@ var _ CommissionRunStore = (*MemoryCommissionRunStore)(nil)
 // The shared suite asserts the two implementations behave identically, so
 // anything an index or a constraint enforces there has to be enforced here.
 type MemoryCommissionRunStore struct {
-	mu      sync.RWMutex
-	runs    map[uuid.UUID]*CommissionRun
-	results map[uuid.UUID][]CommissionResult // by run id, kept in id order
-	nextID  int64
+	mu         sync.RWMutex
+	runs       map[uuid.UUID]*CommissionRun
+	structures map[uuid.UUID][]RunStructure     // by run id
+	results    map[uuid.UUID][]CommissionResult // by run id, kept in id order
+	nextID     int64
 }
 
 // NewMemoryCommissionRunStore returns an empty in-memory store.
 func NewMemoryCommissionRunStore() *MemoryCommissionRunStore {
 	return &MemoryCommissionRunStore{
-		runs:    map[uuid.UUID]*CommissionRun{},
-		results: map[uuid.UUID][]CommissionResult{},
-		nextID:  1,
+		runs:       map[uuid.UUID]*CommissionRun{},
+		structures: map[uuid.UUID][]RunStructure{},
+		results:    map[uuid.UUID][]CommissionResult{},
+		nextID:     1,
 	}
 }
 
@@ -48,36 +53,70 @@ func (s *MemoryCommissionRunStore) activeRunLocked(periodID string) *CommissionR
 	return nil
 }
 
-func (s *MemoryCommissionRunStore) CreateRun(_ context.Context, periodID, planHash string) (uuid.UUID, error) {
-	if err := validateRunInput(periodID, planHash); err != nil {
+func (s *MemoryCommissionRunStore) CreateRun(_ context.Context, periodID string, in RunInputs) (uuid.UUID, error) {
+	if err := validateRunInput(periodID, in.PlanHash); err != nil {
+		return uuid.Nil, err
+	}
+	rows, err := runStructureRows(in)
+	if err != nil {
 		return uuid.Nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.createRunLocked(periodID, planHash)
-}
-
-// createRunLocked mirrors the partial unique index on
-// (period_id) WHERE status <> 'voided'. Callers hold the lock.
-func (s *MemoryCommissionRunStore) createRunLocked(periodID, planHash string) (uuid.UUID, error) {
 	if existing := s.activeRunLocked(periodID); existing != nil {
 		return uuid.Nil, &LiveRunExistsError{PeriodID: periodID, ExistingRunID: existing.ID}
 	}
+	if err := s.checkLastUsesLocked(periodID, in); err != nil {
+		return uuid.Nil, err
+	}
+	return s.createRunLocked(periodID, in.PlanHash, rows), nil
+}
+
+// checkLastUsesLocked compares in with the period's earlier runs, unless in
+// accepts changes. The caller must hold the lock.
+func (s *MemoryCommissionRunStore) checkLastUsesLocked(periodID string, in RunInputs) error {
+	latest := s.newestRunLocked(func(r *CommissionRun) bool { return r.PeriodID == periodID })
+	if latest == nil || in.AcceptChangedStructures {
+		return nil
+	}
+	uses := s.lastUsesLocked(periodID)
+	return checkSameStructures(periodID, latest.ID, !uses.inRun(latest.ID), uses, in.Structures.Resolved())
+}
+
+// lastUsesLocked reads the period's runs, newest first. The caller must hold the
+// lock.
+func (s *MemoryCommissionRunStore) lastUsesLocked(periodID string) StructureUses {
+	var runs []*CommissionRun
+	for _, r := range s.runs {
+		if r.PeriodID == periodID {
+			runs = append(runs, r)
+		}
+	}
+	slices.SortFunc(runs, func(a, b *CommissionRun) int { return cmp.Compare(b.RunNumber, a.RunNumber) })
+	uses := StructureUses{}
+	for _, r := range runs {
+		uses.addOlder(r.ID, s.structures[r.ID]...)
+	}
+	return uses
+}
+
+// createRunLocked stores a new run. The caller must hold the lock and must first
+// check that the period has no active run.
+func (s *MemoryCommissionRunStore) createRunLocked(periodID, planHash string, rows []RunStructure) uuid.UUID {
 	id := uuid.New()
+	s.structures[id] = rows
 	s.runs[id] = &CommissionRun{
 		ID:        id,
+		RunNumber: int64(len(s.runs)) + 1,
 		PeriodID:  periodID,
 		PlanHash:  planHash,
 		Status:    RunStatusRunning,
 		StartedAt: time.Now(),
 	}
-	return id, nil
+	return id
 }
 
 func (s *MemoryCommissionRunStore) CompleteRun(_ context.Context, runID uuid.UUID, carryForward json.RawMessage) error {
-	if err := validateCarryForward(carryForward); err != nil {
-		return err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -87,6 +126,11 @@ func (s *MemoryCommissionRunStore) CompleteRun(_ context.Context, runID uuid.UUI
 	}
 	if run.Status != RunStatusRunning {
 		return &RunNotRunningError{RunID: runID, Status: run.Status}
+	}
+	if len(carryForward) > 0 {
+		if err := checkCarriedByRun(runID, s.structures[runID], carryForward); err != nil {
+			return err
+		}
 	}
 	now := time.Now()
 	run.Status = RunStatusComplete
@@ -124,16 +168,17 @@ func (s *MemoryCommissionRunStore) voidRunLocked(runID uuid.UUID) error {
 
 // ReplaceRun voids the old run and opens its replacement under one lock,
 // matching the Postgres store's single transaction.
-func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.UUID, planHash string) (uuid.UUID, error) {
+func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.UUID, in RunInputs) (uuid.UUID, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Hash first, matching the Postgres store, which must validate before
-	// opening its transaction. Checking status first here would make
-	// ReplaceRun(unknownID, badHash) return RunNotFoundError in memory and a
-	// hash error against Postgres — a divergence the suite's single-variable
-	// cases cannot see.
-	if err := validatePlanHashOnly(planHash); err != nil {
+	// Inputs first. Checking status first would report a missing or voided run
+	// ahead of a bad input.
+	if err := validatePlanHashOnly(in.PlanHash); err != nil {
+		return uuid.Nil, err
+	}
+	rows, err := runStructureRows(in)
+	if err != nil {
 		return uuid.Nil, err
 	}
 
@@ -153,24 +198,20 @@ func (s *MemoryCommissionRunStore) ReplaceRun(_ context.Context, oldRunID uuid.U
 			Allowed: []CommissionRunStatus{RunStatusRunning, RunStatusComplete},
 		}
 	}
-	// period_id is inherited from the run being replaced rather than supplied
-	// by the caller, so only the hash needed checking and that already
-	// happened above — before anything could mutate, so a bad hash cannot
-	// leave the old run voided with no replacement.
+	// The period comes from the old run. The inputs are checked above, before
+	// anything changes, so bad inputs cannot leave the old run voided with no
+	// replacement.
 	periodID := old.PeriodID
+
+	if err := s.checkLastUsesLocked(periodID, in); err != nil {
+		return uuid.Nil, err
+	}
 
 	// Void first: the replacement cannot exist alongside a non-voided run.
 	if err := s.voidRunLocked(oldRunID); err != nil {
 		return uuid.Nil, err
 	}
-	// Cannot fail: the void above just freed the period, and nothing else can
-	// take it while this call holds the lock. If that invariant ever breaks,
-	// the old run is left voided with no replacement — the Postgres store
-	// gets atomicity here from its transaction, which this cannot match.
-	newID, err := s.createRunLocked(periodID, planHash)
-	if err != nil {
-		return uuid.Nil, err
-	}
+	newID := s.createRunLocked(periodID, in.PlanHash, rows)
 	// Link only once the replacement exists, mirroring the foreign key.
 	// This is the only place SupersededBy is ever written, which is what
 	// keeps the same-period rule enforceable in one spot.
@@ -201,6 +242,66 @@ func (s *MemoryCommissionRunStore) GetActiveRun(_ context.Context, periodID stri
 	return copyRun(run), nil
 }
 
+func (s *MemoryCommissionRunStore) LatestRun(_ context.Context, periodID string) (*CommissionRun, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	latest := s.newestRunLocked(func(r *CommissionRun) bool { return r.PeriodID == periodID })
+	if latest == nil {
+		return nil, nil
+	}
+	return copyRun(latest), nil
+}
+
+// newestRunLocked returns the matching run with the highest number, or nil.
+// The caller must hold the lock.
+func (s *MemoryCommissionRunStore) newestRunLocked(match func(*CommissionRun) bool) *CommissionRun {
+	var newest *CommissionRun
+	for _, r := range s.runs {
+		if match(r) && (newest == nil || r.RunNumber > newest.RunNumber) {
+			newest = r
+		}
+	}
+	return newest
+}
+
+func (s *MemoryCommissionRunStore) LastUses(_ context.Context, periodID string) (StructureUses, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.lastUsesLocked(periodID), nil
+}
+
+func (s *MemoryCommissionRunStore) GetRunStructures(_ context.Context, runID uuid.UUID) ([]RunStructure, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, ok := s.runs[runID]; !ok {
+		return nil, &RunNotFoundError{RunID: runID}
+	}
+	return copyRunStructures(s.structures[runID]), nil
+}
+
+func (s *MemoryCommissionRunStore) NameMoves(_ context.Context, runID uuid.UUID) ([]NameMove, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	run, ok := s.runs[runID]
+	if !ok {
+		return nil, &RunNotFoundError{RunID: runID}
+	}
+	before := s.newestRunLocked(func(r *CommissionRun) bool {
+		return r.PeriodID == run.PeriodID && r.RunNumber < run.RunNumber
+	})
+	if before == nil {
+		before = s.newestRunLocked(func(r *CommissionRun) bool { return r.RunNumber < run.RunNumber })
+	}
+	if before == nil {
+		return nil, nil
+	}
+	return nameMoves(before.ID, s.structures[before.ID], s.structures[runID]), nil
+}
+
 // copyRun returns a caller-owned copy. The struct copy alone is not enough:
 // every reference field would stay aliased to store state, letting a caller
 // write through a returned value and silently change what the store hands
@@ -228,14 +329,14 @@ func copyRun(run *CommissionRun) *CommissionRun {
 	return &cp
 }
 
-// SaveResults replaces every row for (runID, structure). Rows keep insertion
+// SaveResults replaces every row for (runID, planID). Rows keep insertion
 // order within the slice, and ids increase monotonically, matching the
 // Postgres BIGSERIAL and ORDER BY id contract.
-func (s *MemoryCommissionRunStore) SaveResults(_ context.Context, runID uuid.UUID, structure string, results []CommissionResultInput) error {
+func (s *MemoryCommissionRunStore) SaveResults(_ context.Context, runID uuid.UUID, planID config.PlanStructureID, results []CommissionResultInput) error {
 	// Validate the whole batch before touching storage, so one bad row cannot
 	// leave the good ones half-written. Postgres gets this from its
 	// transaction.
-	if err := validateResultInputs(structure, results); err != nil {
+	if err := validateResultInputs(planID, results); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -248,21 +349,26 @@ func (s *MemoryCommissionRunStore) SaveResults(_ context.Context, runID uuid.UUI
 	if run.Status != RunStatusRunning {
 		return &RunNotRunningError{RunID: runID, Status: run.Status}
 	}
+	name, err := structureForResults(runID, s.structures[runID], planID)
+	if err != nil {
+		return err
+	}
 
 	// Drop this structure's prior rows, keeping every other structure.
 	kept := make([]CommissionResult, 0, len(s.results[runID]))
 	for _, r := range s.results[runID] {
-		if r.Structure != structure {
+		if r.PlanStructureID != planID {
 			kept = append(kept, r)
 		}
 	}
 	for _, in := range results {
 		kept = append(kept, CommissionResult{
-			ID:           s.nextID,
-			RunID:        runID,
-			Structure:    structure,
-			EarnerID:     in.EarnerID,
-			DollarAmount: in.DollarAmount,
+			ID:              s.nextID,
+			RunID:           runID,
+			PlanStructureID: planID,
+			Structure:       name,
+			EarnerID:        in.EarnerID,
+			DollarAmount:    in.DollarAmount,
 			// Clone: the caller keeps its slice, and Postgres copies the
 			// bytes on write. Storing the caller's array would let a later
 			// mutation rewrite persisted state.

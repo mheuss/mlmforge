@@ -5,10 +5,7 @@ import (
 	"fmt"
 )
 
-const (
-	boardPlanType          = "board_plan"
-	defaultMaxCascadeDepth = 10
-)
+const defaultMaxCascadeDepth = 10
 
 // BoardPlanSettings are the settings a plan gives one board plan structure.
 type BoardPlanSettings struct {
@@ -28,8 +25,8 @@ func (p *CompensationPlan) BoardPlanSettings(id PlanStructureID) (BoardPlanSetti
 		if s.ID != id {
 			continue
 		}
-		if s.Type != boardPlanType {
-			return BoardPlanSettings{}, fmt.Errorf("plan structure %s has type %q, not %q", id, s.Type, boardPlanType)
+		if s.Type != "board_plan" {
+			return BoardPlanSettings{}, fmt.Errorf("plan structure %s has type %q, not \"board_plan\"", id, s.Type)
 		}
 		c, ok := s.resolvedCommission.(*BoardPlanCommission)
 		if !ok || s.Structure == nil {

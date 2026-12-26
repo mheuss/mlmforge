@@ -462,7 +462,7 @@ func derefSchema(t *testing.T, schema map[string]any, node any) any {
 func toInt(t *testing.T, v any) int64 {
 	t.Helper()
 	f, ok := v.(float64)
-	require.True(t, ok, "schema maximum is %T, not a JSON number", v)
+	require.True(t, ok, "schema value is %T, not a JSON number", v)
 	return int64(f)
 }
 

@@ -15,7 +15,8 @@ use crate::tree::unilevel::UnilevelTree;
 /// One stream's people, each linked to the person above and the person below.
 #[derive(Debug)]
 pub struct Line {
-    /// Returning this tree or one of its nodes would let a caller read a depth.
+    /// The depths in here go out of date when a person leaves. Returning this
+    /// tree or one of its nodes would let a caller read them.
     tree: UnilevelTree,
     /// Set when this line was read with a depth that was not counted from the top.
     read_fault: Option<SnapshotConsistencyError>,
@@ -155,7 +156,6 @@ impl Line {
         let j = &mut journal.0;
         let arena = self.tree.arena_mut();
         let above = last.map(|user| arena.index[&user]);
-        let depth = above.map_or(0, |slot| arena.node(slot).depth + 1);
         let seat = j.alloc(
             arena,
             Node {
@@ -164,7 +164,7 @@ impl Line {
                 children: Vec::new(),
                 sponsor: above,
                 sponsored: Vec::new(),
-                depth,
+                depth: 0,
                 enrolled_at,
             },
         );
@@ -199,12 +199,6 @@ impl Line {
             let node = j.node_mut(arena, slot);
             node.parent = above;
             node.sponsor = above;
-        }
-        let mut next = below;
-        while let Some(slot) = next {
-            let node = j.node_mut(arena, slot);
-            node.depth -= 1;
-            next = node.children.first().copied();
         }
         let neighbors = Neighbors {
             above: above.map(|slot| arena.node(slot).user_id),
@@ -363,5 +357,20 @@ mod tests {
         line.close_gap(&mut journal, u(5));
 
         assert_eq!(line.checked().map(drop), refused);
+    }
+
+    #[test]
+    fn a_leave_records_only_the_leaver_and_the_people_next_to_them() {
+        let mut line = line_of(50);
+        for (leaver, slots) in [(1, vec![0, 1]), (25, vec![23, 24, 25]), (50, vec![48, 49])] {
+            let mut journal = line.start_journal();
+
+            line.close_gap(&mut journal, u(leaver));
+
+            let mut recorded: Vec<usize> = journal.0.recorded_nodes().map(|slot| slot.0).collect();
+            recorded.sort_unstable();
+            assert_eq!(recorded, slots, "person {leaver}");
+            line.restore(journal);
+        }
     }
 }

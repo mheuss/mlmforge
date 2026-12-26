@@ -138,8 +138,8 @@ func TestRankDriver_EvaluatePeriod_BuildsAxisAndPersists(t *testing.T) {
 	uidA := mustParseUUID(t, userA)
 
 	store := NewMemoryQualificationHistoryStore()
-	require.NoError(t, store.SaveResult(ctx, "2026-05", []QualificationHistoryEntry{{UserID: uidA, Rank: strPtr("Director"), Ordinal: u16Ptr(3)}}))
-	require.NoError(t, store.SaveResult(ctx, "2026-04", []QualificationHistoryEntry{{UserID: uidA, Rank: strPtr("Director"), Ordinal: u16Ptr(3)}}))
+	require.NoError(t, store.SaveResult(ctx, "2026-05", RankEvaluation{Entries: []QualificationHistoryEntry{{UserID: uidA, Rank: strPtr("Director"), Ordinal: u16Ptr(3)}}}))
+	require.NoError(t, store.SaveResult(ctx, "2026-04", RankEvaluation{Entries: []QualificationHistoryEntry{{UserID: uidA, Rank: strPtr("Director"), Ordinal: u16Ptr(3)}}}))
 
 	mock := &mockTransport{response: json.RawMessage(fmt.Sprintf(`{"ranks":{"%s":{"kind":"qualified","rank":"Director","ordinal":3}}}`, userA))}
 	client := newEngineClientWithTransport(mock)
@@ -342,11 +342,11 @@ type failOnPeriodStore struct {
 	failPeriod string
 }
 
-func (s *failOnPeriodStore) SaveResult(ctx context.Context, periodID string, entries []QualificationHistoryEntry) error {
+func (s *failOnPeriodStore) SaveResult(ctx context.Context, periodID string, e RankEvaluation) error {
 	if periodID == s.failPeriod {
 		return fmt.Errorf("boom")
 	}
-	return s.QualificationHistoryStore.SaveResult(ctx, periodID, entries)
+	return s.QualificationHistoryStore.SaveResult(ctx, periodID, e)
 }
 
 // qualifiedDirectorInputs builds a single active distributor whose engine

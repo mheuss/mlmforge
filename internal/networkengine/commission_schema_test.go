@@ -267,12 +267,7 @@ func TestCommissionRunsSchema(t *testing.T) {
 	})
 }
 
-// GetActiveRun's WHERE clause duplicates this index predicate, and QueryRow
-// silently takes the first row of whatever comes back. If HEU-506's
-// multi-tenant scoping changes the index without changing that query,
-// GetActiveRun starts picking an arbitrary row instead of failing. The index
-// name is already pinned indirectly — rename it and isActiveRunConflict stops
-// matching — but nothing pinned the predicate.
+// A period has at most one run that is not voided.
 func TestCommissionRunsActivePeriodIndex(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("postgres container unavailable")
@@ -288,21 +283,20 @@ func TestCommissionRunsActivePeriodIndex(t *testing.T) {
 		t.Fatalf("read index definition: %v", err)
 	}
 	if !strings.Contains(def, "UNIQUE") {
-		t.Errorf("index must be UNIQUE to arbitrate CreateRun, got: %s", def)
+		t.Errorf("want a UNIQUE index, got: %s", def)
 	}
 	if !strings.Contains(def, "(period_id)") {
 		t.Errorf("index must key on period_id alone, got: %s", def)
 	}
 	if !strings.Contains(def, "status <> 'voided'") {
-		t.Errorf("index predicate must match GetActiveRun's WHERE clause, got: %s", def)
+		t.Errorf("want an index on runs that are not voided, got: %s", def)
 	}
 }
 
 // GetResults and GetLiveResults both read WHERE run_id = $1 ORDER BY id ASC.
 // Without an index leading on run_id and carrying id, Postgres walks the
 // whole primary key index and filters, so the cost scales with total table
-// size rather than with the run being read. Rows are never deleted here, so
-// that gap only widens.
+// size rather than with the run being read.
 func TestCommissionResultsRunIndex(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("postgres container unavailable")
@@ -337,8 +331,13 @@ func TestCommissionResultsSchema(t *testing.T) {
 	}
 
 	const insert = `INSERT INTO commission_results
-		(run_id, structure, earner_id, dollar_amount, detail)
-		VALUES ($1, $2, $3, $4, $5)`
+		(run_id, structure, earner_id, dollar_amount, detail, plan_structure_id)
+		VALUES ($1, $2, $3, $4, $5, '5a000000-0000-4000-8000-000000000001')`
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO commission_run_structures (run_id, plan_structure_id, name, saved_structure_id, saved_kind)
+		 VALUES ($1, '5a000000-0000-4000-8000-000000000001', 'primary', gen_random_uuid(), 'board')`, runID); err != nil {
+		t.Fatalf("seed run structure: %v", err)
+	}
 
 	// Negatives are legal. Clawbacks are the reason, and the finite-range
 	// CHECK narrows this column's domain, so a future tightening to
@@ -381,6 +380,13 @@ func TestCommissionResultsSchema(t *testing.T) {
 		if _, err := pool.Exec(ctx, insert, runID, "", uuid.New(), "1.0", `{"v":1}`); err == nil {
 			t.Fatal("expected CHECK to reject an empty structure")
 		}
+	})
+
+	t.Run("a result for a structure the run did not record is rejected", func(t *testing.T) {
+		_, err := pool.Exec(ctx, `INSERT INTO commission_results
+			(run_id, structure, earner_id, dollar_amount, detail, plan_structure_id)
+			VALUES ($1, 'primary', $2, 1, '{"v":1}', $2)`, runID, uuid.New())
+		refusedBy(t, err, "commission_results_run_structure_fkey")
 	})
 
 	t.Run("a result with no run is rejected", func(t *testing.T) {

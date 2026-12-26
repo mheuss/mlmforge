@@ -9002,6 +9002,108 @@ fn plan_with_two_ranked_structures(group_volume: f64) -> serde_json::Value {
     plan
 }
 
+/// A distributor count requirement at `min_rank`.
+fn count_of(min_rank: &str) -> serde_json::Value {
+    serde_json::json!({
+        "count": 1, "min_rank": min_rank, "search_mode": "any_level",
+        "search_depth": null, "total_count": 0, "min_leg_group_volume": 0.0
+    })
+}
+
+/// Leg requirements for a leg holding `min_rank`.
+fn legs_with(min_rank: &str) -> serde_json::Value {
+    serde_json::json!([
+        {"count": 1, "predicate": {"type": "contains_rank", "min_rank": min_rank}}
+    ])
+}
+
+#[test]
+fn load_plan_refuses_an_unknown_min_rank_in_either_entry_order() {
+    for swapped in [false, true] {
+        for (field, value, path) in [
+            ("distributor_count", count_of("ghost"), "distributor_count"),
+            (
+                "leg_quality",
+                legs_with("ghost"),
+                "leg_quality[0].predicate",
+            ),
+        ] {
+            let mut plan = plan_with_two_ranked_structures(0.0);
+            let entries = &mut plan["ranks"][1]["qualification"]["structures"];
+            entries[1][field] = value;
+            if swapped {
+                entries.as_array_mut().unwrap().swap(0, 1);
+            }
+            assert_eq!(
+                load_plan_refusal(&plan.to_string()),
+                (
+                    "INVALID_PLAN".to_string(),
+                    format!(
+                        "plan failed validation: ranks: rank 'silver' structure 'Other' \
+                         {path}.min_rank references undefined rank 'ghost'"
+                    )
+                ),
+                "{field}, swapped: {swapped}"
+            );
+        }
+    }
+}
+
+#[test]
+fn load_plan_refuses_an_unknown_threshold_rank() {
+    for (gate, value) in [
+        (
+            "window",
+            serde_json::json!({"threshold_rank": "ghost", "qualifying_periods": 2, "window_periods": 3}),
+        ),
+        (
+            "tenure",
+            serde_json::json!({"threshold_rank": "ghost", "periods": 2}),
+        ),
+    ] {
+        let mut plan = plan_with_two_ranked_structures(0.0);
+        plan["ranks"][1]["qualification"][gate] = value;
+        assert_eq!(
+            load_plan_refusal(&plan.to_string()),
+            (
+                "INVALID_PLAN".to_string(),
+                format!(
+                    "plan failed validation: ranks: rank 'silver' {gate}.threshold_rank \
+                     references undefined rank 'ghost'"
+                )
+            )
+        );
+    }
+}
+
+#[test]
+fn load_plan_refuses_a_min_rank_that_is_not_lower() {
+    for (name, ordinal) in [("silver", 2), ("gold", 3)] {
+        for (field, value, path) in [
+            ("distributor_count", count_of(name), "distributor_count"),
+            ("leg_quality", legs_with(name), "leg_quality[0].predicate"),
+        ] {
+            let mut plan = plan_with_two_ranked_structures(0.0);
+            let mut gold = plan["ranks"][1].clone();
+            gold["name"] = "gold".into();
+            gold["ordinal"] = 3.into();
+            plan["ranks"].as_array_mut().unwrap().push(gold);
+            plan["ranks"][1]["qualification"]["structures"][1][field] = value;
+            assert_eq!(
+                load_plan_refusal(&plan.to_string()),
+                (
+                    "INVALID_PLAN".to_string(),
+                    format!(
+                        "plan failed validation: ranks: rank 'silver' structure 'Other' \
+                         {path}.min_rank '{name}' has ordinal {ordinal}; it must be lower than \
+                         the rank's own, 2"
+                    )
+                )
+            );
+        }
+    }
+}
+
 #[test]
 fn evaluate_ranks_reads_one_tree_for_two_ranked_structures() {
     for (on_test, on_other, rank) in [

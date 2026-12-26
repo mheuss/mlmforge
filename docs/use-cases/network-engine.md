@@ -56,6 +56,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-050: Giving a plan structure a permanent identity](#uc-net-050-giving-a-plan-structure-a-permanent-identity)
 - [UC-NET-051: Planning a streamline change in Go](#uc-net-051-planning-a-streamline-change-in-go)
 - [UC-NET-053: Linking a plan structure to its saved tree](#uc-net-053-linking-a-plan-structure-to-its-saved-tree)
+- [UC-NET-054: Deciding what to do with volume carried on another tree](#uc-net-054-deciding-what-to-do-with-volume-carried-on-another-tree)
 - [UC-NET-055: Saving a streamline and its changes](#uc-net-055-saving-a-streamline-and-its-changes)
 - [UC-NET-056: Saving a new kind of structure](#uc-net-056-saving-a-new-kind-of-structure)
 
@@ -228,7 +229,7 @@ result, err := client.EvaluateRanks(ctx, structures, networkengine.EvaluateRanks
 - The predicate only inspects the user's own primitives (use a simpler top-down pass)
 - The result needs to depend on ancestors' evaluations (no current predicate reads upward, so the pattern does not serve this today — but the fixpoint `already` map does hold ancestor ranks, so downward-only walking is a predicate convention, not a loop limitation)
 
-**Notes:** The ladder-ascent semantics inside `evaluate_distributor` start at the lowest rank without evaluating it. They then iterate every higher rank in ascending ordinal and pick the highest passing one. A failed rank does NOT short-circuit. Higher ranks may still pass and be selected. This handles ladder gaps where a distributor satisfies rank N+1 but not rank N (e.g., missing a required product unique to N). The plan schema refuses an empty `min_rank` with `schema_violation`. For callers that skip the schema, `validateDistributorCountFields` in `rules.go` refuses it. That leaves `UnknownMinRank` on an empty `min_rank` as defense in depth.
+**Notes:** The ladder-ascent semantics inside `evaluate_distributor` start at the lowest rank without evaluating it. They then iterate every higher rank in ascending ordinal and pick the highest passing one. A failed rank does NOT short-circuit. Higher ranks may still pass and be selected. This handles ladder gaps where a distributor satisfies rank N+1 but not rank N (e.g., missing a required product unique to N). The plan schema refuses an empty `min_rank` with `schema_violation`. For callers that skip the schema, `validateDistributorCountFields` in `rules.go` refuses it. The engine's `load_plan` refuses it too. That leaves `UnknownMinRank` on an empty `min_rank` as defense in depth.
 
 The worker handler registers tree navigators only for structures that a rank above the lowest names in its `qualification.structures`. A distributor in none of those trees is not evaluated and holds the lowest rank. [Design rationale 026](../../content/design-rationale/026-bottom-up-rank-evaluation.md) covers a distributor in some of them and not others. The network-engine development note "Rank Evaluation: Empty `qualification.structures`" covers what that means for tests.
 
@@ -259,7 +260,7 @@ Every member of those trees must have an entry in `distributors`. `evaluate_rank
 - A rank criterion is about the shape of individual legs, not the flat downline total
 - The criterion is "at least N legs that each satisfy a per-leg condition"
 
-**Notes:** `ContainsRank` reads each node's evaluated rank from the `already` map, so it depends on UC-NET-005's fixpoint rank evaluation having populated that map. An empty `leg_quality` is an exact no-op. It makes no tree calls, which preserves pre-feature behaviour (BR5). `ContainsRank`'s `min_rank` is validated in the Go layer (`validateRanks` in `rules.go`) for an undefined or non-lower-ordinal reference. `node_matches` raises `UnknownMinRank` as defense in depth. `capped_gv_meets` counts each frontline leg's CV toward group volume up to the structure's per-leg cap. It adds personal volume uncapped (HEU-960). A fraction cap is the exact decimal product of the fraction and `group_volume`, resolved to a fixed cap once per `evaluate_ranks` (HEU-966).
+**Notes:** `ContainsRank` reads each node's evaluated rank from the `already` map, so it depends on UC-NET-005's fixpoint rank evaluation having populated that map. An empty `leg_quality` is an exact no-op. It makes no tree calls, which preserves pre-feature behavior (BR5). Go validation and the engine's `load_plan` both refuse a `ContainsRank` `min_rank` that is undefined or not below its own rank. `node_matches` raises `UnknownMinRank` as defense in depth. `capped_gv_meets` counts each frontline leg's CV toward group volume up to the structure's per-leg cap. It adds personal volume uncapped (HEU-960). A fraction cap is the exact decimal product of the fraction and `group_volume`, resolved to a fixed cap once per `evaluate_ranks` (HEU-966).
 
 ---
 
@@ -357,7 +358,7 @@ result, err := client.EvaluateRanks(ctx, structures, req,
     networkengine.WithPersistence("2026-05", store))
 ```
 
-**Notes:** `period_id` is opaque and compared in byte order. The Postgres column pins this with `COLLATE "C"`. Callers must zero-pad so widths sort correctly. Missing rows mean "not evaluated". Rows with `rank IS NULL` hold an Unranked result, which the engine returns only for a plan with no ranks (HEU-761). On store-write failure the engine result is still returned alongside a wrapped error (NFR4: prior period rows survive). The `qualificationHistoryCopySource` is the reference adapter for future bulk-write callers in this codebase. HEU-516 added `GetByUsersAndPeriodRange`, a batched read that returns a distributor set's rows across a period range in one index-served query.
+**Notes:** The store also records the saved structure that each plan structure used. A new evaluation on another one is refused, unless the call passes `AcceptingChangedStructures()` (MLM-774). So is one with structures, when the period has ranks and its latest evaluation recorded none. "The recorded structures" in `docs/development/network-engine.md` says how to rank a period again on the structures it used. `period_id` is opaque and compared in byte order. The Postgres column pins this with `COLLATE "C"`. Callers must zero-pad so widths sort correctly. Missing rows mean "not evaluated". Rows with `rank IS NULL` hold an Unranked result, which the engine returns only for a plan with no ranks (HEU-761). On store-write failure the engine result is still returned alongside a wrapped error (NFR4: prior period rows survive). The `qualificationHistoryCopySource` is the reference adapter for future bulk-write callers in this codebase. HEU-516 added `GetByUsersAndPeriodRange`, a batched read that returns a distributor set's rows across a period range in one index-served query.
 
 ---
 
@@ -386,7 +387,7 @@ res, _ := client.EvaluateRanks(ctx, structures, networkengine.EvaluateRanksReque
 - A rank gate depends on prior-period achieved rank, not just the current snapshot.
 - The gate is "N of the last M" (windowed) or "X consecutive" (tenure).
 
-**Notes:** A missing history key or an Unranked (`null`) period both count as below-threshold (BR6). An insufficient axis (shorter than the window) fails the gate (BR5). The threshold rank may be equal or higher ordinal than the current rank — unlike `min_rank`, there is no lower-only rule. Validation (N>=1, M>=1, N<=M, threshold existence) lives in Go `validateRanks`; `MaxHistoryDepth` sizes the axis. The fail-loud empty-axis guard (`TimeGateWithoutHistory`, BR9) is engine-side because the Go client has no plan. Builds on UC-NET-008 (persistence). The periodic driver that generates `period_id`s is HEU-501. `BuildHistoryWindow`'s fetch is now a single bounded `GetByUsersAndPeriodRange` over the requested distributors and axis range (HEU-516), replacing the original per-period `GetByPeriod` fan-out, which fetched every distributor's row for each period and discarded all but the requested distributors'.
+**Notes:** A missing history key or an Unranked (`null`) period both count as below-threshold (BR6). An insufficient axis (shorter than the window) fails the gate (BR5). The threshold rank may be equal or higher ordinal than the current rank — unlike `min_rank`, there is no lower-only rule. Validation (N>=1, M>=1, N<=M, threshold existence) lives in Go `validateRanks`. The engine's `load_plan` also checks threshold existence. `MaxHistoryDepth` sizes the axis. The fail-loud empty-axis guard (`TimeGateWithoutHistory`, BR9) is engine-side because the Go client has no plan. Builds on UC-NET-008 (persistence). The periodic driver that generates `period_id`s is HEU-501. `BuildHistoryWindow`'s fetch is now a single bounded `GetByUsersAndPeriodRange` over the requested distributors and axis range (HEU-516), replacing the original per-period `GetByPeriod` fan-out, which fetched every distributor's row for each period and discarded all but the requested distributors'.
 
 ---
 
@@ -414,7 +415,7 @@ _ = driver.Backfill(ctx, structures, from, to)
 - You need to populate or backfill `qualification_history` so windowed/tenure gates have an axis to read.
 - You need ordered, sortable `period_id`s from a plan's period config.
 
-**Notes:** The driver normalizes nil `distributors`/`volume_sources`/`active_products` to `{}`/`[]` before the engine call. Since HEU-626 the engine reads an explicit `null` as empty on all three, so that normalization is belt and braces rather than a requirement — it only ever bound Go callers, and a non-Go client sending `null` is now fine (see UC-NET-017 and `docs/development/network-engine.md`). A no-gate plan (depth 0) sends no history axis. `Backfill` is fail-stop: the first failing period stops the run and is named; earlier periods stay persisted and re-running replaces them (full-replacement `SaveResult`), so retry is safe. Evaluating a period before the plan's start is rejected (BR9). Single-plan/context assumption: `qualification_history` PK is `(period_id, user_id)` with no plan/tenant scope (multi-plan scoping is HEU-506). Builds on UC-NET-008 (persistence) and UC-NET-009 (gates).
+**Notes:** `EvaluatePeriod` and `Backfill` refuse a period that was ranked on another saved structure, unless the call passes `AcceptingChangedStructures()`. UC-NET-008 has the other case and the way to use the old structures. The driver normalizes nil `distributors`/`volume_sources`/`active_products` to `{}`/`[]` before the engine call. Since HEU-626 the engine reads an explicit `null` as empty on all three, so that normalization is belt and braces rather than a requirement — it only ever bound Go callers, and a non-Go client sending `null` is now fine (see UC-NET-017 and `docs/development/network-engine.md`). A no-gate plan (depth 0) sends no history axis. `Backfill` is fail-stop. The first failing period stops the run and is named. Earlier periods stay persisted. Re-running replaces them (full-replacement `SaveResult`). A retry with the same structures is safe. Evaluating a period before the plan's start is rejected (BR9). Single-plan/context assumption: `qualification_history` PK is `(period_id, user_id)` with no plan/tenant scope (multi-plan scoping is HEU-506). Builds on UC-NET-008 (persistence) and UC-NET-009 (gates).
 
 ---
 
@@ -523,18 +524,24 @@ if _, err := orderBySponsor(treeID, nodes); err != nil {
 
 **Problem:** A batch job produces up to a million rows per period. The rows must be an audit record retained for years, a re-run must not destroy the prior one, and readers must never see a half-written batch. Holding a million-row write inside one transaction readers can see is not viable.
 
-**Solution:** Split the run's *status* from its *rows*. A `commission_runs` row carries mutable status (`running` → `complete` → `voided`) and `superseded_by`; `commission_results` rows carry `run_id`. Completion is the visibility flip: `GetLiveResults` returns rows only for a completed, non-voided run, so the bulk write happens against a `running` run outside any replacement transaction and becomes visible atomically via one status update. Re-running calls `ReplaceRun`, which voids the old run and opens its replacement in one transaction — lock, void, insert, link, in that order, because the partial unique index forbids inserting before the void and the foreign key forbids linking before the insert. Writes replace per `(run_id, structure)`, so a retry after an uncertain commit leaves one copy.
+**Solution:** Split the run's *status* from its *rows*. A `commission_runs` row carries mutable status (`running` → `complete` → `voided`) and `superseded_by`; `commission_results` rows carry `run_id`. Completion is the visibility flip: `GetLiveResults` returns rows only for a completed, non-voided run, so the bulk write happens against a `running` run outside any replacement transaction and becomes visible atomically via one status update. Re-running calls `ReplaceRun`, which voids the old run and opens its replacement in one transaction — lock, void, insert, link, in that order, because the partial unique index forbids inserting before the void and the foreign key forbids linking before the insert. Writes replace per `(run_id, plan_structure_id)`, so a retry after an uncertain commit leaves one copy. A run also records which saved structure served each plan structure (UC-NET-053). A rerun on another saved structure is refused until the caller accepts it.
 
 **Usage:**
 ```go
 store := networkengine.NewPostgresCommissionRunStore(pool)
-runID, _ := store.CreateRun(ctx, "2026-01", planHash)   // planHash from networkengine.PlanHash
-_ = store.SaveResults(ctx, runID, "unilevel", rows)     // invisible so far
-_ = store.CompleteRun(ctx, runID, carryForward)         // now live
+in := networkengine.RunInputs{
+    PlanHash:   planHash, // from networkengine.PlanHash
+    Structures: set,      // from PlanResolution.ForRun
+    Carry:      carry,    // from networkengine.PlanCarry
+}
+runID, _ := store.CreateRun(ctx, "2026-01", in)
+_ = store.SaveResults(ctx, runID, teamBonusID, rows) // invisible so far
+_ = store.CompleteRun(ctx, runID, carryForward)      // now live
 live, _ := store.GetLiveResults(ctx, "2026-01")
 
 // Re-run the period. The old run is voided, not deleted, and keeps its results.
-newID, _ := store.ReplaceRun(ctx, runID, newPlanHash)
+// again is a RunInputs whose set comes from ResolveRecorded (UC-NET-053).
+newID, _ := store.ReplaceRun(ctx, runID, again)
 ```
 
 **When to use this pattern:**
@@ -542,7 +549,7 @@ newID, _ := store.ReplaceRun(ctx, runID, newPlanHash)
 - Results that must be superseded without being destroyed.
 - A re-run whose partial output must never be visible.
 
-**Notes:** One active run per period comes from a partial unique index on `(period_id) WHERE status <> 'voided'`. The same-period rule for `superseded_by` is a composite foreign key against `UNIQUE (id, period_id)` — it does not need a trigger. Voiding preserves `completed_at` and `carry_forward`, which is why the completion CHECK is one-directional: a biconditional would make complete → voided impossible without erasing the audit fact the row exists to hold. Audit timestamps use `clock_timestamp()`, not `now()`, which is stamped at BEGIN and can predate a lock wait. Both implementations run one shared behavioral suite; see `docs/development/postgres-stores.md` for the Go/Postgres seams that suite exists to catch. HEU-576 built a second one, `runTreeStoreSuite` in `internal/networkengine/tree_store_suite_test.go`. The shared-suite rule for every memory/Postgres store pair is in the "Pair the implementations through one suite" section of `docs/development/postgres-stores.md`. The store has no production caller until HEU-592. HEU-595 adds `ListRuns` for walking the supersede chain, and HEU-596 owns the read-path paging contract.
+**Notes:** One active run per period comes from a period lock and a check. A partial unique index on `(period_id) WHERE status <> 'voided'` backs them up. The same-period rule for `superseded_by` is a composite foreign key against `UNIQUE (id, period_id)` — it does not need a trigger. Voiding preserves `completed_at` and `carry_forward`, which is why the completion CHECK is one-directional: a biconditional would make complete → voided impossible without erasing the audit fact the row exists to hold. Audit timestamps use `clock_timestamp()`, not `now()`, which is stamped at BEGIN and can predate a lock wait. Both implementations run one shared behavioral suite; see `docs/development/postgres-stores.md` for the Go/Postgres seams that suite exists to catch. HEU-576 built a second one, `runTreeStoreSuite` in `internal/networkengine/tree_store_suite_test.go`. The shared-suite rule for every memory/Postgres store pair is in the "Pair the implementations through one suite" section of `docs/development/postgres-stores.md`. The store has no production caller until HEU-592. HEU-595 adds `ListRuns` for walking the supersede chain, and HEU-596 owns the read-path paging contract.
 
 ---
 
@@ -1784,7 +1791,7 @@ structures:
 **Notes:**
 - The set comes from the stored links. UC-NET-053 shows how. The worker cannot tell whether a tree belongs to a plan structure.
 - `PLAN_STRUCTURE_NOT_FOUND` means the loaded plan does not have the ID, or has it under another type. `STRUCTURE_NOT_FOUND` means the worker does not hold the structure. `board_calculate_commissions` does not need a held board and never returns it.
-- Nothing compares IDs between versions of a plan yet. Saved results and carried volume still use the structure's name.
+- Saved results and carried volume are keyed by the ID (UC-NET-015, UC-NET-054). `NameMoves` lists each name that has another ID than in the run before.
 - Keep the `id` in a rename and in a new version of the plan. A different plan started from a copy needs a new `id` for every structure.
 
 ### UC-NET-051: Planning a streamline change in Go
@@ -1854,7 +1861,7 @@ if _, err := driver.EvaluatePeriod(ctx, resolved.Linked(), asOf); err != nil {
 	return err
 }
 
-// A pay run needs every structure.
+// A commission run needs every structure.
 structures, err := resolved.ForRun()
 var missing *networkengine.UnresolvedStructuresError
 if errors.As(err, &missing) {
@@ -1863,7 +1870,7 @@ if errors.As(err, &missing) {
 if err != nil {
 	return err
 }
-result, err := client.CalculateUnilevel(ctx, structures, teamBonusID, req)
+result, err := client.CalculateUnilevel(ctx, structures.Resolved(), teamBonusID, req)
 if err != nil {
 	return err
 }
@@ -1871,17 +1878,58 @@ return savePay(result) // the caller's own step
 ```
 
 **Notes:**
-- **A pay run never uses `Linked()`.** It can leave out a structure. A run that skips the missing entries pays the rest and reports no error.
+- **A commission run never uses `Linked()`.** It can leave out a structure. A run that skips the missing entries pays the rest and reports no error. `RunInputs` takes only what `ForRun` returns.
+- A rerun passes `SavedIDs()` of the run store's `LastUses` to `ResolveRecorded`, to get the saved structures that the period's earlier runs used. "What A Commission Run Records" in `docs/development/network-engine.md` has every step.
 - The worker must already hold the plan and every tree a call reads. `Resolve` loads neither.
 - A rename keeps the link, because the plan structure's `id` stays. A structure with a new `id` has no link, even when it takes an old name.
 - Two plans that share an `id` share its link. Give a copied plan new IDs (UC-NET-050).
 - `Link` answers a repeat with the link that is there. It refuses another saved tree with a `*LinkExistsError`.
 - `ReplaceLink` needs the UUID it expects to replace. Read a `*LinkChangedError` before asking again. Someone else may have replaced the link.
 - The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
-- Nothing checks carried volume or an earlier run against a replaced link yet (MLM-774).
+- A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure. UC-NET-054 covers carried volume.
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
 - `StructureLinker` cannot link streamlines or boards yet.
 - Related: UC-NET-050.
+
+---
+
+### UC-NET-054: Deciding what to do with volume carried on another tree
+
+**Added:** Unreleased (MLM-774)
+**Files:** `internal/networkengine/carry_plan.go`, `internal/networkengine/commission_carry_forward.go`, `internal/networkengine/run_structures.go`
+
+**Problem:** A binary structure carries unmatched volume into the next period. That volume belongs to positions in one tree. When the plan structure moves to another tree, the engine drops what the new tree does not hold and reports nothing.
+
+**Solution:** Each carried entry names the saved structure it was earned on. `PlanCarry` compares that with the one the run will use. When they differ and a position holds volume, it returns a `*CarryChoiceNeededError` until the caller passes a choice that is allowed. `drop` always is. `keep` needs the run to use a binary tree. The run saves the choice and the volume it did not use.
+
+**Usage:**
+```go
+// earlier is the active run of the period before. Its status is complete.
+carried, err := networkengine.ParseCarryForward(earlier.CarryForward)
+if err != nil {
+	return err
+}
+carry, err := networkengine.PlanCarry(networkengine.CarryInputs{
+	Carried: carried, Structures: set, Choices: choices, Held: positions,
+})
+var needed *networkengine.CarryChoiceNeededError
+if errors.As(err, &needed) {
+	return askForChoices(needed.Undecided) // the caller's own step
+}
+if err != nil {
+	return err
+}
+req.CarryForward = carry.Use(teamBonusID)
+```
+
+**Notes:**
+- Pass the same `CarryPlan` to `CreateRun` or `ReplaceRun`. They refuse one that was planned for another set.
+- `Held` maps a saved structure to its node UUIDs. `keep` needs the one the run will use. **Give the full list.** Volume of a position that is not in it goes unused. No error says so.
+- A rename needs no choice. A new `id` with an old name gets no volume. When the plan no longer has the old `id`, volume carried on it needs a `drop`.
+- A record in version 1 is refused. It is keyed by name.
+- Related: UC-NET-015, UC-NET-053.
+
+---
 
 ### UC-NET-055: Saving a streamline and its changes
 
@@ -1927,6 +1975,8 @@ if result.ProjectionErr != nil {
 - Streamline events give no notices.
 - No command calls the writer yet.
 - Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-056.
+
+---
 
 ### UC-NET-056: Saving a new kind of structure
 

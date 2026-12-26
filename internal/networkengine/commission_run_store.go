@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
@@ -27,7 +28,9 @@ const (
 
 // CommissionRun is the read shape for one run.
 type CommissionRun struct {
-	ID           uuid.UUID
+	ID uuid.UUID
+	// RunNumber is higher than that of every run created before this one.
+	RunNumber    int64
 	PeriodID     string
 	PlanHash     string
 	Status       CommissionRunStatus
@@ -38,10 +41,9 @@ type CommissionRun struct {
 	SupersededBy *uuid.UUID
 }
 
-// CommissionResultInput is the write shape for one earning. RunID and
-// Structure come from the SaveResults call rather than from each element, so
-// there is no mismatch case to define. ID is omitted because the database
-// assigns it and pgx.CopyFrom cannot return generated values.
+// CommissionResultInput is the write shape for one earning. ID is omitted
+// because the database assigns it and pgx.CopyFrom cannot return generated
+// values.
 type CommissionResultInput struct {
 	EarnerID     uuid.UUID
 	DollarAmount dec.Amount
@@ -51,8 +53,10 @@ type CommissionResultInput struct {
 // CommissionResult is the read shape for one persisted earning. DollarAmount
 // is an exact decimal read from NUMERIC text.
 type CommissionResult struct {
-	ID           int64
-	RunID        uuid.UUID
+	ID              int64
+	RunID           uuid.UUID
+	PlanStructureID config.PlanStructureID
+	// Structure is the name that the run recorded for the plan structure.
 	Structure    string
 	EarnerID     uuid.UUID
 	DollarAmount dec.Amount
@@ -77,13 +81,19 @@ type CommissionResult struct {
 // Context cancellation is honored by the Postgres implementation, because pgx
 // honors it. The memory implementation does no I/O and does not check ctx.
 // Callers must not rely on a memory-store call observing cancellation.
+//
+// A call that changes a run can wait for another call on the same period.
 type CommissionRunStore interface {
-	// CreateRun opens a new run for periodID. Returns *LiveRunExistsError,
-	// carrying the existing run's ID, when a non-voided run already exists
-	// for that period.
-	CreateRun(ctx context.Context, periodID, planHash string) (uuid.UUID, error)
+	// CreateRun opens a new run for periodID and records the structures it
+	// uses. Returns *LiveRunExistsError, carrying the existing run's ID, when a
+	// non-voided run already exists for that period. Otherwise it returns
+	// *StructuresChangedError when a plan structure would use another saved
+	// structure than in the last run of the period that used it, voided or not,
+	// and in does not accept that. A latest run that recorded no structures
+	// counts as changed.
+	CreateRun(ctx context.Context, periodID string, in RunInputs) (uuid.UUID, error)
 
-	// SaveResults replaces every row for (runID, structure) with results.
+	// SaveResults replaces every row for (runID, planID) with results.
 	// Calling it twice for the same pair leaves one copy, which is what makes
 	// a retry after an uncertain commit safe. Different structures accumulate
 	// independently under one run.
@@ -92,8 +102,10 @@ type CommissionRunStore interface {
 	// none, which is how a structure that earned nothing is recorded.
 	//
 	// Returns *RunNotFoundError when the run does not exist, and
-	// *RunNotRunningError when it exists but is not running.
-	SaveResults(ctx context.Context, runID uuid.UUID, structure string,
+	// *RunNotRunningError when it exists but is not running. Refuses a plan
+	// structure that the run did not record, or recorded only for its dropped
+	// volume.
+	SaveResults(ctx context.Context, runID uuid.UUID, planID config.PlanStructureID,
 		results []CommissionResultInput) error
 
 	// CompleteRun marks the run complete and records the carry-forward it
@@ -107,30 +119,30 @@ type CommissionRunStore interface {
 	// non-nil one is sent as an empty payload that fails the jsonb insert.
 	//
 	// Returns *RunNotFoundError when the run does not exist, and
-	// *RunNotRunningError when it exists but is not running.
+	// *RunNotRunningError when it exists but is not running. Otherwise refuses a
+	// carryForward that ParseCarryForward cannot read. Also refuses an entry in
+	// four cases. The run did not use the plan structure. The run used another
+	// saved structure for it. The saved structure is not a binary tree. The run
+	// recorded another name for the plan structure.
 	CompleteRun(ctx context.Context, runID uuid.UUID, carryForward json.RawMessage) error
 
 	// VoidRun voids a run without a replacement. Valid from running or
 	// complete. This is how a run left running by a crash is cleared.
 	//
-	// It does not set superseded_by. Only ReplaceRun does, inside the
-	// transaction where it already holds the old run's row lock and has read
-	// its period_id. That is the one place the same-period rule can be
-	// enforced without taking a second lock, so exposing the link here would
-	// be a path around the check with no caller needing it.
+	// It does not set superseded_by.
 	//
 	// Returns *RunNotFoundError when the run does not exist. Voiding an
 	// already-voided run is a no-op returning nil, so a retry is safe.
 	VoidRun(ctx context.Context, runID uuid.UUID) error
 
 	// ReplaceRun voids oldRunID and opens its replacement for the same period
-	// in one transaction. This is ADR-013 scenario 2. Valid when oldRunID is
-	// running or complete.
+	// in one transaction, with the structures the replacement uses. This is
+	// ADR-013 scenario 2. Valid when oldRunID is running or complete.
 	//
 	// Returns *RunNotFoundError when oldRunID does not exist, and
 	// *RunNotRunningError with Allowed set to {running, complete} when it is
-	// already voided.
-	ReplaceRun(ctx context.Context, oldRunID uuid.UUID, planHash string) (uuid.UUID, error)
+	// already voided. Otherwise it compares structures as CreateRun does.
+	ReplaceRun(ctx context.Context, oldRunID uuid.UUID, in RunInputs) (uuid.UUID, error)
 
 	// GetRun returns one run, or *RunNotFoundError.
 	GetRun(ctx context.Context, runID uuid.UUID) (*CommissionRun, error)
@@ -139,6 +151,25 @@ type CommissionRunStore interface {
 	// or (nil, nil) when there is none. Operators use it to find a run left
 	// running by a crash.
 	GetActiveRun(ctx context.Context, periodID string) (*CommissionRun, error)
+
+	// LatestRun returns the run created last for the period, voided or not, or
+	// (nil, nil) when there is none.
+	LatestRun(ctx context.Context, periodID string) (*CommissionRun, error)
+
+	// LastUses returns the last use of each plan structure in the period's
+	// commission runs, voided or not. It is empty when no run used any.
+	LastUses(ctx context.Context, periodID string) (StructureUses, error)
+
+	// GetRunStructures returns what a run recorded for each plan structure, in
+	// plan structure ID order, or *RunNotFoundError.
+	GetRunStructures(ctx context.Context, runID uuid.UUID) ([]RunStructure, error)
+
+	// NameMoves returns, in name order, each structure name that has another
+	// plan structure ID in runID than in the run before it, or
+	// *RunNotFoundError. The run before is the last one created earlier for the
+	// period, voided or not, or for any period when runID is the period's
+	// first. A structure recorded only for its dropped volume is left out.
+	NameMoves(ctx context.Context, runID uuid.UUID) ([]NameMove, error)
 
 	// GetResults returns one run's results ordered by id ascending,
 	// regardless of the run's status. A voided run's rows stay readable, which
@@ -222,8 +253,8 @@ func validateRunInput(periodID, planHash string) error {
 	if periodID == "" {
 		return fmt.Errorf("commission run: period_id must be non-empty")
 	}
-	// Same reason as the structure check below: TEXT cannot hold a NUL byte
-	// or invalid UTF-8, and Postgres rejects both with SQLSTATE 22021.
+	// TEXT cannot hold a NUL byte or invalid UTF-8, and Postgres rejects both
+	// with SQLSTATE 22021.
 	// period_id is caller-supplied, so without this the memory store accepts
 	// a period the real store cannot write. plan_hash needs no equivalent —
 	// its regex already excludes everything but lowercase hex.
@@ -267,9 +298,7 @@ func validatePlanHashOnly(planHash string) error {
 //     during decoding, so it is indistinguishable afterward from a legitimate
 //     U+FFFD in the input.
 //
-// Neither is reachable from the values this package writes today, which are
-// built from UUIDs, numbers, and fixed enum strings. A caller putting
-// free-form text into Detail or CarryForward would meet them as a
+// A caller putting free-form text into Detail would meet them as a
 // Postgres-only insert failure.
 //
 // PlanHash is a third caller with a different reason: it needs "is this one
@@ -339,22 +368,14 @@ func validateCarryForward(cf json.RawMessage) error {
 		return nil
 	}
 	if err := checkJSONObject(cf); err != nil {
-		return fmt.Errorf("commission run: carry_forward must be a JSON object: %w", err)
+		return fmt.Errorf("carry_forward must be a JSON object: %w", err)
 	}
 	return nil
 }
 
-func validateResultInputs(structure string, results []CommissionResultInput) error {
-	if structure == "" {
-		return fmt.Errorf("commission results: structure must be non-empty")
-	}
-	// Postgres refuses a NUL byte in TEXT outright ("invalid byte sequence for
-	// encoding UTF8"), and invalid UTF-8 the same way. Structure names come
-	// from plan config, where the schema constrains them only to minLength 1,
-	// so this is reachable. Without it the memory store accepts a name the
-	// real store cannot write.
-	if problem := platform.TextProblem(structure); problem != "" {
-		return fmt.Errorf("commission results: structure %q %s", structure, problem)
+func validateResultInputs(planID config.PlanStructureID, results []CommissionResultInput) error {
+	if _, err := planStructureUUID(planID); err != nil {
+		return fmt.Errorf("commission results: %w", err)
 	}
 	for i, r := range results {
 		if r.EarnerID == uuid.Nil {

@@ -555,7 +555,8 @@ func (c *EngineClient) CalculateBinaryPairing(ctx context.Context, structures Re
 // By default the call is stateless (current behavior). Passing
 // WithPersistence(periodID, store) causes the result to be persisted to
 // the supplied QualificationHistoryStore as a complete replacement of any
-// prior result for periodID, in one transaction.
+// prior result for periodID. The structures are recorded with it, in one
+// transaction.
 //
 // Error contract:
 //   - Engine failure: returns (nil, error).
@@ -565,6 +566,9 @@ func (c *EngineClient) CalculateBinaryPairing(ctx context.Context, structures Re
 //     The caller has the engine result and can decide whether to retry the
 //     store write. NFR4 guarantees no half-replaced data — the prior
 //     period rows are intact.
+//   - Engine success, store refuses changed or unrecorded structures: returns
+//     (result, error wrapping *StructuresChangedError). No write is made.
+//     AcceptingChangedStructures in opts turns the refusal off.
 //   - WithPersistence with empty periodID or nil store: returns (result,
 //     wrapped error). No write attempted.
 func (c *EngineClient) EvaluateRanks(
@@ -597,7 +601,8 @@ func (c *EngineClient) EvaluateRanks(
 	if err != nil {
 		return &r, fmt.Errorf("evaluate_ranks: build history entries: %w", err)
 	}
-	if err := cfg.persistStore.SaveResult(ctx, cfg.persistPeriodID, entries); err != nil {
+	evaluation := RankEvaluation{Entries: entries, Structures: structures, AcceptChangedStructures: cfg.acceptChangedStructures}
+	if err := cfg.persistStore.SaveResult(ctx, cfg.persistPeriodID, evaluation); err != nil {
 		return &r, fmt.Errorf("evaluate_ranks succeeded but history save failed: %w", err)
 	}
 	return &r, nil
@@ -609,10 +614,19 @@ type EvaluateRanksOption interface {
 }
 
 type evaluateRanksConfig struct {
-	persistRequested bool
-	persistPeriodID  string
-	persistStore     QualificationHistoryStore
+	persistRequested        bool
+	persistPeriodID         string
+	persistStore            QualificationHistoryStore
+	acceptChangedStructures bool
 }
+
+// AcceptingChangedStructures lets a persisted evaluation replace one that used
+// other saved structures.
+func AcceptingChangedStructures() EvaluateRanksOption { return acceptChangedOption{} }
+
+type acceptChangedOption struct{}
+
+func (acceptChangedOption) apply(c *evaluateRanksConfig) { c.acceptChangedStructures = true }
 
 // WithPersistence directs EvaluateRanks to persist the result to store
 // under periodID after a successful evaluation. periodID must be non-empty

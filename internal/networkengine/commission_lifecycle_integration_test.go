@@ -28,18 +28,18 @@ func TestCommissionLifecycleEndToEnd(t *testing.T) {
 	earner := uuid.New()
 
 	// --- First run for the period ---
-	firstID, err := store.CreateRun(ctx, "2026-01", validHash)
+	firstID, err := store.CreateRun(ctx, "2026-01", runWith(validHash))
 	if err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
 	t.Logf("run 1 opened: %s", firstID)
 
-	if err := store.SaveResults(ctx, firstID, "unilevel", []CommissionResultInput{
+	if err := store.SaveResults(ctx, firstID, planIDOf("unilevel"), []CommissionResultInput{
 		{EarnerID: earner, DollarAmount: dec.MustParse("100"), Detail: []byte(`{"v":1,"level":1,"rate":0.05}`)},
 	}); err != nil {
 		t.Fatalf("SaveResults unilevel: %v", err)
 	}
-	if err := store.SaveResults(ctx, firstID, "binary", []CommissionResultInput{
+	if err := store.SaveResults(ctx, firstID, planIDOf("binary"), []CommissionResultInput{
 		{EarnerID: earner, DollarAmount: dec.MustParse("50"), Detail: []byte(`{"v":1,"ratio":1.0,"capped":false}`)},
 	}); err != nil {
 		t.Fatalf("SaveResults binary: %v", err)
@@ -63,8 +63,7 @@ func TestCommissionLifecycleEndToEnd(t *testing.T) {
 		t.Fatalf("mid-run stored rows = %d, want 2; invisibility must mean hidden, not absent", len(staged))
 	}
 
-	carry := []byte(`{"v":1,"structures":{"binary":{"kind":"binary_legs"}}}`)
-	if err := store.CompleteRun(ctx, firstID, carry); err != nil {
+	if err := store.CompleteRun(ctx, firstID, carriedByRunWith(t)); err != nil {
 		t.Fatalf("CompleteRun: %v", err)
 	}
 
@@ -93,7 +92,7 @@ func TestCommissionLifecycleEndToEnd(t *testing.T) {
 	t.Logf("run 1 complete: %d live results totalling %v", len(live), total)
 
 	// --- Re-run the same period with a changed plan ---
-	secondID, err := store.ReplaceRun(ctx, firstID, otherHash)
+	secondID, err := store.ReplaceRun(ctx, firstID, runWith(otherHash))
 	if err != nil {
 		t.Fatalf("ReplaceRun: %v", err)
 	}
@@ -112,7 +111,7 @@ func TestCommissionLifecycleEndToEnd(t *testing.T) {
 		t.Fatalf("replacement PeriodID = %q, want the period it replaced", fresh.PeriodID)
 	}
 
-	if err := store.SaveResults(ctx, secondID, "unilevel", []CommissionResultInput{
+	if err := store.SaveResults(ctx, secondID, planIDOf("unilevel"), []CommissionResultInput{
 		{EarnerID: earner, DollarAmount: dec.MustParse("120"), Detail: []byte(`{"v":1,"level":1,"rate":0.06}`)},
 	}); err != nil {
 		t.Fatalf("SaveResults on replacement: %v", err)
@@ -151,20 +150,15 @@ func TestCommissionLifecycleEndToEnd(t *testing.T) {
 	// Parsed, not just non-empty. A store that replaced the carry-forward
 	// with {} on void would satisfy a length check while having erased the
 	// thing the check claims to protect.
-	var carryBack struct {
-		V          int `json:"v"`
-		Structures struct {
-			Binary struct {
-				Kind string `json:"kind"`
-			} `json:"binary"`
-		} `json:"structures"`
+	carryBack, err := ParseCarryForward(old.CarryForward)
+	if err != nil {
+		t.Fatalf("the voided run's carry-forward is not readable: %v", err)
 	}
-	if err := json.Unmarshal(old.CarryForward, &carryBack); err != nil {
-		t.Fatalf("the voided run's carry-forward is not readable JSON: %v", err)
+	carried, err := ParseCarryForward(carriedByRunWith(t))
+	if err != nil {
+		t.Fatalf("ParseCarryForward: %v", err)
 	}
-	if carryBack.V != 1 || carryBack.Structures.Binary.Kind != "binary_legs" {
-		t.Fatalf("voiding altered the old run's carry-forward: %s", old.CarryForward)
-	}
+	assertSameCarryForward(t, carryBack, carried)
 	// The old run also keeps its own plan identity, so a dispute can say
 	// which plan produced the superseded numbers.
 	if old.PlanHash != validHash {

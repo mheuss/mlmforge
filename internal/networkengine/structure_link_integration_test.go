@@ -38,7 +38,7 @@ func TestStructureLinks_PayAndRankRequestsNameTheLinkedTree(t *testing.T) {
 	require.NoError(t, err)
 
 	pay := &mockTransport{response: json.RawMessage(`{"earnings":[],"walks":[],"plan":{"name":"Test","version":2,"hash":"sha256:00"}}`)}
-	_, err = newEngineClientWithTransport(pay).CalculateUnilevel(ctx, set, firstPlanID, CalculateUnilevelRequest{})
+	_, err = newEngineClientWithTransport(pay).CalculateUnilevel(ctx, set.Resolved(), firstPlanID, CalculateUnilevelRequest{})
 	require.NoError(t, err)
 	var paid struct {
 		Structure       string `json:"structure"`

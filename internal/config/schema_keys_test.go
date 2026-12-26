@@ -76,7 +76,7 @@ func TestTheSameBadLevelKeyInTwoStructuresGivesTwoPaths(t *testing.T) {
 	assert.Equal(t, []string{"/structures/0/commission/rate_table/Associate", "/structures/1/commission/rate_table/Associate"}, paths)
 }
 
-func TestABadKeyInATableReachedWithoutARefNamesIt(t *testing.T) {
+func TestABadKeyInAnInlineTableNamesIt(t *testing.T) {
 	cases := []struct {
 		name, file, old, new, path string
 	}{
@@ -120,8 +120,8 @@ func TestManyBadLevelKeysCostOneWalk(t *testing.T) {
 
 	one, many := visitsFor(1), visitsFor(2000)
 
-	// A walk per key would cost about 2000 times one walk. One walk for all
-	// keys adds only the visits to the table's own 2000 new entries.
+	// A walk per key would cost about 2000 walks of the whole plan. One walk
+	// for all keys adds only the visits to the table's 2000 new entries.
 	assert.Less(t, many, one+uint64(20*2000), "one walk: %d visits; 2000 keys: %d visits", one, many)
 	assert.Less(t, many, 20*one, "one walk: %d visits; 2000 keys: %d visits", one, many)
 }

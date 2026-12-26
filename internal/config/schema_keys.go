@@ -60,8 +60,10 @@ func newKeyLocator(refused []refusedKey) *keyLocator {
 //
 // It follows every branch of allOf, anyOf and oneOf, and both then and else,
 // whether or not that branch applied. A key can be placed in an object that
-// only a branch that did not apply would constrain. That needs the same key,
-// refused by the same propertyNames schema, in a second object.
+// only a branch that did not apply would constrain. In the plan schema that
+// needs the same key, refused by the same propertyNames schema, in a second
+// object. The walk does not follow unevaluatedProperties, unevaluatedItems,
+// $dynamicRef or contains, which the plan schema does not use.
 func (l *keyLocator) locate(sch *jsonschema.Schema, doc any) *keyLocator {
 	l.walk(sch, doc, nil)
 	return l

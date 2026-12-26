@@ -924,9 +924,6 @@ func unstorableEvents() []unstorableEvent {
 	withMetadata := func(metadata json.RawMessage) NewEvent {
 		return NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{}`), Metadata: metadata}
 	}
-	withClaim := func(key string) NewEvent {
-		return NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(`{}`), ClaimKey: key}
-	}
 	return []unstorableEvent{
 		{"a Payload that is not JSON", "order-abc", event("OrderCreated", `{`), "index 0 has Payload that encoding/json refused: unexpected end of JSON input (offset 1)"},
 		{"an empty non-nil Payload", "order-abc", NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage{}}, "index 0 has Payload that is empty"},
@@ -948,11 +945,16 @@ func unstorableEvents() []unstorableEvent {
 		{"a NUL escape in Metadata", "order-abc", withMetadata(json.RawMessage(`{"a":"\u0000"}`)), `index 0 has Metadata that holds a \u0000 escape at byte 6`},
 		{"a NUL in Type", "order-abc", event("Order\x00Created", `{}`), `index 0 has Type "Order\x00Created", which holds a NUL byte`},
 		{"a Type that is not UTF-8", "order-abc", event("Order\xffCreated", `{}`), `index 0 has Type "Order\xffCreated", which is not valid UTF-8`},
-		{"a NUL in ClaimKey", "order-abc", withClaim("structure:\x00"), `index 0 has ClaimKey "structure:\x00", which holds a NUL byte`},
-		{"a ClaimKey that is not UTF-8", "order-abc", withClaim("structure:\xff"), `index 0 has ClaimKey "structure:\xff", which is not valid UTF-8`},
-		{"a ClaimKey over the limit", "order-abc", withClaim(strings.Repeat("k", 256)), "which is 256 bytes, over the limit of 255"},
 		{"a NUL in the stream name", "order-a\x00b", event("OrderCreated", `{}`), `invalid stream name: "order-a\x00b" holds a NUL byte`},
 		{"a stream name that is not UTF-8", "order-a\xffb", event("OrderCreated", `{}`), `invalid stream name: "order-a\xffb" is not valid UTF-8`},
+	}
+}
+
+// unstorableClaimKeys returns Append inputs whose ClaimKey is not text Postgres can store.
+func unstorableClaimKeys() []unstorableEvent {
+	return []unstorableEvent{
+		{"a NUL in ClaimKey", "order-abc", claimEvent("structure:\x00"), `index 0 has ClaimKey "structure:\x00", which holds a NUL byte`},
+		{"a ClaimKey that is not UTF-8", "order-abc", claimEvent("structure:\xff"), `index 0 has ClaimKey "structure:\xff", which is not valid UTF-8`},
 	}
 }
 
@@ -1015,7 +1017,11 @@ func testUnstorableEvents(t *testing.T, newStore func(t *testing.T) EventStore) 
 		"JSON nested past encoding/json's depth limit", "order-abc",
 		NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(deep)},
 		"index 0 has Payload that encoding/json refused: exceeded max depth (offset 10001)",
+	}, unstorableEvent{
+		"a ClaimKey over the limit", "order-abc", claimEvent(strings.Repeat("k", 256)),
+		"which is 256 bytes, over the limit of 255",
 	})
+	cases = append(cases, unstorableClaimKeys()...)
 	for _, tc := range cases {
 		t.Run(tc.name+" is refused and writes nothing", func(t *testing.T) {
 			s := newStore(t)

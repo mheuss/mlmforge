@@ -1,15 +1,15 @@
 # 008: Common Compensation Plan Configuration
 
-> **Status: config is real, and four sections of it are read by nothing.**
+> Status: config is real. Four sections of it are read by nothing.
 > Everything here is parsed and validated by `internal/config` and
 > `engine/network-engine/src/config`. For bonuses, payout, caps and placement,
 > that is the extent of it. **No bonus is calculated anywhere.**
 > `plan.bonuses` is never read outside the config packages, and
 > `engine/network-engine/src/commission/` has no bonus calculator. Read
 > **Shared Bonus Types** as the configuration surface those programs will use,
-> not as behavior the engine performs. Payout, caps and placement, the holding
-> tank included, are also read by nothing outside the config packages yet. The
-> Go rank driver reads period config. The engine reads volume, rank and
+> not as behavior the engine performs. Payout, caps and placement are also read
+> by nothing outside the config packages yet. Placement includes the holding
+> tank. The Go rank driver reads period config. The engine reads volume, rank and
 > eligibility config.
 
 ## The Problem

@@ -1401,7 +1401,7 @@ Four tables hold what a streamline looks like now: `streamlines`, `streamline_st
 
 - A seat or a member who leaves keeps their row, with `left_version` set. A closed stream keeps its row, with `closed_version` set.
 - `(seated_version, seated_step)` orders a stream from the top down. No seat below changes when somebody above leaves.
-- The tables have no foreign keys. Projection is the only thing that writes them. Every load compares all of a streamline's active rows with the engine's copy. It leaves out `joined_at` and the streamline's own `created_at`, which the engine does not hold.
+- The tables have no foreign keys. Projection is the only thing that writes them. Every load compares the active rows with the engine's copy. It compares the next stream ID, each open stream with its seats in order, and each person's sponsor. It compares the settings with those in the first event. It does not compare `joined_at`, the streamline's `created_at` or the version columns with the engine.
 - One change can seat a person, remove them and seat them again. Their second member row then takes the place of the first, because both have the same `joined_version`.
 
 `TestMeasureStreamline` times the commands whose cost grows with a streamline's length. Build the debug and release workers first. Set `MLMFORGE_MEASURE_STREAMLINE` to a number of people, 40 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. The shared test container turns `fsync` off, so a write there never waits for the disk.

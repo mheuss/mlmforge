@@ -1912,7 +1912,7 @@ if result.ProjectionErr != nil {
 ```
 
 **Notes:**
-- An `AppendOutcomeUnknownError` means the event may have been saved. Read the stream before you send the request again. After any other error, nothing was saved to the streamline.
+- An `AppendOutcomeUnknownError` means the event may have been saved. Read the stream before you send the request again. After any other error, the writer did not find the event in the streamline.
 - A `ProjectionErr` does not undo the save. Do not send the request again. The next write or load tries the event again.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.
 - A structure ID is a UUID that no tree uses. `Create` refuses a tree's ID, and `AddRoot` refuses a streamline's. The code is `structure_id_in_use`.

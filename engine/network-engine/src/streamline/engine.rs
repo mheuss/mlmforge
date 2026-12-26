@@ -544,11 +544,6 @@ impl StreamlineEngine {
         self.streams.values()
     }
 
-    /// Returns the streams that are not frozen.
-    pub fn unfrozen_streams(&self) -> impl Iterator<Item = &Stream> {
-        self.streams.values().filter(|s| !s.frozen)
-    }
-
     /// Returns true if the user has a position in any stream.
     ///
     /// Answers from the membership index rather than by walking the trees.
@@ -674,7 +669,7 @@ mod tests {
     use super::*;
     use crate::streamline::change::StreamStep;
     use crate::streamline::change::fixtures::{
-        built, close, join, leave, open, set_owner, set_sponsor,
+        built, close, freeze, join, leave, open, set_owner, set_sponsor,
     };
 
     fn test_uuid(n: u128) -> Uuid {
@@ -1789,14 +1784,18 @@ mod tests {
 
     #[test]
     fn list_streams_returns_sorted_summaries() {
-        let engine = built(&[open(1, 1, 1), open(2, 2, 1)]);
+        let mut engine = built(&[open(1, 3, 1)]);
+        for (id, created_at) in [(1, 30), (2, 10), (3, 20)] {
+            engine.streams.get_mut(&id).unwrap().created_at = created_at;
+        }
 
-        let summaries = engine.list_streams();
-        assert_eq!(summaries.len(), 3);
-        // Sorted by created_at.
-        assert!(summaries[0].created_at <= summaries[1].created_at);
-        assert!(summaries[1].created_at <= summaries[2].created_at);
-        assert_eq!(summaries[0].id, 1);
+        let listed: Vec<(u32, i64)> = engine
+            .list_streams()
+            .iter()
+            .map(|s| (s.id, s.created_at))
+            .collect();
+
+        assert_eq!(listed, vec![(2, 10), (3, 20), (1, 30)]);
     }
 
     #[test]
@@ -1812,12 +1811,21 @@ mod tests {
 
     #[test]
     fn get_member_info_returns_all_positions() {
-        let engine = chain_of(&[(2, 1)]);
+        let engine = built(&[
+            open(1, 1, 1),
+            join(2, 1, Some(1)),
+            open(2, 2, 2),
+            freeze(&[3]),
+        ]);
 
         let info = engine.get_member_info(test_uuid(2)).unwrap();
-        assert_eq!(info.streams.len(), 1);
-        assert_eq!(info.streams[0].stream_id, 1);
-        assert_eq!(info.streams[0].position, 1);
+        let seats: Vec<(u32, usize, bool)> = info
+            .streams
+            .iter()
+            .map(|s| (s.stream_id, s.position, s.frozen))
+            .collect();
+
+        assert_eq!(seats, vec![(1, 1, false), (2, 0, false), (3, 0, true)]);
         assert!(engine.get_member_info(test_uuid(9)).is_none());
     }
 
@@ -1828,7 +1836,7 @@ mod tests {
             stream.frozen = true;
         }
         assert!(engine.stream_count() > 0);
-        assert_eq!(engine.unfrozen_streams().count(), 0);
+        assert!(engine.all_streams().all(|s| s.frozen));
 
         let mut ids: Vec<Uuid> = engine.member_ids().collect();
         ids.sort();

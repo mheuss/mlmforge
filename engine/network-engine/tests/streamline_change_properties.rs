@@ -1,4 +1,4 @@
-//! Random change sets over a streamline that holds no settings.
+//! Random change sets over a streamline.
 
 mod common;
 

@@ -124,8 +124,7 @@ func TestSavedStreamlineRuns_ARenameKeepsThePay(t *testing.T) {
 	p := newLinePayer(t)
 	one, two, three := testUserUUID(1), testUserUUID(2), testUserUUID(3)
 	want := map[config.PlanStructureID][]string{
-		firstPlanID: {one + " 28", two + " 12", three + " 20"},
-		// The 50 depends on the first person's rank.
+		firstPlanID:  {one + " 28", two + " 12", three + " 20"},
 		secondPlanID: {one + " 100", one + " 50", two + " 70", three + " 100"},
 	}
 

@@ -1081,7 +1081,7 @@ func TestMigrations_BoardPlansKeepOneOpenRow(t *testing.T) {
 		"a cycle of the same board in another board plan")
 }
 
-// insertFirstEvent stores version 1 of stream in the shared container.
+// insertFirstEvent stores version 1 of stream.
 func insertFirstEvent(t *testing.T, pool *pgxpool.Pool, stream string) {
 	t.Helper()
 	_, err := pool.Exec(context.Background(), `INSERT INTO events (id, stream, type, version, payload)
@@ -1089,7 +1089,7 @@ func insertFirstEvent(t *testing.T, pool *pgxpool.Pool, stream string) {
 	require.NoError(t, err, stream)
 }
 
-// eventClaims returns each claim in the shared container as key and stream.
+// eventClaims returns each claim as key and stream.
 func eventClaims(t *testing.T, pool *pgxpool.Pool) map[string]string {
 	t.Helper()
 	rows, err := pool.Query(context.Background(), "SELECT claim_key, stream FROM event_claims")

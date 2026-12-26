@@ -346,7 +346,7 @@ Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events a
 
 **Rolling back migration 000020 makes every changed streamline unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed streamline back. Its writer then refuses to load it, change it or reject its last event.
 
-Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events are the source of truth. The `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles` tables (migration 000021) and the engine are projections of them. A board plan's writer calls the engine itself. It has no consumer.
+Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events are the source of truth. The engine and five tables are projections of them. The tables are `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles`. Migration 000021 adds them. A board plan's writer calls the engine itself. It has no consumer.
 
 **Rolling back migration 000021 makes every changed board plan unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed board plan back. Its writer then refuses to load it, change it or reject its last event.
 

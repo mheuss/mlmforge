@@ -44,7 +44,6 @@ func NewPipeline(schemaPath string) (*Pipeline, error) {
 // Note: YAML parse errors are returned differently depending on where they occur.
 // Step 1 (schema validation) returns parse failures as ValidationError entries.
 // Step 2 (struct unmarshal) returns parse failures as the error return value.
-// A value the schema does not check can pass step 1 and fail step 2.
 func (p *Pipeline) LoadAndValidate(yamlBytes []byte) ([]byte, []ValidationError, error) {
 	plan, errs, err := p.Load(yamlBytes)
 	if err != nil || plan == nil {
@@ -58,7 +57,7 @@ func (p *Pipeline) LoadAndValidate(yamlBytes []byte) ([]byte, []ValidationError,
 }
 
 // Load validates compensation plan YAML and returns the plan.
-// The plan is nil when errs holds a hard error.
+// The plan is nil when errs holds a hard error or err is not nil.
 func (p *Pipeline) Load(yamlBytes []byte) (*CompensationPlan, []ValidationError, error) {
 	schemaErrs := p.validateSchema(yamlBytes)
 	if hasErrors(schemaErrs) {

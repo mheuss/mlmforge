@@ -61,6 +61,5 @@ type BoardStore interface {
 	ProjectRejection(ctx context.Context, structureID string, eventVersion int64) error
 
 	// SponsorLines returns the lines of a board plan's people in their sponsor tree, for one change.
-	// The caller must close them.
 	SponsorLines(structureID, sponsorTreeID string) SponsorLines
 }

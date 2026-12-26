@@ -326,7 +326,7 @@ func (m *measuredBoards) reload(t *testing.T) {
 }
 
 // timed runs command through a writer over a fresh worker, and returns what its parts took.
-// The stored snapshot has to be at version snapshot, or absent when that is 0. The command cannot warn.
+// The stored snapshot has to be at version snapshot, or absent when that is 0. The command must not warn.
 func (m *measuredBoards) timed(t *testing.T, snapshot int64, command func(w *BoardWriter) ([]string, error)) boardClock {
 	t.Helper()
 	ctx, clock := context.Background(), &boardClock{}
@@ -390,7 +390,7 @@ func (m *measuredBoards) held(t *testing.T) keptPlan {
 	return keptPlan{worker: m.env.worker, people: loaded, sponsors: maps.Clone(m.sponsors), state: state, snapshot: snapshot}
 }
 
-// open restores the plan in a fresh worker. The caller stops it.
+// open restores the plan in a fresh worker.
 func (h keptPlan) open(t *testing.T) *EngineClient {
 	t.Helper()
 	ctx := context.Background()
@@ -413,7 +413,7 @@ func (h keptPlan) sizesWithRoom() []int {
 	return sizes
 }
 
-// likeSizes returns, for each size, the ID of a board in state with about that many people. It names no board twice.
+// likeSizes matches each size to the ID of a board in state with about that many people. It names no board twice.
 func likeSizes(t *testing.T, state *BoardPlanState, sizes []int) []string {
 	t.Helper()
 	bySize := map[int][]string{}
@@ -563,8 +563,7 @@ func (c *stepCosts) bothTook() []time.Duration {
 	return both
 }
 
-// compareStepTimes reports what 100,000 steps take on large and on small. It sets no limit.
-// Each group has rounds checks, and an apply and a plan for every fourth.
+// compareStepTimes reports what scaledSteps steps take on large and on small.
 func compareStepTimes(t *testing.T, large, small keptPlan, rounds int, report boardReport) {
 	t.Helper()
 	require.Greater(t, large.people, small.people)

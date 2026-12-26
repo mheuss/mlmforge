@@ -122,8 +122,7 @@ func (k boardKind) compareReplayed(ctx context.Context, id string, _ replayResul
 	return k.compareRestored(ctx, id, rows)
 }
 
-// newBoardPlanDifference states how held differs from a plan with nothing
-// stored, which has one empty board, or returns "".
+// newBoardPlanDifference states how held differs from a new plan, or returns "".
 func newBoardPlanDifference(held *BoardPlanState) string {
 	people := 0
 	for _, b := range held.Boards {

@@ -333,7 +333,7 @@ func limitedBoards() BoardSettings {
 	return rules
 }
 
-// fillABoardAtTheLimit saves joins that leave board 1 full, because the cascade limit stopped its cycle.
+// fillABoardAtTheLimit saves joins that leave board 1 full at the cascade limit.
 func fillABoardAtTheLimit(t *testing.T, env *boardEnv) {
 	t.Helper()
 	env.run(t, joining(1, 2, 3, 4, 5)...)

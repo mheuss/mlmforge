@@ -456,8 +456,7 @@ func derefSchema(t *testing.T, schema map[string]any, node any) any {
 	}
 }
 
-// toInt converts a JSON-decoded schema number to int64. encoding/json decodes
-// bare numbers into float64, which holds an integer up to 4294967295 exactly.
+// toInt converts a JSON-decoded schema number to int64.
 func toInt(t *testing.T, v any) int64 {
 	t.Helper()
 	f, ok := v.(float64)

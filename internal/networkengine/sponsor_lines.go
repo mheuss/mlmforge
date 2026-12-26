@@ -194,7 +194,7 @@ func (c *cachedSponsorLines) MissingSponsors() []MissingSponsor {
 	return slices.Clone(c.missing)
 }
 
-// start begins person's line at sponsor. It notes, once, a sponsor the tree has no row for.
+// start begins person's line at sponsor. The first time, it notes a sponsor the tree has no row for.
 func (c *cachedSponsorLines) start(person, sponsor string) {
 	if _, started := c.starts[person]; !started && c.absent[sponsor] {
 		c.missing = append(c.missing, MissingSponsor{UserID: person, SponsorID: sponsor})

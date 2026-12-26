@@ -1970,7 +1970,8 @@ if result.ProjectionErr != nil {
 - Build a new writer over a new worker for each call. A call that builds the streamline leaves it in the engine. A later call through that engine that has to build it again fails with `TREE_EXISTS`.
 - Call `Create` first, with the `StreamlineSettings`. A person joining an empty streamline names no `SponsorID`. Anyone joining one with people in it must name one of them.
 - An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Look for that event before you send the request again. After any other error, the writer did not find the event in the streamline.
-- A `ProjectionErr` does not undo the save. Do not send the request again. The next write or load tries the event again.
+- A `ProjectionErr` does not undo the save. After `Create`, `Join`, `Remove` or `SetAllowance`, do not send the request again. The next write or load tries the event again.
+- After a `ProjectionErr` from `Reject`, call `Reject` again with the same `EventID`. Writes and loads refuse with `RejectionPendingError` until then.
 - Check for `RefusalNotRecordedError` before `RefusedError`. A `RefusalNotRecordedError` also matches `*RefusedError`.
 - A request ID does not stop you from saving the same change again. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again saves a new event and sets the total to 4.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.

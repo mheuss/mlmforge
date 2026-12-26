@@ -65,7 +65,7 @@ pub(crate) fn close(stream_ids: &[u32]) -> StreamStep {
 
 /// The structure that `steps` make from an empty one.
 pub(crate) fn built(steps: &[StreamStep]) -> StreamlineEngine {
-    let mut engine = StreamlineEngine::without_settings();
+    let mut engine = StreamlineEngine::empty();
     engine.apply_stream_change(steps).unwrap();
     engine
 }
@@ -115,16 +115,4 @@ pub(crate) fn assert_sound(engine: &StreamlineEngine) {
     let saved: StreamlineEngine = serde_json::from_value(snapshot(engine)).unwrap();
     assert_eq!(saved.validate_restored(), Ok(()));
     assert_eq!(engine.recruits, recruits_by_sponsor(&engine.true_sponsors));
-}
-
-pub(crate) fn with_settings() -> StreamlineEngine {
-    use crate::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
-    use crate::streamline::engine::StreamlineConfig;
-
-    let config = StreamlineConfig {
-        assignment_mode: StreamAssignmentMode::SponsorStream,
-        enrollment_stream_choice: false,
-        freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
-    };
-    StreamlineEngine::new(config, 1000)
 }

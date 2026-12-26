@@ -407,7 +407,7 @@ fn build_multi_stream_engine(stream_count: u32) -> StreamlineEngine {
         join(stream_one_child(), 1, first),
     ];
     steps.extend((2..=stream_count).map(|s| join(stream_recruit(s), s, first)));
-    let mut engine = StreamlineEngine::without_settings();
+    let mut engine = StreamlineEngine::empty();
     engine
         .apply_stream_change(&steps)
         .expect("fixture construction should succeed");
@@ -630,7 +630,7 @@ fn each_source_pays_each_upline_once_from_one_stream() {
 
             let below_top = engine
                 .get_member_info(*source)
-                .unwrap_or_else(|e| panic!("{case}: no member info for {source}: {e}"))
+                .unwrap_or_else(|| panic!("{case}: no member info for {source}"))
                 .streams
                 .iter()
                 .any(|seat| seat.position > 0);

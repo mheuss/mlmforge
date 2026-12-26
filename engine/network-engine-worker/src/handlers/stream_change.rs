@@ -111,7 +111,6 @@ impl ChangeSetError for StreamChangeError {
 /// Maps a `StreamChangeError` to a `Response` with its wire code.
 fn refusal_response(request_id: &str, e: StreamChangeError) -> Response {
     let (code, message) = match &e {
-        StreamChangeError::HoldsSettings => ("UNSUPPORTED_OP", e.to_string()),
         StreamChangeError::StepRefused {
             index,
             kind,

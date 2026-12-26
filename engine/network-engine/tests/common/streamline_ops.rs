@@ -39,7 +39,7 @@ pub fn build_engine(member_count: usize) -> StreamlineEngine {
         sponsor_id: Some(first),
         enrolled_at: 1000,
     }));
-    let mut engine = StreamlineEngine::without_settings();
+    let mut engine = StreamlineEngine::empty();
     engine
         .apply_stream_change(&steps)
         .expect("fixture construction should succeed");

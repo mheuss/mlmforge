@@ -359,17 +359,6 @@ pub enum SnapshotConsistencyError {
     TreeUserNotIndexed { stream_id: u32, user_id: Uuid },
 
     #[error(
-        "stream {stream_id} holds {user_id} at depth {depth}; their sponsor {sponsor_id} is at depth {sponsor_depth}"
-    )]
-    SponsorNotAboveMember {
-        stream_id: u32,
-        user_id: Uuid,
-        depth: u32,
-        sponsor_id: Uuid,
-        sponsor_depth: u32,
-    },
-
-    #[error(
         "stream {stream_id} holds {user_id} directly below {}; their sponsor in that stream is {}",
         .above.map_or_else(|| "nobody".to_string(), |u| u.to_string()),
         .sponsor.map_or_else(|| "nobody".to_string(), |u| u.to_string())
@@ -412,20 +401,6 @@ pub enum SnapshotConsistencyError {
     #[error("following true_sponsors from {user_id} returns to {user_id}")]
     TrueSponsorCycle { user_id: Uuid },
 
-    #[error(
-        "true_sponsors names {sponsor_id} as the sponsor of {user_id}; stream {stream_id} holds {user_id} at depth {depth} and {sponsor_id} at depth {sponsor_depth}"
-    )]
-    TrueSponsorBelowMember {
-        user_id: Uuid,
-        sponsor_id: Uuid,
-        stream_id: u32,
-        depth: u32,
-        sponsor_depth: u32,
-    },
-
-    #[error("{user_id} is on or below a cycle in stream parent links and true_sponsors")]
-    JoinOrderCycle { user_id: Uuid },
-
     #[error("user_streams lists {stream_ids:?} for {user_id}; the list does not strictly ascend")]
     UserStreamsNotAscending { user_id: Uuid, stream_ids: Vec<u32> },
 
@@ -440,9 +415,6 @@ pub enum SnapshotConsistencyError {
         stream_id: u32,
         first_stream_id: u32,
     },
-
-    #[error("stream {stream_id} is frozen; freeze_on_demotion is no_effect")]
-    FrozenStreamUnderNoEffect { stream_id: u32 },
 
     #[error("stream {stream_id} is frozen and has no owner")]
     FrozenOwnerlessStream { stream_id: u32 },

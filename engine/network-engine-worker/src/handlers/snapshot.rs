@@ -386,7 +386,7 @@ mod tests {
             TreeInstance::BoardSet(
                 BoardSet::new(2, 2, uuid::Uuid::from_u128(1), 0).expect("a 2x2 board set builds"),
             ),
-            TreeInstance::Streamline(StreamlineEngine::without_settings()),
+            TreeInstance::Streamline(StreamlineEngine::empty()),
         ];
         for structure in &structures {
             // A new TreeInstance variant breaks this match. Give it an arm here and build one in the list above.

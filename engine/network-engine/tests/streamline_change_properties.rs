@@ -159,7 +159,7 @@ fn assert_restores(engine: &StreamlineEngine) -> Result<(), TestCaseError> {
 proptest! {
     #[test]
     fn a_change_set_does_what_its_steps_say_or_nothing(picks in picks()) {
-        let mut engine = StreamlineEngine::without_settings();
+        let mut engine = StreamlineEngine::empty();
         for (at, pick) in (1i64..).zip(picks) {
             let steps = plan(&engine, pick, at);
             let before = snapshot(&engine);
@@ -224,7 +224,7 @@ fn the_generator_reaches_each_listed_case() {
     let mut reached: BTreeMap<String, usize> = BTreeMap::new();
     for _ in 0..2048 {
         let sequence = picks().new_tree(&mut runner).unwrap().current();
-        let mut engine = StreamlineEngine::without_settings();
+        let mut engine = StreamlineEngine::empty();
         for (at, pick) in (1i64..).zip(sequence) {
             let steps = plan(&engine, pick, at);
             let before = engine.state();

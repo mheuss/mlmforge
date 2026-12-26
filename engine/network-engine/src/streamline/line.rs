@@ -113,58 +113,11 @@ impl Line {
         Ok(self.tree.get_parent(user_id)?.map(seat))
     }
 
-    /// Returns this person's sponsor inside the line.
-    pub(crate) fn get_sponsor(&self, user_id: Uuid) -> Result<Option<SeatState>, TreeError> {
-        Ok(self.tree.get_sponsor(user_id)?.map(seat))
-    }
-
-    /// Returns everyone below this person, nearest first.
-    pub(super) fn below(&self, user_id: Uuid) -> Result<Vec<SeatState>, TreeError> {
-        let arena = self.tree.arena();
-        let slot = arena.resolve(user_id)?;
-        let next = arena.node(slot).children.first().copied();
-        Ok(self.seats_from(next).collect())
-    }
-
     /// Seats the first person.
     pub(super) fn add_root(&mut self, user_id: Uuid, enrolled_at: i64) -> Result<(), TreeError> {
         self.tree.add_root(user_id, enrolled_at)?;
         self.gain(None, user_id);
         Ok(())
-    }
-
-    /// Seats a person directly below `parent_id`.
-    pub(super) fn add_node(
-        &mut self,
-        user_id: Uuid,
-        parent_id: Uuid,
-        sponsor_id: Uuid,
-        enrolled_at: i64,
-    ) -> Result<(), TreeError> {
-        self.tree
-            .add_node(user_id, parent_id, sponsor_id, enrolled_at)?;
-        self.gain(Some(parent_id), user_id);
-        Ok(())
-    }
-
-    /// Removes the last person, unless they are also the first.
-    pub(super) fn remove_node(&mut self, user_id: Uuid) -> Result<(), TreeError> {
-        let above = self.above(user_id)?;
-        self.tree.remove_node(user_id)?;
-        self.lose(above, user_id);
-        Ok(())
-    }
-
-    /// Removes the last person.
-    pub(super) fn remove_node_allowing_root(&mut self, user_id: Uuid) -> Result<(), TreeError> {
-        let above = self.above(user_id)?;
-        self.tree.remove_node_allowing_root(user_id)?;
-        self.lose(above, user_id);
-        Ok(())
-    }
-
-    fn above(&self, user_id: Uuid) -> Result<Option<Uuid>, TreeError> {
-        Ok(self.tree.get_parent(user_id)?.map(|node| node.user_id))
     }
 
     fn gain(&mut self, above: Option<Uuid>, user_id: Uuid) {
@@ -381,7 +334,6 @@ mod tests {
         for (position, person) in [2, 4, 5].into_iter().enumerate() {
             let person = u(person);
             assert_eq!(line.position(person), Ok(position));
-            assert_eq!(line.below(person).unwrap().len(), 2 - position);
             for tree in [&line.numbered(), &line.checked().unwrap(), &saved] {
                 let depth = tree.get_position(person).unwrap().depth;
                 assert_eq!(depth as usize, position, "{person}");
@@ -464,7 +416,7 @@ mod tests {
         #[test]
         fn the_kept_order_matches_the_links_after_any_change(
             changes in prop::collection::vec(
-                (0u8..6, prop::collection::vec(1u128..9, 1..6)), 1..40),
+                (0u8..5, prop::collection::vec(1u128..9, 1..6)), 1..40),
         ) {
             let mut line = Line::new();
             let mut people: Vec<Uuid> = Vec::new();
@@ -485,22 +437,9 @@ mod tests {
                         }
                         line.restore(journal);
                     }
-                    3 if !people.contains(&newcomer) => {
-                        match people.last() {
-                            Some(&last) => line.add_node(newcomer, last, last, 1).unwrap(),
-                            None => line.add_root(newcomer, 1).unwrap(),
-                        }
+                    3 if people.is_empty() => {
+                        line.add_root(newcomer, 1).unwrap();
                         people.push(newcomer);
-                    }
-                    4 => {
-                        if let Some(&last) = people.last() {
-                            let refused = line.remove_node(last).is_err();
-                            prop_assert_eq!(refused, people.len() == 1);
-                            if refused {
-                                line.remove_node_allowing_root(last).unwrap();
-                            }
-                            people.pop();
-                        }
                     }
                     _ => {
                         line = serde_json::from_value(serde_json::to_value(&line).unwrap()).unwrap();

@@ -123,7 +123,7 @@ pub(crate) fn handle_create_streamline(state: &mut WorkerState, request: &Reques
 
     state.trees.insert(
         params.structure,
-        TreeInstance::Streamline(StreamlineEngine::without_settings()),
+        TreeInstance::Streamline(StreamlineEngine::empty()),
     );
     Response::success(request.id.clone(), serde_json::json!({"created": true}))
 }
@@ -167,8 +167,12 @@ pub(crate) fn handle_streamline_get_member(state: &WorkerState, request: &Reques
     };
 
     match engine.get_member_info(user_id) {
-        Ok(info) => Response::success(request.id.clone(), &info),
-        Err(e) => Response::error(request.id.clone(), "MEMBER_NOT_FOUND", e.to_string()),
+        Some(info) => Response::success(request.id.clone(), &info),
+        None => Response::error(
+            request.id.clone(),
+            "MEMBER_NOT_FOUND",
+            format!("member not found: {user_id}"),
+        ),
     }
 }
 

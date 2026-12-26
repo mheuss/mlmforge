@@ -4186,25 +4186,25 @@ fn create_streamline_checks_the_name_before_the_settings() {
 }
 
 #[test]
-fn restore_snapshot_refuses_a_bool_freeze_on_demotion() {
+fn restore_snapshot_refuses_a_streamline_config_key_whatever_it_holds() {
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);
-    let mut data = take_snapshot_data(&mut worker, SL_STRUCTURE);
-    data["config"]["freeze_on_demotion"] = serde_json::json!(true);
-    let request = format!(
-        r#"{{"id":"r","op":"restore_snapshot","params":{{"structure":"BoolRestore","format":2,"tree_type":"streamline","data":{data}}}}}"#
-    );
-    let resp = common::send_receive(&mut worker, &request);
-    assert!(
-        resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
-        "a bool in the snapshot config should be refused, got: {resp}"
-    );
-    assert!(
-        resp.contains(
-            r#"freeze_on_demotion is the boolean true; it takes \"freeze_owner\" or \"no_effect\""#
-        ),
-        "{resp}"
-    );
+    for config in ["null", "{}", r#"{"assignment_mode":"sponsor_stream"}"#] {
+        let mut data = take_snapshot_data(&mut worker, SL_STRUCTURE);
+        assert!(data.get("config").is_none(), "{data}");
+        data["config"] = serde_json::from_str(config).unwrap();
+        let request = format!(
+            r#"{{"id":"r","op":"restore_snapshot","params":{{"structure":"WithConfig","format":2,"tree_type":"streamline","data":{data}}}}}"#
+        );
+
+        let resp = common::send_receive(&mut worker, &request);
+
+        assert!(resp.contains(r#""code":"INVALID_PARAMS""#), "{resp}");
+        assert!(
+            resp.contains("this streamline snapshot holds a config key"),
+            "{resp}"
+        );
+    }
     drop(worker.stdin.take());
     worker.wait().unwrap();
 }

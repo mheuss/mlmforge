@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::engine::{StreamlineEngine, recruits_by_sponsor};
+use super::engine::StreamlineEngine;
 
 /// What a `view` answers.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -70,13 +70,6 @@ pub struct SponsorRecord {
 impl StreamlineEngine {
     /// Describes each of `user_ids` who is in the structure, once each, in the order asked.
     pub fn view(&self, user_ids: &[Uuid], include_recruits: bool) -> StreamlineView {
-        let scanned;
-        let recruits = if include_recruits && self.config.is_some() {
-            scanned = recruits_by_sponsor(&self.true_sponsors);
-            &scanned
-        } else {
-            &self.recruits
-        };
         let mut asked = HashSet::new();
         let mut people = Vec::new();
         for &user_id in user_ids {
@@ -90,7 +83,7 @@ impl StreamlineEngine {
                 user_id,
                 sponsor_id: self.true_sponsor(user_id),
                 recruits: include_recruits.then(|| {
-                    recruits
+                    self.recruits
                         .get(&user_id)
                         .into_iter()
                         .flatten()

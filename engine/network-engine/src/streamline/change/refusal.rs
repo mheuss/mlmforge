@@ -95,8 +95,6 @@ pub enum FinalRefusal {
 /// Why a stream change set was refused or left the structure unusable.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum StreamChangeError {
-    #[error("this streamline holds settings; it takes no stream change sets")]
-    HoldsSettings,
     #[error("step {index} ({kind}) refused: {reason}")]
     StepRefused {
         index: usize,

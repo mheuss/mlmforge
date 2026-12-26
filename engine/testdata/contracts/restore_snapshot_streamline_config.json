@@ -1,0 +1,32 @@
+{
+    "description": "restore_snapshot refuses a streamline snapshot that holds a config key",
+    "request": {
+        "id": "rs-streamline-config",
+        "op": "restore_snapshot",
+        "params": {
+            "structure": "Restored",
+            "format": 2,
+            "tree_type": "streamline",
+            "data": {
+                "streams": {},
+                "user_streams": {},
+                "stream_owners": {},
+                "true_sponsors": {},
+                "next_stream_id": 1,
+                "config": {
+                    "assignment_mode": "sponsor_stream",
+                    "enrollment_stream_choice": false,
+                    "freeze_on_demotion": "freeze_owner"
+                }
+            }
+        }
+    },
+    "expected_response": {
+        "id": "rs-streamline-config",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "this streamline snapshot holds a config key; the engine takes no streamline settings"
+        }
+    }
+}

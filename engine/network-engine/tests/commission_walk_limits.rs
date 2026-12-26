@@ -197,7 +197,7 @@ fn generation_counts_its_level_and_generation_walks_together() {
 
 #[test]
 fn streamline_counts_walks_across_streams() {
-    let mut engine = StreamlineEngine::without_settings();
+    let mut engine = StreamlineEngine::empty();
     let two_streams = StreamStep::OpenStreams {
         first_stream_id: 1,
         count: 2,

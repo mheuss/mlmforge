@@ -6,18 +6,12 @@ import (
 	"github.com/mlmforge/mlmforge/internal/config"
 )
 
-// The ways a streamline can choose a stream for a new person.
-const (
-	AssignmentSponsorStream = "sponsor_stream"
-	AssignmentRoundRobin    = "round_robin"
-)
-
 // maxStreamAllowance is the highest total an allowance can name.
 const maxStreamAllowance = 65_536
 
 // StreamlineSettings are the placement settings a streamline was created with.
 type StreamlineSettings struct {
-	AssignmentMode         string
+	AssignmentMode         config.AssignmentMode
 	EnrollmentStreamChoice bool
 	FreezeOnDemotion       config.FreezeOnDemotion
 }
@@ -66,9 +60,9 @@ type StreamlinePolicy struct {
 func resolveStreamlinePolicy(s StreamlineSettings) (StreamlinePolicy, error) {
 	streams := v1StreamChooser{choiceAllowed: s.EnrollmentStreamChoice}
 	switch s.AssignmentMode {
-	case AssignmentSponsorStream:
+	case config.AssignmentModeSponsorStream:
 		streams.pick = firstSeat
-	case AssignmentRoundRobin:
+	case config.AssignmentModeRoundRobin:
 		streams.pick = smallestStream
 	default:
 		return StreamlinePolicy{}, fmt.Errorf("streamline settings: assignment mode %q is unknown", s.AssignmentMode)

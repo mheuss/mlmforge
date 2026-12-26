@@ -108,7 +108,7 @@ func TestTreeWriter_ARemovalProjectedAfterItsLockWasLostLeavesNoStaleSponsor(t *
 	require.ErrorAs(t, first.ProjectionErr, &refused)
 	assert.Equal(t, ProjectionRefusedError{TreeID: tree, EventVersion: 5, ProjectedVersion: 6}, *refused)
 	require.Error(t, first.ReleaseErr)
-	assert.Contains(t, first.ReleaseErr.Error(), "the pg_advisory_unlock query for tree "+tree+" failed")
+	assert.Contains(t, first.ReleaseErr.Error(), "the pg_advisory_unlock query for structure "+tree+" failed")
 }
 
 // parkedRemovalEngine delays the return of its first change set that detaches a
@@ -178,7 +178,7 @@ func TestTreeWriter_ACatchUpBehindALateProjectionOfTheSameEventConvergesAndAppen
 	assert.Equal(t, map[string]string{root: root, c: root}, activeSponsors(t, it.store, tree))
 	assert.Equal(t, int64(5), first.Version)
 	assert.NoError(t, first.ProjectionErr)
-	assert.ErrorContains(t, first.ReleaseErr, "the pg_advisory_unlock query for tree "+tree+" failed")
+	assert.ErrorContains(t, first.ReleaseErr, "the pg_advisory_unlock query for structure "+tree+" failed")
 	require.NotNil(t, got.res.CaughtUp, "the second writer reported no caught-up event")
 	assert.Equal(t, first.EventID, got.res.CaughtUp.EventID)
 	assert.Equal(t, int64(6), got.res.Version)
@@ -230,7 +230,7 @@ func TestTreeWriter_APlacementProjectedAfterItsLockWasLostIsRefused(t *testing.T
 	assert.True(t, isEngineCode(posErr, engineCodeUserNotFound),
 		"GetPosition for %s on the first writer's engine returned position %+v and error %v", x, pos, posErr)
 	require.Error(t, first.ReleaseErr)
-	assert.Contains(t, first.ReleaseErr.Error(), "the pg_advisory_unlock query for tree "+tree+" failed")
+	assert.Contains(t, first.ReleaseErr.Error(), "the pg_advisory_unlock query for structure "+tree+" failed")
 	row, err := it.store.GetNodeIncludingRemoved(ctx, tree, x)
 	require.NoError(t, err)
 	require.NotNil(t, row, "no row at all for %s", x)
@@ -267,7 +267,7 @@ func TestTreeWriter_ALateRemovalLeavesAUserPlacedAgainActive(t *testing.T) {
 	var refused *ProjectionRefusedError
 	require.ErrorAs(t, first.ProjectionErr, &refused)
 	assert.Equal(t, ProjectionRefusedError{TreeID: tree, EventVersion: 5, ProjectedVersion: 7}, *refused)
-	assert.ErrorContains(t, first.ReleaseErr, "the pg_advisory_unlock query for tree "+tree+" failed")
+	assert.ErrorContains(t, first.ReleaseErr, "the pg_advisory_unlock query for structure "+tree+" failed")
 	next, nextErr := it.writer(t).Place(ctx, PlaceRequest{
 		Actor: testActor, Reason: testReason,
 		TreeID: tree, UserID: y, ParentID: root, SponsorID: root, EnrolledAt: writeTime.Add(7 * time.Hour)})
@@ -320,7 +320,7 @@ func TestTreeWriter_ARemovalAfterALockLostBeforeItsAppendMovesEveryRecruit(t *te
 	assert.NoError(t, placedE.ProjectionErr)
 	assert.Equal(t, int64(5), placedD.Version)
 	assert.Equal(t, int64(6), placedE.Version)
-	assert.ErrorContains(t, first.ReleaseErr, "the pg_advisory_unlock query for tree "+tree+" failed")
+	assert.ErrorContains(t, first.ReleaseErr, "the pg_advisory_unlock query for structure "+tree+" failed")
 	stored, err := it.events.ReadStream(ctx, TreeStreamName(tree), 1, 0)
 	require.NoError(t, err)
 	removalAppended := false
@@ -370,7 +370,7 @@ func TestTreeWriter_APlacementAfterALockLostBeforeItsAppendLeavesTheTreeWritable
 	assert.NoError(t, removedB.ProjectionErr)
 	assert.NoError(t, placedE.ProjectionErr)
 	t.Logf("the first writer's placement under removed B returned %v, with projection error %v", firstErr, first.ProjectionErr)
-	assert.ErrorContains(t, first.ReleaseErr, "the pg_advisory_unlock query for tree "+tree+" failed")
+	assert.ErrorContains(t, first.ReleaseErr, "the pg_advisory_unlock query for structure "+tree+" failed")
 	stored, err := it.events.ReadStream(ctx, TreeStreamName(tree), 1, 0)
 	require.NoError(t, err)
 	for _, ev := range stored {
@@ -546,7 +546,7 @@ func requireTheRaceRan(t *testing.T, it *writerIntegration, race guardRace, tree
 	require.True(t, race.guard.meanwhileRan, "the first writer never read %s's row after its skipped insert", x)
 
 	assert.Equal(t, int64(2), race.first.Version)
-	assert.ErrorContains(t, race.first.ReleaseErr, "the pg_advisory_unlock query for tree "+tree+" failed")
+	assert.ErrorContains(t, race.first.ReleaseErr, "the pg_advisory_unlock query for structure "+tree+" failed")
 	assert.Equal(t, int64(3), race.second.Version)
 	require.NotNil(t, race.second.CaughtUp, "the second writer reported no caught-up event")
 	assert.Equal(t, race.first.EventID, race.second.CaughtUp.EventID)

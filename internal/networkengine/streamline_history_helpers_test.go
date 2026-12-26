@@ -55,7 +55,7 @@ func (r historyRequest) String() string {
 // everyStreamlineSettings lists each combination of the settings.
 func everyStreamlineSettings() []StreamlineSettings {
 	var all []StreamlineSettings
-	for _, mode := range []string{AssignmentSponsorStream, AssignmentRoundRobin} {
+	for _, mode := range []config.AssignmentMode{config.AssignmentModeSponsorStream, config.AssignmentModeRoundRobin} {
 		for _, choice := range []bool{false, true} {
 			for _, freeze := range []config.FreezeOnDemotion{config.FreezeOnDemotionFreezeOwner, config.FreezeOnDemotionNoEffect} {
 				all = append(all, StreamlineSettings{AssignmentMode: mode, EnrollmentStreamChoice: choice, FreezeOnDemotion: freeze})
@@ -326,7 +326,7 @@ func situationsOf(s StreamlineSettings, before *StreamlineState, left map[string
 		note("a person joins after everyone left", first && before.NextStreamID > 1)
 		note("a person rejoins", left[r.user])
 		note("a chosen stream is accepted", !first && r.stream != nil)
-		if !first && r.stream == nil && s.AssignmentMode == AssignmentRoundRobin {
+		if !first && r.stream == nil && s.AssignmentMode == config.AssignmentModeRoundRobin {
 			open := slices.DeleteFunc(slices.Clone(person.Streams), StreamSeat.withheld)
 			same := 0
 			for _, seat := range open {

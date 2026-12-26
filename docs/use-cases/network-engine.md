@@ -57,6 +57,8 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-051: Planning a streamline change in Go](#uc-net-051-planning-a-streamline-change-in-go)
 - [UC-NET-053: Linking a plan structure to its saved tree](#uc-net-053-linking-a-plan-structure-to-its-saved-tree)
 - [UC-NET-054: Deciding what to do with volume carried on another tree](#uc-net-054-deciding-what-to-do-with-volume-carried-on-another-tree)
+- [UC-NET-055: Saving a streamline and its changes](#uc-net-055-saving-a-streamline-and-its-changes)
+- [UC-NET-056: Saving a new kind of structure](#uc-net-056-saving-a-new-kind-of-structure)
 
 ---
 
@@ -87,7 +89,7 @@ let ctx = walk::build_pass_up_context(tree, &pass_up_config, &participant_ids);
 
 **Problem:** Board plan engines manage many small boards with cycling history. Full event replay becomes expensive over time. All tree-layer data structures must support serialization for snapshot persistence.
 
-**Solution:** All types in the tree layer derive `serde::Serialize` and `serde::Deserialize`. Those types are Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardPlanEngine, BoardSet and Board. Snapshot persistence uses `serde_json`. Go stores one snapshot per tree in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
+**Solution:** All types in the tree layer derive `serde::Serialize` and `serde::Deserialize`. Those types are Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardPlanEngine, BoardSet and Board. Snapshot persistence uses `serde_json`. Go stores one snapshot per structure in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
 
 **Usage:**
 ```rust
@@ -1292,7 +1294,7 @@ let paid = matched.mul_div_ratio(pairing.percent, multiplier, min_leg, max_leg)?
 
 **Problem:** A step that is expensive and can fail every time must not run again on every command, even though the CLI builds a new `TreeWriter` per command.
 
-**Solution:** `tree_snapshot_attempts` holds one row per tree with the version of the last attempt, whether it stored, and what it observed. The writer reads `LastAttempt` before the step and backs off while that attempt is recent. After the step, it records the attempt with `RecordAttempt`.
+**Solution:** `tree_snapshot_attempts` holds one row per structure with the version of the last attempt, whether it stored, and what it observed. The writer reads `LastAttempt` before the step and backs off while that attempt is recent. After the step, it records the attempt with `RecordAttempt`.
 
 **Usage:**
 ```go
@@ -1823,7 +1825,7 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 ```
 
 **Notes:**
-- Nothing outside tests calls the planner yet.
+- To change a saved streamline, call `StreamlineWriter` (UC-NET-055). It plans, saves and applies the change.
 - Create the structure with `CreateEmptyStreamline`. The engine refuses the planner's check on a streamline made with settings.
 - A plan fits only the structure it was read from. Let nothing else change the structure between the plan and the apply.
 - Times are Unix seconds. Cut a time to whole seconds before the call.
@@ -1831,7 +1833,7 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 - The first person can leave. Their recruits then have no sponsor. On a tree that removal is refused.
 - `nearestSurvivor` climbs the sponsor chain to the first sponsor who is not leaving. The tree policy uses it too.
 - An error with no `RefusedError` is a fault, not a mistake in the request.
-- Related: UC-NET-040, UC-NET-049.
+- Related: UC-NET-040, UC-NET-049, UC-NET-055.
 
 ### UC-NET-053: Linking a plan structure to its saved tree
 
@@ -1926,3 +1928,97 @@ req.CarryForward = carry.Use(teamBonusID)
 - A rename needs no choice. A new `id` with an old name gets no volume. When the plan no longer has the old `id`, volume carried on it needs a `drop`.
 - A record in version 1 is refused. It is keyed by name.
 - Related: UC-NET-015, UC-NET-053.
+
+---
+
+### UC-NET-055: Saving a streamline and its changes
+
+**Added:** Unreleased (MLM-1234)
+**Files:** `internal/networkengine/streamline_writer.go`, `internal/networkengine/streamline_kind.go`, `internal/networkengine/streamline_events.go`, `internal/networkengine/streamline_store_postgres.go`, `migrations/000020_create_streamlines.up.sql`
+
+**Problem:** A streamline has to outlive the engine process, with a record of who changed it.
+
+**Solution:** `StreamlineWriter` saves each change as one event under the streamline's lock. The engine and four tables are then brought level with it. A later command builds the streamline again from its events, or from a snapshot and the events after it.
+
+**Usage:**
+```go
+writer := networkengine.NewStreamlineWriter(events, networkengine.NewPostgresStreamlineStore(pool), snapshots, engine, locker)
+
+result, err := writer.Join(ctx, networkengine.StreamlineJoinRequest{
+	StructureID: streamline, UserID: recruit, SponsorID: sponsor, Actor: actor,
+})
+if result.ReleaseErr != nil {
+	reportUnlock(result.ReleaseErr) // the caller's own step. Set on the error path too
+}
+var unrecorded *networkengine.RefusalNotRecordedError
+if errors.As(err, &unrecorded) {
+	return retryLater(actor.RequestID, err) // refused, and the refusal was not confirmed as stored
+}
+var refused *networkengine.RefusedError
+if errors.As(err, &refused) {
+	return askAgain(refused.Code) // the caller's own step
+}
+if err != nil {
+	return err // not known to be saved
+}
+if result.ProjectionErr != nil {
+	return reportSaved(result.EventID, result.ProjectionErr) // saved. The next write or load tries it again
+}
+```
+
+**Notes:**
+- Build a new writer over a new worker for each call. A call that builds the streamline leaves it in the engine. A later call through that engine that has to build it again fails with `TREE_EXISTS`.
+- Call `Create` first, with the `StreamlineSettings`. A person joining an empty streamline names no `SponsorID`. Anyone joining one with people in it must name one of them.
+- An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Look for that event before you send the request again. After any other error, the writer did not find the event in the streamline.
+- A `ProjectionErr` does not undo the save. After `Create`, `Join`, `Remove` or `SetAllowance`, do not send the request again. The next write or load tries the event again.
+- After a `ProjectionErr` from `Reject`, call `Reject` again with the same `EventID`. Writes and loads refuse with `RejectionPendingError` until then.
+- Check for `RefusalNotRecordedError` before `RefusedError`. A `RefusalNotRecordedError` also matches `*RefusedError`.
+- A request ID does not stop you from saving the same change again. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again saves a new event and sets the total to 4.
+- `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.
+- A structure ID is a UUID that no tree uses. `Create` refuses a tree's ID. `AddRoot` refuses a streamline's. The code is `structure_id_in_use`.
+- `Remove` and `Reject` need a reason. So does a join that names its enrollment time.
+- Enrollment times are cut to whole seconds before the change is planned.
+- `Reject` clears a last event that can never be applied. It refuses `streamline.created`.
+- Streamline events give no notices.
+- No command calls the writer yet.
+- Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-056.
+
+---
+
+### UC-NET-056: Saving a new kind of structure
+
+**Added:** Unreleased (MLM-1234)
+**Files:** `internal/networkengine/writer_core.go`, `internal/networkengine/writer_core_reject.go`, `internal/networkengine/writer_core_replay.go`, `internal/networkengine/writer_core_snapshot.go`
+
+**Problem:** Trees, streamlines and boards need the same care when they are saved. Each needs one lock, one event at a time, recovery after a stop, and snapshots.
+
+**Solution:** `writerCore` does that work for any kind of structure. A kind says how its rows, events and engine calls differ, through `structureKind`, `kindFacts` and `replayKind`. A writer embeds the core and adds one method for each request.
+
+**Usage:**
+```go
+// planSteps and payloadOf stand for the kind's own code. meta comes from newTreeEventMetadata.
+return w.write(ctx, structureWrite[StreamlineSettings]{
+	id:    id,
+	shape: settings,
+	plan: func(ctx context.Context, settings StreamlineSettings) (platform.NewEvent, writeCheck, error) {
+		steps, err := planSteps(ctx, settings) // reads the loaded structure, and has the engine check the steps
+		if err != nil {
+			return platform.NewEvent{}, nil, err
+		}
+		if len(steps) == 0 {
+			return platform.NewEvent{}, nil, errNothingToChange
+		}
+		event, err := newTreeEvent(EventTypeStreamlineChanged, payloadOf(steps), meta)
+		return event, nil, err
+	},
+})
+```
+
+**Notes:**
+- "To add a kind" in `docs/development/network-engine.md` lists the steps.
+- Use `plan` when the change depends on the loaded structure. Use `build` when it does not. `build` must return a check.
+- A `plan` that has already checked its steps returns a nil `writeCheck`.
+- `newTreeEvent` builds an event for any kind, whatever its name says.
+- A writer makes one call per structure per engine, as UC-NET-055 says.
+- The core's own messages take the kind's noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when one says "tree".
+- Related: UC-NET-037, UC-NET-055.

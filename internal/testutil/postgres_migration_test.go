@@ -743,3 +743,126 @@ func TestPostgresContainer_NewPool_TruncatesRunStructures(t *testing.T) {
 		assert.Equal(t, 0, count, "%s rows after NewPool", table)
 	}
 }
+
+func TestMigrations_StreamlinesDownUp(t *testing.T) {
+	m := migrateShared(t)
+	tables := func() int {
+		pool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+		require.NoError(t, err)
+		defer pool.Close()
+		var count int
+		require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM information_schema.tables
+			WHERE table_schema = 'public' AND table_name = ANY($1)`, streamlineTables).Scan(&count))
+		return count
+	}
+	takesStreamlineSnapshots := func() bool {
+		return sharedRowExists(t, `SELECT 1 FROM pg_constraint WHERE conname = 'tree_snapshots_tree_type_check'
+			AND pg_get_constraintdef(oid) LIKE '%streamline%'`)
+	}
+
+	require.Equal(t, len(streamlineTables), tables(), "streamline tables at head")
+	require.True(t, takesStreamlineSnapshots(), "whether the snapshot type check names streamline at head")
+	require.NoError(t, m.Migrate(19), "migrate down to version 19")
+	require.Zero(t, tables(), "streamline tables after migrating down to 19")
+	require.False(t, takesStreamlineSnapshots(), "whether the snapshot type check names streamline after migrating down to 19")
+	require.NoError(t, m.Migrate(20), "migrate back up to version 20")
+	require.Equal(t, len(streamlineTables), tables(), "streamline tables after migrating up to 20")
+	require.True(t, takesStreamlineSnapshots(), "whether the snapshot type check names streamline after migrating up to 20")
+}
+
+// TestMigrations_StreamlinesDownRemovesStreamlineSnapshots checks that the down
+// migration removes a streamline's snapshot and attempt, and keeps a tree's.
+func TestMigrations_StreamlinesDownRemovesStreamlineSnapshots(t *testing.T) {
+	m := migrateShared(t)
+	pool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	_, err = pool.Exec(context.Background(), `INSERT INTO tree_snapshots (tree_id, version, tree_type, data, format)
+		VALUES (gen_random_uuid(), 1, 'streamline', '\x00', 1), (gen_random_uuid(), 1, 'unilevel', '\x00', 1)`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := pool.Exec(context.Background(), "TRUNCATE tree_snapshots, tree_snapshot_attempts")
+		assert.NoError(t, err, "clear the snapshots and attempts this test inserted")
+	})
+	_, err = pool.Exec(context.Background(), `WITH saved AS (
+			INSERT INTO streamlines VALUES (gen_random_uuid(), 'round_robin', true, 'no_effect', 1, 1, now()) RETURNING structure_id)
+		INSERT INTO tree_snapshot_attempts (tree_id, version, stored, observed)
+		SELECT structure_id, 1, false, 'a streamline' FROM saved UNION ALL SELECT gen_random_uuid(), 1, false, 'a tree'`)
+	require.NoError(t, err)
+
+	require.NoError(t, m.Migrate(19), "migrate down to version 19")
+
+	require.False(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshots WHERE tree_type = 'streamline'"), "a streamline snapshot after migrating down")
+	require.True(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshots WHERE tree_type = 'unilevel'"), "the unilevel snapshot after migrating down")
+	require.False(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshot_attempts WHERE observed = 'a streamline'"), "a streamline's attempt after migrating down")
+	require.True(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshot_attempts WHERE observed = 'a tree'"), "the tree's attempt after migrating down")
+}
+
+func TestMigrations_StreamlineTablesCheckTheirNumbers(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := migrationContainer.NewPool(t)
+	const (
+		stream = `INSERT INTO streamline_streams (structure_id, stream_id, frozen, created_at, opened_version, closed_version)
+			VALUES (gen_random_uuid(), %d, false, now(), %d, %d)`
+		seat = `INSERT INTO streamline_seats (structure_id, stream_id, seated_version, seated_step, user_id, enrolled_at, left_version)
+			VALUES (gen_random_uuid(), %d, %d, %d, gen_random_uuid(), now(), %d)`
+		member = `INSERT INTO streamline_members (structure_id, user_id, joined_version, joined_at, left_version)
+			VALUES (gen_random_uuid(), gen_random_uuid(), %d, now(), %d)`
+	)
+
+	for constraint, insert := range map[string]string{
+		"streamline_streams_stream_id_positive":      fmt.Sprintf(stream, 0, 2, 2),
+		"streamline_streams_opened_version_positive": fmt.Sprintf(stream, 1, 0, 2),
+		"streamline_streams_closed_after_opened":     fmt.Sprintf(stream, 1, 3, 2),
+		"streamline_seats_stream_id_positive":        fmt.Sprintf(seat, 0, 2, 0, 2),
+		"streamline_seats_seated_version_positive":   fmt.Sprintf(seat, 1, 0, 0, 2),
+		"streamline_seats_seated_step_not_negative":  fmt.Sprintf(seat, 1, 2, -1, 2),
+		"streamline_seats_left_after_seated":         fmt.Sprintf(seat, 1, 3, 0, 2),
+		"streamline_members_joined_version_positive": fmt.Sprintf(member, 0, 2),
+		"streamline_members_left_after_joined":       fmt.Sprintf(member, 3, 2),
+	} {
+		_, err := pool.Exec(ctx, insert)
+		assert.ErrorContains(t, err, `"`+constraint+`"`)
+	}
+
+	for name, insert := range map[string]string{
+		"a stream opened and closed by one event": fmt.Sprintf(stream, 1, 1, 1),
+		"a seat taken and left in one event":      fmt.Sprintf(seat, 1, 1, 0, 1),
+		"a member who joined and left in one":     fmt.Sprintf(member, 1, 1),
+	} {
+		_, err := pool.Exec(ctx, insert)
+		assert.NoError(t, err, name)
+	}
+}
+
+var streamlineTables = []string{"streamlines", "streamline_streams", "streamline_seats", "streamline_members"}
+
+func TestPostgresContainer_NewPool_TruncatesStreamlines(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	seedPool, err := pgxpool.New(ctx, migrationContainer.DSN)
+	require.NoError(t, err)
+	defer seedPool.Close()
+	for _, insert := range []string{
+		`INSERT INTO streamlines VALUES (gen_random_uuid(), 'round_robin', true, 'no_effect', 1, 1, now())`,
+		`INSERT INTO streamline_streams VALUES (gen_random_uuid(), 1, NULL, false, now(), 2, NULL)`,
+		`INSERT INTO streamline_seats VALUES (gen_random_uuid(), 1, 2, 0, gen_random_uuid(), now(), NULL)`,
+		`INSERT INTO streamline_members VALUES (gen_random_uuid(), gen_random_uuid(), 2, NULL, now(), NULL)`,
+	} {
+		_, err = seedPool.Exec(ctx, insert)
+		require.NoError(t, err)
+	}
+
+	freshPool := migrationContainer.NewPool(t)
+
+	for _, table := range streamlineTables {
+		var count int
+		require.NoError(t, freshPool.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count))
+		assert.Equal(t, 0, count, "%s rows after NewPool", table)
+	}
+}

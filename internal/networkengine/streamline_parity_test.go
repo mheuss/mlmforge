@@ -40,8 +40,8 @@ func TestStreamlineParity_ThePolicyMatchesTheOldOps(t *testing.T) {
 }
 
 func TestStreamlineParity_CatchesAWrongPolicy(t *testing.T) {
-	roundRobin := StreamlineSettings{AssignmentMode: AssignmentRoundRobin, FreezeOnDemotion: config.FreezeOnDemotionNoEffect}
-	frozenRoundRobin := StreamlineSettings{AssignmentMode: AssignmentRoundRobin, FreezeOnDemotion: config.FreezeOnDemotionFreezeOwner}
+	roundRobin := StreamlineSettings{AssignmentMode: config.AssignmentModeRoundRobin, FreezeOnDemotion: config.FreezeOnDemotionNoEffect}
+	frozenRoundRobin := StreamlineSettings{AssignmentMode: config.AssignmentModeRoundRobin, FreezeOnDemotion: config.FreezeOnDemotionFreezeOwner}
 	for name, tc := range map[string]struct {
 		settings StreamlineSettings
 		change   func(*StreamlinePolicy)
@@ -276,11 +276,11 @@ func TestStreamlineParity_ForFixedHistories(t *testing.T) {
 	people := newHistoryGenerator(0, 0).people
 	a, b, c, d, e, two := people[0], people[1], people[2], people[3], people[4], uint32(2)
 	for name, tc := range map[string]struct {
-		mode     string
+		mode     config.AssignmentMode
 		requests []historyRequest
 		reaches  string
 	}{
-		"round_robin ties with a stream another owner froze": {AssignmentRoundRobin, []historyRequest{
+		"round_robin ties with a stream another owner froze": {config.AssignmentModeRoundRobin, []historyRequest{
 			{op: historyJoin, user: a, at: 10},
 			{op: historyJoin, user: b, sponsor: a, at: 20},
 			{op: historyAllow, user: a, total: 0, at: 30},
@@ -288,7 +288,7 @@ func TestStreamlineParity_ForFixedHistories(t *testing.T) {
 			{op: historyJoin, user: c, sponsor: b, at: 50},
 			{op: historyJoin, user: d, sponsor: b, at: 60},
 		}, "round_robin picks a stream another owner froze over an unfrozen one"},
-		"round_robin takes a smaller stream another owner froze": {AssignmentRoundRobin, []historyRequest{
+		"round_robin takes a smaller stream another owner froze": {config.AssignmentModeRoundRobin, []historyRequest{
 			{op: historyJoin, user: a, at: 10},
 			{op: historyJoin, user: b, sponsor: a, at: 20},
 			{op: historyAllow, user: a, total: 0, at: 30},
@@ -297,7 +297,7 @@ func TestStreamlineParity_ForFixedHistories(t *testing.T) {
 			{op: historyJoin, user: d, sponsor: b, stream: &two, at: 60},
 			{op: historyJoin, user: e, sponsor: b, at: 70},
 		}, "round_robin picks a stream another owner froze over an unfrozen one"},
-		"many streams opened at one time freeze and unfreeze by ID": {AssignmentSponsorStream, []historyRequest{
+		"many streams opened at one time freeze and unfreeze by ID": {config.AssignmentModeSponsorStream, []historyRequest{
 			{op: historyJoin, user: a, at: past32Bits + 50},
 			{op: historyAllow, user: a, total: 20, at: past32Bits + 10},
 			{op: historyAllow, user: a, total: 5, at: past32Bits + 60},
@@ -339,7 +339,7 @@ func TestStreamlineParity_OnlyStreamOnesCreatedTimeDiffersWhenTheOracleIsOlder(t
 	ctx := context.Background()
 	p := newParityRun(t, streamlineSettings(), &reachedSituations{}, nil)
 	one, two := p.people[0], p.people[1]
-	require.NoError(t, p.oracle.CreateStreamline(ctx, historyStructure, AssignmentSponsorStream, true, config.FreezeOnDemotionFreezeOwner, 500))
+	require.NoError(t, p.oracle.CreateStreamline(ctx, historyStructure, config.AssignmentModeSponsorStream, true, config.FreezeOnDemotionFreezeOwner, 500))
 	_, err := p.oracle.StreamlineAddMember(ctx, historyStructure, StreamlineAddMemberRequest{UserID: one, SponsorID: absentSponsor, Timestamp: 1000})
 	require.NoError(t, err)
 	_, err = p.oracle.StreamlineAddMember(ctx, historyStructure, StreamlineAddMemberRequest{UserID: two, SponsorID: one, Timestamp: 2000})

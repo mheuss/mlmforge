@@ -14,6 +14,8 @@ const (
 	RefusalStreamFrozenForSponsor    RefusalCode = "stream_frozen_for_sponsor"
 	RefusalStreamIDsExhausted        RefusalCode = "stream_ids_exhausted"
 	RefusalStreamNotFound            RefusalCode = "stream_not_found"
+	RefusalStreamlineAlreadyExists   RefusalCode = "streamline_already_exists"
+	RefusalStreamlineNotFound        RefusalCode = "streamline_not_found"
 )
 
 // Names of stream step rules.

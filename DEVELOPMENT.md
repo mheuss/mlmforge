@@ -342,6 +342,10 @@ Full document: [`content/design-rationale/020-tree-topology-separation.md`](cont
 
 Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 
+Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events are the source of truth. The `streamlines`, `streamline_streams`, `streamline_seats` and `streamline_members` tables (migration 000020) and the engine are projections of them. A streamline's writer calls the engine itself. It has no consumer.
+
+**Rolling back migration 000020 makes every changed streamline unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed streamline back. Its writer then refuses to load it, change it or reject its last event.
+
 **Context:** Tree topology lives in the Rust engine's in-memory arena at runtime. The engine is ephemeral. Without persistence, tree state is lost on restart and invisible to reporting tools.
 
 **Decision:** Tree mutations are events appended to the EventStore (extends ADR-003). A synchronous in-process consumer projects each event into two targets: a PostgreSQL adjacency table (the read model for reporting and admin tools) and the Rust engine (the runtime authority). The EventStore is the single source of truth. The adjacency table and engine are derived projections that can be rebuilt from events.
@@ -462,7 +466,7 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 - A rejected event did not happen. Rejecting a removal leaves the user in the tree.
 - Version 1 still defines the tree's type and matrix shape after its root is rejected. A tree's shape belongs to its compensation plan.
 - Every projection of a rejection first checks that the event before it is the one it names. A reader that replays or repairs a stream must look ahead for rejections, and must run the same check before projecting one.
-- Resuming a pending rejection does not retry its event or re-check the evidence. It trusts a well-formed rejection's evidence, because only `reject-event` produces one. That trust rests on `EventStore.Append` being internal to this module, and on only `TreeWriter` calling it outside tests. That second part is a convention.
+- Resuming a pending rejection does not retry its event or re-check the evidence. It trusts a well-formed rejection's evidence, because only `reject-event` and `StreamlineWriter.Reject` produce one. That trust rests on two things. `EventStore.Append` is internal to this module. Only the writers built on `writerCore` call it outside tests. That last part is a convention.
 - A write or `tree load` on a stream ending in a rejection the store is one or two versions behind refuses and names `reject-event`. Rerunning `reject-event` projects the rejection without appending another.
 
 ---

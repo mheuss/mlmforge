@@ -11,7 +11,7 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// defaultTreeLockWait bounds how long a TreeWriter waits for a tree's lock.
+// defaultTreeLockWait bounds how long a writer waits for a structure's lock.
 const defaultTreeLockWait = 30 * time.Second
 
 // AddRootRequest asks for a tree's root. The type and matrix parameters shape
@@ -82,6 +82,7 @@ type WriteResult struct {
 	Stream        string
 	EventID       string
 	Version       int64
+	Unchanged     bool                   // nothing had to change, and nothing was appended
 	Placed        *Placement             // the place an appended node_placed records
 	CaughtUp      *CaughtUpEvent         // the stream's last event, redelivered and handled without error
 	ProjectionErr error                  // any failure after the append was confirmed
@@ -190,7 +191,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 	}
 	tree := treeID.String()
 	stream := TreeStreamName(tree)
-	at, err := w.enrollmentTime(fmt.Sprintf("add root %s to tree %s", userID, tree), r.EnrolledAt, r.Reason)
+	at, err := enrollmentTime(fmt.Sprintf("add root %s to tree %s", userID, tree), w.now(), r.EnrolledAt, r.Reason)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -243,7 +244,7 @@ func (w *TreeWriter) AddRoot(ctx context.Context, r AddRootRequest) (WriteResult
 				return treeShape{}, err
 			}
 			if !found {
-				return requested, nil
+				return requested, refuseIDInUse(ctx, w.events, tree, StreamlineStreamName(tree), RefusalStructureIDInUse)
 			}
 			if err := conflict(recorded); err != nil {
 				return treeShape{}, err
@@ -280,7 +281,7 @@ func (w *TreeWriter) Place(ctx context.Context, r PlaceRequest) (WriteResult, er
 	}
 	tree := treeID.String()
 	stream := TreeStreamName(tree)
-	at, err := w.enrollmentTime(fmt.Sprintf("place %s in tree %s", userID, tree), r.EnrolledAt, r.Reason)
+	at, err := enrollmentTime(fmt.Sprintf("place %s in tree %s", userID, tree), w.now(), r.EnrolledAt, r.Reason)
 	if err != nil {
 		return WriteResult{}, err
 	}

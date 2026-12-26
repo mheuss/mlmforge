@@ -287,6 +287,6 @@ func runTreeLockerSuite(t *testing.T, newLocker func(t *testing.T) TreeLocker, w
 
 		require.NoError(t, unlock())
 		require.EqualError(t, unlock(),
-			"unlock of tree "+tree.String()+" was called after the lock was released")
+			"unlock of structure "+tree.String()+" was called after the lock was released")
 	})
 }

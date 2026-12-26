@@ -72,8 +72,8 @@ fn worker_warning_surfaces_as_signal_with_trace_context() {
     child.wait().unwrap();
 }
 
-/// A release worker has no `debug_emit_warning`. CI tests the worker only in a
-/// debug build, so this runs only under `cargo test --release`.
+/// A release worker has no `debug_emit_warning`. This runs only under
+/// `cargo test --release`. CI has a step that runs it that way.
 #[cfg(not(debug_assertions))]
 #[test]
 fn release_worker_answers_debug_emit_warning_as_unknown() {

@@ -122,3 +122,17 @@ func TestABoardPlanStillTakesMaxSeatsPerPerson(t *testing.T) {
 	assert.Empty(t, errs)
 	assert.NotNil(t, engineJSON)
 }
+
+func TestAStructureWithNoTypeGetsOneError(t *testing.T) {
+	doc := replaceInYAML(t, readFixture(t, "valid/matrix-plan.yaml"), "    type: matrix\n", "")
+
+	engineJSON, errs := loadPlan(t, doc)
+
+	assert.Nil(t, engineJSON)
+	require.Equal(t, []ValidationError{{
+		Path:     "/structures/0",
+		Code:     "schema_violation",
+		Message:  "at '/structures/0': missing property 'type'",
+		Severity: SeverityError,
+	}}, errs)
+}

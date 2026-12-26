@@ -576,6 +576,7 @@
       "allOf": [
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "unilevel"
@@ -596,6 +597,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "binary"
@@ -616,6 +618,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "matrix"
@@ -642,6 +645,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "stairstep"
@@ -662,6 +666,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "generation"
@@ -682,6 +687,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "streamline"
@@ -702,6 +708,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "board_plan"

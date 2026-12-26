@@ -143,7 +143,7 @@ fn matrix_step(tree: &mut MatrixTree, live: &mut Vec<Uuid>, next: &mut usize, op
     }
 }
 
-/// Plans one change set and applies it. A refused one changes nothing.
+/// Plans one change set and applies it.
 fn streamline_step(engine: &mut StreamlineEngine, _: &mut Vec<Uuid>, next: &mut usize, op: Op) {
     *next += 1;
     let steps = plan(engine, op, *next as i64);

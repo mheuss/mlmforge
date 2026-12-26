@@ -93,7 +93,7 @@ proptest! {
                 "stream {} in list_streams but not accessible", s.id);
         }
 
-        // Every owner should be a member or at least the bootstrap user.
+        // Every owner that is set should be a member.
         for oid in &all_owner_ids {
             if !oid.is_nil() {
                 assert!(engine.contains_member(*oid),
@@ -389,8 +389,7 @@ proptest! {
         let from_sorted = run(sorted);
         let from_shuffled = run(shuffled);
         // Equality is trivially true if both runs return nothing, which is how
-        // this property would rot into a vacuous pass. Property 4 guards the
-        // same way.
+        // this property would rot into a vacuous pass.
         prop_assert!(!from_sorted.is_empty(), "fixture must produce earnings");
         prop_assert_eq!(from_sorted, from_shuffled);
     }

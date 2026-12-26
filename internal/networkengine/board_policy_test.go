@@ -81,7 +81,7 @@ func TestBoardSeats(t *testing.T) {
 func TestChooseBoard(t *testing.T) {
 	company := sponsoredBy(map[int]int{1: 0, 2: 1, 3: 2, 4: 3})
 	for name, tc := range map[string]struct {
-		seats  SeatChooser
+		seats  seatChooser
 		boards []testBoard
 		want   string // "" for no board
 	}{

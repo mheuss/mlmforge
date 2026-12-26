@@ -106,7 +106,7 @@ type boardParityRun struct {
 // returnsToSponsorOnly is a chooser that looks no further than the recorded
 // sponsor, except for a joiner's own seat.
 type returnsToSponsorOnly struct {
-	SeatChooser
+	seatChooser
 	run *boardParityRun
 }
 
@@ -120,7 +120,7 @@ func (c returnsToSponsorOnly) ChooseBoard(ctx context.Context, person string, bo
 	if err := c.note(ctx, person, joining, boards, lines); err != nil {
 		return nil, err
 	}
-	return c.SeatChooser.ChooseBoard(ctx, person, boards, lines)
+	return c.seatChooser.ChooseBoard(ctx, person, boards, lines)
 }
 
 // note adds the cases this choice meets.

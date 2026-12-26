@@ -19,8 +19,8 @@ type BoardSettings struct {
 	MaxCascadeDepth uint32
 }
 
-// SeatChooser picks the board a person sits on next.
-type SeatChooser interface {
+// seatChooser picks the board a person sits on next.
+type seatChooser interface {
 	// Prepare reads what seating people will need, for all of them at once.
 	Prepare(ctx context.Context, people []string, lines SponsorLines) error
 	// ChooseBoard returns nil when no board has an open seat for person.
@@ -30,7 +30,7 @@ type SeatChooser interface {
 // BoardPolicy is one set of board plan rules.
 type BoardPolicy struct {
 	Name  string
-	Seats SeatChooser
+	Seats seatChooser
 	// Split shares out everyone below the top person of a full board. It returns width lists, in the order the new boards are numbered.
 	Split func(people []string, width int) [][]string
 	// ReturnAfterCycle says whether a cycled person is seated again in the same change.

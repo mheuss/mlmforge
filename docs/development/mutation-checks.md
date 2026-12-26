@@ -614,9 +614,9 @@ it.
    step 4's. The mutation is caught when a test that passed in step 4 now
    fails.
 
-`-count=1` is required on both runs. The suite runs the worker as a program,
-so Go's test cache does not see it change. Without the flag, step 7 can replay
-step 4's cached pass.
+`-count=1` is required on both runs. Go's test cache does not recheck files
+outside the module, so it does not see the scratch worker being rebuilt.
+Without the flag, step 7 can replay step 4's cached pass.
 
 Overlaying only the binary path works until a tracked `.rs` file changes. The
 suite refuses a worker binary older than the sources under `engineSourceRoot`.

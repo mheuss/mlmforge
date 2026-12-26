@@ -214,7 +214,7 @@ func (d *boardDraft) cycle(ctx context.Context, b *draftBoard, depth uint32) err
 	return nil
 }
 
-// prepareReturns prepares for person and for the people likely to return next, once a change is large.
+// prepareReturns prepares for many returns in one call, at set points in a large change.
 func (d *boardDraft) prepareReturns(ctx context.Context, person string) error {
 	batches, rest := len(d.change.Cycles)/returnsBeforeBatch, len(d.change.Cycles)%returnsBeforeBatch
 	if rest != 0 || bits.OnesCount(uint(batches)) != 1 {

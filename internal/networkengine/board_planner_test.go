@@ -387,7 +387,7 @@ func TestBoardPlanner_ALargeChangeReadsSponsorsInBatches(t *testing.T) {
 	}
 }
 
-func TestBoardPlanner_ALargeChangeThatSeatsNobodyBySponsorReadsNoSponsors(t *testing.T) {
+func TestBoardPlanner_ALargeCompressionThatSeatsNobodyBySponsorReadsNoSponsors(t *testing.T) {
 	const boards = 3 * returnsBeforeBatch
 	noReturns := sponsorBoards()
 	noReturns.ReEntryEnabled = false

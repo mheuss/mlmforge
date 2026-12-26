@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -12,17 +13,23 @@ import (
 )
 
 func TestBoardWriter_CreateRecordsThePlansSettings(t *testing.T) {
+	deep := BoardSettings{ReEntryPosition: ReEntryBottom, MaxCascadeDepth: 1000}
 	for name, tc := range map[string]struct {
 		rules BoardSettings
 	}{
-		"bottom seating":  {bottomBoards()},
-		"sponsor seating": {sponsorBoards()},
+		"bottom seating":                       {bottomBoards()},
+		"sponsor seating":                      {sponsorBoards()},
+		"no re-entry, and the deepest cascade": {deep},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := newCreatedBoards(t, tc.rules)
 
-			created, err := readBoardPlanCreated(lastEvent(t, env.events, BoardStreamName(boardStructure)))
-
+			event := lastEvent(t, env.events, BoardStreamName(boardStructure))
+			var meta treeEventMetadata
+			require.NoError(t, json.Unmarshal(event.Metadata, &meta))
+			require.Equal(t, testActor, meta.actor())
+			require.Equal(t, testReason, meta.Reason)
+			created, err := readBoardPlanCreated(event)
 			require.NoError(t, err)
 			got := created.settings()
 			require.NoError(t, uuid.Validate(got.FirstBoardID))
@@ -66,6 +73,23 @@ func TestBoardWriter_LoadRefusesABoardPlanItCannotRead(t *testing.T) {
 	require.ErrorContains(t, err, `holds "board.changed" at version 1, not board.created`)
 }
 
+func TestBoardWriter_LoadRefusesACreatedEventItCannotRead(t *testing.T) {
+	env := newEmptyBoardEnv(t)
+	payload := createdBoardPayload()
+	payload.ReEntryEnabled = nil
+	env.saveBoardEvent(t, EventTypeBoardCreated, payload)
+
+	_, err := env.writer(t).Load(context.Background(), boardStructure)
+
+	require.ErrorContains(t, err, "re_entry_enabled")
+}
+
+func TestNewBoardWriter_NeedsASnapshotStore(t *testing.T) {
+	require.PanicsWithValue(t, "NewBoardWriter was given a nil SnapshotStore", func() {
+		NewBoardWriter(platform.NewMemoryEventStore(), nil, nil, nil, NewMemoryTreeLocker())
+	})
+}
+
 // unusedBoardWriter is a writer whose request must stop before its lock.
 func unusedBoardWriter(t *testing.T, events platform.EventStore) *BoardWriter {
 	return NewBoardWriter(events, nil, NewMemorySnapshotStore(), nil, refusingLocker{t})
@@ -104,6 +128,8 @@ func TestBoardWriter_CreateRefusesAnIDOrATreeItCannotUse(t *testing.T) {
 	root := func(t *testing.T, events platform.EventStore, tree, treeType string) {
 		save(t, events, TreeStreamName(tree), EventTypeRootAdded, RootAddedPayload{TreeID: tree, UserID: writerRoot, TreeType: treeType})
 	}
+	width, spillover := 3, "breadth_first"
+	matrix := RootAddedPayload{TreeID: writerTree, UserID: writerRoot, TreeType: treeTypeMatrix, MatrixWidth: &width, MatrixSpillover: &spillover}
 	for name, tc := range map[string]struct {
 		save func(t *testing.T, events platform.EventStore)
 		code RefusalCode
@@ -117,6 +143,9 @@ func TestBoardWriter_CreateRefusesAnIDOrATreeItCannotUse(t *testing.T) {
 		}, RefusalStructureIDInUse},
 		"no sponsor tree":       {func(*testing.T, platform.EventStore) {}, RefusalSponsorTreeNotFound},
 		"a binary sponsor tree": {func(t *testing.T, e platform.EventStore) { root(t, e, writerTree, treeTypeBinary) }, RefusalSponsorTreeWrongType},
+		"a matrix sponsor tree": {func(t *testing.T, e platform.EventStore) {
+			save(t, e, TreeStreamName(writerTree), EventTypeRootAdded, matrix)
+		}, RefusalSponsorTreeWrongType},
 	} {
 		t.Run(name, func(t *testing.T) {
 			events := platform.NewMemoryEventStore()
@@ -148,6 +177,8 @@ func TestOtherWriters_RefuseABoardPlansID(t *testing.T) {
 		_, err := w.AddRoot(ctx, AddRootRequest{Actor: testActor, Reason: testReason, TreeID: writerTree,
 			UserID: writerRoot, SponsorID: writerRoot, TreeType: treeTypeUnilevel, EnrolledAt: writeTime})
 		requireCode(t, err, RefusalStructureIDInUse)
+		require.ErrorContains(t, err, "ID "+writerTree+" is in use: stream "+BoardStreamName(writerTree)+" holds event ")
+		require.Empty(t, streamEvents(t, env.events, TreeStreamName(writerTree)))
 	})
 	t.Run("StreamlineWriter.Create", func(t *testing.T) {
 		events := platform.NewMemoryEventStore()
@@ -155,13 +186,16 @@ func TestOtherWriters_RefuseABoardPlansID(t *testing.T) {
 			lockAfter{NewMemoryTreeLocker(), taken(t, events, historyStructure)})
 		_, err := w.Create(ctx, createStreamline(streamlineSettings()))
 		requireCode(t, err, RefusalStructureIDInUse)
+		require.ErrorContains(t, err, "ID "+historyStructure+" is in use: stream "+BoardStreamName(historyStructure)+" holds event ")
+		require.Empty(t, streamEvents(t, events, StreamlineStreamName(historyStructure)))
 	})
 }
 
 func TestCheckedBoardPlanSettings_RefusesAValueOverItsLimit(t *testing.T) {
 	good := config.BoardPlanSettings{Width: 2, Height: 1, ReEntryPosition: ReEntryBottom, MaxCascadeDepth: 1000, MaxSeatsPerPerson: 1}
-	_, err := checkedBoardPlanSettings(good)
+	got, err := checkedBoardPlanSettings(good)
 	require.NoError(t, err)
+	require.Equal(t, boardPlanSettings{Width: 2, Height: 1, Rules: BoardSettings{ReEntryPosition: ReEntryBottom, MaxCascadeDepth: 1000}, MaxSeatsPerPerson: 1}, got)
 	deep, seats := good, good
 	deep.MaxCascadeDepth, seats.MaxSeatsPerPerson = 1001, 2
 	_, err = checkedBoardPlanSettings(deep)

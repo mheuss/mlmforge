@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use network_engine::board_plan::{BoardPlanEngine, BoardSet, CycleEvent};
+use network_engine::board_plan::{BoardPlanEngine, BoardSet, CycleEvent, CycledMemberOutcome};
 use network_engine::commission::{CalculationError, calculate_board_commissions};
 use network_engine::config::board_plan::BoardPlanConfig;
 use network_engine::config::{
@@ -594,8 +594,12 @@ pub(crate) fn handle_board_calculate_commissions(
     #[derive(serde::Deserialize)]
     struct PaidCycle {
         structure_id: String,
-        #[serde(flatten)]
-        event: CycleEvent,
+        // Do not flatten a CycleEvent here. A bad value's error would lose its field name.
+        board_id: Uuid,
+        cycled_member: Uuid,
+        new_boards: Vec<Uuid>,
+        re_entry_board: Option<Uuid>,
+        cycled_member_outcome: CycledMemberOutcome,
     }
 
     #[derive(serde::Deserialize)]
@@ -630,7 +634,13 @@ pub(crate) fn handle_board_calculate_commissions(
                 ),
             );
         }
-        events.push(cycle.event);
+        events.push(CycleEvent {
+            board_id: cycle.board_id,
+            cycled_member: cycle.cycled_member,
+            new_boards: cycle.new_boards,
+            re_entry_board: cycle.re_entry_board,
+            cycled_member_outcome: cycle.cycled_member_outcome,
+        });
     }
     if let Err(resp) = refuse_unusable(state, &params.structure, &request.id) {
         return resp;
@@ -754,7 +764,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cycle_from_another_structure_is_refused_before_anything_is_looked_up() {
+    fn a_cycle_from_another_structure_is_refused_before_the_structure_is_looked_up() {
         const UNKNOWN: &str = "5a000000-0000-4000-8000-0000000000ff";
         let mut state = state_with_base_currency("ZZZ");
         state.unusable.insert(
@@ -782,7 +792,11 @@ mod tests {
             "cycle_events[1] has structure_id 'Other'; the request's structure is 'BoardTest'"
         );
         assert_eq!(refusal(&state, &ids[..1]).0, "TREE_UNUSABLE");
-        assert_eq!(refusal(&WorkerState::default(), &ids).0, "NO_PLAN");
+        state.unusable.clear();
+        assert_eq!(refusal(&state, &ids[..1]).0, "PLAN_STRUCTURE_NOT_FOUND");
+        let unreadable = [serde_json::Value::Null];
+        assert_eq!(refusal(&state, &unreadable).0, "INVALID_PARAMS");
+        assert_eq!(refusal(&WorkerState::default(), &unreadable).0, "NO_PLAN");
     }
 
     #[test]
@@ -800,6 +814,37 @@ mod tests {
                 .expect("expected an error response");
             assert_eq!(err.code, "INVALID_PARAMS");
             assert!(err.message.contains(want), "{}", err.message);
+        }
+    }
+
+    #[test]
+    fn calculate_names_the_field_of_a_cycle_that_it_cannot_read() {
+        let state = state_with_base_currency("USD");
+        for (field, bad) in [
+            ("board_id", serde_json::json!("nope")),
+            ("cycled_member", serde_json::json!("nope")),
+            ("new_boards", serde_json::Value::Null),
+            ("re_entry_board", serde_json::json!(5)),
+            ("cycled_member_outcome", serde_json::json!("lost")),
+        ] {
+            let good = pay_request(
+                "5a000000-0000-4000-8000-000000000002",
+                &["BoardTest".into()],
+            );
+            let mut params: serde_json::Value = serde_json::from_str(good.params.get()).unwrap();
+            params["cycle_events"][0][field] = bad;
+            let request = serde_json::json!({
+                "id": "bp-5", "op": "board_calculate_commissions", "params": params
+            });
+            let request: Request = serde_json::from_str(&request.to_string()).unwrap();
+
+            let err = handle_board_calculate_commissions(&state, &request)
+                .error
+                .expect("expected an error response");
+
+            assert_eq!(err.code, "INVALID_PARAMS");
+            let path = format!("cycle_events[0].{field}: ");
+            assert!(err.message.contains(&path), "{}", err.message);
         }
     }
 

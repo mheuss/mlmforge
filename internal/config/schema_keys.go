@@ -33,6 +33,7 @@ type walkCost struct {
 	visits      uint64
 	lookups     uint64
 	validations uint64
+	placements  uint64
 }
 
 // refusedSite is one object that holds a refused key.
@@ -68,7 +69,9 @@ func newKeyLocator(refused []refusedKey) *keyLocator {
 // The walk goes only where the validator would report an error. It takes the
 // branch an if picks, and enters an anyOf or oneOf only when every branch
 // fails. It does not follow unevaluatedProperties, unevaluatedItems,
-// $dynamicRef or contains, which the plan schema does not use.
+// $dynamicRef, contains or schema-form dependencies. It follows $recursiveRef
+// to its static target, where the validator resolves it at run time. The plan
+// schema uses none of these.
 func (l *keyLocator) locate(sch *jsonschema.Schema, doc any) *keyLocator {
 	l.walk(sch, doc, nil)
 	return l
@@ -235,7 +238,8 @@ func (l *keyLocator) array(s *jsonschema.Schema, items []any, at []string) {
 // keyFindings turns refused keys into findings, one for each object that holds
 // the key. A key no walk placed keeps an empty location, as the library gave it.
 // Two rules that refuse the same key in the same object with the same message
-// give one finding.
+// give one finding. Two different keys stay two findings, even when their
+// messages cut to the same text.
 func keyFindings(refused []refusedKey, sch *jsonschema.Schema, doc any) ([]schemaFinding, walkCost) {
 	if len(refused) == 0 {
 		return nil, walkCost{}
@@ -249,24 +253,32 @@ func keyFindings(refused []refusedKey, sch *jsonschema.Schema, doc any) ([]schem
 	}
 
 	var findings []schemaFinding
-	type placedError struct{ path, message string }
+	type placedError struct{ path, key, message string }
 	done := map[placedError]bool{}
-	add := func(at []string, message string) {
-		once := placedError{path: buildInstancePath(at), message: message}
+	add := func(at []string, key, message string) {
+		l.cost.placements++
+		once := placedError{path: buildInstancePath(at), key: key, message: message}
 		if done[once] {
 			return
 		}
 		done[once] = true
 		findings = append(findings, schemaFinding{location: at, messages: []string{message}})
 	}
+	// Each table that holds a key refuses it once, so a key in many tables
+	// repeats in refused. Place each refusal once.
+	placed := map[refusedKey]bool{}
 	for _, r := range refused {
+		if placed[r] {
+			continue
+		}
+		placed[r] = true
 		paths := byKey[refusedKey{url: r.url, key: r.key}]
 		if len(paths) == 0 {
-			add(nil, r.message)
+			add(nil, r.key, r.message)
 			continue
 		}
 		for _, at := range paths {
-			add(at, r.message)
+			add(at, r.key, r.message)
 		}
 	}
 	return findings, l.cost

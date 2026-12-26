@@ -352,3 +352,40 @@ func TestNestedOneOfsValidateEachBranchOnce(t *testing.T) {
 	assert.Len(t, placed[0].location, depth+1)
 	assert.Equal(t, uint64(2*depth), cost.validations, "one Validate call per oneOf branch")
 }
+
+func TestOneBadKeyInManyTablesCostsLinearPlacements(t *testing.T) {
+	p, err := NewPipeline(schemaPath(t))
+	require.NoError(t, err)
+	costFor := func(n int) (int, walkCost) {
+		var ranks strings.Builder
+		for i := range n {
+			fmt.Fprintf(&ranks, "        R%d:\n          x1: 0.01\n", i)
+		}
+		doc, convErrs := yamlNodeToJSON(yamlRoot(t, replaceInYAML(t, readFixture(t, "valid/minimal-unilevel.yaml"), "      rate_table:\n", "      rate_table:\n"+ranks.String())))
+		require.Empty(t, convErrs)
+		verr, ok := p.schema.Validate(doc).(*jsonschema.ValidationError)
+		require.True(t, ok)
+		var findings []schemaFinding
+		var refused []refusedKey
+		collectLeafErrors(verr, doc, &findings, &refused)
+		require.Len(t, refused, n)
+		placed, cost := keyFindings(refused, p.schema, doc)
+		return len(placed), cost
+	}
+
+	placed, cost := costFor(2000)
+
+	// Each table refuses x1 once. Placing every refusal in every table would
+	// cost 2000 * 2000.
+	assert.Equal(t, 2000, placed)
+	assert.LessOrEqual(t, cost.placements, uint64(2*2000), "2000 tables: %d placements", cost.placements)
+}
+
+func TestTwoLongBadKeysCutToTheSameTextStayTwoFindings(t *testing.T) {
+	sch := compileSchema(t, `{"properties": {"t": {"propertyNames": {"pattern": "^[0-9]+$"}}}}`)
+	first, second := strings.Repeat("k", 64)+"aaaa", strings.Repeat("k", 64)+"bbbb"
+
+	errs := schemaErrors(t, sch, `{"t": {"`+first+`": 1, "`+second+`": 1}}`)
+
+	assert.Equal(t, []string{"/t", "/t"}, keyPaths(errs))
+}

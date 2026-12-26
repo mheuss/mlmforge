@@ -41,7 +41,7 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 
 	t.Run("Put stores a snapshot of every type", func(t *testing.T) {
 		s := newStore(t)
-		for i, snapshotType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix, streamlineSnapshotType} {
+		for i, snapshotType := range []string{treeTypeUnilevel, treeTypeBinary, treeTypeMatrix, streamlineSnapshotType, boardSnapshotType} {
 			requireStored(t, context.Background(), s,
 				Snapshot{TreeID: testTreeUUID(i + 1), Version: 1, Format: testSnapshotFormat, TreeType: snapshotType, Data: data})
 		}
@@ -126,7 +126,7 @@ func runSnapshotStoreSuite(t *testing.T, newStore func(t *testing.T) SnapshotSto
 		for name, bad := range map[string]Snapshot{
 			"version 0":         snap(0, `"x"`),
 			"format 0":          {TreeID: tree, Version: 1, TreeType: treeTypeUnilevel, Data: []byte(`"x"`)},
-			"unknown tree type": {TreeID: tree, Version: 1, Format: testSnapshotFormat, TreeType: "board_plan", Data: []byte(`"x"`)},
+			"unknown tree type": {TreeID: tree, Version: 1, Format: testSnapshotFormat, TreeType: "ring", Data: []byte(`"x"`)},
 			"nil data":          {TreeID: tree, Version: 1, Format: testSnapshotFormat, TreeType: treeTypeUnilevel},
 		} {
 			stored, err := s.Put(ctx, bad)

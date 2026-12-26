@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mlmforge/mlmforge/internal/testutil"
 	"github.com/stretchr/testify/assert"
@@ -865,4 +869,199 @@ func TestPostgresContainer_NewPool_TruncatesStreamlines(t *testing.T) {
 		require.NoError(t, freshPool.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count))
 		assert.Equal(t, 0, count, "%s rows after NewPool", table)
 	}
+}
+
+var boardTables = []string{"board_plans", "boards", "board_seats", "board_members", "board_cycles"}
+
+func TestPostgresContainer_NewPool_TruncatesBoardPlans(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	seedPool, err := pgxpool.New(ctx, migrationContainer.DSN)
+	require.NoError(t, err)
+	defer seedPool.Close()
+	for _, table := range boardTables {
+		_, err = seedPool.Exec(ctx, boardRow(table, nil))
+		require.NoError(t, err, table)
+	}
+
+	freshPool := migrationContainer.NewPool(t)
+
+	for _, table := range boardTables {
+		var count int
+		require.NoError(t, freshPool.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count))
+		assert.Equal(t, 0, count, "%s rows after NewPool", table)
+	}
+}
+
+// boardRow returns an INSERT of one valid row, as SQL text. changes sets columns to other SQL expressions.
+func boardRow(table string, changes map[string]string) string {
+	row := map[string]map[string]string{
+		"board_plans": {"structure_id": "gen_random_uuid()", "width": "2", "height": "1", "re_entry_enabled": "true",
+			"re_entry_position": "'bottom'", "max_cascade_depth": "10", "max_seats_per_person": "1",
+			"sponsor_tree_id": "gen_random_uuid()", "next_board_seq": "1", "projected_version": "1", "created_at": "now()"},
+		"boards": {"structure_id": "gen_random_uuid()", "board_id": "gen_random_uuid()", "seq": "0", "created_at": "now()",
+			"last_activity_at": "now()", "opened_version": "2"},
+		"board_seats": {"structure_id": "gen_random_uuid()", "board_id": "gen_random_uuid()", "seated_version": "2",
+			"seated_step": "0", "seated_index": "0", "user_id": "gen_random_uuid()"},
+		"board_members": {"structure_id": "gen_random_uuid()", "user_id": "gen_random_uuid()", "joined_version": "2", "joined_at": "now()"},
+		"board_cycles": {"structure_id": "gen_random_uuid()", "version": "2", "cycle_index": "0", "event_id": "gen_random_uuid()",
+			"board_id": "gen_random_uuid()", "user_id": "gen_random_uuid()", "outcome": "'finished'",
+			"new_board_ids": "ARRAY[gen_random_uuid()]", "cycled_at": "now()"},
+	}[table]
+	maps.Copy(row, changes)
+	columns := slices.Sorted(maps.Keys(row))
+	values := make([]string, len(columns))
+	for i, c := range columns {
+		values[i] = row[c]
+	}
+	return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", table, strings.Join(columns, ", "), strings.Join(values, ", "))
+}
+
+func TestMigrations_BoardPlansDownUp(t *testing.T) {
+	m := migrateShared(t)
+	requireBoards := func(want bool, when string) {
+		for _, table := range boardTables {
+			require.Equal(t, want, sharedRowExists(t, `SELECT 1 FROM information_schema.tables
+				WHERE table_schema = 'public' AND table_name = $1`, table), "whether %s exists %s", table, when)
+		}
+		require.Equal(t, want, sharedRowExists(t, `SELECT 1 FROM pg_constraint WHERE conname = 'tree_snapshots_tree_type_check'
+			AND pg_get_constraintdef(oid) LIKE '%board_plan%'`), "whether the snapshot type check names board_plan %s", when)
+		require.True(t, sharedRowExists(t, `SELECT 1 FROM pg_constraint WHERE conname = 'tree_snapshots_tree_type_check'
+			AND pg_get_constraintdef(oid) LIKE '%streamline%'`), "whether the snapshot type check names streamline %s", when)
+	}
+
+	requireBoards(true, "at head")
+	require.NoError(t, m.Migrate(20), "migrate down to version 20")
+	requireBoards(false, "after migrating down to 20")
+	require.NoError(t, m.Migrate(21), "migrate back up to version 21")
+	requireBoards(true, "after migrating up to 21")
+}
+
+// TestMigrations_BoardPlansDownRemovesBoardSnapshots checks that the down
+// migration removes a board plan's snapshot and attempt, and keeps a tree's.
+func TestMigrations_BoardPlansDownRemovesBoardSnapshots(t *testing.T) {
+	m := migrateShared(t)
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, migrationContainer.DSN)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	t.Cleanup(func() {
+		_, err := pool.Exec(ctx, "TRUNCATE tree_snapshots, tree_snapshot_attempts")
+		assert.NoError(t, err, "clear the snapshots and attempts this test inserted")
+	})
+	_, err = pool.Exec(ctx, `INSERT INTO tree_snapshots (tree_id, version, tree_type, data, format)
+		VALUES (gen_random_uuid(), 1, 'board_plan', '\x00', 1), (gen_random_uuid(), 1, 'unilevel', '\x00', 1)`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, "WITH saved AS ("+boardRow("board_plans", nil)+` RETURNING structure_id)
+		INSERT INTO tree_snapshot_attempts (tree_id, version, stored, observed)
+		SELECT structure_id, 1, false, 'a board plan' FROM saved UNION ALL SELECT gen_random_uuid(), 1, false, 'a tree'`)
+	require.NoError(t, err)
+
+	require.NoError(t, m.Migrate(20), "migrate down to version 20")
+
+	require.False(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshots WHERE tree_type = 'board_plan'"), "a board plan's snapshot after migrating down")
+	require.True(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshots WHERE tree_type = 'unilevel'"), "the unilevel snapshot after migrating down")
+	require.False(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshot_attempts WHERE observed = 'a board plan'"), "a board plan's attempt after migrating down")
+	require.True(t, sharedRowExists(t, "SELECT 1 FROM tree_snapshot_attempts WHERE observed = 'a tree'"), "the tree's attempt after migrating down")
+}
+
+func TestMigrations_BoardPlansTablesCheckTheirValues(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := migrationContainer.NewPool(t)
+	type columns = map[string]string
+	refused := map[string]struct {
+		table string
+		rows  []columns
+	}{
+		"board_plans_width_in_range":             {"board_plans", []columns{{"width": "1"}, {"width": "6"}}},
+		"board_plans_height_in_range":            {"board_plans", []columns{{"height": "0"}, {"height": "5"}}},
+		"board_plans_known_re_entry_position":    {"board_plans", []columns{{"re_entry_position": "'top'"}}},
+		"board_plans_max_cascade_depth_in_range": {"board_plans", []columns{{"max_cascade_depth": "0"}, {"max_cascade_depth": "1001"}}},
+		"board_plans_one_seat_per_person":        {"board_plans", []columns{{"max_seats_per_person": "0"}, {"max_seats_per_person": "2"}}},
+		"board_plans_next_board_seq_positive":    {"board_plans", []columns{{"next_board_seq": "0"}}},
+		"board_plans_projected_version_positive": {"board_plans", []columns{{"projected_version": "0"}}},
+		"boards_seq_not_negative":                {"boards", []columns{{"seq": "-1"}}},
+		"boards_opened_version_positive":         {"boards", []columns{{"opened_version": "0"}}},
+		"boards_closed_after_opened":             {"boards", []columns{{"closed_version": "1", "close_reason": "'cycled'"}}},
+		"boards_known_close_reason":              {"boards", []columns{{"closed_version": "2", "close_reason": "'lost'"}}},
+		"boards_closed_with_reason":              {"boards", []columns{{"closed_version": "2"}, {"close_reason": "'cycled'"}}},
+		"board_seats_seated_version_positive":    {"board_seats", []columns{{"seated_version": "0"}}},
+		"board_seats_seated_step_not_negative":   {"board_seats", []columns{{"seated_step": "-1"}}},
+		"board_seats_seated_index_not_negative":  {"board_seats", []columns{{"seated_index": "-1"}}},
+		"board_seats_left_after_seated":          {"board_seats", []columns{{"left_version": "1"}}},
+		"board_members_joined_version_positive":  {"board_members", []columns{{"joined_version": "0"}}},
+		"board_members_left_after_joined":        {"board_members", []columns{{"left_version": "1", "leave_reason": "'removed'"}}},
+		"board_members_known_leave_reason":       {"board_members", []columns{{"left_version": "2", "leave_reason": "'lost'"}}},
+		"board_members_left_with_reason":         {"board_members", []columns{{"left_version": "2"}, {"leave_reason": "'removed'"}}},
+		"board_cycles_version_positive":          {"board_cycles", []columns{{"version": "0"}}},
+		"board_cycles_cycle_index_not_negative":  {"board_cycles", []columns{{"cycle_index": "-1"}}},
+		"board_cycles_known_outcome":             {"board_cycles", []columns{{"outcome": "'left'"}}},
+		"board_cycles_reentered_with_board":      {"board_cycles", []columns{{"outcome": "'reentered'"}, {"re_entry_board_id": "gen_random_uuid()"}}},
+	}
+	for constraint, tc := range refused {
+		for _, row := range tc.rows {
+			_, err := pool.Exec(ctx, boardRow(tc.table, row))
+			assert.ErrorContains(t, err, `violates check constraint "`+constraint+`"`, "%s row with %v", tc.table, row)
+		}
+	}
+
+	for table, rows := range map[string][]columns{
+		"board_plans": {{}, {"width": "5", "height": "4", "max_cascade_depth": "1000", "re_entry_position": "'sponsor_board'"}, {"max_cascade_depth": "1"}},
+		"boards":      {{}, {"closed_version": "2", "close_reason": "'cycled'"}, {"closed_version": "3", "close_reason": "'dissolved'"}},
+		"board_seats": {{}, {"left_version": "2"}},
+		"board_members": {{}, {"left_version": "2", "leave_reason": "'removed'"}, {"left_version": "2", "leave_reason": "'compressed'"},
+			{"left_version": "2", "leave_reason": "'finished'"}},
+		"board_cycles": {{}, {"outcome": "'reentered'", "re_entry_board_id": "gen_random_uuid()"}},
+	} {
+		for _, row := range rows {
+			_, err := pool.Exec(ctx, boardRow(table, row))
+			assert.NoError(t, err, "%s row with %v", table, row)
+		}
+	}
+
+	rows, err := pool.Query(ctx, `SELECT conname::text FROM pg_constraint
+		WHERE contype = 'c' AND conrelid::regclass::text = ANY($1) ORDER BY conname`, boardTables)
+	require.NoError(t, err)
+	checks, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	assert.ElementsMatch(t, checks, slices.Collect(maps.Keys(refused)), "the CHECK constraints of the board tables, and those this test covers")
+}
+
+func TestMigrations_BoardPlansKeepOneOpenRow(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := migrationContainer.NewPool(t)
+	insert := func(table string, changes map[string]string) error {
+		row := map[string]string{"structure_id": "'11111111-1111-4111-8111-111111111111'"}
+		maps.Copy(row, changes)
+		_, err := pool.Exec(ctx, boardRow(table, row))
+		return err
+	}
+	const person, board1, board2 = "'22222222-2222-4222-8222-222222222222'", "'33333333-3333-4333-8333-333333333333'", "'44444444-4444-4444-8444-444444444444'"
+
+	require.NoError(t, insert("board_seats", map[string]string{"user_id": person, "board_id": board1}))
+	require.NoError(t, insert("board_seats", map[string]string{"user_id": person, "board_id": board2}), "a seat on a second board")
+	require.ErrorContains(t, insert("board_seats", map[string]string{"user_id": person, "board_id": board1, "seated_version": "3"}),
+		`"board_seats_active_idx"`, "a second open seat on the first board")
+	_, err := pool.Exec(ctx, "UPDATE board_seats SET left_version = 3 WHERE board_id = "+board1)
+	require.NoError(t, err)
+	require.NoError(t, insert("board_seats", map[string]string{"user_id": person, "board_id": board1, "seated_version": "3"}),
+		"a seat on the first board after leaving it")
+
+	require.NoError(t, insert("board_members", map[string]string{"user_id": person}))
+	require.ErrorContains(t, insert("board_members", map[string]string{"user_id": person, "joined_version": "3"}),
+		`"board_members_active_idx"`, "a second open membership")
+	_, err = pool.Exec(ctx, "UPDATE board_members SET left_version = 3, leave_reason = 'removed' WHERE user_id = "+person)
+	require.NoError(t, err)
+	require.NoError(t, insert("board_members", map[string]string{"user_id": person, "joined_version": "4"}), "a membership after leaving")
+
+	require.NoError(t, insert("boards", map[string]string{"seq": "7"}))
+	require.ErrorContains(t, insert("boards", map[string]string{"seq": "7"}), `"boards_seq_unique"`, "a second board with the same seq")
 }

@@ -107,7 +107,7 @@ func (d *boardDraft) add(b *draftBoard) {
 func (d *boardDraft) remove(b *draftBoard) error {
 	at, found := slices.BinarySearchFunc(d.boards, b, byAge)
 	if !found || d.boards[at] != b {
-		return fmt.Errorf("board %s, number %d, is not in the draft's list", b.id, b.seq)
+		return fmt.Errorf("a search by created time %d and number %d did not find board %s", b.createdAt, b.seq, b.id)
 	}
 	b.gone = true
 	d.boards = slices.Delete(d.boards, at, at+1)

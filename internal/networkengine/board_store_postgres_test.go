@@ -363,6 +363,21 @@ func TestBoardStatements_MovesTheNextBoardNumberOnce(t *testing.T) {
 	require.Empty(t, updates(storedJoin(4, 3, nil, 2).change))
 }
 
+func TestPostgresBoardStore_ReportsTheNextNumberBeforeANumberInUse(t *testing.T) {
+	ctx := context.Background()
+	s := twoSeated(t)
+	require.NoError(t, s.ProjectChange(ctx, boardStructure, storedChange(4, BoardOperationJoin, cyclingChange())))
+	numberInUse := BoardChange{
+		Steps: []BoardStep{{Kind: BoardStepSplit, BoardID: numberedBoard(1), CycledUserID: testUserUUID(2), NewBoards: []NewBoard{
+			{BoardID: numberedBoard(7), Seq: 2, UserIDs: users(1)}, {BoardID: numberedBoard(8), Seq: 3}}}},
+		Cycles: []BoardCycle{{BoardID: numberedBoard(1), UserID: testUserUUID(2), Outcome: CycledMemberFinished}},
+	}
+
+	err := s.ProjectChange(ctx, boardStructure, storedChange(5, BoardOperationCycleOne, numberInUse))
+
+	require.ErrorContains(t, err, "the new boards: a statement changed 0 board_plans rows, not 1")
+}
+
 func nextBoardNumber(t *testing.T, s *PostgresBoardStore) int {
 	t.Helper()
 	return countOf(t, s, `SELECT next_board_seq FROM board_plans WHERE structure_id = $1`)

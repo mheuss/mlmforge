@@ -75,7 +75,7 @@ func TestBoardDraft_RefusesToRemoveABoardItDoesNotHold(t *testing.T) {
 
 			err := d.remove(stranger)
 
-			require.ErrorContains(t, err, fmt.Sprintf("board %s, number %d, is not in the draft's list", stranger.id, stranger.seq))
+			require.ErrorContains(t, err, fmt.Sprintf("a search by created time %d and number %d did not find board %s", stranger.createdAt, stranger.seq, stranger.id))
 			require.Equal(t, []int64{0, 1}, numbersOf(d))
 			require.False(t, stranger.gone)
 			require.Equal(t, []*draftBoard{boards[1]}, d.seated[testUserUUID(1)])
@@ -95,7 +95,7 @@ func TestBoardDraft_ASplitOrDissolveStopsWhenTheBoardIsNotHeld(t *testing.T) {
 
 			err := change(d, &draftBoard{id: numberedBoard(9), createdAt: 20, seq: 1, people: users(1, 2, 3)})
 
-			require.ErrorContains(t, err, "is not in the draft's list")
+			require.ErrorContains(t, err, "did not find board "+numberedBoard(9))
 			require.Empty(t, d.change.Steps)
 			require.Equal(t, []int64{0, 1}, numbersOf(d))
 		})

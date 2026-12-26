@@ -66,6 +66,7 @@ The schema and Go have distinct responsibilities. The schema validates structure
 | Array constraints | `ranks` minItems 1, `structures` minItems 1 |
 | Conditional required fields | `type: matrix` requires `structure` block, `mode: pairing` requires `pairing` block |
 | Const values | `version: 2` |
+| Unknown settings | `cap_per_perod` under `pairing` is refused |
 
 **Go validates:**
 

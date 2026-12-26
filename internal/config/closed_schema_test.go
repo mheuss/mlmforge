@@ -56,6 +56,7 @@ func schemaObjects(schema map[string]any) (open, keyedMaps []string) {
 					visit(child, ptr+"/"+key, false)
 				}
 			case []any:
+				// A branch owns settings only when its parent is no object itself.
 				if key == "oneOf" || key == "anyOf" || key == "allOf" {
 					for i, branch := range child {
 						visit(branch, fmt.Sprintf("%s/%s/%d", ptr, key, i), !isObject)

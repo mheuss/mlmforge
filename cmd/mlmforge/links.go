@@ -77,7 +77,7 @@ func (f *linkFlags) request(cmd *cobra.Command, permission string) (networkengin
 	if err != nil {
 		return fail(err)
 	}
-	i := slices.IndexFunc(plan.Structures, func(s config.StructureConfig) bool { return string(s.ID) == f.planStructureID })
+	i := slices.IndexFunc(plan.Structures, func(s config.StructureConfig) bool { return strings.EqualFold(string(s.ID), f.planStructureID) })
 	if i < 0 {
 		return fail(fmt.Errorf("plan %q has no structure with the ID %q", plan.Name, f.planStructureID))
 	}

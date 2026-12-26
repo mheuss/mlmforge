@@ -171,6 +171,18 @@ func TestReadPlan(t *testing.T) {
 	})
 }
 
+func TestPrintPlanLinks_ANameCannotForgeALine(t *testing.T) {
+	plan := &config.CompensationPlan{Name: "Plan\nstructures: 9\x1b[31m", Version: 3,
+		Structures: []config.StructureConfig{{ID: planFirstID, Name: "Team\nproblem: x\x1b[31m", Type: "unilevel"}}}
+	var out strings.Builder
+
+	require.NoError(t, printPlanLinks(&out, plan, networkengine.PlanResolution{}))
+
+	assert.Contains(t, out.String(), `plan: "Plan\nstructures: 9\x1b[31m", version 3`+"\n")
+	assert.Contains(t, out.String(), `name: "Team\nproblem: x\x1b[31m"`+"\n")
+	assert.NotContains(t, out.String(), "\x1b")
+}
+
 func TestPrintLinkHistory(t *testing.T) {
 	at := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	ended := at.Add(time.Hour)

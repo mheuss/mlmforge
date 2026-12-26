@@ -73,7 +73,7 @@ problem: has no link
 	assert.Equal(t, "plan structure: "+planFirstID+"\nlinks: 0\n", run("links", "history", "--plan-structure-id", planFirstID))
 
 	assert.Equal(t, "linked plan structure "+planFirstID+` ("UniTeam", unilevel) to saved structure `+testTreeID(1)+" (unilevel_tree)\n",
-		run(linkArgs("create", map[string]string{"reason": "launch"})...))
+		run(linkArgs("create", map[string]string{"plan-structure-id": strings.ToUpper(planFirstID), "reason": "launch"})...))
 
 	made := history(t, pool, planFirstID)
 	require.Len(t, made, 1)

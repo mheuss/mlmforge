@@ -91,7 +91,21 @@ func TestStreamlineReplay_RefusesARejectionOfCreatedDirectlyAfterIt(t *testing.T
 	created := appendStreamlineEvent(t, events, EventTypeStreamlineCreated, createdPayload())
 	appendStreamlineEvent(t, events, EventTypeStreamlineEventRejected, streamlineRejectionOf(created))
 
-	_, err := streamlineKind{events: events}.replay(ctx, historyStructure, streamlineSettings(), 1, 2)
+	_, err := streamlineKind{events: events}.replay(ctx, historyStructure, streamlineSettings(), 1, 2, nil)
 
 	require.ErrorContains(t, err, `expected a rejection of a streamline event type that can be rejected; observed a rejection of type "streamline.created"`)
+}
+
+func TestStreamlineKind_ReportsTheProgressOfAReplay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		events := platform.NewMemoryEventStore()
+		appendStreamlineEvent(t, events, EventTypeStreamlineCreated, createdPayload())
+		var got []string
+		report := func(p ReplayProgress) { got = append(got, p.String()) }
+
+		_, err := streamlineKind{events: slowReadEvents{events}}.replay(context.Background(), historyStructure, streamlineSettings(), 1, 1, report)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"replaying streamline " + historyStructure + ": reached version 0, target version 1"}, got)
+	})
 }

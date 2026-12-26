@@ -93,8 +93,8 @@ func (k boxKind) create(_ context.Context, id, _ string) error {
 	return k.engine.fail
 }
 
-func (k boxKind) replay(ctx context.Context, id, _ string, from, to int64) (replayResult, error) {
-	reached, err := replayEvents(ctx, k.events, boxReplay{k.engine}, id, from, to)
+func (k boxKind) replay(ctx context.Context, id, _ string, from, to int64, report func(ReplayProgress)) (replayResult, error) {
+	reached, err := replayEvents(ctx, k.events, boxReplay{k.engine}, id, from, to, report)
 	return replayResult{reached: reached}, err
 }
 

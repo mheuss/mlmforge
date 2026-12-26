@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2292 (Rust), 2844 (Go)
+**Test count:** 2301 (Rust), 2851 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -170,6 +170,8 @@
 - Commission results and carried volume are keyed by plan structure ID. They used to be keyed by the structure's name. A rename lost them. The carried-volume record is now version 2. Reading version 1 is an error. `SaveResults` takes a plan structure ID. `CompleteRun` refuses carried volume that does not match a binary tree the run used, or the name it recorded. `CreateRun` and `ReplaceRun` take a `RunInputs`. `SaveResult` takes a `RankEvaluation`. `ForRun` returns a `RunSet`. Migration 000019 adds `plan_structure_id` to `commission_results`. It fails on a database that holds results. (MLM-774)
 - `tree add-root` and `TreeWriter.AddRoot` refuse an ID that a saved streamline uses. Nothing is saved. The code is `structure_id_in_use`. (MLM-1234)
 - The errors from opening, querying and releasing a lock say "structure" where they said "tree". (MLM-1234)
+- A streamline with many removals loads faster. Each removal used to change the stored depth of everyone below the leaver. It now changes only the people next to the leaver. Snapshots keep the same form. (MLM-1234)
+- A tree command that rebuilds the tree prints its progress on stderr when replaying a tree's events takes ten seconds or more. The line names the tree, the version reached and the target version. (MLM-1234)
 - A plan file with a `max_cascade_depth` over 1,000 is refused. The schema used to allow up to 4,294,967,295. (MLM-1235)
 - `tree add-root`, `TreeWriter.AddRoot` and `StreamlineWriter.Create` refuse an ID that a saved board plan uses. Nothing is saved. The code is `structure_id_in_use`. (MLM-1235)
 - The hash of every board plan changes, even when the plan does not name `max_seats_per_person`. The engine JSON always holds the setting now. (MLM-1235, `internal/config/translate.go`)

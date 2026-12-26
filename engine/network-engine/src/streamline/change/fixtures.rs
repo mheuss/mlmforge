@@ -106,9 +106,11 @@ pub(super) fn snapshot(engine: &StreamlineEngine) -> serde_json::Value {
     serde_json::to_value(engine).unwrap()
 }
 
-/// The structure is sound, and its recruit index matches its sponsor record.
+/// The structure and its saved form are sound, and its recruit index matches its sponsor record.
 pub(super) fn assert_sound(engine: &StreamlineEngine) {
     assert_eq!(engine.validate_restored(), Ok(()));
+    let saved: StreamlineEngine = serde_json::from_value(snapshot(engine)).unwrap();
+    assert_eq!(saved.validate_restored(), Ok(()));
     assert_eq!(engine.recruits, recruits_by_sponsor(&engine.true_sponsors));
 }
 

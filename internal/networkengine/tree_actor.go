@@ -33,6 +33,17 @@ const (
 	PermissionStreamlineRejectEvent  = "streamline.reject_event"
 )
 
+// Permissions a board plan change is asked for under.
+const (
+	PermissionBoardCreate      = "board.create"
+	PermissionBoardJoin        = "board.join"
+	PermissionBoardLeave       = "board.leave"
+	PermissionBoardCompress    = "board.compress"
+	PermissionBoardDissolve    = "board.dissolve"
+	PermissionBoardCycleOne    = "board.cycle_one"
+	PermissionBoardRejectEvent = "board.reject_event"
+)
+
 // Actor says who asks for a change, under which permission, and in which
 // request.
 type Actor struct {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -104,6 +105,7 @@ func TestBoardHistories_KeepEveryoneSeatedOnce(t *testing.T) {
 							}
 						}
 						require.Len(t, change.Cycles, len(splits), at)
+						require.NoError(t, checkBoardChangeRecord(strings.ReplaceAll(r.op, " ", "_"), change), at)
 						for i, c := range change.Cycles {
 							require.Equal(t, splits[i].BoardID, c.BoardID, at)
 							require.Equal(t, splits[i].CycledUserID, c.UserID, at)

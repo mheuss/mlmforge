@@ -286,6 +286,7 @@ mod tests {
             name: "P".to_string(),
             width: 2,
             height: 2,
+            max_seats_per_person: 1,
             board_cycling: BoardPlanConfig {
                 cycle_commission,
                 re_entry_enabled: true,

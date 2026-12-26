@@ -10,4 +10,8 @@ const (
 	RefusalPersonAlreadyOnBoard   RefusalCode = "person_already_on_board"
 	RefusalPersonNotInSponsorTree RefusalCode = "person_not_in_sponsor_tree"
 	RefusalPersonNotOnBoard       RefusalCode = "person_not_on_board"
+	RefusalBoardPlanAlreadyExists RefusalCode = "board_plan_already_exists"
+	RefusalBoardPlanNotFound      RefusalCode = "board_plan_not_found"
+	RefusalSponsorTreeNotFound    RefusalCode = "sponsor_tree_not_found"
+	RefusalSponsorTreeWrongType   RefusalCode = "sponsor_tree_wrong_type"
 )

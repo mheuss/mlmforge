@@ -88,6 +88,8 @@ func (r *NoticeReader) Notices(ctx context.Context, e platform.Event) ([]Notice,
 		err = knownEventType(e, EventTypeStreamlineCreated, EventTypeStreamlineChanged, EventTypeStreamlineEventRejected)
 	case strings.HasPrefix(e.Stream, StreamlineRefusalStreamName("")):
 		err = knownEventType(e, EventTypeStreamlineJoinRefused)
+	case strings.HasPrefix(e.Stream, BoardStreamName("")):
+		err = knownEventType(e, EventTypeBoardCreated, EventTypeBoardChanged, EventTypeBoardEventRejected)
 	default:
 		notices, err = fromRefusal(e)
 	}

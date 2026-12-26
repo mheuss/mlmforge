@@ -18,6 +18,7 @@ var snapshotTypes = map[string]bool{
 	treeTypeBinary:         true,
 	treeTypeMatrix:         true,
 	streamlineSnapshotType: true,
+	boardSnapshotType:      true,
 }
 
 // MemorySnapshotStore is an in-memory SnapshotStore for testing.

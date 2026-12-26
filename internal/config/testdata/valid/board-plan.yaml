@@ -70,6 +70,7 @@ structures:
     structure:
       width: 2
       height: 2
+      max_seats_per_person: 1
     commission:
       board_cycling:
         cycle_commission: 500.0

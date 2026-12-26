@@ -7,16 +7,53 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// postgresSponsorRows reads tree_nodes in one read-only transaction, opened on the first read.
+// postgresSponsorRows reads a sponsor tree and a board plan's members in one
+// read-only transaction, opened on the first read.
 type postgresSponsorRows struct {
-	pool   *pgxpool.Pool
-	treeID string
-	tx     pgx.Tx
+	pool        *pgxpool.Pool
+	treeID      string
+	structureID string
+	tx          pgx.Tx
 }
 
-// newPostgresSponsorLines returns the sponsor lines of a unilevel tree.
-func newPostgresSponsorLines(pool *pgxpool.Pool, treeID string, recorded RecordedSponsors) SponsorLines {
-	return newCachedSponsorLines(&postgresSponsorRows{pool: pool, treeID: uuidKey(treeID)}, recorded)
+// newPostgresSponsorLines returns the sponsor lines of a unilevel tree, for the people of a board plan.
+func newPostgresSponsorLines(pool *pgxpool.Pool, treeID, structureID string) SponsorLines {
+	rows := &postgresSponsorRows{pool: pool, treeID: uuidKey(treeID), structureID: uuidKey(structureID)}
+	return newCachedSponsorLines(rows, rows.recordedSponsors)
+}
+
+const recordedSponsorsSQL = `SELECT user_id::text, COALESCE(sponsor_id::text, '') FROM board_members
+		 WHERE structure_id = $1 AND user_id = ANY($2::text[]::uuid[]) AND left_version IS NULL`
+
+// begin opens the transaction, unless an earlier read did.
+func (s *postgresSponsorRows) begin(ctx context.Context) error {
+	if s.tx != nil {
+		return nil
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return err
+	}
+	s.tx = tx
+	return nil
+}
+
+// recordedSponsors returns the sponsor recorded for each of people who is in the board plan now.
+func (s *postgresSponsorRows) recordedSponsors(ctx context.Context, people []string) (map[string]string, error) {
+	if err := s.begin(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := s.tx.Query(ctx, recordedSponsorsSQL, s.structureID, people)
+	if err != nil {
+		return nil, err
+	}
+	recorded := map[string]string{}
+	var person, sponsor string
+	_, err = pgx.ForEachRow(rows, []any{&person, &sponsor}, func() error {
+		recorded[person] = sponsor
+		return nil
+	})
+	return recorded, err
 }
 
 // A person can have several rows. The last placement that was not rejected counts.
@@ -41,12 +78,8 @@ const (
 )
 
 func (s *postgresSponsorRows) readUp(ctx context.Context, people, known []string) ([]sponsorRow, error) {
-	if s.tx == nil {
-		tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
-		if err != nil {
-			return nil, err
-		}
-		s.tx = tx
+	if err := s.begin(ctx); err != nil {
+		return nil, err
 	}
 	rows, err := s.tx.Query(ctx, sponsorRowsSQL, s.treeID, people, nonNilList(known))
 	if err != nil {

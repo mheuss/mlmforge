@@ -215,7 +215,7 @@ func TestPlanHashRejectsInvalidJSON(t *testing.T) {
 var pinnedPlanHashes = map[string]string{
 	"binary-cycle-step-plan.yaml":    "sha256:2eeb0ad98da3a30e95005cf19f44ca7ea46400224c06fbdbae841e90c81f6add",
 	"binary-plan.yaml":               "sha256:9adb1923be35f7f6695f3d06486bc89274f0ac69fa7249ad9ed1ee1ad63e6445",
-	"board-plan.yaml":                "sha256:3db16c3d3306138a861a8694b702c7dfb040884272dc02371fab3d53f78e9ed8",
+	"board-plan.yaml":                "sha256:4ef7e772d9441752de8a4753be17250a7509d890d05f63a3369d10309ff9aa02",
 	"full-unilevel.yaml":             "sha256:310ef1c3bf540c06718c5c2bf6c023a40d29cf5d10d5a1f58ae5d9efd7cb2020",
 	"generation-plan.yaml":           "sha256:5586e43f045d568a201fc946dba4841e2e47ed440ef56ecb73a2880ccb392fca",
 	"hybrid-plan.yaml":               "sha256:b9d92ea4448b624437ed614977dad2a277a2a687dd9d1147030a5266bc66c7ef",

@@ -333,8 +333,16 @@ pub struct BoardPlanStructureConfig {
     /// Board depth in levels.
     pub height: u8,
 
+    /// How many boards one person can sit on at once.
+    #[serde(default = "default_max_seats_per_person")]
+    pub max_seats_per_person: u8,
+
     /// Board cycling configuration.
     pub board_cycling: BoardPlanConfig,
+}
+
+fn default_max_seats_per_person() -> u8 {
+    1
 }
 
 #[cfg(test)]
@@ -949,6 +957,7 @@ mod tests {
                 assert_eq!(bp.name, "Sales Board");
                 assert_eq!(bp.width, 2);
                 assert_eq!(bp.height, 2);
+                assert_eq!(bp.max_seats_per_person, 1);
                 assert_d!(bp.board_cycling.cycle_commission, 500.0);
                 assert!(bp.board_cycling.re_entry_enabled);
                 assert_eq!(bp.board_cycling.re_entry_position, ReEntryPosition::Bottom);

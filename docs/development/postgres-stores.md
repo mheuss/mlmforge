@@ -739,6 +739,13 @@ To separate cache state from the cost under test, time each pass in a
 rolled-back transaction. Run `VACUUM` before each pass, and run the sizes twice
 in mirrored order.
 
+## Time the disk during a timing run
+
+A slow disk can push a Postgres write over its limit while the code is
+unchanged. Run a small synced-write probe beside the timed test, on the same
+disk, and save its output with the timings. A probe run afterwards cannot show
+what the disk did during the test.
+
 ## TEXT cannot store a NUL byte
 
 Postgres rejects it with `invalid byte sequence for encoding "UTF8": 0x00`, as

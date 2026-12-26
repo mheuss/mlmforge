@@ -58,8 +58,8 @@ func validateCategory(category string) error {
 	return nil
 }
 
-// jsonFieldLimit is the most bytes a Payload or Metadata may hold.
-const jsonFieldLimit = 33554432
+// MaxJSONFieldBytes is the most bytes a Payload or Metadata may hold.
+const MaxJSONFieldBytes = 33554432
 
 // decimalTextLimit is the most bytes an event's numbers may take written as plain decimals, Payload and Metadata together.
 const decimalTextLimit = 67108864
@@ -79,18 +79,18 @@ func ValidateNewEvent(e NewEvent, index int) error {
 	if e.Payload == nil {
 		return fmt.Errorf("%w: event at index %d has nil Payload", ErrInvalidEvent, index)
 	}
-	if len(e.Payload) > jsonFieldLimit {
+	if len(e.Payload) > MaxJSONFieldBytes {
 		return fmt.Errorf("%w: event at index %d has Payload of %d bytes, over the limit of %d",
-			ErrInvalidEvent, index, len(e.Payload), jsonFieldLimit)
+			ErrInvalidEvent, index, len(e.Payload), MaxJSONFieldBytes)
 	}
 	problem, decimalText := jsonbProblem(e.Payload)
 	if problem != "" {
 		return fmt.Errorf("%w: event at index %d has Payload that %s", ErrInvalidEvent, index, problem)
 	}
 	if e.Metadata != nil {
-		if len(e.Metadata) > jsonFieldLimit {
+		if len(e.Metadata) > MaxJSONFieldBytes {
 			return fmt.Errorf("%w: event at index %d has Metadata of %d bytes, over the limit of %d",
-				ErrInvalidEvent, index, len(e.Metadata), jsonFieldLimit)
+				ErrInvalidEvent, index, len(e.Metadata), MaxJSONFieldBytes)
 		}
 		problem, metadataText := jsonbProblem(e.Metadata)
 		if problem != "" {

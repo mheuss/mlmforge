@@ -109,7 +109,7 @@ func (e *streamlineEnv) takeSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	version, _, err := e.store.ProjectedVersion(ctx, historyStructure)
 	require.NoError(t, err)
-	warning, _, stored := w.writerCore.takeSnapshot(ctx, historyStructure, settings, version)
+	warning, _, stored := w.takeSnapshot(ctx, historyStructure, settings, version)
 	require.True(t, stored, warning)
 }
 

@@ -81,13 +81,14 @@ func NewNoticeReader(events streamReader, store tankReader) *NoticeReader {
 func (r *NoticeReader) Notices(ctx context.Context, e platform.Event) ([]Notice, error) {
 	var notices []Notice
 	var err error
-	if tree, ok := strings.CutPrefix(e.Stream, TreeStreamName("")); ok {
+	switch tree, isTree := strings.CutPrefix(e.Stream, TreeStreamName("")); {
+	case isTree:
 		notices, err = r.fromTree(ctx, tree, e)
-	} else if strings.HasPrefix(e.Stream, StreamlineStreamName("")) {
+	case strings.HasPrefix(e.Stream, StreamlineStreamName("")):
 		err = knownEventType(e, EventTypeStreamlineCreated, EventTypeStreamlineChanged, EventTypeStreamlineEventRejected)
-	} else if strings.HasPrefix(e.Stream, StreamlineRefusalStreamName("")) {
+	case strings.HasPrefix(e.Stream, StreamlineRefusalStreamName("")):
 		err = knownEventType(e, EventTypeStreamlineJoinRefused)
-	} else {
+	default:
 		notices, err = fromRefusal(e)
 	}
 	if err != nil {

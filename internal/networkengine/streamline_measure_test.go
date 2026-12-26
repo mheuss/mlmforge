@@ -467,7 +467,7 @@ func TestMeasureStreamline(t *testing.T) {
 	newer, err := staleWorkerBinary(releaseWorkerPath, engineSourceRoot)
 	require.NoError(t, err, "run 'cargo build --release --package network-engine-worker' in engine/")
 	require.Empty(t, newer, "this source is newer than %s", releaseWorkerPath)
-	findWorkerBinary(t) // skips the whole test now, not each case later
+	findWorkerBinary(t)
 	durablePostgres(t)
 
 	report := func(name string, took, limit time.Duration, more string) {

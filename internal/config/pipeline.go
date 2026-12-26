@@ -47,40 +47,40 @@ func NewPipeline(schemaPath string) (*Pipeline, error) {
 // In practice, the same bytes parse successfully in both steps, so step 2 parse
 // failures should not occur if step 1 passes.
 func (p *Pipeline) LoadAndValidate(yamlBytes []byte) ([]byte, []ValidationError, error) {
-	// Step 1: Schema validation.
+	plan, errs, err := p.Load(yamlBytes)
+	if err != nil || plan == nil {
+		return nil, errs, err
+	}
+	jsonBytes, err := translateToEngine(plan)
+	if err != nil {
+		return nil, nil, fmt.Errorf("translation: %w", err)
+	}
+	return jsonBytes, errs, nil
+}
+
+// Load validates compensation plan YAML and returns the plan.
+// The plan is nil when errs holds a hard error.
+func (p *Pipeline) Load(yamlBytes []byte) (*CompensationPlan, []ValidationError, error) {
 	schemaErrs := p.validateSchema(yamlBytes)
 	if hasErrors(schemaErrs) {
 		return nil, schemaErrs, nil
 	}
 
-	// Step 2: Unmarshal YAML to Go structs.
 	var plan CompensationPlan
 	if err := yaml.Unmarshal(yamlBytes, &plan); err != nil {
 		return nil, nil, fmt.Errorf("yaml unmarshal: %w", err)
 	}
-
-	// Step 3: Commission resolution (type-specific second pass).
 	if err := resolveCommissions(&plan); err != nil {
 		return nil, nil, fmt.Errorf("commission resolution: %w", err)
 	}
 
-	// Step 4: Business-rule validation.
 	var allErrs []ValidationError
 	allErrs = append(allErrs, schemaErrs...) // carry forward any schema warnings
-	ruleErrs := validateBusinessRules(&plan)
-	allErrs = append(allErrs, ruleErrs...)
-
+	allErrs = append(allErrs, validateBusinessRules(&plan)...)
 	if hasErrors(allErrs) {
 		return nil, allErrs, nil
 	}
-
-	// Step 5: Structural translation (YAML-shape to Rust-shape JSON).
-	jsonBytes, err := translateToEngine(&plan)
-	if err != nil {
-		return nil, nil, fmt.Errorf("translation: %w", err)
-	}
-
-	return jsonBytes, allErrs, nil
+	return &plan, allErrs, nil
 }
 
 // hasErrors returns true if any ValidationError has severity "error".

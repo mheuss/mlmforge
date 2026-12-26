@@ -99,6 +99,9 @@ fn dispatch(state: &mut WorkerState, request: &Request) -> Response {
         "restore_snapshot" => handlers::snapshot::handle_restore_snapshot(state, request),
         // Rank evaluation
         "evaluate_ranks" => handlers::rank::handle_evaluate_ranks(state, request),
+        // Debug builds only: a test hook that emits one warning signal.
+        #[cfg(debug_assertions)]
+        "debug_emit_warning" => handlers::debug::handle_debug_emit_warning(request),
         _ => Response::error(
             request.id.clone(),
             "UNKNOWN_OP",

@@ -9168,6 +9168,43 @@ fn load_plan_refuses_an_unknown_rank_in_a_commission_setting() {
 }
 
 #[test]
+fn load_plan_refuses_skip_below_rank_with_no_rank() {
+    for enabled in [true, false] {
+        let mut plan: serde_json::Value = serde_json::from_str(TEST_PLAN_JSON).unwrap();
+        *plan
+            .pointer_mut("/structures/0/config/compression")
+            .unwrap() = serde_json::json!(
+            {"enabled": enabled, "mode": "skip_below_rank", "rank_threshold": null}
+        );
+        assert_eq!(
+            load_plan_refusal(&plan.to_string()),
+            (
+                "INVALID_PLAN".to_string(),
+                "plan failed validation: structure 'Test': compression.rank_threshold \
+                 is required when mode is skip_below_rank"
+                    .to_string()
+            ),
+            "enabled: {enabled}"
+        );
+    }
+}
+
+#[test]
+fn load_plan_accepts_skip_inactive_with_no_rank() {
+    let mut child = common::spawn_worker();
+    let mut plan: serde_json::Value = serde_json::from_str(TEST_PLAN_JSON).unwrap();
+    *plan
+        .pointer_mut("/structures/0/config/compression")
+        .unwrap() =
+        serde_json::json!({"enabled": true, "mode": "skip_inactive", "rank_threshold": null});
+    let resp = send_load_plan(&mut child, &plan.to_string());
+    assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+
+    drop(child.stdin.take());
+    child.wait().unwrap();
+}
+
+#[test]
 fn evaluate_ranks_reads_one_tree_for_two_ranked_structures() {
     for (on_test, on_other, rank) in [
         (160.0, 160.0, "silver"),

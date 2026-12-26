@@ -532,7 +532,7 @@ func TestSchemaRequiresAdditionalPerRank(t *testing.T) {
 	base := readFixture(t, "valid/streamline-plan.yaml")
 	require.Empty(t, p.validateSchema(base), "base fixture should validate cleanly")
 
-	// Drop the whole field. A renamed key would be refused on its own.
+	// Drop the whole field, so the missing field is the only fault.
 	without := replaceInYAML(t, base, "        additional_per_rank:\n          Team Lead: 1\n          Director: 2\n", "")
 	streams := fmt.Sprintf("/structures/%d/commission/streams", structureIndex(t, without, "StreamlineTree"))
 	assert.Contains(t, p.validateSchema(without), ValidationError{

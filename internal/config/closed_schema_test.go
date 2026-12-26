@@ -12,17 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// schemaObjects walks a JSON Schema and returns two lists of JSON Pointers.
-// open holds each object that owns a plan's settings and takes any key. An
-// object here has a properties block, or a type of "object" or a list that
-// holds it.
-// keyedMaps holds each object whose additionalProperties is a schema, so it
-// takes keys the plan author names.
-//
-// An object owns settings when it is the root, a $defs entry, or reached
-// through properties, items or additionalProperties. A oneOf, anyOf or allOf
-// branch owns them too when its parent is no object itself. Every if, then,
-// else and not only adds rules to the object it sits in.
+// schemaObjects returns JSON Pointers to the setting objects that take any key
+// (open) and to those that take keys the plan author names (keyedMaps).
 func schemaObjects(schema map[string]any) (open, keyedMaps []string) {
 	var visit func(node any, ptr string, owning bool)
 	visit = func(node any, ptr string, owning bool) {
@@ -60,6 +51,7 @@ func schemaObjects(schema map[string]any) (open, keyedMaps []string) {
 					}
 				case "items", "additionalProperties":
 					visit(child, ptr+"/"+key, true)
+				// These only add rules to the object they sit in.
 				case "if", "then", "else", "not":
 					visit(child, ptr+"/"+key, false)
 				}
@@ -198,9 +190,8 @@ func TestAnUnknownSettingIsRefusedWhereItIs(t *testing.T) {
 	}
 }
 
-// Each block here is one branch of a oneOf, or sits in one. The other branch,
-// most often null, adds its own errors. MLM-1356 tracks them, so these cases
-// check only the refusal.
+// Contains, not Equal: the refusal may come with other errors. MLM-1356 tracks
+// them.
 func TestAnUnknownSettingInAnOptionalBlockIsRefusedWhereItIs(t *testing.T) {
 	for _, tc := range []struct{ name, fixture, after, line, path string }{
 		{"a demotion grace period", fullPlan, "        count: 2\n        unit: months\n", "        typo_setting: 1\n", "/ranks/1/demotion_policy/grace"},
@@ -255,7 +246,7 @@ func TestAnUnknownSettingInAStreamlineLevelIsRefusedThere(t *testing.T) {
 	require.Equal(t, []ValidationError{refusedSetting(level, "typo_setting")}, errs)
 }
 
-// The second error comes from the block's null branch. MLM-1356 tracks it.
+// MLM-1356 tracks the second error.
 func TestAnUnknownSettingInANullableBlockGetsTwoErrors(t *testing.T) {
 	doc := replaceInYAML(t, readFixture(t, "valid/binary-plan.yaml"), "        cap_per_period: 5000.00\n", "        cap_per_perod: 5000.00\n")
 

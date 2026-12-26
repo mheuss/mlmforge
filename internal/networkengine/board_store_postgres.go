@@ -325,3 +325,7 @@ func (p *boardProjection) split(part string, at int, step BoardStep, index int, 
 	p.add(part, "board_cycles", 1, insertBoardCycleSQL, p.structureID, version, index, p.c.eventID, cycle.BoardID, cycle.UserID,
 		cycle.Outcome, cycle.ReEntryBoardID, ids, p.c.at)
 }
+
+func (s *PostgresBoardStore) SponsorLines(structureID, sponsorTreeID string) SponsorLines {
+	return newPostgresSponsorLines(s.pool, sponsorTreeID, structureID)
+}

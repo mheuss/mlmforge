@@ -25,6 +25,15 @@ type SponsorLines interface {
 	LinesOf(ctx context.Context, people ...string) ([]SponsorLine, error)
 	// Close ends the reads. A read after it is an error.
 	Close(ctx context.Context)
+	// MissingSponsors returns the people whose line starts at a sponsor the tree
+	// never held. It can be called after Close.
+	MissingSponsors() []MissingSponsor
+}
+
+// MissingSponsor is a person whose line starts at a sponsor the tree never held.
+type MissingSponsor struct {
+	UserID    string
+	SponsorID string
 }
 
 var errSponsorLinesClosed = errors.New("the lines are closed")
@@ -57,10 +66,12 @@ type cachedSponsorLines struct {
 	rows     map[string]sponsorRow
 	outside  map[string]bool // the people read who are not in the tree
 	closed   bool
+	absent   map[string]bool // the people the tree has no row for
+	missing  []MissingSponsor
 }
 
 func newCachedSponsorLines(source sponsorRows, recorded RecordedSponsors) *cachedSponsorLines {
-	return &cachedSponsorLines{source: source, recorded: recorded, starts: map[string]string{}, joiners: map[string]bool{}, rows: map[string]sponsorRow{}, outside: map[string]bool{}}
+	return &cachedSponsorLines{source: source, recorded: recorded, starts: map[string]string{}, joiners: map[string]bool{}, rows: map[string]sponsorRow{}, outside: map[string]bool{}, absent: map[string]bool{}}
 }
 
 func (c *cachedSponsorLines) JoinerLine(ctx context.Context, person string) (SponsorLine, error) {
@@ -73,7 +84,7 @@ func (c *cachedSponsorLines) JoinerLine(ctx context.Context, person string) (Spo
 	if err := c.readRows(ctx, []string{person}); err != nil {
 		return SponsorLine{}, fmt.Errorf("read sponsor lines: %w", err)
 	}
-	c.starts[person] = c.rows[person].sponsorID
+	c.start(person, c.rows[person].sponsorID)
 	c.joiners[person] = true
 	return c.line(person)
 }
@@ -138,7 +149,7 @@ func (c *cachedSponsorLines) readSeated(ctx context.Context, people []string) er
 		return err
 	}
 	for _, person := range starting {
-		c.starts[person] = recorded[person]
+		c.start(person, recorded[person])
 	}
 	return nil
 }
@@ -179,9 +190,20 @@ func (c *cachedSponsorLines) keep(row sponsorRow) {
 	}
 }
 
+func (c *cachedSponsorLines) MissingSponsors() []MissingSponsor { return c.missing }
+
+// start begins person's line at sponsor. It notes, once, a sponsor the tree has no row for.
+func (c *cachedSponsorLines) start(person, sponsor string) {
+	if _, started := c.starts[person]; !started && c.absent[sponsor] {
+		c.missing = append(c.missing, MissingSponsor{UserID: person, SponsorID: sponsor})
+	}
+	c.starts[person] = sponsor
+}
+
 // keepAbsent records that the tree has no row for person, unless one was read.
 func (c *cachedSponsorLines) keepAbsent(person string) {
 	if _, known := c.rows[person]; !known {
+		c.absent[person] = true
 		c.keep(sponsorRow{userID: person})
 	}
 }

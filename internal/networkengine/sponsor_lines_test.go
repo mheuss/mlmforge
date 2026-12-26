@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
 
@@ -29,9 +30,20 @@ func TestPostgresSponsorLines(t *testing.T) {
 	runSponsorLinesSuite(t, func(t *testing.T) sponsorLinesStore {
 		store := newTestPostgresTreeStore(t)
 		return sponsorLinesStore{store, func(treeID string, recorded map[string]string) SponsorLines {
-			return newPostgresSponsorLines(store.pool, treeID, recordedIn(recorded))
+			for person, sponsor := range recorded {
+				recordSponsor(t, store.pool, person, sponsor)
+			}
+			return newPostgresSponsorLines(store.pool, treeID, boardStructure)
 		}}
 	})
+}
+
+// recordSponsor stores an active member of boardStructure, with no sponsor when sponsor is empty.
+func recordSponsor(t *testing.T, pool *pgxpool.Pool, person, sponsor string) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(), `INSERT INTO board_members (structure_id, user_id, joined_version, sponsor_id, joined_at)
+		VALUES ($1, $2, 1, NULLIF($3, '')::uuid, now())`, boardStructure, person, sponsor)
+	require.NoError(t, err)
 }
 
 func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLinesStore) {
@@ -243,6 +255,24 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 		defer lines.Close(ctx)
 		require.Equal(t, []SponsorLine{in(9)}, linesOf(t, lines, 2))
 	})
+	t.Run("a joiner's sponsor the tree never held is reported once", func(t *testing.T) {
+		s := company(t)
+		place(t, s, 5, 5, 1, ptr(testUserUUID(9)), 5)
+		lines := s.lines(tree, nil)
+		defer lines.Close(ctx)
+		joinerLinesOf(t, lines, 3, 5, 5)
+		linesOf(t, lines, 5)
+		require.Equal(t, []MissingSponsor{{UserID: testUserUUID(5), SponsorID: testUserUUID(9)}}, lines.MissingSponsors())
+	})
+	t.Run("a recorded sponsor the tree never held is reported once", func(t *testing.T) {
+		s := company(t)
+		require.NoError(t, tombstoneUser(ctx, s.TreeStore, tree, testUserUUID(3)))
+		lines := s.lines(tree, map[string]string{testUserUUID(1): "", testUserUUID(2): testUserUUID(9), testUserUUID(4): testUserUUID(3)})
+		linesOf(t, lines, 1, 2, 4, 2)
+		lines.Close(ctx)
+		require.Equal(t, []MissingSponsor{{UserID: testUserUUID(2), SponsorID: testUserUUID(9)}}, lines.MissingSponsors())
+	})
+
 	t.Run("a read leaves out the people already known", func(t *testing.T) {
 		lines := company(t).lines(tree, nil).(*cachedSponsorLines)
 		defer lines.Close(ctx)
@@ -289,7 +319,7 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 func TestPostgresSponsorLines_HoldOneConnectionUntilClosed(t *testing.T) {
 	store := newTestPostgresTreeStore(t)
 	ctx := context.Background()
-	lines := newPostgresSponsorLines(store.pool, testTreeUUID(1), recordedIn(nil))
+	lines := newPostgresSponsorLines(store.pool, testTreeUUID(1), boardStructure)
 	defer lines.Close(ctx)
 	require.Zero(t, store.pool.Stat().AcquiredConns())
 	for person := range 3 {
@@ -393,4 +423,23 @@ func users(people ...int) []string {
 		ids = append(ids, testUserUUID(p))
 	}
 	return ids
+}
+
+func TestPostgresSponsorLines_TheRecordedReadOpensTheTreesTransaction(t *testing.T) {
+	ctx := context.Background()
+	store := newTestPostgresTreeStore(t)
+	recordSponsor(t, store.pool, testUserUUID(2), testUserUUID(1))
+	rows := newPostgresSponsorLines(store.pool, testTreeUUID(1), boardStructure).(*cachedSponsorLines).source.(*postgresSponsorRows)
+	defer rows.close(ctx)
+
+	recorded, err := rows.recordedSponsors(ctx, users(2, 3))
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{testUserUUID(2): testUserUUID(1)}, recorded)
+	require.Equal(t, int32(1), store.pool.Stat().AcquiredConns())
+
+	require.NoError(t, insertRow(ctx, store, makeUUIDNode(testNodeUUID(1), testTreeUUID(1), testUserUUID(1), 0, nil, nil, nil)))
+	read, err := rows.readUp(ctx, users(1), nil)
+	require.NoError(t, err)
+	require.Empty(t, read)
+	require.Equal(t, int32(1), store.pool.Stat().AcquiredConns())
 }

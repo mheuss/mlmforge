@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2281 (Rust), 2736 (Go)
+**Test count:** 2292 (Rust), 2734 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -169,6 +169,7 @@
 - Commission results and carried volume are keyed by plan structure ID. They used to be keyed by the structure's name. A rename lost them. The carried-volume record is now version 2. Reading version 1 is an error. `SaveResults` takes a plan structure ID. `CompleteRun` refuses carried volume that does not match a binary tree the run used, or the name it recorded. `CreateRun` and `ReplaceRun` take a `RunInputs`. `SaveResult` takes a `RankEvaluation`. `ForRun` returns a `RunSet`. Migration 000019 adds `plan_structure_id` to `commission_results`. It fails on a database that holds results. (MLM-774)
 - `tree add-root` and `TreeWriter.AddRoot` refuse an ID that a saved streamline uses. Nothing is saved. The code is `structure_id_in_use`. (MLM-1234)
 - The errors from opening, querying and releasing a lock say "structure" where they said "tree". (MLM-1234)
+- `load_plan` names the structure when a stairstep or generation structure fails its own config check. A bad level commission, breakaway or generation commission now reads `structure '<name>': ...`, as the other structure types already did. The code is still `INVALID_PLAN`. (MLM-964)
 
 - A bare number for `min_override` is refused with a message that names the tagged form: `min_override takes the tagged form {"type": "rate" or "currency", "value": <number>}, not a bare number`. It used to say ``missing field `type` ``. Every other input keeps its message. A refusal parsed straight from a `min_override` container reports a column one earlier. A plan the worker parses gives the same position as before. (MLM-988)
 - The Go-integration mutation procedure in `docs/development/mutation-checks.md` tests the untouched copy and records its pass count before it mutates. It stops if that copy fails or the mutant does not build. Both runs pass `-count=1`. (MLM-999)

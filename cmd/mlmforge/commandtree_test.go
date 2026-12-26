@@ -10,6 +10,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// children returns the subcommands of cmd that this program defines.
+func children(cmd *cobra.Command) []*cobra.Command {
+	var own []*cobra.Command
+	for _, child := range cmd.Commands() {
+		if cmd.HasParent() || (child.Name() != "help" && child.Name() != "completion") {
+			own = append(own, child)
+		}
+	}
+	return own
+}
+
 // groupPaths returns the argument path of every command that holds
 // subcommands, starting with the one it is given.
 func groupPaths(cmd *cobra.Command, prefix []string) [][]string {
@@ -17,7 +28,7 @@ func groupPaths(cmd *cobra.Command, prefix []string) [][]string {
 		return nil
 	}
 	paths := [][]string{prefix}
-	for _, child := range cmd.Commands() {
+	for _, child := range children(cmd) {
 		next := append(append([]string{}, prefix...), child.Name())
 		paths = append(paths, groupPaths(child, next)...)
 	}
@@ -34,7 +45,7 @@ func leafPaths(cmd *cobra.Command, prefix []string) [][]string {
 		return nil
 	}
 	var paths [][]string
-	for _, child := range cmd.Commands() {
+	for _, child := range children(cmd) {
 		next := append(append([]string{}, prefix...), child.Name())
 		paths = append(paths, leafPaths(child, next)...)
 	}

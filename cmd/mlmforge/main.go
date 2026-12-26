@@ -48,8 +48,7 @@ func run() int {
 
 // runArgs executes the command tree and returns the process exit code.
 func runArgs(root *cobra.Command, args []string) int {
-	root.SetArgs(args)
-	return exitCode(root.Execute())
+	return exitCode(execute(root, args))
 }
 
 // exitNotCurrent is the exit code for an appended event whose store was not
@@ -91,5 +90,9 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newMigrateCmd())
 	root.AddCommand(newTreeCmd())
 	root.AddCommand(newEventsCmd(), newCasesCmd(), newLinksCmd())
+	// The guard covers only commands that exist when it runs.
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	guardArgs(root)
 	return root
 }

@@ -18,6 +18,9 @@ import (
 // notRecorded is printed for a value the saved event does not hold.
 const notRecorded = "not recorded"
 
+// sessionTimeoutsHelp is the help text on session timeouts.
+const sessionTimeoutsHelp = "Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n"
+
 // newCasesCmd builds the cases command group.
 func newCasesCmd() *cobra.Command {
 	casesCmd := &cobra.Command{
@@ -45,7 +48,7 @@ func newCasesListCmd(dbURL *string) *cobra.Command {
 			"A change saved after that delivery started may be missing. So may a change in a tree with parked events, which mlmforge events deliver prints.\n\n" +
 			"The list marks a person whose sponsor also has an open case in the same tree. " +
 			"Place the sponsor first, so the person keeps them.\n\n" +
-			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n" +
+			sessionTimeoutsHelp +
 			"It writes nothing. Exits 0 when it printed the list, including an empty one. Exits 1 on any failure.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -85,7 +88,7 @@ func newCasesShowCmd(dbURL *string) *cobra.Command {
 			"A placement in a unilevel or binary tree also needs a parent, which a case does not hold.\n\n" +
 			"An admin is marked as unverified, because no command checks who runs it. " +
 			"An event saved before events recorded who asked prints \"" + notRecorded + "\".\n\n" +
-			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n" +
+			sessionTimeoutsHelp +
 			"It writes nothing. Exits 0 when it showed the case. Exits 1 on any failure, including a case that does not exist.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -113,7 +116,7 @@ func newCasesWithdrawCmd(dbURL *string) *cobra.Command {
 		Long: "Closes an open refused_placement case, such as one for a placement typed for the wrong person. " +
 			"The case's history records the admin, as unverified, and the reason. A later refusal for the same person opens a new case.\n\n" +
 			"It refuses a tank case. That person stays in the holding tank until they are placed or dropped.\n\n" +
-			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n" +
+			sessionTimeoutsHelp +
 			"Exits 0 when it closed the case. Exits 1 on any failure, including a case that is already closed. " +
 			"If the connection is lost during the save, the case may be closed even though the command failed. If the command's output pipe is closed, a signal can end the command after the case is closed. Check with mlmforge cases show.",
 		Args:         cobra.NoArgs,

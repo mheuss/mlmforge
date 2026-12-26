@@ -19,9 +19,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// linksTimeouts is the help text on session timeouts.
-const linksTimeouts = "Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.\n\n"
-
 // linksUnconfirmed is the help text on a save whose outcome the command did not see.
 const linksUnconfirmed = "If the connection is lost during the save, the link may be saved even though the command failed. " +
 	"If the command's output pipe is closed, a signal can end the command after the link is saved. Check with mlmforge links history."
@@ -98,7 +95,7 @@ func newLinksCreateCmd(dbURL *string) *cobra.Command {
 			"It cannot link a board plan structure yet.\n\n" +
 			"If the plan structure already has this link, the command saves nothing and says so. " +
 			"If it is linked to another saved structure, the command refuses. Use mlmforge links replace.\n\n" +
-			linksTimeouts +
+			sessionTimeoutsHelp +
 			"Exits 0 when it made the link or the link was already there. Exits 1 on any failure. " + linksUnconfirmed,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -137,7 +134,7 @@ func newLinksReplaceCmd(dbURL *string) *cobra.Command {
 			"The command refuses the same saved structures as mlmforge links create.\n\n" +
 			"The new link applies to the first commission run of a period. " +
 			"A run made again for a period does not change to the new saved structure unless its caller accepts the change.\n\n" +
-			linksTimeouts +
+			sessionTimeoutsHelp +
 			"Exits 0 when it replaced the link. Exits 1 on any failure. " + linksUnconfirmed,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -177,7 +174,7 @@ func newLinksListCmd(dbURL *string) *cobra.Command {
 		Long: "Lists every structure of a pay plan, in plan order, with the saved tree or streamline it links to. " +
 			"A structure with no link, or whose saved structure is of a kind its type cannot use, shows the problem instead. " +
 			"The first commission run of a period needs every structure to have a usable link.\n\n" +
-			linksTimeouts +
+			sessionTimeoutsHelp +
 			"It writes nothing. Exits 0 when it printed the list, including when some structures have no link. Exits 1 on any failure.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -209,7 +206,7 @@ func newLinksHistoryCmd(dbURL *string) *cobra.Command {
 			"An ended link also shows who replaced it and why.\n\n" +
 			"An admin is marked as unverified, because no command checks who runs it.\n\n" +
 			"The command reads no plan. It shows the links stored under the ID, even when no plan has that ID now.\n\n" +
-			linksTimeouts +
+			sessionTimeoutsHelp +
 			"It writes nothing. Exits 0 when it printed the history, including an empty one. Exits 1 on any failure.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,

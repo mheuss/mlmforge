@@ -18,8 +18,7 @@ func executeRootCaptured(args ...string) (stdout, stderr string, err error) {
 	var out, errOut bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&errOut)
-	root.SetArgs(args)
-	err = root.Execute()
+	err = execute(root, args)
 	return out.String(), errOut.String(), err
 }
 

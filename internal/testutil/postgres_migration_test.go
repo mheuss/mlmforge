@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1180,6 +1181,8 @@ func TestMigrations_EventClaimsWaitsForAnOpenAppend(t *testing.T) {
 	m, pool := migrateToBeforeClaims(t)
 	ctx := context.Background()
 	const stream = "tree-aaaaaaaa-0000-4000-8000-000000000001"
+	var migration sync.WaitGroup
+	t.Cleanup(migration.Wait)
 	open, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = open.Rollback(ctx) })
@@ -1188,10 +1191,12 @@ func TestMigrations_EventClaimsWaitsForAnOpenAppend(t *testing.T) {
 	require.NoError(t, err)
 
 	done := make(chan error, 1)
-	go func() { done <- m.Migrate(22) }()
+	migration.Go(func() { done <- m.Migrate(22) })
 	require.Eventually(t, func() bool {
-		return sharedRowExists(t, "SELECT 1 FROM pg_locks WHERE relation = 'events'::regclass AND NOT granted")
-	}, 10*time.Second, 20*time.Millisecond, "no session waited for a lock on events")
+		var waiting bool
+		err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation = 'events'::regclass AND NOT granted)").Scan(&waiting)
+		return err == nil && waiting
+	}, 10*time.Second, 20*time.Millisecond, "pg_locks showed no ungranted lock on events within 10s")
 	require.NoError(t, open.Commit(ctx))
 
 	select {

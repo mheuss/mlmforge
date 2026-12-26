@@ -1,5 +1,5 @@
--- Wait for open saves and hold off new ones. A structure saved while this file
--- runs would otherwise get no row below.
+-- Wait for open saves, so the insert below sees them. A save that this lock
+-- holds off gets no row here.
 LOCK TABLE events IN SHARE MODE;
 
 -- The stream that owns each claim key.

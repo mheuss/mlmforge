@@ -28,8 +28,8 @@ func NewPipeline(schemaPath string) (*Pipeline, error) {
 //
 // Returns:
 //   - jsonBytes: Rust-ready JSON. Non-nil only when no hard errors exist.
-//   - errs: Validation errors and warnings. Empty slice on success.
-//   - err: Infrastructure failure (schema load error, unexpected internal error).
+//   - errs: Validation errors and warnings. A plan that passes can still have warnings.
+//   - err: A failure in step 2, 3 or 5.
 //
 // The pipeline has five steps:
 //  1. Schema validation (JSON Schema Draft 2020-12)
@@ -44,8 +44,7 @@ func NewPipeline(schemaPath string) (*Pipeline, error) {
 // Note: YAML parse errors are returned differently depending on where they occur.
 // Step 1 (schema validation) returns parse failures as ValidationError entries.
 // Step 2 (struct unmarshal) returns parse failures as the error return value.
-// In practice, the same bytes parse successfully in both steps, so step 2 parse
-// failures should not occur if step 1 passes.
+// A value the schema does not check can pass step 1 and fail step 2.
 func (p *Pipeline) LoadAndValidate(yamlBytes []byte) ([]byte, []ValidationError, error) {
 	plan, errs, err := p.Load(yamlBytes)
 	if err != nil || plan == nil {

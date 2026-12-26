@@ -84,7 +84,7 @@ func TestTreeWriter_RequestsThatRefuseTheNilTreeIDSaveNothing(t *testing.T) {
 }
 
 func TestTreeWriter_EveryExportedMethodHasANilTreeIDDecision(t *testing.T) {
-	allowed := map[string]bool{"Load": true, "RecordedShape": true, "Reject": true}
+	allowed := map[string]bool{"Load": true, "OnReplayProgress": true, "RecordedShape": true, "Reject": true}
 	writer := reflect.TypeFor[*TreeWriter]()
 	for i := range writer.NumMethod() {
 		name := writer.Method(i).Name

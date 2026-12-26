@@ -96,8 +96,8 @@ func (k streamlineKind) create(ctx context.Context, id string, _ StreamlineSetti
 	return k.engine.CreateEmptyStreamline(ctx, id)
 }
 
-func (k streamlineKind) replay(ctx context.Context, id string, _ StreamlineSettings, from, to int64) (replayResult, error) {
-	reached, err := replayEvents(ctx, k.events, streamlineReplay{engine: k.engine}, id, from, to)
+func (k streamlineKind) replay(ctx context.Context, id string, _ StreamlineSettings, from, to int64, report func(ReplayProgress)) (replayResult, error) {
+	reached, err := replayEvents(ctx, k.events, streamlineReplay{engine: k.engine}, id, from, to, report)
 	return replayResult{reached: reached}, err
 }
 

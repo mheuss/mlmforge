@@ -379,11 +379,13 @@ func TestPostgresBoardStore_SponsorLinesReadOneMomentOfTheTreeAndThePlan(t *test
 	member(boardStructure, 2, 7, ptr("removed"))
 	member(boardStructure, 6, 7, ptr("removed"))
 	member(otherBoardStructure, 2, 8, nil)
+	require.NoError(t, insertRow(ctx, NewPostgresTreeStore(s.pool), makeUUIDNode(testNodeUUID(1), testTreeUUID(3), testUserUUID(5), 0, nil, nil, nil)))
 	lines := s.SponsorLines(boardStructure, testTreeUUID(3))
 	defer lines.Close(ctx)
 
-	_, err := lines.JoinerLine(ctx, testUserUUID(5))
+	joiner, err := lines.JoinerLine(ctx, testUserUUID(5))
 	require.NoError(t, err)
+	require.True(t, joiner.InTree)
 	_, err = s.pool.Exec(ctx, "UPDATE board_members SET sponsor_id = $2 WHERE user_id = $1 AND left_version IS NULL", testUserUUID(2), testUserUUID(9))
 	require.NoError(t, err)
 

@@ -163,7 +163,7 @@ func (s *PostgresBoardStore) ProjectCreated(ctx context.Context, structureID str
 }
 
 func (s *PostgresBoardStore) ProjectChange(ctx context.Context, structureID string, c storedBoardChange) error {
-	// Boards are ordered by the second they opened, then by number.
+	// Whole seconds, so boards opened in the same second tie on time.
 	c.at = time.Unix(c.at.Unix(), 0).UTC()
 	statements, err := boardStatements(structureID, c)
 	if err != nil {

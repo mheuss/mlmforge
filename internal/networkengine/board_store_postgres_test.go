@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -253,6 +254,17 @@ func TestPostgresBoardStore_StoresAChangeOfSeveralBatches(t *testing.T) {
 	statements, err := boardStatements(boardStructure, storedChange(4, BoardOperationDissolve, change))
 	require.NoError(t, err)
 	require.Greater(t, len(statements), boardBatchSize)
+
+	refused := change
+	refused.Steps = append(slices.Clone(change.Steps), BoardStep{Kind: BoardStepDissolve, BoardID: numberedBoard(9)})
+	later := storedChange(4, BoardOperationDissolve, refused)
+	later.at = writeTime.Add(time.Hour)
+	_, before, err := s.ProjectedRows(context.Background(), boardStructure)
+	require.NoError(t, err)
+	require.ErrorContains(t, s.ProjectChange(context.Background(), boardStructure, later), "changed 0 boards rows, not 1")
+	_, after, err := s.ProjectedRows(context.Background(), boardStructure)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
 
 	require.NoError(t, s.ProjectChange(context.Background(), boardStructure, storedChange(4, BoardOperationDissolve, change)))
 

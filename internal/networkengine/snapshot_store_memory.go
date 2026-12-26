@@ -12,6 +12,14 @@ import (
 // Compile-time check.
 var _ SnapshotStore = (*MemorySnapshotStore)(nil)
 
+// snapshotTypes are the types of structure a snapshot can be of.
+var snapshotTypes = map[string]bool{
+	treeTypeUnilevel:       true,
+	treeTypeBinary:         true,
+	treeTypeMatrix:         true,
+	streamlineSnapshotType: true,
+}
+
 // MemorySnapshotStore is an in-memory SnapshotStore for testing.
 type MemorySnapshotStore struct {
 	mu        sync.Mutex
@@ -51,16 +59,16 @@ func (s *MemorySnapshotStore) Put(ctx context.Context, snap Snapshot) (bool, err
 		return false, err
 	}
 	if snap.Version < 1 {
-		return false, fmt.Errorf("snapshot of tree %s has version %d, below 1", snap.TreeID, snap.Version)
+		return false, fmt.Errorf("snapshot of structure %s has version %d, below 1", snap.TreeID, snap.Version)
 	}
 	if snap.Format < 1 {
-		return false, fmt.Errorf("snapshot of tree %s has format %d, below 1", snap.TreeID, snap.Format)
+		return false, fmt.Errorf("snapshot of structure %s has format %d, below 1", snap.TreeID, snap.Format)
 	}
-	if !supportedTreeTypes[snap.TreeType] {
-		return false, fmt.Errorf("snapshot of tree %s has tree type %q, not a supported tree type", snap.TreeID, snap.TreeType)
+	if !snapshotTypes[snap.TreeType] {
+		return false, fmt.Errorf("snapshot of structure %s has type %q, not a supported type", snap.TreeID, snap.TreeType)
 	}
 	if snap.Data == nil {
-		return false, fmt.Errorf("snapshot of tree %s at version %d has nil data", snap.TreeID, snap.Version)
+		return false, fmt.Errorf("snapshot of structure %s at version %d has nil data", snap.TreeID, snap.Version)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -115,14 +123,14 @@ func (s *MemorySnapshotStore) RecordAttempt(ctx context.Context, a SnapshotAttem
 		return err
 	}
 	if a.Version < 1 {
-		return fmt.Errorf("snapshot attempt of tree %s has version %d, below 1", a.TreeID, a.Version)
+		return fmt.Errorf("snapshot attempt of structure %s has version %d, below 1", a.TreeID, a.Version)
 	}
 	if a.Stored != (a.Observed == "") {
-		return fmt.Errorf("snapshot attempt of tree %s at version %d has stored %t and observed %q",
+		return fmt.Errorf("snapshot attempt of structure %s at version %d has stored %t and observed %q",
 			a.TreeID, a.Version, a.Stored, a.Observed)
 	}
 	if problem := platform.TextProblem(a.Observed); problem != "" {
-		return fmt.Errorf("snapshot attempt of tree %s at version %d has observed %q, which %s",
+		return fmt.Errorf("snapshot attempt of structure %s at version %d has observed %q, which %s",
 			a.TreeID, a.Version, a.Observed, problem)
 	}
 	s.mu.Lock()
@@ -138,7 +146,7 @@ func (s *MemorySnapshotStore) RecordAttempt(ctx context.Context, a SnapshotAttem
 func snapshotTreeKey(op, treeID string) (string, error) {
 	key, ok := platform.CanonicalUUID(treeID)
 	if !ok {
-		return "", fmt.Errorf("snapshot %s: tree id %q is not a UUID", op, treeID)
+		return "", fmt.Errorf("snapshot %s: structure id %q is not a UUID", op, treeID)
 	}
 	return key, nil
 }

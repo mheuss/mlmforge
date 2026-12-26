@@ -24,6 +24,15 @@ const (
 	PermissionTreeRejectEvent   = "tree.reject_event"
 )
 
+// Permissions a streamline change is asked for under.
+const (
+	PermissionStreamlineCreate       = "streamline.create"
+	PermissionStreamlineJoin         = "streamline.join"
+	PermissionStreamlineRemove       = "streamline.remove"
+	PermissionStreamlineSetAllowance = "streamline.set_allowance"
+	PermissionStreamlineRejectEvent  = "streamline.reject_event"
+)
+
 // Actor says who asks for a change, under which permission, and in which
 // request.
 type Actor struct {
@@ -139,11 +148,11 @@ func requiredReason(action, reason string) (string, error) {
 	return trimmed, nil
 }
 
-// enrollmentTime returns named, or the writer's current time when named is
-// zero. It refuses a named time with a blank reason.
-func (w *TreeWriter) enrollmentTime(action string, named time.Time, reason string) (time.Time, error) {
+// enrollmentTime returns named, or now when named is zero. It refuses a named
+// time with a blank reason.
+func enrollmentTime(action string, now, named time.Time, reason string) (time.Time, error) {
 	if named.IsZero() {
-		return w.now().UTC(), nil
+		return now.UTC(), nil
 	}
 	if strings.TrimSpace(reason) == "" {
 		return time.Time{}, refusedAs(RefusalInvalidRequest,

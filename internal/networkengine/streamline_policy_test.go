@@ -13,7 +13,7 @@ import (
 )
 
 func streamlineSettings() StreamlineSettings {
-	return StreamlineSettings{AssignmentMode: AssignmentSponsorStream, EnrollmentStreamChoice: true, FreezeOnDemotion: config.FreezeOnDemotionFreezeOwner}
+	return StreamlineSettings{AssignmentMode: config.AssignmentModeSponsorStream, EnrollmentStreamChoice: true, FreezeOnDemotion: config.FreezeOnDemotionFreezeOwner}
 }
 
 // streamlinePolicyFor resolves the policy for s.
@@ -57,27 +57,27 @@ func TestV1StreamChooser(t *testing.T) {
 		{ID: 7, Owned: true, MemberCount: 3},
 	}
 	for name, tc := range map[string]struct {
-		mode     string
+		mode     config.AssignmentMode
 		noChoice bool
 		seats    []StreamSeat
 		chosen   *uint32
 		want     uint32
 		code     RefusalCode
 	}{
-		"sponsor_stream takes the first open seat":         {AssignmentSponsorStream, false, seats, nil, 8, ""},
-		"round_robin takes the smallest, earlier on a tie": {AssignmentRoundRobin, false, seats, nil, 9, ""},
-		"every seat is withheld":                           {AssignmentSponsorStream, false, seats[:1], nil, 0, "no_stream_available"},
-		"a chosen stream the sponsor sits in":              {AssignmentSponsorStream, false, seats, id(7), 7, ""},
-		"a chosen stream another owner has frozen":         {AssignmentRoundRobin, false, seats, id(8), 8, ""},
-		"a chosen stream frozen for the sponsor":           {AssignmentSponsorStream, false, seats, id(4), 0, "stream_frozen_for_sponsor"},
-		"a chosen stream the sponsor is not in":            {AssignmentSponsorStream, false, seats, id(3), 0, "sponsor_not_in_stream"},
-		"a chosen stream the structure lacks":              {AssignmentSponsorStream, false, seats, id(50), 0, "stream_not_found"},
-		"a choice when the settings allow none":            {AssignmentSponsorStream, true, seats, id(8), 0, "stream_choice_not_allowed"},
-		"an unknown choice when the settings allow none":   {AssignmentSponsorStream, true, seats, id(50), 0, "stream_choice_not_allowed"},
-		"no choice when the settings allow none":           {AssignmentSponsorStream, true, seats, nil, 8, ""},
-		"round_robin takes a smaller stream another owner has frozen": {AssignmentRoundRobin, false,
+		"sponsor_stream takes the first open seat":         {config.AssignmentModeSponsorStream, false, seats, nil, 8, ""},
+		"round_robin takes the smallest, earlier on a tie": {config.AssignmentModeRoundRobin, false, seats, nil, 9, ""},
+		"every seat is withheld":                           {config.AssignmentModeSponsorStream, false, seats[:1], nil, 0, "no_stream_available"},
+		"a chosen stream the sponsor sits in":              {config.AssignmentModeSponsorStream, false, seats, id(7), 7, ""},
+		"a chosen stream another owner has frozen":         {config.AssignmentModeRoundRobin, false, seats, id(8), 8, ""},
+		"a chosen stream frozen for the sponsor":           {config.AssignmentModeSponsorStream, false, seats, id(4), 0, "stream_frozen_for_sponsor"},
+		"a chosen stream the sponsor is not in":            {config.AssignmentModeSponsorStream, false, seats, id(3), 0, "sponsor_not_in_stream"},
+		"a chosen stream the structure lacks":              {config.AssignmentModeSponsorStream, false, seats, id(50), 0, "stream_not_found"},
+		"a choice when the settings allow none":            {config.AssignmentModeSponsorStream, true, seats, id(8), 0, "stream_choice_not_allowed"},
+		"an unknown choice when the settings allow none":   {config.AssignmentModeSponsorStream, true, seats, id(50), 0, "stream_choice_not_allowed"},
+		"no choice when the settings allow none":           {config.AssignmentModeSponsorStream, true, seats, nil, 8, ""},
+		"round_robin takes a smaller stream another owner has frozen": {config.AssignmentModeRoundRobin, false,
 			[]StreamSeat{{ID: 9, Owned: true, MemberCount: 3}, {ID: 8, Frozen: true, MemberCount: 2}}, nil, 8, ""},
-		"round_robin breaks a tie toward an earlier stream another owner has frozen": {AssignmentRoundRobin, false,
+		"round_robin breaks a tie toward an earlier stream another owner has frozen": {config.AssignmentModeRoundRobin, false,
 			[]StreamSeat{{ID: 8, Frozen: true, MemberCount: 3}, {ID: 9, Owned: true, MemberCount: 3}}, nil, 8, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

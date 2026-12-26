@@ -831,7 +831,7 @@ func (c *EngineClient) CalculateBoardCommissions(ctx context.Context, structures
 // --- Streamline methods ---
 
 // CreateStreamline creates a streamline structure in the engine.
-func (c *EngineClient) CreateStreamline(ctx context.Context, structure string, assignmentMode string, enrollmentStreamChoice bool, freezeOnDemotion config.FreezeOnDemotion, timestamp int64) error {
+func (c *EngineClient) CreateStreamline(ctx context.Context, structure string, assignmentMode config.AssignmentMode, enrollmentStreamChoice bool, freezeOnDemotion config.FreezeOnDemotion, timestamp int64) error {
 	_, err := c.call(ctx, "create_streamline", map[string]any{
 		"structure":                structure,
 		"assignment_mode":          assignmentMode,

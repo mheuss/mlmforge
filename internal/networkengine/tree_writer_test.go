@@ -239,7 +239,7 @@ func TestTreeWriterAddRoot_ReportsAProjectionFailureInTheResult(t *testing.T) {
 
 func TestTreeWriterAddRoot_ReportsAReleaseFailureInTheResult(t *testing.T) {
 	env := newWriterEnv()
-	unlockErr := errors.New("pg_advisory_unlock for tree x returned false")
+	unlockErr := errors.New("pg_advisory_unlock for structure x returned false")
 	w := NewTreeWriter(env.events, env.store, env.snapshots, newFakeWriterEngine(), releaseFailingLocker{err: unlockErr})
 
 	res, err := w.AddRoot(context.Background(), unilevelRootRequest())
@@ -251,7 +251,7 @@ func TestTreeWriterAddRoot_ReportsAReleaseFailureInTheResult(t *testing.T) {
 
 func TestTreeWriterAddRoot_ReportsAReleaseFailureAlongsideARefusal(t *testing.T) {
 	env := newWriterEnv()
-	unlockErr := errors.New("pg_advisory_unlock for tree x returned false")
+	unlockErr := errors.New("pg_advisory_unlock for structure x returned false")
 	engine := newFakeWriterEngine()
 	engine.checkErr = fakeHandlerPanic()
 	w := NewTreeWriter(env.events, env.store, env.snapshots, engine, releaseFailingLocker{err: unlockErr})
@@ -1223,7 +1223,7 @@ func TestTreeWriterAddRoot_ChecksARootOfTheSameShapeThatLandedBeforeTheLock(t *t
 
 func TestTreeWriterAddRoot_ReportsAReleaseFailureAlongsideAnUnderLockRefusal(t *testing.T) {
 	env := newWriterEnv()
-	unlockErr := errors.New("pg_advisory_unlock for tree x returned false")
+	unlockErr := errors.New("pg_advisory_unlock for structure x returned false")
 	locker := &hookLocker{inner: releaseFailingLocker{err: unlockErr}, before: func() {
 		appendDirect(t, env.events, EventTypeRootAdded, RootAddedPayload{
 			TreeID: writerTree, UserID: writerOther, SponsorID: writerOther,

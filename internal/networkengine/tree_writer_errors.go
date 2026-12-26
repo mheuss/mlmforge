@@ -123,10 +123,13 @@ func (e *RejectionPendingError) Error() string {
 	if !e.Found {
 		seen = "has no projection row"
 	}
-	msg := fmt.Sprintf("stream %s ends with rejection %s at version %d of event %s, and %s %s %s; "+
-		"nothing was appended. Run mlmforge %s reject-event --%s-id %s --event-id %s --admin-id <uuid> --reason <text> again to project it",
-		e.noun.stream(e.TreeID), e.RejectionID, e.Version, e.RejectedEventID, e.noun, e.TreeID, seen,
-		e.noun, e.noun, e.TreeID, e.RejectedEventID)
+	again := fmt.Sprintf("Reject event %s again to project it", e.RejectedEventID)
+	if e.noun == treeNoun {
+		again = fmt.Sprintf("Run mlmforge tree reject-event --tree-id %s --event-id %s --admin-id <uuid> --reason <text> again to project it",
+			e.TreeID, e.RejectedEventID)
+	}
+	msg := fmt.Sprintf("stream %s ends with rejection %s at version %d of event %s, and %s %s %s; nothing was appended. %s",
+		e.noun.stream(e.TreeID), e.RejectionID, e.Version, e.RejectedEventID, e.noun, e.TreeID, seen, again)
 	if e.LoadErr != nil {
 		msg += ". The load before this check returned: " + e.LoadErr.Error()
 	}

@@ -48,7 +48,7 @@ func (l *MemoryTreeLocker) Lock(ctx context.Context, treeID uuid.UUID) (func() e
 			released = true
 		})
 		if !released {
-			return fmt.Errorf("unlock of tree %s was called after the lock was released", treeID)
+			return fmt.Errorf("unlock of structure %s was called after the lock was released", treeID)
 		}
 		return nil
 	}, nil

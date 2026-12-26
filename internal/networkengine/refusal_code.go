@@ -33,6 +33,7 @@ const (
 	RefusalSponsorIsSelf         RefusalCode = "sponsor_is_self"
 	RefusalSponsorLoop           RefusalCode = "sponsor_loop"
 	RefusalSponsorNotInTree      RefusalCode = "sponsor_not_in_tree"
+	RefusalStructureIDInUse      RefusalCode = "structure_id_in_use"
 	RefusalTargetIsBelowPerson   RefusalCode = "target_is_below_person"
 	RefusalTreeNotFound          RefusalCode = "tree_not_found"
 	RefusalWrongTreeType         RefusalCode = "wrong_tree_type"

@@ -76,20 +76,33 @@ func NewNoticeReader(events streamReader, store tankReader) *NoticeReader {
 }
 
 // Notices returns the notices e gives, or none. It returns an error wrapping
-// platform.ErrNotReady when the stored tree has not reached e. An event type it
-// does not know is an error too, unless the next event rejects e.
+// platform.ErrNotReady when the stored tree has not reached e. An unknown event
+// type is an error too, except in a tree's stream when the next event rejects e.
 func (r *NoticeReader) Notices(ctx context.Context, e platform.Event) ([]Notice, error) {
 	var notices []Notice
 	var err error
-	if tree, ok := strings.CutPrefix(e.Stream, TreeStreamName("")); ok {
+	switch tree, isTree := strings.CutPrefix(e.Stream, TreeStreamName("")); {
+	case isTree:
 		notices, err = r.fromTree(ctx, tree, e)
-	} else {
+	case strings.HasPrefix(e.Stream, StreamlineStreamName("")):
+		err = knownEventType(e, EventTypeStreamlineCreated, EventTypeStreamlineChanged, EventTypeStreamlineEventRejected)
+	case strings.HasPrefix(e.Stream, StreamlineRefusalStreamName("")):
+		err = knownEventType(e, EventTypeStreamlineJoinRefused)
+	default:
 		notices, err = fromRefusal(e)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("work out the notices of event %s (%s) in stream %s: %w", e.ID, e.Type, e.Stream, err)
 	}
 	return notices, nil
+}
+
+// knownEventType refuses e unless its type is one of known.
+func knownEventType(e platform.Event, known ...string) error {
+	if slices.Contains(known, e.Type) {
+		return nil
+	}
+	return unknownEventType(e)
 }
 
 func fromRefusal(e platform.Event) ([]Notice, error) {

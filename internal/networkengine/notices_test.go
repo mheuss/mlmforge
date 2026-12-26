@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -470,14 +471,43 @@ func TestNoticeReader_KnowsEveryEventTypeOfThePackage(t *testing.T) {
 		t.Run(eventType, func(t *testing.T) {
 			e := last
 			e.Type, e.Payload = eventType, []byte(`{}`)
-			if strings.HasPrefix(eventType, "placement.") {
+			switch {
+			case strings.HasPrefix(eventType, "placement."):
 				e.Stream = RefusalStreamName(writerTree)
+			case eventType == EventTypeStreamlineJoinRefused:
+				e.Stream = StreamlineRefusalStreamName(writerTree)
+			case strings.HasPrefix(eventType, "streamline."):
+				e.Stream = StreamlineStreamName(writerTree)
 			}
 
 			_, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(), e)
 
 			require.NoError(t, err, "decide what notice this event type gives, or that it gives none")
 		})
+	}
+}
+
+func TestNoticeReader_StreamlineEventsGiveNoNotices(t *testing.T) {
+	tree := noticeTree(t)
+	main, refusals := StreamlineStreamName(writerTree), StreamlineRefusalStreamName(writerTree)
+	for eventType, home := range map[string]string{
+		EventTypeStreamlineCreated:       main,
+		EventTypeStreamlineChanged:       main,
+		EventTypeStreamlineEventRejected: main,
+		EventTypeStreamlineJoinRefused:   refusals,
+		"streamline.renamed":             "",
+	} {
+		for _, stream := range []string{main, refusals} {
+			notices, err := NewNoticeReader(tree.events, tree.store).Notices(context.Background(),
+				platform.Event{ID: "e", Stream: stream, Type: eventType, Version: 9, Payload: []byte(`{}`)})
+
+			assert.Empty(t, notices, "%s in %s", eventType, stream)
+			if stream == home {
+				assert.NoError(t, err, "%s in %s", eventType, stream)
+			} else {
+				assert.ErrorContains(t, err, fmt.Sprintf("the notice reader knows no event type %q in this stream", eventType), stream)
+			}
+		}
 	}
 }
 

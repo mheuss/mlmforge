@@ -235,7 +235,7 @@ func TestPostgresTreeLocker_ReportsAConnectTimeout(t *testing.T) {
 	require.Equal(t, addr, cte.Hosts)
 	require.GreaterOrEqual(t, cte.Waited, time.Second)
 	require.Less(t, cte.Waited, 5*time.Second)
-	require.ErrorContains(t, err, "open the lock connection for tree "+tree.String())
+	require.ErrorContains(t, err, "open the lock connection for structure "+tree.String())
 	require.NotContains(t, err.Error(), "s3cret")
 }
 
@@ -247,7 +247,7 @@ func TestPostgresTreeLocker_ARefusedConnStringHoldsNoPassword(t *testing.T) {
 		}
 		t.Run(tc.Name, func(t *testing.T) {
 			testutil.IsolatePgxEnv(t)
-			want := "parse the database URL for the lock on tree " + tree.String() + ": " +
+			want := "parse the database URL for the lock on structure " + tree.String() + ": " +
 				testutil.RefusalText(t, "pgx", tc.PgxStage)
 
 			unlock, err := NewPostgresTreeLocker(tc.ConnString).Lock(context.Background(), tree)
@@ -447,7 +447,7 @@ func TestPostgresTreeLocker_AWaiterWhoseSessionEndsMidPollFails(t *testing.T) {
 		_ = r.unlock()
 		t.Fatalf("the Lock whose session was terminated returned an unlock func and error %v", r.err)
 	}
-	require.ErrorContains(t, r.err, "the pg_try_advisory_lock query for tree "+tree.String()+" failed")
+	require.ErrorContains(t, r.err, "the pg_try_advisory_lock query for structure "+tree.String()+" failed")
 	require.NoError(t, ctx.Err(), "the Lock's ctx had ended when checked after its result was received")
 
 	holders, err := treeLockHolders(q, admin, key)
@@ -587,7 +587,7 @@ func TestPostgresTreeLocker_ANonFatalPollErrorClosesItsConnection(t *testing.T) 
 		_ = r.unlock()
 		t.Fatalf("the Lock whose poll raised an ERROR returned an unlock func and error %v", r.err)
 	}
-	require.ErrorContains(t, r.err, "the pg_try_advisory_lock query for tree "+tree.String()+" failed")
+	require.ErrorContains(t, r.err, "the pg_try_advisory_lock query for structure "+tree.String()+" failed")
 	var pgErr *pgconn.PgError
 	require.ErrorAs(t, r.err, &pgErr)
 	assert.Equal(t, "ERROR", pgErr.Severity, "severity of the poll's error")

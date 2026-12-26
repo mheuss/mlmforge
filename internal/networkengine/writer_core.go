@@ -127,6 +127,10 @@ type writerCore[S, R any] struct {
 	kind      structureKind[S, R]
 }
 
+// errNothingToChange is what a plan returns when the structure is already as the
+// request asks.
+var errNothingToChange = errors.New("nothing has to change")
+
 // writeCheck returns why a write would not apply, or nil.
 type writeCheck func(ctx context.Context) error
 
@@ -136,9 +140,11 @@ type structureWrite[S any] struct {
 	shape S
 	// build returns the event to append and the check to make first, for the
 	// shape the write goes ahead with. It runs before the structure is loaded.
+	// Its check is required.
 	build func(shape S) (platform.NewEvent, writeCheck, error)
 	// plan stands in for build in a write decided from the loaded structure. It
-	// runs after catch-up.
+	// runs after catch-up. It may return errNothingToChange. Its check is nil when
+	// the plan has already been checked.
 	plan func(ctx context.Context, shape S) (platform.NewEvent, writeCheck, error)
 	// underLock, when set, returns the shape the write goes ahead with in place
 	// of shape.
@@ -182,6 +188,9 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 			return result, err
 		}
 	}
+	if op.plan == nil && check == nil {
+		return result, fmt.Errorf("the %q write to stream %s has no plan and no check; nothing was appended", event.Type, stream)
+	}
 	prep, err := c.prepare(ctx, id, shape)
 	result.Warnings = prep.warnings
 	if err != nil {
@@ -196,14 +205,19 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 		}
 	}
 	if op.plan != nil {
-		if event, check, err = op.plan(ctx, shape); err != nil {
+		if event, check, err = op.plan(ctx, shape); errors.Is(err, errNothingToChange) {
+			result.Unchanged = true
+			return result, nil
+		} else if err != nil {
 			result.Refusal, err = c.recordRefusal(ctx, id, op.refusal, codePolicyRefusal(err))
 			return result, err
 		}
 	}
-	if err := check(ctx); err != nil {
-		result.Refusal, err = c.recordRefusal(ctx, id, op.refusal, codePolicyRefusal(err))
-		return result, err
+	if check != nil {
+		if err := check(ctx); err != nil {
+			result.Refusal, err = c.recordRefusal(ctx, id, op.refusal, codePolicyRefusal(err))
+			return result, err
+		}
 	}
 	if op.beforeAppend != nil {
 		if err := op.beforeAppend(event); err != nil {

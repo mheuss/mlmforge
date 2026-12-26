@@ -1,6 +1,7 @@
 package networkengine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -34,6 +35,20 @@ func nonNilRequestID(field, value string) (uuid.UUID, error) {
 		err = refusedAs(RefusalInvalidRequest, fmt.Errorf("%s is the nil UUID", field))
 	}
 	return id, err
+}
+
+// refuseIDInUse refuses id with code when stream, which a structure with that
+// ID would have, holds an event.
+func refuseIDInUse(ctx context.Context, events platform.EventStore, id, stream string, code RefusalCode) error {
+	first, err := events.ReadStream(ctx, stream, 1, 1)
+	if err != nil {
+		return fmt.Errorf("read version 1 of stream %s; nothing was appended: %w", stream, err)
+	}
+	if len(first) > 0 {
+		return refusedAs(code,
+			fmt.Errorf("ID %s is in use: stream %s holds event %s; nothing was appended", id, stream, first[0].ID))
+	}
+	return nil
 }
 
 // treeShape is a tree's structure: its type, and for a matrix its width and

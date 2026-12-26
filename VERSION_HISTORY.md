@@ -169,7 +169,7 @@
 - `tree add-root` and `TreeWriter.AddRoot` refuse an ID that a saved streamline uses. Nothing is saved. The code is `structure_id_in_use`. (MLM-1234)
 - The errors from opening, querying and releasing a lock say "structure" where they said "tree". (MLM-1234)
 - A streamline with many removals loads faster. Each removal used to change the stored depth of everyone below the leaver. It now changes only the people next to the leaver. Snapshots keep the same form. (MLM-1234)
-- A tree command prints its progress on stderr when replaying a tree's events takes ten seconds or more. The line names the tree, the version reached and the target version. (MLM-1234)
+- A tree command that rebuilds the tree prints its progress on stderr when replaying a tree's events takes ten seconds or more. The line names the tree, the version reached and the target version. (MLM-1234)
 
 - A bare number for `min_override` is refused with a message that names the tagged form: `min_override takes the tagged form {"type": "rate" or "currency", "value": <number>}, not a bare number`. It used to say ``missing field `type` ``. Every other input keeps its message. A refusal parsed straight from a `min_override` container reports a column one earlier. A plan the worker parses gives the same position as before. (MLM-988)
 - The Go-integration mutation procedure in `docs/development/mutation-checks.md` tests the untouched copy and records its pass count before it mutates. It stops if that copy fails or the mutant does not build. Both runs pass `-count=1`. (MLM-999)

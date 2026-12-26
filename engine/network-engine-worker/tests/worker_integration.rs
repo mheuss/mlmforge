@@ -9199,6 +9199,9 @@ fn load_plan_accepts_skip_inactive_with_no_rank() {
         serde_json::json!({"enabled": true, "mode": "skip_inactive", "rank_threshold": null});
     let resp = send_load_plan(&mut child, &plan.to_string());
     assert!(resp.contains(r#""ok":true"#), "load_plan failed: {resp}");
+
+    drop(child.stdin.take());
+    child.wait().unwrap();
 }
 
 #[test]

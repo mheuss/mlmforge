@@ -25,11 +25,12 @@ type PostgresContainer struct {
 }
 
 // StartPostgres starts a throwaway Postgres container and runs migrations.
-// Call Terminate() when done (typically in TestMain after m.Run()).
-func StartPostgres() (*PostgresContainer, error) {
+// Call Terminate() when done (typically in TestMain after m.Run()). Each of
+// settings is a server setting, such as "fsync=on".
+func StartPostgres(settings ...string) (*PostgresContainer, error) {
 	ctx := context.Background()
 
-	container, err := runContainer(ctx)
+	container, err := runContainer(ctx, settings)
 	if err != nil {
 		return nil, fmt.Errorf("start postgres container: %w", err)
 	}
@@ -56,7 +57,7 @@ func StartPostgres() (*PostgresContainer, error) {
 // Workaround: some of the container library's Docker lookups panic rather than
 // return an error, and a panic reaches no guard (HEU-682). The recover is scoped
 // to this call alone so that a panic raised anywhere else still crashes the run.
-func runContainer(ctx context.Context) (c *postgres.PostgresContainer, err error) {
+func runContainer(ctx context.Context, settings []string) (c *postgres.PostgresContainer, err error) {
 	// c is still nil here. A panic in the call below never completes the
 	// return, so the named result is never assigned.
 	defer func() {
@@ -65,7 +66,12 @@ func runContainer(ctx context.Context) (c *postgres.PostgresContainer, err error
 		}
 	}()
 
+	var args []string
+	for _, setting := range settings {
+		args = append(args, "-c", setting)
+	}
 	return postgres.Run(ctx, "postgres:16-alpine",
+		testcontainers.WithCmdArgs(args...),
 		postgres.WithDatabase("mlmforge_test"),
 		postgres.WithUsername("test"),
 		postgres.WithPassword("test"),

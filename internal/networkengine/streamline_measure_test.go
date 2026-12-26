@@ -15,6 +15,7 @@ import (
 
 	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/platform"
+	"github.com/mlmforge/mlmforge/internal/testutil"
 )
 
 const (
@@ -37,6 +38,14 @@ func (l measuredLine) enrolled(person int) int64 { return writeTime.Unix() + int
 
 func (l measuredLine) version() int64 { return int64(1 + l.people + l.removed) }
 
+// left returns the version at which person left, or nil.
+func (l measuredLine) left(person int) any {
+	if person > l.removed {
+		return nil
+	}
+	return int64(1 + l.people + person)
+}
+
 // steps returns the steps of the event at version.
 func (l measuredLine) steps(version int64) []StreamStep {
 	person := int(version) - 1
@@ -57,6 +66,28 @@ func (l measuredLine) steps(version int64) []StreamStep {
 		steps = append(steps, StreamStep{Kind: StreamStepSetOwner, StreamIDs: []uint32{1}})
 	}
 	return steps
+}
+
+// event returns the event at version, with the request and the metadata a
+// writer would save.
+func (l measuredLine) event(t *testing.T, version int64) platform.NewEvent {
+	t.Helper()
+	payload := changeOf(l.steps(version)...)
+	person := int(version) - 1
+	if person <= l.people {
+		payload.ChangedAt = time.Unix(l.enrolled(person), 0).UTC()
+		payload.Request = StreamlineChangeRequest{Operation: StreamlineOperationJoin, UserID: testUserUUID(person)}
+		if person > 1 {
+			payload.Request.SponsorID = testUserUUID(l.sponsor(person))
+		}
+	} else {
+		payload.Request = StreamlineChangeRequest{Operation: StreamlineOperationRemove, UserID: testUserUUID(person - l.people)}
+	}
+	meta, err := newTreeEventMetadata(testActor, testReason)
+	require.NoError(t, err)
+	event, err := newTreeEvent(EventTypeStreamlineChanged, payload, meta)
+	require.NoError(t, err)
+	return event
 }
 
 // state returns the streamline the events leave.
@@ -85,9 +116,7 @@ func (l measuredLine) seed(t *testing.T, env *streamlineEnv, snapshotAt int64) {
 	for from := int64(2); from <= l.version(); from += measuredBatch {
 		var batch []platform.NewEvent
 		for v := from; v < from+measuredBatch && v <= l.version(); v++ {
-			event, err := newTreeEvent(EventTypeStreamlineChanged, changeOf(l.steps(v)...), nil)
-			require.NoError(t, err)
-			batch = append(batch, event)
+			batch = append(batch, l.event(t, v))
 		}
 		require.NoError(t, env.events.Append(ctx, stream, from-1, batch))
 	}
@@ -109,6 +138,7 @@ func (l measuredLine) seed(t *testing.T, env *streamlineEnv, snapshotAt int64) {
 	l.writeRows(t, env)
 }
 
+// writeRows saves the rows the events leave, those of the people who left included.
 func (l measuredLine) writeRows(t *testing.T, env *streamlineEnv) {
 	t.Helper()
 	ctx, state := context.Background(), l.state()
@@ -123,17 +153,18 @@ func (l measuredLine) writeRows(t *testing.T, env *streamlineEnv) {
 		sponsors[s.UserID] = s.SponsorID
 	}
 	_, err = env.pool.CopyFrom(ctx, pgx.Identifier{"streamline_seats"},
-		[]string{"structure_id", "stream_id", "seated_version", "seated_step", "user_id", "enrolled_at"},
-		pgx.CopyFromSlice(len(stream.People), func(i int) ([]any, error) {
-			p := stream.People[i]
-			return []any{historyStructure, int64(1), int64(l.removed + i + 2), int32(0), p.UserID, time.Unix(p.EnrolledAt, 0)}, nil
+		[]string{"structure_id", "stream_id", "seated_version", "seated_step", "user_id", "enrolled_at", "left_version"},
+		pgx.CopyFromSlice(l.people, func(i int) ([]any, error) {
+			person := i + 1
+			return []any{historyStructure, int64(1), int64(person + 1), int32(0), testUserUUID(person), time.Unix(l.enrolled(person), 0), l.left(person)}, nil
 		}))
 	require.NoError(t, err)
 	_, err = env.pool.CopyFrom(ctx, pgx.Identifier{"streamline_members"},
-		[]string{"structure_id", "user_id", "joined_version", "sponsor_id", "joined_at"},
-		pgx.CopyFromSlice(len(stream.People), func(i int) ([]any, error) {
-			p := stream.People[i]
-			return []any{historyStructure, p.UserID, int64(l.removed + i + 2), sponsors[p.UserID], time.Unix(p.EnrolledAt, 0)}, nil
+		[]string{"structure_id", "user_id", "joined_version", "sponsor_id", "joined_at", "left_version"},
+		pgx.CopyFromSlice(l.people, func(i int) ([]any, error) {
+			person := i + 1
+			user := testUserUUID(person)
+			return []any{historyStructure, user, int64(person + 1), sponsors[user], time.Unix(l.enrolled(person), 0), l.left(person)}, nil
 		}))
 	require.NoError(t, err)
 	_, err = env.pool.Exec(ctx, `ANALYZE events, streamline_seats, streamline_members`)
@@ -169,9 +200,15 @@ func streamlineCases(n int) []streamlineCase {
 	}
 }
 
+// measured is what one run of a case took.
+type measured struct {
+	command, comparison time.Duration
+	stored              bool // whether the command stored a snapshot
+}
+
 // run seeds the case, times its command in a fresh worker, and then times the
 // comparison that command made on its own.
-func (c streamlineCase) run(t *testing.T, worker string) (command, comparison time.Duration) {
+func (c streamlineCase) run(t *testing.T, worker string) measured {
 	t.Helper()
 	ctx := context.Background()
 	env := newStreamlineEnv(t)
@@ -184,6 +221,7 @@ func (c streamlineCase) run(t *testing.T, worker string) (command, comparison ti
 	}
 	c.line.seed(t, env, snapshotAt)
 
+	var command time.Duration
 	start := time.Now()
 	w := env.writer(t)
 	if c.request.op == "" {
@@ -196,6 +234,8 @@ func (c streamlineCase) run(t *testing.T, worker string) (command, comparison ti
 		command = time.Since(start)
 		requireWritten(t, res, err)
 	}
+	snapshot, _, err := env.snapshots.Get(ctx, historyStructure)
+	require.NoError(t, err)
 
 	start = time.Now()
 	_, rows, err := env.store.ProjectedRows(ctx, historyStructure)
@@ -203,11 +243,11 @@ func (c streamlineCase) run(t *testing.T, worker string) (command, comparison ti
 	kind := streamlineKind{engine: w.engine}
 	require.NoError(t, kind.checkRows(historyStructure, streamlineSettings(), rows))
 	diff, err := kind.compareRestored(ctx, historyStructure, rows)
-	comparison = time.Since(start)
+	comparison := time.Since(start)
 	require.NoError(t, err)
 	require.Empty(t, diff)
 	require.Len(t, rows.Members, c.expected)
-	return command, comparison
+	return measured{command, comparison, snapshot.Version > snapshotAt}
 }
 
 // chooseTimes returns how long rounds round-robin choices take a sponsor of 100
@@ -220,7 +260,7 @@ func chooseTimes(t *testing.T, engine *EngineClient, longest, rounds int) (long,
 	settings.AssignmentMode = config.AssignmentModeRoundRobin
 	policy, err := resolveStreamlinePolicy(settings)
 	require.NoError(t, err)
-	choose := func(structure, first int) time.Duration {
+	choose := func(structure, first int, want uint32) time.Duration {
 		id, next := testTreeUUID(structure), 2
 		require.NoError(t, engine.CreateEmptyStreamline(ctx, id))
 		steps := []StreamStep{openStreams(sponsor, 1, streams, 1)}
@@ -237,21 +277,31 @@ func chooseTimes(t *testing.T, engine *EngineClient, longest, rounds int) (long,
 		for part := range slices.Chunk(steps, measuredBatch) {
 			require.NoError(t, engine.ApplyStreamChange(ctx, id, part, nextEventUUID()))
 		}
+		view, err := engine.GetStreamlineView(ctx, id, []string{sponsor}, false)
+		require.NoError(t, err)
+		require.Len(t, view.People[0].Streams, streams)
+		require.Equal(t, first+1, view.People[0].Streams[0].MemberCount)
 		start := time.Now()
 		for range rounds {
 			view, err := engine.GetStreamlineView(ctx, id, []string{sponsor}, false)
 			require.NoError(t, err)
-			_, err = policy.Streams.ChooseStream(view.People[0], nil, nil)
+			chosen, err := policy.Streams.ChooseStream(view.People[0], nil, nil)
 			require.NoError(t, err)
+			require.Equal(t, want, chosen)
 		}
 		return time.Since(start)
 	}
-	return choose(1, longest), choose(2, others)
+	return choose(1, longest, 2), choose(2, others, 1)
+}
+
+type namedTime struct {
+	name string
+	took time.Duration
 }
 
 // ownerTimes returns how long the engine takes to check one owner's streams
 // being closed and being released, in one step and in a step each.
-func ownerTimes(t *testing.T, engine *EngineClient, streams int) map[string]time.Duration {
+func ownerTimes(t *testing.T, engine *EngineClient, streams int) []namedTime {
 	t.Helper()
 	ctx, owner, id := context.Background(), testUserUUID(1), testTreeUUID(3)
 	require.NoError(t, engine.CreateEmptyStreamline(ctx, id))
@@ -260,23 +310,27 @@ func ownerTimes(t *testing.T, engine *EngineClient, streams int) map[string]time
 	for i := range all {
 		all[i] = uint32(i + 1)
 	}
-	times := map[string]time.Duration{}
-	for name, tc := range map[string]struct {
+	var times []namedTime
+	for _, tc := range []struct {
+		name  string
 		first []StreamStep
 		kind  string
 	}{
-		"close":   {[]StreamStep{{Kind: StreamStepLeave, UserID: owner}}, StreamStepCloseStreams},
-		"release": {nil, StreamStepSetOwner},
+		{"closing", []StreamStep{{Kind: StreamStepLeave, UserID: owner}}, StreamStepCloseStreams},
+		{"releasing", nil, StreamStepSetOwner},
 	} {
 		together := append(slices.Clone(tc.first), StreamStep{Kind: tc.kind, StreamIDs: all})
 		apart := slices.Clone(tc.first)
 		for i := range all {
 			apart = append(apart, StreamStep{Kind: tc.kind, StreamIDs: all[i : i+1]})
 		}
-		for how, steps := range map[string][]StreamStep{" in one step": together, " in a step each": apart} {
+		for _, how := range []struct {
+			name  string
+			steps []StreamStep
+		}{{"in one step", together}, {"in a step each", apart}} {
 			start := time.Now()
-			require.NoError(t, engine.CheckStreamChange(ctx, id, steps))
-			times[name+how] = time.Since(start)
+			require.NoError(t, engine.CheckStreamChange(ctx, id, how.steps))
+			times = append(times, namedTime{fmt.Sprintf("check %s %d streams %s", tc.name, streams, how.name), time.Since(start)})
 		}
 	}
 	return times
@@ -307,6 +361,8 @@ func ownerLeaveTime(t *testing.T, worker string, streams int) (took, limit time.
 	res, err := env.writer(t).Create(context.Background(), createStreamline(streamlineSettings()))
 	requireWritten(t, res, err)
 	env.run(t, streamJoin(1, 0, 10), streamTotal(1, uint32(streams)))
+	_, err = env.pool.Exec(context.Background(), `ANALYZE streamline_streams, streamline_seats, streamline_members`)
+	require.NoError(t, err)
 	store := &timedStore{StreamlineStore: env.store}
 	env.store = store
 	env.run(t, streamLeave(1))
@@ -346,6 +402,58 @@ func TestStreamlineMeasurements_HoldTheHistoryTheySayTheyDo(t *testing.T) {
 	assert.Greater(t, limit, took)
 }
 
+func TestStreamlineMeasurements_SeedTheRowsTheirEventsWrite(t *testing.T) {
+	ctx := context.Background()
+	rowsOf := func(env *streamlineEnv) map[string]string {
+		rows := map[string]string{}
+		for _, table := range []string{"streamlines", "streamline_streams", "streamline_seats", "streamline_members"} {
+			var text string
+			require.NoError(t, env.pool.QueryRow(ctx, `SELECT coalesce(string_agg(r::text, E'\n' ORDER BY r::text), '') FROM `+table+` r`).Scan(&text))
+			rows[table] = text
+		}
+		return rows
+	}
+	for name, line := range map[string]measuredLine{
+		"a sponsor of many": {people: 12, fan: 5},
+		"people who left":   {people: 12, fan: 1, removed: 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newCreatedStreamline(t, streamlineSettings())
+			kind := streamlineKind{events: env.events, store: env.store, engine: env.engine(t)}
+			require.NoError(t, kind.engine.CreateEmptyStreamline(ctx, historyStructure))
+			stream := StreamlineStreamName(historyStructure)
+			for v := int64(2); v <= line.version(); v++ {
+				require.NoError(t, env.events.Append(ctx, stream, v-1, []platform.NewEvent{line.event(t, v)}))
+				require.NoError(t, kind.project(ctx, streamlineSettings(), lastEvent(t, env.events, stream)))
+			}
+			projected := rowsOf(env)
+
+			env = newCreatedStreamline(t, streamlineSettings())
+			line.seed(t, env, 0)
+
+			assert.Equal(t, projected, rowsOf(env))
+		})
+	}
+}
+
+// durablePostgres gives the test a server of its own that waits for the disk on
+// each commit.
+func durablePostgres(t *testing.T) {
+	t.Helper()
+	durable, err := testutil.StartPostgres("fsync=on")
+	require.NoError(t, err)
+	shared := pgContainer
+	pgContainer = durable
+	t.Cleanup(func() {
+		pgContainer = shared
+		durable.Terminate()
+	})
+	var fsync, commit string
+	pool := durable.NewPool(t)
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT current_setting('fsync'), current_setting('synchronous_commit')`).Scan(&fsync, &commit))
+	require.Equal(t, []string{"on", "on"}, []string{fsync, commit}, "fsync and synchronous_commit")
+}
+
 // TestMeasureStreamline times the commands whose cost grows with a streamline.
 // Set MLMFORGE_MEASURE_STREAMLINE to a number of people to run it.
 func TestMeasureStreamline(t *testing.T) {
@@ -359,20 +467,29 @@ func TestMeasureStreamline(t *testing.T) {
 	newer, err := staleWorkerBinary(releaseWorkerPath, engineSourceRoot)
 	require.NoError(t, err, "run 'cargo build --release --package network-engine-worker' in engine/")
 	require.Empty(t, newer, "this source is newer than %s", releaseWorkerPath)
+	findWorkerBinary(t) // skips the whole test now, not each case later
+	durablePostgres(t)
 
 	report := func(name string, took, limit time.Duration, more string) {
 		verdict := "no limit"
-		if limit != 0 && people == limitPeople {
-			if verdict = "within " + limit.String(); took > limit {
-				verdict = "OVER " + limit.String()
-			}
+		switch limited := limit.Round(time.Millisecond).String(); {
+		case limit != 0 && people != limitPeople:
+			verdict = "not judged at this length"
+		case limit != 0 && took > limit:
+			verdict = "OVER " + limited
+		case limit != 0:
+			verdict = "within " + limited
 		}
 		t.Logf("MEASURED %d people | %s | %s | %s%s", people, name, took.Round(time.Millisecond), verdict, more)
 	}
 	for _, c := range streamlineCases(people) {
 		t.Run(c.name, func(t *testing.T) {
-			command, comparison := c.run(t, releaseWorkerPath)
-			report(c.name, command, c.limit, fmt.Sprintf(" | comparison alone %s", comparison.Round(time.Millisecond)))
+			m := c.run(t, releaseWorkerPath)
+			more := fmt.Sprintf(" | comparison alone %s", m.comparison.Round(time.Millisecond))
+			if !c.noSnap {
+				more += fmt.Sprintf(" | %d events after the snapshot, stored a new one: %t", c.later, m.stored)
+			}
+			report(c.name, m.command, c.limit, more)
 		})
 	}
 	t.Run("engine only", func(t *testing.T) {
@@ -381,8 +498,8 @@ func TestMeasureStreamline(t *testing.T) {
 		t.Cleanup(func() { _ = engine.Stop() })
 		long, short := chooseTimes(t, engine, people, 2000)
 		report("2000 round_robin choices, long stream", long, 2*short, fmt.Sprintf(" | short stream %s", short.Round(time.Millisecond)))
-		for name, took := range ownerTimes(t, engine, min(people, maxStreamAllowance)) {
-			report(name, took, 0, "")
+		for _, o := range ownerTimes(t, engine, min(people, maxStreamAllowance)) {
+			report(o.name, o.took, 0, "")
 		}
 	})
 	t.Run("an owner's leave", func(t *testing.T) {

@@ -111,7 +111,7 @@ func TestBoardWriter_ALeaverCanFinishFirst(t *testing.T) {
 			rules.ReEntryEnabled = tc.reEntry
 			env := newCreatedBoards(t, rules)
 			env.run(t, joining(1, 2)...)
-			// These rules never leave a full board, so the test saves an event that does.
+			// This event leaves a board full.
 			third, position := testUserUUID(3), uint32(2)
 			env.saveBoardEvent(t, EventTypeBoardChanged, BoardPlanChangedPayload{Schema: boardSchema, StructureID: boardStructure, ChangedAt: writeTime,
 				Operation: BoardOperationJoin, Cycles: []BoardCycle{}, Joined: &BoardJoined{UserID: third, SponsorID: ptr(testUserUUID(1))},
@@ -330,7 +330,7 @@ func TestBoardWriter_AMissingSponsorIsAWarning(t *testing.T) {
 	res, err := askBoards(env.writer(t), joining(5)[0])
 
 	require.NoError(t, errors.Join(err, res.ProjectionErr))
-	require.Equal(t, []string{"person " + testUserUUID(3) + " joined under sponsor " + absentSponsor +
+	require.Equal(t, []string{"person " + testUserUUID(3) + " has sponsor " + absentSponsor +
 		", who has no row in sponsor tree " + writerTree + "; their sponsor line is empty"}, res.Warnings)
 }
 
@@ -351,7 +351,7 @@ func TestBoardWriter_AChangeNeedsOnePoolConnection(t *testing.T) {
 	res, err := w.Join(ctx, BoardJoinRequest{StructureID: boardStructure, UserID: testUserUUID(5), Actor: testActor})
 
 	requireWritten(t, res.WriteResult, err)
-	require.Len(t, res.Cycles, 2, "the join reads recorded sponsors only when somebody returns")
+	require.Len(t, res.Cycles, 2, "cycles in the join's result")
 }
 
 // countingBoards counts the calls that read and check boards.
@@ -370,7 +370,7 @@ func (c *countingBoards) CheckBoardChange(ctx context.Context, structure string,
 	return c.BoardPlanEngine.CheckBoardChange(ctx, structure, steps, at)
 }
 
-func TestBoardWriter_AChangeMakesOneReadAndOneCheck(t *testing.T) {
+func TestBoardWriter_AChangeMakesOnePlanningReadAndOneCheck(t *testing.T) {
 	env := newCreatedBoards(t, sponsorBoards())
 	env.run(t, joining(1, 2, 3, 4)...)
 	for _, r := range []boardRequest{joining(5)[0], {op: boardLeave, people: users(5)}, {op: boardCompress, people: users(4, 3)}} {
@@ -380,7 +380,7 @@ func TestBoardWriter_AChangeMakesOneReadAndOneCheck(t *testing.T) {
 			return counted
 		}
 		env.run(t, r)
-		require.Equal(t, 2, counted.reads, "one read compares the rebuild, and one plans; %s", r)
+		require.Equal(t, 2, counted.reads, "board plan reads during %s", r)
 		require.Equal(t, 1, counted.checks, r)
 	}
 }

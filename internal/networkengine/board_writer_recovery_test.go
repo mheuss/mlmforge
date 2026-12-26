@@ -53,8 +53,8 @@ func TestBoardWriter_AStopBeforeTheAppendSavesNothing(t *testing.T) {
 	env.run(t, joining(2)...)
 }
 
-// savedRows returns every row the five tables hold for the board plan. Each
-// board and event ID is replaced by a name that two runs share.
+// savedRows returns the board plan's saved rows. Board and event IDs are
+// replaced by names that match across runs.
 func (e *boardEnv) savedRows(t *testing.T) map[string][]string {
 	t.Helper()
 	ctx := context.Background()
@@ -83,7 +83,7 @@ func (e *boardEnv) savedRows(t *testing.T) map[string][]string {
 		for _, row := range texts("SELECT row_to_json(r)::text FROM " + table + " AS r WHERE structure_id = $1 ORDER BY " + order) {
 			saved[table] = append(saved[table], shared.Replace(row))
 		}
-		// Seats that one split makes on two boards tie in the query's order.
+		// Rows can tie in the query's order.
 		slices.Sort(saved[table])
 	}
 	return saved

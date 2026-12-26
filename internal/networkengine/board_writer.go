@@ -311,7 +311,7 @@ func (w *BoardWriter) CycleOne(ctx context.Context, r BoardCycleOneRequest) (Boa
 	})
 }
 
-// plannedBoardRequest is one request, ready to plan. Its IDs are canonical.
+// plannedBoardRequest is one request, ready to plan. The IDs in its request field are canonical.
 type plannedBoardRequest struct {
 	structureID string
 	actor       Actor
@@ -380,7 +380,7 @@ func (w *BoardWriter) change(ctx context.Context, r plannedBoardRequest) (BoardW
 	if lines != nil {
 		for _, m := range lines.MissingSponsors() {
 			result.Warnings = append(result.Warnings, fmt.Sprintf(
-				"person %s joined under sponsor %s, who has no row in sponsor tree %s; their sponsor line is empty",
+				"person %s has sponsor %s, who has no row in sponsor tree %s; their sponsor line is empty",
 				m.UserID, m.SponsorID, settings.SponsorTreeID))
 		}
 	}

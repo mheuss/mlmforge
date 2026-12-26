@@ -2104,7 +2104,7 @@ mlmforge links history --plan-structure-id "$STRUCTURE"
 - The saved ID of a tree is the `--tree-id` it was made with. No command lists the saved trees or streamlines.
 - `create` refuses when the structure is linked to another saved structure. Use `replace` to change that link.
 - The admin ID is recorded as unverified. Nothing checks who runs the command.
-- `replace` refuses when the active link is not the one `--current-saved-id` names. It prints the active one. Someone else may have replaced the link, or an earlier try of yours was saved. Read `links history` before you run it again.
+- `replace` refuses when the active link is not the one `--current-saved-id` names. It prints the active one. Someone else may have replaced the link. Or an earlier try of yours was saved. Read `links history` before you run it again.
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the saved structure that the period's earlier run recorded (UC-NET-053). A rerun on another one is refused until the caller accepts it (UC-NET-015).
 - The binary holds the plan schema. `config.NewEmbeddedPipeline` checks a plan without a schema file. Use it in any command that takes a plan.
 - The commands cannot link a board plan structure yet.

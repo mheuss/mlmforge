@@ -97,11 +97,11 @@ stored. Only a refusal whose code is one that is stored can exit 4.
 8. `cases list` and `cases show` exit 0 when they printed what was asked for (MLM-1314). An empty list exits 0. `cases show` exits 1 when the case does not exist.
 9. `cases withdraw` exits 0 when it closed the case (MLM-1314). It exits 0 even when it then fails to print the result. A closed output pipe is different. SIGPIPE can end the command after the case has closed. A shell then reports 141. Check with `cases show`. It exits 1 when the case is a `tank` case or is already closed. It also exits 1 on any other failure.
 10. `links create`, `links replace`, `links list` and `links history` show and change which saved structure a plan structure pays on (MLM-1328).
-   - `links create` exits 0 when it made the link. It also exits 0 when the plan structure already had that link. It then saves nothing. Its output says so, and says that the admin ID and reason were not recorded.
+   - `links create` exits 0 when it made the link. It also exits 0 when the plan structure already had that link. It then saves nothing. Its output says so. It also says that the admin ID and reason were not recorded.
    - `links replace` exits 0 when it replaced the link. It exits 1 when the active link names another saved structure than `--current-saved-id`. Stderr then names the active one, unless the new saved ID was refused first.
    - `links create` and `links replace` exit 0 even when they then fail to print the result. A closed output pipe can end them after the link was saved, as it can `cases withdraw`. Check with `links history`.
-   - `links list` exits 0 when some structures have no usable link. The operation asked for is the list. Its output counts them.
-   - `links history` exits 0 when the plan structure never had a link. It reads no plan, so it cannot tell whether a plan has the ID.
+   - `links list` exits 0 even when some structures have no usable link. The operation asked for is the list. Its output counts them.
+   - `links history` exits 0 even when the plan structure never had a link. It reads no plan. So it cannot tell whether a plan has the ID.
    - A closed output pipe can end `links list` and `links history` too. A shell then reports 141.
    - Each one exits 1 on any other failure.
 

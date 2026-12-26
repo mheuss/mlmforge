@@ -95,7 +95,7 @@
 - A commission run records which saved structure served each plan structure. A rank evaluation records it too. `CreateRun`, `ReplaceRun` and `SaveResult` refuse to do a period again on another saved structure, unless the caller accepts the change. `PlanCarry` decides what a run does with volume carried on another saved structure. It needs a `keep` or `drop` choice. The run saves the volume it did not use. `NameMoves` lists each structure name that has another ID than in a run of an earlier period. It names the run it compared with, also when no name moved. Migration 000019 adds `commission_run_structures` and `rank_evaluation_structures`. (MLM-774, MLM-1348)
 - A saved streamline can be paid by plan structure ID. `StructureLinker` links a plan structure to a saved streamline as it does to a saved tree. It refuses a UUID that no saved tree or streamline has. The error names each stream it read. A plan with a board plan structure still cannot start a run. (MLM-774)
 - Board plans can be saved. `BoardWriter` records each change as an event, with the cycles it caused. A change is a join, leave, compression, dissolve or single cycle. The boards come back the same after a restart. Migration 000021 adds five tables. Plan files take `max_seats_per_person`. It can only be 1 for now. `max_cascade_depth` stops at 1,000. No command calls the writer yet. (MLM-1235, `internal/networkengine/board_writer.go`)
-- `mlmforge links` links the structures of a plan to saved trees and streamlines. `links create` makes a first link. `links replace` replaces one, and refuses when the active link is not the one the operator named. `links list` shows what each structure of a plan file links to. `links history` shows each link, who made it and why. (MLM-1328, `cmd/mlmforge/links.go`)
+- `mlmforge links` links the structures of a plan to saved trees and streamlines. `links create` makes a first link. `links replace` replaces one. It refuses when the active link is not the one the operator named. `links list` shows what each structure of a plan file links to. `links history` shows each link, who made it and why. (MLM-1328, `cmd/mlmforge/links.go`)
 - `config.NewEmbeddedPipeline` checks a plan against the schema built into the binary. It needs no schema file. (MLM-1328, `internal/config/embedded_schema.go`)
 
 ### Changed
@@ -181,7 +181,7 @@
 
 - A bare number for `min_override` is refused with a message that names the tagged form: `min_override takes the tagged form {"type": "rate" or "currency", "value": <number>}, not a bare number`. It used to say ``missing field `type` ``. Every other input keeps its message. A refusal parsed straight from a `min_override` container reports a column one earlier. A plan the worker parses gives the same position as before. (MLM-988)
 - The Go-integration mutation procedure in `docs/development/mutation-checks.md` tests the untouched copy and records its pass count before it mutates. It stops if that copy fails or the mutant does not build. Both runs pass `-count=1`. (MLM-999)
-- `StructureLinker` refuses to link a plan structure to a saved structure of a kind its type cannot use. `LinkRequest` has a new field, `PlanType`. The link used to be stored, and the resolver then refused it. (MLM-1328)
+- `StructureLinker` refuses to link a plan structure to a saved structure of a kind its type cannot use. `LinkRequest` has a new field, `PlanType`. The link used to be stored. The resolver then refused it. (MLM-1328)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

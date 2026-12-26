@@ -17,9 +17,8 @@ import (
 
 const otherAdmin = "0000000a-0000-0000-0000-000000000002"
 
-// newLinksEnv empties the test database and saves one tree of each type, and a
-// streamline, under the test tree IDs 1 to 5. Trees 1 and 2 are unilevel, 3 is
-// binary, 4 is a matrix and 5 is the streamline.
+// newLinksEnv returns an empty test database with saved trees and a saved
+// streamline in it.
 func newLinksEnv(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	if pgContainer == nil {

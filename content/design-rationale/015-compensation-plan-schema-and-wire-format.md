@@ -34,7 +34,7 @@ A single JSON Schema file (`schemas/compensation-plan.schema.json`) validates co
 
 **Nullable fields use `oneOf`.** Fields that accept null in YAML use `"oneOf": [{"$ref": "..."}, {"type": "null"}]`.
 
-The schema lives in a top-level `schemas/` directory. It is a shared artifact consumed by Go, the admin UI, and IDE tooling. The schema file sits beside a one-file Go package, `schemas/schemas.go`, which embeds it in the binary.
+The schema lives in a top-level `schemas/` directory. It is a shared artifact consumed by Go, the admin UI, and IDE tooling. The file `schemas/schemas.go` sits beside the schema file. It is a one-file Go package that embeds the schema in the binary.
 
 YAML files reference the schema for IDE autocomplete:
 

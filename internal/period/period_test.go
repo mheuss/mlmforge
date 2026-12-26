@@ -414,6 +414,37 @@ func TestPeriodStartsInRange(t *testing.T) {
 	})
 }
 
+func TestBounds(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		length     string
+		t          time.Time
+		start, end time.Time
+	}{
+		{"week", dateUTC(2026, time.January, 14), dateUTC(2026, time.January, 8), dateUTC(2026, time.January, 15)},
+		{"semi_month", dateUTC(2026, time.February, 15), dateUTC(2026, time.February, 1), dateUTC(2026, time.February, 16)},
+		{"semi_month", dateUTC(2026, time.February, 16), dateUTC(2026, time.February, 16), dateUTC(2026, time.March, 1)},
+		{"month", dateUTC(2026, time.December, 31), dateUTC(2026, time.December, 1), dateUTC(2027, time.January, 1)},
+		{"quarter", dateUTC(2026, time.November, 5), dateUTC(2026, time.October, 1), dateUTC(2027, time.January, 1)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.length+" "+tc.t.Format("2006-01-02"), func(t *testing.T) {
+			t.Parallel()
+			s, err := NewSequence(tc.length, "2026-01-01")
+			require.NoError(t, err)
+
+			start, end := s.Bounds(tc.t)
+
+			assert.Equal(t, tc.start, start)
+			assert.Equal(t, tc.end, end)
+			assert.Equal(t, s.Label(tc.t), s.Label(start))
+			assert.Equal(t, s.Label(tc.t), s.Label(end.Add(-time.Nanosecond)))
+			assert.NotEqual(t, s.Label(tc.t), s.Label(end))
+		})
+	}
+}
+
 func TestIsBeforeStart(t *testing.T) {
 	t.Parallel()
 

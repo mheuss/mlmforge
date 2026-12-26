@@ -163,6 +163,13 @@ func (s *Sequence) PeriodStartsInRange(from, to time.Time) []time.Time {
 	return starts
 }
 
+// Bounds returns the start of the period containing t and the start of the next
+// period, both at UTC midnight. The period runs up to, but not including, end.
+func (s *Sequence) Bounds(t time.Time) (start, end time.Time) {
+	start = s.periodStart(t)
+	return start, s.advance(start, 1)
+}
+
 // IsBeforeStart reports whether t's period falls before the plan's start period.
 func (s *Sequence) IsBeforeStart(t time.Time) bool {
 	return s.periodStart(t).Before(s.periodStart(s.anchor))

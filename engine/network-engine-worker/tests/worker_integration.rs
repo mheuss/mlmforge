@@ -4043,6 +4043,37 @@ fn streamline_reads_show_the_people_who_joined() {
 }
 
 #[test]
+fn streamline_reads_refuse_an_absent_person_or_stream() {
+    let mut worker = common::spawn_worker();
+    create_streamline(&mut worker);
+    sl_add_member(&mut worker, SL_USER1, ROOT, 1001);
+
+    for (op, params, code, message) in [
+        (
+            "streamline_get_member",
+            serde_json::json!({"structure": SL_STRUCTURE, "user_id": SL_USER2}),
+            "MEMBER_NOT_FOUND",
+            format!("member not found: {SL_USER2}"),
+        ),
+        (
+            "streamline_get_stream",
+            serde_json::json!({"structure": SL_STRUCTURE, "stream_id": 2}),
+            "STREAMLINE_ERROR",
+            "stream 2 not found".to_string(),
+        ),
+    ] {
+        let req = serde_json::json!({"id": "absent", "op": op, "params": params});
+        let resp = common::send_receive(&mut worker, &req.to_string());
+        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+        assert_eq!(parsed["error"]["code"], code, "{op}: {resp}");
+        assert_eq!(parsed["error"]["message"], message, "{op}: {resp}");
+    }
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
 fn streamline_get_stream_reports_a_frozen_stream() {
     let mut worker = common::spawn_worker();
     create_streamline(&mut worker);
@@ -4475,9 +4506,6 @@ fn calculate_streamline_at_depth_255() {
 
     // 257 members: the source at position 257 has 256 ancestors, one more than
     // the depth limit. Under the old u8 counter all 256 earned.
-    //
-    // This has to be an integration test. `make_engine` in the streamline unit
-    // tests takes `n_members: u8`, so 256 ancestors is unreachable from there.
     let uid = |i: u32| format!("00000000-0000-0000-0000-{:012}", i);
     let mut steps = vec![open_streams(1, 1, &uid(1), 1001)];
     steps.extend((2..=257u32).map(|i| join_stream(&uid(i), 1, Some(&uid(i - 1)), 1000 + i as i64)));
@@ -7955,9 +7983,16 @@ fn an_ownerless_stream_survives_a_restore() {
         serde_json::json!([
             open_streams(1, 1, SL_USER1, 1001),
             join_stream(SL_USER2, 1, Some(SL_USER1), 1002),
+            freeze_streams(&[1]),
+        ]),
+    );
+    apply_stream_steps(
+        &mut worker,
+        serde_json::json!([
             {"kind": "set_sponsor", "user_ids": [SL_USER2], "sponsor_id": null},
             {"kind": "leave", "user_id": SL_USER1},
             {"kind": "set_owner", "stream_ids": [1], "owner_id": null},
+            unfreeze_streams(&[1]),
         ]),
     );
 

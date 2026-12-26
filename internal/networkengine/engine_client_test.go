@@ -2577,8 +2577,7 @@ func TestEngineClient_StreamlineReads(t *testing.T) {
 
 	info, err := client.StreamlineGetMember(ctx, "s", two)
 	require.NoError(t, err)
-	require.Len(t, info.Streams, 1)
-	require.Equal(t, uint32(1), info.Streams[0].StreamID)
+	require.Equal(t, []StreamPositionDTO{{StreamID: 1, Position: 1}}, info.Streams)
 
 	streams, err := client.StreamlineListStreams(ctx, "s")
 	require.NoError(t, err)

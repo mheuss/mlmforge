@@ -90,6 +90,6 @@ func newRootCmd() *cobra.Command {
 
 	root.AddCommand(newMigrateCmd())
 	root.AddCommand(newTreeCmd())
-	root.AddCommand(newEventsCmd(), newCasesCmd())
+	root.AddCommand(newEventsCmd(), newCasesCmd(), newLinksCmd())
 	return root
 }

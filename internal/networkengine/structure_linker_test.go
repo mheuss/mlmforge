@@ -145,7 +145,7 @@ func TestStructureLinker_LinksOnlyAKindThePlanStructuresTypeCanUse(t *testing.T)
 	}
 	t.Run("an unknown type", func(t *testing.T) {
 		requireLinkerAnswer(t, ctx, NewMemoryStructureLinkStore(), unused(writerTree), askFor("pyramid", uuid.MustParse(writerTree)), false,
-			`the plan structure has unknown type "pyramid"`)
+			`the link request gives unknown type "pyramid"`)
 	})
 }
 

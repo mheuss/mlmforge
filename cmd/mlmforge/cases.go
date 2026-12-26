@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mlmforge/mlmforge/internal/networkengine"
 	"github.com/mlmforge/mlmforge/internal/operations"
 	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/spf13/cobra"
@@ -221,11 +222,7 @@ func writeEntry(b *strings.Builder, e operations.CaseEntry) {
 	if a := e.Actor; a == nil {
 		b.WriteString(", by " + notRecorded)
 	} else {
-		checked := "unverified"
-		if a.Verified {
-			checked = "verified"
-		}
-		fmt.Fprintf(b, ", by %s %s (%s)", printable(a.Type), printable(a.ID), checked)
+		b.WriteString(", by " + actorText(networkengine.Actor(*a)))
 	}
 	if e.Reason != "" {
 		fmt.Fprintf(b, ", reason %q", e.Reason)
@@ -234,6 +231,15 @@ func writeEntry(b *strings.Builder, e operations.CaseEntry) {
 		fmt.Fprintf(b, ", event %s", e.EventID)
 	}
 	b.WriteString("\n")
+}
+
+// actorText returns who asked for a change, and whether anything checked it.
+func actorText(a networkengine.Actor) string {
+	checked := "unverified"
+	if a.Verified {
+		checked = "verified"
+	}
+	return fmt.Sprintf("%s %s (%s)", printable(a.Type), printable(a.ID), checked)
 }
 
 // printable returns text, quoted when quoting would escape any of it.

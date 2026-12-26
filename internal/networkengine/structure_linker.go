@@ -61,7 +61,7 @@ func (l *StructureLinker) ReplaceLink(ctx context.Context, r LinkRequest, expect
 func (l *StructureLinker) usableKind(ctx context.Context, r LinkRequest) (SavedKind, error) {
 	needed, err := kindServing(r.PlanType)
 	if err != nil {
-		return "", fmt.Errorf("the plan structure has %w", err)
+		return "", fmt.Errorf("the link request gives %w", err)
 	}
 	// Without this check, a saved board would be reported as missing.
 	if needed == SavedBoard {

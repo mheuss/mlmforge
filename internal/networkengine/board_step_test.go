@@ -36,8 +36,9 @@ func TestBoardStep_RefusesABadStep(t *testing.T) {
 		"a null":                  {`{"kind":"seat","board_id":"b","user_id":"u","position":null}`, `board step "seat" has no value for "position"`},
 		"an extra key":            {`{"kind":"unseat","board_id":"b","user_id":"u","position":1}`, `board step "unseat" does not take "position"`},
 		"a null in a list":        {`{"kind":"dissolve","board_id":"b","user_ids":[null]}`, `board step "dissolve" "user_ids" entry 0 is null`},
-		"a null new board":        {`{"kind":"split","board_id":"b","cycled_user_id":"u","new_boards":[null]}`, `new board has no value for "board_id"`},
+		"a null new board":        {`{"kind":"split","board_id":"b","cycled_user_id":"u","new_boards":[null]}`, `board step "split" "new_boards" entry 0 is null`},
 		"a new board's key":       {`{"kind":"split","board_id":"b","cycled_user_id":"u","new_boards":[{"board_id":"n","seq":2}]}`, `new board has no value for "user_ids"`},
+		"the second new board":    {`{"kind":"split","board_id":"b","cycled_user_id":"u","new_boards":[{"board_id":"n","seq":2,"user_ids":[]},{"board_id":"n"}]}`, `board step "split" "new_boards" entry 1: new board has no value for "seq"`},
 		"a new board's extra":     {`{"kind":"split","board_id":"b","cycled_user_id":"u","new_boards":[{"board_id":"n","seq":2,"user_ids":[],"x":1}]}`, `new board does not take "x"`},
 		"a new board's person":    {`{"kind":"split","board_id":"b","cycled_user_id":"u","new_boards":[{"board_id":"n","seq":2,"user_ids":[null]}]}`, `new board "user_ids" entry 0 is null`},
 	} {

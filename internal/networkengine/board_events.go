@@ -174,8 +174,9 @@ func readBoardPlanChanged(ev platform.Event) (BoardPlanChangedPayload, error) {
 	// Policy and Request stay undecoded, so no value of theirs can stop a replay.
 	stored := struct {
 		*BoardPlanChangedPayload
-		Policy  json.RawMessage `json:"policy"`
-		Request json.RawMessage `json:"request"`
+		Steps   []json.RawMessage `json:"steps"`
+		Policy  json.RawMessage   `json:"policy"`
+		Request json.RawMessage   `json:"request"`
 	}{BoardPlanChangedPayload: &p}
 	if err := decodeBoardEvent(ev, &stored, &p.StructureID); err != nil {
 		return p, err
@@ -186,12 +187,12 @@ func readBoardPlanChanged(ev platform.Event) (BoardPlanChangedPayload, error) {
 		problem = fmt.Errorf("has schema %d, not %d", p.Schema, boardSchema)
 	case p.ChangedAt.IsZero():
 		problem = errors.New("has no changed_at")
-	case len(p.Steps) == 0:
+	case len(stored.Steps) == 0:
 		problem = errors.New("has no steps")
 	case p.Joined != nil && p.Joined.SponsorID != nil && !isCanonicalUUID(*p.Joined.SponsorID):
 		problem = fmt.Errorf("joined names sponsor_id %q, which is nil or not a canonical UUID", *p.Joined.SponsorID)
 	default:
-		if problem = checkBoardStepIDs(p.Steps); problem == nil {
+		if p.Steps, problem = readBoardSteps(stored.Steps); problem == nil {
 			problem = checkBoardChangeRecord(p.Operation, p.change())
 		}
 	}
@@ -199,6 +200,17 @@ func readBoardPlanChanged(ev platform.Event) (BoardPlanChangedPayload, error) {
 		return p, fmt.Errorf("event %s (%s): %w", ev.ID, ev.Type, problem)
 	}
 	return p, nil
+}
+
+// readBoardSteps decodes steps, and refuses a malformed one.
+func readBoardSteps(raw []json.RawMessage) ([]BoardStep, error) {
+	steps := make([]BoardStep, len(raw))
+	for i := range raw {
+		if err := json.Unmarshal(raw[i], &steps[i]); err != nil {
+			return nil, fmt.Errorf("step %d: %w", i, err)
+		}
+	}
+	return steps, checkBoardStepIDs(steps)
 }
 
 // checkBoardStepIDs refuses a step that names an ID that is nil or not a canonical UUID, and a split with no new boards.

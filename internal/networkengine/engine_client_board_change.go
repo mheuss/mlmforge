@@ -210,6 +210,7 @@ func (s *BoardStep) UnmarshalJSON(data []byte) error {
 		}
 	}
 	delete(sent, "kind")
+	var newBoards []json.RawMessage
 	fields := []requiredField{{"board_id", &step.BoardID}}
 	switch step.Kind {
 	case BoardStepSeat:
@@ -217,7 +218,7 @@ func (s *BoardStep) UnmarshalJSON(data []byte) error {
 	case BoardStepUnseat:
 		fields = append(fields, requiredField{"user_id", &step.UserID})
 	case BoardStepSplit:
-		fields = append(fields, requiredField{"cycled_user_id", &step.CycledUserID}, requiredField{"new_boards", &step.NewBoards})
+		fields = append(fields, requiredField{"cycled_user_id", &step.CycledUserID}, requiredField{"new_boards", &newBoards})
 	case BoardStepDissolve:
 		fields = append(fields, requiredField{"user_ids", &step.UserIDs})
 	default:
@@ -225,6 +226,14 @@ func (s *BoardStep) UnmarshalJSON(data []byte) error {
 	}
 	if err := readFields(fmt.Sprintf("board step %q", step.Kind), sent, fields); err != nil {
 		return err
+	}
+	if step.Kind == BoardStepSplit {
+		step.NewBoards = make([]NewBoard, len(newBoards))
+	}
+	for i, raw := range newBoards {
+		if err := json.Unmarshal(raw, &step.NewBoards[i]); err != nil {
+			return fmt.Errorf("board step %q \"new_boards\" entry %d: %w", step.Kind, i, err)
+		}
 	}
 	*s = step
 	return nil

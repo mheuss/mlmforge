@@ -109,7 +109,7 @@ A board plan is a cycling matrix variant implemented as its own structure type (
 ### How Cycling Works
 
 1. The top position "cycles out" and earns a cycle commission.
-2. The board splits into one new board per second-level member, so a width-3 board becomes three. Each new board is headed by one of those members.
+2. The board splits into one new board per second-level member. A width-3 board becomes three. Each new board is headed by one of those members.
 3. The cycled-out member re-enters at the first open position of the board the re-entry position picks (re-entry).
 
 ### Board Plan Options

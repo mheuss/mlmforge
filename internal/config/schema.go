@@ -229,7 +229,20 @@ func buildInstancePath(tokens []string) string {
 	if len(tokens) == 0 {
 		return ""
 	}
-	return "/" + strings.Join(tokens, "/")
+	var b strings.Builder
+	for _, token := range tokens {
+		b.WriteString("/")
+		b.WriteString(pointerToken(token))
+	}
+	return b.String()
+}
+
+// pointerEscaper writes a key as a JSON Pointer token, per RFC 6901.
+var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
+
+// pointerToken escapes key for a JSON Pointer path.
+func pointerToken(key string) string {
+	return pointerEscaper.Replace(key)
 }
 
 // maxYAMLNodes bounds how many nodes and merges conversion may visit.
@@ -273,7 +286,7 @@ func (p *yamlPath) String() string {
 	var b strings.Builder
 	for i := len(segments) - 1; i >= 0; i-- {
 		b.WriteString("/")
-		b.WriteString(shortKey(segments[i]))
+		b.WriteString(shortPathKey(segments[i]))
 	}
 	return b.String()
 }
@@ -474,6 +487,15 @@ func shortKey(key string) string {
 		return key
 	}
 	return cutText(key, maxPathKey) + "..."
+}
+
+// shortPathKey is an escaped path token for key. It cuts before it escapes,
+// so the cut never splits an escape pair.
+func shortPathKey(key string) string {
+	if len(key) <= maxPathKey {
+		return pointerToken(key)
+	}
+	return pointerToken(cutText(key, maxPathKey)) + "..."
 }
 
 // quoteKey quotes a key for a message, stating the full length outside the

@@ -287,7 +287,7 @@ func (m *measuredBoards) addToTree(t *testing.T, people ...string) {
 	require.NoError(t, err)
 }
 
-// deepen lengthens people's sponsor lines by depth people who are on no board.
+// deepen puts people under a new sponsor line of depth people who are on no board.
 func (m *measuredBoards) deepen(t *testing.T, people []string, depth int) {
 	t.Helper()
 	sponsor := testUserUUID(1)
@@ -674,7 +674,7 @@ func measureBoards(t *testing.T, worker string, shape boardShape, people, rounds
 		{"dissolve a board one short", true, func(short *draftBoard) boardRequest {
 			return boardRequest{op: boardDissolve, boardID: short.id}
 		}, dissolved},
-		{fmt.Sprintf("dissolve a board one short, after putting %d more people above each person", deep), true, func(short *draftBoard) boardRequest {
+		{fmt.Sprintf("dissolve a board one short, after putting everyone on it under a new line of %d people", deep), true, func(short *draftBoard) boardRequest {
 			m.deepen(t, short.people, deep)
 			return boardRequest{op: boardDissolve, boardID: short.id}
 		}, dissolved},
@@ -785,7 +785,7 @@ func (c largeChange) String() string {
 	return c.seating + " seating, full boards"
 }
 
-// measureLargeChange times the plan, the check, the apply and the store of one large change. It returns the size of its event.
+// measureLargeChange times one large change. It returns the size of its event.
 func measureLargeChange(t *testing.T, worker string, shape boardShape, c largeChange, report boardReport) int {
 	t.Helper()
 	ctx, env := context.Background(), newEmptyBoardEnv(t)

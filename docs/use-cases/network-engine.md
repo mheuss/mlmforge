@@ -1734,7 +1734,7 @@ sub := platform.Subscriber{
 ### UC-NET-049: Changing a streamline whole or not at all
 
 **Added:** Unreleased (MLM-1234)
-**Files:** `internal/networkengine/engine_client_streamline.go`, `engine/network-engine/src/streamline/change/`, `engine/network-engine/src/streamline/reads.rs`, `engine/network-engine-worker/src/handlers/stream_change.rs`, `engine/network-engine-worker/src/handlers/change_set.rs`
+**Files:** `internal/networkengine/engine_client_streamline.go`, `engine/network-engine/src/streamline/change/`, `engine/network-engine/src/streamline/line.rs`, `engine/network-engine/src/streamline/reads.rs`, `engine/network-engine-worker/src/handlers/stream_change.rs`, `engine/network-engine-worker/src/handlers/change_set.rs`
 
 **Problem:** A caller that decides a streamline change has to know that the engine took all of it or none of it.
 
@@ -2073,5 +2073,6 @@ return w.write(ctx, structureWrite[StreamlineSettings]{
 - `newTreeEvent` builds an event for any kind, whatever its name says.
 - A writer makes one call per structure per engine, as UC-NET-055 says.
 - `OnReplayProgress` sets a function that gets the progress of a long replay. It is optional. Set it before the first call.
+- A new exported method on `TreeWriter` needs an entry in `tree_writer_nil_tree_id_test.go`. This includes a method that `TreeWriter` gets from the core. Put it in `nilTreeRequests` when it refuses the nil tree ID, and in `allowed` when it does not. `TestTreeWriter_EveryExportedMethodHasANilTreeIDDecision` fails without one. A `-run` filter can leave that test out.
 - The core's own messages take the kind's noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when one says "tree".
 - Related: UC-NET-037, UC-NET-052, UC-NET-055.

@@ -1503,6 +1503,8 @@ Four tables hold what a streamline looks like now: `streamlines`, `streamline_st
 
 `TestMeasureStreamline` times joins, removals and loads. Their cost grows with a streamline's length. It also times some engine calls on their own. Build the debug and release workers first. Set `MLMFORGE_MEASURE_STREAMLINE` to a number of people, 40 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. The shared test container turns `fsync` off. A write there never waits for the disk.
 
+To compare two versions, run them in turn on the same machine, more than once each. The load on the machine changes the times. On 2026-12-26, two runs taken 90 minutes apart differed by 1.2 to 2 times on most steps. The change between them did not touch some of those steps. Runs taken in turn showed no slowdown.
+
 ### Streamline refusal codes
 
 - A refusal the policy or the planner makes carries its code from where it refuses.

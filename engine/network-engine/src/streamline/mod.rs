@@ -7,6 +7,7 @@
 pub mod change;
 pub mod engine;
 pub mod error;
+pub mod line;
 pub mod reads;
 pub mod types;
 

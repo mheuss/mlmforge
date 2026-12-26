@@ -9,10 +9,7 @@ use uuid::Uuid;
 use super::journal::StreamJournal;
 use super::refusal::StreamStepRefusal;
 use super::{MAX_STREAMS_OPENED_PER_CHANGE, StreamStep};
-use crate::streamline::engine::{Stream, StreamlineEngine};
-use crate::tree::change::ChangeTree;
-use crate::tree::change::journal::Journal;
-use crate::tree::node::Node;
+use crate::streamline::engine::StreamlineEngine;
 
 /// Runs one step, or refuses it.
 pub(super) fn run_step(
@@ -108,8 +105,11 @@ fn join(
         check_sponsor(engine, &HashSet::from([user_id]), sponsor_id)?;
     }
 
-    j.edit_stream(engine, stream_id, |stream, tree| {
-        append(stream, tree, user_id, enrolled_at);
+    j.edit_stream(engine, stream_id, |stream, journal| {
+        stream
+            .tree
+            .append(journal, stream.bottom, user_id, enrolled_at);
+        stream.bottom = Some(user_id);
     });
     j.record_user_streams(engine, user_id);
     engine.user_streams.insert(user_id, vec![stream_id]);
@@ -126,8 +126,11 @@ fn leave(
         return Err(StreamStepRefusal::UserNotFound(user_id));
     };
     for stream_id in stream_ids {
-        j.edit_stream(engine, stream_id, |stream, tree| {
-            close_gap(stream, tree, user_id);
+        j.edit_stream(engine, stream_id, |stream, journal| {
+            let left = stream.tree.close_gap(journal, user_id);
+            if left.below.is_none() {
+                stream.bottom = left.above;
+            }
         });
     }
     j.record_user_streams(engine, user_id);
@@ -312,68 +315,6 @@ fn disown(engine: &mut StreamlineEngine, j: &mut StreamJournal, named: &HashSet<
             }
         }
     }
-}
-
-/// Seats a person at the end of the line.
-fn append(stream: &mut Stream, j: &mut Journal, user_id: Uuid, enrolled_at: i64) {
-    let arena = stream.tree.arena_mut();
-    let above = stream.bottom.map(|bottom| arena.index[&bottom]);
-    let depth = above.map_or(0, |slot| arena.node(slot).depth + 1);
-    let seat = j.alloc(
-        arena,
-        Node {
-            user_id,
-            parent: above,
-            children: Vec::new(),
-            sponsor: above,
-            sponsored: Vec::new(),
-            depth,
-            enrolled_at,
-        },
-    );
-    match above {
-        Some(slot) => {
-            let node = j.node_mut(arena, slot);
-            node.children.push(seat);
-            node.sponsored.push(seat);
-        }
-        None => j.set_root(arena, Some(seat)),
-    }
-    j.set_index(arena, user_id, Some(seat));
-    stream.bottom = Some(user_id);
-}
-
-/// Takes a person out of the line and joins the people on either side.
-fn close_gap(stream: &mut Stream, j: &mut Journal, user_id: Uuid) {
-    let arena = stream.tree.arena_mut();
-    let seat = arena.index[&user_id];
-    let above = arena.node(seat).parent;
-    let below = arena.node(seat).children.first().copied();
-
-    match above {
-        Some(slot) => {
-            let node = j.node_mut(arena, slot);
-            node.children = below.into_iter().collect();
-            node.sponsored = below.into_iter().collect();
-        }
-        None => j.set_root(arena, below),
-    }
-    match below {
-        Some(slot) => {
-            let node = j.node_mut(arena, slot);
-            node.parent = above;
-            node.sponsor = above;
-        }
-        None => stream.bottom = above.map(|slot| arena.node(slot).user_id),
-    }
-    let mut next = below;
-    while let Some(slot) = next {
-        let node = j.node_mut(arena, slot);
-        node.depth -= 1;
-        next = node.children.first().copied();
-    }
-    j.set_index(arena, user_id, None);
-    j.tombstone(arena, seat);
 }
 
 #[cfg(test)]

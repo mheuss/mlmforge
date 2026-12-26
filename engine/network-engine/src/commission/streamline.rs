@@ -187,7 +187,7 @@ pub fn calculate_streamline(
         let stream_walks_from = walks.len();
 
         let earnings = walk::walk_level_commissions(
-            &stream.tree,
+            &stream.tree.numbered(),
             &config,
             &eligibility_cache,
             snapshots,
@@ -2239,7 +2239,7 @@ mod tests {
 
             let per_person = active_leg_counts(&engine, &snapshots, &eligibility);
 
-            let tree = &engine.get_stream(1).unwrap().tree;
+            let tree = &engine.get_stream(1).unwrap().tree.numbered();
             for user in &live {
                 proptest::prop_assert_eq!(
                     per_person.get(user).copied().unwrap_or(0),

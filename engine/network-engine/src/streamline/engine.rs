@@ -10,6 +10,7 @@ use crate::config::streamline::{FreezeOnDemotion, StreamAssignmentMode};
 use crate::tree::unilevel::UnilevelTree;
 
 use super::error::StreamlineError;
+use super::line::Line;
 use super::types::{
     AddMemberResult, ExpansionResult, FreezeResult, MemberInfo, RemoveMemberResult, StreamPosition,
     StreamSummary,
@@ -23,8 +24,8 @@ pub const MAX_STREAM_ALLOWANCE: u32 = 65_536;
 pub struct Stream {
     /// Stream ID (1-based, sequential).
     pub id: u32,
-    /// The width-1 UnilevelTree for this stream.
-    pub tree: UnilevelTree,
+    /// The people in this stream.
+    pub tree: Line,
     /// The user who owns this stream (earned via rank).
     pub owner_id: Uuid,
     /// Whether the owner is withheld from earning and recruiting in this stream.
@@ -44,24 +45,26 @@ impl Stream {
 
     /// How many people sit in this stream.
     pub(super) fn member_count(&self) -> usize {
-        self.tree.arena().index.len()
+        self.tree.member_count()
     }
 
     /// The person at the top of the line.
     pub(super) fn top(&self) -> Option<Uuid> {
-        let arena = self.tree.arena();
-        arena.root.map(|slot| arena.nodes[slot.0].user_id)
+        self.tree.seats().next().map(|seat| seat.user_id)
     }
 
     /// The first way this stream's tree or bottom breaks the shape of a line.
     pub(super) fn shape_fault(&self) -> Option<SnapshotConsistencyError> {
-        if let Err(source) = self.tree.validate_restored() {
-            return Some(SnapshotConsistencyError::Stream {
-                stream_id: self.id,
-                source: Box::new(source),
-            });
-        }
-        let arena = self.tree.arena();
+        let tree = match self.tree.checked() {
+            Ok(tree) => tree,
+            Err(source) => {
+                return Some(SnapshotConsistencyError::Stream {
+                    stream_id: self.id,
+                    source: Box::new(source),
+                });
+            }
+        };
+        let arena = tree.arena();
         let child_count = |slot: usize| arena.nodes[slot].children.len();
         let branched = arena
             .index
@@ -99,7 +102,8 @@ impl Stream {
 
     /// The first person whose sponsor inside the stream is not the person directly above them.
     pub(super) fn sponsor_link_fault(&self) -> Option<SnapshotConsistencyError> {
-        let nodes = &self.tree.arena().nodes;
+        let tree = self.tree.numbered();
+        let nodes = &tree.arena().nodes;
         let node = nodes.iter().find(|node| node.sponsor != node.parent)?;
         Some(SnapshotConsistencyError::SponsorNotDirectlyAbove {
             stream_id: self.id,
@@ -111,7 +115,8 @@ impl Stream {
 
     /// The first person whose sponsor inside the stream sits level with them or below.
     fn sponsor_depth_fault(&self) -> Option<SnapshotConsistencyError> {
-        let nodes = &self.tree.arena().nodes;
+        let tree = self.tree.numbered();
+        let nodes = &tree.arena().nodes;
         nodes.iter().find_map(|node| {
             let sponsor = &nodes[node.sponsor?.0];
             (sponsor.depth >= node.depth).then_some(
@@ -513,6 +518,11 @@ impl StreamlineEngine {
         if self.config.is_some() {
             let mut inverted: Option<SnapshotConsistencyError> = None;
             let mut lowest: Option<Uuid> = None;
+            let trees: HashMap<u32, UnilevelTree> = self
+                .streams
+                .values()
+                .map(|stream| (stream.id, stream.tree.numbered()))
+                .collect();
             for (&user_id, &sponsor_id) in &self.true_sponsors {
                 if lowest.is_some_and(|held| held <= user_id) {
                     continue;
@@ -520,7 +530,7 @@ impl StreamlineEngine {
                 let mut stream_ids = self.user_streams[&user_id].clone();
                 stream_ids.sort_unstable();
                 let found = stream_ids.into_iter().find_map(|stream_id| {
-                    let arena = self.streams[&stream_id].tree.arena();
+                    let arena = trees[&stream_id].arena();
                     let depth_of =
                         |user: Uuid| arena.index.get(&user).map(|idx| arena.nodes[idx.0].depth);
                     let depth = depth_of(user_id)?;
@@ -623,7 +633,7 @@ impl StreamlineEngine {
     pub fn new(config: StreamlineConfig, timestamp: i64) -> Self {
         let initial_stream = Stream {
             id: 1,
-            tree: UnilevelTree::new(),
+            tree: Line::new(),
             owner_id: Uuid::nil(),
             frozen: false,
             created_at: timestamp,
@@ -755,7 +765,7 @@ impl StreamlineEngine {
             // Collect the chain below the target for compaction.
             let descendants: Vec<(Uuid, Uuid, i64)> = stream
                 .tree
-                .get_downline(user_id, 0)
+                .below(user_id)
                 .unwrap_or_default()
                 .iter()
                 .map(|node| {
@@ -894,10 +904,10 @@ impl StreamlineEngine {
         let mut positions = Vec::new();
         for &stream_id in stream_ids {
             if let Some(stream) = self.streams.get(&stream_id) {
-                if let Ok(pos) = stream.tree.get_position(user_id) {
+                if let Ok(position) = stream.tree.position(user_id) {
                     positions.push(StreamPosition {
                         stream_id,
-                        position: pos.depth as usize,
+                        position,
                         frozen: stream.frozen,
                     });
                 }
@@ -950,13 +960,7 @@ impl StreamlineEngine {
                     .tree
                     .add_node(user_id, bottom_id, sponsor_id, timestamp)
                     .map_err(|e| StreamlineError::TreeError(e.to_string()))?;
-                let parent_depth = stream
-                    .tree
-                    .get_parent(user_id)
-                    .expect("just added")
-                    .expect("has parent")
-                    .depth;
-                parent_depth as usize + 1
+                stream.member_count() - 1
             }
             None => {
                 stream
@@ -1080,7 +1084,7 @@ impl StreamlineEngine {
     pub(crate) fn create_stream(&mut self, owner_id: Uuid, timestamp: i64) -> u32 {
         let id = self.next_stream_id;
         self.next_stream_id += 1;
-        let mut tree = UnilevelTree::new();
+        let mut tree = Line::new();
         tree.add_root(owner_id, timestamp)
             .expect("add_root on a fresh tree returned an error");
         let stream = Stream {
@@ -1274,11 +1278,9 @@ impl StreamlineEngine {
             *waiting.entry(user).or_default() += 1;
         };
         for stream in self.streams.values() {
-            let nodes = &stream.tree.arena().nodes;
             for user in stream.tree.user_ids() {
-                let slot = stream.tree.arena().index[&user];
-                if let Some(parent) = nodes[slot.0].parent {
-                    link(nodes[parent.0].user_id, user);
+                if let Ok(Some(parent)) = stream.tree.get_parent(user) {
+                    link(parent.user_id, user);
                 }
             }
         }
@@ -1884,7 +1886,7 @@ mod tests {
     /// Empties stream `id`, whose only member is member 1.
     fn empty_stream(engine: &mut StreamlineEngine, id: u32) {
         let stream = engine.streams.get_mut(&id).unwrap();
-        stream.tree = UnilevelTree::new();
+        stream.tree = Line::new();
         stream.bottom = None;
         engine
             .user_streams
@@ -1952,7 +1954,7 @@ mod tests {
     fn empty_ownerless_stream(id: u32) -> Stream {
         Stream {
             id,
-            tree: UnilevelTree::new(),
+            tree: Line::new(),
             owner_id: Uuid::nil(),
             frozen: false,
             created_at: 1000,
@@ -4043,7 +4045,7 @@ mod tests {
 
     /// Returns a stream's members from the root down, one child per member.
     fn chain(engine: &StreamlineEngine, stream_id: u32) -> Vec<Uuid> {
-        let tree = &engine.get_stream(stream_id).unwrap().tree;
+        let tree = engine.get_stream(stream_id).unwrap().tree.numbered();
         let Some(root) = tree
             .user_ids()
             .into_iter()

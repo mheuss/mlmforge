@@ -14,7 +14,7 @@ use crate::types::TreePosition;
 /// All nodes live in a shared `Arena`. Width is unbounded — every user
 /// can enroll unlimited direct children. Position is the child's index
 /// in the parent's children Vec.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct UnilevelTree {
     arena: Arena,
 }

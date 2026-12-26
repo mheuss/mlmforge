@@ -5,14 +5,14 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::streamline::engine::{Stream, StreamlineEngine};
-use crate::tree::change::journal::Journal;
+use crate::streamline::line::LineJournal;
 
 /// A stream's prior values.
 struct HeldStream {
     owner_id: Uuid,
     frozen: bool,
     bottom: Option<Uuid>,
-    tree: Journal,
+    tree: LineJournal,
 }
 
 impl HeldStream {
@@ -21,7 +21,7 @@ impl HeldStream {
             owner_id: stream.owner_id,
             frozen: stream.frozen,
             bottom: stream.bottom,
-            tree: Journal::start(stream.tree.arena()),
+            tree: stream.tree.start_journal(),
         }
     }
 }
@@ -109,7 +109,7 @@ impl StreamJournal {
         &mut self,
         engine: &mut StreamlineEngine,
         stream_id: u32,
-        edit: impl FnOnce(&mut Stream, &mut Journal),
+        edit: impl FnOnce(&mut Stream, &mut LineJournal),
     ) {
         let stream = engine
             .streams
@@ -123,7 +123,7 @@ impl StreamJournal {
             Some(held) => edit(stream, &mut held.tree),
             None => {
                 // This journal is never restored.
-                let mut unread = Journal::start(stream.tree.arena());
+                let mut unread = stream.tree.start_journal();
                 edit(stream, &mut unread);
             }
         }
@@ -159,7 +159,7 @@ impl StreamJournal {
             stream.owner_id = held.owner_id;
             stream.frozen = held.frozen;
             stream.bottom = held.bottom;
-            held.tree.restore(&mut stream.tree);
+            stream.tree.restore(held.tree);
         }
         for (user_id, prior) in self.user_streams {
             put(&mut engine.user_streams, user_id, prior);

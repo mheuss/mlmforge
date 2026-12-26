@@ -30,15 +30,15 @@ A single JSON Schema file (`schemas/compensation-plan.schema.json`) validates co
 
 **Descriptions on every property.** Each field has a 1-3 sentence description so plan authors get inline help without opening documentation.
 
-**`additionalProperties: false` off by default.** Extra fields are silently accepted almost everywhere. This favors forward compatibility over typo detection. A few definitions opt in and are closed. They are the "selectively later" case this decision left room for.
+**Every object refuses a setting it does not define (MLM-1352).** Each object in the schema has `additionalProperties: false`. An unknown setting fails the plan check, and the error names the object that holds it. An example is `/payout: additional properties "min_payuot" not allowed`. A dropped pay setting changes what people are paid, so the check refuses it before the plan loads.
 
-- `BoardCyclingConfig`, `BoardPlanStructureParams` and `BoardPlanCommission`
-- `MinOverride`
-- `StructureQualification`
-- `MatrixStructureParams`
-- The six commission definitions: `UnilevelCommission`, `BinaryCommission`, `MatrixCommission`, `StairstepCommission`, `GenerationCommission` and `StreamlineCommission`
+- **The cost is forward compatibility.** An older program refuses a plan file that uses a newer setting. A new setting goes into the schema before any plan can use it.
+- **Maps keyed by names the author picks take keys the author names.** A `rate_table` is keyed by rank, and a streamline's `dynamic_compression` by level. Their key rules stay, such as `dynamic_compression` levels 1 to 255. The schema still checks their values. A value that is an object refuses unknown settings too.
+- **A key that only one variant uses is listed on its object.** Some objects take a variant that a field such as `type` picks. The object lists each variant's keys in its own `properties` as `true`. The variant's branch gives their rules. A key that belongs to another variant still passes. MLM-1355 tracks it.
+- **A top-level `$schema` key and `x-` blocks are refused** like any other unknown key. The `yaml-language-server` comment below still links a YAML file to the schema, because a comment is no key.
+- **`unevaluatedProperties` is not used.** It counts a key from a branch that does not apply as unevaluated. The plan check would then give an extra `false schema` error beside the real one.
 
-**Amendment: commission and matrix blocks closed (MLM-248, MLM-1349).** The six commission definitions and `MatrixStructureParams` were open. A typo there, or a setting that belongs to another structure type, passed the schema. Go then ignored it, and the plan author got no error. An example is `max_seats_per_person` on a matrix. `pass_up` was the exception, because a business rule refused it on every structure but unilevel. These blocks now refuse any setting they do not define. Go dropped unknown keys in these blocks, so an older binary never kept a newer setting, and the open schema only hid that. A structure also refuses a `structure` or `pruning` block its type does not have. Only matrix and board plan structures take `structure`, and only a matrix takes `pruning`. Such a plan usually loaded, and the block was ignored. A matrix rule could still refuse it or warn on it. Nested blocks such as `CompressionConfig` and `PairingConfig` stay open, and so do the rest of a structure's top-level keys. Whether to close the rest of the schema is still open. MLM-1352 tracks it.
+**Amendment: commission and matrix blocks closed (MLM-248, MLM-1349).** The six commission definitions and `MatrixStructureParams` were open. A typo there, or a setting that belongs to another structure type, passed the schema. Go then ignored it, and the plan author got no error. An example is `max_seats_per_person` on a matrix. `pass_up` was the exception, because a business rule refused it on every structure but unilevel. These blocks now refuse any setting they do not define. Go dropped unknown keys in these blocks, so an older binary never kept a newer setting, and the open schema only hid that. A structure also refuses a `structure` or `pruning` block its type does not have. Only matrix and board plan structures take `structure`, and only a matrix takes `pruning`. Such a plan usually loaded, and the block was ignored. A matrix rule could still refuse it or warn on it. MLM-1352 then closed the rest of the schema.
 
 **Nullable fields use `oneOf`.** Fields that accept null in YAML use `"oneOf": [{"$ref": "..."}, {"type": "null"}]`.
 
@@ -126,7 +126,7 @@ The YAML format favors human readability. Flat structures, maps with numeric key
 
 **Multi-file schema with `$ref`.** Split the schema into one file per config area. Better organization on paper but adds complexity to schema loading, distribution, and versioning. A single file with internal `$defs` is simpler. At roughly 2,500 lines the file is large but manageable.
 
-**`additionalProperties: false`.** Catches typos immediately. But it also breaks forward compatibility. Adding a new field to the schema would invalidate existing YAML files until they upgrade. The open-by-default approach lets old schemas validate new files with extra fields. Go-level validation can add specific typo detection later.
+**Open objects.** The schema first took unknown settings almost everywhere. An old schema then accepted a newer plan's settings. A typo passed the same way, and Go dropped it with no error. MLM-1352 closed every object instead.
 
 **OpenAPI or TypeSpec.** Both can generate JSON Schema but add a generation step and constrain the schema to what the generator supports. Direct JSON Schema gives full control over Draft 2020-12 features like `if/then/else` for the structure discriminator.
 

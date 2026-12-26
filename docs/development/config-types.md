@@ -67,11 +67,17 @@ When you add a field to a Go config struct that gets serialized:
 2. Add a fixture exercising it to `internal/config/testdata/valid/`
 3. Register the fixture in the hardcoded lists. `TestSchemaValidatesAllValidFixtures` (`schema_test.go`) and `TestPipelineAllValidFixtures` (`pipeline_test.go`) both iterate explicit slices. Fixtures are not auto-discovered.
 
-The schema is what tells plan authors when they typo a field name. Missing the schema declaration means typos produce empty/default values silently. The Go and Rust layers do not catch them either. The exceptions are `StructureQualification` (HEU-960) and `MinOverride`. The schema closes both with `additionalProperties: false`, and Rust reads both with `deny_unknown_fields`.
+The schema is what tells plan authors when they typo a field name. Every object in it has `additionalProperties: false`, so a plan that sets a field the schema lacks is refused (MLM-1352). Maps keyed by names the author picks are the exception. A new field goes into the schema before any plan can use it. Go and Rust do not catch typos themselves. Rust reads only `StructureQualification` (HEU-960) and `MinOverride` with `deny_unknown_fields`.
 
-The schema also closes the six commission blocks, `MatrixStructureParams` and the board plan blocks, with no matching Rust attribute. A plan that sets a field one of those blocks does not define is refused. So a new field in one of them goes into the schema before any plan can use it (MLM-248, MLM-1349).
+A structure also refuses a `structure` or `pruning` block its type does not have. Only matrix and board plan structures take `structure`. Only a matrix takes `pruning`. Each type's branch in `StructureConfig`'s `allOf` sets the blocks it lacks to `false`. Each branch's `if` requires `type`, so a structure with no type gets one error, `missing property 'type'`. Without that `required`, every branch matches a structure with no type (MLM-1349).
 
-A structure also refuses a `structure` or `pruning` block its type does not have. Other unknown keys on a structure still pass, and MLM-1352 tracks them. Only matrix and board plan structures take `structure`. Only a matrix takes `pruning`. Each type's branch in `StructureConfig`'s `allOf` sets the blocks it lacks to `false`. Each branch's `if` requires `type`, so a structure with no type gets one error, `missing property 'type'`. Without that `required`, every branch matches a structure with no type (MLM-1349).
+### A new object in the schema
+
+- Give it `"additionalProperties": false`. `TestEveryPlanObjectRefusesUnknownSettings` in `closed_schema_test.go` fails on an object that takes any key.
+- A key that only an `allOf`, `oneOf` or `then` branch defines goes in the object's own `properties` as `true`. The branch keeps the key's rules. Without that line, the object refuses the key even where the branch allows it.
+- A map keyed by names the author picks gets a schema as its `additionalProperties`. Add its pointer to `TestOnlyMapsKeyedByAuthorNamesTakeAnyKey`.
+- Use `additionalProperties`, not `unevaluatedProperties`. Decision 015 says why.
+- An unknown setting inside a block that is one branch of a `oneOf` gets more than the refusal. The other branch adds its own error. Most often that branch is null, and the error says the block should be null. A few blocks repeat the refusal. MLM-1356 tracks it. In a test, match the refusal by path and message, as `TestAnUnknownSettingInAnOptionalBlockIsRefusedWhereItIs` does.
 
 ### Invalid fixtures: mutate a valid one
 

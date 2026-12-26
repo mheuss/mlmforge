@@ -22,7 +22,7 @@ import (
 )
 
 // boardClock adds up what the parts of a command took. planning includes
-// sponsors, and postgres includes them too.
+// sponsors, and postgres includes the sponsors' queries.
 type boardClock struct {
 	total, postgres, engine, sponsors, planning time.Duration
 	answered                                    time.Time // when the engine last answered
@@ -122,13 +122,13 @@ func (l measuredLines) line(person string) SponsorLine {
 	return line
 }
 
-// measuredBoards is a saved board plan that grows. Its draft holds the same boards as its rows.
+// measuredBoards is a saved board plan that grows. Its draft plans the changes.
 type measuredBoards struct {
 	env      *boardEnv
 	seeder   *pgxpool.Pool // its commits do not wait for the disk
 	draft    *boardDraft
 	sponsors measuredLines
-	people   int   // how many people have joined
+	people   int   // the number of the last person named
 	at       int64 // the time of the last change
 	version  int64
 }
@@ -332,6 +332,7 @@ func (m *measuredBoards) timed(t *testing.T, command func(w *BoardWriter) error)
 }
 
 // checkTime returns how long the engine takes to check, rounds times, a join that splits a board one seat short.
+// The join is not saved, so the draft cannot be used after it.
 func (m *measuredBoards) checkTime(t *testing.T, short *draftBoard, rounds int) time.Duration {
 	t.Helper()
 	ctx, w := context.Background(), m.env.writer(t)
@@ -348,10 +349,10 @@ func (m *measuredBoards) checkTime(t *testing.T, short *draftBoard, rounds int) 
 	return time.Since(start)
 }
 
-// boardReport receives one measurement. limit is zero when the design sets none.
+// boardReport receives one measurement. A limit of zero means there is none.
 type boardReport func(name string, limit time.Duration, c boardClock)
 
-// measureBoards times each command the design limits, on one board plan of at least people people.
+// measureBoards times commands on one board plan of at least people people.
 func measureBoards(t *testing.T, worker string, shape boardShape, people int, report boardReport) {
 	t.Helper()
 	ctx, later := context.Background(), min(snapshotInterval-1, people/2)
@@ -411,7 +412,7 @@ func measureBoards(t *testing.T, worker string, shape boardShape, people int, re
 // largeChangeBoards is how many full boards make one change of about 30 MiB.
 var largeChangeBoards = map[boardShape]int{{5, 4}: 1000, {2, 1}: 23_000}
 
-// measureLargeChange times the check, the apply and the store of one change that cycles count full boards or a few more.
+// measureLargeChange times the check, the apply and the store of one change that starts with at least count full boards.
 func measureLargeChange(t *testing.T, worker string, shape boardShape, count int, report boardReport) int {
 	t.Helper()
 	ctx, env := context.Background(), newEmptyBoardEnv(t)
@@ -547,7 +548,7 @@ func TestBoardMeasurements_RunEveryCase(t *testing.T) {
 	}
 }
 
-// TestMeasureBoards times the commands the design limits, on 5x4 and 2x1 boards.
+// TestMeasureBoards times board plan commands on 5x4 and 2x1 boards.
 // Set MLMFORGE_MEASURE_BOARDS to a number of people, 2000 or more, to run it.
 func TestMeasureBoards(t *testing.T) {
 	setting := os.Getenv("MLMFORGE_MEASURE_BOARDS")
@@ -558,7 +559,7 @@ func TestMeasureBoards(t *testing.T) {
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, people, 2000)
 	newer, err := staleWorkerBinary(releaseWorkerPath, engineSourceRoot)
-	require.NoError(t, err, "run 'cargo build --release --package network-engine-worker' in engine/")
+	require.NoError(t, err, "check whether %s is older than its source; 'cargo build --release --package network-engine-worker' in engine/ builds it", releaseWorkerPath)
 	require.Empty(t, newer, "this source is newer than %s", releaseWorkerPath)
 	findWorkerBinary(t)
 	durablePostgres(t)
@@ -576,7 +577,7 @@ func TestMeasureBoards(t *testing.T) {
 					verdict = "within " + limit.Round(time.Millisecond).String()
 				}
 				ms := func(d time.Duration) time.Duration { return d.Round(time.Millisecond) }
-				t.Logf("MEASURED %d people | %dx%d | %s | %s | %s | engine %s, postgres %s, go %s | planning %s, of which sponsor reads %s",
+				t.Logf("MEASURED %d people | %dx%d | %s | %s | %s | engine %s, postgres %s, the rest %s | planning %s, of which sponsor reads %s",
 					people, shape.width, shape.height, name, ms(c.total), verdict,
 					ms(c.engine), ms(c.postgres), ms(c.total-c.engine-c.postgres), ms(c.planning), ms(c.sponsors))
 			}

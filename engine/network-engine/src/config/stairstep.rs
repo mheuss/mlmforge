@@ -139,8 +139,8 @@ const BARE_MIN_OVERRIDE: &str = r#"min_override takes the tagged form {"type": "
 /// a struct or map, but not a newtype around a bare scalar, so `Rate(AuthoredDec)`
 /// would compile and fail to round-trip.
 ///
-/// Deserialize is written by hand only to name the tagged form when it gets a
-/// bare number. Maps and lists go to `repr::MinOverride`, the derived form.
+/// Deserialize is written by hand only to name the tagged form when plan text
+/// gives a bare number. Maps and lists go to `repr::MinOverride`, the derived form.
 /// Other types are refused here with the message the derived form gives.
 /// The serde attributes on `repr::MinOverride` must match the ones here, or
 /// the two forms drift.
@@ -204,8 +204,9 @@ impl<'de> serde::de::Visitor<'de> for MinOverrideVisitor {
             .map(Into::into)
     }
 
-    // There is no float visitor. Plan text sends a bare number to visit_map,
-    // and the numeric boundary guard keeps floats out of this module.
+    // There is no float visitor, because the numeric boundary guard bans f64
+    // in this module's source. Plan text sends a bare number to visit_map. A
+    // float from serde_json::from_value gets serde's default message.
     fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<MinOverride, E> {
         Err(E::custom(BARE_MIN_OVERRIDE))
     }

@@ -503,8 +503,8 @@ func shortText(text string) string {
 	return fmt.Sprintf("%s... (%d bytes)", cutText(text, maxErrorText), len(text))
 }
 
-// shortKey cuts key for a message, marked with "..." when it was cut. It does
-// not escape. The library escapes the tokens it puts in a message.
+// shortKey cuts key, marked with "..." when it was cut. It does not escape.
+// The library escapes message tokens, and shortPathKey escapes path tokens.
 func shortKey(key string) string {
 	if len(key) <= maxPathKey {
 		return key

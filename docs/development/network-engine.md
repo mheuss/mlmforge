@@ -508,7 +508,7 @@ Five mistakes give a wrong amount and no error:
 - **Give `Held` every position of the tree.** It maps the saved structure the run will use to that tree's node UUIDs. Volume of a position that is not in the list goes unused.
 - **After a rerun, run each later period that used its carried volume again.** Nothing detects a run that used the old volume.
 
-`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `saved_streamline_runs_integration_test.go` pays two periods of a plan with a streamline, and renames the streamline between them. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
+`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `saved_streamline_runs_integration_test.go` pays two periods of a plan with a streamline. It renames the streamline between them. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
 
 **A rerun may not change its saved structures unless the caller accepts it.**
 
@@ -1376,7 +1376,7 @@ To add a kind:
 6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
 7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot` and `StreamlineWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them.
 8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
-9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`, and add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, only `savedKind` is left to do.
+9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, only `savedKind` is left to do.
 
 - A write's `plan` can find that nothing has to change. It then returns `errNothingToChange`. The core appends nothing and sets `Unchanged` on the result.
 - The core refuses a write that has neither a `plan` nor a check from `build`. A write that needs no check returns one that always passes.

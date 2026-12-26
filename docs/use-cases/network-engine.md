@@ -1842,7 +1842,7 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 
 **Problem:** A plan says how each structure pays. It does not say which saved tree or streamline holds its people.
 
-**Solution:** `StructureLinker` stores a link from a plan structure's ID to the UUID of a saved tree or streamline, with a person and a reason. `StructureResolver` reads the links for a plan and returns the `ResolvedStructures` that the pay and rank calls take.
+**Solution:** `StructureLinker` stores a link from a plan structure's ID to the UUID of a saved tree or streamline. The link also holds a person and a reason. `StructureResolver` reads the links for a plan and returns the `ResolvedStructures` that the pay and rank calls take.
 
 **Usage:**
 ```go

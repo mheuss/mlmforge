@@ -394,3 +394,40 @@ func (w *BoardWriter) refuseLargePayload(event platform.NewEvent) error {
 	}
 	return nil
 }
+
+// BoardRejectRequest names the board plan event to reject and why.
+type BoardRejectRequest struct {
+	StructureID string
+	EventID     string
+	Actor       Actor
+	Reason      string // required
+}
+
+// Reject appends a rejection of the stream's last event, or projects one
+// already there, under the board plan's lock.
+func (w *BoardWriter) Reject(ctx context.Context, r BoardRejectRequest) (RejectResult, error) {
+	meta, err := newTreeEventMetadata(r.Actor, "")
+	if err != nil {
+		return RejectResult{}, err
+	}
+	eventID, err := requestID("event_id", r.EventID)
+	if err != nil {
+		return RejectResult{}, err
+	}
+	reason, err := requiredReason(fmt.Sprintf("reject event %s in board plan %s", eventID, r.StructureID), r.Reason)
+	if err != nil {
+		return RejectResult{}, err
+	}
+	id, settings, err := w.existing(ctx, r.StructureID)
+	if err != nil {
+		return RejectResult{}, err
+	}
+	return w.reject(ctx, structureReject[boardPlanSettings]{
+		id: id, eventID: eventID, shape: settings,
+		build: func(last platform.Event) (platform.NewEvent, error) {
+			return newTreeEvent(EventTypeBoardEventRejected, BoardEventRejectedPayload{
+				StructureID: id.String(), RejectedEventID: last.ID, RejectedVersion: last.Version, RejectedType: last.Type, Reason: reason,
+			}, meta)
+		},
+	})
+}

@@ -68,7 +68,7 @@ no case to write by hand.
 A leaf that genuinely takes a positional argument will fail the leaf walk. That
 is the point to decide how the walk should treat it, not to delete the walk.
 
-## An error does not print a database URL typed in the wrong place
+## Most errors do not print a database URL typed in the wrong place
 
 A database URL goes in `--db-url`. It can hold a password, and cobra's errors print what was typed.
 
@@ -76,9 +76,9 @@ A database URL goes in `--db-url`. It can hold a password, and cobra's errors pr
 - An unknown command at the root and a flag error get the same refusal when the error text holds one of those.
 - A command that only prints its help ignores the argument.
 
-`newRootCmd` sets this up for the whole tree. A test walks the tree, so a new command is covered.
+`newRootCmd` sets up the argument check and the flag check. `execute` checks the error for an unknown command at the root. A test walks the tree, so a new command is covered.
 
-Two routes still print the URL. One is a URL given as the value of a file flag such as `--plan`. The other is `__complete`, cobra's hidden command for shell completion.
+An error that quotes a flag's value can still print a URL given to the wrong flag. `--plan` and `--saved-id` are examples. `__complete`, cobra's hidden command for shell completion, can print one too.
 
 ## An exit code says whether the operation asked for was performed
 

@@ -184,7 +184,7 @@
 - `StructureLinker` refuses to link a plan structure to a saved structure of a kind its type cannot use. `LinkRequest` has a new field, `PlanType`. The link used to be stored. The resolver then refused it. (MLM-1328)
 
 ### Fixed
-- A database URL typed as an argument, or after a mistyped flag such as `-db-url=`, is no longer printed with its password. This holds for every `mlmforge` command. The error says that a database URL goes in `--db-url`. (`cmd/mlmforge/argguard.go`)
+- `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. This holds for every command except `__complete`, cobra's hidden command for shell completion. The error says that a database URL goes in `--db-url`. (`cmd/mlmforge/argguard.go`)
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`
 - `cv_amount` validation added (rejects negative and NaN)
 - JSON Schema `search_mode` enum aligned with Rust types and ADR-008

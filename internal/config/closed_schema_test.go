@@ -198,8 +198,9 @@ func TestAnUnknownSettingIsRefusedWhereItIs(t *testing.T) {
 	}
 }
 
-// A block that may be null, or that sits in one, also gets errors from its
-// null branch. MLM-1356 tracks them, so these cases check only the refusal.
+// Each block here is one branch of a oneOf, or sits in one. The other branch,
+// most often null, adds its own errors. MLM-1356 tracks them, so these cases
+// check only the refusal.
 func TestAnUnknownSettingInAnOptionalBlockIsRefusedWhereItIs(t *testing.T) {
 	for _, tc := range []struct{ name, fixture, after, line, path string }{
 		{"a demotion grace period", fullPlan, "        count: 2\n        unit: months\n", "        typo_setting: 1\n", "/ranks/1/demotion_policy/grace"},

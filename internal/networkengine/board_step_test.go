@@ -52,4 +52,7 @@ func TestBoardStep_RefusesABadStep(t *testing.T) {
 
 func TestBoardChangeLimit_IsTheEventStores(t *testing.T) {
 	require.Equal(t, platform.MaxJSONFieldBytes, maxBoardChangeBytes)
+	w := NewBoardWriter(nil, nil, NewMemorySnapshotStore(), nil, nil)
+	require.Equal(t, maxBoardChangeBytes, w.maxChangeBytes)
+	require.Equal(t, platform.MaxJSONFieldBytes, w.maxPayloadBytes)
 }

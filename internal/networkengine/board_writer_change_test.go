@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,7 @@ func TestBoardWriter_SavesEachChange(t *testing.T) {
 			require.Len(t, streamEvents(t, env.events, stream), before+1)
 			saved, err := readBoardPlanChanged(lastEvent(t, env.events, stream))
 			require.NoError(t, err)
-			require.ElementsMatch(t, res.Cycles, saved.Cycles)
+			require.Equal(t, slices.Concat([]BoardCycle{}, saved.Cycles), slices.Concat([]BoardCycle{}, res.Cycles))
 			require.Nil(t, loaded.CaughtUp)
 		})
 	}
@@ -162,7 +163,6 @@ func TestBoardWriter_AChangeRecordsWhatWasAskedAndWhen(t *testing.T) {
 
 			requireWritten(t, res.WriteResult, err)
 			event := lastEvent(t, env.events, BoardStreamName(boardStructure))
-			require.NotContains(t, string(event.Payload), `"cycles":null`)
 			saved, err := readBoardPlanChanged(event)
 			require.NoError(t, err)
 			require.Equal(t, writeTime.Add(time.Hour), saved.ChangedAt)
@@ -170,8 +170,10 @@ func TestBoardWriter_AChangeRecordsWhatWasAskedAndWhen(t *testing.T) {
 			var asked struct {
 				Policy  string
 				Request BoardChangeRequest
+				Cycles  []BoardCycle
 			}
 			require.NoError(t, json.Unmarshal(event.Payload, &asked))
+			require.NotNil(t, asked.Cycles, "cycles in %s", event.Payload)
 			require.Equal(t, policy.Name, asked.Policy)
 			require.Equal(t, tc.request(board), asked.Request)
 		})
@@ -204,23 +206,28 @@ func TestBoardWriter_APlanThatDoesNotFitItsOperationIsNotSaved(t *testing.T) {
 func TestBoardWriter_AChangeRefusesANilID(t *testing.T) {
 	ctx := context.Background()
 	w := unusedBoardWriter(t, platform.NewMemoryEventStore())
-	for want, ask := range map[string]func() (BoardWriteResult, error){
-		"user_id is the nil UUID": func() (BoardWriteResult, error) {
+	for operation, tc := range map[string]struct {
+		ask  func() (BoardWriteResult, error)
+		want string
+	}{
+		BoardOperationJoin: {func() (BoardWriteResult, error) {
 			return w.Join(ctx, BoardJoinRequest{StructureID: boardStructure, UserID: nilUserID, Actor: testActor})
-		},
-		"user_id is the nil UUID ": func() (BoardWriteResult, error) {
+		}, "user_id is the nil UUID"},
+		BoardOperationLeave: {func() (BoardWriteResult, error) {
 			return w.Leave(ctx, BoardLeaveRequest{StructureID: boardStructure, UserID: nilUserID, Actor: testActor, Reason: testReason})
-		},
-		"user_ids entry 1 is the nil UUID": func() (BoardWriteResult, error) {
+		}, "user_id is the nil UUID"},
+		BoardOperationCompress: {func() (BoardWriteResult, error) {
 			return w.Compress(ctx, BoardCompressRequest{StructureID: boardStructure, UserIDs: []string{testUserUUID(1), nilUserID}, Actor: testActor, Reason: testReason})
-		},
-		"board_id is the nil UUID": func() (BoardWriteResult, error) {
+		}, "user_ids entry 1 is the nil UUID"},
+		BoardOperationDissolve: {func() (BoardWriteResult, error) {
 			return w.Dissolve(ctx, BoardDissolveRequest{StructureID: boardStructure, BoardID: nilUserID, Actor: testActor, Reason: testReason})
-		},
+		}, "board_id is the nil UUID"},
 	} {
-		_, err := ask()
-		requireCode(t, err, RefusalInvalidRequest)
-		require.ErrorContains(t, err, strings.TrimSpace(want))
+		t.Run(operation, func(t *testing.T) {
+			_, err := tc.ask()
+			requireCode(t, err, RefusalInvalidRequest)
+			require.ErrorContains(t, err, tc.want)
+		})
 	}
 }
 
@@ -242,6 +249,7 @@ func TestBoardWriter_DissolvingTheLastBoardIsRefused(t *testing.T) {
 	_, err := askBoards(env.writer(t), boardRequest{op: boardDissolve, boardID: env.boardNumbered(t, 0)})
 
 	requireCode(t, err, RefusalLastBoard)
+	require.ErrorContains(t, err, "; nothing was appended")
 	require.Len(t, streamEvents(t, env.events, BoardStreamName(boardStructure)), 1)
 	_, state := env.load(t)
 	require.Equal(t, []string{"#0[]"}, boardLists(state))
@@ -281,8 +289,16 @@ func TestBoardWriter_CycleOneNamesWhoRanIt(t *testing.T) {
 
 	requireWritten(t, res.WriteResult, err)
 	require.Len(t, res.Cycles, 1)
+	event := lastEvent(t, env.events, BoardStreamName(boardStructure))
+	saved, err := readBoardPlanChanged(event)
+	require.NoError(t, err)
+	require.Equal(t, BoardOperationCycleOne, saved.Operation)
+	require.Equal(t, writeTime, saved.ChangedAt)
+	var asked struct{ Request json.RawMessage }
+	require.NoError(t, json.Unmarshal(event.Payload, &asked))
+	require.JSONEq(t, `{}`, string(asked.Request))
 	var meta treeEventMetadata
-	require.NoError(t, json.Unmarshal(lastEvent(t, env.events, BoardStreamName(boardStructure)).Metadata, &meta))
+	require.NoError(t, json.Unmarshal(event.Metadata, &meta))
 	require.Equal(t, testActor, meta.actor())
 	require.Equal(t, testReason, meta.Reason)
 }
@@ -322,16 +338,46 @@ func TestBoardWriter_PersonIDsAreStoredInOneForm(t *testing.T) {
 }
 
 func TestBoardWriter_AMissingSponsorIsAWarning(t *testing.T) {
-	env := newCreatedBoards(t, sponsorBoards())
-	env.run(t, joining(1, 2, 3, 4)...)
-	_, err := env.pool.Exec(context.Background(), `UPDATE board_members SET sponsor_id = $1 WHERE user_id = $2`, absentSponsor, testUserUUID(3))
-	require.NoError(t, err)
+	ctx := context.Background()
+	want := "person " + testUserUUID(3) + " has sponsor " + absentSponsor + ", who has no row in sponsor tree " + writerTree + "; their sponsor line is empty"
+	newEnv := func(t *testing.T) *boardEnv {
+		env := newCreatedBoards(t, sponsorBoards())
+		env.run(t, joining(1, 2, 3, 4)...)
+		_, err := env.pool.Exec(ctx, `UPDATE board_members SET sponsor_id = $1 WHERE user_id = $2`, absentSponsor, testUserUUID(3))
+		require.NoError(t, err)
+		return env
+	}
+	t.Run("on a saved change", func(t *testing.T) {
+		res, err := askBoards(newEnv(t).writer(t), joining(5)[0])
 
-	res, err := askBoards(env.writer(t), joining(5)[0])
+		require.NoError(t, errors.Join(err, res.ProjectionErr))
+		require.Equal(t, []string{want}, res.Warnings)
+	})
+	t.Run("on a change that was not appended", func(t *testing.T) {
+		env := newEnv(t)
+		env.eventStore = stoppingEvents{env.events}
 
-	require.NoError(t, errors.Join(err, res.ProjectionErr))
-	require.Equal(t, []string{"person " + testUserUUID(3) + " has sponsor " + absentSponsor +
-		", who has no row in sponsor tree " + writerTree + "; their sponsor line is empty"}, res.Warnings)
+		res, err := askBoards(env.writer(t), joining(5)[0])
+
+		require.ErrorIs(t, err, errStopped)
+		require.Equal(t, []string{want}, res.Warnings)
+	})
+	t.Run("after a warning from the load", func(t *testing.T) {
+		env := newEnv(t)
+		env.takeSnapshot(t)
+		snap, _, err := env.snapshots.Get(ctx, boardStructure)
+		require.NoError(t, err)
+		snap.Format += 100
+		env.snapshots = NewMemorySnapshotStore()
+		requireStored(t, ctx, env.snapshots, snap)
+
+		res, err := askBoards(env.writer(t), joining(5)[0])
+
+		require.NoError(t, errors.Join(err, res.ProjectionErr))
+		require.Len(t, res.Warnings, 2)
+		require.Contains(t, res.Warnings[0], "could not be used")
+		require.Equal(t, want, res.Warnings[1])
+	})
 }
 
 func TestBoardWriter_AChangeNeedsOnePoolConnection(t *testing.T) {
@@ -358,6 +404,7 @@ func TestBoardWriter_AChangeNeedsOnePoolConnection(t *testing.T) {
 type countingBoards struct {
 	BoardPlanEngine
 	reads, checks int
+	checkedAt     int64
 }
 
 func (c *countingBoards) GetBoardPlan(ctx context.Context, structure string) (*BoardPlanState, error) {
@@ -367,6 +414,7 @@ func (c *countingBoards) GetBoardPlan(ctx context.Context, structure string) (*B
 
 func (c *countingBoards) CheckBoardChange(ctx context.Context, structure string, steps []BoardStep, at int64) error {
 	c.checks++
+	c.checkedAt = at
 	return c.BoardPlanEngine.CheckBoardChange(ctx, structure, steps, at)
 }
 
@@ -382,6 +430,9 @@ func TestBoardWriter_AChangeMakesOnePlanningReadAndOneCheck(t *testing.T) {
 		env.run(t, r)
 		require.Equal(t, 2, counted.reads, "board plan reads during %s", r)
 		require.Equal(t, 1, counted.checks, r)
+		saved, err := readBoardPlanChanged(lastEvent(t, env.events, BoardStreamName(boardStructure)))
+		require.NoError(t, err)
+		require.Equal(t, saved.ChangedAt.Unix(), counted.checkedAt, r)
 	}
 }
 

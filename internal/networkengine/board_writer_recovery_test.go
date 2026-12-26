@@ -121,6 +121,7 @@ func TestBoardWriter_AStopAfterTheAppendIsCaughtUp(t *testing.T) {
 					require.NoError(t, err)
 					require.ErrorIs(t, res.ProjectionErr, errStopped)
 					require.Equal(t, &ProjectionObservation{Version: 3, Found: true}, res.Observed)
+					require.Len(t, res.Cycles, len(want["board_cycles"]))
 					env.engineOf, env.store = nil, store
 					var caughtUp *CaughtUpEvent
 					if next == "a load" {

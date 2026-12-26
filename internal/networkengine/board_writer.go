@@ -356,7 +356,7 @@ func (w *BoardWriter) change(ctx context.Context, r plannedBoardRequest) (BoardW
 			at := w.wholeSecond()
 			change, err := r.plan(ctx, planner, at.Unix())
 			if err != nil {
-				return platform.NewEvent{}, nil, err
+				return platform.NewEvent{}, nil, fmt.Errorf("%w; nothing was appended", err)
 			}
 			if len(change.Steps) == 0 {
 				return platform.NewEvent{}, nil, errNothingToChange

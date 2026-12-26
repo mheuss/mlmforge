@@ -576,6 +576,7 @@
       "allOf": [
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "unilevel"
@@ -588,12 +589,15 @@
               "commission": {
                 "$ref": "#/$defs/UnilevelCommission",
                 "description": "Unilevel commission configuration."
-              }
+              },
+              "structure": false,
+              "pruning": false
             }
           }
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "binary"
@@ -606,12 +610,15 @@
               "commission": {
                 "$ref": "#/$defs/BinaryCommission",
                 "description": "Binary commission configuration."
-              }
+              },
+              "structure": false,
+              "pruning": false
             }
           }
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "matrix"
@@ -638,6 +645,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "stairstep"
@@ -650,12 +658,15 @@
               "commission": {
                 "$ref": "#/$defs/StairstepCommission",
                 "description": "Stairstep commission configuration."
-              }
+              },
+              "structure": false,
+              "pruning": false
             }
           }
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "generation"
@@ -668,12 +679,15 @@
               "commission": {
                 "$ref": "#/$defs/GenerationCommission",
                 "description": "Generation commission configuration."
-              }
+              },
+              "structure": false,
+              "pruning": false
             }
           }
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "streamline"
@@ -686,12 +700,15 @@
               "commission": {
                 "$ref": "#/$defs/StreamlineCommission",
                 "description": "Streamline commission configuration."
-              }
+              },
+              "structure": false,
+              "pruning": false
             }
           }
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "board_plan"
@@ -708,7 +725,8 @@
               "commission": {
                 "$ref": "#/$defs/BoardPlanCommission",
                 "description": "Board plan commission configuration."
-              }
+              },
+              "pruning": false
             }
           }
         }
@@ -718,6 +736,7 @@
       "type": "object",
       "description": "Commission configuration for unilevel compensation structures.",
       "required": ["commissionable_depth", "rate_table"],
+      "additionalProperties": false,
       "properties": {
         "broad_commission_percent": {
           "type": "number",
@@ -776,6 +795,7 @@
       "type": "object",
       "description": "Commission configuration for binary compensation structures.",
       "required": ["mode"],
+      "additionalProperties": false,
       "properties": {
         "volume_to_dollar_multiplier": {
           "oneOf": [
@@ -851,6 +871,7 @@
       "type": "object",
       "description": "Commission configuration for matrix compensation structures.",
       "required": ["commissionable_depth", "rate_table"],
+      "additionalProperties": false,
       "properties": {
         "broad_commission_percent": {
           "type": "number",
@@ -898,6 +919,7 @@
       "type": "object",
       "description": "Commission configuration for stairstep breakaway compensation structures.",
       "required": ["commissionable_depth", "rate_table"],
+      "additionalProperties": false,
       "properties": {
         "broad_commission_percent": {
           "type": "number",
@@ -956,6 +978,7 @@
       "type": "object",
       "description": "Commission configuration for generation-based compensation structures.",
       "required": ["generation", "level_commissions_enabled"],
+      "additionalProperties": false,
       "properties": {
         "level_commissions_enabled": {
           "type": "boolean",
@@ -1026,6 +1049,7 @@
       "type": "object",
       "description": "Commission configuration for streamline compensation structures.",
       "required": ["commissionable_depth", "dynamic_compression"],
+      "additionalProperties": false,
       "properties": {
         "volume_to_dollar_multiplier": {
           "oneOf": [
@@ -1632,6 +1656,7 @@
       "type": "object",
       "description": "Matrix tree shape parameters.",
       "required": ["width", "height", "spillover_direction"],
+      "additionalProperties": false,
       "properties": {
         "width": {
           "type": "integer",

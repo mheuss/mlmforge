@@ -353,16 +353,17 @@ func TestSchemaRejectsPassUpCountZero(t *testing.T) {
 	}
 }
 
-func TestSchemaAcceptsPassUpOnBinary(t *testing.T) {
+func TestSchemaRefusesPassUpOnBinary(t *testing.T) {
 	p, err := NewPipeline(schemaPath(t))
 	require.NoError(t, err)
 
-	// The JSON schema does not use additionalProperties: false on commission
-	// types, so pass_up on a binary commission is silently accepted. The field
-	// is dropped during Go deserialization because BinaryCommission has no
-	// PassUp field. This test documents that behavior.
 	errs := p.validateSchema(readFixture(t, "invalid/pass-up-on-binary.yaml"))
-	assert.Empty(t, errs, "pass_up on binary should not produce schema errors (extra properties are allowed)")
+	assert.Equal(t, []ValidationError{{
+		Path:     "/structures/0/commission",
+		Code:     "schema_violation",
+		Message:  `additional properties "pass_up" not allowed`,
+		Severity: SeverityError,
+	}}, errs)
 }
 
 func TestStringifyKey(t *testing.T) {

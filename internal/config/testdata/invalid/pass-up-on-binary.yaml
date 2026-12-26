@@ -1,7 +1,5 @@
 # Invalid: pass_up placed on a binary structure where it does not apply.
-# The JSON schema does not reject additional properties, so this passes schema
-# validation. However, the pass_up field is silently dropped during
-# deserialization because BinaryCommission has no PassUp field.
+# The schema refuses it, since BinaryCommission takes no pass_up.
 
 name: PassUp On Binary
 version: 2

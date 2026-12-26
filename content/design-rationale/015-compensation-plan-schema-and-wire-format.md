@@ -30,7 +30,15 @@ A single JSON Schema file (`schemas/compensation-plan.schema.json`) validates co
 
 **Descriptions on every property.** Each field has a 1-3 sentence description so plan authors get inline help without opening documentation.
 
-**`additionalProperties: false` off by default.** Extra fields are silently accepted almost everywhere. This favors forward compatibility over typo detection. A few definitions opt in and are closed: `BoardCyclingConfig`, `BoardPlanStructureParams`, `BoardPlanCommission`, `MinOverride`, and `StructureQualification`. They are the "selectively later" case this decision left room for.
+**`additionalProperties: false` off by default.** Extra fields are silently accepted almost everywhere. This favors forward compatibility over typo detection. A few definitions opt in and are closed. They are the "selectively later" case this decision left room for.
+
+- `BoardCyclingConfig`, `BoardPlanStructureParams` and `BoardPlanCommission`
+- `MinOverride`
+- `StructureQualification`
+- `MatrixStructureParams`
+- The six commission definitions: `UnilevelCommission`, `BinaryCommission`, `MatrixCommission`, `StairstepCommission`, `GenerationCommission` and `StreamlineCommission`
+
+**Amendment: commission and matrix blocks closed (MLM-248, MLM-1349).** The six commission definitions and `MatrixStructureParams` were open. A typo there, or a setting that belongs to another structure type, passed the schema. Go then ignored it, and the plan author got no error. An example is `max_seats_per_person` on a matrix. `pass_up` was the exception, because a business rule refused it on every structure but unilevel. These blocks now refuse any setting they do not define. Go dropped unknown keys in these blocks, so an older binary never kept a newer setting, and the open schema only hid that. A structure also refuses a `structure` or `pruning` block its type does not have. Only matrix and board plan structures take `structure`, and only a matrix takes `pruning`. Such a plan usually loaded, and the block was ignored. A matrix rule could still refuse it or warn on it. Nested blocks such as `CompressionConfig` and `PairingConfig` stay open, and so do the rest of a structure's top-level keys. Whether to close the rest of the schema is still open. MLM-1352 tracks it.
 
 **Nullable fields use `oneOf`.** Fields that accept null in YAML use `"oneOf": [{"$ref": "..."}, {"type": "null"}]`.
 

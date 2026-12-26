@@ -68,6 +68,18 @@ no case to write by hand.
 A leaf that genuinely takes a positional argument will fail the leaf walk. That
 is the point to decide how the walk should treat it, not to delete the walk.
 
+## An error does not print a database URL typed in the wrong place
+
+A database URL goes in `--db-url`. It can hold a password, and cobra's errors print what was typed.
+
+- A command that runs refuses an argument that holds `://`, `@` or `=`. It exits 1 and does not print the argument.
+- An unknown command at the root and a flag error get the same refusal when the error text holds one of those.
+- A command that only prints its help ignores the argument.
+
+`newRootCmd` sets this up for the whole tree. A test walks the tree, so a new command is covered.
+
+Two routes still print the URL. One is a URL given as the value of a file flag such as `--plan`. The other is `__complete`, cobra's hidden command for shell completion.
+
 ## An exit code says whether the operation asked for was performed
 
 Exit 0 and exit 3 both mean it was performed. Exit 0 does not say whether
@@ -104,8 +116,6 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - `links history` exits 0 even when the plan structure never had a link. It reads no plan. So it cannot tell whether a plan has the ID.
     - A closed output pipe can end `links list` and `links history` too. A shell then reports 141.
     - Each one exits 1 on any other failure.
-
-No command takes a database URL as an argument. It goes in `--db-url`. A command refuses an argument that holds `://`, `@` or `=`, and exits 1. It does not print the argument, because it can hold a password. `newRootCmd` adds this check to each command below the root. `execute` checks the error for an unknown command at the root.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.
 

@@ -94,5 +94,6 @@ func newRootCmd() *cobra.Command {
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
 	guardArgs(root)
+	root.SetFlagErrorFunc(guardFlagError)
 	return root
 }

@@ -31,6 +31,9 @@ func TestEveryCommandRefusesADatabaseURLWithoutPrintingIt(t *testing.T) {
 			{"u:sekret@h/db"},
 			{"host=h password=sekret"},
 			{"password=sekret", "host=h"},
+			{"-db-url=postgres://u:sekret@h/db"},
+			{"--db-urlpostgres://u:sekret@h/db"},
+			{"--help=postgres://u:sekret@h/db"},
 		} {
 			t.Run(strings.Join(append(path[:len(path):len(path)], typed...), " "), func(t *testing.T) {
 				t.Setenv("DATABASE_URL", "")
@@ -40,8 +43,8 @@ func TestEveryCommandRefusesADatabaseURLWithoutPrintingIt(t *testing.T) {
 				if err != nil {
 					assert.NotContains(t, err.Error(), "sekret")
 				}
-				// A command that runs nothing prints its help. The root names "stray".
-				if cmd.Runnable() || (!cmd.HasParent() && typed[0] != "stray") {
+				// A command that runs nothing prints its help. The root reports "stray" as an unknown command.
+				if cmd.Runnable() || strings.HasPrefix(typed[0], "-") || (!cmd.HasParent() && typed[0] != "stray") {
 					require.ErrorContains(t, err, "a database URL goes in --db-url")
 				}
 			})

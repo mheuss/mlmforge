@@ -18,8 +18,16 @@ func databaseURLArgError(cmd *cobra.Command) error {
 	return fmt.Errorf("an argument of %q holds \"://\", \"@\" or \"=\", and is not printed because it can hold a password: a database URL goes in --db-url", cmd.CommandPath())
 }
 
-// guardArgs makes every command under parent refuse an argument that can hold
-// a database URL, without printing it.
+// guardFlagError replaces a flag error that can hold a database URL.
+func guardFlagError(cmd *cobra.Command, err error) error {
+	if mayHoldDatabaseURL(err.Error()) {
+		return databaseURLArgError(cmd)
+	}
+	return err
+}
+
+// guardArgs adds a check to every command under parent. It refuses an argument
+// that can hold a database URL, without printing it.
 func guardArgs(parent *cobra.Command) {
 	for _, cmd := range parent.Commands() {
 		check := cmd.Args

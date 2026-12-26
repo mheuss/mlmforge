@@ -3,6 +3,7 @@ package networkengine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -20,6 +21,7 @@ func requireRestart(t *testing.T, rules BoardSettings, shape boardShape, request
 	var live *BoardWriter
 	for i, ask := range requests {
 		r := ask(t, env)
+		r.at = writeTime.Unix() + int64(60*(i+1)) // no two changes share a time
 		if i == len(requests)-1 {
 			env.snapshots = beforeLast
 			env.takeSnapshot(t)
@@ -40,15 +42,19 @@ func requireRestart(t *testing.T, rules BoardSettings, shape boardShape, request
 	taken, err := live.engine.TakeSnapshot(ctx, boardStructure)
 	require.NoError(t, err)
 
-	for _, start := range []struct {
+	starts := []struct {
 		from     string
 		prepare  func()
 		restores int
 	}{
 		{"its events", func() {}, 0},
 		{"a snapshot of everything", func() { env.takeSnapshot(t) }, 1},
-		{"a snapshot and the last change", func() { env.snapshots = beforeLast }, min(1, len(requests))},
-	} {
+		{"a snapshot and the last change", func() { env.snapshots = beforeLast }, 1},
+	}
+	if len(requests) == 0 {
+		starts = starts[:2]
+	}
+	for _, start := range starts {
 		start.prepare()
 		restores := 0
 		env.engineOf = func(e BoardPlanEngine) BoardPlanEngine {
@@ -145,14 +151,20 @@ func TestBoardWriter_AFullBoardAtTheLimitCyclesInTheNextChangeAfterARestart(t *t
 	_, state := env.load(t)
 	full := fullBoardsIn(state)[0].BoardID
 
+	restores := 0
+	env.engineOf = func(e BoardPlanEngine) BoardPlanEngine {
+		return &watchedBoards{BoardPlanEngine: e, restores: &restores}
+	}
+
 	res := env.run(t, joining(6)...)
 
+	require.Equal(t, 1, restores)
 	require.NotEmpty(t, res.Cycles)
 	require.Equal(t, full, res.Cycles[0].BoardID)
 }
 
 func TestBoardWriter_RandomHistoriesAreSavedAsTheEngineHoldsThem(t *testing.T) {
-	ctx, cycles := context.Background(), map[boardShape]int{}
+	ctx, cycles, reached := context.Background(), map[boardShape]int{}, &reachedSituations{}
 	for i, rules := range everyBoardSettings() {
 		// The second term shifts the shape on each pass through the shapes.
 		shape := boardShapes[(i+i/len(boardShapes))%len(boardShapes)]
@@ -160,22 +172,31 @@ func TestBoardWriter_RandomHistoriesAreSavedAsTheEngineHoldsThem(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d %+v", shape.width, shape.height, rules), func(t *testing.T) {
 			history := newBoardGenerator(1, uint64(i))
 			env := newBoardEnv(t)
-			history.placeCompany(t, env)
+			sponsors := history.placeCompany(t, env)
 			res, err := env.writer(t).Create(ctx, createBoards(t, rules, shape))
 			requireWritten(t, res, err)
 			_, state := env.load(t)
 			engine := env.engine(t)
-			for range requests {
+			for n := range requests {
+				if n == requests/2 {
+					env.takeSnapshot(t)
+				}
 				r := history.next(state)
-				history.updateSponsors(t, env)
+				if len(state.Boards) > 1 && history.chance(8) {
+					r = boardRequest{op: boardDissolve, boardID: history.openBoard(state), at: r.at}
+				}
+				history.updateSponsors(t, env, sponsors)
 				_, err := engine.DropStructure(ctx, boardStructure)
 				require.NoError(t, err)
 
 				res, err := askBoards(NewBoardWriter(env.events, env.store, env.snapshots, engine, env.locker), r)
 
 				_, fault := codeOf(err)
-				require.NoError(t, fault, "%s", r)
-				require.NoError(t, res.ProjectionErr, "%s", r)
+				require.NoError(t, errors.Join(fault, res.ProjectionErr, res.ReleaseErr), "%s", r)
+				require.Empty(t, res.Warnings, "%s", r)
+				if res.EventID != "" {
+					reached.add(r.op)
+				}
 				cycles[shape] += len(res.Cycles)
 				state, err = engine.GetBoardPlan(ctx, boardStructure)
 				require.NoError(t, err, "%s", r)
@@ -186,17 +207,26 @@ func TestBoardWriter_RandomHistoriesAreSavedAsTheEngineHoldsThem(t *testing.T) {
 					JOIN boards AS b USING (structure_id, board_id)
 					WHERE s.structure_id = $1 AND s.left_version IS NULL AND b.closed_version IS NOT NULL`), "%s", r)
 			}
-			env.load(t)
+			restores := 0
+			env.engineOf = func(e BoardPlanEngine) BoardPlanEngine {
+				return &watchedBoards{BoardPlanEngine: e, restores: &restores}
+			}
+			loaded, last := env.load(t)
+			require.Equal(t, 1, restores)
+			require.Empty(t, loaded.Warnings)
+			require.Equal(t, state, last)
 		})
 	}
+	require.Empty(t, reached.missing(5, boardJoin, boardLeave, boardCompress, boardDissolve), "operations saved fewer than 5 times")
 	for _, shape := range boardShapes {
 		require.Positive(t, cycles[shape], "cycles on %dx%d boards", shape.width, shape.height)
 	}
 }
 
-// placeCompany stores the generator's people in the sponsor tree.
-func (g *boardGenerator) placeCompany(t *testing.T, env *boardEnv) {
+// placeCompany stores the generator's people in the sponsor tree. It returns the sponsor stored for each.
+func (g *boardGenerator) placeCompany(t *testing.T, env *boardEnv) map[string]string {
 	t.Helper()
+	stored := map[string]string{}
 	for i, person := range g.people {
 		sponsor := g.company[person].sponsorID
 		if sponsor == "" {
@@ -205,18 +235,22 @@ func (g *boardGenerator) placeCompany(t *testing.T, env *boardEnv) {
 		row := makeUUIDNode(testNodeUUID(500+i), writerTree, person, 1, ptr(testUserUUID(1)), &sponsor, nil)
 		row.PlacedVersion = int64(500 + i)
 		require.NoError(t, insertRow(context.Background(), env.writerIntegration.store, row))
+		stored[person] = sponsor
 	}
+	return stored
 }
 
-// updateSponsors stores the sponsors the generator changed.
-func (g *boardGenerator) updateSponsors(t *testing.T, env *boardEnv) {
+// updateSponsors stores each sponsor that differs from the one in stored.
+func (g *boardGenerator) updateSponsors(t *testing.T, env *boardEnv, stored map[string]string) {
 	t.Helper()
 	for person, row := range g.company {
-		if row.sponsorID == "" {
+		if row.sponsorID == "" || row.sponsorID == stored[person] {
 			continue
 		}
-		_, err := env.pool.Exec(context.Background(), `UPDATE tree_nodes SET sponsor_id = $3 WHERE tree_id = $1 AND user_id = $2`,
+		tag, err := env.pool.Exec(context.Background(), `UPDATE tree_nodes SET sponsor_id = $3 WHERE tree_id = $1 AND user_id = $2`,
 			writerTree, person, row.sponsorID)
 		require.NoError(t, err)
+		require.Equal(t, int64(1), tag.RowsAffected(), "rows updated for %s", person)
+		stored[person] = row.sponsorID
 	}
 }

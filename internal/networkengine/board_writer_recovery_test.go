@@ -102,12 +102,15 @@ func TestBoardWriter_AStopAfterTheAppendIsCaughtUp(t *testing.T) {
 		"a compression":      {op: boardCompress, people: users(2)},
 	}
 	for asked, r := range requests {
-		// uninterrupted is what the same request leaves when nothing stops it.
+		// uninterrupted is what the same requests leave when nothing stops them.
 		uninterrupted := newCreatedBoards(t, bottomBoards())
 		uninterrupted.run(t, joining(1, 2)...)
-		uninterrupted.run(t, r)
+		cycles := uninterrupted.run(t, r).Cycles
 		want := uninterrupted.savedRows(t)
 		require.NotEmpty(t, want["board_seats"], asked)
+		_, wantState := uninterrupted.load(t)
+		uninterrupted.run(t, joining(4)...)
+		wantNext := uninterrupted.savedRows(t)
 		for stopped, stop := range stops {
 			for _, next := range []string{"a load", "the next write"} {
 				t.Run(asked+", stopped "+stopped+", then "+next, func(t *testing.T) {
@@ -121,21 +124,21 @@ func TestBoardWriter_AStopAfterTheAppendIsCaughtUp(t *testing.T) {
 					require.NoError(t, err)
 					require.ErrorIs(t, res.ProjectionErr, errStopped)
 					require.Equal(t, &ProjectionObservation{Version: 3, Found: true}, res.Observed)
-					require.Len(t, res.Cycles, len(want["board_cycles"]))
+					require.Len(t, res.Cycles, len(cycles))
 					env.engineOf, env.store = nil, store
 					var caughtUp *CaughtUpEvent
+					rows := want
 					if next == "a load" {
-						loaded, _ := env.load(t)
+						loaded, state := env.load(t)
 						caughtUp = loaded.CaughtUp
+						require.Equal(t, boardLists(wantState), boardLists(state))
 					} else {
-						written, err := askBoards(env.writer(t), boardRequest{op: boardCompress, people: users(9)})
-						require.NoError(t, err)
-						caughtUp = written.CaughtUp
+						caughtUp, rows = env.run(t, joining(4)...).CaughtUp, wantNext
 					}
 					require.Equal(t, &CaughtUpEvent{EventID: res.EventID, Version: 4, Type: EventTypeBoardChanged}, caughtUp)
 					loaded, _ := env.load(t)
 					require.Nil(t, loaded.CaughtUp)
-					require.Equal(t, want, env.savedRows(t))
+					require.Equal(t, rows, env.savedRows(t))
 				})
 			}
 		}
@@ -195,6 +198,8 @@ func TestBoardWriter_AnEventThatCannotApplyStopsTheBoardsUntilItIsRejected(t *te
 			var failed *CatchUpFailedError
 			require.ErrorAs(t, err, &failed)
 			require.ErrorContains(t, err, tc.want)
+			_, err = env.writer(t).Load(context.Background(), boardStructure)
+			require.ErrorAs(t, err, &failed)
 
 			rejected, err := rejectBoardEvent(t, env, bad.ID)
 			require.NoError(t, errors.Join(err, rejected.ProjectionErr, rejected.ReleaseErr))
@@ -207,6 +212,26 @@ func TestBoardWriter_AnEventThatCannotApplyStopsTheBoardsUntilItIsRejected(t *te
 			require.Equal(t, []string{"#0[1 2]"}, boardLists(state))
 		})
 	}
+}
+
+func TestBoardWriter_ASnapshotFromBeforeARejectionStillLoads(t *testing.T) {
+	env := newCreatedBoards(t, bottomBoards())
+	env.run(t, joining(1)...)
+	env.takeSnapshot(t)
+	bad := env.saveBoardEvent(t, EventTypeBoardChanged, changedBoardPayload())
+	rejected, err := rejectBoardEvent(t, env, bad.ID)
+	require.NoError(t, errors.Join(err, rejected.ProjectionErr))
+	env.run(t, joining(2)...)
+	restores := 0
+	env.engineOf = func(e BoardPlanEngine) BoardPlanEngine {
+		return &watchedBoards{BoardPlanEngine: e, restores: &restores}
+	}
+
+	loaded, state := env.load(t)
+
+	require.Equal(t, 1, restores)
+	require.Empty(t, loaded.Warnings)
+	require.Equal(t, []string{"#0[1 2]"}, boardLists(state))
 }
 
 func TestBoardWriter_ARejectionRecordsWhatItRejectsAndWhy(t *testing.T) {
@@ -251,6 +276,50 @@ func TestBoardWriter_AnEventThatCanApplyIsNotRejected(t *testing.T) {
 	_, err := rejectBoardEvent(t, env, lastEvent(t, env.events, stream).ID)
 	require.ErrorContains(t, err, `of type "board.created", which reject-event does not reject; nothing was appended`)
 	env.run(t, joining(1)...)
-	_, err = rejectBoardEvent(t, env, lastEvent(t, env.events, stream).ID)
+	before := lastEvent(t, env.events, stream)
+	_, err = rejectBoardEvent(t, env, before.ID)
 	require.ErrorContains(t, err, "returned no error; nothing was appended")
+	require.Equal(t, before, lastEvent(t, env.events, stream))
+}
+
+func TestBoardWriter_ASavedEventThatCanApplyIsProjectedNotRejected(t *testing.T) {
+	env := newCreatedBoards(t, bottomBoards())
+	store := env.store
+	env.store = stoppingBoardStore{store}
+	res, err := askBoards(env.writer(t), joining(1)[0])
+	require.NoError(t, err)
+	require.ErrorIs(t, res.ProjectionErr, errStopped)
+	saved := lastEvent(t, env.events, BoardStreamName(boardStructure))
+
+	_, err = rejectBoardEvent(t, env, saved.ID)
+	require.ErrorIs(t, err, errStopped)
+	require.ErrorContains(t, err, "is not one reject-event accepts as evidence")
+	require.Equal(t, saved, lastEvent(t, env.events, saved.Stream))
+
+	env.store = store
+	_, err = rejectBoardEvent(t, env, saved.ID)
+	require.ErrorContains(t, err, "returned no error; nothing was appended")
+	require.Equal(t, saved, lastEvent(t, env.events, saved.Stream))
+	loaded, state := env.load(t)
+	require.Nil(t, loaded.CaughtUp)
+	require.Equal(t, []string{"#0[1]"}, boardLists(state))
+}
+
+func TestBoardWriter_RejectRefusesABadRequest(t *testing.T) {
+	good := BoardRejectRequest{StructureID: boardStructure, EventID: nextEventUUID(), Actor: testActor, Reason: testReason}
+	for name, tc := range map[string]struct {
+		edit func(*BoardRejectRequest)
+		want RefusalCode
+	}{
+		"a malformed event ID": {func(r *BoardRejectRequest) { r.EventID = "event-1" }, RefusalInvalidRequest},
+		"no actor":             {func(r *BoardRejectRequest) { r.Actor = Actor{} }, RefusalInvalidRequest},
+		"an unknown plan":      {func(*BoardRejectRequest) {}, RefusalBoardPlanNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := good
+			tc.edit(&r)
+			_, err := unusedBoardWriter(t, platform.NewMemoryEventStore()).Reject(context.Background(), r)
+			requireCode(t, err, tc.want)
+		})
+	}
 }

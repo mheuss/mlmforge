@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/jackc/pgx/v5"
@@ -1078,4 +1079,140 @@ func TestMigrations_BoardPlansKeepOneOpenRow(t *testing.T) {
 	require.NoError(t, insert("board_cycles", map[string]string{"cycle_index": "1"}), "a cycle of another board")
 	require.NoError(t, insert("board_cycles", map[string]string{"structure_id": "gen_random_uuid()", "board_id": board1}),
 		"a cycle of the same board in another board plan")
+}
+
+// insertFirstEvent stores version 1 of stream in the shared container.
+func insertFirstEvent(t *testing.T, pool *pgxpool.Pool, stream string) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(), `INSERT INTO events (id, stream, type, version, payload)
+		VALUES (gen_random_uuid(), $1, 'seeded.by_the_test', 1, '{}')`, stream)
+	require.NoError(t, err, stream)
+}
+
+// eventClaims returns each claim in the shared container as key and stream.
+func eventClaims(t *testing.T, pool *pgxpool.Pool) map[string]string {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), "SELECT claim_key, stream FROM event_claims")
+	require.NoError(t, err)
+	defer rows.Close()
+	claims := map[string]string{}
+	for rows.Next() {
+		var key, stream string
+		require.NoError(t, rows.Scan(&key, &stream))
+		claims[key] = stream
+	}
+	require.NoError(t, rows.Err())
+	return claims
+}
+
+// migrateToBeforeClaims returns a migrator at version 21 and a pool on a database with no events.
+func migrateToBeforeClaims(t *testing.T) (*migrate.Migrate, *pgxpool.Pool) {
+	t.Helper()
+	m := migrateShared(t)
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, migrationContainer.DSN)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	require.NoError(t, m.Migrate(21), "migrate down to version 21 (drops 000022)")
+	_, err = pool.Exec(ctx, "TRUNCATE events")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := pool.Exec(ctx, "TRUNCATE events")
+		assert.NoError(t, err, "delete the events this test inserted")
+		_, dirty, err := m.Version()
+		if assert.NoError(t, err, "read the migration record") && dirty {
+			assert.NoError(t, m.Force(21), "set the migration record to 21, clean")
+		}
+	})
+	return m, pool
+}
+
+func TestMigrations_EventClaimsClaimTheIDOfEverySavedStructure(t *testing.T) {
+	m, pool := migrateToBeforeClaims(t)
+	const (
+		tree       = "aaaaaaaa-0000-4000-8000-000000000001"
+		streamline = "aaaaaaaa-0000-4000-8000-000000000002"
+		board      = "aaaaaaaa-0000-4000-8000-000000000003"
+		upper      = "AAAAAAAA-0000-4000-8000-000000000004"
+	)
+	for _, stream := range []string{
+		"tree-" + tree, "streamline-" + streamline, "board-" + board, "tree-" + upper,
+		"refusal-" + tree, "streamline_refusal-" + streamline, "treetop-" + board, "xtree-" + board, "order-" + board,
+		"Tree-" + board, "tree-" + board + "-old", "tree-a", "board-" + "aaaaaaaa00004000800000000000000f",
+	} {
+		insertFirstEvent(t, pool, stream)
+	}
+	_, err := pool.Exec(context.Background(), `INSERT INTO events (id, stream, type, version, payload)
+		VALUES (gen_random_uuid(), $1, 'seeded.by_the_test', 2, '{}')`, "tree-"+tree)
+	require.NoError(t, err)
+
+	require.NoError(t, m.Migrate(22), "migrate up to version 22")
+
+	want := map[string]string{
+		"structure:" + tree:                   "tree-" + tree,
+		"structure:" + streamline:             "streamline-" + streamline,
+		"structure:" + board:                  "board-" + board,
+		"structure:" + strings.ToLower(upper): "tree-" + upper,
+	}
+	assert.Equal(t, want, eventClaims(t, pool))
+	require.NoError(t, m.Migrate(21), "migrate down to version 21")
+	assert.False(t, sharedRowExists(t, "SELECT 1 FROM pg_tables WHERE tablename = 'event_claims'"), "event_claims after migrating down")
+	require.NoError(t, m.Migrate(22), "migrate up to version 22 again")
+	assert.Equal(t, want, eventClaims(t, pool), "the claims after a second migration up")
+}
+
+func TestMigrations_EventClaimsRefusesTwoStructuresWithOneID(t *testing.T) {
+	m, pool := migrateToBeforeClaims(t)
+	const id = "aaaaaaaa-0000-4000-8000-000000000001"
+	insertFirstEvent(t, pool, "tree-"+id)
+	insertFirstEvent(t, pool, "board-"+strings.ToUpper(id))
+
+	err := m.Migrate(22)
+
+	require.ErrorContains(t, err, "Key (claim_key)=(structure:"+id+") already exists.")
+	assert.False(t, sharedRowExists(t, "SELECT 1 FROM pg_tables WHERE tablename = 'event_claims'"), "event_claims after the failed migration")
+	var events int
+	require.NoError(t, pool.QueryRow(context.Background(), "SELECT count(*) FROM events").Scan(&events))
+	assert.Equal(t, 2, events, "events after the failed migration")
+}
+
+func TestMigrations_EventClaimsWaitsForAnOpenAppend(t *testing.T) {
+	m, pool := migrateToBeforeClaims(t)
+	ctx := context.Background()
+	const stream = "tree-aaaaaaaa-0000-4000-8000-000000000001"
+	open, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = open.Rollback(ctx) })
+	_, err = open.Exec(ctx, `INSERT INTO events (id, stream, type, version, payload)
+		VALUES (gen_random_uuid(), $1, 'seeded.by_the_test', 1, '{}')`, stream)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() { done <- m.Migrate(22) }()
+	require.Eventually(t, func() bool {
+		return sharedRowExists(t, "SELECT 1 FROM pg_locks WHERE relation = 'events'::regclass AND NOT granted")
+	}, 10*time.Second, 20*time.Millisecond, "no session waited for a lock on events")
+	require.NoError(t, open.Commit(ctx))
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the migration did not return within 10s of the commit")
+	}
+	assert.Equal(t, map[string]string{"structure:aaaaaaaa-0000-4000-8000-000000000001": stream}, eventClaims(t, pool))
+}
+
+func TestPostgresContainer_NewPool_TruncatesEventClaims(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	seedPool, err := pgxpool.New(ctx, migrationContainer.DSN)
+	require.NoError(t, err)
+	defer seedPool.Close()
+	_, err = seedPool.Exec(ctx, "INSERT INTO event_claims (claim_key, stream) VALUES ('structure:1', 'tree-1')")
+	require.NoError(t, err)
+
+	assert.Empty(t, eventClaims(t, migrationContainer.NewPool(t)))
 }

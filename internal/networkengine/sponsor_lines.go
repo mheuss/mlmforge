@@ -26,11 +26,12 @@ type SponsorLines interface {
 	// LinesOf returns each person's line, in the order given. A line starts at the recorded sponsor.
 	// Anyone with no recorded entry is an error, unless JoinerLine gave their line first. IDs must be canonical.
 	LinesOf(ctx context.Context, people ...string) ([]SponsorLine, error)
-	// Close ends the reads. A read after it is an error.
+	// Close ends the reads. JoinerLine and LinesOf are errors after it. A line already
+	// given can still be climbed.
 	Close(ctx context.Context)
 	// MissingSponsors returns the people whose line starts at a sponsor the tree
-	// never held. A rejected placement does not count. It lists joiners, and people
-	// whose Above was read. It can be called after Close.
+	// never held. A rejected placement does not count. It covers only joiners, and
+	// people whose Above was read. It can be called after Close.
 	MissingSponsors() []MissingSponsor
 }
 

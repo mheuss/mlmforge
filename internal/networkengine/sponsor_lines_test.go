@@ -388,6 +388,13 @@ func runSponsorLinesSuite(t *testing.T, newStore func(t *testing.T) sponsorLines
 			require.EqualError(t, err, "read sponsor lines: the lines are closed")
 		}
 	})
+	t.Run("a line given before the lines are closed can be climbed after", func(t *testing.T) {
+		lines := company(t).lines(tree, nil)
+		line, err := lines.JoinerLine(ctx, testUserUUID(4))
+		require.NoError(t, err)
+		lines.Close(ctx)
+		require.Equal(t, in(3, 3, 2, 1), whole(t, line))
+	})
 	t.Run("lines nobody asked for can be closed", func(t *testing.T) {
 		newStore(t).lines(tree, nil).Close(ctx)
 	})

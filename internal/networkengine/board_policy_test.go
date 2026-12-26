@@ -127,6 +127,25 @@ func TestChooseBoard(t *testing.T) {
 	}
 }
 
+func TestChooseBoard_ALineThatLoops(t *testing.T) {
+	company := sponsoredBy(map[int]int{4: 5, 5: 6, 6: 5})
+	choose := func(boards ...testBoard) (*draftBoard, error) {
+		d := &boardDraft{}
+		d.load(boardState(2, 1, boards...))
+		var calls []string
+		lines := newCachedSponsorLines(&heldSponsors{rows: company, calls: &calls, reads: map[string]int{}}, recordedIn(map[string]string{testUserUUID(4): testUserUUID(5)}))
+		return sponsorBoard{}.ChooseBoard(context.Background(), testUserUUID(4), d, lines)
+	}
+
+	got, err := choose(testBoard{0, 10, nil})
+	require.EqualError(t, err, "the sponsor line of "+testUserUUID(4)+" reaches "+testUserUUID(5)+" twice")
+	require.Nil(t, got)
+
+	got, err = choose(testBoard{0, 10, nil}, testBoard{1, 20, []int{6}})
+	require.NoError(t, err, "the climb stops at the person with a seat")
+	require.Equal(t, numberedBoard(1), got.id)
+}
+
 func bottomBoards() BoardSettings {
 	return BoardSettings{ReEntryEnabled: true, ReEntryPosition: ReEntryBottom, MaxCascadeDepth: 10}
 }

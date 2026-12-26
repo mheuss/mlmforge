@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -213,15 +214,16 @@ func newLinksHistoryCmd(dbURL *string) *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if _, err := uuidFlag("plan-structure-id", id); err != nil {
+			parsed, err := uuidFlag("plan-structure-id", id)
+			if err != nil {
 				return err
 			}
 			return withPool(cmd.Context(), *dbURL, func(pool *pgxpool.Pool) error {
-				links, err := networkengine.NewPostgresStructureLinkStore(pool).LinkHistory(cmd.Context(), config.PlanStructureID(id))
+				links, err := networkengine.NewPostgresStructureLinkStore(pool).LinkHistory(cmd.Context(), config.PlanStructureID(parsed.String()))
 				if err != nil {
 					return err
 				}
-				return printLinkHistory(cmd.OutOrStdout(), id, links)
+				return printLinkHistory(cmd.OutOrStdout(), parsed.String(), links)
 			})
 		},
 	}
@@ -248,6 +250,9 @@ func uuidFlag(name, value string) (uuid.UUID, error) {
 	if err != nil || !strings.EqualFold(id.String(), value) {
 		return uuid.Nil, fmt.Errorf("--%s %q is not a UUID", name, value)
 	}
+	if id == uuid.Nil {
+		return uuid.Nil, fmt.Errorf("--%s %q is all zeros", name, value)
+	}
 	return id, nil
 }
 
@@ -255,7 +260,7 @@ func uuidFlag(name, value string) (uuid.UUID, error) {
 func readPlan(path string) (*config.CompensationPlan, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read the plan: %w", err)
+		return nil, fmt.Errorf("read the plan: %s", escaped(err.Error()))
 	}
 	pipeline, err := config.NewEmbeddedPipeline()
 	if err != nil {
@@ -263,7 +268,7 @@ func readPlan(path string) (*config.CompensationPlan, error) {
 	}
 	plan, problems, err := pipeline.Load(data)
 	if err != nil {
-		return nil, fmt.Errorf("read plan %q: %w", path, err)
+		return nil, fmt.Errorf("read plan %q: %s", path, escaped(err.Error()))
 	}
 	if plan != nil {
 		return plan, nil
@@ -272,10 +277,24 @@ func readPlan(path string) (*config.CompensationPlan, error) {
 	fmt.Fprintf(&b, "plan %q has errors:", path)
 	for _, p := range problems {
 		if p.Severity == config.SeverityError {
-			fmt.Fprintf(&b, "\n  %s: %s", printable(orText(p.Path, "/")), p.Message)
+			fmt.Fprintf(&b, "\n  %s: %s", escaped(orText(p.Path, "/")), escaped(p.Message))
 		}
 	}
 	return nil, errors.New(b.String())
+}
+
+// escaped returns text with each character that does not print written as an
+// escape. The text keeps its own quotes, and stays on one line.
+func escaped(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		if strconv.IsPrint(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
+		}
+	}
+	return b.String()
 }
 
 // withLinker runs use with a linker over the database that dbURL or the

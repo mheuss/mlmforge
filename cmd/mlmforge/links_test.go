@@ -81,6 +81,7 @@ func TestLinksCreateAndReplace_RefuseABadRequestBeforeTheDatabase(t *testing.T) 
 			"no reason":                  {map[string]string{"reason": ""}, `required flag(s) "reason" not set`},
 			"a blank reason":             {map[string]string{"reason": " "}, `--reason " " is blank`},
 			"a saved ID that is no UUID": {map[string]string{"saved-id": "tree"}, `--saved-id "tree" is not a UUID`},
+			"an admin ID of all zeros":   {map[string]string{"admin-id": uuid.Nil.String()}, `--admin-id "` + uuid.Nil.String() + `" is all zeros`},
 			"an admin that is no UUID":   {map[string]string{"admin-id": "mike"}, `--admin-id "mike" is not a UUID`},
 			"a saved ID in stray characters": {map[string]string{"saved-id": "1" + testTreeID(1) + "2"},
 				`--saved-id "1` + testTreeID(1) + `2" is not a UUID`},
@@ -143,17 +144,30 @@ func TestReadPlan(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, plan)
 	})
-	t.Run("a key of the plan cannot forge a line", func(t *testing.T) {
-		path := planWith("      rate_table:\n", "      rate_table:\n        \"x\\n  /: forged\\e[31m\":\n          \"1\": not-a-number\n")
-		_, err := readPlan(path)
-		require.Error(t, err)
-		lines := strings.Split(err.Error(), "\n")
-		assert.Equal(t, `plan "`+path+`" has errors:`, lines[0])
-		assert.Contains(t, err.Error(), `  "/structures/0/commission/rate_table/x\n  ~1: forged\x1b[31m/1": at `)
-		assert.NotContains(t, err.Error(), "\x1b")
-		for _, line := range lines[1:] {
-			assert.NotRegexp(t, "^ *(/|~1): forged", line)
-		}
+	const forged = `x\n  /ranks: forged\e[31m`
+	rateTable := "      rate_table:\n"
+	for name, tc := range map[string]struct{ old, changed, want string }{
+		"a key in a problem's path": {rateTable, rateTable + `        "` + forged + "\":\n          \"1\": not-a-number\n",
+			`  /structures/0/commission/rate_table/x\n  ~1ranks: forged\x1b[31m/1: at `},
+		"a value in a problem's message": {"version: 2\n", `version: !!int "` + forged + "\"\n",
+			"  /: yaml: cannot decode !!str `x\\n  /ranks: forged\\x1b[31m` as a !!int"},
+		"a key in a problem's message": {"version: 2\n", "version: 2\n? !!float \"" + forged + "\"\n: 1\n",
+			"  /: yaml: cannot decode !!str `x\\n  /ranks: forged\\x1b[31m` as a !!float"},
+	} {
+		t.Run(name+" cannot forge a line", func(t *testing.T) {
+			path := planWith(tc.old, tc.changed)
+			_, err := readPlan(path)
+			require.Error(t, err)
+			lines := strings.Split(err.Error(), "\n")
+			require.Len(t, lines, 2)
+			assert.Equal(t, `plan "`+path+`" has errors:`, lines[0])
+			assert.Contains(t, lines[1], tc.want)
+			assert.NotContains(t, lines[1], "\x1b")
+		})
+	}
+	t.Run("a path that cannot be read cannot forge a line", func(t *testing.T) {
+		_, err := readPlan("absent\n  forged\x1b[31m")
+		require.EqualError(t, err, `read the plan: open absent\n  forged\x1b[31m: no such file or directory`)
 	})
 }
 

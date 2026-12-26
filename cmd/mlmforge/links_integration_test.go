@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,6 +92,7 @@ problem: has no link
 	assert.Equal(t, networkengine.Actor{Type: "admin", ID: otherAdmin, Permission: networkengine.PermissionLinkReplace, RequestID: links[1].Actor.RequestID}, links[1].Actor)
 	assert.Equal(t, "moved", links[1].Reason)
 	shown := run("links", "history", "--plan-structure-id", planFirstID)
+	assert.Equal(t, shown, run("links", "history", "--plan-structure-id", strings.ToUpper(planFirstID)))
 	assert.Contains(t, shown, "replaced by: admin "+otherAdmin+" (unverified), reason \"moved\"\n")
 	assert.Contains(t, shown, "linked: "+links[0].LinkedAt.Format(time.RFC3339)+", by admin "+testAdmin+" (unverified), reason \"launch\"\n")
 

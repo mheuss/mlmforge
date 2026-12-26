@@ -117,7 +117,7 @@ A board plan is a cycling matrix variant implemented as its own structure type (
 | Option | Type | What it controls |
 |--------|------|-----------------|
 | **Cycle commission** | float | Amount earned when cycling out of a board. |
-| **Re-entry enabled** | boolean | Whether cycled-out members automatically re-enter a new board. |
+| **Re-entry enabled** | boolean | Whether cycled-out members automatically re-enter a board. The re-entry position picks which one. |
 | **Re-entry position** | `bottom` or `sponsor_board` | Where new and re-entering members are placed. New members follow it too, despite the name. Bottom: the first open position on the oldest board with room. Sponsor board: the board of the nearest person in the sponsor line who is on one, if it has room. Otherwise the oldest board with room. For re-entry, the only person checked is the sponsor. |
 | **Max cycles per period** | integer (>= 1) | Cap on how many of a member's cycles are paid per period. Cycles past the cap still happen and pay nothing. Prevents runaway earnings on fast-filling boards. |
 | **Stall threshold periods** | integer (>= 1) | Periods a board can go without filling before it is flagged as stalled. |

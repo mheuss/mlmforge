@@ -129,7 +129,7 @@ func newLinksReplaceCmd(dbURL *string) *cobra.Command {
 			"The new link records the admin, as unverified, and the reason. The old link stays in the history.\n\n" +
 			"--current-saved-id names the saved structure that the active link should name. " +
 			"If the active link names another one, the command refuses and prints it. " +
-			"A repeat of a replacement that was saved is refused this way too.\n\n" +
+			"A repeat of a replacement that was saved is refused this way too, while the link it made is active.\n\n" +
 			"The command refuses the same saved structures as mlmforge links create.\n\n" +
 			"The new link applies to the first commission run of a period. " +
 			"A run made again for a period does not change to the new saved structure unless its caller accepts the change.\n\n" +
@@ -204,7 +204,7 @@ func newLinksHistoryCmd(dbURL *string) *cobra.Command {
 		Long: "Shows every link of one plan structure, oldest first, with who made it and why. " +
 			"An ended link also shows who replaced it and why.\n\n" +
 			"An admin is marked as unverified, because no command checks who runs it.\n\n" +
-			"The command reads no plan. An ID that no plan has shows no links.\n\n" +
+			"The command reads no plan. It shows the links stored under the ID, even when no plan has that ID now.\n\n" +
 			linksTimeouts +
 			"It writes nothing. Exits 0 when it printed the history, including an empty one. Exits 1 on any failure.",
 		Args:         cobra.NoArgs,

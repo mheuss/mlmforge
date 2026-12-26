@@ -133,6 +133,12 @@ func TestReadBoardPlanChanged(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, got)
 
+	got, err = readBoardPlanChanged(boardEvent(t, EventTypeBoardChanged, 2, changedBoardPayload(), func(f map[string]any) {
+		f["joined"].(map[string]any)["sponsor_id"] = nil
+	}))
+	require.NoError(t, err)
+	require.Nil(t, got.Joined.SponsorID)
+
 	withStep := func(n int, key string, value any) func(map[string]any) {
 		return func(f map[string]any) { f["steps"].([]any)[n].(map[string]any)[key] = value }
 	}
@@ -152,6 +158,9 @@ func TestReadBoardPlanChanged(t *testing.T) {
 		"step 1 (split) has no new boards":                               withStep(1, "new_boards", []any{}),
 		`step 1 (split) names "N", which is nil or not a canonical UUID`: withStep(1, "new_boards", []any{map[string]any{"board_id": "N", "seq": 1, "user_ids": []any{}}}),
 		`step 1 (split) names "P", which is nil or not a canonical UUID`: withStep(1, "new_boards", []any{map[string]any{"board_id": numberedBoard(1), "seq": 1, "user_ids": []any{"P"}}}),
+		`joined names sponsor_id "S", which is nil or not a canonical UUID`: func(f map[string]any) {
+			f["joined"].(map[string]any)["sponsor_id"] = "S"
+		},
 		`step 0 (dissolve) names "D", which is nil or not a canonical UUID`: func(f map[string]any) {
 			f["steps"] = []any{map[string]any{"kind": "dissolve", "board_id": numberedBoard(1), "user_ids": []any{"D"}}}
 		},

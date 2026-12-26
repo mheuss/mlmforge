@@ -188,6 +188,8 @@ func readBoardPlanChanged(ev platform.Event) (BoardPlanChangedPayload, error) {
 		problem = errors.New("has no changed_at")
 	case len(p.Steps) == 0:
 		problem = errors.New("has no steps")
+	case p.Joined != nil && p.Joined.SponsorID != nil && !isCanonicalUUID(*p.Joined.SponsorID):
+		problem = fmt.Errorf("joined names sponsor_id %q, which is nil or not a canonical UUID", *p.Joined.SponsorID)
 	default:
 		if problem = checkBoardStepIDs(p.Steps); problem == nil {
 			problem = checkBoardChangeRecord(p.Operation, p.change())

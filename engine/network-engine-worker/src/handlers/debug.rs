@@ -2,10 +2,11 @@
 //!
 //! The module is compiled under `cfg(debug_assertions)`, so a release worker
 //! answers these operations as unknown.
+//! That attribute follows the compiler's debug-assertions setting, not the profile name.
 
 use crate::protocol::{Request, Response};
 
-/// Emit one real engine warning and answer ok.
+/// Emit one real warning and answer ok.
 ///
 /// Tests use it to prove that a warning reaches the caller as a signal.
 /// `load_plan` refuses every plan that once made the engine warn, so no

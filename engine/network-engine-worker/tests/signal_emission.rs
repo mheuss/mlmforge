@@ -10,11 +10,14 @@
 
 mod common;
 
+#[cfg(debug_assertions)]
 const TRACE_ID: &str = "0af7651916cd43dd8448eb211c80319c";
+#[cfg(debug_assertions)]
 const SPAN_ID: &str = "b7ad6b7169203331";
 
+#[cfg(debug_assertions)]
 #[test]
-fn engine_warning_surfaces_as_signal_with_trace_context() {
+fn worker_warning_surfaces_as_signal_with_trace_context() {
     let mut child = common::spawn_worker();
 
     let request = format!(
@@ -64,6 +67,26 @@ fn engine_warning_surfaces_as_signal_with_trace_context() {
     let response = response.expect("the response line was emitted");
     assert_eq!(response["id"], "warn");
     assert_eq!(response["ok"], true);
+    assert_eq!(response["result"], serde_json::json!({"emitted": true}));
+
+    drop(child.stdin.take());
+    child.wait().unwrap();
+}
+
+/// A release worker has no `debug_emit_warning`. CI tests the worker only in a
+/// debug build, so this runs only under `cargo test --release`.
+#[cfg(not(debug_assertions))]
+#[test]
+fn release_worker_answers_debug_emit_warning_as_unknown() {
+    let mut child = common::spawn_worker();
+
+    let resp = common::send_receive(
+        &mut child,
+        r#"{"id":"warn","op":"debug_emit_warning","params":null}"#,
+    );
+    let response: serde_json::Value = serde_json::from_str(&resp).expect("response is valid JSON");
+    assert_eq!(response["ok"], false, "response: {resp}");
+    assert_eq!(response["error"]["code"], "UNKNOWN_OP", "response: {resp}");
 
     drop(child.stdin.take());
     child.wait().unwrap();

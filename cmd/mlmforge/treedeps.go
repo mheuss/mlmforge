@@ -17,7 +17,7 @@ type treeDeps struct {
 	engine    networkengine.TreeRebuilder
 	locker    networkengine.TreeLocker
 	timeouts  *timeoutRecord
-	warn      io.Writer // gets the progress of a long replay
+	warn      io.Writer
 	release   func() error
 }
 
@@ -114,8 +114,7 @@ func openTreeReadDeps(ctx context.Context, dbURL, _ string) (*treeDeps, error) {
 	}, nil
 }
 
-// writer builds the writer a tree command runs. It prints the progress of a long
-// replay to warn.
+// writer returns a TreeWriter that prints the progress of a long replay to d.warn.
 func (d *treeDeps) writer() *networkengine.TreeWriter {
 	w := networkengine.NewTreeWriter(d.events, d.store, d.snapshots, d.engine, d.locker)
 	w.OnReplayProgress(func(p networkengine.ReplayProgress) { _, _ = fmt.Fprintln(d.warn, p) })

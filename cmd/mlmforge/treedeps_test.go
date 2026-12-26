@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
+	"os/signal"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
@@ -240,32 +242,42 @@ func (refusingEngine) ApplyChange(context.Context, string, []networkengine.Chang
 	return networkengine.ApplyChangeResult{}, errors.New("no change today")
 }
 
-func (refusingEngine) DropStructure(context.Context, string) (bool, error) { return true, nil }
+func TestTreeCmd_PrintsTheProgressOfALongReplay(t *testing.T) {
+	// The process's first signal registration must happen outside a synctest bubble.
+	_, stop := signal.NotifyContext(t.Context(), os.Interrupt)
+	defer stop()
 
-func TestWithTreeDeps_PrintsTheProgressOfALongReplay(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		tree, root := testTreeID(861), testUserID(1)
-		at := time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
-		events := platform.NewMemoryEventStore()
-		store := networkengine.NewMemoryTreeStore()
-		rootAdded := appendUnprojected(t, events, tree, 0, networkengine.EventTypeRootAdded, networkengine.RootAddedPayload{
-			TreeID: tree, UserID: root, SponsorID: root, TreeType: "unilevel", EnrolledAt: at,
+	tree, root, worker := testTreeID(861), testUserID(1), workerStub(t)
+	for name, args := range map[string][]string{
+		"load":  {"load", "--tree-id", tree, "--tree-type", "unilevel"},
+		"place": {"place", "--admin-id", testAdmin, "--tree-id", tree, "--user-id", testUserID(2), "--sponsor-id", root, "--parent-id", root},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				at := time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
+				events := platform.NewMemoryEventStore()
+				store := networkengine.NewMemoryTreeStore()
+				rootAdded := appendUnprojected(t, events, tree, 0, networkengine.EventTypeRootAdded, networkengine.RootAddedPayload{
+					TreeID: tree, UserID: root, SponsorID: root, TreeType: "unilevel", EnrolledAt: at,
+				})
+				require.NoError(t, store.ProjectInsert(t.Context(), networkengine.TreeNodeRow{
+					ID: rootAdded.ID, TreeID: tree, UserID: root, SponsorID: &root, EnrolledAt: at,
+				}, 1))
+				cmd := newTreeCmdOver(func(context.Context, string, string) (*treeDeps, error) {
+					return &treeDeps{events: slowReadEvents{events}, store: store, snapshots: networkengine.NewMemorySnapshotStore(),
+						engine: refusingEngine{}, locker: networkengine.NewMemoryTreeLocker(), release: func() error { return nil }}, nil
+				})
+				var stderr bytes.Buffer
+				cmd.SetOut(io.Discard)
+				cmd.SetErr(&stderr)
+				cmd.SilenceErrors = true
+				cmd.SetArgs(append(args, "--db-url", "postgres://x", "--worker", worker))
+
+				err := cmd.ExecuteContext(t.Context())
+
+				require.ErrorContains(t, err, "no change today")
+				require.Equal(t, "replaying tree "+tree+": reached version 0, target version 1\n", stderr.String())
+			})
 		})
-		require.NoError(t, store.ProjectInsert(t.Context(), networkengine.TreeNodeRow{
-			ID: rootAdded.ID, TreeID: tree, UserID: root, SponsorID: &root, EnrolledAt: at,
-		}, 1))
-		open := func(context.Context, string, string) (*treeDeps, error) {
-			return &treeDeps{events: slowReadEvents{events}, store: store, snapshots: networkengine.NewMemorySnapshotStore(),
-				engine: refusingEngine{}, locker: networkengine.NewMemoryTreeLocker(), release: func() error { return nil }}, nil
-		}
-		var warn bytes.Buffer
-
-		err := withTreeDeps(t.Context(), &warn, open, "db", "worker", func(ctx context.Context, d *treeDeps) error {
-			_, err := d.writer().Load(ctx, unilevelLoad(tree))
-			return err
-		})
-
-		require.ErrorContains(t, err, "no change today")
-		require.Equal(t, "replaying tree "+tree+": reached version 0, target version 1\n", warn.String())
-	})
+	}
 }

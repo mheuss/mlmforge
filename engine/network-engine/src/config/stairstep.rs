@@ -142,7 +142,8 @@ const BARE_MIN_OVERRIDE: &str = r#"min_override takes the tagged form {"type": "
 /// Deserialize is written by hand only to name the tagged form when it gets a
 /// bare number. Maps and lists go to `repr::MinOverride`, the derived form.
 /// Other types are refused here with the message the derived form gives.
-/// Its serde attributes must match the ones here, or the two forms drift.
+/// The serde attributes on `repr::MinOverride` must match the ones here, or
+/// the two forms drift.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MinOverride {

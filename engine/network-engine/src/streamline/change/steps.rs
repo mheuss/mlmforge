@@ -383,6 +383,9 @@ mod tests {
     use super::super::{MAX_STREAMS_OPENED_PER_CHANGE, StreamStep};
     use super::{StreamJournal, run_step};
     use crate::streamline::engine::StreamlineEngine;
+    use serde_json::json;
+    use std::collections::HashMap;
+    use uuid::Uuid;
 
     #[test]
     fn steps_build_streams_seats_owners_and_sponsors() {
@@ -427,6 +430,50 @@ mod tests {
             assert!(!engine.contains_member(u(leaver)), "leaver {leaver}");
             assert_sound(&engine);
         }
+    }
+
+    #[test]
+    fn a_stream_keeps_its_saved_form_after_people_leave() {
+        let mut engine = three_streams();
+        for steps in [
+            vec![
+                join(4, 1, Some(1)),
+                join(5, 1, None),
+                join(6, 1, None),
+                set_sponsor(&[3], None),
+            ],
+            vec![leave(2), close(&[3])],
+            vec![leave(5), join(7, 1, None)],
+        ] {
+            engine.apply_stream_change(&steps).unwrap();
+        }
+
+        let index: HashMap<Uuid, usize> =
+            HashMap::from([(u(1), 0), (u(3), 2), (u(4), 3), (u(6), 5), (u(7), 4)]);
+        let left = Uuid::nil();
+        assert_eq!(
+            snapshot(&engine)["streams"]["1"],
+            json!({
+                "id": 1,
+                "owner_id": u(1),
+                "frozen": false,
+                "created_at": 11,
+                "bottom": u(7),
+                "tree": {"arena": {
+                    "root": 0,
+                    "free_list": [1],
+                    "index": index,
+                    "nodes": [
+                        {"user_id": u(1), "parent": null, "children": [2], "sponsor": null, "sponsored": [2], "depth": 0, "enrolled_at": 11},
+                        {"user_id": left, "parent": null, "children": [], "sponsor": null, "sponsored": [], "depth": 0, "enrolled_at": 0},
+                        {"user_id": u(3), "parent": 0, "children": [3], "sponsor": 0, "sponsored": [3], "depth": 1, "enrolled_at": 103},
+                        {"user_id": u(4), "parent": 2, "children": [5], "sponsor": 2, "sponsored": [5], "depth": 2, "enrolled_at": 104},
+                        {"user_id": u(7), "parent": 5, "children": [], "sponsor": 5, "sponsored": [], "depth": 4, "enrolled_at": 107},
+                        {"user_id": u(6), "parent": 3, "children": [4], "sponsor": 3, "sponsored": [4], "depth": 3, "enrolled_at": 106}
+                    ]
+                }}
+            })
+        );
     }
 
     #[test]

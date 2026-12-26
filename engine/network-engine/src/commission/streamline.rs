@@ -371,6 +371,110 @@ mod tests {
     }
 
     #[test]
+    fn a_streamline_pays_the_same_after_people_leave_as_after_a_restore_or_a_fresh_build() {
+        use crate::streamline::change::StreamStep;
+
+        let join = |n: u8| StreamStep::Join {
+            user_id: test_uuid(n),
+            stream_id: 1,
+            sponsor_id: None,
+            enrolled_at: n as i64,
+        };
+        let leave = |n: u8| StreamStep::Leave {
+            user_id: test_uuid(n),
+        };
+        let built = |people: &[u8]| {
+            let mut engine = StreamlineEngine::without_settings();
+            let mut steps = vec![StreamStep::OpenStreams {
+                first_stream_id: 1,
+                count: 1,
+                owner_id: test_uuid(people[0]),
+                created_at: people[0] as i64,
+            }];
+            steps.extend(people[1..].iter().map(|&n| join(n)));
+            engine.apply_stream_change(&steps).unwrap();
+            engine
+        };
+        let ownerless = StreamStep::SetOwner {
+            stream_ids: vec![1],
+            owner_id: None,
+        };
+        let mut changed = built(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        for steps in [
+            vec![leave(1), ownerless.clone()],
+            vec![leave(4)],
+            vec![leave(8)],
+        ] {
+            changed.apply_stream_change(&steps).unwrap();
+        }
+        let saved = serde_json::to_string(&changed).unwrap();
+        let restored: StreamlineEngine = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.validate_restored(), Ok(()));
+        let mut fresh = built(&[2, 3, 5, 6, 7]);
+        fresh.apply_stream_change(&[ownerless]).unwrap();
+
+        let structure = make_structure(
+            vec![
+                level(1, "associate", d!(0.05)),
+                level(2, "associate", d!(0.04)),
+                level(3, "associate", d!(0.03)),
+            ],
+            2,
+        );
+        let mut plan = test_helpers::build_test_plan(
+            test_helpers::default_eligibility(),
+            crate::config::StructureConfig::Streamline(structure.clone()),
+            "test_streamline",
+        );
+        plan.ranks = vec![rank_def("associate", 1)];
+        let snapshots: HashMap<Uuid, DistributorSnapshot> = (1..=8)
+            .map(|n| (test_uuid(n), test_helpers::eligible_snapshot()))
+            .collect();
+        let volume: Vec<VolumeSource> = [2, 3, 5, 6, 7]
+            .into_iter()
+            .map(|n| VolumeSource {
+                source_id: test_uuid(n),
+                cv_amount: d!(100.0),
+            })
+            .collect();
+        let pay = |engine: &StreamlineEngine| {
+            calculate_streamline(
+                engine,
+                &plan,
+                &structure,
+                &snapshots,
+                &volume,
+                &crate::test_support::test_plan_identity(),
+            )
+            .unwrap()
+        };
+
+        let paid = pay(&changed);
+
+        let earnings: Vec<(Uuid, Uuid, u8)> = paid
+            .earnings
+            .iter()
+            .map(|e| (e.earner_id, e.source_id, e.level))
+            .collect();
+        let expected: Vec<(Uuid, Uuid, u8)> = [
+            (2, 3, 1),
+            (2, 5, 2),
+            (3, 5, 1),
+            (3, 6, 2),
+            (5, 6, 1),
+            (5, 7, 2),
+            (6, 7, 1),
+        ]
+        .into_iter()
+        .map(|(earner, source, level)| (test_uuid(earner), test_uuid(source), level))
+        .collect();
+        assert_eq!(earnings, expected);
+        let paid = serde_json::to_value(&paid).unwrap();
+        assert_eq!(serde_json::to_value(pay(&restored)).unwrap(), paid);
+        assert_eq!(serde_json::to_value(pay(&fresh)).unwrap(), paid);
+    }
+
+    #[test]
     fn every_streamline_walk_carries_its_stream_id() {
         let engine = make_engine(5);
         let levels = vec![

@@ -140,8 +140,9 @@ const BARE_MIN_OVERRIDE: &str = r#"min_override takes the tagged form {"type": "
 /// would compile and fail to round-trip.
 ///
 /// Deserialize is written by hand only to name the tagged form when it gets a
-/// bare number. Maps and lists go to `MinOverrideRepr`, the derived form.
+/// bare number. Maps and lists go to `repr::MinOverride`, the derived form.
 /// Other types are refused here with the message the derived form gives.
+/// Its serde attributes must match the ones here, or the two forms drift.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MinOverride {
@@ -149,25 +150,25 @@ pub enum MinOverride {
     Currency { value: AuthoredDec },
 }
 
-/// The derived Deserialize for [`MinOverride`]. The rename keeps its messages
-/// naming `MinOverride`.
-#[derive(Deserialize)]
-#[serde(
-    rename = "MinOverride",
-    tag = "type",
-    rename_all = "snake_case",
-    deny_unknown_fields
-)]
-enum MinOverrideRepr {
-    Rate { value: AuthoredDec },
-    Currency { value: AuthoredDec },
+/// The derived Deserialize for [`MinOverride`]. It keeps the type name
+/// `MinOverride`, because serde puts the type name in some messages.
+mod repr {
+    use crate::decimal::AuthoredDec;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+    pub(super) enum MinOverride {
+        Rate { value: AuthoredDec },
+        Currency { value: AuthoredDec },
+    }
 }
 
-impl From<MinOverrideRepr> for MinOverride {
-    fn from(repr: MinOverrideRepr) -> Self {
-        match repr {
-            MinOverrideRepr::Rate { value } => MinOverride::Rate { value },
-            MinOverrideRepr::Currency { value } => MinOverride::Currency { value },
+impl From<repr::MinOverride> for MinOverride {
+    fn from(derived: repr::MinOverride) -> Self {
+        match derived {
+            repr::MinOverride::Rate { value } => MinOverride::Rate { value },
+            repr::MinOverride::Currency { value } => MinOverride::Currency { value },
         }
     }
 }
@@ -193,12 +194,12 @@ impl<'de> serde::de::Visitor<'de> for MinOverrideVisitor {
             return Err(serde::de::Error::custom(BARE_MIN_OVERRIDE));
         }
         let replay = ReplayFirstKey { first, rest: map };
-        MinOverrideRepr::deserialize(serde::de::value::MapAccessDeserializer::new(replay))
+        repr::MinOverride::deserialize(serde::de::value::MapAccessDeserializer::new(replay))
             .map(Into::into)
     }
 
     fn visit_seq<A: serde::de::SeqAccess<'de>>(self, seq: A) -> Result<MinOverride, A::Error> {
-        MinOverrideRepr::deserialize(serde::de::value::SeqAccessDeserializer::new(seq))
+        repr::MinOverride::deserialize(serde::de::value::SeqAccessDeserializer::new(seq))
             .map(Into::into)
     }
 
@@ -552,6 +553,14 @@ mod tests {
         assert_refused(
             r#"["rate", {"value": 0.02}]"#,
             "expected field with custom name",
+        );
+        assert_refused(
+            r#"["rate"]"#,
+            "invalid length 0, expected struct variant MinOverride::Rate with 1 element",
+        );
+        assert_refused(
+            r#"["currency"]"#,
+            "invalid length 0, expected struct variant MinOverride::Currency with 1 element",
         );
     }
 

@@ -3726,6 +3726,7 @@ fn board_calculate_pays_from_the_plan_when_the_held_board_has_no_settings() {
             "structure": "held",
             "plan_structure_id": "5a000000-0000-4000-8000-000000000002",
             "cycle_events": [{
+                "structure_id": "held",
                 "board_id": "aaaaaaaa-0000-0000-0000-000000000001",
                 "cycled_member": ROOT, "new_boards": [],
                 "re_entry_board": null, "cycled_member_outcome": "finished"
@@ -3744,11 +3745,59 @@ fn board_calculate_pays_from_the_plan_when_the_held_board_has_no_settings() {
 }
 
 #[test]
+fn board_calculate_pays_nothing_when_one_cycle_is_from_another_structure() {
+    let mut worker = common::spawn_worker();
+    load_board_test_plan(&mut worker);
+    let mut pay = |structure_ids: &[&str]| {
+        let events: Vec<serde_json::Value> = structure_ids
+            .iter()
+            .map(|id| {
+                serde_json::json!({
+                    "structure_id": id,
+                    "board_id": "aaaaaaaa-0000-0000-0000-000000000001",
+                    "cycled_member": ROOT, "new_boards": [],
+                    "re_entry_board": null, "cycled_member_outcome": "finished"
+                })
+            })
+            .collect();
+        let request = serde_json::json!({
+            "id": "pay", "op": "board_calculate_commissions",
+            "params": {
+                "structure": BP_STRUCTURE,
+                "plan_structure_id": "5a000000-0000-4000-8000-000000000002",
+                "cycle_events": events
+            }
+        });
+        let resp = common::send_receive(&mut worker, &request.to_string());
+        serde_json::from_str::<serde_json::Value>(&resp).unwrap()
+    };
+
+    let mixed = pay(&[BP_STRUCTURE, "another", BP_STRUCTURE]);
+    let own = pay(&[BP_STRUCTURE, BP_STRUCTURE]);
+
+    assert_eq!(mixed["ok"], false, "{mixed}");
+    assert_eq!(
+        mixed["error"]["code"], "CYCLE_STRUCTURE_MISMATCH",
+        "{mixed}"
+    );
+    assert!(mixed.get("result").is_none(), "{mixed}");
+    let earnings = own["result"]["earnings"].as_array().expect("earnings");
+    assert_eq!(earnings.len(), 2, "{own}");
+    assert!(
+        earnings.iter().all(|e| e["dollar_amount"] == 500.0),
+        "{own}"
+    );
+
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
 fn board_calculate_writes_the_same_bytes_in_every_worker() {
     let events = (1..=4)
         .map(|i| {
             format!(
-                r#"{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-00000000000{i}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}"#
+                r#"{{"structure_id":"{BP_STRUCTURE}","board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-00000000000{i}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}"#
             )
         })
         .collect::<Vec<_>>()
@@ -3948,7 +3997,7 @@ fn board_calculate_ignores_request_scoped_config() {
     let events = (0..4)
         .map(|_| {
             format!(
-                r#"{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}"#,
+                r#"{{"structure_id":"{BP_STRUCTURE}","board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}"#,
                 ROOT
             )
         })
@@ -4032,8 +4081,8 @@ fn board_calculate_ignores_malformed_request_config() {
     // before changing this.
     let bogus = r#""config":42,"#;
     let request = format!(
-        r#"{{"id":"bp-bogus","op":"board_calculate_commissions","params":{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}],"period_cycle_counts":{{}}}}}}"#,
-        bogus, BP_STRUCTURE, ROOT
+        r#"{{"id":"bp-bogus","op":"board_calculate_commissions","params":{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{{"structure_id":"{}","board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}],"period_cycle_counts":{{}}}}}}"#,
+        bogus, BP_STRUCTURE, BP_STRUCTURE, ROOT
     );
     let resp = common::send_receive(&mut worker, &request);
     let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();

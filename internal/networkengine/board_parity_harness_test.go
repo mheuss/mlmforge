@@ -520,7 +520,11 @@ func (s *boardParitySide) pay() (BoardCommissionResultDTO, error) {
 	if err != nil {
 		return BoardCommissionResultDTO{}, err
 	}
-	pay, err := s.engine.CalculateBoardCommissions(context.Background(), structures, parityBoardStructure, CalculateBoardCommissionsRequest{CycleEvents: nonNilList(s.cycles)})
+	cycles := make([]SavedBoardCycle, 0, len(s.cycles))
+	for _, c := range s.cycles {
+		cycles = append(cycles, SavedBoardCycle{StructureID: uuid.MustParse(boardStructure), CycleEventDTO: c})
+	}
+	pay, err := s.engine.CalculateBoardCommissions(context.Background(), structures, parityBoardStructure, CalculateBoardCommissionsRequest{CycleEvents: cycles})
 	if err != nil {
 		return BoardCommissionResultDTO{}, err
 	}

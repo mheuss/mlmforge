@@ -177,6 +177,7 @@
 
 - A bare number for `min_override` is refused with a message that names the tagged form: `min_override takes the tagged form {"type": "rate" or "currency", "value": <number>}, not a bare number`. It used to say ``missing field `type` ``. Every other input keeps its message. A refusal parsed straight from a `min_override` container reports a column one earlier. A plan the worker parses gives the same position as before. (MLM-988)
 - The Go-integration mutation procedure in `docs/development/mutation-checks.md` tests the untouched copy and records its pass count before it mutates. It stops if that copy fails or the mutant does not build. Both runs pass `-count=1`. (MLM-999)
+- `board_calculate_commissions` requires `structure_id` on each `cycle_events` entry. When one is not the request's `structure`, the whole request is refused with `CYCLE_STRUCTURE_MISMATCH` and nothing is paid. `CalculateBoardCommissionsRequest.CycleEvents` takes `SavedBoardCycle`. The protocol number stays 33. Rebuild the worker. (MLM-1235)
 
 ### Fixed
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`

@@ -134,6 +134,10 @@ func TestBoardWriter_ARestartRestoresDissolve(t *testing.T) {
 	})...)
 }
 
+func TestBoardWriter_ARestartRestoresCycleOne(t *testing.T) {
+	require.Len(t, requireRestart(t, limitedBoards(), boardShape{2, 1}, allOf(append(joining(1, 2, 3, 4, 5), boardRequest{op: boardCycleOne})...)...).Cycles, 1)
+}
+
 func TestBoardWriter_AFullBoardAtTheLimitCyclesInTheNextChangeAfterARestart(t *testing.T) {
 	env := newCreatedBoards(t, limitedBoards())
 	fillABoardAtTheLimit(t, env)
@@ -150,7 +154,7 @@ func TestBoardWriter_AFullBoardAtTheLimitCyclesInTheNextChangeAfterARestart(t *t
 func TestBoardWriter_RandomHistoriesAreSavedAsTheEngineHoldsThem(t *testing.T) {
 	ctx, cycles := context.Background(), map[boardShape]int{}
 	for i, rules := range everyBoardSettings() {
-		// Each cascade limit meets every shape.
+		// The second term shifts the shape on each pass through the shapes.
 		shape := boardShapes[(i+i/len(boardShapes))%len(boardShapes)]
 		requests := 40 + 3*boardSeats(int(shape.width), int(shape.height))
 		t.Run(fmt.Sprintf("%dx%d %+v", shape.width, shape.height, rules), func(t *testing.T) {
@@ -190,7 +194,7 @@ func TestBoardWriter_RandomHistoriesAreSavedAsTheEngineHoldsThem(t *testing.T) {
 	}
 }
 
-// placeCompany stores the generator's people in writerTree, under person 1.
+// placeCompany stores the generator's people in the sponsor tree.
 func (g *boardGenerator) placeCompany(t *testing.T, env *boardEnv) {
 	t.Helper()
 	for i, person := range g.people {

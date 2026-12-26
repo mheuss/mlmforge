@@ -236,7 +236,6 @@ func TestInit_LogsToFile(t *testing.T) {
 	rec.SetSeverity(otellog.SeverityWarn)
 	otel.Logger("test").Emit(context.Background(), rec)
 
-	// Shutdown flushes the simple processor and closes the file.
 	require.NoError(t, shutdown(context.Background()))
 
 	data, err := os.ReadFile(path)

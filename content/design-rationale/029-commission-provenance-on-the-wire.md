@@ -315,7 +315,7 @@ The Go client counts again and refuses a result over either limit. By then the
 response line is already in memory. The check stops the client from building or
 using the result. It does not limit how much the client reads.
 
-### The engine must say which plan it used
+## The engine must say which plan it used
 
 `CommissionRun.PlanHash` is computed by the Go caller. It records what the
 caller believes was loaded.
@@ -340,7 +340,7 @@ An identity nobody checks is decoration.
 Without this, every decision in the walk is unverifiable no matter how
 carefully it is recorded, because the rule it was checked against is unknown.
 
-### Rank means "caused this payout"
+## Rank means "caused this payout"
 
 Rank is emitted where the calculator reads it. Level and generation walks read
 it, for rate table lookup, compression thresholds, and boundary detection.
@@ -370,7 +370,7 @@ calculators that have one.
 Binary's real gap is different. `binaryPairingDetail` cannot say which mode
 produced a row. That is closed by emitting mode discriminants, not a rank.
 
-### Breaking the shape now rather than later
+## Breaking the shape now rather than later
 
 Changing the result from an array to an object breaks five ops.
 [019](019-ndjson-protocol.md) is why that is the right time to do it. The wire

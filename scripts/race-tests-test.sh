@@ -179,15 +179,18 @@ active() {
   grep -v '^[[:space:]]*#' "$1" | sed -e ':a' -e '/\\$/{N;s/\\\n//;ta' -e '}'
 }
 
-# Whole lines, so an added argument, || true or a leading comment sign differs.
+# The whole step, so an added argument, || true or a condition on it differs.
 calls() {
-  active "$1" | grep -F 'race-tests.sh' | sed 's/^ *//'
+  active "$1" | grep -B2 -A1 -F 'race-tests.sh' | sed 's/^ *//'
 }
 
+step='- name: Test with the race detector
+id: test
+run: scripts/race-tests.sh'
 equal "ci.yml runs the rest, once" \
-  'run: scripts/race-tests.sh rest "$RUNNER_TEMP/gotest-race.json"' "$(calls "$ci")"
+  "$step rest \"\$RUNNER_TEMP/gotest-race.json\"" "$(calls "$ci")"
 equal "race-nightly.yml runs the slow tests, once" \
-  'run: scripts/race-tests.sh slow "$RUNNER_TEMP/gotest-race-slow.json"' "$(calls "$nightly")"
+  "$step slow \"\$RUNNER_TEMP/gotest-race-slow.json\"" "$(calls "$nightly")"
 equal "race-nightly.yml has a schedule" "1" \
   "$(active "$nightly" | grep -A1 -xF '  schedule:' | grep -cE '^    - cron: "[^"]+"$')"
 for wf in "$root"/.github/workflows/*; do

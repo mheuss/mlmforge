@@ -55,7 +55,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-049: Changing a streamline whole or not at all](#uc-net-049-changing-a-streamline-whole-or-not-at-all)
 - [UC-NET-050: Giving a plan structure a permanent identity](#uc-net-050-giving-a-plan-structure-a-permanent-identity)
 - [UC-NET-051: Planning a streamline change in Go](#uc-net-051-planning-a-streamline-change-in-go)
-- [UC-NET-053: Linking a plan structure to its saved tree](#uc-net-053-linking-a-plan-structure-to-its-saved-tree)
+- [UC-NET-053: Linking a plan structure to its saved structure](#uc-net-053-linking-a-plan-structure-to-its-saved-structure)
 - [UC-NET-054: Deciding what to do with volume carried on another tree](#uc-net-054-deciding-what-to-do-with-volume-carried-on-another-tree)
 - [UC-NET-055: Saving a streamline and its changes](#uc-net-055-saving-a-streamline-and-its-changes)
 - [UC-NET-056: Saving a new kind of structure](#uc-net-056-saving-a-new-kind-of-structure)
@@ -1835,14 +1835,14 @@ return engine.ApplyStreamChange(ctx, structure, steps, eventID)
 - An error with no `RefusedError` is a fault, not a mistake in the request.
 - Related: UC-NET-040, UC-NET-049, UC-NET-055.
 
-### UC-NET-053: Linking a plan structure to its saved tree
+### UC-NET-053: Linking a plan structure to its saved structure
 
 **Added:** Unreleased (MLM-774)
 **Files:** `internal/networkengine/structure_linker.go`, `internal/networkengine/structure_resolver.go`, `internal/networkengine/structure_link_store.go`, `migrations/000018_create_structure_links.up.sql`
 
-**Problem:** A plan says how each structure pays. It does not say which saved tree holds its people.
+**Problem:** A plan says how each structure pays. It does not say which saved tree or streamline holds its people.
 
-**Solution:** `StructureLinker` stores a link from a plan structure's ID to a saved tree's UUID, with a person and a reason. `StructureResolver` reads the links for a plan and returns the `ResolvedStructures` that the pay and rank calls take.
+**Solution:** `StructureLinker` stores a link from a plan structure's ID to the UUID of a saved tree or streamline, with a person and a reason. `StructureResolver` reads the links for a plan and returns the `ResolvedStructures` that the pay and rank calls take.
 
 **Usage:**
 ```go
@@ -1880,16 +1880,17 @@ return savePay(result) // the caller's own step
 **Notes:**
 - **A commission run never uses `Linked()`.** It can leave out a structure. A run that skips the missing entries pays the rest and reports no error. `RunInputs` takes only what `ForRun` returns.
 - A rerun passes `SavedIDs()` of the run store's `LastUses` to `ResolveRecorded`, to get the saved structures that the period's earlier runs used. "What A Commission Run Records" in `docs/development/network-engine.md` has every step.
-- The worker must already hold the plan and every tree a call reads. `Resolve` loads neither.
+- The worker must already hold the plan and every tree and streamline a call reads. `Resolve` loads none of them.
 - A rename keeps the link, because the plan structure's `id` stays. A structure with a new `id` has no link, even when it takes an old name.
 - Two plans that share an `id` share its link. Give a copied plan new IDs (UC-NET-050).
-- `Link` answers a repeat with the link that is there. It refuses another saved tree with a `*LinkExistsError`.
+- `Link` answers a repeat with the link that is there. It refuses another saved structure with a `*LinkExistsError`.
 - `ReplaceLink` needs the UUID it expects to replace. Read a `*LinkChangedError` before asking again. Someone else may have replaced the link.
 - The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure. UC-NET-054 covers carried volume.
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
-- `StructureLinker` cannot link streamlines or boards yet.
-- Related: UC-NET-050.
+- `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree or streamline has. The error names each stream it read.
+- `StructureLinker` cannot link boards yet. `ForRun` refuses a plan that has a board plan structure.
+- Related: UC-NET-050, UC-NET-055.
 
 ---
 
@@ -1981,7 +1982,8 @@ if result.ProjectionErr != nil {
 - `Reject` clears a last event that can never be applied. It refuses `streamline.created`.
 - Streamline events give no notices.
 - No command calls the writer yet.
-- Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-056.
+- To pay a saved streamline, link a plan structure to it (UC-NET-053).
+- Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-053, UC-NET-056.
 
 ---
 

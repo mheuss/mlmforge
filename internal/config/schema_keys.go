@@ -25,7 +25,14 @@ type keyLocator struct {
 	wanted map[string]map[string]bool
 	found  map[refusedSite][]string
 	seen   map[schemaVisit]bool
-	visits uint64
+	cost   walkCost
+}
+
+// walkCost counts the work one walk did.
+type walkCost struct {
+	visits      uint64
+	lookups     uint64
+	validations uint64
 }
 
 // refusedSite is one object that holds a refused key.
@@ -58,11 +65,9 @@ func newKeyLocator(refused []refusedKey) *keyLocator {
 
 // locate walks doc under sch and records where each refused key is held.
 //
-// It follows every branch of allOf, anyOf and oneOf, and both then and else,
-// whether or not that branch applied. A key can be placed in an object that
-// only a branch that did not apply would constrain. In the plan schema that
-// needs the same key, refused by the same propertyNames schema, in a second
-// object. The walk does not follow unevaluatedProperties, unevaluatedItems,
+// The walk goes only where the validator would report an error. It takes the
+// branch an if picks, and enters an anyOf or oneOf only when every branch
+// fails. It does not follow unevaluatedProperties, unevaluatedItems,
 // $dynamicRef or contains, which the plan schema does not use.
 func (l *keyLocator) locate(sch *jsonschema.Schema, doc any) *keyLocator {
 	l.walk(sch, doc, nil)
@@ -79,17 +84,33 @@ func (l *keyLocator) walk(s *jsonschema.Schema, v any, at []string) {
 		return
 	}
 	l.seen[visit] = true
-	l.visits++
+	l.cost.visits++
+	if stopsBeforeChildren(s, v) {
+		return
+	}
 
 	l.walk(s.Ref, v, at)
+	if s.Ref != nil && s.DraftVersion < 2019 {
+		return
+	}
 	l.walk(s.RecursiveRef, v, at)
-	for _, branches := range [][]*jsonschema.Schema{s.AllOf, s.AnyOf, s.OneOf} {
-		for _, b := range branches {
-			l.walk(b, v, at)
+	for _, b := range s.AllOf {
+		l.walk(b, v, at)
+	}
+	for _, branches := range [][]*jsonschema.Schema{s.AnyOf, s.OneOf} {
+		if l.noneMatch(branches, v) {
+			for _, b := range branches {
+				l.walk(b, v, at)
+			}
 		}
 	}
-	l.walk(s.Then, v, at)
-	l.walk(s.Else, v, at)
+	if s.If != nil {
+		if l.matches(s.If, v) {
+			l.walk(s.Then, v, at)
+		} else {
+			l.walk(s.Else, v, at)
+		}
+	}
 
 	switch x := v.(type) {
 	case map[string]any:
@@ -99,17 +120,52 @@ func (l *keyLocator) walk(s *jsonschema.Schema, v any, at []string) {
 	}
 }
 
-func (l *keyLocator) object(s *jsonschema.Schema, obj map[string]any, at []string, path string) {
-	if s.PropertyNames != nil {
-		url := s.PropertyNames.Location
-		for key := range l.wanted[url] {
-			if _, held := obj[key]; held {
-				l.found[refusedSite{url: url, key: key, path: path}] = slices.Clone(at)
-			}
+// stopsBeforeChildren reports whether the validator returns on v before it
+// checks anything inside it. A container under const or enum counts as a
+// stop, which can only leave a key unplaced.
+func stopsBeforeChildren(s *jsonschema.Schema, v any) bool {
+	if s.Bool != nil {
+		return true
+	}
+	var t string
+	switch v.(type) {
+	case map[string]any:
+		t = "object"
+	case []any:
+		t = "array"
+	default:
+		return false
+	}
+	if s.Types != nil && !s.Types.IsEmpty() && !slices.Contains(s.Types.ToStrings(), t) {
+		return true
+	}
+	return s.Const != nil || s.Enum != nil
+}
+
+func (l *keyLocator) matches(s *jsonschema.Schema, v any) bool {
+	l.cost.validations++
+	return s.Validate(v) == nil
+}
+
+// noneMatch reports whether v fails every branch. Only then does the validator
+// report errors from inside the branches.
+func (l *keyLocator) noneMatch(branches []*jsonschema.Schema, v any) bool {
+	for _, b := range branches {
+		if l.matches(b, v) {
+			return false
 		}
 	}
-	for _, dep := range s.DependentSchemas {
-		l.walk(dep, obj, at)
+	return true
+}
+
+func (l *keyLocator) object(s *jsonschema.Schema, obj map[string]any, at []string, path string) {
+	if s.PropertyNames != nil {
+		l.placeKeys(s.PropertyNames.Location, obj, at, path)
+	}
+	for name, dep := range s.DependentSchemas {
+		if _, held := obj[name]; held {
+			l.walk(dep, obj, at)
+		}
 	}
 	for key, child := range obj {
 		next := append(slices.Clip(at), key)
@@ -126,6 +182,30 @@ func (l *keyLocator) object(s *jsonschema.Schema, obj map[string]any, at []strin
 		}
 		if extra, ok := s.AdditionalProperties.(*jsonschema.Schema); ok && !matched {
 			l.walk(extra, child, next)
+		}
+	}
+}
+
+// placeKeys records each wanted key for url that obj holds. It looks keys up
+// from the smaller set, so many tables with a bad key each stay linear.
+func (l *keyLocator) placeKeys(url string, obj map[string]any, at []string, path string) {
+	wanted := l.wanted[url]
+	place := func(key string) {
+		l.found[refusedSite{url: url, key: key, path: path}] = slices.Clone(at)
+	}
+	if len(wanted) <= len(obj) {
+		for key := range wanted {
+			l.cost.lookups++
+			if _, held := obj[key]; held {
+				place(key)
+			}
+		}
+		return
+	}
+	for key := range obj {
+		l.cost.lookups++
+		if wanted[key] {
+			place(key)
 		}
 	}
 }
@@ -154,11 +234,14 @@ func (l *keyLocator) array(s *jsonschema.Schema, items []any, at []string) {
 
 // keyFindings turns refused keys into findings, one for each object that holds
 // the key. A key no walk placed keeps an empty location, as the library gave it.
-func keyFindings(refused []refusedKey, sch *jsonschema.Schema, doc any) []schemaFinding {
+// Two rules that refuse the same key in the same object with the same message
+// give one finding.
+func keyFindings(refused []refusedKey, sch *jsonschema.Schema, doc any) ([]schemaFinding, walkCost) {
 	if len(refused) == 0 {
-		return nil
+		return nil, walkCost{}
 	}
-	found := newKeyLocator(refused).locate(sch, doc).found
+	l := newKeyLocator(refused).locate(sch, doc)
+	found := l.found
 	byKey := map[refusedKey][][]string{}
 	for site, at := range found {
 		k := refusedKey{url: site.url, key: site.key}
@@ -166,20 +249,25 @@ func keyFindings(refused []refusedKey, sch *jsonschema.Schema, doc any) []schema
 	}
 
 	var findings []schemaFinding
-	done := map[refusedKey]bool{}
-	for _, r := range refused {
-		if done[r] {
-			continue
+	type placedError struct{ path, message string }
+	done := map[placedError]bool{}
+	add := func(at []string, message string) {
+		once := placedError{path: buildInstancePath(at), message: message}
+		if done[once] {
+			return
 		}
-		done[r] = true
+		done[once] = true
+		findings = append(findings, schemaFinding{location: at, messages: []string{message}})
+	}
+	for _, r := range refused {
 		paths := byKey[refusedKey{url: r.url, key: r.key}]
 		if len(paths) == 0 {
-			findings = append(findings, schemaFinding{messages: []string{r.message}})
+			add(nil, r.message)
 			continue
 		}
 		for _, at := range paths {
-			findings = append(findings, schemaFinding{location: at, messages: []string{r.message}})
+			add(at, r.message)
 		}
 	}
-	return findings
+	return findings, l.cost
 }

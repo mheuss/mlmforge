@@ -77,7 +77,8 @@ func flattenValidationErrors(root *jsonschema.ValidationError, doc any, sch *jso
 	var findings []schemaFinding
 	var refused []refusedKey
 	collectLeafErrors(root, doc, &findings, &refused)
-	findings = append(findings, keyFindings(refused, sch, doc)...)
+	placed, _ := keyFindings(refused, sch, doc)
+	findings = append(findings, placed...)
 	// Without this sort, the order changes between runs.
 	slices.SortFunc(findings, func(a, b schemaFinding) int {
 		return cmp.Or(

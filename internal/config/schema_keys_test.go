@@ -115,15 +115,15 @@ func TestManyBadLevelKeysCostOneWalk(t *testing.T) {
 		var refused []refusedKey
 		collectLeafErrors(verr, doc, &findings, &refused)
 		require.Len(t, refused, n)
-		return newKeyLocator(refused).locate(p.schema, doc).visits
+		_, cost := keyFindings(refused, p.schema, doc)
+		return cost.visits
 	}
 
 	one, many := visitsFor(1), visitsFor(2000)
 
 	// A walk per key would cost about 2000 walks of the whole plan. One walk
-	// for all keys adds only the visits to the table's 2000 new entries.
-	assert.Less(t, many, one+uint64(20*2000), "one walk: %d visits; 2000 keys: %d visits", one, many)
-	assert.Less(t, many, 20*one, "one walk: %d visits; 2000 keys: %d visits", one, many)
+	// for all keys adds at most two visits for each of the table's new entries.
+	assert.LessOrEqual(t, many-one, uint64(2*2000), "one walk: %d visits; 2000 keys: %d visits", one, many)
 }
 
 func TestBadLevelKeysKeepTheErrorCap(t *testing.T) {
@@ -205,4 +205,150 @@ func TestASchemaThatRefersToItselfEndsTheWalk(t *testing.T) {
 		Message:  `"x1" does not match pattern ^[0-9]+$`,
 		Severity: SeverityError,
 	}}, errs)
+}
+
+// keyPaths returns the path of each refused-key error, in order.
+func keyPaths(errs []ValidationError) []string {
+	var paths []string
+	for _, e := range badKeyErrors(errs) {
+		paths = append(paths, e.Path)
+	}
+	return paths
+}
+
+func TestABinaryStructureHoldingARateTableGetsNoKeyError(t *testing.T) {
+	// The schema applies UnilevelCommission only when type is unilevel. The
+	// binary structure's rate_table is never checked against RateTable.
+	doc := string(twoStructures(t, "          x1: 0.01\n", "          x1: 0.01\n"))
+	i := strings.Index(doc, "name: Secondary")
+	doc = doc[:i] + strings.Replace(doc[i:], "type: unilevel", "type: binary", 1)
+
+	_, errs := loadPlan(t, []byte(doc))
+
+	assert.Equal(t, []string{"/structures/0/commission/rate_table/Associate"}, keyPaths(errs))
+}
+
+func TestAnInfinityRateTableUnderTwoKeyRulesGivesOneFinding(t *testing.T) {
+	// decreasing_rates carries a propertyNames rule in its oneOf and another in
+	// the rate_mode then. Both refuse x1 with the same message.
+	doc := replaceInYAML(t, readFixture(t, "valid/full-unilevel.yaml"),
+		"    flat_rate: 0.02\n    decreasing_rates: null\n    rate_mode: flat\n",
+		"    flat_rate: null\n    decreasing_rates:\n      \"1\": 0.01\n      x1: 0.01\n    rate_mode: decreasing\n")
+
+	_, errs := loadPlan(t, doc)
+
+	assert.Equal(t, []string{"/bonuses/infinity/decreasing_rates"}, keyPaths(errs))
+}
+
+// levelsOrRanks is a schema whose rate field takes a level map or a rank table.
+// The level map refuses "Associate" as a key. The rank table accepts it.
+const levelsOrRanks = `{
+	"$defs": {
+		"Levels": {"type": "object", "propertyNames": {"pattern": "^[0-9]+$"}},
+		"Ranks": {"type": "object", "properties": {"Associate": {}}, "additionalProperties": false}
+	},
+	"properties": {
+		"rate": {"%s": [{"$ref": "#/$defs/Levels"}, {"$ref": "#/$defs/Ranks"}]},
+		"levels": {"$ref": "#/$defs/Levels"}
+	}
+}`
+
+func TestABranchThatPassedPlacesNoKey(t *testing.T) {
+	for _, keyword := range []string{"oneOf", "anyOf"} {
+		t.Run(keyword, func(t *testing.T) {
+			sch := compileSchema(t, fmt.Sprintf(levelsOrRanks, keyword))
+
+			errs := schemaErrors(t, sch, `{"rate": {"Associate": 1}, "levels": {"Associate": 1}}`)
+
+			assert.Equal(t, []string{"/levels"}, keyPaths(errs))
+		})
+	}
+}
+
+func TestABranchThatFailedStillPlacesItsKey(t *testing.T) {
+	sch := compileSchema(t, fmt.Sprintf(levelsOrRanks, "oneOf"))
+
+	errs := schemaErrors(t, sch, `{"rate": {"Associate": 1, "Builder": 1}}`)
+
+	assert.Equal(t, []string{"/rate", "/rate"}, keyPaths(errs))
+}
+
+func TestTheWalkStopsWhereTheValidatorStops(t *testing.T) {
+	cases := map[string]string{
+		"a failed type":                 `{"type": "array", "allOf": [{"$ref": "#/$defs/Levels"}]}`,
+		"a failed const":                `{"const": {"1": 1}, "allOf": [{"$ref": "#/$defs/Levels"}]}`,
+		"a dependent schema not in use": `{"dependentSchemas": {"absent": {"$ref": "#/$defs/Levels"}}}`,
+	}
+	for name, held := range cases {
+		t.Run(name, func(t *testing.T) {
+			sch := compileSchema(t, `{
+				"$defs": {"Levels": {"type": "object", "propertyNames": {"pattern": "^[0-9]+$"}}},
+				"properties": {"held": `+held+`, "levels": {"$ref": "#/$defs/Levels"}}
+			}`)
+
+			errs := schemaErrors(t, sch, `{"held": {"x1": 1}, "levels": {"x1": 1}}`)
+
+			assert.Equal(t, []string{"/levels"}, keyPaths(errs))
+		})
+	}
+}
+
+func TestManyTablesEachWithTheirOwnBadKeyCostLinearLookups(t *testing.T) {
+	p, err := NewPipeline(schemaPath(t))
+	require.NoError(t, err)
+	costFor := func(n int) walkCost {
+		var ranks strings.Builder
+		for i := range n {
+			fmt.Fprintf(&ranks, "        R%d:\n          x%d: 0.01\n", i, i)
+		}
+		doc, convErrs := yamlNodeToJSON(yamlRoot(t, replaceInYAML(t, readFixture(t, "valid/minimal-unilevel.yaml"), "      rate_table:\n", "      rate_table:\n"+ranks.String())))
+		require.Empty(t, convErrs)
+		verr, ok := p.schema.Validate(doc).(*jsonschema.ValidationError)
+		require.True(t, ok)
+		var findings []schemaFinding
+		var refused []refusedKey
+		collectLeafErrors(verr, doc, &findings, &refused)
+		require.Len(t, refused, n)
+		_, cost := keyFindings(refused, p.schema, doc)
+		return cost
+	}
+
+	one, many := costFor(1), costFor(2000)
+
+	// A lookup of every bad key in every table would cost 2000 * 2000.
+	assert.Less(t, many.lookups, one.lookups+uint64(4*2000), "1 table: %d lookups; 2000 tables: %d lookups", one.lookups, many.lookups)
+}
+
+func TestNestedOneOfsValidateEachBranchOnce(t *testing.T) {
+	// Each level is a oneOf of a level map that holds the next level and a
+	// rank table. The bad key at the bottom fails every branch on the way down.
+	const depth = 8
+	inner := `{"$ref": "#/$defs/Levels"}`
+	for range depth {
+		inner = `{"oneOf": [{"type": "object", "properties": {"1": ` + inner + `}}, {"$ref": "#/$defs/Ranks"}]}`
+	}
+	sch := compileSchema(t, `{
+		"$defs": {
+			"Levels": {"type": "object", "propertyNames": {"pattern": "^[0-9]+$"}},
+			"Ranks": {"type": "object", "properties": {"Associate": {}}, "additionalProperties": false}
+		},
+		"properties": {"t": `+inner+`}
+	}`)
+	docText := `{"x1": 1}`
+	for range depth {
+		docText = `{"1": ` + docText + `}`
+	}
+	doc, err := jsonschema.UnmarshalJSON(strings.NewReader(`{"t": ` + docText + `}`))
+	require.NoError(t, err)
+	verr, ok := sch.Validate(doc).(*jsonschema.ValidationError)
+	require.True(t, ok)
+	var findings []schemaFinding
+	var refused []refusedKey
+	collectLeafErrors(verr, doc, &findings, &refused)
+
+	placed, cost := keyFindings(refused, sch, doc)
+
+	require.Len(t, placed, 1)
+	assert.Len(t, placed[0].location, depth+1)
+	assert.Equal(t, uint64(2*depth), cost.validations, "one Validate call per oneOf branch")
 }

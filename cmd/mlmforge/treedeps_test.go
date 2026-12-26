@@ -9,7 +9,10 @@ import (
 	"io/fs"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/mlmforge/mlmforge/internal/networkengine"
 	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/stretchr/testify/require"
 )
@@ -220,4 +223,49 @@ func TestWithTreeDeps_PassesTheResolvedArgumentsToTheOpener(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "postgres://x", gotURL)
 	require.Equal(t, "/bin/worker", gotWorker)
+}
+
+// slowReadEvents takes ten seconds to read a page of a stream.
+type slowReadEvents struct{ platform.EventStore }
+
+func (e slowReadEvents) ReadStream(ctx context.Context, stream string, from, limit int64) ([]platform.Event, error) {
+	time.Sleep(10 * time.Second)
+	return e.EventStore.ReadStream(ctx, stream, from, limit)
+}
+
+// refusingEngine refuses every change.
+type refusingEngine struct{ createOnlyEngine }
+
+func (refusingEngine) ApplyChange(context.Context, string, []networkengine.ChangeStep, string) (networkengine.ApplyChangeResult, error) {
+	return networkengine.ApplyChangeResult{}, errors.New("no change today")
+}
+
+func (refusingEngine) DropStructure(context.Context, string) (bool, error) { return true, nil }
+
+func TestWithTreeDeps_PrintsTheProgressOfALongReplay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tree, root := testTreeID(861), testUserID(1)
+		at := time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
+		events := platform.NewMemoryEventStore()
+		store := networkengine.NewMemoryTreeStore()
+		rootAdded := appendUnprojected(t, events, tree, 0, networkengine.EventTypeRootAdded, networkengine.RootAddedPayload{
+			TreeID: tree, UserID: root, SponsorID: root, TreeType: "unilevel", EnrolledAt: at,
+		})
+		require.NoError(t, store.ProjectInsert(t.Context(), networkengine.TreeNodeRow{
+			ID: rootAdded.ID, TreeID: tree, UserID: root, SponsorID: &root, EnrolledAt: at,
+		}, 1))
+		open := func(context.Context, string, string) (*treeDeps, error) {
+			return &treeDeps{events: slowReadEvents{events}, store: store, snapshots: networkengine.NewMemorySnapshotStore(),
+				engine: refusingEngine{}, locker: networkengine.NewMemoryTreeLocker(), release: func() error { return nil }}, nil
+		}
+		var warn bytes.Buffer
+
+		err := withTreeDeps(t.Context(), &warn, open, "db", "worker", func(ctx context.Context, d *treeDeps) error {
+			_, err := d.writer().Load(ctx, unilevelLoad(tree))
+			return err
+		})
+
+		require.ErrorContains(t, err, "no change today")
+		require.Equal(t, "replaying tree "+tree+": reached version 0, target version 1\n", warn.String())
+	})
 }

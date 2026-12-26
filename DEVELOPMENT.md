@@ -341,6 +341,8 @@ Full document: [`content/design-rationale/020-tree-topology-separation.md`](cont
 
 Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 
+Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events are the source of truth. The `streamlines`, `streamline_streams`, `streamline_seats` and `streamline_members` tables (migration 000020) and the engine are projections of them. A streamline's writer calls the engine itself. It has no consumer.
+
 **Context:** Tree topology lives in the Rust engine's in-memory arena at runtime. The engine is ephemeral. Without persistence, tree state is lost on restart and invisible to reporting tools.
 
 **Decision:** Tree mutations are events appended to the EventStore (extends ADR-003). A synchronous in-process consumer projects each event into two targets: a PostgreSQL adjacency table (the read model for reporting and admin tools) and the Rust engine (the runtime authority). The EventStore is the single source of truth. The adjacency table and engine are derived projections that can be rebuilt from events.

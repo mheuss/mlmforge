@@ -1272,7 +1272,7 @@ What `WriteResult` carries:
 
 ### The core that writers share
 
-`TreeWriter` embeds `writerCore`, which holds the parts of a write that any event-sourced structure needs. A `structureKind` supplies the rest. `treeKind` is the tree's.
+`TreeWriter` and `StreamlineWriter` embed `writerCore`, which holds the parts of a write that any event-sourced structure needs. A `structureKind` supplies the rest. `treeKind` is the tree's. `streamlineKind` is the streamline's.
 
 | The core does | The kind supplies |
 |---|---|
@@ -1287,11 +1287,18 @@ What `WriteResult` carries:
 To add a kind:
 
 1. Write its `kindFacts`, its `structureKind` and its `replayKind`.
-2. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. Another kind may accept it.
-3. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `supportedTreeTypes`. That list also decides what a tree may be. Give the store a list of its own.
+2. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. A streamline accepts one, because everyone can leave it.
+3. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `snapshotTypes`. The shared snapshot suite stores one snapshot of each type. Add the new type there too.
 4. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
 5. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
-6. Expect the lockers' errors and the memory snapshot store's errors to say "tree". Their text is the same for every kind.
+6. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. A snapshot and a lock are found by ID alone, so two kinds with one ID would share them.
+7. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
+
+A write's `plan` can find that nothing has to change. It then returns `errNothingToChange`. The core appends nothing and sets `Unchanged` on the result.
+
+The core refuses a write that has neither a `plan` nor a check from `build`. A write that needs no check returns one that always passes.
+
+The lockers and the memory snapshot store say "structure" in their errors, whatever the kind.
 
 Some shared errors keep tree names, such as `TreeLockWaitError` and its `TreeID` field. Each of those has a private noun. `TestWriterCore_NamesNoTreeInItsStrings` fails when the core builds one without it.
 
@@ -1346,7 +1353,7 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 
 ## Streamline Rules Live In Go
 
-Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The planner needs an engine structure that holds none. Create that structure with `CreateEmptyStreamline`. Nothing saves the settings yet.
+Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The planner needs an engine structure that holds none. Create that structure with `CreateEmptyStreamline`. The first event of a saved streamline records its settings.
 
 `resolveStreamlinePolicy` returns the rules for those settings. `streamlinePlanner` turns a join, a removal or an allowance change into steps. It reads at most one view and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
 
@@ -1372,6 +1379,32 @@ A frozen stream is withheld only from its owner. The owner cannot recruit into i
 `maxStreamAllowance` is a business limit. The engine has a separate guard on how many streams one change set opens. `stream_change_limits.json` holds the guard. A Rust test compares it with the engine. A Go test fails when the limit is above it.
 
 The `TestStreamlineParity_*` tests compare the policy with the engine's old streamline ops. The two differ on purpose in a few places. For example, only the old ops accept a first join that names a sponsor. The harness holds each of those as an exact expectation. Most of their coverage comes from random requests. They can miss a rare case. Add a fixed parity test for each rule you change. The parity tests go when the old ops go.
+
+### Saving a streamline
+
+`StreamlineWriter` saves a streamline through the shared core (MLM-1234). It has `Create`, `Join`, `Remove`, `SetAllowance`, `Load` and `Reject`. The planner decides each change under the lock, after the streamline is loaded.
+
+| Event | What it holds | Can be rejected |
+|---|---|---|
+| `streamline.created` | The settings. It is always version 1 | No |
+| `streamline.changed` | The steps, the policy that planned them, and the request | Yes |
+| `streamline.event_rejected` | The event it rejects | No |
+
+- Replay applies the steps. It reads neither the policy nor the request, so an old streamline does not change when the rules do.
+- `changed_at` in a `streamline.changed` payload is when the change takes effect. For a join that is its enrollment time, which can be in the past. The event's own timestamp says when it was saved.
+- A refused join is saved only when its code is `sponsor_not_in_streamline`. It goes on the `streamline_refusal-<id>` stream as a `streamline.join_refused` event. That event's ID is the request ID, so a retry with the same ID saves it once.
+- A `streamline.changed` payload over the event store's size limit is refused before the append. Nothing changes.
+- A step's time must be in the years 0 to 9999. An event with any other step time is refused when it is read, and `Reject` can clear it.
+- The engine applies a change before the tables do. The tables then get it on a context that outlives the caller's.
+
+Four tables hold what a streamline looks like now: `streamlines`, `streamline_streams`, `streamline_seats` and `streamline_members` (migration 000020).
+
+- A seat or a member who leaves keeps their row, with `left_version` set. A closed stream keeps its row, with `closed_version` set.
+- `(seated_version, seated_step)` orders a stream from the top down. No row changes when somebody above leaves.
+- The tables have no foreign keys. Projection is the only thing that writes them. Every load compares all of a streamline's active rows with the engine's copy.
+- One change can seat a person, remove them and seat them again. Their second member row then takes the place of the first, because both have the same `joined_version`.
+
+`TestMeasureStreamline` times the commands whose cost grows with a streamline's length. Build the debug and release workers first. Set `MLMFORGE_MEASURE_STREAMLINE` to a number of people, 40 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. The shared test container turns `fsync` off, so a write there never waits for the disk.
 
 ### Streamline refusal codes
 

@@ -60,8 +60,8 @@ type BoardStore interface {
 	// projected version. It changes nothing when that version is already projected.
 	ProjectRejection(ctx context.Context, structureID string, eventVersion int64) error
 
-	// SavedCycles returns the cycles with a change time from from up to, but not
-	// including, to. They are in the order they happened.
+	// SavedCycles returns the cycles whose change time is at or after from and
+	// before to, in the order they happened.
 	SavedCycles(ctx context.Context, structureID string, from, to time.Time) ([]SavedBoardCycle, error)
 
 	// SponsorLines returns the lines of a board plan's people in their sponsor tree, for one change.

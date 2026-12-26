@@ -184,12 +184,12 @@ func (w *BoardWriter) existing(ctx context.Context, structureID string) (uuid.UU
 }
 
 // SavedCycles returns the cycles a board plan saved at or after from and before
-// to, in the order they happened. It refuses a to that has not passed, and a
-// board plan whose stored rows are not level with its events.
+// to, in the order they happened. It refuses a to later than the current whole
+// second, and a board plan whose stored rows are not level with its events.
 func (w *BoardWriter) SavedCycles(ctx context.Context, structureID string, from, to time.Time) (cycles []SavedBoardCycle, err error) {
 	if !from.Before(to) {
-		return nil, fmt.Errorf("read the cycles of board plan %s: the start %s is not before the end %s",
-			structureID, from.Format(time.RFC3339), to.Format(time.RFC3339))
+		return nil, refusedAs(RefusalInvalidRequest, fmt.Errorf("read the cycles of board plan %s: the start %s is not before the end %s",
+			structureID, from.Format(time.RFC3339Nano), to.Format(time.RFC3339Nano)))
 	}
 	parsed, _, err := w.existing(ctx, structureID)
 	if err != nil {
@@ -202,7 +202,7 @@ func (w *BoardWriter) SavedCycles(ctx context.Context, structureID string, from,
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	// A later change is stamped with the whole second, so a part of a second could let one in.
+	// Keep this to the whole second. A finer clock could accept an end that a later change falls before.
 	if now := w.wholeSecond(); to.After(now) {
 		return nil, refusedAs(RefusalPeriodNotEnded, fmt.Errorf("read the cycles of board plan %s: the end %s is later than the writer's clock, which reads %s to the second; no cycles were read",
 			id, to.Format(time.RFC3339Nano), now.Format(time.RFC3339)))
@@ -212,9 +212,13 @@ func (w *BoardWriter) SavedCycles(ctx context.Context, structureID string, from,
 	if err != nil {
 		return nil, fmt.Errorf("read the last event of stream %s: %w", stream, err)
 	}
-	projected, _, err := w.store.ProjectedVersion(ctx, id)
+	projected, found, err := w.store.ProjectedVersion(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("read the projected version of board plan %s: %w", id, err)
+	}
+	if !found {
+		return nil, fmt.Errorf("board plan %s has no board_plans row, and stream %s ends at version %d; no cycles were read",
+			id, stream, last.Version)
 	}
 	if projected != last.Version {
 		return nil, fmt.Errorf("board plan %s has projected version %d, and stream %s ends at version %d; no cycles were read",

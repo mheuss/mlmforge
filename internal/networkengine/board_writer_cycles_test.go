@@ -108,12 +108,23 @@ func TestBoardWriter_SavedCyclesRefusesRowsBehindTheEvents(t *testing.T) {
 	require.Empty(t, cycles)
 }
 
+func TestBoardWriter_SavedCyclesRefusesABoardPlanWithNoRow(t *testing.T) {
+	env := newEmptyBoardEnv(t)
+	env.saveBoardEvent(t, EventTypeBoardCreated, createdBoardPayload())
+
+	_, err := env.writerAt(t, writeTime.Add(time.Hour)).SavedCycles(context.Background(), boardStructure, writeTime, writeTime.Add(time.Hour))
+
+	require.EqualError(t, err, "board plan "+boardStructure+" has no board_plans row, and stream "+BoardStreamName(boardStructure)+
+		" ends at version 1; no cycles were read")
+}
+
 func TestBoardWriter_SavedCyclesRefusesARequestItCannotAnswer(t *testing.T) {
 	ctx, w := context.Background(), newCreatedBoards(t, bottomBoards()).writer(t)
-	for name, end := range map[string]time.Time{"no time": writeTime, "an end before the start": writeTime.Add(-time.Hour)} {
+	for name, end := range map[string]time.Time{"no time": writeTime, "an end before the start": writeTime.Add(-time.Millisecond)} {
 		_, err := w.SavedCycles(ctx, boardStructure, writeTime, end)
-		require.EqualError(t, err, "read the cycles of board plan "+boardStructure+": the start "+writeTime.Format(time.RFC3339)+
-			" is not before the end "+end.Format(time.RFC3339), name)
+		requireCode(t, err, RefusalInvalidRequest)
+		require.EqualError(t, err, "read the cycles of board plan "+boardStructure+": the start "+writeTime.Format(time.RFC3339Nano)+
+			" is not before the end "+end.Format(time.RFC3339Nano), name)
 	}
 	_, err := w.SavedCycles(ctx, otherBoardStructure, writeTime, writeTime.Add(time.Hour))
 	requireCode(t, err, RefusalBoardPlanNotFound)

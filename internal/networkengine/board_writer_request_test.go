@@ -120,7 +120,7 @@ func TestBoardWriter_CreateRefusesAnIDOrATreeItCannotUse(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			events := platform.NewMemoryEventStore()
-			// The other write lands while this one waits for the lock.
+			// Each case's save runs as this write takes the lock.
 			locker := lockAfter{NewMemoryTreeLocker(), func() { tc.save(t, events) }}
 
 			res, err := NewBoardWriter(events, nil, NewMemorySnapshotStore(), nil, locker).Create(ctx, createBoards(t, bottomBoards(), boardShape{2, 1}))

@@ -2,18 +2,20 @@ package networkengine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/stretchr/testify/require"
 )
 
-// salesBoardID is the board plan structure in the config package's test plan.
+// salesBoardID is the ID of the board plan structure these tests use.
 const salesBoardID config.PlanStructureID = "5a000000-0000-4000-8000-000000000002"
 
 // letteredUser has letters in their ID, so its upper case differs.
@@ -81,7 +83,7 @@ func createBoards(t *testing.T, rules BoardSettings, shape boardShape) CreateBoa
 		PlanStructureID: salesBoardID, Actor: testActor, Reason: testReason}
 }
 
-// loadBoardPlanWith loads the config package's board plan with rules, on boards of this shape.
+// loadBoardPlanWith loads a board plan with rules, on boards of this shape.
 func loadBoardPlanWith(t *testing.T, rules BoardSettings, shape boardShape) *config.CompensationPlan {
 	t.Helper()
 	raw, err := os.ReadFile("../config/testdata/valid/board-plan.yaml")
@@ -101,7 +103,7 @@ func loadBoardPlanWith(t *testing.T, rules BoardSettings, shape boardShape) *con
 	return plan
 }
 
-// writer builds a writer over a fresh worker. Its clock reads writeTime.
+// writer builds a writer over a fresh worker. Its clock is fixed.
 func (e *boardEnv) writer(t *testing.T) *BoardWriter {
 	t.Helper()
 	var engine BoardPlanEngine = e.engine(t)
@@ -138,4 +140,60 @@ func (e *boardEnv) saveBoardEvent(t *testing.T, eventType string, payload any) p
 	}
 	require.NoError(t, e.events.Append(ctx, stream, version, []platform.NewEvent{event}))
 	return lastEvent(t, e.events, stream)
+}
+
+// askBoards runs r through w, with a request ID no other request has.
+func askBoards(w *BoardWriter, r boardRequest) (BoardWriteResult, error) {
+	ctx, actor := context.Background(), testActor
+	actor.RequestID = uuid.NewString()
+	if r.at != 0 {
+		w.now = func() time.Time { return time.Unix(r.at, 0) }
+	}
+	switch r.op {
+	case boardJoin:
+		return w.Join(ctx, BoardJoinRequest{StructureID: boardStructure, UserID: r.people[0], Actor: actor})
+	case boardLeave:
+		return w.Leave(ctx, BoardLeaveRequest{StructureID: boardStructure, UserID: r.people[0], Actor: actor, Reason: testReason})
+	case boardCompress:
+		return w.Compress(ctx, BoardCompressRequest{StructureID: boardStructure, UserIDs: r.people, Actor: actor, Reason: testReason})
+	case boardDissolve:
+		return w.Dissolve(ctx, BoardDissolveRequest{StructureID: boardStructure, BoardID: r.boardID, Actor: actor, Reason: testReason})
+	case boardCycleOne:
+		return w.CycleOne(ctx, BoardCycleOneRequest{StructureID: boardStructure, Actor: actor, Reason: testReason})
+	}
+	return BoardWriteResult{}, errors.New("no such request " + r.op)
+}
+
+// run saves requests, each through its own writer, and returns the last result.
+func (e *boardEnv) run(t *testing.T, requests ...boardRequest) BoardWriteResult {
+	t.Helper()
+	var last BoardWriteResult
+	for _, r := range requests {
+		res, err := askBoards(e.writer(t), r)
+		requireWritten(t, res.WriteResult, err)
+		last = res
+	}
+	return last
+}
+
+// joining asks for each person to join, in order.
+func joining(people ...int) []boardRequest {
+	requests := make([]boardRequest, 0, len(people))
+	for _, p := range people {
+		requests = append(requests, boardRequest{op: boardJoin, people: users(p)})
+	}
+	return requests
+}
+
+// boardNumbered returns the ID of the open board with this number.
+func (e *boardEnv) boardNumbered(t *testing.T, seq int64) string {
+	t.Helper()
+	_, state := e.load(t)
+	for _, b := range state.Boards {
+		if b.Seq == seq {
+			return b.BoardID
+		}
+	}
+	require.Fail(t, "no open board has the number", "%d in %v", seq, boardLists(state))
+	return ""
 }

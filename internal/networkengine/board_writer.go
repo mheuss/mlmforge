@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,7 +38,7 @@ type BoardWriter struct {
 // store, engine and locker.
 func NewBoardWriter(events platform.EventStore, store BoardStore, snapshots SnapshotStore, engine BoardPlanEngine,
 	locker TreeLocker) *BoardWriter {
-	// A panic rather than an error: a nil store is a wiring mistake, not a
+	// A panic rather than an error: a nil snapshot store is a wiring mistake, not a
 	// runtime condition.
 	if snapshots == nil {
 		panic("NewBoardWriter was given a nil SnapshotStore")
@@ -184,3 +185,212 @@ func (w *BoardWriter) existing(ctx context.Context, structureID string) (uuid.UU
 
 // wholeSecond returns the writer's current time without its fraction of a second.
 func (w *BoardWriter) wholeSecond() time.Time { return w.now().UTC().Truncate(time.Second) }
+
+// BoardJoinRequest asks for a person in the sponsor tree to join.
+type BoardJoinRequest struct {
+	StructureID string
+	UserID      string
+	Actor       Actor
+	Reason      string
+}
+
+// BoardLeaveRequest asks for a person to leave the board plan.
+type BoardLeaveRequest struct {
+	StructureID string
+	UserID      string
+	Actor       Actor
+	Reason      string // required
+}
+
+// BoardCompressRequest asks for people to be taken off their boards, in order.
+type BoardCompressRequest struct {
+	StructureID string
+	UserIDs     []string
+	Actor       Actor
+	Reason      string // required
+}
+
+// BoardDissolveRequest asks for a board to be taken away and its people seated again.
+type BoardDissolveRequest struct {
+	StructureID string
+	BoardID     string
+	Actor       Actor
+	Reason      string // required
+}
+
+// BoardCycleOneRequest asks for the oldest full board to cycle.
+type BoardCycleOneRequest struct {
+	StructureID string
+	Actor       Actor
+	Reason      string // required
+}
+
+// BoardWriteResult describes one change to a board plan.
+type BoardWriteResult struct {
+	WriteResult
+	Cycles         []BoardCycle // the cycles the saved event records, in order
+	LeaverFinished bool         // the person who asked to leave finished in a cycle first
+}
+
+// Join appends a board.changed event that seats a person, and projects it.
+func (w *BoardWriter) Join(ctx context.Context, r BoardJoinRequest) (BoardWriteResult, error) {
+	user, err := nonNilRequestID("user_id", r.UserID)
+	if err != nil {
+		return BoardWriteResult{}, err
+	}
+	return w.change(ctx, plannedBoardRequest{
+		structureID: r.StructureID, actor: r.Actor, reason: r.Reason,
+		operation: BoardOperationJoin, request: BoardChangeRequest{UserID: user.String()},
+		plan: func(ctx context.Context, p boardPlanner, at int64) (BoardChange, error) {
+			return p.PlanJoin(ctx, user.String(), at)
+		},
+	})
+}
+
+// Leave appends a board.changed event that takes a person off the boards, and projects it.
+func (w *BoardWriter) Leave(ctx context.Context, r BoardLeaveRequest) (BoardWriteResult, error) {
+	user, err := nonNilRequestID("user_id", r.UserID)
+	if err != nil {
+		return BoardWriteResult{}, err
+	}
+	result, err := w.change(ctx, plannedBoardRequest{
+		structureID: r.StructureID, actor: r.Actor, reason: r.Reason,
+		operation: BoardOperationLeave, request: BoardChangeRequest{UserID: user.String()},
+		plan: func(ctx context.Context, p boardPlanner, at int64) (BoardChange, error) {
+			return p.PlanLeave(ctx, user.String(), at)
+		},
+	})
+	result.LeaverFinished = slices.ContainsFunc(result.Cycles, func(c BoardCycle) bool {
+		return c.UserID == user.String() && c.Outcome == CycledMemberFinished
+	})
+	return result, err
+}
+
+// Compress appends a board.changed event that takes people off the boards, and
+// projects it. It appends nothing when nothing has to change.
+func (w *BoardWriter) Compress(ctx context.Context, r BoardCompressRequest) (BoardWriteResult, error) {
+	users := make([]string, 0, len(r.UserIDs))
+	for i, userID := range r.UserIDs {
+		user, err := nonNilRequestID(fmt.Sprintf("user_ids entry %d", i), userID)
+		if err != nil {
+			return BoardWriteResult{}, err
+		}
+		users = append(users, user.String())
+	}
+	return w.change(ctx, plannedBoardRequest{
+		structureID: r.StructureID, actor: r.Actor, reason: r.Reason,
+		operation: BoardOperationCompress, request: BoardChangeRequest{UserIDs: users},
+		plan: func(ctx context.Context, p boardPlanner, at int64) (BoardChange, error) {
+			return p.PlanCompress(ctx, users, at)
+		},
+	})
+}
+
+// Dissolve appends a board.changed event that takes a board away, and projects it.
+func (w *BoardWriter) Dissolve(ctx context.Context, r BoardDissolveRequest) (BoardWriteResult, error) {
+	board, err := nonNilRequestID("board_id", r.BoardID)
+	if err != nil {
+		return BoardWriteResult{}, err
+	}
+	return w.change(ctx, plannedBoardRequest{
+		structureID: r.StructureID, actor: r.Actor, reason: r.Reason,
+		operation: BoardOperationDissolve, request: BoardChangeRequest{BoardID: board.String()},
+		plan: func(ctx context.Context, p boardPlanner, at int64) (BoardChange, error) {
+			return p.PlanDissolve(ctx, board.String(), at)
+		},
+	})
+}
+
+// CycleOne appends a board.changed event that cycles the oldest full board, and projects it.
+func (w *BoardWriter) CycleOne(ctx context.Context, r BoardCycleOneRequest) (BoardWriteResult, error) {
+	return w.change(ctx, plannedBoardRequest{
+		structureID: r.StructureID, actor: r.Actor, reason: r.Reason, operation: BoardOperationCycleOne,
+		plan: func(ctx context.Context, p boardPlanner, at int64) (BoardChange, error) {
+			return p.PlanCycleOne(ctx, at)
+		},
+	})
+}
+
+// plannedBoardRequest is one request, ready to plan. Its IDs are canonical.
+type plannedBoardRequest struct {
+	structureID string
+	actor       Actor
+	reason      string
+	operation   string
+	request     BoardChangeRequest
+	plan        func(ctx context.Context, p boardPlanner, at int64) (BoardChange, error)
+}
+
+// change plans a request from the loaded boards, and appends and projects the steps.
+func (w *BoardWriter) change(ctx context.Context, r plannedBoardRequest) (BoardWriteResult, error) {
+	if r.operation != BoardOperationJoin {
+		if _, err := requiredReason(r.operation+" in board plan "+r.structureID, r.reason); err != nil {
+			return BoardWriteResult{}, err
+		}
+	}
+	meta, err := newTreeEventMetadata(r.actor, r.reason)
+	if err != nil {
+		return BoardWriteResult{}, err
+	}
+	structureID, settings, err := w.existing(ctx, r.structureID)
+	if err != nil {
+		return BoardWriteResult{}, err
+	}
+	id := structureID.String()
+	var lines SponsorLines
+	var cycles []BoardCycle
+	written, err := w.write(ctx, structureWrite[boardPlanSettings]{
+		id:    structureID,
+		shape: settings,
+		plan: func(ctx context.Context, settings boardPlanSettings) (platform.NewEvent, writeCheck, error) {
+			policy, err := resolveBoardPolicy(settings.Rules)
+			if err != nil {
+				return platform.NewEvent{}, nil, err
+			}
+			planner := newBoardPlanner(w.engine, id, policy, func() SponsorLines {
+				lines = w.store.SponsorLines(id, settings.SponsorTreeID)
+				return lines
+			})
+			planner.maxBytes = w.maxChangeBytes
+			// Read under the lock, so a change that waited does not carry an older time.
+			at := w.wholeSecond()
+			change, err := r.plan(ctx, planner, at.Unix())
+			if err != nil {
+				return platform.NewEvent{}, nil, err
+			}
+			if len(change.Steps) == 0 {
+				return platform.NewEvent{}, nil, errNothingToChange
+			}
+			if err := checkBoardChangeRecord(r.operation, change); err != nil {
+				return platform.NewEvent{}, nil, fmt.Errorf("the planned change to board plan %s: %w; nothing was appended", id, err)
+			}
+			cycles = change.Cycles
+			event, err := newTreeEvent(EventTypeBoardChanged, BoardPlanChangedPayload{
+				Schema: boardSchema, StructureID: id, ChangedAt: at, Policy: policy.Name, Operation: r.operation,
+				Steps: change.Steps, Cycles: nonNilList(change.Cycles), Joined: change.Joined, Request: r.request,
+			}, meta)
+			return event, nil, err
+		},
+		beforeAppend: w.refuseLargePayload,
+	})
+	result := BoardWriteResult{WriteResult: written}
+	if written.EventID != "" {
+		result.Cycles = cycles
+	}
+	if lines != nil {
+		for _, m := range lines.MissingSponsors() {
+			result.Warnings = append(result.Warnings, fmt.Sprintf(
+				"person %s joined under sponsor %s, who has no row in sponsor tree %s; their sponsor line is empty",
+				m.UserID, m.SponsorID, settings.SponsorTreeID))
+		}
+	}
+	return result, err
+}
+
+// refuseLargePayload refuses an event the event store cannot hold.
+func (w *BoardWriter) refuseLargePayload(event platform.NewEvent) error {
+	if size := len(event.Payload); size > w.maxPayloadBytes {
+		return refusedAs(RefusalChangeTooLarge, fmt.Errorf("the event takes %d bytes, over the limit of %d", size, w.maxPayloadBytes))
+	}
+	return nil
+}

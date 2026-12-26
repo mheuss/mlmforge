@@ -104,12 +104,17 @@ func (d *boardDraft) add(b *draftBoard) {
 	}
 }
 
-func (d *boardDraft) remove(b *draftBoard) {
+func (d *boardDraft) remove(b *draftBoard) error {
+	at, found := slices.BinarySearchFunc(d.boards, b, byAge)
+	if !found || d.boards[at] != b {
+		return fmt.Errorf("board %s, number %d, is not in the draft's list", b.id, b.seq)
+	}
 	b.gone = true
-	d.boards = slices.DeleteFunc(d.boards, func(o *draftBoard) bool { return o == b })
+	d.boards = slices.Delete(d.boards, at, at+1)
 	for _, person := range b.people {
 		d.leave(b, person)
 	}
+	return nil
 }
 
 func (d *boardDraft) leave(b *draftBoard, person string) {
@@ -203,7 +208,9 @@ func (d *boardDraft) cycle(ctx context.Context, b *draftBoard, depth uint32) err
 
 // split replaces b with new boards, and leaves its top person off all of them.
 func (d *boardDraft) split(b *draftBoard) ([]*draftBoard, error) {
-	d.remove(b)
+	if err := d.remove(b); err != nil {
+		return nil, err
+	}
 	step := BoardStep{Kind: BoardStepSplit, BoardID: b.id, CycledUserID: b.people[0]}
 	var made []*draftBoard
 	for _, people := range d.policy.Split(b.people, d.width) {
@@ -260,7 +267,9 @@ func (d *boardDraft) takeOff(ctx context.Context, person string) error {
 // dissolve takes b away, cycles the full boards, then seats b's people as the policy says.
 func (d *boardDraft) dissolve(ctx context.Context, b *draftBoard) error {
 	former := slices.Clone(b.people)
-	d.remove(b)
+	if err := d.remove(b); err != nil {
+		return err
+	}
 	if err := d.record(BoardStep{Kind: BoardStepDissolve, BoardID: b.id, UserIDs: former}); err != nil {
 		return err
 	}

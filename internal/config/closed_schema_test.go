@@ -14,7 +14,8 @@ import (
 
 // schemaObjects walks a JSON Schema and returns two lists of JSON Pointers.
 // open holds each object that owns a plan's settings and takes any key. An
-// object here has "type": "object" or a properties block.
+// object here has a properties block, or a type of "object" or a list that
+// holds it.
 // keyedMaps holds each object whose additionalProperties is a schema, so it
 // takes keys the plan author names.
 //
@@ -30,7 +31,13 @@ func schemaObjects(schema map[string]any) (open, keyedMaps []string) {
 			return
 		}
 		_, hasProperties := obj["properties"]
-		isObject := obj["type"] == "object" || hasProperties
+		isObject := hasProperties
+		switch typ := obj["type"].(type) {
+		case string:
+			isObject = isObject || typ == "object"
+		case []any:
+			isObject = isObject || slices.Contains(typ, any("object"))
+		}
 		if owning && isObject {
 			switch extra := obj["additionalProperties"].(type) {
 			case bool:
@@ -133,6 +140,10 @@ func TestSchemaObjectsFindsAPlantedOpenObject(t *testing.T) {
 		"in an allOf branch of a definition that is no object": {
 			map[string]any{"allOf": []any{map[string]any{"type": "object", "properties": map[string]any{"d": true}}}},
 			"#/$defs/Planted/allOf/0",
+		},
+		"typed as object or null": {
+			map[string]any{"type": []any{"object", "null"}},
+			"#/$defs/Planted",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

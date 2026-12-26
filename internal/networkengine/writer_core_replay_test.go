@@ -234,9 +234,9 @@ func TestReplayEvents_ReportsItsProgressAtMostEveryTenSeconds(t *testing.T) {
 		each time.Duration
 		want []int64
 	}{
-		"a replay under ten seconds": {time.Second, nil},
-		"a replay of 42 seconds":     {6 * time.Second, []int64{2, 4, 6}},
-		"events of 25 seconds each":  {25 * time.Second, []int64{1, 2, 3, 4, 5, 6}},
+		"a last check at 9.9 seconds": {1650 * time.Millisecond, nil},
+		"a replay of 42 seconds":      {6 * time.Second, []int64{2, 4, 6}},
+		"events of 25 seconds each":   {25 * time.Second, []int64{1, 2, 3, 4, 5, 6}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

@@ -130,7 +130,9 @@ type writerCore[S, R any] struct {
 }
 
 // OnReplayProgress sets what the writer calls while a long replay runs. Set it
-// before the first load. Two loads at once can call report at the same time.
+// before using the writer. Two replays at once can call report at the same time.
+// The structure stays locked during the call, so report must return quickly and
+// must not call the writer.
 func (c *writerCore[S, R]) OnReplayProgress(report func(ReplayProgress)) { c.progress = report }
 
 // errNothingToChange is what a plan returns when the structure is already as the

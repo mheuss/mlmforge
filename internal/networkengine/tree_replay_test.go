@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -67,6 +68,19 @@ func requireReplayInvariant(t *testing.T, err error, expected, observed string) 
 	assert.Equal(t, TreeReplayStageReplay, replay.Stage)
 	assert.Equal(t, expected, replay.Expected)
 	assert.Equal(t, observed, replay.Observed)
+}
+
+func TestTreeKind_ReportsTheProgressOfAReplay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		env := newReplayEnv(t)
+		var got []string
+		report := func(p ReplayProgress) { got = append(got, p.String()) }
+
+		_, err := treeKind{events: slowReadEvents{env.events}, engine: env.engine}.replay(context.Background(), writerTree, unilevelShape, 1, 1, report)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"replaying tree " + writerTree + ": reached version 0, target version 1"}, got)
+	})
 }
 
 func TestReplayStream_AppliesEveryEventThroughTo(t *testing.T) {

@@ -1632,6 +1632,7 @@
       "type": "object",
       "description": "Matrix tree shape parameters.",
       "required": ["width", "height", "spillover_direction"],
+      "additionalProperties": false,
       "properties": {
         "width": {
           "type": "integer",

@@ -609,3 +609,31 @@ func TestTranslateWritesASmallFractionInPlainDecimal(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(out), `"max_group_volume_per_leg_fraction":0.0000001`)
 }
+
+func TestTranslateBoardPlanConfig_SendsSeatsPerPerson(t *testing.T) {
+	for name, tc := range map[string]struct{ given, want uint8 }{
+		"left out": {0, 1},
+		"named":    {1, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := translateBoardPlanConfig(&StructureConfig{
+				Name:               "Sales Board",
+				Structure:          &MatrixStructureParams{Width: 2, Height: 2, MaxSeatsPerPerson: tc.given},
+				resolvedCommission: &BoardPlanCommission{},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg["max_seats_per_person"])
+		})
+	}
+}
+
+func TestTranslateMatrixConfig_LeavesOutSeatsPerPerson(t *testing.T) {
+	cfg, err := translateMatrixConfig(&StructureConfig{
+		Structure:          &MatrixStructureParams{Width: 3, Height: 9, MaxSeatsPerPerson: 1},
+		resolvedCommission: &MatrixCommission{},
+	})
+	require.NoError(t, err)
+	raw, err := json.Marshal(cfg)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "seats_per_person")
+}

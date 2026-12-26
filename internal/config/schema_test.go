@@ -491,7 +491,7 @@ func TestSchemaRejectsOverMaxBounds(t *testing.T) {
 		boundary string
 	}{
 		{"max_cycles_per_period u32", "valid/board-plan.yaml", "max_cycles_per_period: 5", "max_cycles_per_period: 4294967296", "max_cycles_per_period: 4294967295"},
-		{"max_cascade_depth u32", "valid/board-plan.yaml", "max_cascade_depth: 10", "max_cascade_depth: 4294967296", "max_cascade_depth: 4294967295"},
+		{"max_cascade_depth ceiling", "valid/board-plan.yaml", "max_cascade_depth: 10", "max_cascade_depth: 1001", "max_cascade_depth: 1000"},
 		{"stall_threshold_periods u32", "valid/board-plan.yaml", "stall_threshold_periods: 3", "stall_threshold_periods: 4294967296", "stall_threshold_periods: 4294967295"},
 		{"grace count u16", "valid/full-unilevel.yaml", "count: 2\n        unit: months", "count: 65536\n        unit: months", "count: 65535\n        unit: months"},
 		{"rank ordinal u16", "valid/full-unilevel.yaml", "ordinal: 4", "ordinal: 65536", "ordinal: 65535"},
@@ -1168,4 +1168,20 @@ func TestSchemaAcceptsAQuotedOutOfRangeNumberInAStringField(t *testing.T) {
 	src := replaceInYAML(t, base, "name: Leg Cap Fraction Plan", "name: '1e400'")
 
 	assert.Empty(t, p.validateSchema(src))
+}
+
+func TestSchemaRefusesBoardSettingsOutOfRange(t *testing.T) {
+	p, err := NewPipeline(schemaPath(t))
+	require.NoError(t, err)
+	base := readFixture(t, "valid/board-plan.yaml")
+	require.Empty(t, p.validateSchema(base))
+	for bad, good := range map[string]string{
+		"max_seats_per_person: 0": "max_seats_per_person: 1",
+		"max_seats_per_person: 2": "max_seats_per_person: 1",
+		"max_cascade_depth: 0":    "max_cascade_depth: 10",
+	} {
+		errs := p.validateSchema(replaceInYAML(t, base, good, bad))
+		require.NotEmpty(t, errs, bad)
+		assert.Equal(t, "schema_violation", errs[0].Code, bad)
+	}
 }

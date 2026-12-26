@@ -240,6 +240,7 @@ and paste from the repo root as written.
 | Audit (Rust) | `cargo audit --file engine/Cargo.lock` |
 | Show what the audit scans | `scripts/audit-go.sh --list` |
 | Test the audit scope | `scripts/audit-go-test.sh` |
+| Test how the race runs split the tests | `scripts/race-tests-test.sh` |
 
 **A fresh clone runs `mise trust .` once.**
 

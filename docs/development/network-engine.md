@@ -1377,7 +1377,7 @@ What `WriteResult` carries:
 To add a kind:
 
 1. Write its events, its tables and its store. The store returns the projected version and the active rows from one consistent read.
-2. Write its `kindFacts`, its `structureKind` and its `replayKind`.
+2. Write its `kindFacts`, its `structureKind` and its `replayKind`. Its `replay` passes `report` on to `replayEvents`. Test that a slow replay of the kind reports its progress.
 3. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. A streamline accepts one, because everyone can leave it. A board plan accepts one too. It then has one or more empty boards.
 4. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `snapshotTypes`. The shared snapshot suite stores one snapshot of each type. Add the new type there too.
 5. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.

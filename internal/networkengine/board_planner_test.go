@@ -340,11 +340,14 @@ func TestBoardPlanner_ALargeChangeReadsSponsorsInBatches(t *testing.T) {
 		"full boards of two rows": {boardShape{2, 2}, 7, 102, 395},
 	} {
 		t.Run(name, func(t *testing.T) {
-			// Everyone has a sponsor of their own, who is on no board.
+			// Everyone has a sponsor of their own, who is on no board. The tree never held every seventh one.
 			company, given := map[int]int{}, make([]testBoard, boards)
 			joiner := boards*tc.seated + 1
 			for person := 1; person <= joiner; person++ {
-				company[person], company[person+joiner] = person+joiner, 0
+				company[person] = person + joiner
+				if person%7 != 0 {
+					company[person+joiner] = 0
+				}
 			}
 			for b := range given {
 				given[b] = testBoard{seq: b, createdAt: 10}
@@ -352,12 +355,14 @@ func TestBoardPlanner_ALargeChangeReadsSponsorsInBatches(t *testing.T) {
 					given[b].people = append(given[b].people, b*tc.seated+seat+1)
 				}
 			}
-			plan := func(edit func(p *BoardPolicy)) (steps, cycles []string, reads int) {
+			plan := func(edit func(p *BoardPolicy)) (steps, cycles []string, missing []MissingSponsor, reads int) {
 				rules := sponsorBoards()
 				rules.MaxCascadeDepth = maxBoardCascadeDepth
 				state := boardState(tc.shape.width, tc.shape.height, given...)
 				r := newBoardRig(t, rules, state, sponsoredBy(company))
 				edit(&r.planner.policy)
+				lines := r.planner.openLines()
+				r.planner.openLines = func() SponsorLines { return lines }
 				request := boardRequest{op: boardCompress, at: r.at}
 				if tc.seated == 2 {
 					request = boardRequest{op: boardJoin, people: users(joiner), at: r.at}
@@ -365,24 +370,55 @@ func TestBoardPlanner_ALargeChangeReadsSponsorsInBatches(t *testing.T) {
 				change, err := planBoardRequest(context.Background(), r.planner, request)
 				require.NoError(t, err)
 				steps, cycles = inNumbers(t, state, change)
-				for _, call := range r.calls {
-					if call == "read the sponsors" {
-						reads++
-					}
-				}
-				return steps, cycles, reads
+				return steps, cycles, lines.MissingSponsors(), sponsorReads(r)
 			}
 
-			steps, cycles, reads := plan(func(*BoardPolicy) {})
-			wantSteps, wantCycles, oneByOneReads := plan(func(p *BoardPolicy) { p.Seats = oneByOne{p.Seats} })
+			steps, cycles, missing, reads := plan(func(*BoardPolicy) {})
+			wantSteps, wantCycles, wantMissing, oneByOneReads := plan(func(p *BoardPolicy) { p.Seats = oneByOne{p.Seats} })
 
 			require.GreaterOrEqual(t, len(cycles), boards)
 			require.Equal(t, tc.batched, reads, "reads with batches")
 			require.Equal(t, tc.oneByOne, oneByOneReads, "reads without batches")
 			require.Equal(t, wantSteps, steps)
 			require.Equal(t, wantCycles, cycles)
+			require.NotEmpty(t, wantMissing)
+			require.Equal(t, wantMissing, missing)
 		})
 	}
+}
+
+func TestBoardPlanner_ALargeChangeThatSeatsNobodyBySponsorReadsNoSponsors(t *testing.T) {
+	const boards = 3 * returnsBeforeBatch
+	noReturns := sponsorBoards()
+	noReturns.ReEntryEnabled = false
+	for name, rules := range map[string]BoardSettings{"nobody returns": noReturns, "people return to the oldest board": bottomBoards()} {
+		t.Run(name, func(t *testing.T) {
+			company, given := map[int]int{}, make([]testBoard, boards)
+			for b := range given {
+				given[b] = testBoard{b, 10, []int{3*b + 1, 3*b + 2, 3*b + 3}}
+				for _, person := range given[b].people {
+					company[person] = 0
+				}
+			}
+			rules.MaxCascadeDepth = maxBoardCascadeDepth
+			r := newBoardRig(t, rules, boardState(2, 1, given...), sponsoredBy(company))
+			change, err := r.planner.PlanCompress(context.Background(), nil, r.at)
+			require.NoError(t, err)
+			require.GreaterOrEqual(t, len(change.Cycles), boards)
+			require.Zero(t, sponsorReads(r))
+		})
+	}
+}
+
+// sponsorReads is how many times the sponsor tree was read.
+func sponsorReads(r *boardRig) int {
+	reads := 0
+	for _, call := range r.calls {
+		if call == "read the sponsors" {
+			reads++
+		}
+	}
+	return reads
 }
 
 func TestBoardPlanner_ACompressionThatChangesNothingHasNoSteps(t *testing.T) {

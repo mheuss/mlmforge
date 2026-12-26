@@ -58,6 +58,7 @@ func (s *postgresSponsorRows) recordedSponsors(ctx context.Context, people []str
 
 // A person can have several rows. The last placement that was not rejected counts.
 // A root's sponsor is not somebody above them, so it reads as none.
+// The known people stay a subquery. A generic plan compares an array one entry at a time.
 const (
 	latestSponsorRowSQL = `SELECT CASE WHEN n.depth > 0 THEN n.sponsor_id END AS sponsor_id, n.removed_at IS NULL AS in_tree
 		 FROM tree_nodes AS n

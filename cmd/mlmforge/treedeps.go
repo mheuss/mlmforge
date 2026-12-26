@@ -17,6 +17,7 @@ type treeDeps struct {
 	engine    networkengine.TreeRebuilder
 	locker    networkengine.TreeLocker
 	timeouts  *timeoutRecord
+	warn      io.Writer
 	release   func() error
 }
 
@@ -113,6 +114,13 @@ func openTreeReadDeps(ctx context.Context, dbURL, _ string) (*treeDeps, error) {
 	}, nil
 }
 
+// writer returns a TreeWriter that prints the progress of a long replay to d.warn.
+func (d *treeDeps) writer() *networkengine.TreeWriter {
+	w := networkengine.NewTreeWriter(d.events, d.store, d.snapshots, d.engine, d.locker)
+	w.OnReplayProgress(func(p networkengine.ReplayProgress) { _, _ = fmt.Fprintln(d.warn, p) })
+	return w
+}
+
 // withTreeDeps runs one operation and releases the dependencies afterwards. A
 // release failure is written to warn and does not change the returned error.
 func withTreeDeps(ctx context.Context, warn io.Writer, open depsOpener, dbURL, workerPath string, run treeRunner) (err error) {
@@ -120,6 +128,7 @@ func withTreeDeps(ctx context.Context, warn io.Writer, open depsOpener, dbURL, w
 	if err != nil {
 		return err
 	}
+	deps.warn = warn
 	// Deferred rather than called after run, so a panic releases too.
 	defer func() {
 		if relErr := deps.release(); relErr != nil {

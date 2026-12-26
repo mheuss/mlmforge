@@ -188,7 +188,7 @@ func TestBoardReplay_StopsAtAnEventItCannotApply(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, events.Append(ctx, BoardStreamName(boardStructure), 0, []platform.NewEvent{created, changed}))
 
-		_, err = boardKind{events: events, engine: &recordingBoards{err: refusal}}.replay(ctx, boardStructure, savedBoardSettings(), 1, 2)
+		_, err = boardKind{events: events, engine: &recordingBoards{err: refusal}}.replay(ctx, boardStructure, savedBoardSettings(), 1, 2, nil)
 
 		assert.ErrorContains(t, err, tc.want, name)
 	}
@@ -204,13 +204,29 @@ func TestBoardReplay_AppliesOnlyTheSteps(t *testing.T) {
 	require.NoError(t, events.Append(ctx, BoardStreamName(boardStructure), 0, []platform.NewEvent{created, changed}))
 	engine := &recordingBoards{}
 
-	got, err := boardKind{events: events, engine: engine}.replay(ctx, boardStructure, savedBoardSettings(), 1, 2)
+	got, err := boardKind{events: events, engine: engine}.replay(ctx, boardStructure, savedBoardSettings(), 1, 2, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), got.reached)
 	assert.Equal(t, [][]BoardStep{cyclingChange().Steps}, engine.applied)
 	assert.Equal(t, []int64{writeTime.Unix()}, engine.times)
 	assert.Empty(t, engine.created)
+}
+
+func TestBoardKind_ReportsTheProgressOfAReplay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		events := platform.NewMemoryEventStore()
+		created, err := newTreeEvent(EventTypeBoardCreated, createdBoardPayload(), nil)
+		require.NoError(t, err)
+		require.NoError(t, events.Append(context.Background(), BoardStreamName(boardStructure), 0, []platform.NewEvent{created}))
+		var got []string
+		report := func(p ReplayProgress) { got = append(got, p.String()) }
+
+		_, err = boardKind{events: slowReadEvents{events}}.replay(context.Background(), boardStructure, savedBoardSettings(), 1, 1, report)
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"replaying board " + boardStructure + ": reached version 0, target version 1"}, got)
+	})
 }
 
 func TestBoardKind_CheckRowsRefusesRowsThatDisagree(t *testing.T) {

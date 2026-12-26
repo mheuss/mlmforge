@@ -102,8 +102,8 @@ func (k boardKind) create(ctx context.Context, id string, s boardPlanSettings) e
 	return k.engine.CreateChangeSetBoardPlan(ctx, id, s.Width, s.Height, s.FirstBoardID, s.CreatedAt)
 }
 
-func (k boardKind) replay(ctx context.Context, id string, _ boardPlanSettings, from, to int64) (replayResult, error) {
-	reached, err := replayEvents(ctx, k.events, boardReplay{engine: k.engine}, id, from, to)
+func (k boardKind) replay(ctx context.Context, id string, _ boardPlanSettings, from, to int64, report func(ReplayProgress)) (replayResult, error) {
+	reached, err := replayEvents(ctx, k.events, boardReplay{engine: k.engine}, id, from, to, report)
 	return replayResult{reached: reached}, err
 }
 

@@ -14,6 +14,8 @@ All tree-layer data structures must remain serde-serializable. Snapshot persiste
 
 This constraint covers these types: Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardPlanEngine, BoardSet, and Board. Adding a non-serializable field to any of them breaks snapshot persistence. Function pointers, file handles and runtime-only state are examples. This is a breaking change.
 
+`Line` holds a stream's people. Its `Serialize` and `Deserialize` are written by hand (MLM-1234). It saves only its tree. A new field on `Line` does not survive a save and a load unless both change too. The compiler asks for a value on read. It does not notice that the save leaves the field out.
+
 ### Format
 
 JSON via `serde_json`. Debuggable and adequate for the data sizes involved. Format can be swapped to bincode or MessagePack by changing one line — serde derives are format-agnostic.

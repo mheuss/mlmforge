@@ -14,14 +14,13 @@ import (
 type loadWriterFor func(deps *treeDeps) treeLoadWriter
 
 // newTreeCmd builds the tree command group against the real dependencies.
-func newTreeCmd() *cobra.Command {
-	return newTreeCmdWith(openTreeDeps,
-		func(d *treeDeps) treeLoadWriter {
-			return networkengine.NewTreeWriter(d.events, d.store, d.snapshots, d.engine, d.locker)
-		},
-		func(d *treeDeps) treeWriter {
-			return networkengine.NewTreeWriter(d.events, d.store, d.snapshots, d.engine, d.locker)
-		},
+func newTreeCmd() *cobra.Command { return newTreeCmdOver(openTreeDeps) }
+
+// newTreeCmdOver builds the group with real writers over what open returns.
+func newTreeCmdOver(open depsOpener) *cobra.Command {
+	return newTreeCmdWith(open,
+		func(d *treeDeps) treeLoadWriter { return d.writer() },
+		func(d *treeDeps) treeWriter { return d.writer() },
 	)
 }
 

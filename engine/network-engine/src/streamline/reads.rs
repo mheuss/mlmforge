@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::engine::{Stream, StreamlineEngine, recruits_by_sponsor};
+use super::engine::{StreamlineEngine, recruits_by_sponsor};
 
 /// What a `view` answers.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -127,7 +127,7 @@ impl StreamlineEngine {
                 owner_id: (!stream.owner_id.is_nil()).then_some(stream.owner_id),
                 frozen: stream.frozen,
                 created_at: stream.created_at,
-                people: line(stream),
+                people: stream.tree.seats().collect(),
             })
             .collect();
         streams.sort_unstable_by_key(|stream| stream.id);
@@ -146,22 +146,6 @@ impl StreamlineEngine {
             sponsors,
         }
     }
-}
-
-/// A stream's people from the top down.
-fn line(stream: &Stream) -> Vec<SeatState> {
-    let arena = stream.tree.arena();
-    std::iter::successors(arena.root, |slot| {
-        arena.nodes[slot.0].children.first().copied()
-    })
-    .map(|slot| {
-        let node = &arena.nodes[slot.0];
-        SeatState {
-            user_id: node.user_id,
-            enrolled_at: node.enrolled_at,
-        }
-    })
-    .collect()
 }
 
 #[cfg(test)]

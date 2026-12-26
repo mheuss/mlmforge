@@ -922,6 +922,7 @@ func boardRow(table string, changes map[string]string) string {
 func TestMigrations_BoardPlansDownUp(t *testing.T) {
 	m := migrateShared(t)
 	requireBoards := func(want bool, when string) {
+		t.Helper()
 		for _, table := range boardTables {
 			require.Equal(t, want, sharedRowExists(t, `SELECT 1 FROM information_schema.tables
 				WHERE table_schema = 'public' AND table_name = $1`, table), "whether %s exists %s", table, when)
@@ -1012,7 +1013,7 @@ func TestMigrations_BoardPlansTablesCheckTheirValues(t *testing.T) {
 
 	for table, rows := range map[string][]columns{
 		"board_plans": {{}, {"width": "5", "height": "4", "max_cascade_depth": "1000", "re_entry_position": "'sponsor_board'"}, {"max_cascade_depth": "1"}},
-		"boards":      {{}, {"closed_version": "2", "close_reason": "'cycled'"}, {"closed_version": "3", "close_reason": "'dissolved'"}},
+		"boards":      {{}, {"opened_version": "1"}, {"closed_version": "2", "close_reason": "'cycled'"}, {"closed_version": "3", "close_reason": "'dissolved'"}},
 		"board_seats": {{}, {"left_version": "2"}},
 		"board_members": {{}, {"left_version": "2", "leave_reason": "'removed'"}, {"left_version": "2", "leave_reason": "'compressed'"},
 			{"left_version": "2", "leave_reason": "'finished'"}},
@@ -1048,6 +1049,9 @@ func TestMigrations_BoardPlansKeepOneOpenRow(t *testing.T) {
 
 	require.NoError(t, insert("board_seats", map[string]string{"user_id": person, "board_id": board1}))
 	require.NoError(t, insert("board_seats", map[string]string{"user_id": person, "board_id": board2}), "a seat on a second board")
+	require.NoError(t, insert("board_seats", map[string]string{"board_id": board1, "seated_index": "1"}), "another person on the first board")
+	require.NoError(t, insert("board_seats", map[string]string{"structure_id": "gen_random_uuid()", "user_id": person, "board_id": board1}),
+		"the same seat in another board plan")
 	require.ErrorContains(t, insert("board_seats", map[string]string{"user_id": person, "board_id": board1, "seated_version": "3"}),
 		`"board_seats_active_idx"`, "a second open seat on the first board")
 	_, err := pool.Exec(ctx, "UPDATE board_seats SET left_version = 3 WHERE board_id = "+board1)
@@ -1056,6 +1060,9 @@ func TestMigrations_BoardPlansKeepOneOpenRow(t *testing.T) {
 		"a seat on the first board after leaving it")
 
 	require.NoError(t, insert("board_members", map[string]string{"user_id": person}))
+	require.NoError(t, insert("board_members", nil), "another person in the same board plan")
+	require.NoError(t, insert("board_members", map[string]string{"structure_id": "gen_random_uuid()", "user_id": person}),
+		"the same person in another board plan")
 	require.ErrorContains(t, insert("board_members", map[string]string{"user_id": person, "joined_version": "3"}),
 		`"board_members_active_idx"`, "a second open membership")
 	_, err = pool.Exec(ctx, "UPDATE board_members SET left_version = 3, leave_reason = 'removed' WHERE user_id = "+person)

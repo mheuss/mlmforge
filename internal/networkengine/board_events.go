@@ -243,7 +243,7 @@ func isCanonicalUUID(id string) bool {
 	return ok && canonical == id && id != uuid.Nil.String()
 }
 
-// checkBoardChangeRecord refuses a change whose cycles or joiner do not match its steps.
+// checkBoardChangeRecord refuses a change whose steps, cycles or joiner do not fit its operation or each other.
 func checkBoardChangeRecord(operation string, c BoardChange) error {
 	if !boardOperations[operation] {
 		return fmt.Errorf("operation %q is unknown", operation)

@@ -62,7 +62,7 @@ func (p *Pipeline) validateSchema(yamlBytes []byte) []ValidationError {
 		}}
 	}
 
-	return flattenValidationErrors(verr, doc)
+	return flattenValidationErrors(verr, doc, p.schema)
 }
 
 // schemaFinding is one leaf error of a ValidationError tree, ready to report.
@@ -73,9 +73,11 @@ type schemaFinding struct {
 
 // flattenValidationErrors reports the leaf errors of a ValidationError tree in
 // a fixed order, up to maxPlanErrors.
-func flattenValidationErrors(root *jsonschema.ValidationError, doc any) []ValidationError {
+func flattenValidationErrors(root *jsonschema.ValidationError, doc any, sch *jsonschema.Schema) []ValidationError {
 	var findings []schemaFinding
-	collectLeafErrors(root, doc, &findings)
+	var refused []refusedKey
+	collectLeafErrors(root, doc, &findings, &refused)
+	findings = append(findings, keyFindings(refused, sch, doc)...)
 	// Without this sort, the order changes between runs.
 	slices.SortFunc(findings, func(a, b schemaFinding) int {
 		return cmp.Or(
@@ -108,8 +110,15 @@ func compareTokens(a, b string) int {
 
 // collectLeafErrors recursively walks the error tree. Errors with no
 // causes are leaf violations. Errors with causes are groupings that
-// wrap the real problems.
-func collectLeafErrors(ve *jsonschema.ValidationError, doc any, out *[]schemaFinding) {
+// wrap the real problems. A refused map key goes to refused, because the
+// library gives it no location.
+func collectLeafErrors(ve *jsonschema.ValidationError, doc any, out *[]schemaFinding, refused *[]refusedKey) {
+	if names, ok := ve.ErrorKind.(*kind.PropertyNames); ok {
+		for _, leaf := range leafErrors(ve) {
+			*refused = append(*refused, refusedKey{url: ve.SchemaURL, key: names.Property, message: leafMessage(leaf)})
+		}
+		return
+	}
 	if len(ve.Causes) == 0 {
 		messages, isID := structureIDMessages(ve, doc)
 		if !isID {
@@ -119,8 +128,20 @@ func collectLeafErrors(ve *jsonschema.ValidationError, doc any, out *[]schemaFin
 		return
 	}
 	for _, cause := range ve.Causes {
-		collectLeafErrors(cause, doc, out)
+		collectLeafErrors(cause, doc, out, refused)
 	}
+}
+
+// leafErrors returns the errors under ve that have no causes, or ve itself.
+func leafErrors(ve *jsonschema.ValidationError) []*jsonschema.ValidationError {
+	if len(ve.Causes) == 0 {
+		return []*jsonschema.ValidationError{ve}
+	}
+	var leaves []*jsonschema.ValidationError
+	for _, cause := range ve.Causes {
+		leaves = append(leaves, leafErrors(cause)...)
+	}
+	return leaves
 }
 
 // structureIDMessages returns the messages for a leaf violation of a plan

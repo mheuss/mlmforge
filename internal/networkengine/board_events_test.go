@@ -2,6 +2,8 @@ package networkengine
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -42,8 +44,8 @@ func TestCheckBoardChangeRecord(t *testing.T) {
 		"a return to no board":        {func(c *BoardChange) { c.Cycles[0].ReEntryBoardID = nil }, "cycles entry 0 says"},
 		"a finish that is seated":     {func(c *BoardChange) { c.Cycles[0].Outcome, c.Cycles[0].ReEntryBoardID = CycledMemberFinished, nil }, "cycles entry 0 says"},
 		"a finish that names a board": {func(c *BoardChange) { c.Steps, c.Cycles[0].Outcome = c.Steps[:2], CycledMemberFinished }, "cycles entry 0 says"},
-		"another person seated next":  {func(c *BoardChange) { c.Steps[2].UserID = testUserUUID(4) }, "the step after the split does not seat them"},
-		"no step after the split":     {func(c *BoardChange) { c.Steps, c.Cycles[0].ReEntryBoardID = c.Steps[:2], ptr("") }, "the step after the split does not seat them"},
+		"another person seated next":  {func(c *BoardChange) { c.Steps[2].UserID = testUserUUID(4) }, "no step right after the split seats them"},
+		"no step after the split":     {func(c *BoardChange) { c.Steps, c.Cycles[0].ReEntryBoardID = c.Steps[:2], ptr("") }, "no step right after the split seats them"},
 		"an unseat in a join": {func(c *BoardChange) {
 			c.Steps = append(c.Steps, BoardStep{Kind: BoardStepUnseat, BoardID: numberedBoard(2), UserID: testUserUUID(3)})
 		}, `step 3 (unseat) is not one that operation "join" makes`},
@@ -59,10 +61,25 @@ func TestCheckBoardChangeRecord(t *testing.T) {
 	assert.ErrorContains(t, checkBoardChangeRecord(BoardOperationLeave, cyclingChange()), `operation "leave"; joined is set: true`)
 	assert.ErrorContains(t, checkBoardChangeRecord("swap", cyclingChange()), `operation "swap" is unknown`)
 
+	for kind, allowed := range map[string][]string{
+		BoardStepUnseat:   {BoardOperationLeave, BoardOperationCompress},
+		BoardStepDissolve: {BoardOperationDissolve},
+	} {
+		for operation := range boardOperations {
+			err := checkBoardChangeRecord(operation, BoardChange{Steps: []BoardStep{{Kind: kind, BoardID: numberedBoard(1)}}})
+			refusal := fmt.Sprintf("step 0 (%s) is not one that operation %q makes", kind, operation)
+			if slices.Contains(allowed, operation) {
+				assert.NoError(t, err, "%s in %s", kind, operation)
+			} else {
+				assert.ErrorContains(t, err, refusal)
+			}
+		}
+	}
+
 	unseatedNext := cyclingChange()
 	unseatedNext.Joined = nil
 	unseatedNext.Steps[2] = BoardStep{Kind: BoardStepUnseat, BoardID: numberedBoard(1), UserID: testUserUUID(1)}
-	assert.ErrorContains(t, checkBoardChangeRecord(BoardOperationLeave, unseatedNext), "the step after the split does not seat them")
+	assert.ErrorContains(t, checkBoardChangeRecord(BoardOperationLeave, unseatedNext), "no step right after the split seats them")
 }
 
 func TestCheckBoardChangeRecord_AcceptsAFinishAfterASeat(t *testing.T) {

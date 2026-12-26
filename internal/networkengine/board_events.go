@@ -256,10 +256,10 @@ func checkBoardChangeRecord(operation string, c BoardChange) error {
 			lastSeat[step.UserID] = i
 		case BoardStepSplit:
 			splits = append(splits, i)
-		case BoardStepUnseat:
-			if operation != BoardOperationLeave && operation != BoardOperationCompress {
-				return fmt.Errorf("step %d (%s) is not one that operation %q makes", i, step.Kind, operation)
-			}
+		}
+		unseats := operation == BoardOperationLeave || operation == BoardOperationCompress
+		if (step.Kind == BoardStepUnseat && !unseats) || (step.Kind == BoardStepDissolve && operation != BoardOperationDissolve) {
+			return fmt.Errorf("step %d (%s) is not one that operation %q makes", i, step.Kind, operation)
 		}
 	}
 	if len(splits) != len(c.Cycles) {
@@ -296,7 +296,7 @@ func checkBoardCycle(steps []BoardStep, at int, c BoardCycle, lastSeat map[strin
 	switch c.Outcome {
 	case CycledMemberReentered:
 		if returned == nil {
-			return fmt.Errorf("says %s returned to board %s; the step after the split does not seat them",
+			return fmt.Errorf("says %s returned to board %s; no step right after the split seats them",
 				c.UserID, printed(c.ReEntryBoardID))
 		}
 		if c.ReEntryBoardID == nil || *c.ReEntryBoardID != *returned {

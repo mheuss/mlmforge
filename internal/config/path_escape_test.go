@@ -107,3 +107,18 @@ func TestEnvelopePathEscapesAMapKey(t *testing.T) {
 
 	assert.Contains(t, pathsWithCode(envelopeErrors(plan), "out_of_envelope"), "/structures/0/commission/rate_table/"+slashTildeEscaped+"/1")
 }
+
+func TestMinorUnitPathsEscapeMapKeys(t *testing.T) {
+	half := dec.MustParse("2.005")
+	plan := minimalPlan()
+	plan.Bonuses.RankAdvancement = &RankAdvancementBonusConfig{Amounts: map[string]dec.Amount{slashTildeKey: half}}
+	plan.Bonuses.MatrixCompletion = &MatrixCompletionBonusConfig{PerLevel: map[string]dec.Amount{slashTildeKey: half}}
+
+	var paths []string
+	for _, e := range validateMinorUnits(plan) {
+		paths = append(paths, e.Path)
+	}
+
+	assert.Contains(t, paths, "/bonuses/rank_advancement/amounts/"+slashTildeEscaped)
+	assert.Contains(t, paths, "/bonuses/matrix_completion/per_level/"+slashTildeEscaped)
+}

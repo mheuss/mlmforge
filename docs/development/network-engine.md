@@ -496,7 +496,7 @@ To run a period:
 4. Read the carried volume of the earlier period's active run with `ParseCarryForward`. `GetActiveRun` returns that run.
 5. Call `PlanCarry`. When it returns a `*CarryChoiceNeededError`, ask a person for each choice it lists. Then call it again with `Choices`. For `keep`, also pass `Held`.
 6. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
-7. Call `NameMoves`. Show a person what it returns. If an ID is wrong, call `VoidRun`, correct the plan and start again.
+7. Call `NameMoves`. Show a person which run it compared with, and each name that moved. When there was no run to compare with, say that. If an ID is wrong, call `VoidRun`, correct the plan and start again.
 8. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
 9. Build one `CarriedVolume` for each binary structure from the `CarryForward` that its calculation returned. Give it the plan structure ID and name, and the saved structure ID from the run's set. Pass them all to `CarryForwardFrom`. Call `CompleteRun` with the result. It refuses an entry whose saved structure or name differs from the run's record.
 
@@ -516,8 +516,11 @@ Five mistakes give a wrong amount and no error:
 
 - Results and carried volume are keyed by plan structure ID. The `structure` column of `commission_results` holds the name the run recorded.
 - `SaveResults` refuses a plan structure that the run did not record, or recorded only for its dropped volume.
-- `NameMoves` lists each name that has another plan structure ID than in the run before. That is the last earlier run of the same period. A period's first run is compared with the last run made before it, for any period. It gives both IDs and the run it compared with. It is a warning, not a refusal. Someone may have given a renamed structure a new ID by mistake.
-- Call `NameMoves` right after each new run. A voided run counts as the run before. A run made again after a void shows no move that the voided one had.
+- `NameMoves` lists each name that has another plan structure ID than in a run of an earlier period. It gives both IDs. It is a warning, not a refusal. Someone may have given a renamed structure a new ID by mistake.
+- `NameMoves` never compares a run with another run of its own period. It compares with the nearest earlier period that has a run that is not voided, and with that run. Periods are in the order of their first runs. So a voided run and the run made again after it are compared with the same run. That changes only when an earlier period was run or voided again in between.
+- `ComparedWith` names the run it compared with, also when no name moved. It is nil when there was no run to compare with.
+- Call `NameMoves` right after each new run.
+- `NameMoves` can miss an ID that changed between a run and its own rerun. It shows the change only if the earlier period's run also had that name, with another ID than the rerun has.
 - A rerun uses the recorded saved structure as it is now. It does not read the structure as it was at period end (MLM-713).
 - `CreateRun` and `ReplaceRun` lock the period with an advisory lock before they read its earlier runs.
 

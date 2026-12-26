@@ -275,82 +275,105 @@ func runCommissionRunStoreSuite(t *testing.T, newStore func(t *testing.T) Commis
 		assert.ErrorAs(t, err, &live)
 	})
 
-	t.Run("NameMoves gives a name that has another ID than in the run before", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		pairsAs := func(id config.PlanStructureID, name string) RunInputs {
-			return runOf(validHash, runOn(t, pairsOn(id, name, firstTree), pairsOn(planIDOf("Team"), "Team", firstTree)))
+	t.Run("NameMoves compares with the run that counts of the period before", func(t *testing.T) {
+		const jan, feb, mar = "2026-01", "2026-02", "2026-03"
+		// Each step runs a period with "Pairs" on an ID, or voids its active run.
+		type step struct {
+			period string
+			pairs  config.PlanStructureID
+			void   bool
 		}
-		create := func(period string, in RunInputs) uuid.UUID {
-			id, err := s.CreateRun(ctx, period, in)
-			require.NoError(t, err)
-			return id
+		// with is the number of the step that made the run compared with, or -1.
+		type answer struct {
+			with  int
+			moves []NameMove
 		}
-		replace := func(old uuid.UUID, in RunInputs) uuid.UUID {
-			id, err := s.ReplaceRun(ctx, old, in)
-			require.NoError(t, err)
-			return id
+		thirdPlanID := planIDOf("third")
+		moved := func(before, now config.PlanStructureID) []NameMove {
+			return []NameMove{{Name: "Pairs", Before: before, Now: now}}
 		}
-		january := create("2026-01", pairsAs(firstPlanID, "Pairs"))
-		february := create("2026-02", pairsAs(secondPlanID, "Pairs"))
-		januaryAgain := replace(january, pairsAs(firstPlanID, "Pairs"))
-		renamed := replace(february, pairsAs(secondPlanID, "New name"))
-		back := replace(renamed, pairsAs(firstPlanID, "Pairs"))
-		moved := []NameMove{{Name: "Pairs", RunID: january, Before: firstPlanID, Now: secondPlanID}}
 		for name, tc := range map[string]struct {
-			run  uuid.UUID
-			want []NameMove
+			steps []step
+			// want is by the number of the step that made the run.
+			want map[int]answer
 		}{
-			"the first run": {january, nil},
-			"a period's first run, after another period": {february, moved},
-			"a rerun, compared with its own period":      {januaryAgain, nil},
-			"a new name for the same ID":                 {renamed, nil},
-			"a name the previous run did not have":       {back, nil},
+			"the first period has nothing to compare with": {
+				[]step{{period: jan, pairs: firstPlanID}, {period: jan, pairs: secondPlanID}},
+				map[int]answer{0: {-1, nil}, 1: {-1, nil}}},
+			"nothing moved": {
+				[]step{{period: jan, pairs: firstPlanID}, {period: feb, pairs: firstPlanID}},
+				map[int]answer{1: {0, nil}}},
+			"a voided run and the run made again after it": {
+				[]step{{period: jan, pairs: firstPlanID}, {period: feb, pairs: secondPlanID}, {period: feb, void: true}, {period: feb, pairs: secondPlanID}},
+				map[int]answer{1: {0, moved(firstPlanID, secondPlanID)}, 3: {0, moved(firstPlanID, secondPlanID)}}},
+			"a run made again after a later period ran": {
+				[]step{{period: jan, pairs: firstPlanID}, {period: feb, pairs: secondPlanID}, {period: mar, pairs: thirdPlanID}, {period: feb, void: true}, {period: feb, pairs: secondPlanID}},
+				map[int]answer{1: {0, moved(firstPlanID, secondPlanID)}, 4: {0, moved(firstPlanID, secondPlanID)}, 2: {4, moved(secondPlanID, thirdPlanID)}}},
+			"both periods made again, the earlier one first": {
+				[]step{{period: jan, pairs: firstPlanID}, {period: feb, pairs: secondPlanID}, {period: jan, pairs: thirdPlanID}, {period: feb, pairs: secondPlanID}},
+				map[int]answer{2: {-1, nil}, 3: {2, moved(thirdPlanID, secondPlanID)}}},
+			"the only earlier period has only voided runs": {
+				[]step{{period: jan, pairs: firstPlanID}, {period: jan, void: true}, {period: feb, pairs: secondPlanID}},
+				map[int]answer{2: {-1, nil}}},
+			"the period before has only voided runs, and one before it does not": {
+				[]step{{period: jan, pairs: firstPlanID}, {period: feb, pairs: secondPlanID}, {period: feb, void: true}, {period: mar, pairs: thirdPlanID}},
+				map[int]answer{3: {0, moved(firstPlanID, thirdPlanID)}}},
+			"periods are in the order of their first runs, and not of their names": {
+				[]step{{period: feb, pairs: firstPlanID}, {period: jan, pairs: secondPlanID}, {period: mar, pairs: thirdPlanID}},
+				map[int]answer{1: {0, moved(firstPlanID, secondPlanID)}, 2: {1, moved(secondPlanID, thirdPlanID)}}},
 		} {
 			t.Run(name, func(t *testing.T) {
-				got, err := s.NameMoves(ctx, tc.run)
+				s := newStore(t)
+				ctx := context.Background()
+				runs := make([]uuid.UUID, len(tc.steps))
+				for i, step := range tc.steps {
+					active, err := s.GetActiveRun(ctx, step.period)
+					require.NoError(t, err)
+					in := runOf(validHash, runOn(t, pairsOn(step.pairs, "Pairs", firstTree)))
+					switch {
+					case step.void:
+						err = s.VoidRun(ctx, active.ID)
+					case active != nil:
+						runs[i], err = s.ReplaceRun(ctx, active.ID, in)
+					default:
+						runs[i], err = s.CreateRun(ctx, step.period, in)
+					}
+					require.NoError(t, err)
+				}
+				for i, want := range tc.want {
+					got, err := s.NameMoves(ctx, runs[i])
 
-				require.NoError(t, err)
-				assert.Equal(t, tc.want, got)
+					require.NoError(t, err)
+					expected := NameComparison{Moves: want.moves}
+					if want.with >= 0 {
+						expected.ComparedWith = &runs[want.with]
+					}
+					assert.Equal(t, expected, got, "the run of step %d", i)
+				}
 			})
 		}
-		_, err := s.NameMoves(ctx, uuid.New())
+	})
+
+	t.Run("NameMoves refuses a run that does not exist", func(t *testing.T) {
+		_, err := newStore(t).NameMoves(context.Background(), uuid.New())
+
 		var notFound *RunNotFoundError
 		assert.ErrorAs(t, err, &notFound)
 	})
 
-	t.Run("NameMoves compares a period's first run with the run created last", func(t *testing.T) {
+	t.Run("NameMoves reports no move for a new name or a removed structure's name", func(t *testing.T) {
 		s := newStore(t)
 		ctx := context.Background()
-		var before, last uuid.UUID
-		for _, r := range []struct {
-			period string
-			pairs  config.PlanStructureID
-		}{{"2026-01", firstPlanID}, {"2025-12", secondPlanID}, {"2026-02", planIDOf("new")}} {
-			var err error
-			before = last
-			last, err = s.CreateRun(ctx, r.period, runOf(validHash, runOn(t, pairsOn(r.pairs, "Pairs", firstTree))))
-			require.NoError(t, err)
-		}
-
-		got, err := s.NameMoves(ctx, last)
-
+		first, err := s.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
 		require.NoError(t, err)
-		assert.Equal(t, []NameMove{{Name: "Pairs", RunID: before, Before: secondPlanID, Now: planIDOf("new")}}, got)
-	})
-
-	t.Run("NameMoves skips the name of a removed structure", func(t *testing.T) {
-		s := newStore(t)
-		ctx := context.Background()
-		_, err := s.CreateRun(ctx, "2026-01", dropsAndKeeps(t))
-		require.NoError(t, err)
-		id, err := s.CreateRun(ctx, "2026-02", runOf(validHash, runOn(t, pairsOn(planIDOf("new"), "Old pairs", firstTree))))
+		id, err := s.CreateRun(ctx, "2026-02", runOf(validHash, runOn(t,
+			pairsOn(planIDOf("new"), "Old pairs", firstTree), pairsOn(firstPlanID, "New name", firstTree))))
 		require.NoError(t, err)
 
 		got, err := s.NameMoves(ctx, id)
 
 		require.NoError(t, err)
-		assert.Empty(t, got)
+		assert.Equal(t, NameComparison{ComparedWith: &first}, got)
 	})
 
 	t.Run("CreateRun rejects malformed input", func(t *testing.T) {

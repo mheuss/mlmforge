@@ -1792,7 +1792,7 @@ structures:
 **Notes:**
 - The set comes from the stored links. UC-NET-053 shows how. The worker cannot tell whether a tree belongs to a plan structure.
 - `PLAN_STRUCTURE_NOT_FOUND` means the loaded plan does not have the ID, or has it under another type. `STRUCTURE_NOT_FOUND` means the worker does not hold the structure. `board_calculate_commissions` does not need a held board and never returns it.
-- Saved results and carried volume are keyed by the ID (UC-NET-015, UC-NET-054). `NameMoves` lists each name that has another ID than in the run before.
+- Saved results and carried volume are keyed by the ID (UC-NET-015, UC-NET-054). `NameMoves` lists each name that has another ID than in a run of an earlier period.
 - Keep the `id` in a rename and in a new version of the plan. A different plan started from a copy needs a new `id` for every structure.
 
 ### UC-NET-051: Planning a streamline change in Go

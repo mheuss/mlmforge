@@ -282,24 +282,41 @@ func (s *MemoryCommissionRunStore) GetRunStructures(_ context.Context, runID uui
 	return copyRunStructures(s.structures[runID]), nil
 }
 
-func (s *MemoryCommissionRunStore) NameMoves(_ context.Context, runID uuid.UUID) ([]NameMove, error) {
+func (s *MemoryCommissionRunStore) NameMoves(_ context.Context, runID uuid.UUID) (NameComparison, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	run, ok := s.runs[runID]
 	if !ok {
-		return nil, &RunNotFoundError{RunID: runID}
+		return NameComparison{}, &RunNotFoundError{RunID: runID}
 	}
-	before := s.newestRunLocked(func(r *CommissionRun) bool {
-		return r.PeriodID == run.PeriodID && r.RunNumber < run.RunNumber
-	})
+	before := s.runOfEarlierPeriodLocked(run.PeriodID)
 	if before == nil {
-		before = s.newestRunLocked(func(r *CommissionRun) bool { return r.RunNumber < run.RunNumber })
+		return NameComparison{}, nil
 	}
-	if before == nil {
-		return nil, nil
+	id := before.ID
+	return NameComparison{ComparedWith: &id, Moves: nameMoves(s.structures[id], s.structures[runID])}, nil
+}
+
+// runOfEarlierPeriodLocked returns the run that is not voided of the nearest
+// earlier period that has one, or nil. The caller must hold the lock.
+func (s *MemoryCommissionRunStore) runOfEarlierPeriodLocked(periodID string) *CommissionRun {
+	first := map[string]int64{}
+	for _, r := range s.runs {
+		if n, ok := first[r.PeriodID]; !ok || r.RunNumber < n {
+			first[r.PeriodID] = r.RunNumber
+		}
 	}
-	return nameMoves(before.ID, s.structures[before.ID], s.structures[runID]), nil
+	var nearest *CommissionRun
+	for _, r := range s.runs {
+		if r.Status == RunStatusVoided || first[r.PeriodID] >= first[periodID] {
+			continue
+		}
+		if nearest == nil || first[r.PeriodID] > first[nearest.PeriodID] {
+			nearest = r
+		}
+	}
+	return nearest
 }
 
 // copyRun returns a caller-owned copy. The struct copy alone is not enough:

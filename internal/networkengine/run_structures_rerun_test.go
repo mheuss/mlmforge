@@ -129,9 +129,11 @@ func TestPostgresRunStore_UsesARunWithoutReadingCarriedPositions(t *testing.T) {
 	in := dropsAndKeeps(t)
 	run, err := store.CreateRun(ctx, "2026-01", in)
 	require.NoError(t, err)
+	later, err := store.CreateRun(ctx, "2026-02", in)
+	require.NoError(t, err)
 	tag, err := pool.Exec(ctx, `UPDATE commission_run_structures SET carried_not_used = carried_not_used - 'kind'`)
 	require.NoError(t, err)
-	require.Equal(t, int64(2), tag.RowsAffected())
+	require.Equal(t, int64(4), tag.RowsAffected())
 	_, err = store.GetRunStructures(ctx, run)
 	require.ErrorContains(t, err, "has no kind", "control: the whole volume cannot be read")
 	assert.ErrorContains(t, err, "carried_not_used: ")
@@ -139,9 +141,10 @@ func TestPostgresRunStore_UsesARunWithoutReadingCarriedPositions(t *testing.T) {
 
 	require.NoError(t, store.SaveResults(ctx, run, firstPlanID, nil))
 	require.ErrorContains(t, store.SaveResults(ctx, run, secondPlanID, nil), "records only dropped volume")
-	next, err := store.ReplaceRun(ctx, run, in)
+	got, err := store.NameMoves(ctx, later)
 	require.NoError(t, err)
-	_, err = store.NameMoves(ctx, next)
+	assert.Equal(t, NameComparison{ComparedWith: &run}, got)
+	_, err = store.ReplaceRun(ctx, run, in)
 	assert.NoError(t, err)
 }
 

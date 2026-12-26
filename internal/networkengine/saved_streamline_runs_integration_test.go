@@ -128,7 +128,7 @@ func TestSavedStreamlineRuns_ARenameKeepsThePay(t *testing.T) {
 		secondPlanID: {one + " 100", one + " 50", two + " 70", three + " 100"},
 	}
 
-	_, before := p.pay(t, string(fixture), firstWeek)
+	first, before := p.pay(t, string(fixture), firstWeek)
 	run, after := p.pay(t, replacedOnce(t, string(fixture), "StreamlineTree", "Fast line"), firstWeek.AddDate(0, 1, 0))
 
 	assert.Equal(t, want, before, "pay before the rename")
@@ -141,5 +141,5 @@ func TestSavedStreamlineRuns_ARenameKeepsThePay(t *testing.T) {
 	}, recorded)
 	moves, err := p.runs.NameMoves(ctx, run)
 	require.NoError(t, err)
-	assert.Empty(t, moves)
+	assert.Equal(t, NameComparison{ComparedWith: &first}, moves)
 }

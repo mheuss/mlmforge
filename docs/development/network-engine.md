@@ -1559,7 +1559,7 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 - Every load compares the open boards with the engine's: ID, number, parent, times and people in order. It also compares the next board number.
 - Every load also checks the rows on their own. The settings must match the first event. The active members must be exactly the people who hold a seat.
 
-`TestMeasureBoards` times a join, a leave, a dissolve, rebuilds, checks of a split and one large change, on 5x4 and 2x1 boards. Build the debug and release workers first. Set `MLMFORGE_MEASURE_BOARDS` to a number of people, 2,000 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on.
+`TestMeasureBoards` times a join, a leave, a dissolve, rebuilds, checks of a split and one large change, on 5x4 and 2x1 boards. Build the debug and release workers first. Set `MLMFORGE_MEASURE_BOARDS` to a number of people, 2,000 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. What it prints as "the rest" includes starting the worker and taking the lock.
 
 ### Board rule tests
 

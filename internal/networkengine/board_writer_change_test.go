@@ -243,6 +243,15 @@ func TestBoardWriter_ACompressionThatChangesNothingSavesNothing(t *testing.T) {
 	require.Len(t, streamEvents(t, env.events, BoardStreamName(boardStructure)), 2)
 }
 
+func TestBoardWriter_ACompressionOfPeopleWithNoSeatStillCyclesAFullBoard(t *testing.T) {
+	env := newCreatedBoards(t, limitedBoards())
+	fillABoardAtTheLimit(t, env)
+
+	res := env.run(t, boardRequest{op: boardCompress, people: users(9)})
+
+	require.Len(t, res.Cycles, 1)
+}
+
 func TestBoardWriter_ACompressionThatNamesNobodyIsRefused(t *testing.T) {
 	env := newCreatedBoards(t, limitedBoards())
 	fillABoardAtTheLimit(t, env)

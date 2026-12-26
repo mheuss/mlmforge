@@ -82,6 +82,15 @@ var servingKinds = map[string]SavedKind{
 	"board_plan": SavedBoard,
 }
 
+// kindServing returns the saved kind that a plan structure type needs.
+func kindServing(planType string) (SavedKind, error) {
+	needed, known := servingKinds[planType]
+	if !known {
+		return "", fmt.Errorf("unknown type %q", planType)
+	}
+	return needed, nil
+}
+
 // Resolve finds the saved structure that each of the plan's structures is linked
 // to now.
 func (r *StructureResolver) Resolve(ctx context.Context, plan *config.CompensationPlan) (PlanResolution, error) {
@@ -102,9 +111,9 @@ func (r *StructureResolver) ResolveRecorded(ctx context.Context, plan *config.Co
 	var linked []ResolvedStructure
 	var unresolved []UnresolvedStructure
 	for _, s := range plan.Structures {
-		needed, known := servingKinds[s.Type]
-		if !known {
-			return PlanResolution{}, fmt.Errorf("resolve the structures of plan %q: structure %q has unknown type %q", plan.Name, s.Name, s.Type)
+		needed, err := kindServing(s.Type)
+		if err != nil {
+			return PlanResolution{}, fmt.Errorf("resolve the structures of plan %q: structure %q has %w", plan.Name, s.Name, err)
 		}
 		link, ok := links[s.ID]
 		tie := "is linked to"

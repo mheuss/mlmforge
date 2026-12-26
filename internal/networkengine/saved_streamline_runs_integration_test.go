@@ -49,8 +49,9 @@ func newLinePayer(t *testing.T) *linePayer {
 	_, err = NewStreamlineWriter(env.eventStore, env.store, env.snapshots, p.engine, env.locker).Load(ctx, p.line.String())
 	require.NoError(t, err)
 	linker := NewStructureLinker(links, it.events)
-	for id, saved := range map[config.PlanStructureID]uuid.UUID{firstPlanID: p.tree, secondPlanID: p.line} {
-		_, err := linker.Link(ctx, LinkRequest{PlanID: id, SavedID: saved, Actor: testActor, Reason: "launch"})
+	for _, link := range []LinkRequest{{PlanID: firstPlanID, PlanType: "unilevel", SavedID: p.tree}, {PlanID: secondPlanID, PlanType: "streamline", SavedID: p.line}} {
+		link.Actor, link.Reason = testActor, "launch"
+		_, err := linker.Link(ctx, link)
 		require.NoError(t, err)
 	}
 	return p

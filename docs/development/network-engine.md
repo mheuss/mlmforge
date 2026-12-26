@@ -471,7 +471,7 @@ Every member of a tree whose structure a rank above the lowest names must have a
 | Type | What it does |
 |---|---|
 | `StructureLinkStore` | Stores links. It has a Postgres twin and a memory twin |
-| `StructureLinker` | Makes and replaces links. It reads the saved structure's kind from its events |
+| `StructureLinker` | Makes and replaces links. It reads the saved structure's kind from its events. It refuses a kind that the plan structure's type cannot use |
 | `StructureResolver` | Finds the saved structure for each structure of a plan. `Resolve` reads today's links. `ResolveRecorded` uses the record that the caller passes. `SavedIDs()` of `LastUses` is one such record. A structure the record does not have gets today's link |
 
 **Only `StructureLinker` may write a link. Only `StructureResolver` may build a `ResolvedStructures`.** The guard is `structure_link_guard_test.go`. Its `linkNames` map lists each guarded name with the files that use it. The test fails when another non-test file uses one. It also fails when a listed file stops using its name. It reads Go names. It does not see SQL that writes the table.
@@ -480,7 +480,8 @@ Every member of a tree whose structure a rank above the lowest names must have a
 - **A commission run takes its set from `ForRun`.** It returns a `RunSet`. `RunInputs` and `CarryInputs` take no other type. The guard refuses another non-test file that names its field or writes `RunSet{x}`. It does not see the inner literal of `[]RunSet{{x}}`.
 - **Never pass `PlanResolution.Linked` to a calculation call.** The calls take a `ResolvedStructures`. The compiler allows it. `Linked` returns only what did resolve. A run that skips the missing entries pays the rest and reports no error.
 - Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there. It also refuses when that rank names a streamline or a board. MLM-1230 has the decision to keep that refusal.
-- `StructureLinker` reads trees and streamlines. To link boards, teach its `savedKind` method to read their streams.
+- `servingKinds` says which saved kind each plan structure type needs. `StructureLinker` and `StructureResolver` both read it through `kindServing`. A request to the linker gives the type in `LinkRequest.PlanType`.
+- `StructureLinker` reads trees and streamlines. It refuses a plan structure of type `board_plan`. To link boards, teach its `savedKind` method to read their streams, and remove that refusal from `usableKind`.
 - `ReplaceLink` takes the saved structure the caller expects to replace. When the active link names another, it returns a `*LinkChangedError` with the current link. A repeat of a replacement that landed gets that error too. Its current link then names the new saved structure.
 - `CalculateMatrix` takes the shape `RecordedShape` read. It refuses the shape of any tree but the one the set names.
 
@@ -1380,7 +1381,7 @@ To add a kind:
 6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
 7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot`, `StreamlineWriter.Create` and `BoardWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them.
 8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
-9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, only `savedKind` is left to do.
+9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, `savedKind` is left to do. So is the refusal of boards in `StructureLinker.usableKind`, which has to go.
 
 - A write's `plan` can find that nothing has to change. It then returns `errNothingToChange`. The core appends nothing and sets `Unchanged` on the result.
 - The core refuses a write that has neither a `plan` nor a check from `build`. A write that needs no check returns one that always passes.

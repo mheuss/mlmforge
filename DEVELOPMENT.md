@@ -603,7 +603,8 @@ Built now:
 - A new link can replace an old one. Nothing removes a link. The old row keeps its end time. The new row points to it.
 - Two plan structures may use one saved structure. The plan's settings decide which ones pay there.
 - `StructureLinker` reads what a saved structure is from its events. The link stores the kind. A saved structure never changes kind.
-- `StructureResolver` finds the saved structure for each structure of a plan. It refuses a kind that the plan structure's type cannot use.
+- `StructureLinker` refuses a kind that the plan structure's type cannot use. The plan can change the type later.
+- `StructureResolver` finds the saved structure for each structure of a plan. It refuses the same kinds.
 - **A commission run takes its set from `ForRun`, and never from `Linked()`.** `Linked()` can leave out a structure. A run that skips the missing entries pays the rest and reports no error. `ForRun` returns its own type, `RunSet`. The run store takes no other. A calculation call still takes either set. Its caller has to use the run's.
 - Rank evaluation takes `Linked()`.
 - A run records the saved structure and the name of each plan structure. A rank evaluation records the saved structure. Doing either again on another saved structure is refused until the caller accepts it. The system cannot tell a corrected link from a move to a new tree. A person has to say which it is.

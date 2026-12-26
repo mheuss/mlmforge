@@ -30,7 +30,7 @@ func TestStructureLinks_PayAndRankRequestsNameTheLinkedTree(t *testing.T) {
 	_, err = before.ForRun()
 	var unresolved *UnresolvedStructuresError
 	require.ErrorAs(t, err, &unresolved, "a run before the link")
-	_, err = linker.Link(ctx, LinkRequest{PlanID: firstPlanID, SavedID: uuid.MustParse(writerTree), Actor: testActor, Reason: "launch"})
+	_, err = linker.Link(ctx, LinkRequest{PlanID: firstPlanID, PlanType: "unilevel", SavedID: uuid.MustParse(writerTree), Actor: testActor, Reason: "launch"})
 	require.NoError(t, err)
 	resolved, err := resolver.Resolve(ctx, plan)
 	require.NoError(t, err)

@@ -1897,7 +1897,7 @@ if result.ProjectionErr != nil {
 **Usage:**
 ```go
 if _, err := linker.Link(ctx, networkengine.LinkRequest{
-	PlanID: teamBonusID, SavedID: treeID, Actor: actor, Reason: "launch",
+	PlanID: teamBonusID, PlanType: "unilevel", SavedID: treeID, Actor: actor, Reason: "launch",
 }); err != nil {
 	return err
 }
@@ -1939,6 +1939,7 @@ return savePay(result) // the caller's own step
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure. UC-NET-054 covers carried volume.
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
 - `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree or streamline has. The error names each stream it read.
+- `Link` and `ReplaceLink` refuse a saved structure of a kind that `PlanType` cannot use. The caller takes `PlanType` from the plan. Nothing else checks that it is the structure's type.
 - `StructureLinker` cannot link boards yet. `ForRun` refuses a plan that has a board plan structure.
 - Related: UC-NET-050, UC-NET-055.
 

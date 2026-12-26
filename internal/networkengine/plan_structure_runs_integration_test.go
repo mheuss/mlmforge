@@ -105,7 +105,7 @@ func newPayer(t *testing.T) *payer {
 
 func (p *payer) link(t *testing.T, id config.PlanStructureID) {
 	t.Helper()
-	_, err := p.linker.Link(context.Background(), LinkRequest{PlanID: id, SavedID: p.tree, Actor: testActor, Reason: "launch"})
+	_, err := p.linker.Link(context.Background(), LinkRequest{PlanID: id, PlanType: "binary", SavedID: p.tree, Actor: testActor, Reason: "launch"})
 	require.NoError(t, err)
 }
 

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -28,6 +29,22 @@ type BoardCycle struct {
 type BoardJoined struct {
 	UserID    string  `json:"user_id"`
 	SponsorID *string `json:"sponsor_id"`
+}
+
+// UnmarshalJSON reads a joiner, and refuses one with no sponsor_id key.
+func (j *BoardJoined) UnmarshalJSON(data []byte) error {
+	var sent struct {
+		UserID    string              `json:"user_id"`
+		SponsorID nullableKey[string] `json:"sponsor_id"`
+	}
+	if err := json.Unmarshal(data, &sent); err != nil {
+		return err
+	}
+	if !sent.SponsorID.sent {
+		return errors.New("joined has no sponsor_id")
+	}
+	*j = BoardJoined{UserID: sent.UserID, SponsorID: sent.SponsorID.value}
+	return nil
 }
 
 // draftBoard is one board while a change is planned.

@@ -42,8 +42,13 @@ func TestCheckBoardChangeRecord(t *testing.T) {
 		"a return to no board":        {func(c *BoardChange) { c.Cycles[0].ReEntryBoardID = nil }, "cycles entry 0 says"},
 		"a finish that is seated":     {func(c *BoardChange) { c.Cycles[0].Outcome, c.Cycles[0].ReEntryBoardID = CycledMemberFinished, nil }, "cycles entry 0 says"},
 		"a finish that names a board": {func(c *BoardChange) { c.Steps, c.Cycles[0].Outcome = c.Steps[:2], CycledMemberFinished }, "cycles entry 0 says"},
-		"a join with no joiner":       {func(c *BoardChange) { c.Joined = nil }, `operation "join"; joined is set: false`},
-		"a joiner with no seat":       {func(c *BoardChange) { c.Joined.UserID = testUserUUID(8) }, "has no seat step"},
+		"another person seated next":  {func(c *BoardChange) { c.Steps[2].UserID = testUserUUID(4) }, "the step after the split does not seat them"},
+		"no step after the split":     {func(c *BoardChange) { c.Steps, c.Cycles[0].ReEntryBoardID = c.Steps[:2], ptr("") }, "the step after the split does not seat them"},
+		"an unseat in a join": {func(c *BoardChange) {
+			c.Steps = append(c.Steps, BoardStep{Kind: BoardStepUnseat, BoardID: numberedBoard(2), UserID: testUserUUID(3)})
+		}, `step 3 (unseat) is not one that operation "join" makes`},
+		"a join with no joiner": {func(c *BoardChange) { c.Joined = nil }, `operation "join"; joined is set: false`},
+		"a joiner with no seat": {func(c *BoardChange) { c.Joined.UserID = testUserUUID(8) }, "has no seat step"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			change := cyclingChange()
@@ -53,6 +58,34 @@ func TestCheckBoardChangeRecord(t *testing.T) {
 	}
 	assert.ErrorContains(t, checkBoardChangeRecord(BoardOperationLeave, cyclingChange()), `operation "leave"; joined is set: true`)
 	assert.ErrorContains(t, checkBoardChangeRecord("swap", cyclingChange()), `operation "swap" is unknown`)
+
+	unseatedNext := cyclingChange()
+	unseatedNext.Joined = nil
+	unseatedNext.Steps[2] = BoardStep{Kind: BoardStepUnseat, BoardID: numberedBoard(1), UserID: testUserUUID(1)}
+	assert.ErrorContains(t, checkBoardChangeRecord(BoardOperationLeave, unseatedNext), "the step after the split does not seat them")
+}
+
+func TestCheckBoardChangeRecord_AcceptsAFinishAfterASeat(t *testing.T) {
+	c := cyclingChange()
+	c.Joined, c.Steps = nil, c.Steps[:2]
+	c.Steps[0].UserID = testUserUUID(1)
+	c.Cycles[0].Outcome, c.Cycles[0].ReEntryBoardID = CycledMemberFinished, nil
+
+	require.NoError(t, checkBoardChangeRecord(BoardOperationCycleOne, c))
+}
+
+func TestReadBoardRejection(t *testing.T) {
+	want := BoardEventRejectedPayload{StructureID: boardStructure, RejectedEventID: writerTree, RejectedVersion: 2,
+		RejectedType: EventTypeBoardChanged, Reason: "r"}
+
+	got, err := readBoardRejection(boardEvent(t, EventTypeBoardEventRejected, 3, want, nil))
+
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+	require.Equal(t, rejectedEvent{id: writerTree, version: 2, eventType: EventTypeBoardChanged}, got.rejected())
+
+	_, err = readBoardRejection(boardEvent(t, EventTypeBoardEventRejected, 3, want, set("structure_id", writerTree)))
+	require.ErrorContains(t, err, `names structure_id "`+writerTree+`"`)
 }
 
 // boardEvent returns payload as the event at version of boardStructure's stream. edit, when set, changes its JSON.
@@ -86,29 +119,36 @@ func changedBoardPayload() BoardPlanChangedPayload {
 		Operation: BoardOperationJoin, Steps: c.Steps, Cycles: c.Cycles, Joined: c.Joined, Request: BoardChangeRequest{UserID: testUserUUID(3)}}
 }
 
+// loose is a UUID that is not in canonical form.
+var loose = "{" + testUserUUID(1) + "}"
+
 func TestReadBoardPlanCreated(t *testing.T) {
 	got, err := readBoardPlanCreated(boardEvent(t, EventTypeBoardCreated, 1, createdBoardPayload(), nil))
 	require.NoError(t, err)
 	require.Equal(t, savedBoardSettings(), got.settings())
+	got, err = readBoardPlanCreated(boardEvent(t, EventTypeBoardCreated, 1, createdBoardPayload(), set("max_cascade_depth", 1000)))
+	require.NoError(t, err)
+	require.Equal(t, uint32(1000), got.MaxCascadeDepth)
 
 	for want, edit := range map[string]func(map[string]any){
-		`names structure_id "` + writerTree + `"`:                       set("structure_id", writerTree),
-		"unmarshal the payload":                                         set("schema", "one"),
-		"has schema 0, not 1":                                           without("schema"),
-		"has schema 2, not 1":                                           set("schema", 2),
-		"has no re_entry_enabled":                                       without("re_entry_enabled"),
-		"has no created_at":                                             without("created_at"),
-		"max_seats_per_person is 0; only 1 is allowed":                  without("max_seats_per_person"),
-		"max_seats_per_person is 2; only 1 is allowed":                  set("max_seats_per_person", 2),
-		"max_cascade_depth is 1001; the limit is 1000":                  set("max_cascade_depth", 1001),
-		"width is 1; it can be 2 to 5":                                  set("width", 1),
-		"width is 6; it can be 2 to 5":                                  set("width", 6),
-		"height is 0; it can be 1 to 4":                                 without("height"),
-		"height is 5; it can be 1 to 4":                                 set("height", 5),
-		`names sponsor_tree_id "` + nilUserID + `", which is nil`:       set("sponsor_tree_id", nilUserID),
-		`names sponsor_tree_id "tree", which is nil or not a canonical`: set("sponsor_tree_id", "tree"),
-		`names first_board_id "", which is nil or not a canonical`:      without("first_board_id"),
-		`names first_board_id "board", which is nil or not a canonical`: set("first_board_id", "board"),
+		`names structure_id "` + writerTree + `"`:                               set("structure_id", writerTree),
+		"unmarshal the payload":                                                 set("schema", "one"),
+		"has schema 0, not 1":                                                   without("schema"),
+		"has schema 2, not 1":                                                   set("schema", 2),
+		"has no re_entry_enabled":                                               without("re_entry_enabled"),
+		"has no created_at":                                                     without("created_at"),
+		"max_seats_per_person is 0; only 1 is allowed":                          without("max_seats_per_person"),
+		"max_seats_per_person is 2; only 1 is allowed":                          set("max_seats_per_person", 2),
+		"max_cascade_depth is 1001; the limit is 1000":                          set("max_cascade_depth", 1001),
+		"width is 1; it can be 2 to 5":                                          set("width", 1),
+		"width is 6; it can be 2 to 5":                                          set("width", 6),
+		"height is 0; it can be 1 to 4":                                         without("height"),
+		"height is 5; it can be 1 to 4":                                         set("height", 5),
+		`names sponsor_tree_id "` + nilUserID + `", which is nil`:               set("sponsor_tree_id", nilUserID),
+		`names sponsor_tree_id "tree", which is nil or not a canonical`:         set("sponsor_tree_id", "tree"),
+		`names first_board_id "", which is nil or not a canonical`:              without("first_board_id"),
+		`names first_board_id "` + loose + `", which is nil or not a canonical`: set("first_board_id", loose),
+		`names first_board_id "board", which is nil or not a canonical`:         set("first_board_id", "board"),
 	} {
 		_, err := readBoardPlanCreated(boardEvent(t, EventTypeBoardCreated, 1, createdBoardPayload(), edit))
 		assert.ErrorContains(t, err, want)
@@ -143,24 +183,32 @@ func TestReadBoardPlanChanged(t *testing.T) {
 		return func(f map[string]any) { f["steps"].([]any)[n].(map[string]any)[key] = value }
 	}
 	for want, edit := range map[string]func(map[string]any){
-		`names structure_id "` + writerTree + `"`:                        set("structure_id", writerTree),
-		"has schema 0, not 1":                                            without("schema"),
-		"has schema 2, not 1":                                            set("schema", 2),
-		"has no changed_at":                                              without("changed_at"),
-		"has no steps":                                                   set("steps", []any{}),
-		"the steps split 1 boards; cycles has 0 entries":                 without("cycles"),
-		`operation "" is unknown`:                                        without("operation"),
-		`board step kind "swap" is unknown`:                              withStep(0, "kind", "swap"),
-		`step 0 (seat) names "U", which is nil or not a canonical UUID`:  withStep(0, "user_id", "U"),
-		`step 0 (seat) names "` + nilUserID + `", which is nil`:          withStep(0, "user_id", nilUserID),
-		`step 0 (seat) names "B", which is nil or not a canonical UUID`:  withStep(0, "board_id", "B"),
-		`step 1 (split) names "C", which is nil or not a canonical UUID`: withStep(1, "cycled_user_id", "C"),
-		"step 1 (split) has no new boards":                               withStep(1, "new_boards", []any{}),
-		`step 1 (split) names "N", which is nil or not a canonical UUID`: withStep(1, "new_boards", []any{map[string]any{"board_id": "N", "seq": 1, "user_ids": []any{}}}),
-		`step 1 (split) names "P", which is nil or not a canonical UUID`: withStep(1, "new_boards", []any{map[string]any{"board_id": numberedBoard(1), "seq": 1, "user_ids": []any{"P"}}}),
-		`joined names sponsor_id "S", which is nil or not a canonical UUID`: func(f map[string]any) {
-			f["joined"].(map[string]any)["sponsor_id"] = "S"
+		`names structure_id "` + writerTree + `"`:                                   set("structure_id", writerTree),
+		"has schema 0, not 1":                                                       without("schema"),
+		"has schema 2, not 1":                                                       set("schema", 2),
+		"has no changed_at":                                                         without("changed_at"),
+		"has no steps":                                                              set("steps", []any{}),
+		"the steps split 1 boards; cycles has 0 entries":                            without("cycles"),
+		`operation "" is unknown`:                                                   without("operation"),
+		`board step kind "swap" is unknown`:                                         withStep(0, "kind", "swap"),
+		`step 0 (seat) names "U", which is nil or not a canonical UUID`:             withStep(0, "user_id", "U"),
+		`step 0 (seat) names "` + nilUserID + `", which is nil`:                     withStep(0, "user_id", nilUserID),
+		`step 0 (seat) names "B", which is nil or not a canonical UUID`:             withStep(0, "board_id", "B"),
+		`step 1 (split) names "C", which is nil or not a canonical UUID`:            withStep(1, "cycled_user_id", "C"),
+		"step 1 (split) has no new boards":                                          withStep(1, "new_boards", []any{}),
+		`step 1 (split) names "N", which is nil or not a canonical UUID`:            withStep(1, "new_boards", []any{map[string]any{"board_id": "N", "seq": 1, "user_ids": []any{}}}),
+		`step 1 (split) names "P", which is nil or not a canonical UUID`:            withStep(1, "new_boards", []any{map[string]any{"board_id": numberedBoard(1), "seq": 1, "user_ids": []any{"P"}}}),
+		`step 0 (seat) names "` + loose + `", which is nil or not a canonical UUID`: withStep(0, "user_id", loose),
+		`step 0 (unseat) names "X", which is nil or not a canonical UUID`: func(f map[string]any) {
+			f["steps"] = []any{map[string]any{"kind": "unseat", "board_id": numberedBoard(1), "user_id": "X"}}
 		},
+		`joined names sponsor_id "` + loose + `", which is nil or not a canonical UUID`: func(f map[string]any) {
+			f["joined"].(map[string]any)["sponsor_id"] = loose
+		},
+		`joined names sponsor_id "` + nilUserID + `", which is nil`: func(f map[string]any) {
+			f["joined"].(map[string]any)["sponsor_id"] = nilUserID
+		},
+		"joined has no sponsor_id": func(f map[string]any) { delete(f["joined"].(map[string]any), "sponsor_id") },
 		`step 0 (dissolve) names "D", which is nil or not a canonical UUID`: func(f map[string]any) {
 			f["steps"] = []any{map[string]any{"kind": "dissolve", "board_id": numberedBoard(1), "user_ids": []any{"D"}}}
 		},

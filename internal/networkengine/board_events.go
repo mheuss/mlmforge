@@ -162,7 +162,7 @@ func readBoardPlanCreated(ev platform.Event) (BoardPlanCreatedPayload, error) {
 		}
 	}
 	if problem != nil {
-		return p, fmt.Errorf("event %s (%s) %w", ev.ID, ev.Type, problem)
+		return p, fmt.Errorf("event %s (%s): %w", ev.ID, ev.Type, problem)
 	}
 	return p, nil
 }
@@ -201,7 +201,7 @@ func readBoardPlanChanged(ev platform.Event) (BoardPlanChangedPayload, error) {
 	return p, nil
 }
 
-// checkBoardStepIDs refuses a step that names an ID that is not a canonical UUID, and a split with no new boards.
+// checkBoardStepIDs refuses a step that names an ID that is nil or not a canonical UUID, and a split with no new boards.
 func checkBoardStepIDs(steps []BoardStep) error {
 	for i, step := range steps {
 		ids := append([]string{step.BoardID}, step.UserIDs...)
@@ -244,6 +244,10 @@ func checkBoardChangeRecord(operation string, c BoardChange) error {
 			lastSeat[step.UserID] = i
 		case BoardStepSplit:
 			splits = append(splits, i)
+		case BoardStepUnseat:
+			if operation != BoardOperationLeave && operation != BoardOperationCompress {
+				return fmt.Errorf("step %d (%s) is not one that operation %q makes", i, step.Kind, operation)
+			}
 		}
 	}
 	if len(splits) != len(c.Cycles) {
@@ -272,16 +276,20 @@ func checkBoardCycle(steps []BoardStep, at int, c BoardCycle, lastSeat map[strin
 		return fmt.Errorf("names board %s and person %s; step %d splits board %s and cycles %s",
 			c.BoardID, c.UserID, at, split.BoardID, split.CycledUserID)
 	}
-	returned := "" // the board the next step seats the cycled person on
+	var returned *string // the board the next step seats the cycled person on
 	if at+1 < len(steps) && steps[at+1].Kind == BoardStepSeat && steps[at+1].UserID == c.UserID {
-		returned = steps[at+1].BoardID
+		returned = &steps[at+1].BoardID
 	}
 	seat, seated := lastSeat[c.UserID]
 	switch c.Outcome {
 	case CycledMemberReentered:
-		if c.ReEntryBoardID == nil || returned == "" || *c.ReEntryBoardID != returned {
-			return fmt.Errorf("says %s returned to board %s; the step after the split seats them on board %q",
-				c.UserID, printed(c.ReEntryBoardID), returned)
+		if returned == nil {
+			return fmt.Errorf("says %s returned to board %s; the step after the split does not seat them",
+				c.UserID, printed(c.ReEntryBoardID))
+		}
+		if c.ReEntryBoardID == nil || *c.ReEntryBoardID != *returned {
+			return fmt.Errorf("says %s returned to board %s; the step after the split seats them on board %s",
+				c.UserID, printed(c.ReEntryBoardID), *returned)
 		}
 	case CycledMemberFinished:
 		if c.ReEntryBoardID != nil || (seated && seat > at) {

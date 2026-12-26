@@ -344,7 +344,7 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 
 Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events are the source of truth. The `streamlines`, `streamline_streams`, `streamline_seats` and `streamline_members` tables (migration 000020) and the engine are projections of them. A streamline's writer calls the engine itself. It has no consumer.
 
-**Rolling back migration 000020 makes every changed streamline unusable, even after it is applied again.** The events are kept. Nothing refills the four tables from them. A streamline changed since its creation then cannot be loaded, changed or rejected.
+**Rolling back migration 000020 makes every changed streamline unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed streamline back. Its writer then refuses to load it, change it or reject its last event.
 
 **Context:** Tree topology lives in the Rust engine's in-memory arena at runtime. The engine is ephemeral. Without persistence, tree state is lost on restart and invisible to reporting tools.
 

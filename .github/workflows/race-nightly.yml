@@ -5,6 +5,8 @@ on:
     # Off the hour, when GitHub is less likely to delay or drop a run.
     - cron: "17 8 * * *"
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read

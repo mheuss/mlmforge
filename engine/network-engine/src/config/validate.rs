@@ -343,7 +343,8 @@ impl CompensationPlan {
         Ok(())
     }
 
-    /// Reject an undefined rank in a compression, breakaway, generation boundary or streamline level setting.
+    /// Reject an undefined rank in a compression, breakaway, generation boundary or streamline level setting,
+    /// and a skip_below_rank compression with no rank.
     fn check_structure_rank_references(&self) -> Result<(), String> {
         let ordinals = self.rank_ordinals();
         for structure in &self.structures {
@@ -357,6 +358,14 @@ impl CompensationPlan {
                     rank_threshold: Some(name),
                     ..
                 }) => check("compression.rank_threshold", name),
+                Some(CompressionConfig {
+                    mode: CompressionMode::SkipBelowRank,
+                    rank_threshold: None,
+                    ..
+                }) => Err(format!(
+                    "structure '{}': compression.rank_threshold is required when mode is skip_below_rank",
+                    structure.name()
+                )),
                 _ => Ok(()),
             };
             match structure {
@@ -2089,10 +2098,28 @@ mod tests {
     }
 
     #[test]
+    fn plan_rejects_skip_below_rank_with_no_rank() {
+        for enabled in [true, false] {
+            let mut compression = skip_below(None);
+            compression.enabled = enabled;
+            for structure in compressed_structures(&compression) {
+                let label = format!("enabled: {enabled}, {structure:?}");
+                assert_eq!(
+                    validate_structure(structure),
+                    Err("structure 'main': compression.rank_threshold is required when mode is skip_below_rank".to_string()),
+                    "{label}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn plan_accepts_a_compression_rank_it_has_or_does_not_use() {
         let mut inactive = skip_below(Some("ghost"));
         inactive.mode = CompressionMode::SkipInactive;
-        for compression in [skip_below(Some("gold")), skip_below(None), inactive] {
+        let mut inactive_without_rank = skip_below(None);
+        inactive_without_rank.mode = CompressionMode::SkipInactive;
+        for compression in [skip_below(Some("gold")), inactive, inactive_without_rank] {
             for structure in compressed_structures(&compression) {
                 let label = format!("{structure:?}");
                 assert_eq!(validate_structure(structure), Ok(()), "{label}");

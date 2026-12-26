@@ -1915,8 +1915,8 @@ if result.ProjectionErr != nil {
 ```
 
 **Notes:**
-- Build a new writer over a new worker for each call. Each call builds the streamline in the engine. A second call for the same streamline through one engine is refused with `TREE_EXISTS`.
-- Call `Create` first, with the `StreamlineSettings`. The first person joins with no `SponsorID`. Everyone later must name one.
+- Build a new writer over a new worker for each call. A call that builds the streamline leaves it in the engine. A later call through that engine that has to build it again fails with `TREE_EXISTS`.
+- Call `Create` first, with the `StreamlineSettings`. A person joining an empty streamline names no `SponsorID`. Anyone joining one with people in it must name one of them.
 - An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Look for that event before you send the request again. After any other error, the writer did not find the event in the streamline.
 - A `ProjectionErr` does not undo the save. Do not send the request again. The next write or load tries the event again.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.
@@ -1939,7 +1939,7 @@ if result.ProjectionErr != nil {
 
 **Usage:**
 ```go
-// planSteps, payloadOf and meta stand for the kind's own code.
+// planSteps and payloadOf stand for the kind's own code. meta comes from newTreeEventMetadata.
 return w.write(ctx, structureWrite[StreamlineSettings]{
 	id:    id,
 	shape: settings,

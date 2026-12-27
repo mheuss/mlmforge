@@ -90,17 +90,17 @@ let ctx = walk::build_pass_up_context(tree, &pass_up_config, &participant_ids);
 **Added:** 0.x (HEU-30)
 **Files:** `engine/network-engine/src/tree/`, `engine/network-engine/src/board_plan/`
 
-**Problem:** Board plan engines manage many small boards with cycling history. Full event replay becomes expensive over time. All tree-layer data structures must support serialization for snapshot persistence.
+**Problem:** A board plan holds many small boards with cycling history. Full event replay becomes expensive over time. All tree-layer data structures must support serialization for snapshot persistence.
 
-**Solution:** All types in the tree layer derive `serde::Serialize` and `serde::Deserialize`. Those types are Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardPlanEngine, BoardSet and Board. `Line` holds a stream's people. It implements both traits by hand. It saves a `UnilevelTree` with every depth counted from the top (MLM-1234). Snapshot persistence uses `serde_json`. Go stores one snapshot per structure in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
+**Solution:** All types in the tree layer derive `serde::Serialize` and `serde::Deserialize`. Those types are Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardSet and Board. `Line` holds a stream's people. It implements both traits by hand. It saves a `UnilevelTree` with every depth counted from the top (MLM-1234). Snapshot persistence uses `serde_json`. Go stores one snapshot per structure in `tree_snapshots` and restores it on load, replaying the events after it (UC-NET-033).
 
 **Usage:**
 ```rust
 // Serialize full engine state
-let snapshot = serde_json::to_string(&board_plan_engine)?;
+let snapshot = serde_json::to_string(&board_set)?;
 // Deserialize on recovery, then prove the result before storing it
-let engine: BoardPlanEngine = serde_json::from_str(&snapshot)?;
-engine.validate_restored()?;
+let board_set: BoardSet = serde_json::from_str(&snapshot)?;
+board_set.validate_restored()?;
 ```
 
 **Notes:** Adding a non-serializable type (function pointers, file handles, runtime-only state) to any tree-layer struct breaks snapshot persistence. This is a breaking change. See design-rationale 023. Deserializing is half the recovery flow; UC-NET-021 covers the other half.
@@ -578,7 +578,7 @@ This inverts the obvious order. HEU-583's plan deliberately deviated from its ow
 
 Without that test, reintroducing the field leaves the entire suite green. Verified by mutation: re-adding the field and preferring it failed exactly one test out of seventy.
 
-**When to use this pattern:** any handler still taking request-scoped config. Both handlers that were on the wrong side of it have moved — `calculate_streamline` in HEU-583, `board_calculate_commissions` in HEU-603. The other five commission handlers never carried request config. The remaining case is the create door, `handle_create_board_plan` (HEU-607): not a commission handler, but the same shape, config off the request and never validated.
+**When to use this pattern:** any handler still taking request-scoped config. Both handlers that were on the wrong side of it have moved — `calculate_streamline` in HEU-583, `board_calculate_commissions` in HEU-603. The other five commission handlers never carried request config. `handle_create_board_plan` was the same shape, though it is not a commission handler. It took config off the request and never validated it. It now refuses config (MLM-607).
 
 One asymmetry showed up on the board application. Streamline carried two legacy fields, so a single request could hold a valid-hostile value in one and a malformed value in the other. Board carried only `config`, and one field cannot be both at once, so the two halves of the guard became two tests instead of one request. Count the legacy fields before assuming one test covers both halves.
 
@@ -628,7 +628,7 @@ Widening `snapshots: null` to empty does not open a silent-zero path of its own.
 
 Those per-source checks reject volume naming a source with no snapshot. `walk::validate_source` does this for the level-based walks. `binary.rs` does it for pairing. It resolves the owner first and reports that UUID instead. Streamline runs the same rejection a second time, over all volume, before any stream is walked. Its per-stream filter would otherwise drop a source no walk reaches.
 
-Still null-intolerant, tracked by HEU-632: `history`'s inner per-period map (a null there has no defined meaning — absent-key and `Some(None)` are the two documented states), `cycle_events[].new_boards`, and `board_compress_inactive`'s `member_ids`.
+Still null-intolerant, tracked by HEU-632: `history`'s inner per-period map (a null there has no defined meaning — absent-key and `Some(None)` are the two documented states), and `cycle_events[].new_boards`.
 
 Cross-reference UC-NET-007, the other `deserialize_with` serde-edge entry, and `docs/development/network-engine.md` for the fuller treatment including the Go-side wire assertions.
 
@@ -941,7 +941,7 @@ A change set does not use this repair. On a unilevel, binary or matrix tree, its
 ### UC-NET-024: Adding a response field a caller must not ignore
 
 **Added:** Unreleased (HEU-766)
-**Files:** `engine/network-engine-worker/src/protocol.rs` (`PROTOCOL_VERSION`), `engine/network-engine-worker/src/handlers/change.rs`, `internal/networkengine/engine_client_change.go` (`applyChangeWire`, `movedWire`, `detachedSubtreeWire`, `detachedMemberWire`, `ApplyChange`, `movedFrom`, `detachedFrom`), `internal/networkengine/wire_types.go` (`BoardAddMemberResultDTO`, `BoardRemoveMemberResultDTO`, `CompressionResultDTO`, `DissolutionResultDTO`), `internal/networkengine/engine_client.go` (`expectedProtocolVersion`, `BoardAddMember`, `BoardRemoveMember`, `BoardCompressInactive`, `BoardDissolve`)
+**Files:** `engine/network-engine-worker/src/protocol.rs` (`PROTOCOL_VERSION`), `engine/network-engine-worker/src/handlers/change.rs`, `internal/networkengine/engine_client_change.go` (`applyChangeWire`, `movedWire`, `detachedSubtreeWire`, `detachedMemberWire`, `ApplyChange`, `movedFrom`, `detachedFrom`), `internal/networkengine/engine_client.go` (`expectedProtocolVersion`)
 
 **Problem:** Adding a field to a response is normally free. A client that ignores it is still correct, so the protocol version does not have to move.
 
@@ -960,8 +960,6 @@ Decode the field into a pointer, and reject the response when the pointer is nil
 **When to use this pattern:** any added response field where ignoring it leaves two systems holding the same fact. Apply it at every decode site for that field, not just the one the feature goes through. A rule enforced at one decode site is not enforced at the others.
 
 **Notes:** This is the mirror of UC-NET-016, which covers removing a *request* field without a red interval. The technique is the one UC-NET-018 uses on `protocol_version`, reached for a different reason: there it separates two failure causes so the message can name the fix, here it separates silence from an answer.
-
-The board ops' `cycle_events` use the same pointer and nil check, at their decode sites. The same sites also refuse an event with no `cycled_member_outcome`.
 
 Each `moved` and `detached_subtrees` entry decodes through a wire struct whose members are pointers too. A missing or null required member is refused with an error naming the field. A `moved` entry needs `user_id`, `parent_id` and `depth`.
 

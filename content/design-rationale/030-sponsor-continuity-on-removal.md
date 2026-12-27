@@ -93,13 +93,13 @@ This decision governs the three tree types directly. Michael decided on 2026-12-
 |---|---|
 | Unilevel, binary, matrix | Promoted to the nearest surviving sponsor |
 | Streamline | Given the removed member's true sponsor, by a `set_sponsor` step that Go plans |
-| `BoardPlanEngine` | Keeps pointing at the departed recruiter, permanently and on purpose |
+| Board plan | Keeps the sponsor recorded when they joined the board plan |
 
 A streamline keeps true sponsors in one record per person. The record does not depend on the streams. So a recruit can roll up to a sponsor who sits in another stream. Pay reads that record. Inside a stream, each person's in-tree sponsor is the person directly above them. A removal joins the person below the leaver to the person above.
 
 The first member of a streamline has no sponsor. When they leave, their recruits have none either. On a tree that removal is refused.
 
-Board plan keeps its `sponsor_map` entries after removal for re-entry routing, and `validate_restored` skips that map by design. That is a requirement the tree types do not have.
+Go records each person's sponsor when they join a board plan. The record does not change when that sponsor leaves. The engine holds no sponsors for a board plan. With `sponsor_board` seating, the record is where the climb to a board starts. The climb passes anyone who has left the sponsor tree.
 
 Board plan does not follow the roll-up rule yet. MLM-1289 carries that.
 

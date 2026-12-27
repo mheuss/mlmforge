@@ -156,7 +156,7 @@ A monoline (single leg) plan is a degenerate case of streamline. Not a separate 
 | Streamline option | Monoline setting |
 |------------------|-----------------|
 | Additional streams per rank | 0 for all ranks (only one stream ever) |
-| Per-level min_rank | 0 or none (no rank gating at any level) |
+| Per-level min_rank | An empty string (no rank gating at any level) |
 | Per-level percent | Simple override percentages |
 | Stream assignment | N/A (only one stream exists) |
 

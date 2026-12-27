@@ -309,9 +309,9 @@ the net looked complete and mostly tested an empty engine.
 * Streamline. At the time, only a stream owner could sponsor an enrollment. With
   sponsors drawn from all members, about half of adds failed and runs stayed
   near four members.
-* Board plan. Removed members stay in `sponsor_map`. Once every member was
-  removed, no later add had a sponsor, and 205 of 256 runs sat on an empty
-  engine.
+* Board plan. At the time, the engine decided who could join, and it kept the
+  sponsor of each removed member. Once every member was removed, no later add
+  had a sponsor, and 205 of 256 runs sat on an empty engine.
 
 Neither showed up as a failure. A probe that counted peak members, cycles and
 full boards found both.
@@ -321,15 +321,14 @@ its name claims, not only that it passed.
 
 A generator that picks from a filtered list of members must handle an empty
 list. A config can let every member leave the filter. With board re-entry off,
-every member in a generated run can finish, and `board_restore_properties`
-crashed picking a sponsor from the seated or waiting members. It now falls back
-to the anchor, which is a legal sponsor since a board join no longer needs a
-seated one.
+every member in a generated run can finish. A board property test once crashed
+there, because it picked a sponsor from the seated or waiting members. The fix
+was to fall back to a person who is always a legal sponsor.
 
 A test that picks among engine objects by iteration order can also replay
 differently, when the engine breaks ties in `HashMap` order. Pick by a key the
 strategy controls, such as the lowest occupant, and print the serialized state
-on failure. The board plan engine breaks its own ties on `seq`.
+on failure. `BoardSet::state` breaks its own ties on `seq`.
 
 ### Completeness gate for commission ops
 
@@ -406,40 +405,16 @@ When boundary mode partitions the walk by rank (SameRank), prefer threading the 
 
 ## Board Plan Engine
 
-The board plan engine (`board_plan/engine.rs`) manages multiple small boards. It is NOT a tree type. It doesn't use Arena or implement TreeNavigator. The `TreeInstance::BoardPlan` variant returns `None` from `as_navigator()`. Query handlers that call `as_navigator()` must handle the `None` case.
+A board plan is many small boards. In the engine it is a `BoardSet` (`board_plan/set.rs`). It holds the boards and who sits on them. It holds no settings, no sponsors and no waiting list. The caller decides every seat and every cycle. "Board Rules Live In Go" below has the rules (MLM-1235).
 
-Board dimensions are capped: width 2-5, height 1-4. Boards use flat BFS-ordered position arrays, not arena storage.
+A `BoardSet` is not a tree type. It doesn't use Arena or implement TreeNavigator. The `TreeInstance::BoardSet` variant returns `None` from `as_navigator()`. Query handlers that call `as_navigator()` must handle the `None` case.
 
-Boards order by `(created_at, seq)`. The engine assigns `seq` from `next_board_seq` when it creates a board. A split numbers its new boards in child order. Board ids are random per run, so they never break a tie. Placement, `list_boards`, stall detection and the drain all use this order.
+- Board dimensions are capped: width 2-5, height 1-4. A board is a flat position array in BFS order.
+- `create_board_plan` makes one empty board. The caller sends its ID and the time. Every later board comes from a `split`, and the caller sends those IDs too.
+- Boards order by `(created_at, seq)`. The engine takes `seq` from `next_board_seq` when it creates a board. A split numbers its new boards in child order.
+- One person can sit on any number of boards, with one seat on each.
 
-Add, remove and compress check their preconditions. Then they cycle every full board, oldest first. Each cycle gets a fresh cascade budget. Dissolve refuses a full board with `BOARD_FULL`. Otherwise it removes the board and then drains. `max_cascade_depth` limits recursion depth within one cascade, so a cascade can leave a board full. A later operation that passes its preconditions cycles it. Restore never drains.
-
-Remove and compress also cycle the member's own board once, if it is full. Then they take the member off whatever board they are on, or out of the displaced pool. Sometimes that cycle re-enters the member onto a board, and the cascade bound leaves that board full. In that case the removal takes the member back off it. The board is then no longer full, so it does not cycle.
-
-The displaced member pool (`displaced_members`) holds members waiting for a seat. Dissolution puts members there. So does a re-entry that finds no board with room. They are placed before new enrollees in `add_member`. `remove_member` takes a waiting member out of the pool. The `place_displaced_members` method must push unplaced members back to the pool if no boards have openings. Never propagate errors that would drop them.
-
-With re-entry off, a member who cycles out finishes. They leave the boards and do not wait in the pool. Their `sponsor_map` entry stays. A later join may name them again, and it seats them like a new member. `remove_member` on a finished member returns `MEMBER_NOT_FOUND`. A removal whose own drain finishes the member succeeds. `compress_inactive` skips a member the drain cycles out, because the cycle finishes them.
-
-Each `CycleEvent` names what happened to the cycled member in `cycled_member_outcome`. `reentered` means they took a seat on `re_entry_board`. `waiting` means they went to the displaced pool. `finished` means re-entry is off and they left. `re_entry_board` is set only for `reentered`. A split always leaves open seats on its new boards, so a cycle does not produce `waiting` under the current rules. The outcome exists for re-entry rules that can find no room. `board_calculate_commissions` requires the field on every event it is given. It also requires `structure_id`, the saved structure that made the cycle. When any event's `structure_id` is not the request's `structure`, it pays nothing. In Go, `SavedBoardCycle` holds both fields. `CycleEventDTO` rejects an unknown outcome. The client methods that return cycle events reject a missing one.
-
-`add_member` takes the member, their `sponsor_id`, an `upline` and a timestamp. `upline` lists the people above `sponsor_id`, nearest first. The caller must send only people still in the company. In `sponsor_board` mode the engine looks for the first of `[sponsor_id, upline...]` who holds a seat. It uses that person's board when it has room. Otherwise, or when nobody holds a seat, it uses the oldest board with room. In `bottom` mode it always uses the oldest board with room. The engine records `sponsor_id` as the sponsor. A member who names themselves as `sponsor_id` has no sponsor.
-
-`add_member` refuses three cases in every mode. It refuses them before it changes anything. The cases are a nil `sponsor_id`, a self-sponsored join with a non-empty `upline`, and an `upline` entry that is nil, the joining member, `sponsor_id`, or a repeat. The worker maps each to `INVALID_PARAMS`. Re-entry still looks only at the cycled member's recorded sponsor. MLM-1304 holds that difference.
-
-### Board plans built by change sets
-
-`create_board_plan` makes one of two kinds. With `config` it makes a `BoardPlanEngine`, which the text above describes. With `first_board_id` and no `config` it makes a `BoardSet` (`board_plan/set.rs`). A `BoardSet` holds boards and who sits on them. It holds no settings, no sponsors and no displaced pool. The caller decides every seat and every cycle.
-
-| | `BoardPlanEngine` | `BoardSet` |
-|---|---|---|
-| Created with | `config` | `first_board_id` and `timestamp` |
-| Changed by | `board_add_member`, `board_remove_member`, `board_compress_inactive`, `board_dissolve` | `apply_board_change` |
-| Read by | `board_get_state`, `board_get_member`, `board_list`, `board_detect_stalled` | `get_board_plan` |
-| Boards per person | One | Any number, with one seat on each |
-| Board IDs | Random | Sent by the caller |
-| Snapshot | Has a `config` key | Has no `config` key |
-
-Each op in the "Changed by" and "Read by" rows answers `UNSUPPORTED_OP` on the other kind. So does `check_board_change` on a `BoardPlanEngine`. `board_calculate_commissions` reads the loaded plan and not the structure. So it does not check the kind. Both kinds snapshot with the `tree_type` `board_plan`. `restore_snapshot` tells them apart by the `config` key.
+`apply_board_change` is the only op that changes a board plan. `check_board_change` tries the same steps and changes nothing. `get_board_plan` reads every board.
 
 A change set is a list of `seat`, `unseat`, `split` and `dissolve` steps. The engine checks each step against the boards as the steps before it left them. A refused step undoes the whole set. A `split` takes the cycled person off the board and seats them nowhere. A `seat` step after it puts them on a new one. A `seat` that fills a board does not cycle it.
 
@@ -447,7 +422,11 @@ A change set is a list of `seat`, `unseat`, `split` and `dissolve` steps. The en
 
 `BoardSet` refuses a split that would raise `next_board_seq` past `MAX_RESTORED_BOARD_SEQ`. Without that rule, `apply_board_change` could accept a state that `restore_snapshot` refuses.
 
-All tree-layer types must remain serde-serializable. That includes BoardPlanEngine and BoardSet. See design-rationale 023.
+Each cycle names what happened to the cycled member in `cycled_member_outcome`. `reentered` means they took a seat on `re_entry_board`. `finished` means re-entry is off and they left. `re_entry_board` is set only for `reentered`. `waiting` means they were queued for a seat. No Go rule produces it.
+
+`board_calculate_commissions` pays a list of cycles. It reads the loaded plan and not the boards. It requires `cycled_member_outcome` on every cycle. It also requires `structure_id`, the saved structure that made the cycle. When any cycle's `structure_id` is not the request's `structure`, it pays nothing. In Go, `SavedBoardCycle` holds both fields. `CycleEventDTO` rejects an unknown outcome.
+
+All tree-layer types must remain serde-serializable. That includes BoardSet. See design-rationale 023.
 
 ## Timestamps
 
@@ -1082,7 +1061,6 @@ collections the ticket deliberately stopped short of:
   map is neither. `evaluation_inputs_still_rejects_null_inner_history` pins the
   current behavior.
 - `cycle_events[].new_boards`.
-- `board_compress_inactive`'s `member_ids`.
 
 ### Testing it
 
@@ -1521,7 +1499,7 @@ To compare two versions, run them in turn on the same machine, more than once ea
 
 `resolveBoardPolicy` returns the rules for a board plan's recorded settings (MLM-1235). `boardPlanner` turns a join, a leave, a compression, a dissolve or a single cycle into steps. It reads the boards once and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
 
-The planner needs a structure that holds no settings. Create it with `CreateChangeSetBoardPlan`. `BoardWriter` creates one, saves the settings and calls the planner.
+The engine holds no settings. `BoardWriter` makes the structure with `CreateChangeSetBoardPlan`, saves the settings and calls the planner.
 
 | Rule | Where |
 |---|---|
@@ -1600,26 +1578,9 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 
 `TestBoardHistories_KeepEveryoneSeatedOnce` runs random requests under every setting. It checks that the right people are seated, each on one board. `TestBoardHistories_EndWithTheExpectedBoards` runs fixed requests and compares the boards they end with.
 
-`TestBoardParity_*` runs the same requests through the policy and the engine's old board ops. The two seat people differently on purpose in two places. The parity tests leave both out:
+When you change a rule, add a fixed case for it to `fixedBoardHistories`. Add a new setting value to `everyBoardSettings`. The random test reads it.
 
-| Rule | Old ops | Go policy | In the parity tests |
-|---|---|---|---|
-| Where a returning person looks for a seat, with `sponsor_board` seating | Only at their recorded sponsor | Up their sponsor line, to the nearest person with a seat | The policy stops at the recorded sponsor |
-| When and where a dissolved board's people sit again | At the next join, on the oldest board with room | In the same change, on the board `BoardPolicy.Seats` picks | The policy seats nobody. The history ends there |
-
-Both sides use the oldest board with room when the sponsor line gives no seat.
-
-The Go side also refuses some requests the old ops accept:
-
-- A dissolve of the last board. The parity tests expect that refusal.
-- A join from someone outside the sponsor tree. The parity tests never send one.
-- A change whose steps and cycles take more than 32 MiB of JSON. The parity tests never reach it.
-
-The old ops have no single cycle. So the parity tests never run one. The history tests do. They also cover the two differences in the table.
-
-The parity tests go when the old ops go. The history tests stay.
-
-When you change a rule, add a fixed case for it. A case both sides agree on goes in `fixedBoardHistories`. Any other goes in `goOnlyBoardHistories`. Add a new setting value to `everyBoardSettings`. Both random tests read it. If the old ops lack a value, keep it out of the parity tests.
+Until MLM-1235 the engine had board rules of its own. A test ran the same requests through both before the engine's rules went.
 
 ## Looking Up One Person
 
@@ -1856,9 +1817,8 @@ is the root. The root has no sponsor (HEU-916). Every other live node has one
 (MLM-1288). Every sponsor chain ends. Every
 free-list entry names a tombstone. Every tombstone is on the free list. Binary
 and matrix also prove each parent's occupied slots, in slot order, equal its
-`children`. HEU-732, HEU-712, HEU-744 and HEU-734 added these. Board plan keeps
-its sponsors in `sponsor_map`, not in an arena. The root check does not reach
-it. A board's top seat legitimately has a sponsor.
+`children`. HEU-732, HEU-712, HEU-744 and HEU-734 added these. A board plan has
+no arena and holds no sponsors. None of these checks reach it.
 
 A cycle through `parent` edges never needed its own check. The depth pass
 requires a child to sit one below its parent, so a parent chain cannot return.
@@ -1909,10 +1869,9 @@ has the full table.
 
 This gap is recorded rather than fixed.
 
-A restored board that is already full is accepted. A cascade that reaches
-`max_cascade_depth` leaves a full board standing until a later operation
-cycles it, so rejecting one would reject engines the crate produces. Restore
-does not cycle it.
+A restored board that is already full is accepted. A chain of cycles that
+reaches `max_cascade_depth` leaves a full board standing until a later change
+cycles it. So a saved board plan can hold one. Restore does not cycle it.
 
 Read a `validate_restored` docblock as the boundary of what that arm proves. An
 arm that proves less than its name suggests is the failure this file already
@@ -1983,40 +1942,7 @@ which tree in the answer.
 
 ## The Board Plan Validator's Walk Order
 
-`BoardPlanEngine::validate_restored` runs its walks in order. Each depends
-on the ones before it having returned. The comment in the function names the two
-that are load-bearing. The full list is here, because it is a paragraph and a
-paragraph does not belong above a function.
-
-The steps, in source order, and what each gives the ones after it.
-
-| Step | Walk | What it gives the steps after it |
-|---|---|---|
-| 1 | Dimensions and the cached position count | A board size recomputed from width and height rather than trusted |
-| 2 | Map key against `Board.id` | A key later steps can report as an identity an operator can look up |
-| 3 | One pass over `boards`, doing sizing and duplicate detection together | A mis-sized board is skipped, so its occupants never reach the seat maps. Then exactly one board per occupant in those maps |
-| 4 | Membership, forward | Every case where the index names a board is already reported |
-| 5 | Membership, reverse | Left with the one case the forward pass does not own: a seat the index names nowhere |
-| 6 | `displaced_members` | Runs after step 4, so a user the index puts on a board that does not exist is reported by step 4 instead |
-| 7 | Gap check: every board fills from position 0 | Nothing. No step depends on it |
-| 8 | Board `seq`: the counter is at most half the u64 range, every `seq` is below it, and no two boards share one | Nothing. No step depends on it |
-
-Step 1 is a pair of `if`s. Step 8 opens with an `if` and then one `for`. Every
-other step is one `for`. Sizing and duplicate detection share step 3 because
-both read the same positions, and the two membership passes are separate loops
-over different maps.
-
-Two of these change behavior rather than message wording if moved. Step 2 before
-anything that treats a key as an identity, and step 3's duplicate half before
-step 5.
-
-Reordering the rest changes which fault a payload reports. Every fault reaches
-the wire as `INCONSISTENT_SNAPSHOT`, so no fixture pins a different code. What a
-fixture pins is the message, by substring.
-
-### `BoardSet` has a shorter order
-
-`BoardSet::validate_restored` runs four walks.
+`BoardSet::validate_restored` runs four walks, in this order.
 
 | Step | Walk | Which fault it names |
 |---|---|---|
@@ -2029,14 +1955,18 @@ The maps iterate in hash order. Steps 2 and 3 look at every entry and name the l
 
 It has no check for one person on two boards. A `BoardSet` allows that.
 
+Reordering the walks changes which fault a payload reports. Every fault reaches the wire as `INCONSISTENT_SNAPSHOT`. What a fixture pins is the message, by substring.
+
 ## A Validator And Its Producer Are One Change
 
-`MemberOnTwoBoards` rejects a restored engine that seats one user on two boards.
-It was correct and it could not ship alone.
+The engine once held a board plan's rules. A person could sit on one board only.
+A new restore check refused a board plan that seated one user on two. It was
+correct and it could not ship alone.
 
-`add_member` produced that state legitimately. A displaced member is absent from
-`member_boards` by design, so the duplicate check missed them, the displaced pool
-seated them, and the enrollment seated them again. The call returned `Ok`.
+The engine's own add op produced that state. A member waiting for a seat was
+absent from `member_boards` by design. So the duplicate check missed them, the
+waiting list seated them, and the enrollment seated them again. The call
+returned `Ok`.
 
 Ship the guard alone and a live engine starts writing snapshots it can never
 load back. A silent seating bug becomes an unrecoverable board plan.
@@ -2059,10 +1989,11 @@ A restored structure can be wrong in three ways, and they need different checks.
 The third is the one that hides. Nothing disagrees with anything, so a
 structure-to-structure check passes and the payload looks consistent.
 
-HEU-706 closed two instances before anyone named the class. `total_positions` is
-recomputed from width and height rather than trusted, because a cached count is a
-value the engine keeps correct and a caller does not. `next_stream_id` must be
-past the highest live key, for the same reason.
+HEU-706 closed two instances before anyone named the class. A board plan saved
+its count of positions. Restore recomputed it from width and height rather than
+trust it, because a cached count is a value the engine keeps correct and a
+caller does not. A `BoardSet` saves no such count. `next_stream_id` must be past
+the highest live key, for the same reason.
 
 The question to ask of any field on a restorable type: does a mutator maintain a
 property of this that the type system does not? If so, a restore does not run
@@ -2078,9 +2009,9 @@ A restart test that claims an order asserts it with `get_children` on both engin
 
 ## A Test Helper That Does Not Call The Thing Under Test
 
-`assert_board_invariants` checked three properties by hand: map key equals board
+A board plan test helper checked three properties by hand: map key equals board
 id, no occupant on two boards, every occupant indexed. Three of the guards in
-`validate_restored` check the same three things.
+`validate_restored` checked the same three things.
 
 It never called `validate_restored`.
 

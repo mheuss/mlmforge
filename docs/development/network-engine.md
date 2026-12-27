@@ -664,7 +664,7 @@ Leaving defaults on additionally pulls `const-oid`, which nothing here needs.
 
 `network-engine` used to enable `serde_json/preserve_order` as a dev-dependency. `network-engine-worker`'s tests inherited it through Cargo feature unification, which needs both crates in the same build. Scoping to one crate dropped the feature, `serde_json::Value` reverted to sorted keys, and any test that round-tripped a plan through `Value` broke on the adjacently-tagged `StructureConfig` with `invalid type: string "1", expected u8`. It looked like a real deserialize bug. It was a build-scope artifact, and it nearly produced a false "main is red" report during HEU-603.
 
-HEU-648 removed the feature. The integer-keyed config maps now parse their keys on either path, so key order stopped mattering and nothing needs `preserve_order` to hold. Every build that includes the worker links the same `serde_json`: `cargo tree -i serde_json` reports `arbitrary_precision, default, raw_value, std` under `-e normal,features --workspace`, `-e all --workspace`, and `-e all -p network-engine-worker` alike. `-p network-engine` on its own has no `raw_value`.
+HEU-648 removed the feature. The integer-keyed config maps now parse their keys on either path, so key order stopped mattering and nothing needs `preserve_order` to hold. Every build that includes the worker links the same `serde_json`. `cargo tree -i serde_json` reports `arbitrary_precision, default, raw_value, std` for each of these: `-e normal,features --workspace`, `-e all --workspace` and `-e all -p network-engine-worker`. `-p network-engine` on its own has no `raw_value`.
 
 Two rules survive, for different reasons:
 

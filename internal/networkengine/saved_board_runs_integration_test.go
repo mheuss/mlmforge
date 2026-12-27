@@ -70,7 +70,7 @@ func newBoardPayer(t *testing.T) *boardPayer {
 		saved := boardStructure
 		if s.Type == "unilevel" {
 			saved = writerTree
-			require.NoError(t, p.engine.CreateTree(ctx, writerTree, treeTypeUnilevel)) // the ranks read it
+			require.NoError(t, p.engine.CreateTree(ctx, writerTree, treeTypeUnilevel))
 		}
 		_, err := linker.Link(ctx, LinkRequest{PlanID: s.ID, PlanType: s.Type, SavedID: uuid.MustParse(saved), Actor: testActor, Reason: "launch"})
 		require.NoError(t, err)
@@ -89,7 +89,7 @@ func (p *boardPayer) structures(t *testing.T) RunSet {
 	return set
 }
 
-// rank evaluates the ranks of the period that holds asOf, with the links of every plan structure.
+// rank evaluates the ranks of the period that holds asOf.
 func (p *boardPayer) rank(t *testing.T, asOf time.Time) {
 	t.Helper()
 	ctx, provider := context.Background(), NewMemoryPeriodInputProvider()

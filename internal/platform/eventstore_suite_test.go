@@ -950,6 +950,14 @@ func unstorableEvents() []unstorableEvent {
 	}
 }
 
+// unstorableClaimKeys returns inputs whose claim key is not text Postgres can store.
+func unstorableClaimKeys() []unstorableEvent {
+	return []unstorableEvent{
+		{"a NUL in ClaimKey", "order-abc", claimEvent("structure:\x00"), `index 0 has ClaimKey "structure:\x00", which holds a NUL byte`},
+		{"a ClaimKey that is not UTF-8", "order-abc", claimEvent("structure:\xff"), `index 0 has ClaimKey "structure:\xff", which is not valid UTF-8`},
+	}
+}
+
 // unstorableNumbers returns Append inputs holding a number on the far side of a Postgres numeric limit.
 func unstorableNumbers() []unstorableEvent {
 	const id = "00000000-0000-0000-0000-000000000001"
@@ -1009,7 +1017,11 @@ func testUnstorableEvents(t *testing.T, newStore func(t *testing.T) EventStore) 
 		"JSON nested past encoding/json's depth limit", "order-abc",
 		NewEvent{ID: id, Type: "OrderCreated", Payload: json.RawMessage(deep)},
 		"index 0 has Payload that encoding/json refused: exceeded max depth (offset 10001)",
+	}, unstorableEvent{
+		"a ClaimKey over the limit", "order-abc", claimEvent(strings.Repeat("k", 256)),
+		"which is 256 bytes, over the limit of 255",
 	})
+	cases = append(cases, unstorableClaimKeys()...)
 	for _, tc := range cases {
 		t.Run(tc.name+" is refused and writes nothing", func(t *testing.T) {
 			s := newStore(t)

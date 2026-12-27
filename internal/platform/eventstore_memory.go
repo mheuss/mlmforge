@@ -76,6 +76,9 @@ func ValidateNewEvent(e NewEvent, index int) error {
 	if problem := TextProblem(e.Type); problem != "" {
 		return fmt.Errorf("%w: event at index %d has Type %q, which %s", ErrInvalidEvent, index, e.Type, problem)
 	}
+	if problem := claimKeyProblem(e.ClaimKey); problem != "" {
+		return fmt.Errorf("%w: event at index %d has ClaimKey %q, which %s", ErrInvalidEvent, index, e.ClaimKey, problem)
+	}
 	if e.Payload == nil {
 		return fmt.Errorf("%w: event at index %d has nil Payload", ErrInvalidEvent, index)
 	}
@@ -271,6 +274,7 @@ type MemoryEventStore struct {
 	streams map[string][]Event
 	global  []Event
 	ids     map[string]struct{}
+	claims  map[string]string // the stream that holds each claim key
 }
 
 // NewMemoryEventStore creates an empty in-memory event store.
@@ -278,6 +282,7 @@ func NewMemoryEventStore() *MemoryEventStore {
 	return &MemoryEventStore{
 		streams: make(map[string][]Event),
 		ids:     make(map[string]struct{}),
+		claims:  make(map[string]string),
 	}
 }
 
@@ -294,6 +299,10 @@ func (m *MemoryEventStore) Append(ctx context.Context, stream string, expectedVe
 			return err
 		}
 	}
+	claim, err := claimKeyOf(events)
+	if err != nil {
+		return err
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -309,6 +318,10 @@ func (m *MemoryEventStore) Append(ctx context.Context, stream string, expectedVe
 			ExpectedVersion: expectedVersion,
 			ActualVersion:   current,
 		}
+	}
+
+	if holder, held := m.claims[claim]; held && holder != stream {
+		return &ClaimTakenError{Key: claim, Stream: holder}
 	}
 
 	ids := make([]string, len(events))
@@ -328,6 +341,9 @@ func (m *MemoryEventStore) Append(ctx context.Context, stream string, expectedVe
 		ids[i] = id
 	}
 
+	if claim != "" {
+		m.claims[claim] = stream
+	}
 	now := time.Now()
 	for i, ne := range events {
 		version := current + int64(i) + 1

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2308 (Rust), 2903 (Go)
+**Test count:** 2308 (Rust), 2919 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -247,6 +247,7 @@
 - One person missing from one tree no longer makes the whole rank run fail. A rank above the lowest can name a tree. A person who is not in that tree does not meet the rank. They get the highest rank they do meet. Everyone else is ranked as usual. The run could fail with `EVALUATION_ERROR`. When it did, nobody got a rank. (MLM-1338)
 - Plan error paths escape map keys as RFC 6901 says. `~` becomes `~0` and `/` becomes `~1`. A rank named `Gold/Silver` used to read as two path segments. This covers schema, YAML and rule errors, and the minor-units checks. (MLM-976)
 - A map key refused by the plan schema, such as a level `x1` in a rate table, names the table that holds it. Its path used to be empty. A key in two tables gives one error for each. The walk that finds them follows only where the validator reports an error. (MLM-1339)
+- Two structures can no longer be saved with one ID. Two people could create a tree and a streamline at the same moment with the same ID. When the first one's lock connection dropped after its check, both were saved. Now the first save claims the ID. A create of another kind gets `structure_id_in_use` and saves nothing. Migration 000022 claims the IDs of saved structures. It fails when two of them already share one. ADR-021 in `DEVELOPMENT.md` has the recovery steps. (MLM-1346)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

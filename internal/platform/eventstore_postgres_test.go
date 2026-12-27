@@ -60,6 +60,15 @@ func TestPostgresRefusesUnstorableValuesDirectly(t *testing.T) {
 			insert(t, tc.stream, tc.event, "(SQLSTATE 22")
 		})
 	}
+	for _, tc := range unstorableClaimKeys() {
+		t.Run(tc.name+" is refused by Postgres itself", func(t *testing.T) {
+			pool := pgContainer.NewPool(t)
+
+			_, err := pool.Exec(ctx, `INSERT INTO event_claims (claim_key, stream) VALUES ($1, $2)`, tc.event.ClaimKey, tc.stream)
+
+			require.ErrorContains(t, err, "(SQLSTATE 22")
+		})
+	}
 	for _, tc := range unstorableNumbers() {
 		t.Run(tc.name+" is refused by Postgres itself with 22003", func(t *testing.T) {
 			insert(t, tc.stream, tc.event, "(SQLSTATE 22003)")

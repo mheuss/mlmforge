@@ -28,7 +28,7 @@ Shared arena logic lives in `tree/arena.rs`. Both UnilevelTree and BinaryTree co
 
 A streamline is the exception (MLM-1234). Each of its streams is one line of people. A `Stream` holds them in a `Line`, which wraps a `UnilevelTree`. A streamline change set is a list of steps. Its `Leave` step links the people on either side of the leaver and changes nobody else. Its `Join` step stores no depth for the new person. So the depths in the tree are not kept up to date. No method of `Line` gives one out. The one exception is the fault it keeps when a snapshot held a wrong depth. That fault names the depth.
 
-- `seats`, `get_parent`, `get_sponsor` and `below` return `SeatState`, which has no depth.
+- `seats` and `get_parent` return `SeatState`, which has no depth.
 - `position` counts the people above.
 - `numbered` returns a copy of the tree with every depth counted from the top. Call it once and keep the copy when you need many depths.
 - Saving a `Line` saves a numbered copy. The saved form is a `UnilevelTree`'s.

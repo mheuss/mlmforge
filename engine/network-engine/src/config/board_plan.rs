@@ -22,7 +22,7 @@ pub struct BoardPlanConfig {
     /// Whether cycled-out members automatically re-enter a new board.
     pub re_entry_enabled: bool,
 
-    /// Where re-entered members are placed.
+    /// Which board new and returning members go to.
     pub re_entry_position: ReEntryPosition,
 
     /// Maximum times a member can earn cycle commission per period.
@@ -39,7 +39,7 @@ pub struct BoardPlanConfig {
     pub inactive_compression: bool,
 }
 
-/// Where a cycled-out member re-enters.
+/// Which board a new or returning member goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReEntryPosition {

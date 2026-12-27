@@ -262,7 +262,7 @@ pub enum SnapshotConsistencyError {
         second_board: Uuid,
     },
 
-    #[error("board {board_id} carries seq {seq}; the engine will assign seq {next_board_seq} next")]
+    #[error("board {board_id} carries seq {seq}; the next board seq is {next_board_seq}")]
     BoardSeqNotBelowCounter {
         board_id: Uuid,
         seq: u64,
@@ -270,7 +270,7 @@ pub enum SnapshotConsistencyError {
     },
 
     #[error(
-        "the engine will assign board seq {next_board_seq} next; a restored counter above {limit} is refused",
+        "the next board seq is {next_board_seq}; a restored counter above {limit} is refused",
         limit = MAX_RESTORED_BOARD_SEQ
     )]
     BoardSeqCounterExhausted { next_board_seq: u64 },

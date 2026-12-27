@@ -170,13 +170,7 @@ No separate implementation is needed. The monoline.md discovery file redirects t
 
 The legacy system supported chronological insertion by timestamp (splice into the middle of a stream). This is fragile. Updating parent pointers mid-chain creates ordering dependencies and race conditions under concurrent enrollment. Append-to-end is the primary placement model. Chronological ordering for edge cases requires proper locking at the application layer.
 
-**Uncompressed mode.** The legacy system only supported the compressed (dynamic) commission walk for streamline. A classic (uncompressed) mode, where every person earns at their actual position's level rate regardless of rank, is lower priority but configurable:
-
-| Option | Type | What it controls |
-|--------|------|-----------------|
-| **Uncompressed mode enabled** | boolean | Whether a classic (uncompressed) commission mode is available alongside or instead of dynamic compression. |
-
-Most streamline plans use dynamic compression. Uncompressed mode is the exception.
+**Uncompressed mode.** This mode is not built. In it, every person would earn at their actual position's level rate, whatever their rank. The legacy system did not have it for streamline either. A streamline plan must set `dynamic_compression`. No setting turns it off. Uncompressed mode stays a possible later addition.
 
 ## Implementation Priority
 

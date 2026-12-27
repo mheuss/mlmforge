@@ -294,7 +294,7 @@ Full document: [`content/design-rationale/014-streamline-compensation-config.md`
 
 Full document: [`content/design-rationale/015-compensation-plan-schema-and-wire-format.md`](content/design-rationale/015-compensation-plan-schema-and-wire-format.md)
 
-**Summary:** YAML field names are the canonical wire format. Rust uses `#[serde(rename)]` to match. Go passes names through with zero translation. JSON Schema (Draft 2020-12) validates structure. Go validates business rules. Five structural differences (structure tagging, donated placement, streamline levels, binary mode tagging, binary placement key rename) require Go translation.
+**Summary:** YAML field names are the canonical wire format. Rust uses `#[serde(rename)]` to match. Go passes names through with zero translation. JSON Schema (Draft 2020-12) validates structure. It refuses a setting it does not define (MLM-1352). Go validates business rules. Five structural differences (structure tagging, donated placement, streamline levels, binary mode tagging, binary placement key rename) require Go translation.
 
 ### ADR-016: EventStore Design
 

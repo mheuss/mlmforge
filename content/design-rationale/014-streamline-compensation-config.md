@@ -170,7 +170,7 @@ No separate implementation is needed. The monoline.md discovery file redirects t
 
 The legacy system supported chronological insertion by timestamp (splice into the middle of a stream). This is fragile. Updating parent pointers mid-chain creates ordering dependencies and race conditions under concurrent enrollment. Append-to-end is the primary placement model. Chronological ordering for edge cases requires proper locking at the application layer.
 
-**Uncompressed mode.** This mode is not built. In it, every person would earn at their actual position's level rate, whatever their rank. The legacy system did not have it for streamline either. A streamline plan must set `dynamic_compression`. No setting turns it off. Uncompressed mode stays a possible later addition.
+**Uncompressed mode.** No setting turns this mode on by name. A streamline plan must set `dynamic_compression`. A level with an empty `min_rank` has no rank gate. When every level has an empty `min_rank`, the walk skips nobody. Each person who can earn gets the rate for their actual position's level, whatever their rank. Some people earn nothing but still use up their level. They are people who are not eligible to earn, owners whose stream is withheld, and people past their own depth limit. The legacy system only had the compressed walk for streamline.
 
 ## Implementation Priority
 
@@ -179,7 +179,7 @@ The legacy system supported chronological insertion by timestamp (splice into th
 3. Stream assignment logic (sponsor_stream + round_robin)
 4. Rank-based stream expansion (ties rank advancement to earning positions)
 5. Commission cap
-6. Classic (uncompressed) mode (lower priority)
+6. Classic (uncompressed) mode (an empty `min_rank` on every level gives it)
 
 ## Implementation Status
 

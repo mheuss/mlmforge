@@ -27,6 +27,9 @@ func (n structureNoun) String() string {
 // stream returns the name of the event stream of the structure id.
 func (n structureNoun) stream(id string) string { return n.String() + "-" + id }
 
+// structureClaimKey returns the claim key for a structure's ID.
+func structureClaimKey(id uuid.UUID) string { return "structure:" + id.String() }
+
 // projectedVersions reads the stream version a structure's stored rows reflect.
 type projectedVersions interface {
 	// ProjectedVersion returns found false when no version is recorded.
@@ -227,6 +230,10 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 		if err := op.beforeAppend(event); err != nil {
 			return result, fmt.Errorf("%w; nothing was appended", err)
 		}
+	}
+	// The first event creates the structure, so it claims the ID.
+	if expected == 0 {
+		event.ClaimKey = structureClaimKey(op.id)
 	}
 	version, err := c.append(ctx, stream, expected, event)
 	if err != nil {
@@ -473,6 +480,10 @@ func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected i
 	var conflict *platform.ConcurrencyError
 	if errors.As(appendErr, &conflict) {
 		return 0, &appendConflictError{stream: stream, expected: expected, err: appendErr}
+	}
+	var taken *platform.ClaimTakenError
+	if errors.As(appendErr, &taken) {
+		return 0, refusedAs(RefusalStructureIDInUse, fmt.Errorf("append to stream %s was refused: %w; nothing was appended", stream, appendErr))
 	}
 	if errors.Is(appendErr, platform.ErrInvalidStreamName) || errors.Is(appendErr, platform.ErrEmptyAppend) ||
 		errors.Is(appendErr, platform.ErrInvalidEvent) {

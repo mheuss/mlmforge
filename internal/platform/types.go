@@ -59,6 +59,7 @@ type NewEvent struct {
 	Type     string          // Event type name, e.g. "OrderCompleted"
 	Payload  json.RawMessage // JSON-encoded domain event
 	Metadata json.RawMessage // Optional, may be nil
+	ClaimKey string          // Optional, names something that only one stream may own
 }
 
 // DuplicateEventIDError reports an event whose ID another event already has.

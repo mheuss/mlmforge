@@ -1375,6 +1375,7 @@ What `WriteResult` carries:
 | Builds the structure from a snapshot or the stream, and compares it with the rows | The rows, the check on them, the create call, and both comparisons |
 | Replays the stream and skips rejected events. Reports the progress of a long replay | The event types it knows, and each one's engine call |
 | Redelivers a saved event, appends, and projects | The projection of one event |
+| Claims the structure's ID with its first event | Nothing |
 | Takes a snapshot every 1,000 events | The type a snapshot records |
 | Stores a refusal | `refusalToStore` and the refusal's stream. `refusalToStore` reads the code and message out of the error. A write whose refusals are stored brings its own refusal event, through `refusalSource` |
 | Rejects a stuck event | The types that can be rejected, and which errors show an event cannot apply |
@@ -1387,7 +1388,7 @@ To add a kind:
 4. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `snapshotTypes`. The shared snapshot suite stores one snapshot of each type. Add the new type there too.
 5. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
 6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
-7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot`, `StreamlineWriter.Create` and `BoardWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them.
+7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot`, `StreamlineWriter.Create` and `BoardWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them. The core also claims the ID with the structure's first event. The event store refuses an ID that another stream has claimed. That covers a writer that lost its lock after the check. A new kind gets it with no code. Add its stream prefix to the two queries under MLM-1346 in ADR-021. Migration 000022 claims only trees, streamlines and board plans. If it is ever rolled back and applied again, run the second query to find the new kind's missing claims.
 8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
 9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, `savedKind` is left to do. So is the refusal of boards in `StructureLinker.usableKind`, which has to go. The help of `links create` and several docs say that boards cannot be linked. Search for `board plan structure` and `board_plan`. Change that text too.
 

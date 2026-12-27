@@ -4158,6 +4158,21 @@ fn create_streamline_refuses_settings_and_names_them() {
 }
 
 #[test]
+fn create_streamline_refuses_a_missing_or_non_string_structure() {
+    let mut worker = common::spawn_worker();
+    for params in [serde_json::json!({}), serde_json::json!({"structure": 7})] {
+        let req = serde_json::json!({"id": "c", "op": "create_streamline", "params": params});
+        let resp = common::send_receive(&mut worker, &req.to_string());
+        let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+
+        assert_eq!(parsed["ok"], false, "{resp}");
+        assert_eq!(parsed["error"]["code"], "INVALID_PARAMS", "{resp}");
+    }
+    drop(worker.stdin.take());
+    worker.wait().unwrap();
+}
+
+#[test]
 fn create_streamline_counts_a_null_setting_as_not_sent() {
     let mut worker = common::spawn_worker();
     let resp = common::send_receive(

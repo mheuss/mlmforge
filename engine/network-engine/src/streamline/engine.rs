@@ -529,11 +529,6 @@ impl StreamlineEngine {
         }
     }
 
-    /// Returns the number of streams.
-    pub fn stream_count(&self) -> usize {
-        self.streams.len()
-    }
-
     /// Returns a reference to a stream by ID.
     pub fn get_stream(&self, stream_id: u32) -> Option<&Stream> {
         self.streams.get(&stream_id)
@@ -1833,7 +1828,7 @@ mod tests {
         for stream in engine.streams.values_mut() {
             stream.frozen = true;
         }
-        assert!(engine.stream_count() > 0);
+        assert!(engine.all_streams().count() > 0);
         assert!(engine.all_streams().all(|s| s.frozen));
 
         let mut ids: Vec<Uuid> = engine.member_ids().collect();
@@ -1846,7 +1841,7 @@ mod tests {
         let engine = StreamlineEngine::empty();
         let json = serde_json::to_value(&engine).unwrap();
 
-        assert_eq!(engine.stream_count(), 0);
+        assert_eq!(engine.all_streams().count(), 0);
         assert_eq!(json["next_stream_id"], serde_json::json!(1));
         assert!(json.get("config").is_none(), "{json}");
         assert_eq!(engine.validate_restored(), Ok(()));

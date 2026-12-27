@@ -570,7 +570,7 @@ mod tests {
 
         engine.apply_stream_change(&[open(1, limit, 1)]).unwrap();
 
-        assert_eq!(engine.stream_count(), limit as usize);
+        assert_eq!(engine.all_streams().count(), limit as usize);
         assert_eq!(engine.state().next_stream_id, limit + 1);
         assert_eq!(
             engine

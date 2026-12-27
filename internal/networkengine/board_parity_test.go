@@ -112,10 +112,10 @@ func (by boardBy) ChooseBoard(_ context.Context, person string, boards *boardDra
 }
 
 // neverClimbs looks no further than the recorded sponsor.
-type neverClimbs struct{ SeatChooser }
+type neverClimbs struct{ seatChooser }
 
 func (c neverClimbs) ChooseBoard(ctx context.Context, person string, boards *boardDraft, lines SponsorLines) (*draftBoard, error) {
-	return c.SeatChooser.ChooseBoard(ctx, person, boards, recordedSponsorOnly{lines})
+	return c.seatChooser.ChooseBoard(ctx, person, boards, recordedSponsorOnly{lines})
 }
 
 // climbsPastFullBoards looks for the nearest person above with a board that has room.
@@ -126,7 +126,10 @@ func (climbsPastFullBoards) ChooseBoard(ctx context.Context, person string, boar
 	if err != nil {
 		return nil, err
 	}
-	for _, sponsor := range found[0].Above {
+	for sponsor, err := range found[0].Above {
+		if err != nil {
+			return nil, err
+		}
 		for _, b := range boards.boardsOf(sponsor) {
 			if boards.hasRoomFor(b, person) {
 				return b, nil

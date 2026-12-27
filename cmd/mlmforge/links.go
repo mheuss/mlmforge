@@ -27,7 +27,7 @@ const linksUnconfirmed = "If the connection is lost during the save, the link ma
 func newLinksCmd() *cobra.Command {
 	linksCmd := &cobra.Command{
 		Use:   "links",
-		Short: "Which saved tree or streamline each plan structure pays on",
+		Short: "Which saved structure each plan structure pays on",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
@@ -47,7 +47,7 @@ type linkFlags struct {
 func (f *linkFlags) add(cmd *cobra.Command) {
 	addPlanFlag(cmd, &f.plan)
 	addPlanStructureFlag(cmd, &f.planStructureID)
-	cmd.Flags().StringVar(&f.savedID, "saved-id", "", "Saved tree or streamline to pay on (UUID)")
+	cmd.Flags().StringVar(&f.savedID, "saved-id", "", "Saved tree, streamline or board plan to pay on (UUID)")
 	addAdminFlag(cmd, &f.adminID)
 	addReasonFlag(cmd, &f.reason, "Why the link is made. The link's history records it")
 	_ = cmd.MarkFlagRequired("saved-id")
@@ -88,11 +88,10 @@ func newLinksCreateCmd(dbURL *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Make a plan structure's first link",
-		Long: "Links a structure of a pay plan to the saved tree or streamline it pays on. " +
-			"The link records the admin, as unverified, and the reason. Several plan structures can link to one saved tree.\n\n" +
+		Long: "Links a structure of a pay plan to the saved tree, streamline or board plan it pays on. " +
+			"The link records the admin, as unverified, and the reason. Several plan structures can link to one saved structure.\n\n" +
 			"The plan structure is named by its ID, never by its name. " +
-			"The command refuses a saved ID that does not exist, and a saved structure of a kind that the plan structure's type cannot use. " +
-			"It cannot link a board plan structure yet.\n\n" +
+			"The command refuses a saved ID that does not exist, and a saved structure of a kind that the plan structure's type cannot use.\n\n" +
 			"If the plan structure already has this link, the command saves nothing and says so. " +
 			"If it is linked to another saved structure, the command refuses. Use mlmforge links replace.\n\n" +
 			sessionTimeoutsHelp +
@@ -125,7 +124,7 @@ func newLinksReplaceCmd(dbURL *string) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "replace",
-		Short: "Point a linked plan structure at another saved tree or streamline",
+		Short: "Point a linked plan structure at another saved structure",
 		Long: "Ends a plan structure's active link and makes a new one, or does neither. " +
 			"The new link records the admin, as unverified, and the reason. The old link stays in the history.\n\n" +
 			"--current-saved-id names the saved structure that the active link should name. " +
@@ -171,7 +170,7 @@ func newLinksListCmd(dbURL *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List a plan's structures and what each one links to",
-		Long: "Lists every structure of a pay plan, in plan order, with the saved tree or streamline it links to. " +
+		Long: "Lists every structure of a pay plan, in plan order, with the saved tree, streamline or board plan it links to. " +
 			"A structure with no link, or whose saved structure is of a kind its type cannot use, shows the problem instead. " +
 			"The first commission run of a period needs every structure to have a usable link.\n\n" +
 			sessionTimeoutsHelp +

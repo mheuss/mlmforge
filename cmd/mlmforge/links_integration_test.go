@@ -17,8 +17,8 @@ import (
 
 const otherAdmin = "0000000a-0000-0000-0000-000000000002"
 
-// newLinksEnv returns an empty test database with saved trees and a saved
-// streamline in it.
+// newLinksEnv returns an empty test database with saved trees, a saved
+// streamline and a saved board plan in it.
 func newLinksEnv(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	if pgContainer == nil {
@@ -35,6 +35,11 @@ func newLinksEnv(t *testing.T) *pgxpool.Pool {
 	require.NoError(t, err)
 	require.NoError(t, events.Append(t.Context(), networkengine.StreamlineStreamName(testTreeID(5)), 0,
 		[]platform.NewEvent{{ID: uuid.NewString(), Type: networkengine.EventTypeStreamlineCreated, Payload: created}}))
+	created, err = json.Marshal(networkengine.BoardPlanCreatedPayload{Schema: 1, StructureID: testTreeID(6), Width: 2, Height: 2, ReEntryEnabled: new(true),
+		ReEntryPosition: networkengine.ReEntryBottom, MaxCascadeDepth: 10, MaxSeatsPerPerson: 1, SponsorTreeID: testTreeID(1), FirstBoardID: uuid.NewString(), CreatedAt: rejectTime})
+	require.NoError(t, err)
+	require.NoError(t, events.Append(t.Context(), networkengine.BoardStreamName(testTreeID(6)), 0,
+		[]platform.NewEvent{{ID: uuid.NewString(), Type: networkengine.EventTypeBoardCreated, Payload: created}}))
 	return pool
 }
 
@@ -132,8 +137,8 @@ func TestLinks_Refusals(t *testing.T) {
 			"link " + second + "the plan structure has type binary, which needs a saved binary_tree, and saved structure " + testTreeID(1) + " is a unilevel_tree"},
 		"create on a streamline": {linkArgs("create", with(unlinked, "saved-id", testTreeID(5))),
 			"link " + second + "the plan structure has type binary, which needs a saved binary_tree, and saved structure " + testTreeID(5) + " is a streamline"},
-		"create for a board": {linkArgs("create", with(unlinked, "plan", boardPlan)),
-			"link " + second + "the plan structure has type board_plan, and linking a board is not supported yet"},
+		"create for a board plan on a tree": {linkArgs("create", with(unlinked, "plan", boardPlan)),
+			"link " + second + "the plan structure has type board_plan, which needs a saved board, and saved structure " + testTreeID(1) + " is a unilevel_tree"},
 		"replace when another structure is linked": {linkArgs("replace", with(nil, "saved-id", testTreeID(2), "current-saved-id", testTreeID(4))),
 			"plan structure " + planFirstID + " is linked to saved structure " + testTreeID(1) +
 				" (unilevel_tree), and the replacement expected " + testTreeID(4)},
@@ -175,6 +180,18 @@ func TestLinksCreate_LinksAStreamline(t *testing.T) {
 
 	require.NoError(t, err, stderr)
 	assert.Equal(t, "linked plan structure "+planSecondID+` ("StreamlineTree", streamline) to saved structure `+testTreeID(5)+" (streamline)\n", stdout)
+}
+
+func TestLinksCreate_LinksABoardPlan(t *testing.T) {
+	pool := newLinksEnv(t)
+
+	stdout, stderr, err := runRoot(linkArgs("create", map[string]string{"plan": boardPlan, "plan-structure-id": planSecondID, "saved-id": testTreeID(6)})...)
+
+	require.NoError(t, err, stderr)
+	assert.Equal(t, "linked plan structure "+planSecondID+` ("Sales Board", board_plan) to saved structure `+testTreeID(6)+" (board)\n", stdout)
+	links := history(t, pool, planSecondID)
+	require.Len(t, links, 1)
+	assert.Equal(t, networkengine.SavedBoard, links[0].SavedKind)
 }
 
 func TestLinksCreateAndReplace_SucceedWhenTheirOutputCannotBeWritten(t *testing.T) {

@@ -106,7 +106,7 @@ type boardParityRun struct {
 // returnsToSponsorOnly is a chooser that looks no further than the recorded
 // sponsor, except for a joiner's own seat.
 type returnsToSponsorOnly struct {
-	SeatChooser
+	seatChooser
 	run *boardParityRun
 }
 
@@ -120,7 +120,7 @@ func (c returnsToSponsorOnly) ChooseBoard(ctx context.Context, person string, bo
 	if err := c.note(ctx, person, joining, boards, lines); err != nil {
 		return nil, err
 	}
-	return c.SeatChooser.ChooseBoard(ctx, person, boards, lines)
+	return c.seatChooser.ChooseBoard(ctx, person, boards, lines)
 }
 
 // note adds the cases this choice meets.
@@ -149,7 +149,10 @@ func (c returnsToSponsorOnly) note(ctx context.Context, person string, joining b
 	if joining {
 		who = "a joiner's"
 	}
-	above := found[0].Above
+	above, err := aboveOf(found[0])
+	if err != nil {
+		return err
+	}
 	i := slices.IndexFunc(above, func(p string) bool { return len(boards.boardsOf(p)) > 0 })
 	switch {
 	case i < 0:
@@ -173,8 +176,13 @@ type recordedSponsorOnly struct{ SponsorLines }
 
 func (l recordedSponsorOnly) LinesOf(ctx context.Context, people ...string) ([]SponsorLine, error) {
 	lines, err := l.SponsorLines.LinesOf(ctx, people...)
-	for i := range lines {
-		lines[i].Above = lines[i].Above[:min(1, len(lines[i].Above))]
+	for i, whole := range lines {
+		lines[i].Above = func(yield func(string, error) bool) {
+			for sponsor, err := range whole.Above {
+				yield(sponsor, err)
+				return
+			}
+		}
 	}
 	return lines, err
 }
@@ -520,7 +528,11 @@ func (s *boardParitySide) pay() (BoardCommissionResultDTO, error) {
 	if err != nil {
 		return BoardCommissionResultDTO{}, err
 	}
-	pay, err := s.engine.CalculateBoardCommissions(context.Background(), structures, parityBoardStructure, CalculateBoardCommissionsRequest{CycleEvents: nonNilList(s.cycles)})
+	cycles := make([]SavedBoardCycle, 0, len(s.cycles))
+	for _, c := range s.cycles {
+		cycles = append(cycles, SavedBoardCycle{StructureID: uuid.MustParse(boardStructure), CycleEventDTO: c})
+	}
+	pay, err := s.engine.CalculateBoardCommissions(context.Background(), structures, parityBoardStructure, CalculateBoardCommissionsRequest{CycleEvents: cycles})
 	if err != nil {
 		return BoardCommissionResultDTO{}, err
 	}

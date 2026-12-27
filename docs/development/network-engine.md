@@ -420,7 +420,7 @@ The displaced member pool (`displaced_members`) holds members waiting for a seat
 
 With re-entry off, a member who cycles out finishes. They leave the boards and do not wait in the pool. Their `sponsor_map` entry stays. A later join may name them again, and it seats them like a new member. `remove_member` on a finished member returns `MEMBER_NOT_FOUND`. A removal whose own drain finishes the member succeeds. `compress_inactive` skips a member the drain cycles out, because the cycle finishes them.
 
-Each `CycleEvent` names what happened to the cycled member in `cycled_member_outcome`. `reentered` means they took a seat on `re_entry_board`. `waiting` means they went to the displaced pool. `finished` means re-entry is off and they left. `re_entry_board` is set only for `reentered`. A split always leaves open seats on its new boards, so a cycle does not produce `waiting` under the current rules. The outcome exists for re-entry rules that can find no room. `board_calculate_commissions` requires the field on every event it is given. In Go, `CycleEventDTO` rejects an unknown value. The client methods that return cycle events reject a missing one.
+Each `CycleEvent` names what happened to the cycled member in `cycled_member_outcome`. `reentered` means they took a seat on `re_entry_board`. `waiting` means they went to the displaced pool. `finished` means re-entry is off and they left. `re_entry_board` is set only for `reentered`. A split always leaves open seats on its new boards, so a cycle does not produce `waiting` under the current rules. The outcome exists for re-entry rules that can find no room. `board_calculate_commissions` requires the field on every event it is given. It also requires `structure_id`, the saved structure that made the cycle. When any event's `structure_id` is not the request's `structure`, it pays nothing. In Go, `SavedBoardCycle` holds both fields. `CycleEventDTO` rejects an unknown outcome. The client methods that return cycle events reject a missing one.
 
 `add_member` takes the member, their `sponsor_id`, an `upline` and a timestamp. `upline` lists the people above `sponsor_id`, nearest first. The caller must send only people still in the company. In `sponsor_board` mode the engine looks for the first of `[sponsor_id, upline...]` who holds a seat. It uses that person's board when it has room. Otherwise, or when nobody holds a seat, it uses the oldest board with room. In `bottom` mode it always uses the oldest board with room. The engine records `sponsor_id` as the sponsor. A member who names themselves as `sponsor_id` has no sponsor.
 
@@ -488,7 +488,7 @@ Every member of a tree whose structure a rank above the lowest names must have a
 - **Never pass `PlanResolution.Linked` to a calculation call.** The calls take a `ResolvedStructures`. The compiler allows it. `Linked` returns only what did resolve. A run that skips the missing entries pays the rest and reports no error.
 - Rank evaluation uses `Linked`. The worker refuses the request when a rank above the lowest names a structure that is not there. It also refuses when that rank names a streamline or a board. MLM-1230 has the decision to keep that refusal.
 - `servingKinds` says which saved kind each plan structure type needs. `StructureLinker` and `StructureResolver` both read it through `kindServing`. A request to the linker gives the type in `LinkRequest.PlanType`.
-- `StructureLinker` reads trees and streamlines. It refuses a plan structure of type `board_plan`. To link boards, teach its `savedKind` method to read their streams. Also remove that refusal from `usableKind`.
+- `StructureLinker` reads trees, streamlines and board plans.
 - `ReplaceLink` takes the saved structure the caller expects to replace. It checks the kind of the new one first. Then, when the active link names another than expected, it returns a `*LinkChangedError` with the current link. A repeat of a replacement that landed gets that error too. Its current link then names the new saved structure.
 - `mlmforge links create` and `links replace` call `StructureLinker`. `links list` calls `StructureResolver`. `links history` reads the store (UC-NET-057).
 - `CalculateMatrix` takes the shape `RecordedShape` read. It refuses the shape of any tree but the one the set names.
@@ -500,16 +500,16 @@ Each run saves which saved structure served each plan structure. `commission_run
 To run a period:
 
 1. Call `ResolveRecorded` with `SavedIDs()` of what the run store's `LastUses` returns for the period. A period with no runs has no uses. It gets today's links. **Resolve once.** Use the same `PlanResolution` for the ranks and the run. The ranks take `Linked()`. The run takes `ForRun()`. Nothing compares the two.
-2. Load the plan and each saved tree and streamline of the set into the worker. `TreeWriter.Load` loads a tree. `StreamlineWriter.Load` loads a streamline. Build each of these writers over the worker that will calculate.
+2. Load the plan and each saved tree and streamline of the set into the worker. `TreeWriter.Load` loads a tree. `StreamlineWriter.Load` loads a streamline. Build each of these writers over the worker that will calculate. A board plan needs no load to be paid.
 3. Evaluate the period's ranks with `RankDriver.EvaluatePeriod` and `Linked()`. It fails when a rank above the lowest names a streamline or a board. This comes before the calculations. The snapshots of a commission request hold each person's rank.
 4. Read the carried volume of the earlier period's active run with `ParseCarryForward`. `GetActiveRun` returns that run.
 5. Call `PlanCarry`. When it returns a `*CarryChoiceNeededError`, ask a person for each choice it lists. Then call it again with `Choices`. For `keep`, also pass `Held`.
 6. Call `ReplaceRun` when the period has an active run. Call `CreateRun` when it has none, also after `VoidRun`.
 7. Call `NameMoves`. Show a person which run it compared with, and each name that moved. When there was no run to compare with, say that. If an ID is wrong, call `VoidRun`, correct the plan and start again.
-8. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
+8. For each plan structure, calculate with the run set's `Resolved()` and call `SaveResults`. A board plan is paid from its saved cycles. "Paying a board plan" has the steps. Pass `CarryPlan.Use` as a binary request's `CarryForward`.
 9. Build one `CarriedVolume` for each binary structure from the `CarryForward` that its calculation returned. Give it the plan structure ID and name, and the saved structure ID from the run's set. Pass them all to `CarryForwardFrom`. Call `CompleteRun` with the result. It refuses an entry whose saved structure or name differs from the run's record.
 
-Five mistakes give a wrong amount and no error:
+These mistakes give a wrong amount and no error. "Paying a board plan" has the ones for a board plan.
 
 - **Take carried volume only from a run whose status is `complete`.** `GetActiveRun` also returns a running run, which has no carried volume yet. A voided run still holds its old volume.
 - **Give `CompleteRun` an entry for every binary structure.** A missing entry is not refused. The next period then has no volume for that structure.
@@ -517,7 +517,7 @@ Five mistakes give a wrong amount and no error:
 - **Give `Held` every position of the tree.** It maps the saved structure the run will use to that tree's node UUIDs. Volume of a position that is not in the list goes unused.
 - **After a rerun, run each later period that used its carried volume again.** Nothing detects a run that used the old volume.
 
-`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `saved_streamline_runs_integration_test.go` pays two periods of a plan with a streamline. It renames the streamline between them. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
+`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `saved_streamline_runs_integration_test.go` pays two periods of a plan with a streamline. It renames the streamline between them. `saved_board_runs_integration_test.go` pays two periods of two plan structures that share one board plan. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
 
 **A rerun may not change its saved structures unless the caller accepts it.**
 
@@ -664,7 +664,7 @@ Leaving defaults on additionally pulls `const-oid`, which nothing here needs.
 
 `network-engine` used to enable `serde_json/preserve_order` as a dev-dependency. `network-engine-worker`'s tests inherited it through Cargo feature unification, which needs both crates in the same build. Scoping to one crate dropped the feature, `serde_json::Value` reverted to sorted keys, and any test that round-tripped a plan through `Value` broke on the adjacently-tagged `StructureConfig` with `invalid type: string "1", expected u8`. It looked like a real deserialize bug. It was a build-scope artifact, and it nearly produced a false "main is red" report during HEU-603.
 
-HEU-648 removed the feature. The integer-keyed config maps now parse their keys on either path, so key order stopped mattering and nothing needs `preserve_order` to hold. All build configurations link the same `serde_json`: `cargo tree -i serde_json` reports `default, raw_value, std` under `-e normal,features --workspace`, `-e all --workspace`, and `-e all -p network-engine-worker` alike.
+HEU-648 removed the feature. The integer-keyed config maps now parse their keys on either path, so key order stopped mattering and nothing needs `preserve_order` to hold. Every build that includes the worker links the same `serde_json`. `cargo tree -i serde_json` reports `arbitrary_precision, default, raw_value, std` for each of these: `-e normal,features --workspace`, `-e all --workspace` and `-e all -p network-engine-worker`. `-p network-engine` on its own has no `raw_value`.
 
 Two rules survive, for different reasons:
 
@@ -1390,7 +1390,7 @@ To add a kind:
 6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
 7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot`, `StreamlineWriter.Create` and `BoardWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them. The core also claims the ID with the structure's first event. The event store refuses an ID that another stream has claimed. That covers a writer that lost its lock after the check. A new kind gets it with no code. Add its stream prefix to the two queries under MLM-1346 in ADR-021. Migration 000022 claims only trees, streamlines and board plans. If it is ever rolled back and applied again, run the second query to find the new kind's missing claims.
 8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
-9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. For a board, `savedKind` is left to do. So is the refusal of boards in `StructureLinker.usableKind`, which has to go. The help of `links create` and several docs say that boards cannot be linked. Search for `board plan structure` and `board_plan`. Change that text too.
+9. Let a plan structure link to it. Teach `StructureLinker.savedKind` to read its stream. Give it a `SavedKind`. Add that to `known`. Add it to `servingKinds`. Widen the `saved_kind` checks on `structure_links` and `commission_run_structures`. Name the new kind in the help of `mlmforge links`.
 
 - A write's `plan` can find that nothing has to change. It then returns `errNothingToChange`. The core appends nothing and sets `Unchanged` on the result.
 - The core refuses a write that has neither a `plan` nor a check from `build`. A write that needs no check returns one that always passes.
@@ -1527,16 +1527,16 @@ The planner needs a structure that holds no settings. Create it with `CreateChan
 
 | Rule | Where |
 |---|---|
-| Which board a person sits on | `SeatChooser` |
+| Which board a person sits on | `BoardPolicy.Seats` |
 | How a full board splits | `BoardPolicy.Split` |
 | Whether a cycled person returns | `BoardPolicy.ReturnAfterCycle` |
 | How many cycles deep one chain can go | `BoardPolicy.MaxCascadeDepth` |
 | Whether the number of boards allows a dissolve | `BoardPolicy.CheckDissolve` |
 | Who is seated after a dissolve | `BoardPolicy.AfterDissolve` |
 
-One `SeatChooser` seats joiners, returning people and the people of a dissolved board.
+`BoardPolicy.Seats` seats joiners, returning people and the people of a dissolved board.
 
-`SponsorLines` gives the people above someone who are still in the sponsor tree, nearest first. One change uses one `SponsorLines`. It opens its transaction on the first read, reads each person once, and is closed before the engine check. A read after that is an error.
+`SponsorLines` gives the people above someone who are still in the sponsor tree, nearest first. One change uses one `SponsorLines`. It opens its transaction on the first read, reads each person once, and is closed before the engine check. A read after that is an error. A line's `Above` climbs only as far as the caller reads it. A line that loops gives its error there.
 
 - `LinesOf` starts a seated person's line at the sponsor recorded when they joined. `RecordedSponsors` gives that sponsor. A seated person it leaves out is an error, unless `JoinerLine` gave their line first.
 - `JoinerLine` starts a joiner's line at the sponsor the tree holds. It is an error for a person who already has a line from their recorded sponsor.
@@ -1551,7 +1551,7 @@ A refusal carries its code from where the policy or the planner makes it. An eng
 
 ### Saving a board plan
 
-`BoardWriter` saves a board plan through the shared core (MLM-1235). It has `Create`, `Join`, `Leave`, `Compress`, `Dissolve`, `CycleOne`, `Load` and `Reject`. The planner decides each change under the lock, after the boards are loaded.
+`BoardWriter` saves a board plan through the shared core (MLM-1235). It has `Create`, `Join`, `Leave`, `Compress`, `Dissolve`, `CycleOne`, `Load`, `Reject` and `SavedCycles`. The planner decides each change under the lock, after the boards are loaded.
 
 | Event | What it holds | Can be rejected |
 |---|---|---|
@@ -1568,8 +1568,8 @@ A refusal carries its code from where the policy or the planner makes it. An eng
 - No refusal is saved.
 - `Reject` accepts a last event that cannot be read, or that the engine refuses.
 - Known limit: `Reject` refuses an event that only the tables refuse. Every load and write of that board plan then fails, and no `BoardWriter` call clears it. The engine lets one person sit on two boards, so an event that seats someone on a second board can cause this. A join like that fails in the tables. Any other change like that is stored, and the next load refuses the rows. The planner makes neither.
-- Known slow case: with `sponsor_board` seating, a change reads the sponsor line of each returning person on its own. Each read of the sponsor tree also sends every ID read so far. The number of IDs sent grows with the square of the number of cycles. A chain stops at `max_cascade_depth`, which is 10 by default and at most 1,000. The large change in `TestMeasureBoards` has no sponsor reads, so its times leave this out.
-- A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. A change that reads that line still goes ahead. `Warnings` then names the person, the sponsor and the tree. With `bottom` seating, only a joiner's own sponsor is checked.
+- With `sponsor_board` seating, a change reads the sponsor lines of its first 100 returning people one at a time. It reads the top two rows of every board in one call (`prepareReturns`) after 100 cycles. It does so again each time that number doubles. Those people are the likeliest to return next. Every read of the sponsor tree also sends each ID read so far. Many small reads therefore cost more than a few large ones.
+- A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. A change that reads that line still goes ahead. `Warnings` then names the person, the sponsor and the tree. With `bottom` seating, only a joiner's own sponsor is checked. With `sponsor_board` seating, so is the sponsor of each person whose line was climbed.
 
 Five tables hold what a board plan looks like now: `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles` (migration 000021).
 
@@ -1580,7 +1580,23 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 - Every load compares the open boards with the engine's: ID, number, parent, times and people in order. It also compares the next board number.
 - Every load also checks the rows on their own. The settings must match the first event. The active members must be exactly the people who hold a seat.
 
-`TestMeasureBoards` times a join, a leave, a dissolve, rebuilds and one large change, on 5x4 and 2x1 boards. It also compares the cost of a step on a large plan and a small one. Build the debug and release workers first. Set `MLMFORGE_MEASURE_BOARDS` to a number of people, 2,000 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. What it prints as "the rest" includes starting the worker and taking the lock.
+`TestMeasureBoards` times two joins, a leave, two dissolves, rebuilds and three large changes, on 5x4 and 2x1 boards. One join cycles 101 full boards. It therefore reads one batch of sponsors. One dissolve is of people with a long sponsor line. The large changes are full boards with each kind of seating, and one chain of 1,000 cycles. Their times include the event append and leave out the rebuild. It also compares the cost of a step on a large plan and a small one. Build the debug and release workers first. Set `MLMFORGE_MEASURE_BOARDS` to a number of people, 2,000 or more. The limits it reports are for 100,000 people. It starts a Postgres of its own with `fsync` on. What it prints as "the rest" includes starting the worker and taking the lock. That is so for the joins, the leave, the dissolves and the rebuilds.
+
+### Paying a board plan
+
+`BoardWriter.SavedCycles` returns the cycles a board plan saved between two times, in the order they happened. `period.Sequence.Bounds` gives the two times for a period, both at midnight UTC. `CalculateBoardCommissions` takes the cycles as they are. UC-NET-058 has the calls.
+
+- A cycle belongs to the period that holds its `cycled_at`. That is the time of the change that caused it. A period holds its start and not its end.
+- The read takes the board plan's lock. It refuses when the stored rows are not level with the events, because a cycle could be missing. `Load` brings them level. When `Load` returns a `*RejectionPendingError`, call `Reject` first.
+- **Take the board plan's ID from the run's set, with `Resolved().Get`.** A link can be replaced. The old board plan may have no cycles in the period. Then the request is empty, the worker accepts it, and nobody is paid.
+- **Send all of a period's cycles in one request.** `max_cycles_per_period` counts the cycles in the request, and what `period_cycle_counts` adds. Two requests that each hold part of a period can pay a member past that limit, with no error.
+- **Leave `PeriodCycleCounts` empty when one request holds the whole period.** Counts from an earlier period can make the worker pay too little, with no error.
+- The worker does not check eligibility for a cycle. A member who fails the plan's eligibility rules is still paid. MLM-1271 has that.
+- The read refuses an end that is later than the writer's clock, with the code `period_not_ended`. It reads the clock under the lock and to the second. Changes read it the same way. A later change can still fall inside a period already read. A clock that steps back can cause this. So can two machines whose clocks differ, or a change that loses its lock while it is being saved. The read cannot see a change that lost its lock. MLM-592 has the follow-up.
+- The read does not wait for the payout lag. The caller has to.
+- A `CycleOne` that is sent again cycles the next full board. `SavedCycles` returns that extra cycle like any other, and a request ID does not stop it. MLM-1326 has the decision about a change that is sent again. It comes before anything pays people from these cycles.
+- The worker does not need to hold the board plan. A cycle can be paid after its board is gone.
+- Two plan structures can link to one saved board plan. Each pays its own rate for the same cycles.
 
 ### Board rule tests
 
@@ -1591,7 +1607,7 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 | Rule | Old ops | Go policy | In the parity tests |
 |---|---|---|---|
 | Where a returning person looks for a seat, with `sponsor_board` seating | Only at their recorded sponsor | Up their sponsor line, to the nearest person with a seat | The policy stops at the recorded sponsor |
-| When and where a dissolved board's people sit again | At the next join, on the oldest board with room | In the same change, on the board `SeatChooser` picks | The policy seats nobody. The history ends there |
+| When and where a dissolved board's people sit again | At the next join, on the oldest board with room | In the same change, on the board `BoardPolicy.Seats` picks | The policy seats nobody. The history ends there |
 
 Both sides use the oldest board with room when the sponsor line gives no seat.
 

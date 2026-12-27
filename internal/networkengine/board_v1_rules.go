@@ -29,7 +29,10 @@ func (sponsorBoard) ChooseBoard(ctx context.Context, person string, boards *boar
 	if err != nil {
 		return nil, err
 	}
-	for _, sponsor := range found[0].Above {
+	for sponsor, err := range found[0].Above {
+		if err != nil {
+			return nil, err
+		}
 		held := boards.boardsOf(sponsor)
 		if len(held) == 0 {
 			continue

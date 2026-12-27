@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/bits"
 	"slices"
 )
 
@@ -46,6 +47,10 @@ func (j *BoardJoined) UnmarshalJSON(data []byte) error {
 	*j = BoardJoined{UserID: sent.UserID, SponsorID: sent.SponsorID.value}
 	return nil
 }
+
+// returnsBeforeBatch is how many cycled people a change seats again before it
+// prepares for more of them in one call.
+const returnsBeforeBatch = 100
 
 // draftBoard is one board while a change is planned.
 type draftBoard struct {
@@ -187,6 +192,9 @@ func (d *boardDraft) cycle(ctx context.Context, b *draftBoard, depth uint32) err
 	}
 	next := made
 	if d.policy.ReturnAfterCycle {
+		if err := d.prepareReturns(ctx, cycle.UserID); err != nil {
+			return err
+		}
 		seat, err := d.seat(ctx, cycle.UserID)
 		if err != nil {
 			return err
@@ -204,6 +212,19 @@ func (d *boardDraft) cycle(ctx context.Context, b *draftBoard, depth uint32) err
 		}
 	}
 	return nil
+}
+
+// prepareReturns prepares for many returns in one call, at set points in a large change.
+func (d *boardDraft) prepareReturns(ctx context.Context, person string) error {
+	batches, rest := len(d.change.Cycles)/returnsBeforeBatch, len(d.change.Cycles)%returnsBeforeBatch
+	if rest != 0 || bits.OnesCount(uint(batches)) != 1 {
+		return nil
+	}
+	next := []string{person}
+	for _, b := range d.boards {
+		next = append(next, b.people[:min(len(b.people), d.width+1)]...)
+	}
+	return d.policy.Seats.Prepare(ctx, next, d.lines)
 }
 
 // split replaces b with new boards, and leaves its top person off all of them.

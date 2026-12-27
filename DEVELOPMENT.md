@@ -677,7 +677,6 @@ Built now:
 - Results and carried volume are keyed by plan structure ID. A rename changes neither.
 - Volume carried on another saved structure needs a choice, `keep` or `drop`. The run saves the choice and the volume it did not use.
 - Only the resolver may build a set. A test fails when another non-test file names the set's constructor or its field.
-- A plan with a board plan structure cannot start a run yet. The linker reads trees and streamlines.
 - Nothing can tell that a link names the wrong saved structure of the right kind. The stored person and reason are the record of who chose it.
 - `mlmforge links` makes, replaces and shows links (MLM-1328). It takes a plan structure by its ID, and never by its name. No API makes a link yet.
 - **Rolling back migration 000018 deletes every link and its history.** Someone has to make the links again before a plan can pay.

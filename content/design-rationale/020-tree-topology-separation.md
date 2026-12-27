@@ -1,15 +1,16 @@
 # 020: Tree Topology Separation
 
-> Status: the rule holds for unilevel, binary and matrix trees.
-> Checked 2026-12-14.
+> Status: the rule holds for unilevel, binary and matrix trees, and for
+> streamline. Checked 2026-12-26.
 >
 > Until MLM-554 the matrix tree broke it. It chose slots by spillover, stored
 > its spillover strategy and kept its own holding tank. MLM-554 moved slot
 > choice, repositioning after a removal, sponsor repair and the holding tank to
 > Go's placement policy. The holding tank is a Postgres table. The engine's
 > trees apply the change sets Go plans, and check shape and invariants.
-> Streamline is not one of these tree types. It still repairs sponsors inside
-> its own engine, by the rule in design rationale 030. MLM-554's decision record is
+> Streamline is not one of these tree types. MLM-1234 did the same for it. Go
+> chooses streams and sponsors and holds the settings. The engine applies the
+> steps. MLM-554's decision record is
 > `mlmforge-hub:docs/discovery/2026-12-07-mlm-554-tree-policy-realignment-design.md`.
 
 ## The Problem

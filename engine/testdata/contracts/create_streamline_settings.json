@@ -1,0 +1,16 @@
+{
+    "description": "create_streamline refuses settings, and names the ones sent with a value",
+    "request": {
+        "id": "cs-settings",
+        "op": "create_streamline",
+        "params": {"structure": "S", "assignment_mode": "sponsor_stream", "enrollment_stream_choice": null, "timestamp": 1000}
+    },
+    "expected_response": {
+        "id": "cs-settings",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "create_streamline takes no settings; sent: assignment_mode, timestamp"
+        }
+    }
+}

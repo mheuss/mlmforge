@@ -73,10 +73,13 @@ func TestV1StreamChooser(t *testing.T) {
 		"a chosen stream the sponsor is not in":            {config.AssignmentModeSponsorStream, false, seats, id(3), 0, "sponsor_not_in_stream"},
 		"a chosen stream the structure lacks":              {config.AssignmentModeSponsorStream, false, seats, id(50), 0, "stream_not_found"},
 		"a choice when the settings allow none":            {config.AssignmentModeSponsorStream, true, seats, id(8), 0, "stream_choice_not_allowed"},
+		"a frozen choice when the settings allow none":     {config.AssignmentModeSponsorStream, true, seats, id(4), 0, "stream_choice_not_allowed"},
 		"an unknown choice when the settings allow none":   {config.AssignmentModeSponsorStream, true, seats, id(50), 0, "stream_choice_not_allowed"},
 		"no choice when the settings allow none":           {config.AssignmentModeSponsorStream, true, seats, nil, 8, ""},
 		"round_robin takes a smaller stream another owner has frozen": {config.AssignmentModeRoundRobin, false,
 			[]StreamSeat{{ID: 9, Owned: true, MemberCount: 3}, {ID: 8, Frozen: true, MemberCount: 2}}, nil, 8, ""},
+		"round_robin takes a stream of one over a stream of two": {config.AssignmentModeRoundRobin, false,
+			[]StreamSeat{{ID: 9, Owned: true, MemberCount: 2}, {ID: 8, Owned: true, MemberCount: 1}}, nil, 8, ""},
 		"round_robin breaks a tie toward an earlier stream another owner has frozen": {config.AssignmentModeRoundRobin, false,
 			[]StreamSeat{{ID: 8, Frozen: true, MemberCount: 3}, {ID: 9, Owned: true, MemberCount: 3}}, nil, 8, ""},
 	} {
@@ -161,6 +164,14 @@ func TestV1StreamAllowance_PlansTheMoveToATotal(t *testing.T) {
 	// Created out of ID order, so an order by ID alone gives another answer.
 	mixed := []StreamSeat{joined, owned(8, 30, false), owned(5, 40, false), owned(6, 40, false), owned(9, 10, true), owned(3, 20, true), owned(2, 20, true)}
 
+	twenty := func(frozen bool) []StreamSeat {
+		var seats []StreamSeat
+		for id := uint32(1); id <= 20; id++ {
+			seats = append(seats, owned(id, 10, frozen))
+		}
+		return seats
+	}
+
 	for name, tc := range map[string]struct {
 		seats []StreamSeat
 		total uint32
@@ -177,7 +188,11 @@ func TestV1StreamAllowance_PlansTheMoveToATotal(t *testing.T) {
 		"one above unfreezes the oldest":           {mixed, 5, []StreamStep{thaw(9)}},
 		"two above follow created time, then ID":   {mixed, 6, []StreamStep{thaw(9, 2)}},
 		"every frozen stream":                      {mixed, 7, []StreamStep{thaw(9, 2, 3)}},
+		"every stream is frozen, total 1":          {[]StreamSeat{owned(2, 10, true), owned(3, 20, true)}, 1, []StreamStep{thaw(2)}},
+		"twenty down to five":                      {twenty(false), 5, []StreamStep{freeze(20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6)}},
+		"twenty frozen up to twelve":               {twenty(true), 12, []StreamStep{thaw(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)}},
 		"past the frozen ones opens the rest":      {mixed, 9, []StreamStep{thaw(9, 2, 3), open(2)}},
+		"created times past 32 bits":               {[]StreamSeat{owned(2, 1<<32+10, false), owned(3, 50, false)}, 1, []StreamStep{freeze(2)}},
 		"a stream another owner has frozen counts": {[]StreamSeat{{ID: 1, Frozen: true, MemberCount: 9}}, 1, nil},
 	} {
 		t.Run(name, func(t *testing.T) {

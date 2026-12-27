@@ -181,20 +181,21 @@ func TestStreamlinePlanner_RefusesWithACode(t *testing.T) {
 		code   RefusalCode
 		checks int
 	}{
-		"a malformed person":                   {streamlineJoin{UserID: "x", SponsorID: one}, "invalid_request", 0},
-		"the all-zero person":                  {streamlineJoin{UserID: zero, SponsorID: one}, "invalid_request", 0},
-		"a malformed sponsor":                  {streamlineJoin{UserID: absent, SponsorID: "x"}, "invalid_request", 0},
-		"a person already in":                  {streamlineJoin{UserID: two, SponsorID: one}, "person_already_in_streamline", 0},
-		"a person already in, with no sponsor": {streamlineJoin{UserID: two}, "person_already_in_streamline", 0},
-		"no sponsor":                           {streamlineJoin{UserID: absent}, "sponsor_required", 0},
-		"a sponsor who is not in":              {streamlineJoin{UserID: absent, SponsorID: testUserUUID(8)}, "sponsor_not_in_streamline", 0},
-		"their own sponsor":                    {streamlineJoin{UserID: absent, SponsorID: absent}, "sponsor_not_in_streamline", 0},
-		"a sponsor with no open stream":        {streamlineJoin{UserID: absent, SponsorID: three}, "no_stream_available", 0},
-		"stream 0":                             {streamlineJoin{UserID: absent, SponsorID: one, StreamID: stream(0)}, "stream_not_found", 0},
-		"a stream that never opened":           {streamlineJoin{UserID: absent, SponsorID: one, StreamID: stream(5)}, "stream_not_found", 0},
-		"a stream that has closed":             {streamlineJoin{UserID: absent, SponsorID: one, StreamID: stream(4)}, "stream_not_found", 1},
-		"a stream frozen for the sponsor":      {streamlineJoin{UserID: absent, SponsorID: one, StreamID: stream(2)}, "stream_frozen_for_sponsor", 0},
-		"an open stream the sponsor is not in": {streamlineJoin{UserID: absent, SponsorID: two, StreamID: stream(2)}, "sponsor_not_in_stream", 1},
+		"a malformed person":                              {streamlineJoin{UserID: "x", SponsorID: one}, "invalid_request", 0},
+		"the all-zero person":                             {streamlineJoin{UserID: zero, SponsorID: one}, "invalid_request", 0},
+		"a malformed sponsor":                             {streamlineJoin{UserID: absent, SponsorID: "x"}, "invalid_request", 0},
+		"a person already in":                             {streamlineJoin{UserID: two, SponsorID: one}, "person_already_in_streamline", 0},
+		"a person already in, with no sponsor":            {streamlineJoin{UserID: two}, "person_already_in_streamline", 0},
+		"a person already in, under a sponsor who is not": {streamlineJoin{UserID: two, SponsorID: testUserUUID(8)}, "person_already_in_streamline", 0},
+		"no sponsor":                                      {streamlineJoin{UserID: absent}, "sponsor_required", 0},
+		"a sponsor who is not in":                         {streamlineJoin{UserID: absent, SponsorID: testUserUUID(8)}, "sponsor_not_in_streamline", 0},
+		"their own sponsor":                               {streamlineJoin{UserID: absent, SponsorID: absent}, "sponsor_not_in_streamline", 0},
+		"a sponsor with no open stream":                   {streamlineJoin{UserID: absent, SponsorID: three}, "no_stream_available", 0},
+		"stream 0":                                        {streamlineJoin{UserID: absent, SponsorID: one, StreamID: stream(0)}, "stream_not_found", 0},
+		"a stream that never opened":                      {streamlineJoin{UserID: absent, SponsorID: one, StreamID: stream(5)}, "stream_not_found", 0},
+		"a stream that has closed":                        {streamlineJoin{UserID: absent, SponsorID: one, StreamID: stream(4)}, "stream_not_found", 1},
+		"a stream frozen for the sponsor":                 {streamlineJoin{UserID: absent, SponsorID: one, StreamID: stream(2)}, "stream_frozen_for_sponsor", 0},
+		"an open stream the sponsor is not in":            {streamlineJoin{UserID: absent, SponsorID: two, StreamID: stream(2)}, "sponsor_not_in_stream", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.req.EnrolledAt = 50
@@ -213,6 +214,8 @@ func TestStreamlinePlanner_RefusesWithACode(t *testing.T) {
 	requireCode(t, err, "person_not_in_streamline")
 	_, err = p.allow("x", 1, 50)
 	requireCode(t, err, "invalid_request")
+	_, err = p.allow(zero, 1, 50)
+	requireCode(t, err, "person_not_in_streamline")
 	_, err = p.allow(absent, 1, 50)
 	requireCode(t, err, "person_not_in_streamline")
 	_, err = p.allow("x", 65_537, 50)
@@ -224,6 +227,20 @@ func TestStreamlinePlanner_RefusesWithACode(t *testing.T) {
 	after, err := p.engine.GetStreamline(context.Background(), "s")
 	require.NoError(t, err)
 	require.Equal(t, before, after)
+}
+
+func TestStreamlinePlanner_PlansTheHighestAllowanceInOneChange(t *testing.T) {
+	one := testUserUUID(1)
+	p := newPlannedStreamline(t, streamlineSettings())
+	p.seed(StreamStep{Kind: StreamStepOpenStreams, FirstStreamID: 1, Count: 1, OwnerID: &one, CreatedAt: 10})
+
+	steps, err := p.allow(one, 65_536, 30)
+	require.NoError(t, err)
+	p.seed(steps...)
+
+	held, err := p.engine.GetStreamline(context.Background(), "s")
+	require.NoError(t, err)
+	require.Len(t, held.Streams, 65_536)
 }
 
 func TestStreamlinePlanner_RefusesAChoiceTheSettingsDoNotAllow(t *testing.T) {

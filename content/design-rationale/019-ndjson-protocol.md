@@ -84,11 +84,11 @@ which maps every `TreeError` variant, plus a few handler-level checks.
 | `CANNOT_REMOVE_ROOT` | Cannot remove the root node |
 | `TREE_EMPTY` | Operation requires at least one node and the tree has none |
 | `INVALID_WIDTH` | Configured matrix width is not valid |
-| `SPONSOR_NOT_FOUND` | Named sponsor does not exist. Also raised by streamline placement |
+| `SPONSOR_NOT_FOUND` | Named sponsor does not exist |
 | `UNSUPPORTED_SPILLOVER` | The requested spillover strategy is not implemented for this tree type |
 | `SPONSORLESS_WITH_RECRUITS` | Cannot remove a node whose recruits outlive it when no sponsor of its own does. See [030](030-sponsor-continuity-on-removal.md) |
 | `SPONSOR_CYCLE` | A sponsor chain did not reach an end within the number of slots in the tree |
-| `NIL_USER_ID` | A `place_root` or `place` step named the nil UUID as its user id. Also raised by streamline |
+| `NIL_USER_ID` | A `place_root` or `place` step named the nil UUID as its user id |
 
 Since MLM-554, every node change to a unilevel, binary or matrix tree goes
 through a change set. A step refused for a reason in this table arrives as
@@ -118,7 +118,7 @@ and rank handlers when they read the loaded plan. See [028](028-commission-confi
 |------|---------|
 | `BOARD_NOT_FOUND` | Named board does not exist in the structure |
 | `MEMBER_NOT_FOUND` | Referenced member is not on the board. Also raised by streamline |
-| `MEMBER_ALREADY_EXISTS` | Member is already on the board. Also raised by streamline |
+| `MEMBER_ALREADY_EXISTS` | Member is already on the board |
 | `NO_BOARDS_AVAILABLE` | No board has an open slot for placement |
 | `BOARD_FULL` | `board_dissolve` named a board whose positions are all filled. A later operation that passes its preconditions cycles it |
 | `INVALID_DIMENSIONS` | Board width or height is outside the allowed bounds |
@@ -130,19 +130,20 @@ and rank handlers when they read the loaded plan. See [028](028-commission-confi
 |------|---------|
 | `CYCLE_STRUCTURE_MISMATCH` | A `cycle_events` entry names another saved structure than the request does. The message names the first one. Nothing is paid |
 
-**Streamline.** Mapped from `StreamlineError` in `handlers/streamline.rs`.
+**Streamline.** Raised in `handlers/streamline.rs`.
 
 | Code | Meaning |
 |------|---------|
-| `STREAM_NOT_FOUND` | Named stream does not exist in the structure |
-| `STREAM_FROZEN` | The sponsor owns the named stream, and a demotion froze it |
-| `STREAM_CHOICE_NOT_ALLOWED` | Caller supplied a stream but the config does not permit enrollment stream choice |
-| `SPONSOR_NOT_IN_STREAM` | Sponsor does not sit in the stream they named |
-| `NO_STREAMS_AVAILABLE` | No stream can take the placement |
-| `NO_OWNED_STREAMS` | The user whose stream allowance is being updated owns no stream |
-| `STREAM_IDS_EXHAUSTED` | The request needs more new stream IDs than the structure has left. The message gives both numbers |
-| `TREE_ERROR` | A `TreeError` surfaced from inside a stream's underlying `UnilevelTree` |
-| `STREAMLINE_ERROR` | Fallback for a streamline condition with no dedicated code |
+| `STREAMLINE_ERROR` | `streamline_get_stream` named a stream the structure does not have |
+
+Every change to a streamline goes through a change set (MLM-1234). A refused step
+arrives as `CHANGE_STEP_REFUSED`. The message names the rule, such as
+`STREAM_NOT_FOUND`. Go refuses a request its own rules do not allow before it
+applies a change set. Those refusals are Go errors and never cross the wire.
+`stream_step_rules.json` lists the step rules. `streamStepRuleCodes` in
+`internal/networkengine/streamline_refusal_code.go` gives each one a Go code.
+"Streamline refusal codes" in `docs/development/network-engine.md` says when the
+planner uses it.
 
 **Calculation and state.**
 
@@ -174,11 +175,11 @@ A refused set leaves the structure as it was.
 | Code | Meaning |
 |------|---------|
 | `INVALID_REQUEST` | Request JSON itself is malformed |
-| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step is accepted and dropped today. So is any `position` on a `place_root` step. MLM-1281 will refuse both with `INVALID_PARAMS`. A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207). So does a streamline `total_allowed` above 65,536 (MLM-1306). So does a `create_streamline` that sends some of its settings without the rest (MLM-1234) |
+| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step is accepted and dropped today. So is any `position` on a `place_root` step. MLM-1281 will refuse both with `INVALID_PARAMS`. A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207). So does a `create_streamline` that sends `assignment_mode`, `enrollment_stream_choice`, `freeze_on_demotion` or `timestamp` with a value other than null (MLM-1234). So does a `restore_snapshot` whose streamline data has a `config` key (MLM-1234) |
 | `MISSING_PARAM` | A required parameter is absent |
 | `INVALID_UUID` | A user ID is not a valid UUID |
 | `UNKNOWN_OP` | Unrecognized operation name |
-| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type. A streamline made with settings takes no stream change sets. One made without them takes none of the four older mutation ops (MLM-1234). A board plan with settings and one without take different ops. Each answers this to the other's ops (MLM-1235) |
+| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type. A board plan with settings and one without take different ops. Each answers this to the other's ops (MLM-1235) |
 | `INTERNAL_ERROR` | Handler panicked unexpectedly |
 
 The codes grew more specific during implementation. The original design used

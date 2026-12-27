@@ -6,7 +6,7 @@ pub mod fault;
 #[cfg(not(any(test, feature = "fault-injection")))]
 mod fault;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 mod journal;
 pub mod refusal;
 mod steps;
@@ -173,9 +173,6 @@ fn run(
     effect: Effect,
 ) -> Result<(), StreamChangeError> {
     enter(None);
-    if engine.config.is_some() {
-        return Err(StreamChangeError::HoldsSettings);
-    }
     let result = run_phases(engine, steps, effect);
     // A panic skips this line, so the phase stays set.
     enter(None);
@@ -350,7 +347,7 @@ mod tests {
     #[test]
     fn a_panic_leaves_the_phase_it_happened_in() {
         use super::fault::Fault;
-        use super::fixtures::{join, leave, three_streams, with_settings};
+        use super::fixtures::{join, leave, three_streams};
         use std::panic::{AssertUnwindSafe, catch_unwind};
 
         let steps = [join(50, 3, Some(2)), leave(50)];
@@ -369,8 +366,7 @@ mod tests {
             assert!(outcome.is_err(), "{fault:?} answered {outcome:?}");
             assert_eq!(phase_in_progress(), Some(phase), "{fault:?}");
 
-            let refused = with_settings().check_stream_change(&steps);
-            assert_eq!(refused, Err(StreamChangeError::HoldsSettings));
+            assert_eq!(three_streams().check_stream_change(&steps), Ok(()));
             assert_eq!(phase_in_progress(), None, "after {fault:?}");
         }
     }
@@ -408,15 +404,19 @@ mod tests {
     fn a_touched_stream_that_is_unsound_after_an_undo_is_reported() {
         use super::fixtures::{freeze, three_streams};
         use super::refusal::StreamChangeError;
+        use crate::tree::node::NodeIndex;
 
         // Damage written by hand before the change set, so the undo puts it back.
         let mut no_bottom = three_streams();
         no_bottom.streams.get_mut(&3).unwrap().bottom = None;
         let mut wrong_sponsor = three_streams();
         let stream = wrong_sponsor.streams.get_mut(&1).unwrap();
-        let (parent, sponsor) = (u(3), u(1));
-        stream.tree.add_node(u(9), parent, sponsor, 1).unwrap();
-        stream.bottom = Some(u(9));
+        // The person in slot 2 names the top person, two seats up, as their sponsor.
+        stream.tree.damage(|arena| {
+            arena.nodes[2].sponsor = Some(NodeIndex(0));
+            arena.nodes[0].sponsored.push(NodeIndex(2));
+            arena.nodes[1].sponsored.clear();
+        });
 
         for (mut engine, fault) in [(no_bottom, "stream 3"), (wrong_sponsor, "directly below")] {
             match engine.check_stream_change(&[freeze(&[1, 3])]) {

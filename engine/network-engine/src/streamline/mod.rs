@@ -1,15 +1,11 @@
-//! Streamline tree structure — linear chains with rank-based stream expansion.
+//! Streamline structure: several streams, each one line of people.
 //!
-//! Each stream is one line of people. The engine manages multiple streams
-//! per structure, supporting rank-based expansion, freeze on demotion, and
-//! multiple placement modes (sponsor_stream, round_robin, explicit choice).
+//! The engine applies the steps it is given.
 
 pub mod change;
 pub mod engine;
-pub mod error;
 pub mod line;
 pub mod reads;
 pub mod types;
 
 pub use engine::StreamlineEngine;
-pub use error::StreamlineError;

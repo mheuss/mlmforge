@@ -2,7 +2,6 @@ package networkengine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -190,7 +189,7 @@ func seatsByPerson(state *StreamlineState) map[string][]uint32 {
 type plannedHistory struct {
 	engine  *EngineClient
 	planner streamlinePlanner
-	events  [][]byte
+	changes int
 }
 
 // newPlannedHistory creates the structure, empty, on engine.
@@ -215,21 +214,8 @@ func (h *plannedHistory) run(r historyRequest) ([]StreamStep, error) {
 	if err != nil || len(steps) == 0 {
 		return nil, err
 	}
-	event, err := json.Marshal(steps)
-	if err != nil {
-		return nil, err
-	}
-	h.events = append(h.events, event)
-	return steps, h.apply(len(h.events) - 1)
-}
-
-// apply applies the recorded event i.
-func (h *plannedHistory) apply(i int) error {
-	var steps []StreamStep
-	if err := json.Unmarshal(h.events[i], &steps); err != nil {
-		return err
-	}
-	return h.engine.ApplyStreamChange(context.Background(), historyStructure, steps, fmt.Sprintf("e-%d", i+1))
+	h.changes++
+	return steps, h.engine.ApplyStreamChange(ctx, historyStructure, steps, fmt.Sprintf("e-%d", h.changes))
 }
 
 // person reads the request's sponsor on a join, and its person otherwise.

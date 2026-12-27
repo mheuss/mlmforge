@@ -6,42 +6,6 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Result of adding a member to a stream.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AddMemberResult {
-    /// The stream the member was placed in.
-    pub stream_id: u32,
-    /// The position (depth) in the stream.
-    pub position: usize,
-}
-
-/// Result of expanding streams for a user.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ExpansionResult {
-    /// IDs of newly created streams.
-    pub new_stream_ids: Vec<u32>,
-    /// IDs of streams this expansion unfroze.
-    pub unfrozen: Vec<u32>,
-}
-
-/// Result of applying a rank change to an owner's stream allowance.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FreezeResult {
-    /// Streams that were frozen.
-    pub frozen: Vec<u32>,
-    /// Streams that were unfrozen.
-    pub unfrozen: Vec<u32>,
-    /// Streams that were newly created.
-    pub created: Vec<u32>,
-}
-
-/// Result of removing a member.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RemoveMemberResult {
-    /// Streams the member was removed from.
-    pub removed_from: Vec<u32>,
-}
-
 /// Summary of a single stream.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StreamSummary {

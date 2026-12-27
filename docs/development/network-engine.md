@@ -28,7 +28,7 @@ Shared arena logic lives in `tree/arena.rs`. Both UnilevelTree and BinaryTree co
 
 A streamline is the exception (MLM-1234). Each of its streams is one line of people. A `Stream` holds them in a `Line`, which wraps a `UnilevelTree`. A streamline change set is a list of steps. Its `Leave` step links the people on either side of the leaver and changes nobody else. Its `Join` step stores no depth for the new person. So the depths in the tree are not kept up to date. No method of `Line` gives one out. The one exception is the fault it keeps when a snapshot held a wrong depth. That fault names the depth.
 
-- `seats`, `get_parent`, `get_sponsor` and `below` return `SeatState`, which has no depth.
+- `seats` and `get_parent` return `SeatState`, which has no depth.
 - `position` counts the people above.
 - `numbered` returns a copy of the tree with every depth counted from the top. Call it once and keep the copy when you need many depths.
 - Saving a `Line` saves a numbered copy. The saved form is a `UnilevelTree`'s.
@@ -135,7 +135,7 @@ Clear the slot on removal. This releases heap allocations (the children Vec) and
 
 A change set removes nodes with three step kinds. `detach_leaf` removes a node with no children and refuses a node that has children. `detach_node` removes one node and leaves its children without a parent. A later step in the same set must move them, or the set is refused. `detach_subtree` removes a node and every node below it. All three refuse the root.
 
-A live node never holds `Uuid::nil()`. Every mutation that adds a user to a tree refuses it with `NilUserId`. The streamline engine refuses it before it touches any state. (HEU-710)
+A live node never holds `Uuid::nil()`. Every mutation that adds a user to a tree refuses it with `NilUserId`. A streamline step that names it is refused too. (HEU-710)
 
 `Arena::node` and `Arena::node_mut` hard-assert that the slot is live, in release builds too. Without the assert, a release build returns a freed slot as a node with no edges. Both builds were measured in release on 2026-10-19. The runs interleaved a `debug_assert!` build (A) with an `assert!` build (B):
 
@@ -159,7 +159,7 @@ When this assert panics inside a check or apply op for change sets, the change h
 
 ### Unit tests
 
-One logical assertion per test. Build small trees by hand. Test names follow `method_behavior` convention: `add_root_to_empty_tree`, `remove_node_with_children_fails`.
+One logical assertion per test. Build small trees by hand. Test names follow `method_behavior` convention: `add_root_to_empty_tree`, `add_duplicate_user_fails`.
 
 ### Test helpers
 
@@ -1453,7 +1453,7 @@ A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both
 
 ## Streamline Rules Live In Go
 
-Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The planner needs an engine structure that holds none. Create that structure with `CreateEmptyStreamline`. The first event of a saved streamline records its settings.
+Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The engine holds none of them. Create the engine's structure with `CreateEmptyStreamline`. The first event of a saved streamline records its settings.
 
 `resolveStreamlinePolicy` returns the rules for those settings. `streamlinePlanner` turns a join, a removal or an allowance change into steps. It reads at most one view and makes at most one check. It applies nothing. The engine checks the shape of the steps and applies them.
 
@@ -1464,7 +1464,7 @@ Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The planner
 | `RecruitSponsors` | Who sponsors a leaver's recruits |
 | `StreamAllowance` | Which streams freeze, unfreeze or open when a person's total changes |
 
-**On a streamline created without settings, the engine does not check these three rules. Go has to keep them.**
+**The engine does not check these three rules. Go has to keep them.**
 
 - A true sponsor sits above their recruit in every stream that holds both.
 - One join order fits every stream at once.
@@ -1474,11 +1474,9 @@ Go holds a streamline's settings as `StreamlineSettings` (MLM-1234). The planner
 
 A frozen stream is withheld only from its owner. The owner cannot recruit into it, is not paid from it, and does not count it toward their total. Another person who sits in it still counts that seat and can still recruit into it.
 
-`resolveStreamlinePolicy` refuses a setting it does not know. A new value for a setting needs a case there. Add the value to `everyStreamlineSettings` too. Otherwise the rules test never runs it. The parity test reads the same list. Keep a value the old ops lack out of the parity test.
+`resolveStreamlinePolicy` refuses a setting it does not know. A new value for a setting needs a case there. Add the value to `everyStreamlineSettings` too. Otherwise the rules test never runs it.
 
 `maxStreamAllowance` is a business limit. The engine has a separate guard on how many streams one change set opens. `stream_change_limits.json` holds the guard. A Rust test compares it with the engine. A Go test fails when the limit is above it.
-
-The `TestStreamlineParity_*` tests compare the policy with the engine's old streamline ops. The two differ on purpose in a few places. For example, only the old ops accept a first join that names a sponsor. The harness holds each of those as an exact expectation. Most of their coverage comes from random requests. They can miss a rare case. Add a fixed parity test for each rule you change. The parity tests go when the old ops go.
 
 ### Saving a streamline
 
@@ -1886,35 +1884,30 @@ Without that, a sound structure is refused as `TREE_UNUSABLE` after the next und
 that touches that stream.
 
 Streamline also proves each stream's owner lists that stream in `stream_owners`
-(MLM-1291). Each member's sponsor sits at a smaller depth than the member in
-that stream (MLM-1293). A stream with an owner has that owner at its top. A
-person sits below the top in at most one stream. Every key and value in
-`true_sponsors` is a member. Nobody is their own true sponsor. The record holds
-no cycle. A true sponsor sits above their recruit in every stream that holds
-both. One join order fits every stream parent link and every true sponsor. No
-`stream_owners` entry is empty or keyed by the nil id. An empty stream with no
-owner appears only as a new engine's lone, unfrozen stream 1. A stream's bottom
-has no children (MLM-1265, MLM-1296). No member has two children in one stream,
-so every stream is a chain and a smaller depth means an ancestor (MLM-1294).
-Each `user_streams` and `stream_owners` list strictly ascends. A member's
-below-the-top seat is the first entry in their `user_streams` list. When
-`freeze_on_demotion` is `no_effect`, no stream is frozen. No frozen stream lacks
-an owner (MLM-1301).
+(MLM-1291). Each person's sponsor inside a stream is the person directly above
+them (MLM-1234). A stream with an owner has that owner at its top. A person sits
+below the top in at most one stream. Every key and value in `true_sponsors` is a
+member. Nobody is their own true sponsor. The record holds no cycle. No
+`stream_owners` entry is empty or keyed by the nil id. No empty stream lacks an
+owner. A stream's bottom has no children (MLM-1265, MLM-1296). No member has two
+children in one stream. So every stream is a chain (MLM-1294). Each
+`user_streams` and `stream_owners` list strictly ascends. A member's
+below-the-top seat is the first entry in their `user_streams` list. No frozen
+stream lacks an owner (MLM-1301). The next stream ID is not 0. No stream has
+ID 0. A snapshot with a `config` key is refused while it is read (MLM-1234).
+
+Restore does not check three streamline rules that Go keeps. They are a true
+sponsor's place above their recruit, one join order that fits every stream, and
+no frozen stream under `no_effect`. "Streamline Rules Live In Go" names the test
+for them.
+
+Two of the checks were placement rules rather than shape rules. Go owns those
+now (MLM-1234). No series of joins and removals could build a structure that broke
+the sponsor rule or the join order rule. So restore took one as damage. The
+frozen check needed a setting the engine no longer holds. Design rationale 014
+has the full table.
 
 This gap is recorded rather than fixed.
-
-The streamline checks above are for a snapshot with a `config` key. A structure
-built by stream change sets has none (MLM-1234). For it, restore skips three of
-those checks. They are the frozen flag under `no_effect`, a true sponsor's place
-above their recruit, and the join order. The frozen check needs a setting the
-structure does not hold. The other two follow from where a caller seats people.
-The engine does not choose seats there. "Streamline Rules Live In Go" names the
-test for all three rules. Two checks are stricter. Each
-person's sponsor inside a stream is the person directly above them. An empty
-stream with no owner is always refused.
-
-For every streamline, restore refuses a next stream ID of 0 and a stream whose
-own ID is 0.
 
 A restored board that is already full is accepted. A cascade that reaches
 `max_cascade_depth` leaves a full board standing until a later operation

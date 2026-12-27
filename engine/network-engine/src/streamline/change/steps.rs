@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn the_last_person_can_leave_and_the_next_id_stays() {
-        let mut engine = StreamlineEngine::without_settings();
+        let mut engine = StreamlineEngine::empty();
         engine.apply_stream_change(&[open(1, 2, 1)]).unwrap();
 
         engine
@@ -566,11 +566,11 @@ mod tests {
     #[test]
     fn one_change_set_can_open_the_limit_and_no_more() {
         let limit = MAX_STREAMS_OPENED_PER_CHANGE;
-        let mut engine = StreamlineEngine::without_settings();
+        let mut engine = StreamlineEngine::empty();
 
         engine.apply_stream_change(&[open(1, limit, 1)]).unwrap();
 
-        assert_eq!(engine.stream_count(), limit as usize);
+        assert_eq!(engine.all_streams().count(), limit as usize);
         assert_eq!(engine.state().next_stream_id, limit + 1);
         assert_eq!(
             engine
@@ -694,21 +694,5 @@ mod tests {
             .apply_stream_change(&[open(u32::MAX - 3, 2, 1)])
             .unwrap();
         assert_sound(&engine);
-    }
-
-    #[test]
-    fn a_structure_with_settings_takes_no_change_set() {
-        let mut engine = with_settings();
-        let before = snapshot(&engine);
-
-        assert_eq!(
-            engine.apply_stream_change(&[open(2, 1, 1)]),
-            Err(StreamChangeError::HoldsSettings)
-        );
-        assert_eq!(
-            engine.check_stream_change(&[]),
-            Err(StreamChangeError::HoldsSettings)
-        );
-        assert_eq!(snapshot(&engine), before);
     }
 }

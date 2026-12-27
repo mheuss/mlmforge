@@ -62,6 +62,14 @@ func boardTurnDifference(oracle, subject boardTurn) string {
 	return ""
 }
 
+func inJSON(v any) string {
+	out, err := json.Marshal(v)
+	if err != nil {
+		return err.Error()
+	}
+	return string(out)
+}
+
 // oracleBoardCodes gives the old ops' error codes the refusal codes the policy answers with.
 var oracleBoardCodes = map[string]RefusalCode{
 	"MEMBER_ALREADY_EXISTS": RefusalPersonAlreadyOnBoard,

@@ -14,12 +14,11 @@ use network_engine::commission::{
     calculate_matrix, calculate_stairstep, calculate_streamline, calculate_unilevel,
 };
 use network_engine::config::stairstep::{BreakawayGenerationConfig, OverrideStrategy};
-use network_engine::config::streamline::{
-    FreezeOnDemotion, StreamAssignmentMode, StreamlineCommissionConfig, StreamlineLevel,
-};
+use network_engine::config::streamline::{StreamlineCommissionConfig, StreamlineLevel};
 use network_engine::config::{StreamlineStructureConfig, StructureConfig};
 use network_engine::d;
-use network_engine::streamline::engine::{StreamlineConfig, StreamlineEngine};
+use network_engine::streamline::StreamlineEngine;
+use network_engine::streamline::change::StreamStep;
 use network_engine::test_support::{plan_structure_id, test_plan_identity};
 use network_engine::tree::matrix::MatrixTree;
 use network_engine::tree::unilevel::UnilevelTree;
@@ -198,16 +197,14 @@ fn generation_counts_its_level_and_generation_walks_together() {
 
 #[test]
 fn streamline_counts_walks_across_streams() {
-    let config = StreamlineConfig {
-        assignment_mode: StreamAssignmentMode::SponsorStream,
-        enrollment_stream_choice: false,
-        freeze_on_demotion: FreezeOnDemotion::FreezeOwner,
+    let mut engine = StreamlineEngine::empty();
+    let two_streams = StreamStep::OpenStreams {
+        first_stream_id: 1,
+        count: 2,
+        owner_id: uuid_from_index(0),
+        created_at: 1000,
     };
-    let mut engine = StreamlineEngine::new(config, 1000);
-    engine
-        .add_member(uuid_from_index(0), uuid_from_index(9), 1001, None)
-        .unwrap();
-    engine.expand_streams(uuid_from_index(0), 2, 1002).unwrap();
+    engine.apply_stream_change(&[two_streams]).unwrap();
 
     let structure = StreamlineStructureConfig {
         id: plan_structure_id(1),

@@ -5,7 +5,7 @@ use super::arena::Arena;
 use super::change::StepRefusal;
 use super::change::journal::{Journal, SlotEntry};
 use super::error::TreeError;
-use super::node::{Node, NodeIndex, Responsored};
+use super::node::{Node, NodeIndex};
 use crate::snapshot::SnapshotConsistencyError;
 use crate::types::TreePosition;
 
@@ -130,66 +130,6 @@ impl UnilevelTree {
         self.arena.node_mut(parent_idx).children.push(idx);
         self.arena.node_mut(sponsor_idx).sponsored.push(idx);
         Ok(idx)
-    }
-
-    /// Refuses a removal this tree cannot make. Changes nothing.
-    pub(crate) fn check_remove_node(&self, user_id: Uuid) -> Result<(), TreeError> {
-        let idx = self.arena.resolve(user_id)?;
-        if self.arena.root == Some(idx) {
-            return Err(TreeError::CannotRemoveRoot);
-        }
-        self.check_remove_node_allowing_root(user_id)
-    }
-
-    /// Refuses a removal this tree cannot make, but allows the root's.
-    /// Changes nothing.
-    fn check_remove_node_allowing_root(&self, user_id: Uuid) -> Result<(), TreeError> {
-        let idx = self.arena.resolve(user_id)?;
-        let child_count = self.arena.node(idx).children.len();
-        if child_count > 0 {
-            return Err(TreeError::HasChildren(user_id, child_count));
-        }
-        self.arena.check_sponsored_removable(&[idx])
-    }
-
-    /// Removes a leaf node, other than the root, from the tree.
-    pub(crate) fn remove_node(&mut self, user_id: Uuid) -> Result<Vec<Responsored>, TreeError> {
-        self.check_remove_node(user_id)?;
-        self.remove_node_allowing_root(user_id)
-    }
-
-    /// Removes a leaf node from the tree, even when it is the root.
-    pub(crate) fn remove_node_allowing_root(
-        &mut self,
-        user_id: Uuid,
-    ) -> Result<Vec<Responsored>, TreeError> {
-        self.check_remove_node_allowing_root(user_id)?;
-        let idx = self.arena.resolve(user_id)?;
-
-        // Remove from parent's children list
-        if let Some(parent_idx) = self.arena.node(idx).parent {
-            self.arena
-                .node_mut(parent_idx)
-                .children
-                .retain(|&child_idx| child_idx != idx);
-        }
-
-        // Remove from sponsor's sponsored list
-        if let Some(sponsor_idx) = self.arena.node(idx).sponsor {
-            self.arena
-                .node_mut(sponsor_idx)
-                .sponsored
-                .retain(|&s| s != idx);
-        }
-
-        if self.arena.root == Some(idx) {
-            self.arena.root = None;
-        }
-
-        let moved = self.arena.reparent_sponsored(&[idx]);
-        self.arena.index.remove(&user_id);
-        self.arena.tombstone(idx);
-        Ok(moved)
     }
 
     /// Computes a full position snapshot for a user.
@@ -450,121 +390,6 @@ mod tests {
         tree.add_root(test_uuid(1), 1000).unwrap();
         let result = tree.add_node(test_uuid(2), test_uuid(99), test_uuid(98), 2000);
         assert_eq!(result, Err(TreeError::UserNotFound(test_uuid(99))));
-    }
-
-    #[test]
-    fn remove_leaf_node() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 2000)
-            .unwrap();
-        let result = tree.remove_node(test_uuid(2));
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn remove_node_clears_from_parent_children() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 2000)
-            .unwrap();
-        tree.remove_node(test_uuid(2)).unwrap();
-        let parent = tree.get_node(test_uuid(1)).unwrap();
-        assert!(parent.children.is_empty());
-    }
-
-    #[test]
-    fn remove_node_with_children_fails() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 2000)
-            .unwrap();
-        tree.add_node(test_uuid(3), test_uuid(2), test_uuid(1), 3000)
-            .unwrap();
-        let result = tree.remove_node(test_uuid(2));
-        assert!(matches!(result, Err(TreeError::HasChildren(_, 1))));
-    }
-
-    #[test]
-    fn remove_root_fails() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        let before = serde_json::to_value(&tree).unwrap();
-
-        assert_eq!(
-            tree.remove_node(test_uuid(1)),
-            Err(TreeError::CannotRemoveRoot)
-        );
-        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
-    }
-
-    #[test]
-    fn remove_node_allowing_root_removes_a_childless_root() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-
-        assert_eq!(tree.remove_node_allowing_root(test_uuid(1)), Ok(vec![]));
-        assert!(!tree.contains(test_uuid(1)));
-        assert!(
-            tree.add_root(test_uuid(2), 2000).is_ok(),
-            "the tree should take a new root"
-        );
-    }
-
-    #[test]
-    fn remove_node_allowing_root_refuses_a_root_with_children() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 2000)
-            .unwrap();
-        let before = serde_json::to_value(&tree).unwrap();
-
-        assert_eq!(
-            tree.remove_node_allowing_root(test_uuid(1)),
-            Err(TreeError::HasChildren(test_uuid(1), 1))
-        );
-        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
-    }
-
-    #[test]
-    fn check_remove_node_refuses_the_root_and_changes_nothing() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        for with_child in [false, true] {
-            if with_child {
-                tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 2000)
-                    .unwrap();
-            }
-            let before = serde_json::to_value(&tree).unwrap();
-
-            assert_eq!(
-                tree.check_remove_node(test_uuid(1)),
-                Err(TreeError::CannotRemoveRoot),
-                "with a child: {with_child}"
-            );
-            assert_eq!(serde_json::to_value(&tree).unwrap(), before);
-        }
-    }
-
-    #[test]
-    fn remove_nonexistent_user_fails() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        let result = tree.remove_node(test_uuid(99));
-        assert!(matches!(result, Err(TreeError::UserNotFound(_))));
-    }
-
-    #[test]
-    fn removed_slot_is_reused_by_next_add() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 2000)
-            .unwrap();
-        tree.remove_node(test_uuid(2)).unwrap();
-        tree.add_node(test_uuid(3), test_uuid(1), test_uuid(1), 3000)
-            .unwrap();
-        // Arena should still have only 2 slots, not 3
-        assert_eq!(tree.arena.nodes.len(), 2);
     }
 
     #[test]
@@ -1047,17 +872,6 @@ mod tests {
     }
 
     #[test]
-    fn remove_node_clears_sponsor_link() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 2000)
-            .unwrap();
-        tree.remove_node(test_uuid(2)).unwrap();
-        let sponsored = tree.get_sponsored(test_uuid(1)).unwrap();
-        assert!(sponsored.is_empty());
-    }
-
-    #[test]
     fn root_has_no_sponsor() {
         let mut tree = UnilevelTree::new();
         tree.add_root(test_uuid(1), 1000).unwrap();
@@ -1105,126 +919,6 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_recruiter_promotes_their_recruits_to_the_grandsponsor() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 0).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1)
-            .unwrap();
-        // Placed under 1 so 2 is childless and reaches the tombstone, but
-        // sponsored by 2 so the edge under test outlives its target.
-        tree.add_node(test_uuid(3), test_uuid(1), test_uuid(2), 2)
-            .unwrap();
-
-        // Without this the test passes even if the fixture stops building the
-        // edge under test.
-        let before = tree.get_sponsor(test_uuid(3)).unwrap().unwrap();
-        assert_eq!(before.user_id, test_uuid(2));
-
-        tree.remove_node(test_uuid(2)).unwrap();
-
-        assert_eq!(tree.validate_restored(), Ok(()));
-        let sponsor = tree.get_sponsor(test_uuid(3)).unwrap().unwrap();
-        assert_eq!(sponsor.user_id, test_uuid(1));
-    }
-
-    #[test]
-    fn removal_reports_the_users_it_re_sponsored() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 0).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1)
-            .unwrap();
-        tree.add_node(test_uuid(3), test_uuid(1), test_uuid(2), 2)
-            .unwrap();
-
-        let moved = tree.remove_node(test_uuid(2)).unwrap();
-
-        assert_eq!(
-            moved,
-            vec![Responsored {
-                user_id: test_uuid(3),
-                new_sponsor_id: test_uuid(1),
-            }]
-        );
-    }
-
-    #[test]
-    fn a_removal_that_moves_nobody_reports_an_empty_list() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 0).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1)
-            .unwrap();
-
-        let moved = tree.remove_node(test_uuid(2)).unwrap();
-
-        assert!(moved.is_empty());
-    }
-
-    #[test]
-    fn a_reused_slot_does_not_capture_a_survivors_sponsor_edge() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 0).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1)
-            .unwrap();
-        tree.add_node(test_uuid(3), test_uuid(1), test_uuid(2), 2)
-            .unwrap();
-
-        let before = tree.get_sponsor(test_uuid(3)).unwrap().unwrap();
-        assert_eq!(before.user_id, test_uuid(2));
-
-        tree.remove_node(test_uuid(2)).unwrap();
-        tree.add_node(test_uuid(4), test_uuid(1), test_uuid(1), 3)
-            .unwrap();
-        assert_eq!(
-            tree.arena.nodes.len(),
-            3,
-            "4 must land in the slot 2 vacated, or this tests nothing about reuse"
-        );
-
-        assert_eq!(tree.validate_restored(), Ok(()));
-        let sponsor = tree.get_sponsor(test_uuid(3)).unwrap().unwrap();
-        assert_ne!(
-            sponsor.user_id,
-            test_uuid(4),
-            "the survivor must not be sponsored by whoever reused the slot"
-        );
-        assert_eq!(sponsor.user_id, test_uuid(1));
-    }
-
-    #[test]
-    fn removing_a_node_with_no_recruits_and_no_sponsor_still_works() {
-        let mut tree = UnilevelTree::new();
-        let root = tree.add_root(test_uuid(1), 0).unwrap();
-        let two = tree
-            .add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1)
-            .unwrap();
-        tree.arena.node_mut(two).sponsor = None;
-        tree.arena.node_mut(root).sponsored.clear();
-
-        assert!(tree.remove_node(test_uuid(2)).is_ok());
-    }
-
-    #[test]
-    fn removing_a_sponsorless_node_with_recruits_is_refused_and_changes_nothing() {
-        let mut tree = UnilevelTree::new();
-        let root = tree.add_root(test_uuid(1), 0).unwrap();
-        let two = tree
-            .add_node(test_uuid(2), test_uuid(1), test_uuid(1), 1)
-            .unwrap();
-        tree.add_node(test_uuid(3), test_uuid(1), test_uuid(2), 2)
-            .unwrap();
-        tree.arena.node_mut(two).sponsor = None;
-        tree.arena.node_mut(root).sponsored.clear();
-        let before = serde_json::to_value(&tree).unwrap();
-        let refused = TreeError::SponsorlessWithRecruits {
-            user_id: test_uuid(2),
-            surviving_sponsored: 1,
-        };
-
-        assert_eq!(tree.remove_node(test_uuid(2)), Err(refused));
-        assert_eq!(serde_json::to_value(&tree).unwrap(), before);
-    }
-
-    #[test]
     fn check_add_root_and_add_root_refuse_a_nil_user_id() {
         let mut tree = UnilevelTree::new();
 
@@ -1252,10 +946,14 @@ mod tests {
     #[test]
     fn a_nil_user_id_cannot_take_a_freed_slot() {
         let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 2000)
+        let root = tree.add_root(test_uuid(1), 1000).unwrap();
+        let two = tree
+            .add_node(test_uuid(2), test_uuid(1), test_uuid(1), 2000)
             .unwrap();
-        tree.remove_node(test_uuid(2)).unwrap();
+        tree.arena.node_mut(root).children.clear();
+        tree.arena.node_mut(root).sponsored.clear();
+        tree.arena.index.remove(&test_uuid(2));
+        tree.arena.tombstone(two);
         assert_eq!(tree.arena.free_list.len(), 1);
 
         assert_eq!(
@@ -1306,30 +1004,6 @@ mod tests {
         assert_eq!(
             tree.check_add_node(test_uuid(2), test_uuid(1), test_uuid(98)),
             Err(TreeError::SponsorNotFound(test_uuid(98)))
-        );
-    }
-
-    #[test]
-    fn check_remove_node_refuses_what_remove_node_refuses_and_changes_nothing() {
-        let mut tree = UnilevelTree::new();
-        tree.add_root(test_uuid(1), 1000).unwrap();
-        tree.add_node(test_uuid(2), test_uuid(1), test_uuid(1), 2000)
-            .unwrap();
-        tree.add_node(test_uuid(3), test_uuid(2), test_uuid(1), 3000)
-            .unwrap();
-
-        assert_eq!(tree.check_remove_node(test_uuid(3)), Ok(()));
-        assert!(
-            tree.contains(test_uuid(3)),
-            "a passing check must not remove the node"
-        );
-        assert_eq!(
-            tree.check_remove_node(test_uuid(2)),
-            Err(TreeError::HasChildren(test_uuid(2), 1))
-        );
-        assert_eq!(
-            tree.check_remove_node(test_uuid(99)),
-            Err(TreeError::UserNotFound(test_uuid(99)))
         );
     }
 

@@ -203,7 +203,8 @@ mod tests {
     fn below_the_top_twice() -> StreamlineEngine {
         let mut engine = three_streams();
         let stream = engine.streams.get_mut(&3).unwrap();
-        stream.tree.add_node(u(3), u(2), u(2), 1).unwrap();
+        let mut journal = stream.tree.start_journal();
+        stream.tree.append(&mut journal, Some(u(2)), u(3), 1);
         stream.bottom = Some(u(3));
         engine.user_streams.get_mut(&u(3)).unwrap().push(3);
         engine
@@ -299,7 +300,7 @@ mod tests {
 
     #[test]
     fn an_emptied_structure_keeps_its_next_id_through_a_restore() {
-        let mut engine = StreamlineEngine::without_settings();
+        let mut engine = StreamlineEngine::empty();
         engine.apply_stream_change(&[open(1, 2, 1)]).unwrap();
         engine
             .apply_stream_change(&[leave(1), close(&[1, 2])])

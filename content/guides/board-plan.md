@@ -81,12 +81,12 @@ The mode picks a board for a returning member. It also picks one for a new membe
 
 ## Stall Detection
 
-`stall_threshold_periods` is saved with the plan. Nothing looks for stalled boards yet.
+`stall_threshold_periods` is a setting in the plan file. Nothing looks for stalled boards yet.
 
 A board can be dissolved. Everyone on it is seated on another board in the same change, by the re-entry mode. A full board cannot be dissolved until it has cycled. The last board cannot be dissolved. No command dissolves a board yet.
 
 ## Inactive Compression
 
-`inactive_compression` is saved with the plan. Nothing looks for inactive members yet.
+`inactive_compression` is a setting in the plan file. Nothing looks for inactive members yet.
 
 A list of people can be taken off their boards. On each board, everyone behind the person who left moves up one position. This keeps one inactive person from holding up a board. No command does this yet.

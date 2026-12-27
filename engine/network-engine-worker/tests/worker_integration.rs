@@ -3658,7 +3658,7 @@ fn board_calculate_accepts_absent_period_cycle_counts() {
 }
 
 #[test]
-fn board_calculate_pays_from_the_plan_when_the_held_board_has_no_settings() {
+fn board_calculate_pays_a_held_board_from_the_loaded_plan() {
     let mut worker = common::spawn_worker();
     load_board_test_plan(&mut worker);
     let create = serde_json::json!({
@@ -3852,31 +3852,32 @@ fn load_plan_rejects_board_cycle_commission_negative() {
 }
 
 #[test]
-fn create_board_plan_rejects_a_zero_cascade_bound() {
+fn create_board_plan_refuses_an_invalid_config() {
     let mut worker = common::spawn_worker();
     let create = serde_json::json!({
-        "id": "bp-zero", "op": "create_board_plan",
+        "id": "bp-bad", "op": "create_board_plan",
         "params": {
-            "structure": "BPZero", "width": 2, "height": 1,
+            "structure": "BpBad", "width": 2, "height": 1,
+            "first_board_id": BP_FIRST, "timestamp": 0,
             "config": {
-                "cycle_commission": 500.0, "re_entry_enabled": true,
+                "cycle_commission": -500.0, "re_entry_enabled": true,
                 "re_entry_position": "bottom", "max_cycles_per_period": 4,
-                "max_cascade_depth": 0, "stall_threshold_periods": 3,
+                "max_cascade_depth": 10, "stall_threshold_periods": 3,
                 "inactive_compression": false
-            },
-            "timestamp": 0
+            }
         }
     });
 
     let resp = common::send_receive(&mut worker, &create.to_string());
 
-    assert!(
-        resp.contains(r#""ok":false"#)
-            && resp.contains("INVALID_PARAMS")
-            && resp.contains("expected a nonzero u32"),
-        "expected INVALID_PARAMS naming the zero bound, got: {}",
-        resp
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "INVALID_PARAMS", "{resp}");
+    assert_eq!(
+        parsed["error"]["message"], "create_board_plan takes no settings; sent: config",
+        "{resp}"
     );
+    let held = snapshot_response(&mut worker, "BpBad");
+    assert_eq!(held["error"]["code"], "STRUCTURE_NOT_FOUND", "{held}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -7186,39 +7187,23 @@ fn restore_rejects_a_board_occupant_above_an_open_position() {
 }
 
 #[test]
-fn restore_rejects_a_zero_cascade_bound() {
+fn restore_refuses_a_board_snapshot_with_settings() {
     let mut worker = common::spawn_worker();
-    let create = serde_json::json!({
-        "id": "bp-create", "op": "create_board_plan",
-        "params": {
-            "structure": "BpZeroSnap", "width": 2, "height": 1,
-            "config": {
-                "cycle_commission": 500.0, "re_entry_enabled": true,
-                "re_entry_position": "bottom", "max_cycles_per_period": 4,
-                "max_cascade_depth": 10, "stall_threshold_periods": 3,
-                "inactive_compression": false
-            },
-            "timestamp": 0
-        }
-    });
-    let resp = common::send_receive(&mut worker, &create.to_string());
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "create_board_plan failed: {}",
-        resp
+    create_board_plan(
+        &mut worker,
+        "BpSettingsSource",
+        serde_json::json!([seat_step(BP_FIRST, ROOT, 0)]),
     );
-    let mut data = take_snapshot_data(&mut worker, "BpZeroSnap");
-    data["config"]["max_cascade_depth"] = serde_json::json!(0);
 
-    let resp = restore_under(&mut worker, "BpZeroSnap2", "board_plan", data);
+    let mut data = take_snapshot_data(&mut worker, "BpSettingsSource");
+    data["config"] = serde_json::json!({"cycle_commission": 500.0});
 
-    assert!(
-        resp.contains(r#""ok":false"#)
-            && resp.contains("INVALID_PARAMS")
-            && resp.contains("expected a nonzero u32"),
-        "expected INVALID_PARAMS naming the zero bound, got: {}",
-        resp
-    );
+    let resp = restore_under(&mut worker, "BpSettings", "board_plan", data);
+
+    let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(parsed["error"]["code"], "INVALID_PARAMS", "{resp}");
+    let message = parsed["error"]["message"].as_str().unwrap();
+    assert!(message.contains("unknown field `config`"), "{message}");
 
     drop(worker.stdin.take());
     worker.wait().unwrap();

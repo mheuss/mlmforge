@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use network_engine::board_plan::{BoardPlanEngine, BoardSet};
+use network_engine::board_plan::BoardSet;
 use network_engine::commission::PlanIdentity;
 use network_engine::config::CompensationPlan;
 use network_engine::streamline::StreamlineEngine;
@@ -18,7 +18,6 @@ pub enum TreeInstance {
     Unilevel(UnilevelTree),
     Binary(BinaryTree),
     Matrix(MatrixTree),
-    BoardPlan(BoardPlanEngine),
     BoardSet(BoardSet),
     Streamline(StreamlineEngine),
 }
@@ -33,7 +32,6 @@ impl TreeInstance {
             TreeInstance::Unilevel(t) => Some(t),
             TreeInstance::Binary(t) => Some(t),
             TreeInstance::Matrix(t) => Some(t),
-            TreeInstance::BoardPlan(_) => None,
             TreeInstance::BoardSet(_) => None,
             TreeInstance::Streamline(_) => None,
         }

@@ -1,0 +1,23 @@
+{
+    "description": "create_board_plan refuses settings, whatever else the request holds",
+    "request": {
+        "id": "cbp-settings",
+        "op": "create_board_plan",
+        "params": {
+            "structure": "boards",
+            "width": 2,
+            "height": 1,
+            "timestamp": 1000,
+            "first_board_id": "00000000-0000-0000-0000-000000000101",
+            "config": {"cycle_commission": 500.0}
+        }
+    },
+    "expected_response": {
+        "id": "cbp-settings",
+        "ok": false,
+        "error": {
+            "code": "INVALID_PARAMS",
+            "message_contains": "create_board_plan takes no settings; sent: config"
+        }
+    }
+}

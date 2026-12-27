@@ -22,8 +22,7 @@ pub struct Board {
     /// Unix timestamp (seconds) when this board was created.
     pub created_at: i64,
 
-    /// Engine-assigned creation order. Breaks ties between boards created at
-    /// the same timestamp.
+    /// Creation order within the board plan.
     pub seq: u64,
 
     /// Unix timestamp (seconds) of the most recent activity on this board.

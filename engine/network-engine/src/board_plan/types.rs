@@ -11,7 +11,7 @@ use uuid::Uuid;
 pub enum CycledMemberOutcome {
     /// Seated on `re_entry_board`.
     Reentered,
-    /// Queued for a seat.
+    /// Not seated again, and not finished.
     Waiting,
     /// Left the boards. Re-entry is off.
     Finished,

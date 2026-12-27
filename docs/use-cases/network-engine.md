@@ -1885,7 +1885,7 @@ if result.ProjectionErr != nil {
 - `Reject` clears a last event that cannot be read, or that the engine refuses. It does not clear one that only the tables refuse. It refuses `board.created`.
 - Board events give no notices.
 - No command calls the writer yet.
-- Related: UC-NET-050, UC-NET-055, UC-NET-056.
+- Related: UC-NET-050, UC-NET-055, UC-NET-056, UC-NET-058.
 
 ### UC-NET-053: Linking a plan structure to its saved structure
 

@@ -517,7 +517,7 @@ These mistakes give a wrong amount and no error. "Paying a board plan" has the o
 - **Give `Held` every position of the tree.** It maps the saved structure the run will use to that tree's node UUIDs. Volume of a position that is not in the list goes unused.
 - **After a rerun, run each later period that used its carried volume again.** Nothing detects a run that used the old volume.
 
-`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `saved_streamline_runs_integration_test.go` pays two periods of a plan with a streamline. It renames the streamline between them. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
+`plan_structure_runs_integration_test.go` pays two periods in a row against a real worker and Postgres. `saved_streamline_runs_integration_test.go` pays two periods of a plan with a streamline. It renames the streamline between them. `saved_board_runs_integration_test.go` pays two periods of two plan structures that share one board plan. `TestRerun_AfterALinkIsReplaced` covers a rerun in the run store, without a worker.
 
 **A rerun may not change its saved structures unless the caller accepts it.**
 
@@ -664,7 +664,7 @@ Leaving defaults on additionally pulls `const-oid`, which nothing here needs.
 
 `network-engine` used to enable `serde_json/preserve_order` as a dev-dependency. `network-engine-worker`'s tests inherited it through Cargo feature unification, which needs both crates in the same build. Scoping to one crate dropped the feature, `serde_json::Value` reverted to sorted keys, and any test that round-tripped a plan through `Value` broke on the adjacently-tagged `StructureConfig` with `invalid type: string "1", expected u8`. It looked like a real deserialize bug. It was a build-scope artifact, and it nearly produced a false "main is red" report during HEU-603.
 
-HEU-648 removed the feature. The integer-keyed config maps now parse their keys on either path, so key order stopped mattering and nothing needs `preserve_order` to hold. All build configurations link the same `serde_json`: `cargo tree -i serde_json` reports `default, raw_value, std` under `-e normal,features --workspace`, `-e all --workspace`, and `-e all -p network-engine-worker` alike.
+HEU-648 removed the feature. The integer-keyed config maps now parse their keys on either path, so key order stopped mattering and nothing needs `preserve_order` to hold. Every build that includes the worker links the same `serde_json`: `cargo tree -i serde_json` reports `arbitrary_precision, default, raw_value, std` under `-e normal,features --workspace`, `-e all --workspace`, and `-e all -p network-engine-worker` alike. `-p network-engine` on its own has no `raw_value`.
 
 Two rules survive, for different reasons:
 
@@ -1550,7 +1550,7 @@ A refusal carries its code from where the policy or the planner makes it. An eng
 
 ### Saving a board plan
 
-`BoardWriter` saves a board plan through the shared core (MLM-1235). It has `Create`, `Join`, `Leave`, `Compress`, `Dissolve`, `CycleOne`, `Load` and `Reject`. The planner decides each change under the lock, after the boards are loaded.
+`BoardWriter` saves a board plan through the shared core (MLM-1235). It has `Create`, `Join`, `Leave`, `Compress`, `Dissolve`, `CycleOne`, `Load`, `Reject` and `SavedCycles`. The planner decides each change under the lock, after the boards are loaded.
 
 | Event | What it holds | Can be rejected |
 |---|---|---|

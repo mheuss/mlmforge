@@ -532,20 +532,15 @@ func TestSchemaRequiresAdditionalPerRank(t *testing.T) {
 	base := readFixture(t, "valid/streamline-plan.yaml")
 	require.Empty(t, p.validateSchema(base), "base fixture should validate cleanly")
 
-	// Rename the field so the streams block omits additional_per_rank
-	// (StreamConfig has no additionalProperties:false, so the renamed key is
-	// otherwise allowed — the only violation is the missing required field).
-	without := replaceInYAML(t, base, "additional_per_rank:", "removed_field:")
-	errs := p.validateSchema(without)
-	require.NotEmpty(t, errs, "streams without additional_per_rank should fail the schema gate")
-	found := false
-	for _, e := range errs {
-		if e.Code == "schema_violation" {
-			found = true
-			assert.Equal(t, SeverityError, e.Severity)
-		}
-	}
-	assert.True(t, found, "expected a schema_violation for missing additional_per_rank, got %+v", errs)
+	// Drop the whole field, so the missing field is the only fault.
+	without := replaceInYAML(t, base, "        additional_per_rank:\n          Team Lead: 1\n          Director: 2\n", "")
+	streams := fmt.Sprintf("/structures/%d/commission/streams", structureIndex(t, without, "StreamlineTree"))
+	assert.Contains(t, p.validateSchema(without), ValidationError{
+		Path:     streams,
+		Code:     "schema_violation",
+		Message:  "at '" + streams + "': missing property 'additional_per_rank'",
+		Severity: SeverityError,
+	})
 }
 
 // TestSchemaFreezeOnDemotionTakesNamedValues verifies the schema accepts the

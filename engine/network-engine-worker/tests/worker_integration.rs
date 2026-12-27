@@ -5265,7 +5265,7 @@ fn navigation_on_a_board_plan_names_its_type() {
             "id": "bp", "op": "create_board_plan",
             "params": {
                 "structure": "Held", "width": 2, "height": 2,
-                "first_board_id": BP_FULL, "timestamp": 0
+                "first_board_id": BP_FIRST, "timestamp": 0
             }
         }),
         "operation not supported for board plan structures",
@@ -7043,53 +7043,18 @@ fn restore_rejects_a_matrix_slot_vector_of_the_wrong_width() {
     worker.wait().unwrap();
 }
 
-/// Board IDs in `BP_SNAPSHOT`.
-const BP_FULL: &str = "aaaaaaaa-0000-0000-0000-000000000001";
-const BP_OPEN: &str = "aaaaaaaa-0000-0000-0000-000000000002";
+const BP_FIRST: &str = "aaaaaaaa-0000-0000-0000-000000000001";
+const BP_SECOND: &str = "aaaaaaaa-0000-0000-0000-000000000002";
+const BP_THIRD: &str = "aaaaaaaa-0000-0000-0000-000000000003";
 
-/// A third board ID, in no snapshot constant.
-const BP_LAST: &str = "aaaaaaaa-0000-0000-0000-000000000003";
-
-/// Two 2x1 boards. `BP_FULL` is full. `BP_OPEN` has one open position.
-const BP_SNAPSHOT: &str = r#"{
-    "width": 2, "height": 1, "next_board_seq": 3,
-    "boards": {
-        "aaaaaaaa-0000-0000-0000-000000000001": {
-            "id": "aaaaaaaa-0000-0000-0000-000000000001",
-            "positions": [
-                "cccccccc-0000-0000-0000-000000000001",
-                "cccccccc-0000-0000-0000-000000000002",
-                "cccccccc-0000-0000-0000-000000000003"
-            ],
-            "created_at": 1, "seq": 1, "last_activity_at": 1, "parent_board_id": null
-        },
-        "aaaaaaaa-0000-0000-0000-000000000002": {
-            "id": "aaaaaaaa-0000-0000-0000-000000000002",
-            "positions": [
-                "cccccccc-0000-0000-0000-000000000004",
-                "cccccccc-0000-0000-0000-000000000005",
-                null
-            ],
-            "created_at": 2, "seq": 2, "last_activity_at": 2, "parent_board_id": null
-        }
-    },
-    "member_boards": {
-        "cccccccc-0000-0000-0000-000000000001": ["aaaaaaaa-0000-0000-0000-000000000001"],
-        "cccccccc-0000-0000-0000-000000000002": ["aaaaaaaa-0000-0000-0000-000000000001"],
-        "cccccccc-0000-0000-0000-000000000003": ["aaaaaaaa-0000-0000-0000-000000000001"],
-        "cccccccc-0000-0000-0000-000000000004": ["aaaaaaaa-0000-0000-0000-000000000002"],
-        "cccccccc-0000-0000-0000-000000000005": ["aaaaaaaa-0000-0000-0000-000000000002"]
-    }
-}"#;
-
-/// Creates a 2x1 board plan whose first board is `BP_FULL`, then applies `steps` to it.
+/// Creates a 2x1 board plan whose first board is `BP_FIRST`, then applies `steps` to it.
 fn create_board_plan(worker: &mut std::process::Child, name: &str, steps: serde_json::Value) {
     for (op, params) in [
         (
             "create_board_plan",
             serde_json::json!({
                 "structure": name, "width": 2, "height": 1,
-                "first_board_id": BP_FULL, "timestamp": 0
+                "first_board_id": BP_FIRST, "timestamp": 0
             }),
         ),
         (
@@ -7121,24 +7086,26 @@ fn board_plan_state(worker: &mut std::process::Child, name: &str) -> serde_json:
 #[test]
 fn restore_keeps_a_full_board_full() {
     let mut worker = common::spawn_worker();
-    let data: serde_json::Value = serde_json::from_str(BP_SNAPSHOT).unwrap();
+    create_board_plan(
+        &mut worker,
+        "BpFullSource",
+        serde_json::json!([
+            seat_step(BP_FIRST, ROOT, 0),
+            seat_step(BP_FIRST, CHILD, 1),
+            seat_step(BP_FIRST, GRANDCHILD, 2),
+        ]),
+    );
+    let before = board_plan_state(&mut worker, "BpFullSource");
+    assert_eq!(
+        before["boards"][0]["user_ids"],
+        serde_json::json!([ROOT, CHILD, GRANDCHILD]),
+        "{before}"
+    );
+
+    let data = take_snapshot_data(&mut worker, "BpFullSource");
     restore_expecting_success(&mut worker, "BpFull", "board_plan", data);
 
-    let state = board_plan_state(&mut worker, "BpFull");
-
-    assert_eq!(
-        state["boards"][0],
-        serde_json::json!({
-            "board_id": BP_FULL, "seq": 1, "parent_board_id": null,
-            "created_at": 1, "last_activity_at": 1,
-            "user_ids": [
-                "cccccccc-0000-0000-0000-000000000001",
-                "cccccccc-0000-0000-0000-000000000002",
-                "cccccccc-0000-0000-0000-000000000003"
-            ]
-        }),
-        "{state}"
-    );
+    assert_eq!(board_plan_state(&mut worker, "BpFull"), before);
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -7147,8 +7114,25 @@ fn restore_keeps_a_full_board_full() {
 #[test]
 fn restore_rejects_a_repeated_board_seq() {
     let mut worker = common::spawn_worker();
-    let mut data: serde_json::Value = serde_json::from_str(BP_SNAPSHOT).unwrap();
-    data["boards"][BP_OPEN]["seq"] = serde_json::json!(1);
+    create_board_plan(
+        &mut worker,
+        "BpSeqSource",
+        serde_json::json!([
+            seat_step(BP_FIRST, ROOT, 0),
+            seat_step(BP_FIRST, CHILD, 1),
+            seat_step(BP_FIRST, GRANDCHILD, 2),
+            {
+                "kind": "split", "board_id": BP_FIRST, "cycled_user_id": ROOT,
+                "new_boards": [
+                    {"board_id": BP_SECOND, "seq": 1, "user_ids": [CHILD]},
+                    {"board_id": BP_THIRD, "seq": 2, "user_ids": [GRANDCHILD]}
+                ]
+            },
+        ]),
+    );
+
+    let mut data = take_snapshot_data(&mut worker, "BpSeqSource");
+    data["boards"][BP_THIRD]["seq"] = serde_json::json!(1);
 
     let resp = restore_under(&mut worker, "BpSeq", "board_plan", data);
 
@@ -7164,17 +7148,17 @@ fn restore_rejects_a_board_member_on_an_absent_board() {
     create_board_plan(
         &mut worker,
         "BpSnap",
-        serde_json::json!([seat_step(BP_FULL, ROOT, 0)]),
+        serde_json::json!([seat_step(BP_FIRST, ROOT, 0)]),
     );
 
     let mut data = take_snapshot_data(&mut worker, "BpSnap");
-    data["member_boards"][ROOT] = serde_json::json!([BP_FULL, BP_OPEN]);
+    data["member_boards"][ROOT] = serde_json::json!([BP_FIRST, BP_SECOND]);
 
     let resp = restore_under(&mut worker, "R5", "board_plan", data);
     assert_inconsistent(
         &resp,
         &[&format!(
-            "member_boards puts {ROOT} on board {BP_OPEN}; the engine holds no such board"
+            "member_boards puts {ROOT} on board {BP_SECOND}; the engine holds no such board"
         )],
     );
 
@@ -7188,11 +7172,11 @@ fn restore_rejects_a_board_occupant_above_an_open_position() {
     create_board_plan(
         &mut worker,
         "BpGap",
-        serde_json::json!([seat_step(BP_FULL, ROOT, 0)]),
+        serde_json::json!([seat_step(BP_FIRST, ROOT, 0)]),
     );
 
     let mut data = take_snapshot_data(&mut worker, "BpGap");
-    data["boards"][BP_FULL]["positions"] = serde_json::json!([null, ROOT, null]);
+    data["boards"][BP_FIRST]["positions"] = serde_json::json!([null, ROOT, null]);
 
     let resp = restore_under(&mut worker, "BpGap2", "board_plan", data);
     assert_inconsistent(&resp, &["has position 0 open and position 1 occupied"]);
@@ -7608,17 +7592,17 @@ fn board_plan_snapshot_round_trip_survives_a_cycled_board() {
         &mut worker,
         "BPRT",
         serde_json::json!([
-            seat_step(BP_FULL, ROOT, 0),
-            seat_step(BP_FULL, CHILD, 1),
-            seat_step(BP_FULL, GRANDCHILD, 2),
+            seat_step(BP_FIRST, ROOT, 0),
+            seat_step(BP_FIRST, CHILD, 1),
+            seat_step(BP_FIRST, GRANDCHILD, 2),
             {
-                "kind": "split", "board_id": BP_FULL, "cycled_user_id": ROOT,
+                "kind": "split", "board_id": BP_FIRST, "cycled_user_id": ROOT,
                 "new_boards": [
-                    {"board_id": BP_OPEN, "seq": 1, "user_ids": [CHILD]},
-                    {"board_id": BP_LAST, "seq": 2, "user_ids": [GRANDCHILD]}
+                    {"board_id": BP_SECOND, "seq": 1, "user_ids": [CHILD]},
+                    {"board_id": BP_THIRD, "seq": 2, "user_ids": [GRANDCHILD]}
                 ]
             },
-            seat_step(BP_LAST, CHILD, 1),
+            seat_step(BP_THIRD, CHILD, 1),
         ]),
     );
     let before = board_plan_state(&mut worker, "BPRT");

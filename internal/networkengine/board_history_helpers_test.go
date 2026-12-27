@@ -323,6 +323,7 @@ func fixedBoardHistories() map[string]fixedBoardHistory {
 		s.MaxCascadeDepth = limit
 		return s
 	}
+	chain := []testBoard{{0, 10, []int{1, 2}}, {1, 20, []int{4, 5}}, {2, 30, []int{6, 7}}, {3, 40, []int{8, 9}}, {4, 50, []int{10, 11}}}
 	finishing := bottomBoards()
 	finishing.ReEntryEnabled = false
 	return map[string]fixedBoardHistory{
@@ -361,6 +362,18 @@ func fixedBoardHistories() map[string]fixedBoardHistory {
 			[]boardRequest{{op: boardCompress, people: users(10, 7), at: 100}},
 			[]string{"#4[2]", "#5[3]", "#6[5]", "#7[6]", "#8[11]", "#9[4]", "#10[8]", "#11[1]"},
 			[]string{"#0 1 reentered #2", "#1 4 reentered #3", "#3 10 reentered #4", "#2 7 reentered #4"}},
+		"a chain stops at a limit of two": {
+			limited(bottomBoards(), 2), boardShape{2, 1}, underOne(), nil, chain, joins(100, 3),
+			[]string{"#2[6 7 4]", "#3[8 9]", "#4[10 11]", "#5[2]", "#6[3]", "#7[5]", "#8[1]"},
+			[]string{"#0 1 reentered #1", "#1 4 reentered #2"}},
+		"a chain stops at a limit of three": {
+			limited(bottomBoards(), 3), boardShape{2, 1}, underOne(), nil, chain, joins(100, 3),
+			[]string{"#3[8 9 6]", "#4[10 11]", "#5[2]", "#6[3]", "#7[5]", "#8[1]", "#9[7]", "#10[4]"},
+			[]string{"#0 1 reentered #1", "#1 4 reentered #2", "#2 6 reentered #3"}},
+		"a chain of five ends under a limit of ten": {
+			limited(bottomBoards(), 10), boardShape{2, 1}, underOne(), nil, chain, joins(100, 3),
+			[]string{"#5[2 10]", "#6[3]", "#7[5]", "#8[1]", "#9[7]", "#10[4]", "#11[9]", "#12[6]", "#13[11]", "#14[8]"},
+			[]string{"#0 1 reentered #1", "#1 4 reentered #2", "#2 6 reentered #3", "#3 8 reentered #4", "#4 10 reentered #5"}},
 		"a compression takes several people off": {
 			bottomBoards(), boardShape{2, 1}, underOne(), nil, nil,
 			append(joins(1000, 1, 2, 3), boardRequest{op: boardCompress, people: users(1, 7, 3, 1), at: 1010}),

@@ -2548,6 +2548,9 @@ func TestCycledMemberOutcome_RefusalStatesTheWireValue(t *testing.T) {
 		err := json.Unmarshal([]byte(sent), &o)
 
 		require.Error(t, err, sent)
-		assert.Equal(t, "cycled_member_outcome is "+sent+"; expected reentered, waiting or finished", err.Error())
+		assert.Equal(t, "cycle outcome is "+sent+"; expected reentered, waiting or finished", err.Error())
 	}
+
+	var o CycledMemberOutcome
+	assert.ErrorContains(t, json.Unmarshal([]byte(`7`), &o), "cycle outcome: json: cannot unmarshal number")
 }

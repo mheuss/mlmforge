@@ -205,14 +205,14 @@ const (
 func (o *CycledMemberOutcome) UnmarshalJSON(b []byte) error {
 	var s string
 	if err := json.Unmarshal(b, &s); err != nil {
-		return fmt.Errorf("cycled_member_outcome: %w", err)
+		return fmt.Errorf("cycle outcome: %w", err)
 	}
 	switch v := CycledMemberOutcome(s); v {
 	case CycledMemberReentered, CycledMemberWaiting, CycledMemberFinished:
 		*o = v
 		return nil
 	}
-	return fmt.Errorf("cycled_member_outcome is %s; expected reentered, waiting or finished", b)
+	return fmt.Errorf("cycle outcome is %s; expected reentered, waiting or finished", b)
 }
 
 // CycleEventDTO is the wire format for a board cycle event.

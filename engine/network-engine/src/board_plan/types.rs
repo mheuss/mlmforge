@@ -5,19 +5,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-/// Result of adding a member to a board.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AddMemberResult {
-    /// The board the member was placed on.
-    pub board_id: Uuid,
-
-    /// Position index within the board.
-    pub position: usize,
-
-    /// Cycle events from this add, drained boards first.
-    pub cycle_events: Vec<CycleEvent>,
-}
-
 /// What happened to the member a cycle moved out of the top position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -48,91 +35,6 @@ pub struct CycleEvent {
 
     /// What happened to `cycled_member`.
     pub cycled_member_outcome: CycledMemberOutcome,
-}
-
-/// Result of removing a member from a board.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RemoveMemberResult {
-    /// Members who were compacted (moved up) to fill the gap.
-    pub compacted: Vec<Uuid>,
-
-    /// Cycle events from this removal, drained boards first.
-    pub cycle_events: Vec<CycleEvent>,
-}
-
-/// A board that has not had activity for longer than the stall
-/// threshold.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StalledBoard {
-    /// The stalled board's identifier.
-    pub board_id: Uuid,
-
-    /// Unix timestamp (seconds) of the last activity on this board.
-    pub last_activity_at: i64,
-
-    /// Number of occupied positions.
-    pub filled_positions: usize,
-
-    /// Total positions in the board.
-    pub total_positions: usize,
-
-    /// Members currently on the board, in BFS order.
-    pub members: Vec<Uuid>,
-}
-
-/// Result of dissolving a stalled board.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DissolutionResult {
-    /// The board that was dissolved.
-    pub dissolved_board_id: Uuid,
-
-    /// Members displaced by the dissolution.
-    pub displaced_members: Vec<Uuid>,
-
-    /// Cycle events from boards cycled after the dissolution.
-    pub cycle_events: Vec<CycleEvent>,
-}
-
-/// A member who was compressed out of a board due to inactivity.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CompressedMember {
-    /// The member who was compressed.
-    pub user_id: Uuid,
-
-    /// The board the member held when the call started.
-    pub board_id: Uuid,
-}
-
-/// Result of running inactive compression across all boards.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CompressionResult {
-    /// Members who were compressed out of their boards.
-    pub compressed: Vec<CompressedMember>,
-
-    /// Cycle events from this call, drained boards first.
-    pub cycle_events: Vec<CycleEvent>,
-}
-
-/// Summary view of a board. Used for listing and inspection.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BoardSummary {
-    /// Board identifier.
-    pub id: Uuid,
-
-    /// Number of occupied positions.
-    pub filled_count: usize,
-
-    /// Total positions in the board.
-    pub total_positions: usize,
-
-    /// Unix timestamp (seconds) when the board was created.
-    pub created_at: i64,
-
-    /// Unix timestamp (seconds) of the most recent activity.
-    pub last_activity_at: i64,
-
-    /// The board this one was split from, if any.
-    pub parent_board_id: Option<Uuid>,
 }
 
 /// A single cycle commission earning.

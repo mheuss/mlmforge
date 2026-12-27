@@ -207,16 +207,6 @@ pub enum SnapshotConsistencyError {
     )]
     BoardDimensionsOutOfRange { width: u8, height: u8 },
 
-    #[error(
-        "the engine's board size is {found}; a width of {width} and a height of {height} give {expected}"
-    )]
-    BoardTotalPositionsMismatch {
-        found: usize,
-        width: u8,
-        height: u8,
-        expected: usize,
-    },
-
     #[error("board {board_id} holds {found} positions; the engine's board size is {expected}")]
     BoardPositionCountMismatch {
         board_id: Uuid,
@@ -256,19 +246,6 @@ pub enum SnapshotConsistencyError {
 
     #[error("board {board_id} seats {user_id} in more than one position")]
     MemberSeatedTwiceOnBoard { user_id: Uuid, board_id: Uuid },
-
-    #[error("displaced_members lists {user_id}; member_boards puts them on board {board_id}")]
-    MemberDisplacedAndSeated { user_id: Uuid, board_id: Uuid },
-
-    #[error("displaced_members lists {user_id} more than once")]
-    MemberDisplacedTwice { user_id: Uuid },
-
-    #[error("{user_id} occupies a position on board {first_board} and on board {second_board}")]
-    MemberOnTwoBoards {
-        user_id: Uuid,
-        first_board: Uuid,
-        second_board: Uuid,
-    },
 
     #[error("member_boards puts {user_id} on board {board_id}; the engine holds no such board")]
     BoardAbsent { user_id: Uuid, board_id: Uuid },

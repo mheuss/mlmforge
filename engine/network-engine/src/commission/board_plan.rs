@@ -85,7 +85,7 @@ mod tests {
 
     fn make_cycle_event(member: Uuid) -> CycleEvent {
         CycleEvent {
-            board_id: Uuid::new_v4(),
+            board_id: Uuid::from_u128(1),
             cycled_member: member,
             new_boards: vec![],
             re_entry_board: None,

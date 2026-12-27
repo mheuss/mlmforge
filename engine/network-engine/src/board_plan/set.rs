@@ -368,7 +368,7 @@ mod tests {
 
         assert_eq!(restored.validate_restored(), Ok(()));
         assert_eq!(restored.state(), set.state());
-        assert!(restored.boards[&u(101)].is_full());
+        assert_eq!(restored.boards[&u(101)].first_open_position(), None);
     }
 
     /// Damage to a sound structure, and the fault it must be refused with.

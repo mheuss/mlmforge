@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use network_engine::board_plan::{BoardSet, CycleEvent, CycledMemberOutcome};
+use network_engine::board_plan::{BoardPlanError, BoardSet, CycleEvent, CycledMemberOutcome};
 use network_engine::commission::{CalculationError, calculate_board_commissions};
 use network_engine::config::{
     BoardPlanStructureConfig, CompensationPlan, PlanStructureId, StructureConfig,
@@ -68,33 +68,6 @@ fn find_board_plan_structure(
     })
 }
 
-/// Maps a `BoardPlanError` to a `Response` with an appropriate error code.
-fn board_plan_error_to_response(
-    request_id: &str,
-    e: network_engine::board_plan::BoardPlanError,
-) -> Response {
-    let code = match &e {
-        network_engine::board_plan::BoardPlanError::MemberAlreadyExists(_) => {
-            "MEMBER_ALREADY_EXISTS"
-        }
-        network_engine::board_plan::BoardPlanError::MemberAwaitingReassignment(_) => {
-            "MEMBER_AWAITING_REASSIGNMENT"
-        }
-        network_engine::board_plan::BoardPlanError::BoardNotFound(_) => "BOARD_NOT_FOUND",
-        network_engine::board_plan::BoardPlanError::MemberNotFound(_) => "MEMBER_NOT_FOUND",
-        network_engine::board_plan::BoardPlanError::NilBoardId
-        | network_engine::board_plan::BoardPlanError::NilSponsor(_)
-        | network_engine::board_plan::BoardPlanError::UplineWithoutSponsor { .. }
-        | network_engine::board_plan::BoardPlanError::InvalidUpline { .. } => "INVALID_PARAMS",
-        network_engine::board_plan::BoardPlanError::NoBoardsAvailable => "NO_BOARDS_AVAILABLE",
-        network_engine::board_plan::BoardPlanError::BoardFull { .. } => "BOARD_FULL",
-        network_engine::board_plan::BoardPlanError::InvalidDimensions { .. } => {
-            "INVALID_DIMENSIONS"
-        }
-    };
-    Response::error(request_id.to_string(), code, e.to_string())
-}
-
 // --- Board plan handlers ---
 
 /// Creates a board plan with one empty board.
@@ -159,7 +132,13 @@ pub(crate) fn handle_create_board_plan(state: &mut WorkerState, request: &Reques
                 .insert(params.structure, TreeInstance::BoardSet(set));
             Response::success(request.id.clone(), serde_json::json!({"created": true}))
         }
-        Err(e) => board_plan_error_to_response(&request.id, e),
+        Err(e) => {
+            let code = match &e {
+                BoardPlanError::NilBoardId => "INVALID_PARAMS",
+                BoardPlanError::InvalidDimensions { .. } => "INVALID_DIMENSIONS",
+            };
+            Response::error(request.id.clone(), code, e.to_string())
+        }
     }
 }
 

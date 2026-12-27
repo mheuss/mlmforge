@@ -563,7 +563,7 @@ newID, _ := store.ReplaceRun(ctx, runID, again)
 
 **Problem:** Deleting a field from an NDJSON request is a breaking change across two languages. Doing it in one commit leaves every intermediate commit red for one side or the other, and a caller still sending the field silently gets a different answer with nothing to catch it.
 
-**Solution:** Three ordered steps, exploiting the fact that neither Rust crate sets `#[serde(deny_unknown_fields)]` — extra params are ignored, not rejected.
+**Solution:** Three ordered steps. They rely on the worker's request params not setting `#[serde(deny_unknown_fields)]`. An extra param is ignored unless the handler refuses it by name, as `create_board_plan` does with `config`.
 
 1. Migrate every caller to the new source **first**, leaving the old field in place. Both suites stay green against the unchanged worker.
 2. Flip the handler to read from the new source. Callers still sending the old field are silently ignored, and unchanged expected results are what prove the migration was behavior-preserving.

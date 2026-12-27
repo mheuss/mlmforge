@@ -1523,6 +1523,10 @@ The engine can refuse only an ID that a board holds now. `newBoardPlanner` gives
 
 A board that fills at the cascade limit stays full. The next join, leave or compression cycles it. So does a dissolve of another board. A dissolve of the full board itself is refused. A single cycle takes only the oldest full board.
 
+A join, a leave and a compression first cycle every full board, oldest first. A dissolve does this after it takes its board away. Each of those cycles starts a new chain with the whole cascade limit. A leave or a compression then cycles the person's own board once if it is full. Then it takes them off every board they still sit on.
+
+With re-entry off, a person who cycles out is finished. They can join again.
+
 A refusal carries its code from where the policy or the planner makes it. An engine check that refuses a plan keeps no code.
 
 ### Saving a board plan

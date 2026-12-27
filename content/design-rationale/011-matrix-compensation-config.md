@@ -120,7 +120,7 @@ A board plan is a cycling matrix variant implemented as its own structure type (
 | **Re-entry enabled** | boolean | Whether cycled-out members automatically re-enter a board. The re-entry position picks which one. |
 | **Re-entry position** | `bottom` or `sponsor_board` | Where new and re-entering members are placed. New members follow it too, despite the name. Bottom: the first open position on the oldest board with room. Sponsor board: the board of the nearest person in the sponsor line who is on one, if it has room. Otherwise the oldest board with room. A board the member already sits on never counts as having room. The people of a dissolved board are placed by the same rule. |
 | **Max cycles per period** | integer (>= 1) | Cap on how many of a member's cycles are paid per period. Cycles past the cap still happen and pay nothing. Prevents runaway earnings on fast-filling boards. |
-| **Stall threshold periods** | integer (>= 1) | Periods a board can go without filling before it is flagged as stalled. Nothing reads it yet. |
+| **Stall threshold periods** | integer (>= 1) | Periods a board can go without activity before it is flagged as stalled. Nothing reads it yet. |
 | **Inactive compression** | boolean | Whether inactive members are taken off their boards. Nothing reads it yet. |
 | **Max cascade depth** | integer (>= 1) | How far a single cycle may cascade into further cycles. Optional. |
 

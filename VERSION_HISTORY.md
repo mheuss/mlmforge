@@ -193,7 +193,7 @@
 - `StructureLinker` refuses to link a plan structure to a saved structure of a kind its type cannot use. `LinkRequest` has a new field, `PlanType`. The link used to be stored. The resolver then refused it. (MLM-1328)
 - With `sponsor_board` seating and re-entry on, a board change of more than 100 cycles reads sponsor lines in batches. `networkengine.SeatChooser` is no longer exported. (MLM-1235)
 - `create_board_plan` takes no settings. A request that sends `config` is refused with `INVALID_PARAMS`. A null counts as not sent. `first_board_id` and `timestamp` are required. A `create_board_plan` with a `config` used to store those settings unchecked. It gave the first board a random ID. A missing `timestamp` counted as 0. The protocol number stays 33. Rebuild the worker. (MLM-1235, MLM-607)
-- `restore_snapshot` refuses a board plan snapshot that has a field a board plan does not have, such as `config`. The code is `INVALID_PARAMS`. (MLM-1235)
+- `restore_snapshot` refuses a board plan snapshot that has a field a board plan does not have, such as `config`. The code is `INVALID_PARAMS`. A snapshot of a board plan made with a `config` used to restore and is now refused. Make that board plan again with `create_board_plan`, and seat its people with `apply_board_change`. The protocol number stays 33. (MLM-1235)
 
 ### Fixed
 - `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. This holds for every command except `__complete`, cobra's hidden command for shell completion. (`cmd/mlmforge/argguard.go`)

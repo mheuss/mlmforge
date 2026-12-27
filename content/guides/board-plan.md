@@ -66,10 +66,12 @@ Board plan structures require a companion unilevel structure. The board plan han
 | `cycle_commission` | number > 0 | Fixed dollar amount per cycle |
 | `re_entry_enabled` | boolean | Auto re-enter after cycling out |
 | `re_entry_position` | `bottom` or `sponsor_board` | Which board new and returning members go to |
-| `max_cycles_per_period` | integer >= 1 | Cap on cycle earnings per period |
-| `max_cascade_depth` | integer 1-1000 | How many cycles deep one chain can go (default 10) |
-| `stall_threshold_periods` | integer >= 1 | Inactive periods before a board is stalled. Not used yet |
-| `inactive_compression` | boolean | Remove inactive members from boards. Not used yet |
+| `max_cycles_per_period` | integer >= 1 | How many cycles one member is paid for in a period. Later cycles still happen and pay nothing |
+| `max_cascade_depth` | integer 1-1000 | How many cycles deep one chain can go (default 10). A board that fills at the limit stays full until a later change cycles it |
+| `stall_threshold_periods` | integer >= 1 | Inactive periods before a board is stalled. Required, but nothing uses it yet |
+| `inactive_compression` | boolean | Remove inactive members from boards. Required, but nothing uses it yet |
+
+A board plan copies its seating settings when it is created. Those are `width`, `height`, `max_seats_per_person`, `re_entry_enabled`, `re_entry_position` and `max_cascade_depth`. A later version of the plan does not change them for a board plan that already exists. `cycle_commission` and `max_cycles_per_period` come from the plan that is loaded when cycles are paid.
 
 ## Re-Entry Modes
 

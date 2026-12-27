@@ -45,8 +45,7 @@ pub struct BoardPlanConfig {
 pub enum ReEntryPosition {
     /// Placed in the oldest board with an open slot.
     Bottom,
-    /// Placed on the board of the nearest person in their sponsor line who has a seat.
-    /// Falls back to Bottom when that board is full, or when there is no such person.
+    /// Prefers the board of the nearest seated person in the sponsor line.
     SponsorBoard,
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
+	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/mlmforge/mlmforge/internal/period"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -35,7 +36,7 @@ func twoBoardsPlan(t *testing.T) []byte {
         cycle_commission: 300.0
         re_entry_enabled: true
         re_entry_position: bottom
-        max_cycles_per_period: 5
+        max_cycles_per_period: 1
         max_cascade_depth: 10
         stall_threshold_periods: 3
         inactive_compression: true
@@ -69,6 +70,7 @@ func newBoardPayer(t *testing.T) *boardPayer {
 		saved := boardStructure
 		if s.Type == "unilevel" {
 			saved = writerTree
+			require.NoError(t, p.engine.CreateTree(ctx, writerTree, treeTypeUnilevel)) // the ranks read it
 		}
 		_, err := linker.Link(ctx, LinkRequest{PlanID: s.ID, PlanType: s.Type, SavedID: uuid.MustParse(saved), Actor: testActor, Reason: "launch"})
 		require.NoError(t, err)
@@ -87,6 +89,25 @@ func (p *boardPayer) structures(t *testing.T) RunSet {
 	return set
 }
 
+// rank evaluates the ranks of the period that holds asOf, with the links of every plan structure.
+func (p *boardPayer) rank(t *testing.T, asOf time.Time) {
+	t.Helper()
+	ctx, provider := context.Background(), NewMemoryPeriodInputProvider()
+	resolved, err := p.resolver.Resolve(ctx, &p.plan)
+	require.NoError(t, err)
+	linked, ok := resolved.Linked().Get(salesBoardID)
+	require.True(t, ok)
+	require.Equal(t, uuid.MustParse(boardStructure), linked.SavedID)
+	driver, err := NewRankDriver(p.engine, NewPostgresQualificationHistoryStore(p.env.pool), &p.plan, provider)
+	require.NoError(t, err)
+	provider.Set(driver.seq.Label(asOf), PeriodInputs{Distributors: map[string]DistributorPrimitivesDTO{
+		testUserUUID(1): {PersonalVolume: dec.MustParse("100"), Status: "active", HasOrderInPeriod: true},
+	}})
+	ranked, err := driver.EvaluatePeriod(ctx, resolved.Linked(), asOf)
+	require.NoError(t, err)
+	require.Contains(t, ranked.Ranks, testUserUUID(1))
+}
+
 // pay runs the period that holds asOf, and returns each "user amount" that it saved, by plan structure.
 func (p *boardPayer) pay(t *testing.T, asOf time.Time) map[config.PlanStructureID][]string {
 	t.Helper()
@@ -100,6 +121,7 @@ func (p *boardPayer) pay(t *testing.T, asOf time.Time) map[config.PlanStructureI
 	require.NoError(t, err)
 	_, err = p.engine.GetBoardPlan(ctx, boardStructure)
 	require.True(t, isEngineCode(err, "STRUCTURE_NOT_FOUND"), "asked the engine that pays for the board plan, and got: %v", err)
+	p.rank(t, asOf)
 	for _, id := range []config.PlanStructureID{salesBoardID, bonusBoardID} {
 		linked, ok := set.Resolved().Get(id)
 		require.True(t, ok, "no saved structure for plan structure %s", id)
@@ -152,6 +174,18 @@ func TestSavedBoardRuns_TwoPlanStructuresOnOneSavedBoardEachPayTheirOwnRate(t *t
 		salesBoardID: {testUserUUID(2) + " 500", testUserUUID(3) + " 500"},
 		bonusBoardID: {testUserUUID(2) + " 300", testUserUUID(3) + " 300"},
 	}, p.pay(t, november), "pay for November")
+}
+
+func TestSavedBoardRuns_APersonWhoCyclesAgainIsPaidUpToThePeriodLimit(t *testing.T) {
+	p := newBoardPayer(t)
+	p.env.run(t, joining(1, 2, 3, 4, 5, 6, 7, 8, 9)...)
+
+	one, two := testUserUUID(1), testUserUUID(2)
+	three, four, five := testUserUUID(3), testUserUUID(4), testUserUUID(5)
+	require.Equal(t, map[config.PlanStructureID][]string{
+		salesBoardID: {one + " 500", one + " 500", two + " 500", two + " 500", three + " 500", four + " 500", five + " 500"},
+		bonusBoardID: {one + " 0", one + " 300", two + " 0", two + " 300", three + " 300", four + " 300", five + " 300"},
+	}, p.pay(t, writeTime))
 }
 
 func TestSavedBoardRuns_ACycleFromAnotherStructureIsRefused(t *testing.T) {

@@ -1674,7 +1674,22 @@ mod tests {
                 "create_board_plan got no first_board_id",
             ),
             (
+                serde_json::json!({}),
+                "INVALID_PARAMS",
+                "create_board_plan got no first_board_id",
+            ),
+            (
                 serde_json::json!({"first_board_id": FIRST}),
+                "INVALID_PARAMS",
+                "create_board_plan got no timestamp",
+            ),
+            (
+                serde_json::json!({"first_board_id": FIRST, "width": 9}),
+                "INVALID_PARAMS",
+                "create_board_plan got no timestamp",
+            ),
+            (
+                serde_json::json!({"first_board_id": nil}),
                 "INVALID_PARAMS",
                 "create_board_plan got no timestamp",
             ),

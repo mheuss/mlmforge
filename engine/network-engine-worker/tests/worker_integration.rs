@@ -3852,7 +3852,7 @@ fn load_plan_rejects_board_cycle_commission_negative() {
 }
 
 #[test]
-fn create_board_plan_refuses_an_invalid_config() {
+fn create_board_plan_refuses_a_config_and_creates_nothing() {
     let mut worker = common::spawn_worker();
     let create = serde_json::json!({
         "id": "bp-bad", "op": "create_board_plan",
@@ -3860,7 +3860,7 @@ fn create_board_plan_refuses_an_invalid_config() {
             "structure": "BpBad", "width": 2, "height": 1,
             "first_board_id": BP_FIRST, "timestamp": 0,
             "config": {
-                "cycle_commission": -500.0, "re_entry_enabled": true,
+                "cycle_commission": 500.0, "re_entry_enabled": true,
                 "re_entry_position": "bottom", "max_cycles_per_period": 4,
                 "max_cascade_depth": 10, "stall_threshold_periods": 3,
                 "inactive_compression": false

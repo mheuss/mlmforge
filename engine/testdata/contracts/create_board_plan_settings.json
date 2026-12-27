@@ -1,5 +1,5 @@
 {
-    "description": "create_board_plan refuses settings, whatever else the request holds",
+    "description": "create_board_plan refuses settings, even with a first_board_id and a timestamp",
     "request": {
         "id": "cbp-settings",
         "op": "create_board_plan",

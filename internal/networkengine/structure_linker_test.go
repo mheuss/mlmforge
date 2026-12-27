@@ -69,14 +69,50 @@ func TestStructureLinker_StoresTheKindOfASavedStreamline(t *testing.T) {
 	assert.Equal(t, &old.ID, replaced.Replaces)
 }
 
+func TestStructureLinker_StoresTheKindOfASavedBoardPlan(t *testing.T) {
+	ctx := context.Background()
+	events := boardPlanEvents(t)
+	boards := uuid.MustParse(boardStructure)
+	links := NewMemoryStructureLinkStore()
+	linker := NewStructureLinker(links, events)
+
+	linked, err := linker.Link(ctx, askFor("board_plan", boards))
+	require.NoError(t, err)
+	assert.Equal(t, SavedBoard, linked.SavedKind)
+	assert.Equal(t, boards, linked.SavedID)
+	assert.Equal(t, []StructureLink{linked}, historyOf(t, links, firstPlanID))
+
+	mustLink(t, links, linkTo(secondPlanID, secondTree))
+	ask := askFor("board_plan", boards)
+	ask.PlanID = secondPlanID
+	replaced, err := linker.ReplaceLink(ctx, ask, secondTree)
+	require.NoError(t, err)
+	assert.Equal(t, SavedBoard, replaced.SavedKind)
+	assert.Equal(t, boards, replaced.SavedID)
+}
+
+// boardPlanEvents returns an event store that holds the creation of boardStructure.
+func boardPlanEvents(t *testing.T) platform.EventStore {
+	t.Helper()
+	events := platform.NewMemoryEventStore()
+	created, err := newTreeEvent(EventTypeBoardCreated, createdBoardPayload(), nil)
+	require.NoError(t, err)
+	require.NoError(t, events.Append(context.Background(), BoardStreamName(boardStructure), 0, []platform.NewEvent{created}))
+	return events
+}
+
 func TestStructureLinker_RefusesASavedStructureItCannotRead(t *testing.T) {
 	ctx := context.Background()
 	env := newWriterEnv()
 	appendDirect(t, env.events, EventTypeNodePlaced, NodePlacedPayload{TreeID: writerTree})
 	appendStreamlineEvent(t, env.events, EventTypeStreamlineChanged, changeOf())
+	changedFirst := testTreeUUID(2)
+	changed, err := newTreeEvent(EventTypeBoardChanged, changedBoardPayload(), nil)
+	require.NoError(t, err)
+	require.NoError(t, env.events.Append(ctx, BoardStreamName(changedFirst), 0, []platform.NewEvent{changed}))
 	broken := errors.New("connection lost")
-	tree, streamline := "tree-"+secondTree.String(), "streamline-"+secondTree.String()
-	missing := "saved structure " + secondTree.String() + ": streams " + tree + " and " + streamline + " have no events"
+	tree, streamline, board := "tree-"+secondTree.String(), "streamline-"+secondTree.String(), "board-"+secondTree.String()
+	missing := "saved structure " + secondTree.String() + ": streams " + tree + ", " + streamline + ", " + board + " have no events"
 	for name, tc := range map[string]struct {
 		events platform.EventStore
 		saved  uuid.UUID
@@ -91,6 +127,10 @@ func TestStructureLinker_RefusesASavedStructureItCannotRead(t *testing.T) {
 			"read version 1 of stream tree-" + historyStructure + ": connection lost"},
 		"a streamline read that fails": {unreadableEvents{env.events, streamline, broken}, secondTree,
 			"read version 1 of stream " + streamline + ": connection lost"},
+		"a board plan read that fails": {unreadableEvents{env.events, board, broken}, secondTree,
+			"read version 1 of stream " + board + ": connection lost"},
+		"a board plan stream that does not start with its creation": {env.events, uuid.MustParse(changedFirst),
+			`stream board-` + changedFirst + ` holds "board.changed" at version 1, not board.created`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			links := NewMemoryStructureLinkStore()
@@ -115,16 +155,13 @@ func TestStructureLinker_RefusesASavedStructureItCannotRead(t *testing.T) {
 
 func TestStructureLinker_LinksOnlyAKindThePlanStructuresTypeCanUse(t *testing.T) {
 	ctx := context.Background()
-	unused := func(id string) platform.EventStore {
-		return unreadableEvents{platform.NewMemoryEventStore(), "tree-" + id, errors.New("read for a type that the linker cannot link")}
-	}
 	type savedStructure struct {
 		id     string
 		events platform.EventStore
 	}
 	streamlines := platform.NewMemoryEventStore()
 	appendStreamlineEvent(t, streamlines, EventTypeStreamlineCreated, createdPayload())
-	structures := map[SavedKind]savedStructure{SavedStreamline: {historyStructure, streamlines}}
+	structures := map[SavedKind]savedStructure{SavedStreamline: {historyStructure, streamlines}, SavedBoard: {boardStructure, boardPlanEvents(t)}}
 	for treeType, kind := range treeKinds {
 		env := newWriterEnv()
 		mustAddRoot(t, env, treeType)
@@ -133,18 +170,15 @@ func TestStructureLinker_LinksOnlyAKindThePlanStructuresTypeCanUse(t *testing.T)
 	for kind, saved := range structures {
 		for planType, needed := range servingKinds {
 			t.Run(planType+" on "+string(kind), func(t *testing.T) {
-				links, events := NewMemoryStructureLinkStore(), saved.events
 				want := "the plan structure has type " + planType + ", which needs a saved " + string(needed) +
 					", and saved structure " + saved.id + " is a " + string(kind)
-				if planType == "board_plan" {
-					events, want = unused(saved.id), "the plan structure has type board_plan, and linking a board is not supported yet"
-				}
-				requireLinkerAnswer(t, ctx, links, events, askFor(planType, uuid.MustParse(saved.id)), needed == kind, want)
+				requireLinkerAnswer(t, ctx, NewMemoryStructureLinkStore(), saved.events, askFor(planType, uuid.MustParse(saved.id)), needed == kind, want)
 			})
 		}
 	}
 	t.Run("an unknown type", func(t *testing.T) {
-		requireLinkerAnswer(t, ctx, NewMemoryStructureLinkStore(), unused(writerTree), askFor("pyramid", uuid.MustParse(writerTree)), false,
+		unread := unreadableEvents{platform.NewMemoryEventStore(), "tree-" + writerTree, errors.New("read for an unknown type")}
+		requireLinkerAnswer(t, ctx, NewMemoryStructureLinkStore(), unread, askFor("pyramid", uuid.MustParse(writerTree)), false,
 			`the link request gives unknown type "pyramid"`)
 	})
 }

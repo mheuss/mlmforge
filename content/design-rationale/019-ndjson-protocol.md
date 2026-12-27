@@ -124,6 +124,12 @@ and rank handlers when they read the loaded plan. See [028](028-commission-confi
 | `INVALID_DIMENSIONS` | Board width or height is outside the allowed bounds |
 | `MEMBER_AWAITING_REASSIGNMENT` | Member is held for reassignment and cannot be placed |
 
+`board_calculate_commissions` raises one more code itself.
+
+| Code | Meaning |
+|------|---------|
+| `CYCLE_STRUCTURE_MISMATCH` | A `cycle_events` entry names another saved structure than the request does. The message names the first one. Nothing is paid |
+
 **Streamline.** Raised in `handlers/streamline.rs`.
 
 | Code | Meaning |

@@ -2441,15 +2441,16 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 	client := newEngineClientWithTransport(mock)
 
 	req := CalculateBoardCommissionsRequest{
-		CycleEvents: []CycleEventDTO{
-			{
+		CycleEvents: []SavedBoardCycle{{
+			StructureID: firstTree,
+			CycleEventDTO: CycleEventDTO{
 				BoardID:             "board-001",
 				CycledMember:        "00000000-0000-0000-0000-000000000001",
 				NewBoards:           []string{"board-002"},
 				ReEntryBoard:        nil,
 				CycledMemberOutcome: CycledMemberFinished,
 			},
-		},
+		}},
 		PeriodCycleCounts: map[string]uint32{
 			"00000000-0000-0000-0000-000000000001": 2,
 		},
@@ -2466,6 +2467,7 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 		"structure": "7e000000-0000-4000-8000-000000000001",
 		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
 		"cycle_events": [{
+			"structure_id": "`+firstTree.String()+`",
 			"board_id": "board-001",
 			"cycled_member": "00000000-0000-0000-0000-000000000001",
 			"new_boards": ["board-002"],

@@ -10,6 +10,7 @@ Use-cases for the Platform bounded context.
 - [UC-PLATFORM-004: Refuse text a Postgres TEXT column cannot store](#uc-platform-004-refuse-text-a-postgres-text-column-cannot-store)
 - [UC-PLATFORM-005: React to another context's saved events](#uc-platform-005-react-to-another-contexts-saved-events)
 - [UC-PLATFORM-006: Read saved events without missing one that commits late](#uc-platform-006-read-saved-events-without-missing-one-that-commits-late)
+- [UC-PLATFORM-007: Let only one stream own a key](#uc-platform-007-let-only-one-stream-own-a-key)
 
 ---
 
@@ -198,5 +199,33 @@ return savePosition(ctx, saved)
 - In Postgres, `SafePosition` waits up to 2 seconds for open saves. New saves queue behind it.
 - Any code that inserts into the events table must take the shared append lock.
 - See "Safe Read Position" in `content/design-rationale/016-eventstore-design.md`.
+
+---
+
+### UC-PLATFORM-007: Let only one stream own a key
+
+**Added:** Unreleased (MLM-1346)
+**Files:** `internal/platform/event_claims.go`, `internal/platform/eventstore_postgres.go`, `internal/platform/eventstore_memory.go`, `migrations/000022_create_event_claims.up.sql`
+
+**Problem:** Two streams must not both use the same name or ID. A check before the save does not stop two saves at the same moment.
+
+**Solution:** Set `ClaimKey` on the event. The first stream to save an event with a key owns it. `Append` refuses the key from any other stream with a `ClaimTakenError` and stores nothing.
+
+**Usage:**
+```go
+event.ClaimKey = "coupon:" + code
+err := events.Append(ctx, "coupon-"+couponID, 0, []platform.NewEvent{event})
+var taken *platform.ClaimTakenError
+if errors.As(err, &taken) {
+	return fmt.Errorf("code %s is taken by %s", code, taken.Stream)
+}
+```
+
+**Notes:**
+- Start the key with a prefix that no other use has. Network Engine uses `structure:`.
+- Give one spelling to each value, such as a lowercase UUID. Two spellings are two keys.
+- An append takes one key at most. A key holds 255 bytes at most.
+- No code frees a key. Deleting the events by hand leaves its row in `event_claims`.
+- The claim commits with the events. An append that does not commit claims nothing.
 
 ---

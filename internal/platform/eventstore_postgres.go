@@ -25,6 +25,11 @@ const readRangeLimitSQL = readRangeSQL + ` LIMIT $4`
 const highestPositionSQL = `SELECT COALESCE(MAX(global_position), 0) FROM events`
 const streamVersionSQL = `SELECT COALESCE(MAX(version), 0) FROM events WHERE stream = $1`
 
+// claimSQL takes a claim key for a stream and returns the stream that holds it.
+// The update changes nothing. It is there so RETURNING gives the row when the key is already held.
+const claimSQL = `INSERT INTO event_claims (claim_key, stream) VALUES ($1, $2)
+	ON CONFLICT (claim_key) DO UPDATE SET stream = event_claims.stream RETURNING stream`
+
 // streamVersionReadTimeout bounds the version read after a lost insert.
 const streamVersionReadTimeout = 5 * time.Second
 
@@ -75,9 +80,13 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 			return err
 		}
 	}
+	claim, err := claimKeyOf(events)
+	if err != nil {
+		return err
+	}
 
 	for {
-		err := s.appendOnce(ctx, stream, expectedVersion, events)
+		err := s.appendOnce(ctx, stream, expectedVersion, claim, events)
 		var taken *streamVersionTakenError
 		if !errors.As(err, &taken) {
 			return err
@@ -89,7 +98,7 @@ func (s *PostgresEventStore) Append(ctx context.Context, stream string, expected
 }
 
 // appendOnce runs one append attempt in its own transaction.
-func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expectedVersion int64, events []NewEvent) error {
+func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expectedVersion int64, claim string, events []NewEvent) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return err
@@ -114,6 +123,18 @@ func (s *PostgresEventStore) appendOnce(ctx context.Context, stream string, expe
 			Stream:          stream,
 			ExpectedVersion: expectedVersion,
 			ActualVersion:   currentVersion,
+		}
+	}
+
+	// Claim before the inserts. An append that waits for a claim then holds no
+	// row that another append can wait for.
+	if claim != "" {
+		var holder string
+		if err := tx.QueryRow(ctx, claimSQL, claim, stream).Scan(&holder); err != nil {
+			return fmt.Errorf("take claim key %q for stream %q: %w", claim, stream, err)
+		}
+		if holder != stream {
+			return &ClaimTakenError{Key: claim, Stream: holder}
 		}
 	}
 

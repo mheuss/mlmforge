@@ -39,7 +39,7 @@ So "valid by construction" is a claim about the plan, not about all of `WorkerSt
 
 The class it removes is config-versus-structure mismatch. It does not cover a tree paired with the wrong plan structure. The worker checks that the tree is of a kind the calculation can walk. It cannot tell whether that tree belongs to that plan structure. In Go, the pairs come from one `ResolvedStructures` value. `StructureResolver` builds it from the stored links (ADR-030 in `DEVELOPMENT.md`).
 
-It does not cover data-versus-structure mismatch either. Board cycle events carry no structure or plan identity. A caller can still submit events produced under one board structure while naming another. The second one's rates then apply to the first one's events. HEU-614 tracks that.
+It does not cover data-versus-structure mismatch either. For boards, a check covers one part of that. Each `cycle_events` entry in `board_calculate_commissions` names the saved structure it came from. One that differs from the request's `structure` refuses the whole request with `CYCLE_STRUCTURE_MISMATCH`. The worker still cannot tell whether `structure` belongs to `plan_structure_id`. The result does not name the plan that was used. MLM-614 tracks both gaps.
 
 **The guard the gate restores is narrower than it sounds.** `BoardPlanConfig::validate` checks one thing: `cycle_commission` is non-negative. Decimal values cannot be NaN or infinite, so there is no non-finite case to check.
 
@@ -64,7 +64,7 @@ A second trigger: if a genuine what-if or preview use case appears, where a call
 - All seven commission handlers call `require_plan` before reading params.
 - Each has a `find_*_structure` helper that finds its structure's config in the loaded plan by ID.
 - A missing plan returns `NO_PLAN`. `PLAN_STRUCTURE_NOT_FOUND` is the code for an ID that the plan does not have, or has under another type. A rank above the lowest that names a structure the plan does not have gets it too. A tree or streamline that the worker does not hold returns `STRUCTURE_NOT_FOUND`. Decision 019 lists all three.
-- When the tree and the ID are both wrong, a `calculate_*` operation reports the tree. `evaluate_ranks` checks the IDs in `structures` first, even when the tree is unusable. `board_calculate_commissions` does not look the board up. It reports the ID. That operation makes one exception. A `structure` that the worker has marked unusable gets `TREE_UNUSABLE` first.
+- When the tree and the ID are both wrong, a `calculate_*` operation reports the tree. `evaluate_ranks` checks the IDs in `structures` first, even when the tree is unusable. `board_calculate_commissions` does not look the board up. It reports the ID. Two checks come before that one. A cycle from another structure gets `CYCLE_STRUCTURE_MISMATCH`. Then a `structure` that the worker has marked unusable gets `TREE_UNUSABLE`.
 - Callers call `load_plan` before any `calculate_*` operation.
 - No `calculate_*` request carries a plan or a structure config.
 - Go has no per-structure config DTOs. The plan travels once, as raw JSON, through `LoadPlan`.

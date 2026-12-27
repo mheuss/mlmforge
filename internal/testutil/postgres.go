@@ -145,7 +145,7 @@ func (c *PostgresContainer) NewPool(tb testing.TB) *pgxpool.Pool {
 
 	// One TRUNCATE covers all tables atomically, so foreign keys between them
 	// need neither CASCADE nor a particular order.
-	_, err = pool.Exec(ctx, "TRUNCATE events, tree_nodes, holding_tank, tree_projections, tree_snapshots, tree_snapshot_attempts, "+
+	_, err = pool.Exec(ctx, "TRUNCATE events, event_claims, tree_nodes, holding_tank, tree_projections, tree_snapshots, tree_snapshot_attempts, "+
 		"event_subscriptions, event_deliveries_parked, case_events, case_entries, cases, "+
 		"qualification_history, rank_evaluation_structures, commission_results, commission_run_structures, commission_runs, "+
 		"structure_links, streamlines, streamline_streams, streamline_seats, streamline_members, "+

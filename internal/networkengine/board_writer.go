@@ -165,22 +165,79 @@ func (w *BoardWriter) existing(ctx context.Context, structureID string) (uuid.UU
 	if err != nil {
 		return id, boardPlanSettings{}, err
 	}
-	stream := BoardStreamName(id.String())
-	first, err := w.events.ReadStream(ctx, stream, 1, 1)
+	settings, found, err := readBoardPlanSettings(ctx, w.events, id.String())
+	if err == nil && !found {
+		err = refusedAs(RefusalBoardPlanNotFound, fmt.Errorf("board plan %s: stream %s has no events", id, BoardStreamName(id.String())))
+	}
+	return id, settings, err
+}
+
+// readBoardPlanSettings reads the settings that version 1 of a board plan's
+// stream records. found is false for an empty stream.
+func readBoardPlanSettings(ctx context.Context, events platform.EventStore, id string) (settings boardPlanSettings, found bool, err error) {
+	stream := BoardStreamName(id)
+	first, err := events.ReadStream(ctx, stream, 1, 1)
 	if err != nil {
-		return id, boardPlanSettings{}, fmt.Errorf("read version 1 of stream %s: %w", stream, err)
+		return boardPlanSettings{}, false, fmt.Errorf("read version 1 of stream %s: %w", stream, err)
 	}
 	if len(first) == 0 {
-		return id, boardPlanSettings{}, refusedAs(RefusalBoardPlanNotFound, fmt.Errorf("board plan %s: stream %s has no events", id, stream))
+		return boardPlanSettings{}, false, nil
 	}
 	if first[0].Type != EventTypeBoardCreated {
-		return id, boardPlanSettings{}, fmt.Errorf("stream %s holds %q at version 1, not %s", stream, first[0].Type, EventTypeBoardCreated)
+		return boardPlanSettings{}, false, fmt.Errorf("stream %s holds %q at version 1, not %s", stream, first[0].Type, EventTypeBoardCreated)
 	}
 	created, err := readBoardPlanCreated(first[0])
 	if err != nil {
-		return id, boardPlanSettings{}, err
+		return boardPlanSettings{}, false, err
 	}
-	return id, created.settings(), nil
+	return created.settings(), true, nil
+}
+
+// SavedCycles returns the cycles a board plan saved at or after from and before
+// to, in the order they happened. It refuses a to later than the current whole
+// second, and a board plan whose stored rows are not level with its events.
+func (w *BoardWriter) SavedCycles(ctx context.Context, structureID string, from, to time.Time) (cycles []SavedBoardCycle, err error) {
+	if !from.Before(to) {
+		return nil, refusedAs(RefusalInvalidRequest, fmt.Errorf("read the cycles of board plan %s: the start %s is not before the end %s",
+			structureID, from.Format(time.RFC3339Nano), to.Format(time.RFC3339Nano)))
+	}
+	parsed, _, err := w.existing(ctx, structureID)
+	if err != nil {
+		return nil, err
+	}
+	id := parsed.String()
+	// Without the lock, a change that is being saved could be missed.
+	unlock, err := w.lock(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	// Keep this to the whole second. A finer clock could accept an end that a later change falls before.
+	if now := w.wholeSecond(); to.After(now) {
+		return nil, refusedAs(RefusalPeriodNotEnded, fmt.Errorf("read the cycles of board plan %s: the end %s is later than the writer's clock, which reads %s to the second; no cycles were read",
+			id, to.Format(time.RFC3339Nano), now.Format(time.RFC3339)))
+	}
+	stream := BoardStreamName(id)
+	last, err := w.events.ReadLastEvent(ctx, stream)
+	if err != nil {
+		return nil, fmt.Errorf("read the last event of stream %s: %w", stream, err)
+	}
+	projected, found, err := w.store.ProjectedVersion(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read the projected version of board plan %s: %w", id, err)
+	}
+	if !found {
+		return nil, fmt.Errorf("board plan %s has no board_plans row, and stream %s ends at version %d; no cycles were read",
+			id, stream, last.Version)
+	}
+	if projected != last.Version {
+		return nil, fmt.Errorf("board plan %s has projected version %d, and stream %s ends at version %d; no cycles were read",
+			id, projected, stream, last.Version)
+	}
+	if cycles, err = w.store.SavedCycles(ctx, id, from, to); err != nil {
+		return nil, fmt.Errorf("read the cycles of board plan %s: %w", id, err)
+	}
+	return cycles, nil
 }
 
 // wholeSecond returns the writer's current time without its fraction of a second.

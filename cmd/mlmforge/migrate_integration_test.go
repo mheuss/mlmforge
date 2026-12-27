@@ -380,6 +380,36 @@ func TestMigrate_RecoversFromTheRootIndexFailureWithResetDirty(t *testing.T) {
 	require.Equal(t, []string{fmt.Sprintf("%d,false", latestMigration(t))}, readRecord(t, dsn))
 }
 
+func TestMigrate_RecoversFromASharedStructureIDWithResetDirty(t *testing.T) {
+	dsn := newMigrateDatabase(t)
+	migrateTo(t, dsn, 21)
+	id := testTreeID(1346)
+	conn := connectTo(t, dsn)
+	_, err := conn.Exec(t.Context(), `INSERT INTO events (id, stream, type, version, payload)
+		VALUES (gen_random_uuid(), 'tree-' || $1, 't', 1, '{}'), (gen_random_uuid(), 'board-' || $1, 't', 1, '{}')`, id)
+	require.NoError(t, err)
+
+	out, err := runMigrate(t, dsn, "up")
+
+	require.Error(t, err)
+	stderr := out.stderr.String()
+	require.Contains(t, stderr, "Key (claim_key)=(structure:"+id+") already exists.")
+	require.True(t, strings.HasSuffix(stderr, "This run was `mlmforge migrate up`. The record now reads 22, dirty.\n"+
+		"Fix the cause shown above, run `mlmforge migrate reset-dirty` (it sets the record to 21, clean), "+
+		"then run `mlmforge migrate up`.\n"), "stderr: %s", stderr)
+	require.Equal(t, []string{"22,true"}, readRecord(t, dsn))
+
+	tag, err := conn.Exec(t.Context(), "DELETE FROM events WHERE stream = 'board-' || $1", id)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, tag.RowsAffected())
+	out, err = runMigrate(t, dsn, "reset-dirty")
+	require.NoError(t, err, out.stderr.String())
+	require.Equal(t, []string{"21,false"}, readRecord(t, dsn))
+	out, err = runMigrate(t, dsn, "up")
+	require.NoError(t, err, out.stderr.String())
+	require.Equal(t, []string{fmt.Sprintf("%d,false", latestMigration(t))}, readRecord(t, dsn))
+}
+
 func TestMigrateUp_AFailedFileIsNotEchoedAndNeverSaysForce(t *testing.T) {
 	dsn := newMigrateDatabase(t)
 	migrateTo(t, dsn, 4)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/dec"
 )
 
@@ -309,10 +310,16 @@ type BoardCommissionResultDTO struct {
 	UpdatedCycleCounts map[string]uint32      `json:"updated_cycle_counts"`
 }
 
+// SavedBoardCycle is one cycle a board plan saved, and the structure that made it.
+type SavedBoardCycle struct {
+	StructureID uuid.UUID `json:"structure_id"`
+	CycleEventDTO
+}
+
 // CalculateBoardCommissionsRequest is the input for board cycle commission calculation.
 // LoadPlan must run first.
 type CalculateBoardCommissionsRequest struct {
-	CycleEvents []CycleEventDTO `json:"cycle_events"`
+	CycleEvents []SavedBoardCycle `json:"cycle_events"`
 	// omitempty because a first period legitimately has no prior counts, and the
 	// Rust side pairs serde default with null_as_empty here, so absent and null
 	// both mean "no counts". The engine has read null fine since HEU-603 — this

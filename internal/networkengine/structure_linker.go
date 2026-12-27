@@ -33,7 +33,7 @@ type SavedStructureNotFoundError struct {
 }
 
 func (e *SavedStructureNotFoundError) Error() string {
-	return fmt.Sprintf("saved structure %s: streams %s have no events", e.SavedID, strings.Join(e.Streams, " and "))
+	return fmt.Sprintf("saved structure %s: streams %s have no events", e.SavedID, strings.Join(e.Streams, ", "))
 }
 
 // Link stores a plan structure's first link. It refuses a saved structure of a
@@ -62,10 +62,6 @@ func (l *StructureLinker) usableKind(ctx context.Context, r LinkRequest) (SavedK
 	needed, err := kindServing(r.PlanType)
 	if err != nil {
 		return "", fmt.Errorf("the link request gives %w", err)
-	}
-	// Without this check, a saved board would be reported as missing.
-	if needed == SavedBoard {
-		return "", fmt.Errorf("the plan structure has type %s, and linking a board is not supported yet", r.PlanType)
 	}
 	kind, err := l.savedKind(ctx, r.SavedID)
 	if err != nil {
@@ -101,5 +97,12 @@ func (l *StructureLinker) savedKind(ctx context.Context, id uuid.UUID) (SavedKin
 	if found {
 		return SavedStreamline, nil
 	}
-	return "", &SavedStructureNotFoundError{SavedID: id, Streams: []string{tree, StreamlineStreamName(id.String())}}
+	_, found, err = readBoardPlanSettings(ctx, l.events, id.String())
+	if err != nil {
+		return "", err
+	}
+	if found {
+		return SavedBoard, nil
+	}
+	return "", &SavedStructureNotFoundError{SavedID: id, Streams: []string{tree, StreamlineStreamName(id.String()), BoardStreamName(id.String())}}
 }

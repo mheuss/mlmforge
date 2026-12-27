@@ -61,6 +61,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-055: Saving a streamline and its changes](#uc-net-055-saving-a-streamline-and-its-changes)
 - [UC-NET-056: Saving a new kind of structure](#uc-net-056-saving-a-new-kind-of-structure)
 - [UC-NET-057: Linking plan structures from the command line](#uc-net-057-linking-plan-structures-from-the-command-line)
+- [UC-NET-058: Paying a board plan from its saved cycles](#uc-net-058-paying-a-board-plan-from-its-saved-cycles)
 
 ---
 
@@ -1880,21 +1881,21 @@ if result.ProjectionErr != nil {
 - `Leave`, `Compress`, `Dissolve`, `CycleOne` and `Reject` need a reason.
 - `CycleOne` starts with the oldest full board, and leaves the other full boards. When the returning person fills a board, that board cycles too, up to `max_cascade_depth`. Use `CycleOne` when every other change is refused with `change_too_large`.
 - `Dissolve` refuses a full board, and the last one.
-- A structure ID is a UUID that no tree, streamline or board plan uses. Each writer refuses an ID that another kind uses. The code is `structure_id_in_use`. When a board plan already uses the ID, `Create` answers `board_plan_already_exists`.
+- A structure ID is a UUID that no tree, streamline or board plan uses. Each writer refuses an ID that another kind uses. The code is `structure_id_in_use`. Two creates at the same moment cannot both save an ID. When a board plan already uses the ID, `Create` answers `board_plan_already_exists`.
 - Read `Warnings`. One of them can say that a person's sponsor is not in the sponsor tree. With `bottom` seating, only a joiner's own sponsor is checked.
 - `Reject` clears a last event that cannot be read, or that the engine refuses. It does not clear one that only the tables refuse. It refuses `board.created`.
 - Board events give no notices.
 - No command calls the writer yet.
-- Related: UC-NET-050, UC-NET-055, UC-NET-056.
+- Related: UC-NET-050, UC-NET-055, UC-NET-056, UC-NET-058.
 
 ### UC-NET-053: Linking a plan structure to its saved structure
 
 **Added:** Unreleased (MLM-774)
 **Files:** `internal/networkengine/structure_linker.go`, `internal/networkengine/structure_resolver.go`, `internal/networkengine/structure_link_store.go`, `migrations/000018_create_structure_links.up.sql`
 
-**Problem:** A plan says how each structure pays. It does not say which saved tree or streamline holds its people.
+**Problem:** A plan says how each structure pays. It does not say which saved tree, streamline or board plan holds its people.
 
-**Solution:** `StructureLinker` stores a link from a plan structure's ID to the UUID of a saved tree or streamline. The link also holds a person and a reason. `StructureResolver` reads the links for a plan and returns the `ResolvedStructures` that the pay and rank calls take.
+**Solution:** `StructureLinker` stores a link from a plan structure's ID to the UUID of a saved tree, streamline or board plan. The link also holds a person and a reason. `StructureResolver` reads the links for a plan and returns the `ResolvedStructures` that the pay and rank calls take.
 
 **Usage:**
 ```go
@@ -1941,8 +1942,7 @@ return savePay(result) // the caller's own step
 - The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure. UC-NET-054 covers carried volume.
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
-- When a tree or streamline can serve `PlanType`, `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree or streamline has. The error names each stream it read.
-- `StructureLinker` cannot link boards yet. `ForRun` refuses a plan that has a board plan structure.
+- `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree, streamline or board plan has. The error names each stream it read. `Link` checks `PlanType` first. An unknown type gets a plain error.
 - `mlmforge links` does this from the command line (UC-NET-057).
 - Related: UC-NET-050, UC-NET-055, UC-NET-057.
 
@@ -2030,7 +2030,7 @@ if result.ProjectionErr != nil {
 - Check for `RefusalNotRecordedError` before `RefusedError`. A `RefusalNotRecordedError` also matches `*RefusedError`.
 - A request ID does not stop you from saving the same change again. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again saves a new event and sets the total to 4.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.
-- A structure ID is a UUID that no tree or board plan uses. `Create` refuses the ID of either. The tree's `AddRoot` and the board plan's `Create` refuse a streamline's. The code is `structure_id_in_use`.
+- A structure ID is a UUID that no tree or board plan uses. `Create` refuses the ID of either. The tree's `AddRoot` and the board plan's `Create` refuse a streamline's. The code is `structure_id_in_use`. Two creates at the same moment cannot both save an ID.
 - `Remove` and `Reject` need a reason. So does a join that names its enrollment time.
 - Enrollment times are cut to whole seconds before the change is planned.
 - `Reject` clears a last event that can never be applied. It refuses `streamline.created`.
@@ -2102,12 +2102,55 @@ mlmforge links history --plan-structure-id "$STRUCTURE"
 
 **Notes:**
 - A plan structure is named by its `id` in the plan file. The commands never match a name.
-- The saved ID of a tree is the `--tree-id` it was made with. No command lists the saved trees or streamlines.
+- The saved ID of a tree is the `--tree-id` it was made with. No command lists the saved trees, streamlines or board plans.
 - `create` refuses when the structure is linked to another saved structure. Use `replace` to change that link.
 - The admin ID is recorded as unverified. Nothing checks who runs the command.
 - `replace` refuses when the active link is not the one `--current-saved-id` names. It prints the active one. Someone else may have replaced the link. Or an earlier try of yours was saved. Read `links history` before you run it again.
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the saved structure that the period's earlier run recorded (UC-NET-053). A rerun on another one is refused until the caller accepts it (UC-NET-015).
 - The binary holds the plan schema. `config.NewEmbeddedPipeline` checks a plan without a schema file. Use it in any command that takes a plan.
-- The commands cannot link a board plan structure yet.
 - "An exit code says whether the operation asked for was performed" in `docs/development/cobra-commands.md` has the exit codes.
 - Related: UC-NET-015, UC-NET-044, UC-NET-050, UC-NET-053, UC-NET-054.
+
+---
+
+### UC-NET-058: Paying a board plan from its saved cycles
+
+**Added:** Unreleased (MLM-1235)
+**Files:** `internal/networkengine/board_writer.go`, `internal/networkengine/wire_types.go`, `internal/period/period.go`
+
+**Problem:** A board plan pays for each cycle. A run has to pay every cycle of its period once, at the rates of the right plan structure.
+
+**Solution:** `BoardWriter.SavedCycles` returns the cycles a board plan saved in a period. `CalculateBoardCommissions` pays them at the rates of one plan structure. Each cycle names the board plan it came from. The worker refuses the whole request when one came from another.
+
+**Usage:**
+```go
+// structures is the RunSet that ForRun returned.
+saved, ok := structures.Resolved().Get(salesBoardID)
+if !ok {
+	return fmt.Errorf("the run has no plan structure %s", salesBoardID)
+}
+start, end := periods.Bounds(asOf) // periods is the plan's *period.Sequence
+cycles, err := boards.SavedCycles(ctx, saved.SavedID.String(), start, end) // boards is a *networkengine.BoardWriter
+if err != nil {
+	return err
+}
+result, err := client.CalculateBoardCommissions(ctx, structures.Resolved(), salesBoardID,
+	networkengine.CalculateBoardCommissionsRequest{CycleEvents: cycles})
+if err != nil {
+	return err
+}
+return savePay(result) // the caller's own step
+```
+
+**Notes:**
+- `SavedCycles` refuses a period that has not ended, with the code `period_not_ended`. It does not wait for the payout lag.
+- Take the board plan's ID from the run's set, as above. With another board plan's ID, the cycles can come back empty. The worker then pays nobody and reports no error.
+- Send all of a period's cycles in one request. Leave `PeriodCycleCounts` empty. `max_cycles_per_period` counts the cycles in the request. Two requests can pay a member past it, with no error.
+- The worker does not check eligibility for a cycle. A member who fails the plan's eligibility rules is still paid. MLM-1271 has that.
+- `SavedCycles` refuses a board plan whose stored rows are not level with its events. Call `BoardWriter.Load`, then read again. When `Load` returns a `*RejectionPendingError`, call `Reject` first.
+- A `CycleOne` that is sent again saves an extra cycle. `SavedCycles` returns it like any other, and a request ID does not stop it. MLM-1326 has to decide what happens then, before anything pays people from these cycles.
+- When two plan structures link to one board plan, pay each of them with the same cycles.
+- The worker has to hold the plan. It does not have to hold the board plan.
+- `ResultFromBoardCycleEarning` turns an earning into a row that the run store saves.
+- Nothing pays a board plan from a command yet.
+- Related: UC-NET-050, UC-NET-053, UC-NET-056.

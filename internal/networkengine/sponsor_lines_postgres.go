@@ -58,6 +58,7 @@ func (s *postgresSponsorRows) recordedSponsors(ctx context.Context, people []str
 
 // A person can have several rows. The last placement that was not rejected counts.
 // A root's sponsor is not somebody above them, so it reads as none.
+// The known people stay a subquery. A generic plan compares an array one entry at a time.
 const (
 	latestSponsorRowSQL = `SELECT CASE WHEN n.depth > 0 THEN n.sponsor_id END AS sponsor_id, n.removed_at IS NULL AS in_tree
 		 FROM tree_nodes AS n
@@ -72,7 +73,7 @@ const (
 		   SELECT c.sponsor_id, r.sponsor_id, r.in_tree
 		   FROM climb AS c
 		   CROSS JOIN LATERAL (` + latestSponsorRowSQL + `c.sponsor_id` + latestSponsorRowOrderSQL + `) AS r
-		   WHERE c.sponsor_id <> ALL ($3::text[]::uuid[])
+		   WHERE c.sponsor_id NOT IN (SELECT unnest($3::text[]::uuid[]))
 		 )
 		 SELECT user_id::text, COALESCE(sponsor_id::text, ''), in_tree FROM climb`
 )

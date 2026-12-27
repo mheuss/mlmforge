@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use network_engine::board_plan::{BoardPlanEngine, BoardSet};
+use network_engine::board_plan::{BoardPlanEngine, BoardSet, CycleEvent, CycledMemberOutcome};
 use network_engine::commission::{CalculationError, calculate_board_commissions};
 use network_engine::config::board_plan::BoardPlanConfig;
 use network_engine::config::{
@@ -584,12 +584,23 @@ pub(crate) fn handle_board_calculate_commissions(
 ) -> Response {
     // Config comes from the loaded plan, never from request params (HEU-603).
     //
-    // Do not require the held board. Events can be replayed after it dissolves.
-    // Nothing checks that this structure made them (HEU-614).
+    // Do not require the held board. A cycle can be paid after its board is gone.
     let plan = match require_plan(state, &request.id) {
         Ok(p) => p,
         Err(resp) => return resp,
     };
+
+    /// One cycle to pay, and the structure that made it.
+    #[derive(serde::Deserialize)]
+    struct PaidCycle {
+        structure_id: String,
+        // Keep these fields written out. With serde flatten, a bad value's error loses its field name.
+        board_id: Uuid,
+        cycled_member: Uuid,
+        new_boards: Vec<Uuid>,
+        re_entry_board: Option<Uuid>,
+        cycled_member_outcome: CycledMemberOutcome,
+    }
 
     #[derive(serde::Deserialize)]
     struct Params {
@@ -600,7 +611,7 @@ pub(crate) fn handle_board_calculate_commissions(
         // cycle_events is a caller bug, and on a money path a loud
         // INVALID_PARAMS beats silently paying zero.
         #[serde(deserialize_with = "null_as_empty")]
-        cycle_events: Vec<network_engine::board_plan::CycleEvent>,
+        cycle_events: Vec<PaidCycle>,
         // Optional *and* null-tolerant: absent and null both mean "no prior
         // counts", which is every first period.
         #[serde(default, deserialize_with = "null_as_empty")]
@@ -611,6 +622,26 @@ pub(crate) fn handle_board_calculate_commissions(
         Ok(p) => p,
         Err(e) => return Response::error(request.id.clone(), "INVALID_PARAMS", e),
     };
+    let mut events = Vec::with_capacity(params.cycle_events.len());
+    for (i, cycle) in params.cycle_events.into_iter().enumerate() {
+        if cycle.structure_id != params.structure {
+            return Response::error(
+                request.id.clone(),
+                "CYCLE_STRUCTURE_MISMATCH",
+                format!(
+                    "cycle_events[{i}] has structure_id '{}'; the request's structure is '{}'",
+                    cycle.structure_id, params.structure
+                ),
+            );
+        }
+        events.push(CycleEvent {
+            board_id: cycle.board_id,
+            cycled_member: cycle.cycled_member,
+            new_boards: cycle.new_boards,
+            re_entry_board: cycle.re_entry_board,
+            cycled_member_outcome: cycle.cycled_member_outcome,
+        });
+    }
     if let Err(resp) = refuse_unusable(state, &params.structure, &request.id) {
         return resp;
     }
@@ -631,7 +662,7 @@ pub(crate) fn handle_board_calculate_commissions(
     };
 
     let result = calculate_board_commissions(
-        &params.cycle_events,
+        &events,
         &params.period_cycle_counts,
         &structure.board_cycling,
         minor_units,
@@ -643,6 +674,7 @@ pub(crate) fn handle_board_calculate_commissions(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::UnusableTree;
 
     fn state_with_base_currency(code: &str) -> WorkerState {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
@@ -692,7 +724,7 @@ mod tests {
     #[test]
     fn calculate_refuses_an_event_without_an_outcome() {
         let request: Request = serde_json::from_str(
-            r#"{"id":"bp-2","op":"board_calculate_commissions","params":{"structure":"BoardTest","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{"board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-000000000001","new_boards":[],"re_entry_board":null}],"period_cycle_counts":{}}}"#,
+            r#"{"id":"bp-2","op":"board_calculate_commissions","params":{"structure":"BoardTest","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{"structure_id":"BoardTest","board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-000000000001","new_boards":[],"re_entry_board":null}],"period_cycle_counts":{}}}"#,
         )
         .unwrap();
 
@@ -705,5 +737,122 @@ mod tests {
             "{}",
             err.message
         );
+    }
+
+    /// A pay request for "BoardTest" with one cycle for each structure ID given.
+    fn pay_request(plan_structure_id: &str, structure_ids: &[serde_json::Value]) -> Request {
+        let cycles: Vec<serde_json::Value> = structure_ids
+            .iter()
+            .map(|id| {
+                serde_json::json!({
+                    "structure_id": id,
+                    "board_id": "00000000-0000-0000-0000-000000000010",
+                    "cycled_member": "00000000-0000-0000-0000-000000000001",
+                    "new_boards": [], "re_entry_board": null,
+                    "cycled_member_outcome": "finished"
+                })
+            })
+            .collect();
+        let request = serde_json::json!({
+            "id": "bp-3", "op": "board_calculate_commissions",
+            "params": {
+                "structure": "BoardTest", "plan_structure_id": plan_structure_id,
+                "cycle_events": cycles
+            }
+        });
+        serde_json::from_str(&request.to_string()).unwrap()
+    }
+
+    #[test]
+    fn a_cycle_from_another_structure_is_refused_before_the_structure_is_looked_up() {
+        const UNKNOWN: &str = "5a000000-0000-4000-8000-0000000000ff";
+        let mut state = state_with_base_currency("ZZZ");
+        state.unusable.insert(
+            "BoardTest".to_string(),
+            UnusableTree {
+                phase: None,
+                event_id: None,
+                cause: "test".to_string(),
+            },
+        );
+        let refusal = |state: &WorkerState, structure_ids: &[serde_json::Value]| {
+            let resp =
+                handle_board_calculate_commissions(state, &pay_request(UNKNOWN, structure_ids));
+            assert!(resp.result.is_none());
+            let err = resp.error.expect("expected an error response");
+            (err.code, err.message)
+        };
+        let ids = ["BoardTest".into(), "Other".into(), "Third".into()];
+
+        let (code, message) = refusal(&state, &ids);
+
+        assert_eq!(code, "CYCLE_STRUCTURE_MISMATCH");
+        assert_eq!(
+            message,
+            "cycle_events[1] has structure_id 'Other'; the request's structure is 'BoardTest'"
+        );
+        assert_eq!(refusal(&state, &ids[..1]).0, "TREE_UNUSABLE");
+        state.unusable.clear();
+        assert_eq!(refusal(&state, &ids[..1]).0, "PLAN_STRUCTURE_NOT_FOUND");
+        let unreadable = [serde_json::Value::Null];
+        assert_eq!(refusal(&state, &unreadable).0, "INVALID_PARAMS");
+        assert_eq!(refusal(&WorkerState::default(), &unreadable).0, "NO_PLAN");
+    }
+
+    #[test]
+    fn calculate_refuses_a_cycle_that_names_no_structure() {
+        const BOARD: &str = "5a000000-0000-4000-8000-000000000002";
+        let state = state_with_base_currency("USD");
+        let null = pay_request(BOARD, &["Other".into(), serde_json::Value::Null]);
+        let absent = serde_json::from_str(&null_removed(&null)).unwrap();
+        for (request, want) in [
+            (null, "invalid type: null, expected a string"),
+            (absent, "missing field `structure_id`"),
+        ] {
+            let err = handle_board_calculate_commissions(&state, &request)
+                .error
+                .expect("expected an error response");
+            assert_eq!(err.code, "INVALID_PARAMS");
+            assert!(err.message.contains(want), "{}", err.message);
+        }
+    }
+
+    #[test]
+    fn calculate_names_the_field_of_a_cycle_that_it_cannot_read() {
+        let state = state_with_base_currency("USD");
+        for (field, bad) in [
+            ("board_id", serde_json::json!("nope")),
+            ("cycled_member", serde_json::json!("nope")),
+            ("new_boards", serde_json::Value::Null),
+            ("re_entry_board", serde_json::json!(5)),
+            ("cycled_member_outcome", serde_json::json!("lost")),
+        ] {
+            let good = pay_request(
+                "5a000000-0000-4000-8000-000000000002",
+                &["BoardTest".into()],
+            );
+            let mut params: serde_json::Value = serde_json::from_str(good.params.get()).unwrap();
+            params["cycle_events"][0][field] = bad;
+            let request = serde_json::json!({
+                "id": "bp-5", "op": "board_calculate_commissions", "params": params
+            });
+            let request: Request = serde_json::from_str(&request.to_string()).unwrap();
+
+            let err = handle_board_calculate_commissions(&state, &request)
+                .error
+                .expect("expected an error response");
+
+            assert_eq!(err.code, "INVALID_PARAMS");
+            let path = format!("cycle_events[0].{field}: ");
+            assert!(err.message.contains(&path), "{}", err.message);
+        }
+    }
+
+    /// The request without its null `structure_id`.
+    fn null_removed(request: &Request) -> String {
+        let params = request.params.get();
+        let without = params.replace(r#""structure_id":null"#, r#""unused":null"#);
+        assert_ne!(params, without);
+        format!(r#"{{"id":"bp-4","op":"board_calculate_commissions","params":{without}}}"#)
     }
 }

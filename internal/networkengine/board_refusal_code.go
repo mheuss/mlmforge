@@ -7,6 +7,7 @@ const (
 	RefusalChangeTooLarge         RefusalCode = "change_too_large"
 	RefusalLastBoard              RefusalCode = "last_board"
 	RefusalNoFullBoard            RefusalCode = "no_full_board"
+	RefusalPeriodNotEnded         RefusalCode = "period_not_ended"
 	RefusalPersonAlreadyOnBoard   RefusalCode = "person_already_on_board"
 	RefusalPersonNotInSponsorTree RefusalCode = "person_not_in_sponsor_tree"
 	RefusalPersonNotOnBoard       RefusalCode = "person_not_on_board"

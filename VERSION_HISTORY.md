@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2169 (Rust), 2873 (Go)
+**Test count:** 2173 (Rust), 2906 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -93,10 +93,12 @@
 - Go can plan a board plan's joins, leaves, compressions and dissolves from its settings. It can also cycle one full board. With `sponsor_board` seating, a returning member climbs their sponsor line to the nearest person with a seat. A joiner does the same. The people of a dissolved board are seated in the same change. The last board cannot be dissolved. A joiner needs a place in the sponsor tree. Each refused request has a code, such as `person_already_on_board` or `last_board`. A test runs the same random requests through these rules and the engine's old board ops. It requires the same boards, cycles and pay. It leaves out the returning member's climb and the seating after a dissolve. The new rules seat people differently there on purpose. (MLM-1235)
 - Go code can link a plan structure to the saved tree that serves it. `StructureLinker` makes a link and replaces one. It records who asked and why. A replaced link stays in the table. `StructureLinker` reads the tree's type from its events. `StructureResolver` finds the saved structure for each structure of a plan. It lists the ones that have no link, or whose saved structure is of a kind their type cannot use. Migration 000018 adds `structure_links`. ADR-030 records the design. (MLM-774)
 - A commission run records which saved structure served each plan structure. A rank evaluation records it too. `CreateRun`, `ReplaceRun` and `SaveResult` refuse to do a period again on another saved structure, unless the caller accepts the change. `PlanCarry` decides what a run does with volume carried on another saved structure. It needs a `keep` or `drop` choice. The run saves the volume it did not use. `NameMoves` lists each structure name that has another ID than in a run of an earlier period. It names the run it compared with, also when no name moved. Migration 000019 adds `commission_run_structures` and `rank_evaluation_structures`. (MLM-774, MLM-1348)
-- A saved streamline can be paid by plan structure ID. `StructureLinker` links a plan structure to a saved streamline as it does to a saved tree. It refuses a UUID that no saved tree or streamline has. The error names each stream it read. A plan with a board plan structure still cannot start a run. (MLM-774)
+- A saved streamline can be paid by plan structure ID. `StructureLinker` links a plan structure to a saved streamline as it does to a saved tree. It refuses a UUID that no saved structure has. The error names each stream it read. (MLM-774)
 - Board plans can be saved. `BoardWriter` records each change as an event, with the cycles it caused. A change is a join, leave, compression, dissolve or single cycle. The boards come back the same after a restart. Migration 000021 adds five tables. Plan files take `max_seats_per_person`. It can only be 1 for now. `max_cascade_depth` stops at 1,000. No command calls the writer yet. (MLM-1235, `internal/networkengine/board_writer.go`)
-- `mlmforge links` links the structures of a plan to saved trees and streamlines. `links create` makes a first link. `links replace` replaces one. It refuses when the active link is not the one the operator named. `links list` shows what each structure of a plan file links to. `links history` shows each link, who made it and why. (MLM-1328, `cmd/mlmforge/links.go`)
+- `mlmforge links` links the structures of a plan to saved structures. `links create` makes a first link. `links replace` replaces one. It refuses when the active link is not the one the operator named. `links list` shows what each structure of a plan file links to. `links history` shows each link, who made it and why. (MLM-1328, `cmd/mlmforge/links.go`)
 - `config.NewEmbeddedPipeline` checks a plan against the schema built into the binary. It needs no schema file. (MLM-1328, `internal/config/embedded_schema.go`)
+- A plan structure of type `board_plan` can link to a saved board plan, with `StructureLinker` or `mlmforge links`. A plan that has one can now start a commission run. (MLM-1235, `internal/networkengine/structure_linker.go`)
+- Go can pay a board plan from its saved cycles. `BoardWriter.SavedCycles` returns the cycles a board plan saved between two times. It refuses an end that has not passed. `period.Sequence.Bounds` gives the start and the end of a period. No command pays a board plan yet. (MLM-1235, `internal/networkengine/board_writer.go`)
 
 ### Changed
 - Doc block accuracy fixes in `error.rs` (panic documentation), `unilevel.rs` (get_node description, downline count terminology)
@@ -187,7 +189,9 @@
 
 - A bare number for `min_override` is refused with a message that names the tagged form: `min_override takes the tagged form {"type": "rate" or "currency", "value": <number>}, not a bare number`. It used to say ``missing field `type` ``. Every other input keeps its message. A refusal parsed straight from a `min_override` container reports a column one earlier. A plan the worker parses gives the same position as before. (MLM-988)
 - The Go-integration mutation procedure in `docs/development/mutation-checks.md` tests the untouched copy and records its pass count before it mutates. It stops if that copy fails or the mutant does not build. Both runs pass `-count=1`. (MLM-999)
+- `board_calculate_commissions` requires `structure_id` on each `cycle_events` entry. When one is not the request's `structure`, the whole request is refused with `CYCLE_STRUCTURE_MISMATCH` and nothing is paid. `CalculateBoardCommissionsRequest.CycleEvents` takes `SavedBoardCycle`. The protocol number stays 33. Rebuild the worker. (MLM-1235)
 - `StructureLinker` refuses to link a plan structure to a saved structure of a kind its type cannot use. `LinkRequest` has a new field, `PlanType`. The link used to be stored. The resolver then refused it. (MLM-1328)
+- With `sponsor_board` seating and re-entry on, a board change of more than 100 cycles reads sponsor lines in batches. `networkengine.SeatChooser` is no longer exported. (MLM-1235)
 
 ### Fixed
 - `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. This holds for every command except `__complete`, cobra's hidden command for shell completion. (`cmd/mlmforge/argguard.go`)
@@ -242,6 +246,7 @@
 - One person missing from one tree no longer makes the whole rank run fail. A rank above the lowest can name a tree. A person who is not in that tree does not meet the rank. They get the highest rank they do meet. Everyone else is ranked as usual. The run could fail with `EVALUATION_ERROR`. When it did, nobody got a rank. (MLM-1338)
 - Plan error paths escape map keys as RFC 6901 says. `~` becomes `~0` and `/` becomes `~1`. A rank named `Gold/Silver` used to read as two path segments. This covers schema, YAML and rule errors, and the minor-units checks. (MLM-976)
 - A map key refused by the plan schema, such as a level `x1` in a rate table, names the table that holds it. Its path used to be empty. A key in two tables gives one error for each. The walk that finds them follows only where the validator reports an error. (MLM-1339)
+- Two structures can no longer be saved with one ID. Two people could create a tree and a streamline at the same moment with the same ID. When the first one's lock connection dropped after its check, both were saved. Now the first save claims the ID. A create of another kind gets `structure_id_in_use` and saves nothing. Migration 000022 claims the IDs of saved structures. It fails when two of them already share one. ADR-021 in `DEVELOPMENT.md` has the recovery steps. (MLM-1346)
 
 ### Removed
 - `TreeLoader`, `NewTreeLoader`, `LoadTree`, `WithMatrixParams` and `TreeLoadIncompleteError`. Every tree load has built from the event stream since HEU-297, so the adjacency replay ran on no production path. Preflight stays and runs inside `TreeWriter.Load`. (HEU-912)

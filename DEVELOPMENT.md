@@ -302,7 +302,7 @@ Full document: [`content/design-rationale/015-compensation-plan-schema-and-wire-
 
 Full document: [`content/design-rationale/016-eventstore-design.md`](content/design-rationale/016-eventstore-design.md)
 
-**Summary:** A single EventStore in Platform handles both event sourcing (Network Engine) and domain events (all contexts). JSON envelope with `json.RawMessage` payload. Streams named `{category}-{id}` for efficient cross-stream queries. Optimistic concurrency via expected version parameter. PostgreSQL implementation uses pgx v5 with JSONB. In-memory implementation for testing.
+**Summary:** A single EventStore in Platform handles both event sourcing (Network Engine) and domain events (all contexts). JSON envelope with `json.RawMessage` payload. Streams named `{category}-{id}` for efficient cross-stream queries. Optimistic concurrency via expected version parameter. PostgreSQL implementation uses pgx v5 with JSONB. In-memory implementation for testing. An event can carry a claim key. Only one stream may own a key (MLM-1346).
 
 ### ADR-017: Commission Calculation Architecture
 
@@ -349,6 +349,72 @@ Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events a
 Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events are the source of truth. The engine and five tables are projections of them. The tables are `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles`. Migration 000021 adds them. A board plan's writer calls the engine itself. It has no consumer.
 
 **Rolling back migration 000021 makes every changed board plan unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed board plan back. Its writer then refuses to load it, change it or reject its last event.
+
+Amended 2026-12-26 by MLM-1346: one ID belongs to one tree, streamline or board plan. The first event of each claims its ID in the `event_claims` table. The claim commits with the event. The database refuses a second claim. So the rule holds even when a writer has lost its lock. A create of another kind that loses answers `structure_id_in_use` and saves nothing. When both creates are the same kind, the second save gets the concurrency error and stores nothing. That has not changed.
+
+Migration 000022 adds the table and claims the ID of every structure already saved. It fails when two saved structures share an ID. The tables stay as they were. The migration record is left dirty at 22. To recover:
+
+1. List the shared IDs. The error names only one of them.
+
+   ```sql
+   SELECT lower(structure_id) AS structure_id, string_agg(stream, ', ' ORDER BY stream) AS streams
+   FROM (
+       SELECT stream, substring(stream FROM
+           '^(?:tree|streamline|board)-([[:xdigit:]]{8}(?:-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12})$') AS structure_id
+       FROM events
+       WHERE version = 1
+   ) AS first_events
+   WHERE structure_id IS NOT NULL
+   GROUP BY 1
+   HAVING count(*) > 1;
+   ```
+
+2. Decide which structure keeps each ID. No command removes the other one. Someone has to delete it by hand. Take a backup first. Delete in one transaction.
+
+   **Delete events by the exact stream name, never by the ID. Both structures have the same ID.**
+
+   A tree also has a `refusal-<id>` stream. A streamline also has a `streamline_refusal-<id>` stream. Delete those events with the structure's own.
+
+   | Kind | Tables that hold its rows |
+   |---|---|
+   | Tree | `tree_nodes`, `holding_tank`, `tree_projections`, `case_entries`, `cases` |
+   | Streamline | `streamlines`, `streamline_streams`, `streamline_seats`, `streamline_members` |
+   | Board plan | `board_plans`, `boards`, `board_seats`, `board_members`, `board_cycles` |
+
+   - Before you choose, look for the ID in `structure_links.saved_structure_id`, `board_plans.sponsor_tree_id` and `cases.tree_id`. A plan, a board plan or an open case can depend on the structure you delete.
+   - Delete a tree's `case_entries` before its `cases`. An entry finds its case by `case_id`.
+   - Before you delete the events in `tree-<id>` and `refusal-<id>`, delete the rows in `event_deliveries_parked` and `case_events` that have their `event_id`. A parked event that is gone fails on every later delivery run.
+   - Delete the ID's rows in `tree_snapshots` and `tree_snapshot_attempts` too. Both tables find a row by the ID alone. The structure that stays then loads from its events.
+   - Keep the rows in `commission_run_structures` and `rank_evaluation_structures`. They record past runs.
+3. Run `mlmforge migrate reset-dirty`. It sets the record to 21, clean.
+4. Run `mlmforge migrate up`.
+
+The migration waits for open saves. New saves wait behind it. To limit that wait, set `lock_timeout`, for example `PGOPTIONS='-c lock_timeout=5s' mlmforge migrate up`. `PGOPTIONS` is ignored when the database URL has an `options` parameter. Then add `lock_timeout=5s` to the URL as its own parameter. When the time runs out, the command prints `canceling statement due to lock timeout`. It adds no table. Run `mlmforge migrate version` to see the record. If it reads 22, dirty, run steps 3 and 4 to try again. If it is clean, run step 4.
+
+**Stop every binary built before this change. Then migrate. Then start the new one.**
+
+An old binary saves no claim. A new binary cannot create a structure until the migration has run. This query lists the saved structures that have no claim. After a deploy in that order it returns no rows.
+
+```sql
+SELECT claim_key, stream
+FROM (
+    SELECT 'structure:' || lower(substring(stream FROM position('-' IN stream) + 1)) AS claim_key, stream
+    FROM events
+    WHERE version = 1
+      AND stream ~ '^(tree|streamline|board)-[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$'
+) AS saved
+WHERE NOT EXISTS (
+    SELECT 1 FROM event_claims AS c WHERE c.claim_key = saved.claim_key AND c.stream = saved.stream
+);
+```
+
+If it returns rows, look for an old binary that is still running, and stop it. Then put `INSERT INTO event_claims (claim_key, stream)` above the query and run it again. That saves the missing claims. If it fails on a duplicate key, run the query in step 1. If it lists the ID, two saved structures share it. Follow step 2 and delete the claim of the structure you removed. If it does not list the ID, the claim that holds the key is wrong or left over. Delete that claim. In both cases, run the insert again afterward.
+
+Stop the new binary before you roll back migration 000022. The rollback drops the claims. Applying the migration again claims the saved IDs again. It fails if two structures share one by then.
+
+**After migration 000022, deleting a structure's events by hand means deleting its `event_claims` row too.**
+
+Until that row is gone, no other kind of structure can use the ID. Find the row by its `stream`, not by its key. Another structure can hold the key.
 
 **Context:** Tree topology lives in the Rust engine's in-memory arena at runtime. The engine is ephemeral. Without persistence, tree state is lost on restart and invisible to reporting tools.
 
@@ -611,7 +677,6 @@ Built now:
 - Results and carried volume are keyed by plan structure ID. A rename changes neither.
 - Volume carried on another saved structure needs a choice, `keep` or `drop`. The run saves the choice and the volume it did not use.
 - Only the resolver may build a set. A test fails when another non-test file names the set's constructor or its field.
-- A plan with a board plan structure cannot start a run yet. The linker reads trees and streamlines.
 - Nothing can tell that a link names the wrong saved structure of the right kind. The stored person and reason are the record of who chose it.
 - `mlmforge links` makes, replaces and shows links (MLM-1328). It takes a plan structure by its ID, and never by its name. No API makes a link yet.
 - **Rolling back migration 000018 deletes every link and its history.** Someone has to make the links again before a plan can pay.

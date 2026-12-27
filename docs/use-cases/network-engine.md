@@ -2146,7 +2146,7 @@ return savePay(result) // the caller's own step
 - Take the board plan's ID from the run's set, as above. With another board plan's ID, the cycles can come back empty. The worker then pays nobody and reports no error.
 - Send all of a period's cycles in one request. Leave `PeriodCycleCounts` empty. `max_cycles_per_period` counts the cycles in the request. Two requests can pay a member past it, with no error.
 - The worker does not check eligibility for a cycle. A member who fails the plan's eligibility rules is still paid. MLM-1271 has that.
-- `SavedCycles` refuses a board plan whose stored rows are not level with its events. Call `BoardWriter.Load`, then read again.
+- `SavedCycles` refuses a board plan whose stored rows are not level with its events. Call `BoardWriter.Load`, then read again. When `Load` returns a `*RejectionPendingError`, call `Reject` first.
 - A `CycleOne` that is sent again saves an extra cycle. `SavedCycles` returns it like any other, and a request ID does not stop it. MLM-1326 has to decide what happens then, before anything pays people from these cycles.
 - When two plan structures link to one board plan, pay each of them with the same cycles.
 - The worker has to hold the plan. It does not have to hold the board plan.

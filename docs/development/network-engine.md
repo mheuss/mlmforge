@@ -1567,7 +1567,7 @@ A refusal carries its code from where the policy or the planner makes it. An eng
 - No refusal is saved.
 - `Reject` accepts a last event that cannot be read, or that the engine refuses.
 - Known limit: `Reject` refuses an event that only the tables refuse. Every load and write of that board plan then fails, and no `BoardWriter` call clears it. The engine lets one person sit on two boards, so an event that seats someone on a second board can cause this. A join like that fails in the tables. Any other change like that is stored, and the next load refuses the rows. The planner makes neither.
-- With `sponsor_board` seating, a change reads the sponsor lines of its first 100 returning people one at a time. It reads the top two rows of every board in one call (`prepareReturns`) after 100 cycles. It does so again each time that number doubles. The people in those rows return next. Every read of the sponsor tree also sends each ID read so far. Many small reads therefore cost more than a few large ones.
+- With `sponsor_board` seating, a change reads the sponsor lines of its first 100 returning people one at a time. It reads the top two rows of every board in one call (`prepareReturns`) after 100 cycles. It does so again each time that number doubles. Those people are the likeliest to return next. Every read of the sponsor tree also sends each ID read so far. Many small reads therefore cost more than a few large ones.
 - A person whose recorded sponsor has no row in the sponsor tree has an empty sponsor line. A change that reads that line still goes ahead. `Warnings` then names the person, the sponsor and the tree. With `bottom` seating, only a joiner's own sponsor is checked. With `sponsor_board` seating, so is the sponsor of each person whose line was climbed.
 
 Five tables hold what a board plan looks like now: `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles` (migration 000021).
@@ -1586,7 +1586,7 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 `BoardWriter.SavedCycles` returns the cycles a board plan saved between two times, in the order they happened. `period.Sequence.Bounds` gives the two times for a period, both at midnight UTC. `CalculateBoardCommissions` takes the cycles as they are. UC-NET-058 has the calls.
 
 - A cycle belongs to the period that holds its `cycled_at`. That is the time of the change that caused it. A period holds its start and not its end.
-- The read takes the board plan's lock. It refuses when the stored rows are not level with the events, because a cycle could be missing. `Load` brings them level.
+- The read takes the board plan's lock. It refuses when the stored rows are not level with the events, because a cycle could be missing. `Load` brings them level. When `Load` returns a `*RejectionPendingError`, call `Reject` first.
 - **Take the board plan's ID from the run's set, with `Resolved().Get`.** A link can be replaced. The old board plan may have no cycles in the period. Then the request is empty, the worker accepts it, and nobody is paid.
 - **Send all of a period's cycles in one request.** `max_cycles_per_period` counts the cycles in the request, and what `period_cycle_counts` adds. Two requests that each hold part of a period can pay a member past that limit, with no error.
 - **Leave `PeriodCycleCounts` empty when one request holds the whole period.** Counts from an earlier period can make the worker pay too little, with no error.

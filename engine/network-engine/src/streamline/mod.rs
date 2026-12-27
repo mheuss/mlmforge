@@ -1,7 +1,6 @@
 //! Streamline structure: several streams, each one line of people.
 //!
-//! The engine applies the steps it is given. It does not choose a stream for
-//! anyone or decide what a rank change does.
+//! The engine applies the steps it is given.
 
 pub mod change;
 pub mod engine;

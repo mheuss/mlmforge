@@ -87,8 +87,6 @@ pub struct StreamConfig {
     /// gives a gold distributor 1 + 2 = 3 additional streams. Absolute
     /// gives 2.
     ///
-    /// Nothing reads these values yet.
-    ///
     /// Decide when the rank-to-total resolver is built, driven by a real
     /// plan. Do not assume either reading before then. See HEU-558.
     #[serde(rename = "additional_per_rank")]

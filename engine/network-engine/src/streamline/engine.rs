@@ -904,7 +904,6 @@ mod tests {
 
     #[test]
     fn validate_restored_rejects_an_empty_user_streams_entry() {
-        // An empty entry would count as membership for a user no tree holds.
         let mut engine = seeded_streamline();
         engine.user_streams.insert(test_uuid(5), vec![]);
 
@@ -1525,7 +1524,6 @@ mod tests {
     #[test]
     fn validate_restored_rejects_a_sponsor_link_to_someone_below() {
         let mut json = serde_json::to_value(chain_of(&[(2, 1), (3, 2), (4, 3)])).unwrap();
-        // Slot 3 sponsors slot 2, and slot 0 sponsors slot 3.
         let nodes = &mut json["streams"]["1"]["tree"]["arena"]["nodes"];
         nodes[2]["sponsor"] = serde_json::json!(3);
         nodes[3]["sponsor"] = serde_json::json!(0);

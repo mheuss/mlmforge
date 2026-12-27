@@ -1873,10 +1873,10 @@ below the top in at most one stream. Every key and value in `true_sponsors` is a
 member. Nobody is their own true sponsor. The record holds no cycle. No
 `stream_owners` entry is empty or keyed by the nil id. No empty stream lacks an
 owner. A stream's bottom has no children (MLM-1265, MLM-1296). No member has two
-children in one stream, so every stream is a chain (MLM-1294). Each
+children in one stream. So every stream is a chain (MLM-1294). Each
 `user_streams` and `stream_owners` list strictly ascends. A member's
 below-the-top seat is the first entry in their `user_streams` list. No frozen
-stream lacks an owner (MLM-1301). The next stream ID is not 0, and no stream has
+stream lacks an owner (MLM-1301). The next stream ID is not 0. No stream has
 ID 0. A snapshot with a `config` key is refused while it is read (MLM-1234).
 
 Restore does not check three streamline rules that Go keeps. They are a true
@@ -1884,8 +1884,8 @@ sponsor's place above their recruit, one join order that fits every stream, and
 no frozen stream under `no_effect`. "Streamline Rules Live In Go" names the test
 for them.
 
-Two of the checks were placement rules, not shape, and Go owns those now
-(MLM-1234). No series of joins and removals could build a structure that broke
+Two of the checks were placement rules rather than shape rules. Go owns those
+now (MLM-1234). No series of joins and removals could build a structure that broke
 the sponsor rule or the join order rule. So restore took one as damage. The
 frozen check needed a setting the engine no longer holds. Design rationale 014
 has the full table.

@@ -1,4 +1,4 @@
-//! Random operations over trees and streamlines, shared by property tests.
+//! Random operations over trees and streamlines.
 
 use network_engine::streamline::StreamlineEngine;
 use network_engine::streamline::change::StreamStep;

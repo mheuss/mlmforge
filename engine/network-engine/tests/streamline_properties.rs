@@ -82,7 +82,6 @@ proptest! {
                 "stream {} in list_streams but not accessible", s.id);
         }
 
-        // Every owner that is set should be a member.
         for oid in &all_owner_ids {
             if !oid.is_nil() {
                 assert!(engine.contains_member(*oid),

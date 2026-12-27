@@ -125,7 +125,7 @@ Active-leg tiers count a person's eligible true recruits across every stream. Th
 
 ### Future Settings
 
-Each of these three decisions is made in one place, so a plan setting can choose another answer later. None is a setting yet. Go makes the first two. "Streamline Rules Live In Go" in `docs/development/network-engine.md` names their code. The engine counts active legs, in `active_leg_counts` in `commission/streamline.rs`.
+Each of these three decisions is made in one place. A plan setting can then choose another answer later. None is a setting yet. Go makes the first two. "Streamline Rules Live In Go" in `docs/development/network-engine.md` names their code. The engine counts active legs, in `active_leg_counts` in `commission/streamline.rs`.
 
 | Decision | Built | Other options |
 |---|---|---|
@@ -141,7 +141,7 @@ The engine used to decide. Restore then checked three rules that it no longer ch
 
 | Rule | Why restore checked it | What keeps it now |
 |---|---|---|
-| One join order fits every stream at once | No series of joins and removals could build a structure that broke it, so restore took it as damage | A join goes at the end of a stream and names a current member. A leaver's recruits go to the leaver's own sponsor |
+| One join order fits every stream at once | No series of joins and removals could build a structure that broke it. So restore took it as damage | A join goes at the end of a stream and names a current member. A leaver's recruits go to the leaver's own sponsor |
 | A true sponsor sits above their recruit in every stream that holds both | The same reason | The same two rules |
 | When `freeze_on_demotion` is `no_effect`, no stream is frozen | The engine held the setting | An allowance change plans no freeze under `no_effect` |
 

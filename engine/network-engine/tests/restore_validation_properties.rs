@@ -300,7 +300,7 @@ proptest! {
     }
 }
 
-/// Names each shape restore has to check that the last change set led to.
+/// Names each shape that the last change set led to.
 fn restore_shapes(
     engine: &StreamlineEngine,
     seats_of_leaver: usize,

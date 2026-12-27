@@ -67,7 +67,7 @@ That inversion is deliberate and is not a concession. A reader meeting it will a
 
 ## What We Considered
 
-Clear the edge to `None`. Smaller in the arena and larger everywhere else. It would have made an unreachable error path in the streamline removal of the time reachable. It also widens what a null sponsor means on the wire. Today it means the node is the root. It would also mean the sponsor left. A caller reading null as "this is the root" would be silently wrong on any tree that has had a removal. That costs a protocol move.
+Clear the edge to `None`. Smaller in the arena and larger everywhere else. The streamline removal of that time had an unreachable error path. This option would have made it reachable. It also widens what a null sponsor means on the wire. Today it means the node is the root. It would also mean the sponsor left. A caller reading null as "this is the root" would be silently wrong on any tree that has had a removal. That costs a protocol move.
 
 Keep the edge and mark it. The only option that loses nothing: the sponsor tree would record that the recruiter left without crediting anyone else. It is a schema change on `Node`, which is why it was not taken.
 

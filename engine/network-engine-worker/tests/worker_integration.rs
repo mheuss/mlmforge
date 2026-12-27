@@ -5187,31 +5187,6 @@ fn evaluate_ranks_with_held_structure(create: serde_json::Value) -> serde_json::
 #[test]
 fn evaluate_ranks_refuses_a_held_board_plan_as_unsupported() {
     let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
-        "id": "bp", "op": "create_board_plan",
-        "params": {
-            "structure": "held", "width": 2, "height": 2,
-            "config": {
-                "cycle_commission": 500.0, "re_entry_enabled": true,
-                "re_entry_position": "bottom", "max_cycles_per_period": 4,
-                "max_cascade_depth": 10, "stall_threshold_periods": 3,
-                "inactive_compression": false
-            },
-            "timestamp": 0
-        }
-    }));
-    assert_eq!(parsed["ok"], false, "got: {}", parsed);
-    assert_eq!(parsed["error"]["code"], "UNSUPPORTED_OP", "got: {}", parsed);
-    assert_eq!(
-        parsed["error"]["message"],
-        "rank ladder references structure 'Test', held as 'held', a board plan structure, which rank evaluation does not support",
-        "got: {}",
-        parsed
-    );
-}
-
-#[test]
-fn evaluate_ranks_refuses_a_held_board_with_no_settings_as_unsupported() {
-    let parsed = evaluate_ranks_with_held_structure(serde_json::json!({
         "id": "bs", "op": "create_board_plan",
         "params": {
             "structure": "held", "width": 2, "height": 2,
@@ -5290,13 +5265,7 @@ fn navigation_on_a_board_plan_names_its_type() {
             "id": "bp", "op": "create_board_plan",
             "params": {
                 "structure": "Held", "width": 2, "height": 2,
-                "config": {
-                    "cycle_commission": 500.0, "re_entry_enabled": true,
-                    "re_entry_position": "bottom", "max_cycles_per_period": 4,
-                    "max_cascade_depth": 10, "stall_threshold_periods": 3,
-                    "inactive_compression": false
-                },
-                "timestamp": 0
+                "first_board_id": BP_FULL, "timestamp": 0
             }
         }),
         "operation not supported for board plan structures",
@@ -7074,14 +7043,16 @@ fn restore_rejects_a_matrix_slot_vector_of_the_wrong_width() {
     worker.wait().unwrap();
 }
 
-/// Board ids in `BP_PENDING_SNAPSHOT`.
+/// Board IDs in `BP_SNAPSHOT`.
 const BP_FULL: &str = "aaaaaaaa-0000-0000-0000-000000000001";
 const BP_OPEN: &str = "aaaaaaaa-0000-0000-0000-000000000002";
 
-/// A 2x1 SponsorBoard engine at cascade bound 1. Board `BP_FULL` is full. Its
-/// root is sponsored by the root of board `BP_OPEN`, which has one opening.
-const BP_PENDING_SNAPSHOT: &str = r#"{
-    "width": 2, "height": 1, "total_positions": 3,
+/// A third board ID, in no snapshot constant.
+const BP_LAST: &str = "aaaaaaaa-0000-0000-0000-000000000003";
+
+/// Two 2x1 boards. `BP_FULL` is full. `BP_OPEN` has one open position.
+const BP_SNAPSHOT: &str = r#"{
+    "width": 2, "height": 1, "next_board_seq": 3,
     "boards": {
         "aaaaaaaa-0000-0000-0000-000000000001": {
             "id": "aaaaaaaa-0000-0000-0000-000000000001",
@@ -7103,57 +7074,70 @@ const BP_PENDING_SNAPSHOT: &str = r#"{
         }
     },
     "member_boards": {
-        "cccccccc-0000-0000-0000-000000000001": "aaaaaaaa-0000-0000-0000-000000000001",
-        "cccccccc-0000-0000-0000-000000000002": "aaaaaaaa-0000-0000-0000-000000000001",
-        "cccccccc-0000-0000-0000-000000000003": "aaaaaaaa-0000-0000-0000-000000000001",
-        "cccccccc-0000-0000-0000-000000000004": "aaaaaaaa-0000-0000-0000-000000000002",
-        "cccccccc-0000-0000-0000-000000000005": "aaaaaaaa-0000-0000-0000-000000000002"
-    },
-    "sponsor_map": {
-        "cccccccc-0000-0000-0000-000000000001": "cccccccc-0000-0000-0000-000000000004",
-        "cccccccc-0000-0000-0000-000000000002": "cccccccc-0000-0000-0000-000000000001",
-        "cccccccc-0000-0000-0000-000000000003": "cccccccc-0000-0000-0000-000000000001",
-        "cccccccc-0000-0000-0000-000000000004": "cccccccc-0000-0000-0000-000000000004",
-        "cccccccc-0000-0000-0000-000000000005": "cccccccc-0000-0000-0000-000000000004"
-    },
-    "displaced_members": [],
-    "next_board_seq": 3,
-    "config": {
-        "cycle_commission": 500.0, "re_entry_enabled": true,
-        "re_entry_position": "sponsor_board", "max_cycles_per_period": 4,
-        "max_cascade_depth": 1, "stall_threshold_periods": 3,
-        "inactive_compression": false
+        "cccccccc-0000-0000-0000-000000000001": ["aaaaaaaa-0000-0000-0000-000000000001"],
+        "cccccccc-0000-0000-0000-000000000002": ["aaaaaaaa-0000-0000-0000-000000000001"],
+        "cccccccc-0000-0000-0000-000000000003": ["aaaaaaaa-0000-0000-0000-000000000001"],
+        "cccccccc-0000-0000-0000-000000000004": ["aaaaaaaa-0000-0000-0000-000000000002"],
+        "cccccccc-0000-0000-0000-000000000005": ["aaaaaaaa-0000-0000-0000-000000000002"]
     }
 }"#;
+
+/// Creates a 2x1 board plan whose first board is `BP_FULL`, then applies `steps` to it.
+fn create_board_plan(worker: &mut std::process::Child, name: &str, steps: serde_json::Value) {
+    for (op, params) in [
+        (
+            "create_board_plan",
+            serde_json::json!({
+                "structure": name, "width": 2, "height": 1,
+                "first_board_id": BP_FULL, "timestamp": 0
+            }),
+        ),
+        (
+            "apply_board_change",
+            serde_json::json!({
+                "structure": name, "steps": steps, "changed_at": 5, "event_id": "e-1"
+            }),
+        ),
+    ] {
+        let req = serde_json::json!({"id": "bp", "op": op, "params": params});
+        let resp = common::send_receive(worker, &req.to_string());
+        assert!(resp.contains(r#""ok":true"#), "{op} failed: {resp}");
+    }
+}
+
+fn seat_step(board: &str, user: &str, position: u32) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "seat", "board_id": board, "user_id": user, "position": position
+    })
+}
+
+fn board_plan_state(worker: &mut std::process::Child, name: &str) -> serde_json::Value {
+    let req = serde_json::json!({
+        "id": "gbp", "op": "get_board_plan", "params": {"structure": name}
+    });
+    query(worker, &req.to_string())
+}
 
 #[test]
 fn restore_keeps_a_full_board_full() {
     let mut worker = common::spawn_worker();
-    let data: serde_json::Value = serde_json::from_str(BP_PENDING_SNAPSHOT).unwrap();
-    restore_expecting_success(&mut worker, "BpPending", "board_plan", data);
+    let data: serde_json::Value = serde_json::from_str(BP_SNAPSHOT).unwrap();
+    restore_expecting_success(&mut worker, "BpFull", "board_plan", data);
 
-    let board = query(
-        &mut worker,
-        &format!(
-            r#"{{"id":"bs","op":"board_get_state","params":{{"structure":"BpPending","board_id":"{}"}}}}"#,
-            BP_FULL
-        ),
-    );
+    let state = board_plan_state(&mut worker, "BpFull");
 
     assert_eq!(
-        board["positions"],
-        serde_json::json!([
-            "cccccccc-0000-0000-0000-000000000001",
-            "cccccccc-0000-0000-0000-000000000002",
-            "cccccccc-0000-0000-0000-000000000003"
-        ]),
-        "restore should not cycle a full board: {}",
-        board
-    );
-    assert_eq!(
-        board["seq"], 1,
-        "board_get_state should report seq: {}",
-        board
+        state["boards"][0],
+        serde_json::json!({
+            "board_id": BP_FULL, "seq": 1, "parent_board_id": null,
+            "created_at": 1, "last_activity_at": 1,
+            "user_ids": [
+                "cccccccc-0000-0000-0000-000000000001",
+                "cccccccc-0000-0000-0000-000000000002",
+                "cccccccc-0000-0000-0000-000000000003"
+            ]
+        }),
+        "{state}"
     );
 
     drop(worker.stdin.take());
@@ -7163,7 +7147,7 @@ fn restore_keeps_a_full_board_full() {
 #[test]
 fn restore_rejects_a_repeated_board_seq() {
     let mut worker = common::spawn_worker();
-    let mut data: serde_json::Value = serde_json::from_str(BP_PENDING_SNAPSHOT).unwrap();
+    let mut data: serde_json::Value = serde_json::from_str(BP_SNAPSHOT).unwrap();
     data["boards"][BP_OPEN]["seq"] = serde_json::json!(1);
 
     let resp = restore_under(&mut worker, "BpSeq", "board_plan", data);
@@ -7175,133 +7159,24 @@ fn restore_rejects_a_repeated_board_seq() {
 }
 
 #[test]
-fn board_dissolve_refuses_a_full_board() {
-    let mut worker = common::spawn_worker();
-    let data: serde_json::Value = serde_json::from_str(BP_PENDING_SNAPSHOT).unwrap();
-    restore_expecting_success(&mut worker, "BpFull", "board_plan", data);
-    let before = take_snapshot_data(&mut worker, "BpFull");
-
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"bd","op":"board_dissolve","params":{{"structure":"BpFull","board_id":"{}","timestamp":10}}}}"#,
-            BP_FULL
-        ),
-    );
-
-    assert!(
-        resp.contains(r#""ok":false"#)
-            && resp.contains("BOARD_FULL")
-            && resp.contains("has 3 of 3 positions filled"),
-        "expected BOARD_FULL with the counts it read, got: {}",
-        resp
-    );
-    assert_eq!(
-        take_snapshot_data(&mut worker, "BpFull"),
-        before,
-        "take_snapshot differs after a refused dissolve"
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn board_dissolve_reports_the_drain_that_followed() {
-    let mut worker = common::spawn_worker();
-    let data: serde_json::Value = serde_json::from_str(BP_PENDING_SNAPSHOT).unwrap();
-    restore_expecting_success(&mut worker, "BpDrain", "board_plan", data);
-
-    let result = query(
-        &mut worker,
-        &format!(
-            r#"{{"id":"bd","op":"board_dissolve","params":{{"structure":"BpDrain","board_id":"{}","timestamp":10}}}}"#,
-            BP_OPEN
-        ),
-    );
-
-    assert_eq!(result["dissolved_board_id"], BP_OPEN);
-    assert_eq!(
-        result["displaced_members"],
-        serde_json::json!([
-            "cccccccc-0000-0000-0000-000000000004",
-            "cccccccc-0000-0000-0000-000000000005"
-        ])
-    );
-    let events = result["cycle_events"].as_array().unwrap_or_else(|| {
-        panic!(
-            "board_dissolve result has no cycle_events array: {}",
-            result
-        )
-    });
-    assert_eq!(
-        events.len(),
-        1,
-        "expected 1 cycle event, got {}: {}",
-        events.len(),
-        result
-    );
-    assert_eq!(events[0]["board_id"], BP_FULL);
-    assert_eq!(
-        events[0]["cycled_member"],
-        "cccccccc-0000-0000-0000-000000000001"
-    );
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
 fn restore_rejects_a_board_member_on_an_absent_board() {
     let mut worker = common::spawn_worker();
-    let create = serde_json::json!({
-        "id": "bp-create",
-        "op": "create_board_plan",
-        "params": {
-            "structure": "BpSnap", "width": 2, "height": 2,
-            "config": {
-                "cycle_commission": 500.0, "re_entry_enabled": true,
-                "re_entry_position": "bottom", "max_cycles_per_period": 4,
-                "max_cascade_depth": 10, "stall_threshold_periods": 3,
-                "inactive_compression": false
-            },
-            "timestamp": 0
-        }
-    });
-    let resp = common::send_receive(&mut worker, &create.to_string());
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "create_board_plan failed: {}",
-        resp
-    );
-    let add = serde_json::json!({
-        "id": "bp-add", "op": "board_add_member",
-        "params": {
-            "structure": "BpSnap",
-            "user_id": "cccccccc-0000-0000-0000-000000000001",
-            "sponsor_id": "cccccccc-0000-0000-0000-000000000001",
-            "timestamp": 1
-        }
-    });
-    let resp = common::send_receive(&mut worker, &add.to_string());
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "board_add_member failed: {}",
-        resp
+    create_board_plan(
+        &mut worker,
+        "BpSnap",
+        serde_json::json!([seat_step(BP_FULL, ROOT, 0)]),
     );
 
     let mut data = take_snapshot_data(&mut worker, "BpSnap");
-    let members = data["member_boards"]
-        .as_object_mut()
-        .expect("board plan carries member_boards");
-    let key = members.keys().next().cloned().expect("one member");
-    members.insert(
-        key,
-        serde_json::json!("dddddddd-0000-0000-0000-000000000009"),
-    );
+    data["member_boards"][ROOT] = serde_json::json!([BP_FULL, BP_OPEN]);
 
     let resp = restore_under(&mut worker, "R5", "board_plan", data);
-    assert_inconsistent(&resp, &["the engine holds no such board"]);
+    assert_inconsistent(
+        &resp,
+        &[&format!(
+            "member_boards puts {ROOT} on board {BP_OPEN}; the engine holds no such board"
+        )],
+    );
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -7310,46 +7185,14 @@ fn restore_rejects_a_board_member_on_an_absent_board() {
 #[test]
 fn restore_rejects_a_board_occupant_above_an_open_position() {
     let mut worker = common::spawn_worker();
-    let create = serde_json::json!({
-        "id": "bp-create",
-        "op": "create_board_plan",
-        "params": {
-            "structure": "BpGap", "width": 2, "height": 2,
-            "config": {
-                "cycle_commission": 500.0, "re_entry_enabled": true,
-                "re_entry_position": "bottom", "max_cycles_per_period": 4,
-                "max_cascade_depth": 10, "stall_threshold_periods": 3,
-                "inactive_compression": false
-            },
-            "timestamp": 0
-        }
-    });
-    let resp = common::send_receive(&mut worker, &create.to_string());
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "create_board_plan failed: {}",
-        resp
-    );
-    let member = "cccccccc-0000-0000-0000-000000000001";
-    let add = serde_json::json!({
-        "id": "bp-add", "op": "board_add_member",
-        "params": { "structure": "BpGap", "user_id": member, "sponsor_id": member, "timestamp": 1 }
-    });
-    let resp = common::send_receive(&mut worker, &add.to_string());
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "board_add_member failed: {}",
-        resp
+    create_board_plan(
+        &mut worker,
+        "BpGap",
+        serde_json::json!([seat_step(BP_FULL, ROOT, 0)]),
     );
 
     let mut data = take_snapshot_data(&mut worker, "BpGap");
-    let board = data["boards"]
-        .as_object_mut()
-        .expect("board plan carries boards")
-        .values_mut()
-        .next()
-        .expect("one board");
-    board["positions"] = serde_json::json!([null, member, null, null, null, null, null]);
+    data["boards"][BP_FULL]["positions"] = serde_json::json!([null, ROOT, null]);
 
     let resp = restore_under(&mut worker, "BpGap2", "board_plan", data);
     assert_inconsistent(&resp, &["has position 0 open and position 1 occupied"]);
@@ -7760,140 +7603,44 @@ fn matrix_snapshot_round_trip_keeps_positions() {
 
 #[test]
 fn board_plan_snapshot_round_trip_survives_a_cycled_board() {
-    // A 2x1 board holds three positions, so a fourth member cycles it and
-    // leaves the displaced/re-entry state a strict validator might reject.
     let mut worker = common::spawn_worker();
-    let create = serde_json::json!({
-        "id": "bp-create", "op": "create_board_plan",
-        "params": {
-            "structure": "BPRT", "width": 2, "height": 1,
-            "config": {
-                "cycle_commission": 500.0, "re_entry_enabled": true,
-                "re_entry_position": "bottom", "max_cycles_per_period": 4,
-                "max_cascade_depth": 10, "stall_threshold_periods": 3,
-                "inactive_compression": false
+    create_board_plan(
+        &mut worker,
+        "BPRT",
+        serde_json::json!([
+            seat_step(BP_FULL, ROOT, 0),
+            seat_step(BP_FULL, CHILD, 1),
+            seat_step(BP_FULL, GRANDCHILD, 2),
+            {
+                "kind": "split", "board_id": BP_FULL, "cycled_user_id": ROOT,
+                "new_boards": [
+                    {"board_id": BP_OPEN, "seq": 1, "user_ids": [CHILD]},
+                    {"board_id": BP_LAST, "seq": 2, "user_ids": [GRANDCHILD]}
+                ]
             },
-            "timestamp": 0
-        }
-    });
-    let resp = common::send_receive(&mut worker, &create.to_string());
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "create_board_plan failed: {}",
-        resp
+            seat_step(BP_LAST, CHILD, 1),
+        ]),
     );
-
-    let first = "cccccccc-0000-0000-0000-000000000001";
-    for n in 1..=4u8 {
-        let user = format!("cccccccc-0000-0000-0000-00000000000{}", n);
-        let add = serde_json::json!({
-            "id": format!("bp-add-{}", n), "op": "board_add_member",
-            "params": { "structure": "BPRT", "user_id": user, "sponsor_id": first, "timestamp": n as i64 }
-        });
-        let resp = common::send_receive(&mut worker, &add.to_string());
-        assert!(
-            resp.contains(r#""ok":true"#),
-            "board_add_member {} failed: {}",
-            n,
-            resp
-        );
-    }
-
-    // A dissolve is what leaves a member displaced. The cycling above does
-    // not, which the assertion after the snapshot pins.
-    let boards = query(
-        &mut worker,
-        r#"{"id":"bl0","op":"board_list","params":{"structure":"BPRT"}}"#,
-    );
-    // More than the one board it started with, so a cycle split it.
-    assert!(
-        boards
-            .as_array()
-            .expect("board_list returns an array")
-            .len()
-            > 1,
-        "the fixture should have cycled and split: {}",
-        boards
-    );
-    let doomed = boards.as_array().expect("board_list returns an array")[0]["id"]
-        .as_str()
-        .expect("a board id")
-        .to_string();
-    let resp = common::send_receive(
-        &mut worker,
-        &format!(
-            r#"{{"id":"bd","op":"board_dissolve","params":{{"structure":"BPRT","board_id":"{}","timestamp":9}}}}"#,
-            doomed
-        ),
-    );
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "board_dissolve failed: {}",
-        resp
-    );
-    // Read the displacement off the dissolve's own result, so it is the
-    // dissolve that is shown to cause it.
-    let dissolved: serde_json::Value = serde_json::from_str(&resp).unwrap();
-    assert!(
-        !dissolved["result"]["displaced_members"]
-            .as_array()
-            .expect("a dissolve reports displaced_members")
-            .is_empty(),
-        "the dissolve should have displaced someone: {}",
-        resp
+    let before = board_plan_state(&mut worker, "BPRT");
+    let occupants: Vec<&serde_json::Value> = before["boards"]
+        .as_array()
+        .expect("a boards list")
+        .iter()
+        .map(|board| &board["user_ids"])
+        .collect();
+    assert_eq!(
+        occupants,
+        [
+            &serde_json::json!([CHILD]),
+            &serde_json::json!([GRANDCHILD, CHILD])
+        ],
+        "{before}"
     );
 
     let data = take_snapshot_data(&mut worker, "BPRT");
-    assert!(
-        !data["displaced_members"]
-            .as_array()
-            .expect("board plan snapshot should carry displaced_members")
-            .is_empty(),
-        "the fixture should have displaced a member: {}",
-        data
-    );
     restore_expecting_success(&mut worker, "BPRT2", "board_plan", data);
 
-    // Compared in order.
-    let before = query(
-        &mut worker,
-        r#"{"id":"bl1","op":"board_list","params":{"structure":"BPRT"}}"#,
-    );
-    let after = query(
-        &mut worker,
-        r#"{"id":"bl2","op":"board_list","params":{"structure":"BPRT2"}}"#,
-    );
-    assert_eq!(
-        before, after,
-        "the restored board list differs from the original"
-    );
-    assert!(
-        before.as_array().is_some_and(|boards| !boards.is_empty()),
-        "the restored engine should still hold boards"
-    );
-
-    // The listing above carries counts, not occupants, so a restore that
-    // scrambled positions while preserving those counts would compare equal.
-    // This is the query that shows who sits where.
-    let survivor = before[0]["id"].as_str().expect("a board id").to_string();
-    let state_before = query(
-        &mut worker,
-        &format!(
-            r#"{{"id":"bs1","op":"board_get_state","params":{{"structure":"BPRT","board_id":"{}"}}}}"#,
-            survivor
-        ),
-    );
-    let state_after = query(
-        &mut worker,
-        &format!(
-            r#"{{"id":"bs2","op":"board_get_state","params":{{"structure":"BPRT2","board_id":"{}"}}}}"#,
-            survivor
-        ),
-    );
-    assert_eq!(
-        state_before, state_after,
-        "the restored board occupants differ from the original"
-    );
+    assert_eq!(board_plan_state(&mut worker, "BPRT2"), before);
 
     drop(worker.stdin.take());
     worker.wait().unwrap();
@@ -8348,26 +8095,7 @@ fn snapshot_response(worker: &mut std::process::Child, name: &str) -> serde_json
 #[test]
 fn drop_structure_removes_a_board_plan() {
     let mut worker = common::spawn_worker();
-    let create = serde_json::json!({
-        "id": "bp-create",
-        "op": "create_board_plan",
-        "params": {
-            "structure": "BpDrop", "width": 2, "height": 2,
-            "config": {
-                "cycle_commission": 500.0, "re_entry_enabled": true,
-                "re_entry_position": "bottom", "max_cycles_per_period": 4,
-                "max_cascade_depth": 10, "stall_threshold_periods": 3,
-                "inactive_compression": false
-            },
-            "timestamp": 0
-        }
-    });
-    let resp = common::send_receive(&mut worker, &create.to_string());
-    assert!(
-        resp.contains(r#""ok":true"#),
-        "create_board_plan failed: {}",
-        resp
-    );
+    create_board_plan(&mut worker, "BpDrop", serde_json::json!([]));
 
     let dropped = drop_structure(&mut worker, "BpDrop");
     assert_eq!(dropped["ok"], true, "response: {}", dropped);
@@ -8661,141 +8389,6 @@ fn no_profile_in_the_workspace_sets_panic_abort() {
             );
         }
     }
-}
-
-#[test]
-fn board_add_member_treats_absent_null_and_empty_upline_alike() {
-    let mut worker = common::spawn_worker();
-    let config = serde_json::json!({
-        "cycle_commission": 500.0, "re_entry_enabled": true,
-        "re_entry_position": "sponsor_board", "max_cycles_per_period": 4,
-        "max_cascade_depth": 10, "stall_threshold_periods": 3,
-        "inactive_compression": false
-    });
-    let root = "cccccccc-0000-0000-0000-000000000001";
-    let member = "cccccccc-0000-0000-0000-000000000002";
-    let mut positions = Vec::new();
-    for (name, upline) in [
-        ("UpAbsent", None),
-        ("UpNull", Some(serde_json::Value::Null)),
-        ("UpEmpty", Some(serde_json::json!([]))),
-    ] {
-        let create = serde_json::json!({
-            "id": "c", "op": "create_board_plan",
-            "params": { "structure": name, "width": 2, "height": 1, "config": config, "timestamp": 0 }
-        });
-        assert!(common::send_receive(&mut worker, &create.to_string()).contains(r#""ok":true"#));
-        let first = serde_json::json!({
-            "id": "a1", "op": "board_add_member",
-            "params": { "structure": name, "user_id": root, "sponsor_id": root, "timestamp": 1 }
-        });
-        assert!(common::send_receive(&mut worker, &first.to_string()).contains(r#""ok":true"#));
-        let mut params = serde_json::json!({
-            "structure": name, "user_id": member, "sponsor_id": root, "timestamp": 2
-        });
-        if let Some(value) = upline {
-            params["upline"] = value;
-        }
-        let add = serde_json::json!({ "id": "a2", "op": "board_add_member", "params": params });
-        let resp: serde_json::Value =
-            serde_json::from_str(&common::send_receive(&mut worker, &add.to_string())).unwrap();
-        assert_eq!(resp["ok"], true, "{name}: {resp}");
-        positions.push(resp["result"]["position"].clone());
-    }
-    assert_eq!(positions, vec![serde_json::json!(1); 3]);
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
-}
-
-#[test]
-fn board_add_member_refuses_a_malformed_upline() {
-    let mut worker = common::spawn_worker();
-    let create = serde_json::json!({
-        "id": "c", "op": "create_board_plan",
-        "params": {
-            "structure": "UpBad", "width": 2, "height": 1, "timestamp": 0,
-            "config": {
-                "cycle_commission": 500.0, "re_entry_enabled": true,
-                "re_entry_position": "bottom", "max_cycles_per_period": 4,
-                "max_cascade_depth": 10, "stall_threshold_periods": 3,
-                "inactive_compression": false
-            }
-        }
-    });
-    assert!(common::send_receive(&mut worker, &create.to_string()).contains(r#""ok":true"#));
-    let member = "cccccccc-0000-0000-0000-000000000002";
-    let sponsor = "cccccccc-0000-0000-0000-000000000001";
-    let other = "cccccccc-0000-0000-0000-000000000003";
-    let nil = "00000000-0000-0000-0000-000000000000";
-    for (label, sponsor_id, upline, expected) in [
-        (
-            "not an array",
-            sponsor,
-            serde_json::json!("x"),
-            "upline must be an array",
-        ),
-        (
-            "not a uuid",
-            sponsor,
-            serde_json::json!(["x"]),
-            "upline entry 0",
-        ),
-        (
-            "nil entry",
-            sponsor,
-            serde_json::json!([nil]),
-            "the nil UUID",
-        ),
-        (
-            "joining member",
-            sponsor,
-            serde_json::json!([member]),
-            "the joining member",
-        ),
-        (
-            "sponsor in upline",
-            sponsor,
-            serde_json::json!([sponsor]),
-            "the sponsor_id",
-        ),
-        (
-            "repeat",
-            sponsor,
-            serde_json::json!([other, other]),
-            "which also appears at entry 0",
-        ),
-        (
-            "nil sponsor",
-            nil,
-            serde_json::json!([]),
-            "names the nil UUID as sponsor_id",
-        ),
-        (
-            "self with upline",
-            member,
-            serde_json::json!([other]),
-            "names themselves as sponsor_id",
-        ),
-    ] {
-        let add = serde_json::json!({
-            "id": "a", "op": "board_add_member",
-            "params": { "structure": "UpBad", "user_id": member, "sponsor_id": sponsor_id, "upline": upline, "timestamp": 1 }
-        });
-        let resp: serde_json::Value =
-            serde_json::from_str(&common::send_receive(&mut worker, &add.to_string())).unwrap();
-        assert_eq!(resp["error"]["code"], "INVALID_PARAMS", "{label}: {resp}");
-        assert!(
-            resp["error"]["message"]
-                .as_str()
-                .unwrap()
-                .contains(expected),
-            "{label}: {resp}"
-        );
-    }
-
-    drop(worker.stdin.take());
-    worker.wait().unwrap();
 }
 
 /// Returns the rank test plan with a second ranked structure, "Other", that

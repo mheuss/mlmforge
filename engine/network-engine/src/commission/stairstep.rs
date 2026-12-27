@@ -3621,11 +3621,6 @@ mod tests {
         }
     }
 
-    // Use the project's deterministic uuid helper (aliased as `uuid` at
-    // mod-tests scope from `crate::commission::test_helpers::uuid_from_index`).
-    // The raw `uuid` crate is shadowed inside this module; do not call
-    // `uuid::Uuid::new_v4()` here.
-
     #[test]
     fn qualifies_for_tier_positive_case() {
         let earner = uuid(1);

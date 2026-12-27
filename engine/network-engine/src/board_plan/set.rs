@@ -1,4 +1,4 @@
-//! The boards of one structure, with no settings.
+//! The boards of one structure.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -9,7 +9,7 @@ use super::board::{self, Board};
 use super::error::BoardPlanError;
 use crate::snapshot::{MAX_RESTORED_BOARD_SEQ, SnapshotConsistencyError};
 
-/// Boards, and who sits on them. Holds no settings, sponsors or waiting list.
+/// Boards, and who sits on them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BoardSet {
@@ -276,6 +276,15 @@ mod tests {
             }
         );
         assert_eq!(set.seats_per_board(), 3);
+    }
+
+    #[test]
+    fn new_accepts_the_smallest_and_largest_dimensions() {
+        for (width, height, seats) in [(2, 1, 3), (5, 4, 781)] {
+            let set = BoardSet::new(width, height, u(101), 0).unwrap();
+            assert_eq!(set.seats_per_board(), seats);
+            assert_eq!(set.validate_restored(), Ok(()));
+        }
     }
 
     #[test]

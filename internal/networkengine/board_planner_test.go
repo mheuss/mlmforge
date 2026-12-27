@@ -332,9 +332,9 @@ func TestBoardPlanner_ALargeChangeReadsSponsorsInBatches(t *testing.T) {
 		// How many times the sponsor tree is read, with batches and without.
 		batched, oneByOne int
 	}{
-		// The joiner is one read, the first 100 returns are 100, and a batch is one.
+		// The reads are the joiner's, one for each return before the first batch, and the batch.
 		"a chain": {boardShape{2, 1}, 2, 102, 301},
-		// Some of the first 100 returns are of people who returned before.
+		// Some returns before the first batch are of people who returned before.
 		"full boards": {boardShape{2, 1}, 3, 78, 451},
 		// The second batch reads people who were too far down for the first.
 		"full boards of two rows": {boardShape{2, 2}, 7, 102, 395},

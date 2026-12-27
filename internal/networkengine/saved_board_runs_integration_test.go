@@ -17,7 +17,7 @@ import (
 
 const bonusBoardID config.PlanStructureID = "5a000000-0000-4000-8000-000000000003"
 
-// twoBoardsPlan returns a plan with two board structures. "Sales Board" pays 500 for a cycle, and "Bonus Board" pays 300.
+// twoBoardsPlan returns a plan with board structures that pay different amounts for a cycle.
 func twoBoardsPlan(t *testing.T) []byte {
 	t.Helper()
 	fixture, err := os.ReadFile(filepath.Join("..", "config", "testdata", "valid", "board-plan.yaml"))
@@ -102,7 +102,7 @@ func (p *boardPayer) pay(t *testing.T, asOf time.Time) map[config.PlanStructureI
 	require.True(t, isEngineCode(err, "STRUCTURE_NOT_FOUND"), "asked the engine that pays for the board plan, and got: %v", err)
 	for _, id := range []config.PlanStructureID{salesBoardID, bonusBoardID} {
 		linked, ok := set.Resolved().Get(id)
-		require.True(t, ok, "a saved structure for plan structure %s", id)
+		require.True(t, ok, "no saved structure for plan structure %s", id)
 		cycles, err := p.env.writerAt(t, end).SavedCycles(ctx, linked.SavedID.String(), start, end)
 		require.NoError(t, err)
 		got, err := p.engine.CalculateBoardCommissions(ctx, set.Resolved(), id, CalculateBoardCommissionsRequest{CycleEvents: cycles})

@@ -76,7 +76,7 @@ func TestBoardWriter_SavedCyclesAreReadUnderTheLock(t *testing.T) {
 	cycles, err := w.SavedCycles(ctx, boardStructure, writeTime, writeTime.Add(time.Second))
 
 	require.NoError(t, err)
-	require.True(t, readLocked, "the lock was held at the read")
+	require.True(t, readLocked, "expected the lock to be held at the read")
 	require.False(t, locked, "the lock is held after the read")
 	require.Len(t, cycles, 1)
 	require.Equal(t, firstTree, cycles[0].StructureID)

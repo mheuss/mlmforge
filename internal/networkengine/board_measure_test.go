@@ -713,7 +713,6 @@ func measureBoards(t *testing.T, worker string, shape boardShape, people, rounds
 	compareStepTimes(t, large, newMeasuredBoards(t, worker, shape, min(1000, people/2)).held(t), rounds, report)
 }
 
-// firstBatchCycles is the fewest cycles that make a change read sponsors in a batch.
 const firstBatchCycles = returnsBeforeBatch + 1
 
 // measureFirstBatch times one join that cycles firstBatchCycles boards, on a plan of at least people people.

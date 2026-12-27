@@ -142,7 +142,7 @@ func TestChooseBoard_ALineThatLoops(t *testing.T) {
 	require.Nil(t, got)
 
 	got, err = choose(testBoard{0, 10, nil}, testBoard{1, 20, []int{6}})
-	require.NoError(t, err, "the climb stops at the person with a seat")
+	require.NoError(t, err, "expected the climb to stop at the person with a seat")
 	require.Equal(t, numberedBoard(1), got.id)
 }
 

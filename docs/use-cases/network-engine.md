@@ -1941,7 +1941,7 @@ return savePay(result) // the caller's own step
 - The store keeps a replaced link. `LinkHistory` returns every link, oldest first.
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the recorded saved structure. UC-NET-054 covers carried volume.
 - A plan structure's type can change if its tree can serve the new type. One example is unilevel to stairstep. For any other change, `ForRun` refuses the plan.
-- `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree, streamline or board plan has. The error names each stream it read. `Link` checks `PlanType` first, and an unknown type gets a plain error.
+- `Link` returns a `*SavedStructureNotFoundError` for a UUID that no saved tree, streamline or board plan has. The error names each stream it read. `Link` checks `PlanType` first. An unknown type gets a plain error.
 - `mlmforge links` does this from the command line (UC-NET-057).
 - Related: UC-NET-050, UC-NET-055, UC-NET-057.
 
@@ -2144,7 +2144,7 @@ return savePay(result) // the caller's own step
 **Notes:**
 - `SavedCycles` refuses a period that has not ended, with the code `period_not_ended`. It does not wait for the payout lag.
 - Take the board plan's ID from the run's set, as above. With another board plan's ID, the cycles can come back empty. The worker then pays nobody and reports no error.
-- Send all of a period's cycles in one request, and leave `PeriodCycleCounts` empty. `max_cycles_per_period` counts the cycles in the request. Two requests can pay a member past it, with no error.
+- Send all of a period's cycles in one request. Leave `PeriodCycleCounts` empty. `max_cycles_per_period` counts the cycles in the request. Two requests can pay a member past it, with no error.
 - The worker does not check eligibility for a cycle. A member who fails the plan's eligibility rules is still paid. MLM-1271 has that.
 - `SavedCycles` refuses a board plan whose stored rows are not level with its events. Call `BoardWriter.Load`, then read again.
 - A `CycleOne` that is sent again saves an extra cycle. `SavedCycles` returns it like any other, and a request ID does not stop it. MLM-1326 has to decide what happens then, before anything pays people from these cycles.

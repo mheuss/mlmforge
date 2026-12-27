@@ -594,7 +594,7 @@ pub(crate) fn handle_board_calculate_commissions(
     #[derive(serde::Deserialize)]
     struct PaidCycle {
         structure_id: String,
-        // Do not flatten a CycleEvent here. A bad value's error would lose its field name.
+        // Keep these fields written out. With serde flatten, a bad value's error loses its field name.
         board_id: Uuid,
         cycled_member: Uuid,
         new_boards: Vec<Uuid>,

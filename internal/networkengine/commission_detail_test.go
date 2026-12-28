@@ -96,11 +96,12 @@ func TestResultFromBinaryEarning(t *testing.T) {
 func TestResultFromBoardCycleEarning(t *testing.T) {
 	earner := uuid.MustParse("11111111-1111-1111-1111-111111111111")
 	in := BoardCycleEarningDTO{
-		EarnerID:     earner.String(),
-		BoardID:      "55555555-5555-5555-5555-555555555555",
-		DollarAmount: dec.MustParse("25"),
-		CycleNumber:  2,
-		Capped:       true,
+		EarnerID:               earner.String(),
+		BoardID:                "55555555-5555-5555-5555-555555555555",
+		DollarAmount:           dec.MustParse("25"),
+		CycleNumber:            2,
+		Capped:                 false,
+		FailedEligibilityRules: []EligibilityRule{},
 	}
 
 	got, err := ResultFromBoardCycleEarning(in)
@@ -115,6 +116,47 @@ func TestResultFromBoardCycleEarning(t *testing.T) {
 	}
 	if want := goldenDetail(t, "board.json"); string(got.Detail) != want {
 		t.Fatalf("detail =\n%s\nwant\n%s", got.Detail, want)
+	}
+}
+
+// The unpaid example: a capped cycle whose member failed two rules.
+func TestResultFromBoardCycleEarning_IneligibleCycle(t *testing.T) {
+	got, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{
+		EarnerID: "11111111-1111-1111-1111-111111111111", BoardID: "55555555-5555-5555-5555-555555555555",
+		DollarAmount: dec.MustParse("0"), CycleNumber: 3, Capped: true,
+		FailedEligibilityRules: []EligibilityRule{EligibilityMinPersonalVolume, EligibilityEligibleStatuses},
+	})
+	if err != nil {
+		t.Fatalf("ResultFromBoardCycleEarning: %v", err)
+	}
+	if !got.DollarAmount.Equal(dec.MustParse("0").Decimal) {
+		t.Fatalf("DollarAmount = %v, want 0", got.DollarAmount)
+	}
+	if want := goldenDetail(t, "board_ineligible.json"); string(got.Detail) != want {
+		t.Fatalf("detail =\n%s\nwant\n%s", got.Detail, want)
+	}
+}
+
+// A DTO built directly with a rule name outside the three constants is
+// refused, so a version 4 row holds only known rules.
+func TestResultFromBoardCycleEarning_RefusesAnUnknownRule(t *testing.T) {
+	_, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{
+		EarnerID: "11111111-1111-1111-1111-111111111111", BoardID: "55555555-5555-5555-5555-555555555555",
+		FailedEligibilityRules: []EligibilityRule{"min_rank"},
+	})
+	if err == nil || !strings.Contains(err.Error(), `eligibility rule "min_rank"`) {
+		t.Fatalf("err = %v, want one naming the unknown rule", err)
+	}
+}
+
+// A DTO built directly with a nil list is refused. Saved as [], it would claim
+// an eligibility check that never ran.
+func TestResultFromBoardCycleEarning_RefusesANilList(t *testing.T) {
+	_, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{
+		EarnerID: "11111111-1111-1111-1111-111111111111", BoardID: "55555555-5555-5555-5555-555555555555",
+	})
+	if err == nil || !strings.Contains(err.Error(), "has no failed_eligibility_rules") {
+		t.Fatalf("err = %v, want one naming the missing failed_eligibility_rules", err)
 	}
 }
 
@@ -270,6 +312,7 @@ func TestMappedResultsSurviveTheWritePath(t *testing.T) {
 	}
 	board, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{
 		EarnerID: earner.String(), BoardID: source.String(), DollarAmount: dec.MustParse("3"), CycleNumber: 1,
+		FailedEligibilityRules: []EligibilityRule{},
 	})
 	if err != nil {
 		t.Fatalf("board: %v", err)
@@ -305,7 +348,7 @@ func TestResultMappersRejectABadEarnerID(t *testing.T) {
 	if _, err := ResultFromBinaryEarning(BinaryCommissionEarningDTO{EarnerID: ""}); err == nil {
 		t.Fatal("expected an error for an empty earner id")
 	}
-	if _, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{EarnerID: "nope"}); err == nil {
+	if _, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{EarnerID: "nope", FailedEligibilityRules: []EligibilityRule{}}); err == nil {
 		t.Fatal("expected an error for a malformed earner id")
 	}
 }

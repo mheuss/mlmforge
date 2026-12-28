@@ -30,13 +30,18 @@ import (
 // A v2 row always carried a number there. Without the bump, a reader has no
 // way to know which promise the row was written under.
 //
+// Bumped to 4 by MLM-1271, which added `failed_eligibility_rules` to
+// board_cycle. A board_cycle row at version 3 or lower has no list, so it
+// reads as "eligibility not checked".
+// From version 4 the list is authoritative, and an empty list means eligible.
+//
 // Not the NDJSON protocol version, and not the plan schema version. This one
 // labels a stored detail shape. The protocol version is the engine wire
 // contract in engine/network-engine-worker/src/protocol.rs. The plan schema
 // version is the authoring format in schemas/compensation-plan.schema.json.
 // None of them is coupled to the others, and this one asserts nothing about
 // the rest.
-const detailVersion = 3
+const detailVersion = 4
 
 // The kind values stored in every detail object. A version alone cannot say
 // which shape a row is, and the structure column cannot either: it holds a
@@ -118,6 +123,8 @@ type boardCycleDetail struct {
 	// int64, not int: int is 32 bits on some targets and this holds a u32.
 	CycleNumber int64 `json:"cycle_number"`
 	Capped      bool  `json:"capped"`
+	// Always written, as [] when the earner was eligible. Never null.
+	FailedEligibilityRules []EligibilityRule `json:"failed_eligibility_rules"`
 }
 
 // ResultFromCommissionEarning maps the shape returned by calculate_unilevel,
@@ -154,12 +161,21 @@ func ResultFromBinaryEarning(e BinaryCommissionEarningDTO) (CommissionResultInpu
 // ResultFromBoardCycleEarning maps the shape returned by
 // board_calculate_commissions.
 func ResultFromBoardCycleEarning(e BoardCycleEarningDTO) (CommissionResultInput, error) {
+	if e.FailedEligibilityRules == nil {
+		return CommissionResultInput{}, fmt.Errorf("board cycle earning for %s has no failed_eligibility_rules", e.EarnerID)
+	}
+	for _, rule := range e.FailedEligibilityRules {
+		if !rule.known() {
+			return CommissionResultInput{}, fmt.Errorf("board cycle earning for %s has unknown eligibility rule %q", e.EarnerID, string(rule))
+		}
+	}
 	return newResultInput(e.EarnerID, e.DollarAmount, boardCycleDetail{
-		V:           detailVersion,
-		Kind:        kindBoardCycle,
-		BoardID:     e.BoardID,
-		CycleNumber: int64(e.CycleNumber),
-		Capped:      e.Capped,
+		V:                      detailVersion,
+		Kind:                   kindBoardCycle,
+		BoardID:                e.BoardID,
+		CycleNumber:            int64(e.CycleNumber),
+		Capped:                 e.Capped,
+		FailedEligibilityRules: e.FailedEligibilityRules,
 	})
 }
 

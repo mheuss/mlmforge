@@ -2142,7 +2142,15 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 				"board_id":"board-001",
 				"dollar_amount":25.50,
 				"cycle_number":2,
-				"capped":false
+				"capped":false,
+				"failed_eligibility_rules":[]
+			},{
+				"earner_id":"00000000-0000-0000-0000-000000000001",
+				"board_id":"board-001",
+				"dollar_amount":0,
+				"cycle_number":3,
+				"capped":false,
+				"failed_eligibility_rules":["require_order_in_period"]
 			}],
 			"updated_cycle_counts":{"00000000-0000-0000-0000-000000000001":3}
 		}`),
@@ -2208,15 +2216,38 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 	// watches the worker, not this client.
 	assert.NotContains(t, string(mock.lastParams), `"config"`)
 
-	require.Len(t, result.Earnings, 1)
+	require.Len(t, result.Earnings, 2)
 	assert.Equal(t, "00000000-0000-0000-0000-000000000001", result.Earnings[0].EarnerID)
 	assert.Equal(t, "board-001", result.Earnings[0].BoardID)
 	assertAmountEqual(t, "25.50", result.Earnings[0].DollarAmount)
 	assert.Equal(t, uint32(2), result.Earnings[0].CycleNumber)
 	assert.False(t, result.Earnings[0].Capped)
+	require.NotNil(t, result.Earnings[0].FailedEligibilityRules, "an empty list decodes as empty, not nil")
+	assert.Empty(t, result.Earnings[0].FailedEligibilityRules)
+	assertAmountEqual(t, "0", result.Earnings[1].DollarAmount)
+	assert.Equal(t, uint32(3), result.Earnings[1].CycleNumber)
+	assert.Equal(t, []EligibilityRule{EligibilityRequireOrderInPeriod}, result.Earnings[1].FailedEligibilityRules)
 
 	require.Contains(t, result.UpdatedCycleCounts, "00000000-0000-0000-0000-000000000001")
 	assert.Equal(t, uint32(3), result.UpdatedCycleCounts["00000000-0000-0000-0000-000000000001"])
+}
+
+// An earning whose failed_eligibility_rules is absent, null or unknown is
+// refused. Read as eligible, it would pay a member nobody checked.
+func TestEngineClient_CalculateBoardCommissions_RefusesAnEarningWithoutItsFailedRules(t *testing.T) {
+	const earning = `"earner_id":"00000000-0000-0000-0000-000000000001","board_id":"board-001","dollar_amount":0,"cycle_number":1,"capped":false`
+	for name, tc := range map[string]struct{ rules, want string }{
+		"absent":  {``, "board cycle earning has no failed_eligibility_rules"},
+		"null":    {`,"failed_eligibility_rules":null`, "board cycle earning has no failed_eligibility_rules"},
+		"unknown": {`,"failed_eligibility_rules":["min_rank"]`, `eligibility rule is "min_rank"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := &mockTransport{response: json.RawMessage(`{"earnings":[{` + earning + tc.rules + `}],"updated_cycle_counts":{}}`)}
+			client := newEngineClientWithTransport(mock)
+			_, err := client.CalculateBoardCommissions(context.Background(), resolvedAs(t, SavedBoard), firstPlanID, CalculateBoardCommissionsRequest{})
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
 }
 
 // TestEngineClient_CalculateBoardCommissions_NilCollections pins the wire shape

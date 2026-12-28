@@ -25,6 +25,14 @@ func testRefund(id string) OrderRefunded {
 	}
 }
 
+// testChargeback returns a valid chargeback in stored form, with no distributor.
+func testChargeback(id string) OrderChargedBack {
+	return OrderChargedBack{
+		OrderID: "A-1", ShopID: "web", ChargebackAmount: dec.MustParse("71.42"), Currency: "USD",
+		DisputeReason: "fraudulent", GatewayDisputeID: id, ChargedBackAt: december.Add(96*time.Hour + 654321*time.Microsecond),
+	}
+}
+
 // brokenRefund is a change that breaks one rule, and what the refusal says.
 type brokenRefund struct {
 	name   string
@@ -74,6 +82,27 @@ func mismatchedRefunds() []brokenRefund {
 		{"a line the order doesn't have", func(r *OrderRefunded) { r.Items[1].Line = 3 }, "Items name line 3; the order has 2"},
 		{"the product of another line", func(r *OrderRefunded) { r.Items[0].ProductID = "p2" }, `line 1 ProductID "p2" is not the product on that line of the order, "p1"`},
 		{"another CV", func(r *OrderRefunded) { r.Items[0].CVPoints = dec.MustParse("10") }, "line 1 CVPoints 10 is not the CV on that line of the order, 10.1"},
+	}
+}
+
+// brokenChargeback is a change that breaks one rule, and what the refusal says.
+type brokenChargeback struct {
+	name   string
+	change func(c *OrderChargedBack)
+	says   string
+}
+
+func brokenChargebacks() []brokenChargeback {
+	return []brokenChargeback{
+		{"no dispute ID", func(c *OrderChargedBack) { c.GatewayDisputeID = "" }, "GatewayDisputeID is empty"},
+		{"no order ID", func(c *OrderChargedBack) { c.OrderID = "" }, "OrderID is empty"},
+		{"no shop", func(c *OrderChargedBack) { c.ShopID = "" }, "ShopID is empty"},
+		{"distributor is no UUID", func(c *OrderChargedBack) { c.UserID = "alice" }, `UserID "alice" is not a UUID`},
+		{"negative amount", func(c *OrderChargedBack) { c.ChargebackAmount = dec.MustParse("-1") }, "ChargebackAmount -1 is negative"},
+		{"no amount", func(c *OrderChargedBack) { c.ChargebackAmount = dec.MustParse("0") }, "ChargebackAmount is 0"},
+		{"long reason", func(c *OrderChargedBack) { c.DisputeReason = strings.Repeat("x", 1001) }, "DisputeReason is 1001 bytes long; the limit is 1000"},
+		{"invalid UTF-8 in reason", func(c *OrderChargedBack) { c.DisputeReason = "a\xff" }, "DisputeReason is not valid UTF-8"},
+		{"no time", func(c *OrderChargedBack) { c.ChargedBackAt = time.Time{} }, "ChargedBackAt is not set"},
 	}
 }
 
@@ -143,6 +172,30 @@ func TestMatchRefund_RefusesARefundThatDoesNotFitTheOrder(t *testing.T) {
 		r := testRefund("R-1")
 		tc.change(&r)
 		err := matchRefund(&r, testOrder("A-1"))
+		assert.EqualError(t, err, tc.says, tc.name)
+		var refused *OrderRefusedError
+		assert.ErrorAs(t, err, &refused, tc.name)
+	}
+}
+
+func TestPrepareChargeback_ReturnsTheStoredForm(t *testing.T) {
+	want := testChargeback("D-1")
+	want.UserID = alice
+	sent := want
+	sent.UserID, sent.ChargebackAmount = strings.ToUpper(alice), dec.MustParse("71.420")
+	sent.ChargedBackAt = want.ChargedBackAt.Add(999 * time.Nanosecond).In(time.FixedZone("UTC-5", -5*60*60))
+
+	got, err := prepareChargeback(sent)
+
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestPrepareChargeback_RefusesAChargebackThatBreaksARule(t *testing.T) {
+	for _, tc := range brokenChargebacks() {
+		c := testChargeback("D-1")
+		tc.change(&c)
+		_, err := prepareChargeback(c)
 		assert.EqualError(t, err, tc.says, tc.name)
 		var refused *OrderRefusedError
 		assert.ErrorAs(t, err, &refused, tc.name)

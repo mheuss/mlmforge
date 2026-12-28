@@ -42,6 +42,32 @@ func prepareRefund(r OrderRefunded) (OrderRefunded, error) {
 	return r, nil
 }
 
+// prepareChargeback checks what can be checked without the order. It returns the
+// chargeback in its stored form. It does not fill in UserID.
+func prepareChargeback(c OrderChargedBack) (OrderChargedBack, error) {
+	var err error
+	if err := checkID("GatewayDisputeID", c.GatewayDisputeID); err != nil {
+		return OrderChargedBack{}, err
+	}
+	if c.UserID, err = prepareNames(c.OrderID, c.ShopID, c.UserID); err != nil {
+		return OrderChargedBack{}, err
+	}
+	if err := checkAmount("ChargebackAmount", c.ChargebackAmount); err != nil {
+		return OrderChargedBack{}, err
+	}
+	if c.ChargebackAmount.IsZero() {
+		return OrderChargedBack{}, refuse("ChargebackAmount", "is 0")
+	}
+	c.ChargebackAmount = storedAmount(c.ChargebackAmount)
+	if err := checkReason("DisputeReason", c.DisputeReason); err != nil {
+		return OrderChargedBack{}, err
+	}
+	if c.ChargedBackAt, err = storedTime("ChargedBackAt", c.ChargedBackAt); err != nil {
+		return OrderChargedBack{}, err
+	}
+	return c, nil
+}
+
 // prepareNames checks an order ID, a shop ID and a distributor. It returns the
 // distributor in its stored form, or "" when none was sent.
 func prepareNames(orderID, shopID, userID string) (string, error) {

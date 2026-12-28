@@ -378,7 +378,7 @@ func (c *writerCore[S, R]) prepare(ctx context.Context, id string, shape S) (pre
 		}
 		var wrong *storedRowsError
 		if errors.As(err, &wrong) {
-			// Wrong rows return no version with the error.
+			// loaded is not usable after an error, so the version is read again.
 			if loaded, found, err = c.versions.ProjectedVersion(ctx, id); err == nil {
 				return prep, c.failedBuild(ctx, id, loaded, found, readErr)
 			}
@@ -399,7 +399,7 @@ func (c *writerCore[S, R]) prepare(ctx context.Context, id string, shape S) (pre
 	return prep, nil
 }
 
-// failedBuild returns the report of a build that returned buildErr.
+// failedBuild returns the report of wrong stored rows or a failed build.
 func (c *writerCore[S, R]) failedBuild(ctx context.Context, id string, loaded int64, found bool, buildErr error) error {
 	last, err := c.events.ReadLastEvent(ctx, c.kind.facts().noun.stream(id))
 	if err != nil {

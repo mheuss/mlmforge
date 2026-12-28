@@ -115,7 +115,7 @@ func newStreamlineLoadCmd(resolve flagResolver, open streamlineOpener, writer st
 		Long: "Builds one streamline in the engine worker from its last snapshot and its saved events, and compares it with the stored rows. " +
 			"When the stored rows are one event behind, it applies that event to them and prints a redelivered line. " +
 			"When the stream ends with a rejection one or two events past the stored rows, it refuses instead and names streamline reject-event. " +
-			"When a rebuild can put the stored rows right, the error names streamline rebuild-tables.\n\n" +
+			"Some errors about the stored rows name streamline rebuild-tables.\n\n" +
 			"It appends nothing. The worker is started and stopped per invocation.\n\n" +
 			"Exits 0 when the load finished, including after a redelivery, with any warnings on stderr. " +
 			"Exits 1 on any failure, including a streamline that does not exist, and stored rows that differ from the events " +

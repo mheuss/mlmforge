@@ -1237,7 +1237,7 @@ Otherwise another write can place the person first. The refusal would then land 
 
 The read after a failed save loads every event on the tree's refusal stream, while the tree lock is held. A second refusal of one request takes the same path. If the stream is long enough, the read reaches its 5 second limit. The caller then gets `RefusalNotRecordedError`. That error says it is unknown whether the refusal was recorded. The commands exit 4. The refusal may be stored.
 
-Nobody has measured how many refusals that takes. The fix would be a lookup by event ID. That would change `EventStore`.
+Nobody has measured how many refusals that takes. The fix would be to look the event up by ID with `EventStore.ReadEvent`. The writer does not do that yet.
 
 ### Notices for other contexts
 
@@ -1336,7 +1336,7 @@ A confirmed append is a success even when projection fails. A projection error d
 What `WriteResult` carries:
 
 - `Stream`, set on every path that reaches the lock.
-- `EventID` and `Version`, set once the append is confirmed, or when an earlier try's event is found.
+- `EventID` and `Version`, set once the append is confirmed, or when the write answers with an earlier try's event.
 - `AlreadySaved`, set when an earlier try of the same request saved the change. This write appended nothing. `EventID` and `Version` are the earlier event's. Only a write with a `repeat` sets it.
 - `Placed`, the parent and slot an appended `node_placed` records, set once the append is confirmed. It is nil for every other event. The slot is nil in a unilevel tree. `tree place` and `tree place-from-tank` print it (MLM-1283).
 - `CaughtUp`, the redelivered last event.
@@ -1492,7 +1492,7 @@ One request ID saves at most one change (MLM-1326). This covers `Create`, `Join`
 The check does not cover these:
 
 - A change saved before the check existed. Its event has a random ID, so a repeat runs again.
-- A request that saved no change. A refused request runs again. So does one that found nothing to change.
+- A request ID that saved no change. The request runs again when it is sent again. Its first try was refused, or it found nothing to change.
 - A join that named an enrollment time and is sent again without one. It counts as the same request. The first time stays.
 - A write that loses its lock after it looked for the event and before it plans. Another try can save the request in that gap. The first try can then be refused, for example because the person is already seated. Nothing is saved twice. The same request sent again gets the right answer.
 

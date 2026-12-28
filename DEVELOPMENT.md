@@ -622,11 +622,11 @@ Until that row is gone, no other kind of structure can use the ID. Find the row 
 Amended 2026-12-27 by MLM-1326: one request ID saves at most one change. Michael decided this on 2026-12-27. For a streamline, it replaces the rules below about a repeated write.
 
 - A change's event ID is worked out from its request ID. It is a version 5 UUID. The namespace is `6d1f3c52-8a0e-4b7d-9c35-2e7a41f0b986`. The name is the request ID as lowercase text with hyphens.
-- **The namespace and the form of the name can never change.** With another one, a saved request looks new. A repeat of it is then saved again.
+- **The namespace and the form of the name can never change.** With another one, a saved request looks new. A repeat of it can then be saved again.
 - **The caller saves the request ID before the first try, and uses the same ID on every retry.** A retry with another ID is a new change.
-- A repeat gets the first answer. It saves nothing. If the first try's change was saved and not applied, the repeat tries to apply it.
+- A repeat gets the first answer. It saves nothing. If the first try's change was saved and not applied, the repeat tries to apply it. A repeat that ran at the same moment as the first try can leave that to the next write or load.
 - The same ID on a request that asks for something else is refused with `request_id_reused`. If the change was rejected with `Reject`, a repeat is refused with `request_rejected`. A new try needs a new request ID.
-- A request that saved no change runs again. That covers a refused request, and one that found nothing to change.
+- An ID that saved no change can be used again, and the request runs again. The first try was refused, or it found nothing to change.
 - `StreamlineWriter` does this now. A repeated tree change still runs again. MLM-1370 has that. So does a repeated board plan change, which can cycle a second board. MLM-1369 has that.
 - The version check below is still planned.
 

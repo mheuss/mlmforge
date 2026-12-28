@@ -28,33 +28,31 @@ func TestStreamlineRejectEvent_ReportsEachOutcome(t *testing.T) {
 	result := func(outcome networkengine.RejectOutcome) networkengine.RejectResult {
 		return networkengine.RejectResult{Outcome: outcome, Stream: "streamline-s", EventID: "r", Version: 5, RejectedEventID: "e", RejectedVersion: 4}
 	}
-	behind := result(networkengine.RejectOutcomeRejected)
+	rejected := result(networkengine.RejectOutcomeRejected)
+	rejected.RetryErr = errors.New("no such person")
+	const retry = "retrying event e at version 4 returned: no such person\n"
+	behind := rejected
 	behind.ProjectionErr = errors.New("no rows")
 	level := behind
 	level.Observed = &networkengine.ProjectionObservation{Version: 5, Found: true}
-	retried := result(networkengine.RejectOutcomeRejected)
-	retried.RetryErr = errors.New("no such person")
 	for name, tc := range map[string]struct {
 		res            networkengine.RejectResult
 		err            error
 		exit           int
 		stdout, stderr string
 	}{
-		"rejected": {res: result(networkengine.RejectOutcomeRejected),
+		"rejected": {res: rejected, stderr: retry,
 			stdout: "appended rejection r at version 5 to stream streamline-s for event e; projected\n"},
-		"rejected after a failed retry": {res: retried,
-			stdout: "appended rejection r at version 5 to stream streamline-s for event e; projected\n",
-			stderr: "retrying event e at version 4 returned: no such person\n"},
-		"projected by another run": {res: level,
+		"a projection error, with the store level": {res: level,
 			stdout: "appended rejection r at version 5 to stream streamline-s for event e; projection returned an error\n",
-			stderr: "warning: rejection r at version 5 is in the stream and its projection returned an error: no rows. The streamline's projected version is 5.\n"},
+			stderr: retry + "warning: rejection r at version 5 is in the stream and its projection returned an error: no rows. The streamline's projected version is 5.\n"},
 		"projected now": {res: result(networkengine.RejectOutcomeResumed),
 			stdout: "rejection r at version 5 for event e was pending; projected; nothing was appended\n"},
 		"projected before": {res: result(networkengine.RejectOutcomeAlreadyApplied),
 			stdout: "rejection r at version 5 for event e is already projected; nothing was appended\n"},
 		"not projected": {res: behind, exit: 3,
 			stdout: "appended rejection r at version 5 to stream streamline-s for event e; projection returned an error\n",
-			stderr: "warning: rejection r at version 5 is in the stream and its projection returned an error: no rows. The streamline's projected version was not read.\n" +
+			stderr: retry + "warning: rejection r at version 5 is in the stream and its projection returned an error: no rows. The streamline's projected version was not read.\n" +
 				"Error: rejection r at version 5 is in the stream and the store was not observed current; run streamline reject-event again to project it\n"},
 		"refused": {err: errors.New("the event applied"), exit: 1, stderr: "Error: the event applied\n"},
 	} {

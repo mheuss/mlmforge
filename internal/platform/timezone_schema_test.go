@@ -1,7 +1,10 @@
 package platform
 
 import (
+	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
@@ -13,31 +16,50 @@ func TestCompanyTimeZonesSchema(t *testing.T) {
 		t.Skip("Postgres container not available")
 	}
 	pool := pgContainer.NewPool(t)
-	// row holds a zone, a date, an actor type, ID, permission and request ID, and a reason.
-	type row [7]any
+	columns := []string{"zone", "from_date", "recorded_at", "actor_type", "actor_id", "actor_verified", "permission", "request_id", "reason"}
+	// row holds a value for each of columns.
+	type row [9]any
 	insert := func(r row) error {
 		_, err := pool.Exec(t.Context(), `INSERT INTO company_time_zones
 			(zone, from_date, recorded_at, actor_type, actor_id, actor_verified, permission, request_id, reason)
-			VALUES ($1, $2::text::date, now(), $3, $4, false, $5, $6, $7)`, r[:]...)
+			VALUES ($1, $2::text::date, $3, $4, $5, $6, $7, $8, $9)`, r[:]...)
 		return err
 	}
-	first := row{"UTC", nil, "admin", "a", "p", "r", "launch"}
-	later := row{"UTC", "2027-01-01", "admin", "a", "p", "r", "launch"}
+	first := row{"UTC", nil, time.Now(), "admin", "a", false, "p", "r", "launch"}
+	later := first
+	later[1] = "2027-01-01"
 	require.NoError(t, insert(first))
 	require.NoError(t, insert(later))
 	require.NoError(t, insert(later), "two changes for one date")
-	refused := func(r row, constraint string) {
-		t.Helper()
+	refusal := func(r row) pgconn.PgError {
 		var pgErr *pgconn.PgError
-		require.ErrorAs(t, insert(r), &pgErr)
-		assert.Equal(t, constraint, pgErr.ConstraintName)
+		if err := insert(r); !errors.As(err, &pgErr) {
+			return pgconn.PgError{Message: fmt.Sprintf("not a Postgres error: %v", err)}
+		}
+		return *pgErr
 	}
 
-	refused(first, "company_time_zones_first_idx")
-	for column, constraint := range map[int]string{0: "company_time_zones_has_zone", 2: "company_time_zones_has_actor", 3: "company_time_zones_has_actor",
-		4: "company_time_zones_has_actor", 5: "company_time_zones_has_actor", 6: "company_time_zones_has_reason"} {
+	assert.Equal(t, "company_time_zones_first_idx", refusal(first).ConstraintName, "a second row with no from_date")
+	empty := map[string]string{
+		"zone":       "company_time_zones_has_zone",
+		"actor_type": "company_time_zones_has_actor",
+		"actor_id":   "company_time_zones_has_actor",
+		"permission": "company_time_zones_has_actor",
+		"request_id": "company_time_zones_has_actor",
+		"reason":     "company_time_zones_has_reason",
+	}
+	for i, column := range columns {
 		r := later
-		r[column] = ""
-		refused(r, constraint)
+		if constraint, ok := empty[column]; ok {
+			r[i] = ""
+			assert.Equal(t, constraint, refusal(r).ConstraintName, "an empty %s", column)
+		}
+		if column == "from_date" {
+			continue
+		}
+		r[i] = nil
+		got := refusal(r)
+		assert.Equal(t, "23502", got.Code, "SQLSTATE for a null %s: %s", column, got.Message)
+		assert.Equal(t, column, got.ColumnName, "the column refused for a null %s", column)
 	}
 }

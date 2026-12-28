@@ -495,4 +495,40 @@ mod tests {
         assert_eq!(map.len(), 2);
         assert_eq!(map[&Uuid::parse_str(LOWER).unwrap()], 1);
     }
+
+    #[test]
+    fn optional_unique_uuid_keys_refuses_a_repeated_key() {
+        let text = format!(r#"{{"map":{{"{LOWER}":1,"{LOWER}":2}}}}"#);
+        let err = serde_json::from_str::<OptionalUuidKeyed>(&text)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains(&format!("{LOWER} is named by two keys")),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn optional_unique_uuid_keys_refuses_a_key_that_is_not_a_uuid() {
+        let err = serde_json::from_str::<OptionalUuidKeyed>(r#"{"map":{"nope":1}}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(r#"key "nope" is not a UUID"#), "{err}");
+    }
+
+    #[test]
+    fn both_uuid_helpers_name_the_expected_type_on_a_wrong_type() {
+        let required = serde_json::from_str::<UuidKeyed>(r#"{"map":[1]}"#)
+            .unwrap_err()
+            .to_string();
+        let optional = serde_json::from_str::<OptionalUuidKeyed>(r#"{"map":[1]}"#)
+            .unwrap_err()
+            .to_string();
+        for err in [required, optional] {
+            assert!(
+                err.contains("expected null or a map keyed by UUID"),
+                "{err}"
+            );
+        }
+    }
 }

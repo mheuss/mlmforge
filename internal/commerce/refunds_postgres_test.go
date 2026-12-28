@@ -20,7 +20,7 @@ func newTestRefunds(t *testing.T) (*PostgresRefunds, *PostgresOrders, *pgxpool.P
 	return NewPostgresRefunds(pool), orders, pool
 }
 
-// listAll reads every refund and chargeback.
+// listAll reads the refunds and chargebacks of the year that starts at december.
 func listAll(t *testing.T, s *PostgresRefunds) []DistributorRefunds {
 	t.Helper()
 	list, err := s.Refunds(context.Background(), december, december.AddDate(1, 0, 0))
@@ -88,7 +88,7 @@ func requireOneWaiting(t *testing.T, pool *pgxpool.Pool, app string) {
 	for deadline, waiting := time.Now().Add(10*time.Second), 0; waiting != 1; time.Sleep(5 * time.Millisecond) {
 		require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity
 			WHERE application_name = $1 AND wait_event_type = 'Lock'`, app).Scan(&waiting))
-		require.True(t, waiting == 1 || time.Now().Before(deadline), "after 10 seconds, sessions waiting on a lock: %d, expected 1", waiting)
+		require.True(t, waiting == 1 || time.Now().Before(deadline), "after 10 seconds, sessions named %q waiting on a lock: %d, expected 1", app, waiting)
 	}
 }
 

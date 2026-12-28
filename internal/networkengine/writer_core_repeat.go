@@ -146,7 +146,7 @@ func (c *writerCore[S, R]) answerLostRace(ctx context.Context, op structureWrite
 		return err
 	}
 	if err != nil {
-		return fmt.Errorf("%w; then: %w; whether another try saved the request is unknown", appendErr, err)
+		return fmt.Errorf("%w; then: %w; whether another try of the request was saved and not rejected is unknown", appendErr, err)
 	}
 	if saved == nil {
 		return appendErr

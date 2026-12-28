@@ -491,7 +491,7 @@ func TestWriterCore_AFailedReadAfterALostRaceNamesTheIDAndBothErrors(t *testing.
 	require.ErrorAs(t, err, &duplicate)
 	assert.Equal(t, boxRequestEvent, duplicate.EventID)
 	require.ErrorIs(t, err, errStopped)
-	require.ErrorContains(t, err, "; whether another try saved the request is unknown")
+	require.ErrorContains(t, err, "; whether another try of the request was saved and not rejected is unknown")
 	assert.Equal(t, WriteResult{Stream: boxStream}, res)
 }
 

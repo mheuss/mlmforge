@@ -223,6 +223,52 @@ mod tests {
         );
     }
 
+    /// The variant names the derived `Deserialize` hands to `deserialize_enum`.
+    fn every_rule_name() -> &'static [&'static str] {
+        struct Names(Option<&'static [&'static str]>);
+        impl<'de> serde::Deserializer<'de> for &mut Names {
+            type Error = serde::de::value::Error;
+            fn deserialize_any<V: serde::de::Visitor<'de>>(
+                self,
+                _: V,
+            ) -> Result<V::Value, Self::Error> {
+                Err(serde::de::Error::custom("only enums"))
+            }
+            fn deserialize_enum<V: serde::de::Visitor<'de>>(
+                self,
+                _: &'static str,
+                variants: &'static [&'static str],
+                _: V,
+            ) -> Result<V::Value, Self::Error> {
+                self.0 = Some(variants);
+                Err(serde::de::Error::custom("names read"))
+            }
+            serde::forward_to_deserialize_any! {
+                bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+                bytes byte_buf option unit unit_struct newtype_struct seq tuple
+                tuple_struct map struct identifier ignored_any
+            }
+        }
+        let mut names = Names(None);
+        let _ = <EligibilityRule as serde::Deserialize>::deserialize(&mut names);
+        names.0.expect("the derived Deserialize names its variants")
+    }
+
+    #[test]
+    fn all_lists_every_rule_once() {
+        let names = every_rule_name();
+        assert_eq!(
+            EligibilityRule::ALL.len(),
+            names.len(),
+            "ALL must list every rule: {names:?}"
+        );
+        for name in names {
+            let rule: EligibilityRule = serde_json::from_value(serde_json::json!(name)).unwrap();
+            let listed = EligibilityRule::ALL.iter().filter(|r| **r == rule).count();
+            assert_eq!(listed, 1, "{name} is listed {listed} times in ALL");
+        }
+    }
+
     #[test]
     fn is_eligible_reads_a_snapshot_through_the_shared_rules() {
         let snapshot = DistributorSnapshot {

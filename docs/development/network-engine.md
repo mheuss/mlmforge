@@ -428,7 +428,7 @@ A change set is a list of `seat`, `unseat`, `split` and `dissolve` steps. The en
 
 `BoardSet` refuses a split that would raise `next_board_seq` past `MAX_RESTORED_BOARD_SEQ`. Without that rule, `apply_board_change` could accept a state that `restore_snapshot` refuses.
 
-Each cycle names what happened to the cycled member in `cycled_member_outcome`. `reentered` means they took a seat on `re_entry_board`. `finished` means re-entry is off and they left. `re_entry_board` is set only for `reentered`. `waiting` means they were not seated again and are not finished. No Go rule produces it.
+Each cycle names what happened to the cycled member in `cycled_member_outcome`. `reentered` means they took a seat on `re_entry_board`. `finished` means re-entry is off and they left. `re_entry_board` is set only for `reentered`. Go and the worker refuse any other value, `waiting` included (MLM-1363).
 
 `board_calculate_commissions` pays a list of cycles. It reads the loaded plan and not the boards. It applies the plan's commission eligibility rules to each cycled member, using `distributors`. It requires `cycled_member_outcome` on every cycle. It also requires `structure_id`, the saved structure that made the cycle. When any cycle's `structure_id` is not the request's `structure`, the worker refuses the request with `CYCLE_STRUCTURE_MISMATCH`. In Go, `SavedBoardCycle` holds both fields. `CycleEventDTO` rejects an unknown outcome.
 
@@ -984,32 +984,37 @@ separate matter; HEU-632 tracks the three that remain, listed below.
 - `board_calculate_commissions` — fixed both ways (HEU-603). `cycle_events` is
   required and null-tolerant; `period_cycle_counts` is optional, null-tolerant,
   and carries `omitempty` on the Go side. `distributors` is required and
-  null-tolerant, and refuses two keys that name one UUID (MLM-1271).
+  null-tolerant. Both maps refuse two keys that name one UUID (MLM-1271,
+  MLM-1365).
 - `evaluate_ranks` — `structures`, `distributors`, `volume_sources`, and each
   distributor's `active_products` are required and null-tolerant. `RankDriver.EvaluatePeriod`
   still normalizes nil to empty before the call; that is now belt and braces
   rather than the thing keeping it working, and it only ever bound Go callers.
   A real `PeriodInputProvider` (HEU-505) may hand over nils without an
-  `INVALID_PARAMS` error.
+  `INVALID_PARAMS` error. `distributors` refuses two keys that name one UUID
+  (MLM-1365).
 - The six other commission handlers — `snapshots` and `volume` are required and
-  null-tolerant; `carry_forward` is optional and no longer depends on Go's
-  `omitempty` to stay correct. Binary pairing's `ownership` is left alone: it is
-  `Option<HashMap<..>>`, so `Option` absorbs a null natively and it needed no
-  help from this ticket.
+  null-tolerant. `carry_forward` is optional and no longer depends on Go's
+  `omitempty` to stay correct. Binary pairing's `ownership` is an
+  `Option<HashMap<..>>`. Absent and null are `None`, and a map is `Some`, even
+  when empty. `snapshots`, `carry_forward` and `ownership` refuse two keys that
+  name one UUID (MLM-1365).
 - `history_window` and `history` are optional and null-tolerant, and keep
   `omitempty` + `serde(default)` so a no-gate plan omits them. Absent, null, and
-  empty all mean "no history".
+  empty all mean "no history". `history` refuses two keys that name one UUID
+  (MLM-1365).
 
-One helper, `network_engine::serde_helpers::null_as_empty`, backs all of it but one map.
+One helper, `network_engine::serde_helpers::null_as_empty`, backs the rest.
 HEU-626 moved it out of `config` and deleted a second, independently written
 copy that had grown in `handlers/board_plan.rs`. Note it widens null to
 `T::default()` for any `T: Default` — on a collection that reads as "empty", but
 on a numeric field it would silently produce `0`.
 
-The one map is `distributors` on `board_calculate_commissions`. It uses
-`null_as_empty_unique_uuid_keys`, which reads null the same way and also
-refuses two keys that name one UUID, repeated or spelled differently. A derived
-map would keep the last of them, so key order could change a payout (MLM-1271).
+Every map keyed by member or position uses `null_as_empty_unique_uuid_keys`.
+It reads null the same way and also refuses two keys that name one UUID,
+repeated or spelled differently. A derived map would keep the last of them, so
+key order could change a payout (MLM-1271, MLM-1365). Binary pairing's
+`ownership` uses `optional_unique_uuid_keys`, which reads null as `None`.
 
 One narrowing rode along with HEU-626. The serde work only widens what the
 worker accepts. `calculate_generation` is the exception: it now *rejects*

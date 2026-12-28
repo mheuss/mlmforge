@@ -18,7 +18,7 @@ use crate::serde_helpers::{null_as_empty, null_as_empty_unique_uuid_keys};
 /// trees in worker state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvaluationInputs {
-    /// Per-distributor facts, keyed by user_id.
+    /// Per-distributor facts, keyed by user_id. Two keys for one user_id are refused.
     #[serde(deserialize_with = "null_as_empty_unique_uuid_keys")]
     pub distributors: HashMap<Uuid, DistributorPrimitives>,
 
@@ -35,7 +35,8 @@ pub struct EvaluationInputs {
 
     /// Per-distributor achieved-rank ordinals keyed by period_id, for axis
     /// periods that have a persisted row. Absent key = not evaluated;
-    /// Some(None) = Unranked. Both gate as "below threshold" (BR6).
+    /// Some(None) = Unranked. Both gate as "below threshold" (BR6). Two keys
+    /// for one user_id are refused.
     #[serde(default, deserialize_with = "null_as_empty_unique_uuid_keys")]
     pub history: HashMap<Uuid, HashMap<String, Option<u16>>>,
 }

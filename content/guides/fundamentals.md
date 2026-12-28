@@ -10,7 +10,7 @@ Every commission calculation starts with volume. Volume is a point value assigne
 
 There are three types of volume you need to know.
 
-**Personal volume (PV)** is the total points a distributor generates from their own purchases in a given period. If a distributor buys two products worth 50 points each, their PV is 100.
+**Personal volume (PV)** is the total points from a distributor's own purchases and their customers' purchases in a given period. If a distributor buys two products worth 50 points each, their PV is 100.
 
 **Group volume (GV)** is the total volume from a distributor plus everyone in their downline organization. If a distributor has 100 PV and their team has 5,000 PV combined, their GV is 5,100. GV is what most rank qualifications look at.
 

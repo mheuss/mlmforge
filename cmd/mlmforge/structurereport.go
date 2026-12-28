@@ -188,8 +188,8 @@ func loadFailureMessage(kind structureKind, err error) string {
 	}
 	var replay *networkengine.TreeReplayError
 	if errors.As(err, &replay) {
-		return fmt.Sprintf("load stopped at the %s stage while building the %s from its stream: %s%s",
-			replay.Stage, kind, replay, interrupted(err))
+		return fmt.Sprintf("load stopped at the %s stage while building the %s from its stream: %s%s%s",
+			replay.Stage, kind, replay, rebuildAdvice(err), interrupted(err))
 	}
 	var rejected *networkengine.TreeLoadRejectedError
 	if errors.As(err, &rejected) {
@@ -201,6 +201,15 @@ func loadFailureMessage(kind structureKind, err error) string {
 		return fmt.Sprintf("load stopped at redelivery: %s%s", failed, interrupted(err))
 	}
 	return fmt.Sprintf("load failed: %s", err)
+}
+
+// rebuildAdvice returns the advice in err that errors.As would otherwise drop.
+func rebuildAdvice(err error) string {
+	var advised *networkengine.RebuildAdvisedError
+	if !errors.As(err, &advised) {
+		return ""
+	}
+	return ". " + advised.Advice
 }
 
 // interrupted names a cancellation that errors.As would otherwise drop.

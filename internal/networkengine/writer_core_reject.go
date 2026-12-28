@@ -266,7 +266,7 @@ func (c *writerCore[S, R]) resumeRejection(ctx context.Context, result RejectRes
 		return result, nil
 	}
 	if !projectedFound {
-		return result, &ProjectionMissingError{TreeID: id, LastVersion: last.Version, noun: noun}
+		return result, c.adviseRebuild(id, &ProjectionMissingError{TreeID: id, LastVersion: last.Version, noun: noun})
 	}
-	return result, &StreamMovedError{TreeID: id, LoadedVersion: projected, LastVersion: last.Version, NoLoad: true, noun: noun}
+	return result, c.adviseRebuild(id, &StreamMovedError{TreeID: id, LoadedVersion: projected, LastVersion: last.Version, NoLoad: true, noun: noun})
 }

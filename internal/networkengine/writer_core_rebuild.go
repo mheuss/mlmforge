@@ -138,3 +138,51 @@ func rebuildFailure(noun structureNoun, id string, err error) error {
 	}
 	return fmt.Errorf("rebuild the stored rows of %s %s; no row was changed: %w", noun, id, err)
 }
+
+// storedRowsError reports stored rows that failed their own checks.
+type storedRowsError struct{ err error }
+
+func (e *storedRowsError) Error() string { return e.err.Error() }
+func (e *storedRowsError) Unwrap() error { return e.err }
+
+// RebuildAdvisedError adds to a failure the command that can put the stored rows right.
+type RebuildAdvisedError struct {
+	Err    error
+	Advice string
+}
+
+func (e *RebuildAdvisedError) Error() string { return e.Err.Error() + ". " + e.Advice }
+func (e *RebuildAdvisedError) Unwrap() error { return e.Err }
+
+// adviseRebuild names the command that rebuilds the stored rows in err, when
+// err shows that a rebuild can put them right and the kind has such a command.
+func (c *writerCore[S, R]) adviseRebuild(id string, err error) error {
+	command := c.kind.facts().rebuildCommand
+	if command == "" || !rowsNeedRebuild(err) {
+		return err
+	}
+	return &RebuildAdvisedError{Err: err, Advice: fmt.Sprintf("Run %s %s to replace the stored rows with the rows the saved events give", command, id)}
+}
+
+// rowsNeedRebuild reports whether err should name the rebuild.
+func rowsNeedRebuild(err error) bool {
+	var pending *RejectionPendingError
+	if errors.As(err, &pending) {
+		return false
+	}
+	var refused *RefusedAfterFailedBuildError
+	if errors.As(err, &refused) {
+		return rowsNeedRebuild(refused.Refusal) && rowsNeedRebuild(refused.Build)
+	}
+	var missing *ProjectionMissingError
+	var rows *storedRowsError
+	if errors.As(err, &missing) || errors.As(err, &rows) {
+		return true
+	}
+	var moved *StreamMovedError
+	if errors.As(err, &moved) {
+		return moved.LastVersion > moved.LoadedVersion
+	}
+	var replay *TreeReplayError
+	return errors.As(err, &replay) && replay.Mismatch != ""
+}

@@ -166,7 +166,7 @@ func TestStreamlineCommands_DriveASavedStreamline(t *testing.T) {
 	require.NoError(t, err)
 	differs := s.run("load")
 	assert.Equal(t, 1, exitCode(differs.err))
-	assert.Contains(t, differs.stderr, "the store's is 9")
+	assert.Contains(t, differs.stderr, "the store's is 9. Run mlmforge streamline rebuild-tables --streamline-id "+s.id+" to replace the stored rows")
 	rebuilt := s.run("rebuild-tables")
 	require.NoError(t, rebuilt.err)
 	assert.Empty(t, rebuilt.stderr)

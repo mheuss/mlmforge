@@ -17,7 +17,7 @@ const snapshotInterval = 1000
 func (c *writerCore[S, R]) build(ctx context.Context, id string, shape S, projected int64, rows R, prep *prepared) error {
 	noun := c.kind.facts().noun
 	if err := c.kind.checkRows(id, shape, rows); err != nil {
-		return fmt.Errorf("load %s %s; nothing was appended: %w", noun, id, err)
+		return fmt.Errorf("load %s %s; nothing was appended: %w", noun, id, &storedRowsError{err})
 	}
 	snap, ok, err := c.usableSnapshot(ctx, id, shape, projected, prep)
 	if err != nil {

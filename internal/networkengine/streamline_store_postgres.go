@@ -122,7 +122,7 @@ func readStreams(ctx context.Context, tx pgx.Tx, structureID string) ([]StreamSt
 			next++
 		}
 		if next == len(streams) || streams[next].ID != streamID {
-			return fmt.Errorf("%s has an active seat in stream %d of streamline %s, and no open stream has that ID", userID, streamID, structureID)
+			return &storedRowsError{fmt.Errorf("%s has an active seat in stream %d of streamline %s, and no open stream has that ID", userID, streamID, structureID)}
 		}
 		streams[next].People = append(streams[next].People, StreamPerson{UserID: userID, EnrolledAt: enrolledAt.Unix()})
 		return nil

@@ -414,6 +414,9 @@ func TestStreamlineLoad_ReportsWhatTheLoadDid(t *testing.T) {
 			"redelivered event e4 at version 4; the streamline has no projection row\n", "", "load failed: no count"},
 		"a failed build": {streamlineAnswer{err: &networkengine.TreeReplayError{TreeID: id, Stage: networkengine.TreeReplayStageCreate, Err: errors.New("no engine")}},
 			"", "", "load stopped at the create stage while building the streamline from its stream: "},
+		"rows a rebuild can fix": {streamlineAnswer{err: &networkengine.RebuildAdvisedError{Advice: "Run the rebuild",
+			Err: &networkengine.TreeReplayError{TreeID: id, Stage: networkengine.TreeReplayStageMembership, Mismatch: "one stream too many"}}},
+			"", "", "; one stream too many. Run the rebuild"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := tc.answer.run(t, nil, "load", "--streamline-id", id)

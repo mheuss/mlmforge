@@ -56,6 +56,9 @@ type kindFacts struct {
 	refusalToStore func(err error) (refusal storedRefusal, ok bool)
 	// refusalStream names the stream a structure's refusals are stored on.
 	refusalStream func(id string) string
+	// rebuildCommand is the command that rebuilds a structure's stored rows, up
+	// to the structure's ID. It is empty for a kind that has none.
+	rebuildCommand string
 }
 
 // storedRefusal is what a stored refusal says about why a write was refused.
@@ -364,8 +367,8 @@ type prepared struct {
 
 // prepare builds the structure in the engine and refuses a stream the store
 // cannot be brought level with by one redelivery.
-func (c *writerCore[S, R]) prepare(ctx context.Context, id string, shape S) (prepared, error) {
-	var prep prepared
+func (c *writerCore[S, R]) prepare(ctx context.Context, id string, shape S) (prep prepared, err error) {
+	defer func() { err = c.adviseRebuild(id, err) }()
 	noun := c.kind.facts().noun
 	stream := noun.stream(id)
 	loaded, found, rows, err := c.kind.storedRows(ctx, id)

@@ -216,6 +216,8 @@ func TestPostgresOrders_RefusesAnOrderThatBreaksARule(t *testing.T) {
 			_, err := s.Save(context.Background(), o)
 
 			assert.ErrorContains(t, err, tc.says)
+			var refused *OrderRefusedError
+			assert.ErrorAs(t, err, &refused)
 			orders, items := countRows(t, pool)
 			assert.Equal(t, []int{0, 0}, []int{orders, items}, "rows in orders and order_items")
 		})
@@ -244,7 +246,11 @@ func TestPostgresOrders_SavesNoOrderWhenALineIsRefused(t *testing.T) {
 
 	_, err = s.Save(ctx, testOrder("A-1"))
 
-	require.ErrorContains(t, err, "refuse_p2")
+	var refused *OrderRefusedError
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, &OrderRefusedError{Problem: `the database refused it: new row for relation "order_items" violates check constraint "refuse_p2"` +
+		` (constraint "refuse_p2", SQLSTATE 23514)`}, refused)
+	assert.EqualError(t, err, `save order "A-1" from shop "web": insert the lines: `+refused.Problem)
 	orders, items := countRows(t, pool)
 	assert.Equal(t, []int{0, 0}, []int{orders, items}, "rows in orders and order_items")
 }

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -44,7 +46,7 @@ func (s *PostgresOrders) Save(ctx context.Context, sent OrderCompleted) (SaveRes
 		return SaveResult{}, fmt.Errorf("save order %.200q from shop %.200q: %w", sent.OrderID, sent.ShopID, err)
 	}
 	fail := func(step string, err error) (SaveResult, error) {
-		return SaveResult{}, fmt.Errorf("save order %q from shop %q: %s: %w", order.OrderID, order.ShopID, step, err)
+		return SaveResult{}, fmt.Errorf("save order %q from shop %q: %s: %w", order.OrderID, order.ShopID, step, databaseError(err))
 	}
 	// READ COMMITTED whatever the default is. At a stricter level, a save that
 	// waited for another save of the same new order gets SQLSTATE 40001 when the
@@ -78,6 +80,22 @@ func (s *PostgresOrders) Save(ctx context.Context, sent OrderCompleted) (SaveRes
 		return fail("commit", err)
 	}
 	return SaveResult{SavedOrder: SavedOrder{Order: order, SavedAt: savedAt.UTC()}}, nil
+}
+
+// databaseError returns an OrderRefusedError when Postgres refused a value or a
+// constraint was broken, and err itself otherwise.
+func databaseError(err error) error {
+	var pgErr *pgconn.PgError
+	// Class 22 is a value that can't be stored. Class 23 is a broken constraint.
+	if !errors.As(err, &pgErr) || (!strings.HasPrefix(pgErr.Code, "22") && !strings.HasPrefix(pgErr.Code, "23")) {
+		return err
+	}
+	constraint := ""
+	if pgErr.ConstraintName != "" {
+		constraint = fmt.Sprintf("constraint %q, ", pgErr.ConstraintName)
+	}
+	// The detail is left out because it can hold the whole row.
+	return &OrderRefusedError{Problem: fmt.Sprintf("the database refused it: %s (%sSQLSTATE %s)", pgErr.Message, constraint, pgErr.Code)}
 }
 
 func insertItems(ctx context.Context, tx pgx.Tx, order OrderCompleted) error {

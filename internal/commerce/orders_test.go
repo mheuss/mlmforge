@@ -1,6 +1,9 @@
 package commerce
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -8,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -121,19 +125,19 @@ func brokenOrders() []brokenOrder {
 		{"zero distributor", func(o *OrderCompleted) { o.UserID = zero }, "UserID is all zeros"},
 		{"customer is no UUID", func(o *OrderCompleted) { o.CustomerID = "carol" }, `CustomerID "carol" is not a UUID`},
 		{"zero customer", func(o *OrderCompleted) { o.CustomerID = zero }, "CustomerID is all zeros"},
-		{"customer is the distributor", func(o *OrderCompleted) { o.CustomerID = strings.ToUpper(alice) }, "CustomerID and UserID are both " + alice},
+		{"customer is the distributor", func(o *OrderCompleted) { o.CustomerID = strings.ToUpper(alice) }, "CustomerID " + alice + " is also the distributor"},
 		{"no market", func(o *OrderCompleted) { o.MarketID = "" }, "MarketID is empty"},
 		{"space after market", func(o *OrderCompleted) { o.MarketID = "us\t" }, `MarketID "us\t" starts or ends with a space`},
 		{"long market", func(o *OrderCompleted) { o.MarketID = long }, "MarketID \"xxxxxxxxxxxxxxxxxxxx\"... is 201 bytes long; the limit is 200"},
 		{"NUL in market", func(o *OrderCompleted) { o.MarketID = "u\x00s" }, `MarketID "u\x00s" holds a NUL byte`},
 		{"unknown type", func(o *OrderCompleted) { o.OrderType = "Store" }, `OrderType "Store" is not signup, store or autoship`},
 		{"long type", func(o *OrderCompleted) { o.OrderType = long }, `OrderType "` + strings.Repeat("x", 200) + `" is not signup, store or autoship`},
-		{"long currency", func(o *OrderCompleted) { o.Currency = long }, `the Currency "` + strings.Repeat("x", 200) + `" is not a known ISO 4217 code`},
-		{"unknown currency", func(o *OrderCompleted) { o.Currency = "usd" }, `the Currency "usd" is not a known ISO 4217 code`},
+		{"long currency", func(o *OrderCompleted) { o.Currency = long }, `Currency "` + strings.Repeat("x", 200) + `" is not a known ISO 4217 code`},
+		{"unknown currency", func(o *OrderCompleted) { o.Currency = "usd" }, `Currency "usd" is not a known ISO 4217 code`},
 		{"negative total", func(o *OrderCompleted) { o.Total = dec.MustParse("-0.01") }, "Total -0.01 is negative"},
 		{"total at the limit", func(o *OrderCompleted) { o.Total = dec.MustParse("1e15") }, "Total 1000000000000000 is not below 10^15"},
 		{"total with 11 places", func(o *OrderCompleted) { o.Total = dec.MustParse("1.00000000000") }, "Total 1.00000000000 has 11 decimal places; the limit is 10"},
-		{"no lines", func(o *OrderCompleted) { o.Items = nil }, "the order has no Items"},
+		{"no lines", func(o *OrderCompleted) { o.Items = nil }, "Items is empty"},
 		{"no payment time", func(o *OrderCompleted) { o.CompletedAt = time.Time{} }, "CompletedAt is not set"},
 		{"payment in the year 10000 in UTC", func(o *OrderCompleted) {
 			o.CompletedAt = time.Date(9999, 12, 31, 23, 0, 0, 0, time.FixedZone("UTC-5", -5*60*60))
@@ -141,21 +145,21 @@ func brokenOrders() []brokenOrder {
 		{"payment in the year 0 in UTC", func(o *OrderCompleted) {
 			o.CompletedAt = time.Date(1, 1, 1, 0, 0, 0, 0, time.FixedZone("UTC+5", 5*60*60))
 		}, "CompletedAt is in the year 0 in UTC; the year has to be from 1 to 9999"},
-		{"no product", func(o *OrderCompleted) { o.Items[1].ProductID = "" }, "line 2: ProductID is empty"},
-		{"long product", func(o *OrderCompleted) { o.Items[1].ProductID = long }, "line 2: ProductID \"xxxxxxxxxxxxxxxxxxxx\"... is 201 bytes long; the limit is 200"},
-		{"space after product", func(o *OrderCompleted) { o.Items[1].ProductID = "p2 " }, `line 2: ProductID "p2 " starts or ends with a space`},
-		{"NUL in product", func(o *OrderCompleted) { o.Items[1].ProductID = "p\x002" }, `line 2: ProductID "p\x002" holds a NUL byte`},
-		{"no quantity", func(o *OrderCompleted) { o.Items[1].Quantity = 0 }, "line 2: the Quantity 0 is not from 1 to 2147483647"},
-		{"negative quantity", func(o *OrderCompleted) { o.Items[1].Quantity = -1 }, "line 2: the Quantity -1 is not from 1 to 2147483647"},
-		{"quantity over the limit", func(o *OrderCompleted) { o.Items[1].Quantity = math.MaxInt32 + 1 }, "line 2: the Quantity 2147483648 is not from 1 to 2147483647"},
-		{"negative price", func(o *OrderCompleted) { o.Items[1].Price = dec.MustParse("-1") }, "line 2: Price -1 is negative"},
-		{"price at the limit", func(o *OrderCompleted) { o.Items[1].Price = dec.MustParse("1e15") }, "line 2: Price 1000000000000000 is not below 10^15"},
-		{"price with 11 places", func(o *OrderCompleted) { o.Items[1].Price = dec.MustParse("1.00000000001") }, "line 2: Price 1.00000000001 has 11 decimal places; the limit is 10"},
-		{"CV at the limit", func(o *OrderCompleted) { o.Items[1].CVPoints = dec.MustParse("1e15") }, "line 2: CVPoints 1000000000000000 is not below 10^15"},
-		{"CV with 11 places", func(o *OrderCompleted) { o.Items[1].CVPoints = dec.MustParse("1.00000000001") }, "line 2: CVPoints 1.00000000001 has 11 decimal places; the limit is 10"},
-		{"negative CV", func(o *OrderCompleted) { o.Items[1].CVPoints = dec.MustParse("-1") }, "line 2: CVPoints -1 is negative"},
-		{"long line currency", func(o *OrderCompleted) { o.Items[1].Currency = long }, `line 2: the Currency "` + strings.Repeat("x", 200) + `" is not the order's Currency "USD"`},
-		{"line in another currency", func(o *OrderCompleted) { o.Items[1].Currency = "CAD" }, `line 2: the Currency "CAD" is not the order's Currency "USD"`},
+		{"no product", func(o *OrderCompleted) { o.Items[1].ProductID = "" }, "line 2 ProductID is empty"},
+		{"long product", func(o *OrderCompleted) { o.Items[1].ProductID = long }, "line 2 ProductID \"xxxxxxxxxxxxxxxxxxxx\"... is 201 bytes long; the limit is 200"},
+		{"space after product", func(o *OrderCompleted) { o.Items[1].ProductID = "p2 " }, `line 2 ProductID "p2 " starts or ends with a space`},
+		{"NUL in product", func(o *OrderCompleted) { o.Items[1].ProductID = "p\x002" }, `line 2 ProductID "p\x002" holds a NUL byte`},
+		{"no quantity", func(o *OrderCompleted) { o.Items[1].Quantity = 0 }, "line 2 Quantity 0 is not from 1 to 2147483647"},
+		{"negative quantity", func(o *OrderCompleted) { o.Items[1].Quantity = -1 }, "line 2 Quantity -1 is not from 1 to 2147483647"},
+		{"quantity over the limit", func(o *OrderCompleted) { o.Items[1].Quantity = math.MaxInt32 + 1 }, "line 2 Quantity 2147483648 is not from 1 to 2147483647"},
+		{"negative price", func(o *OrderCompleted) { o.Items[1].Price = dec.MustParse("-1") }, "line 2 Price -1 is negative"},
+		{"price at the limit", func(o *OrderCompleted) { o.Items[1].Price = dec.MustParse("1e15") }, "line 2 Price 1000000000000000 is not below 10^15"},
+		{"price with 11 places", func(o *OrderCompleted) { o.Items[1].Price = dec.MustParse("1.00000000001") }, "line 2 Price 1.00000000001 has 11 decimal places; the limit is 10"},
+		{"CV at the limit", func(o *OrderCompleted) { o.Items[1].CVPoints = dec.MustParse("1e15") }, "line 2 CVPoints 1000000000000000 is not below 10^15"},
+		{"CV with 11 places", func(o *OrderCompleted) { o.Items[1].CVPoints = dec.MustParse("1.00000000001") }, "line 2 CVPoints 1.00000000001 has 11 decimal places; the limit is 10"},
+		{"negative CV", func(o *OrderCompleted) { o.Items[1].CVPoints = dec.MustParse("-1") }, "line 2 CVPoints -1 is negative"},
+		{"long line currency", func(o *OrderCompleted) { o.Items[1].Currency = long }, `line 2 Currency "` + strings.Repeat("x", 200) + `" is not the order's currency, "USD"`},
+		{"line in another currency", func(o *OrderCompleted) { o.Items[1].Currency = "CAD" }, `line 2 Currency "CAD" is not the order's currency, "USD"`},
 	}
 }
 
@@ -199,6 +203,34 @@ func TestPrepareOrder_RefusesAnOrderThatBreaksARule(t *testing.T) {
 		tc.change(&o)
 		_, err := prepareOrder(o)
 		assert.ErrorContains(t, err, tc.says, tc.name)
+		var refused *OrderRefusedError
+		if assert.ErrorAs(t, err, &refused, tc.name) {
+			assert.NotEmpty(t, refused.Field, tc.name)
+		}
+	}
+}
+
+func TestOrderRefusedError_WithNoFieldIsTheProblem(t *testing.T) {
+	assert.EqualError(t, &OrderRefusedError{Field: "line 2 Price", Problem: "-1 is negative"}, "line 2 Price -1 is negative")
+	assert.EqualError(t, &OrderRefusedError{Problem: "the database refused it"}, "the database refused it")
+}
+
+func TestDatabaseError_IsARefusalOnlyForAValueOrAConstraint(t *testing.T) {
+	broken := &pgconn.PgError{Code: "23514", Message: "the row violates a check", Detail: "Failing row contains (secret)", ConstraintName: "one_check"}
+	tooLong := &pgconn.PgError{Code: "22001", Message: "value too long"}
+	for want, err := range map[string]error{
+		`the database refused it: the row violates a check (constraint "one_check", SQLSTATE 23514)`: broken,
+		"the database refused it: value too long (SQLSTATE 22001)":                                   fmt.Errorf("wrapped: %w", tooLong),
+	} {
+		var refused *OrderRefusedError
+		require.ErrorAs(t, databaseError(err), &refused)
+		assert.Equal(t, &OrderRefusedError{Problem: want}, refused)
+	}
+	for _, err := range []error{
+		&pgconn.PgError{Code: "57014"}, &pgconn.PgError{Code: "55P03"}, &pgconn.PgError{Code: "40001"}, &pgconn.PgError{Code: "25006"},
+		&pgconn.PgError{Code: "08006"}, context.DeadlineExceeded, context.Canceled, errors.New("connection reset by peer"),
+	} {
+		assert.Equal(t, err, databaseError(err))
 	}
 }
 

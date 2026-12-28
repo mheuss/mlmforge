@@ -162,6 +162,14 @@ func TestResultFromBoardCycleEarning_RefusesANilList(t *testing.T) {
 
 var detailFixtures = []string{"commission_earning.json", "binary.json", "board.json"}
 
+// moreDetailFixtures holds further fixtures of a shape detailFixtures already
+// has, so the guards read them without a second shape claiming one kind.
+var moreDetailFixtures = []string{"board_ineligible.json"}
+
+func allDetailFixtures() []string {
+	return append(slices.Clone(detailFixtures), moreDetailFixtures...)
+}
+
 // TestDetailNeverRepeatsColumnFields guards the rule that makes the split
 // worth having: earner_id and dollar_amount are columns, so repeating them
 // inside detail would store the same fact twice and let the two disagree.
@@ -169,7 +177,7 @@ var detailFixtures = []string{"commission_earning.json", "binary.json", "board.j
 // It reads fixtures rather than structs on purpose, so it still fails after
 // someone regenerates the goldens to match a bad change.
 func TestDetailNeverRepeatsColumnFields(t *testing.T) {
-	for _, name := range detailFixtures {
+	for _, name := range allDetailFixtures() {
 		t.Run(name, func(t *testing.T) {
 			body := goldenDetail(t, name)
 			for _, banned := range []string{`"earner_id"`, `"dollar_amount"`} {
@@ -191,9 +199,10 @@ func TestDetailCarriesVersionAndKind(t *testing.T) {
 		"commission_earning.json": kindCommissionEarning,
 		"binary.json":             kindBinaryPairing,
 		"board.json":              kindBoardCycle,
+		"board_ineligible.json":   kindBoardCycle,
 	}
 	seen := map[string]bool{}
-	for _, name := range detailFixtures {
+	for _, name := range allDetailFixtures() {
 		t.Run(name, func(t *testing.T) {
 			var parsed map[string]any
 			if err := json.Unmarshal([]byte(goldenDetail(t, name)), &parsed); err != nil {
@@ -208,6 +217,9 @@ func TestDetailCarriesVersionAndKind(t *testing.T) {
 			}
 			if kind != wantKinds[name] {
 				t.Fatalf("kind = %q, want %q", kind, wantKinds[name])
+			}
+			if slices.Contains(moreDetailFixtures, name) {
+				return
 			}
 			if seen[kind] {
 				t.Fatalf("kind %q is used by more than one shape, so it cannot discriminate", kind)

@@ -198,7 +198,7 @@ func insertRefundItems(ctx context.Context, tx pgx.Tx, refund OrderRefunded) err
 }
 
 // checkUnitLimit refuses a refund that is in tx when the refunds of its order
-// have more units of a line than the order.
+// have more units of one of its lines than the order sold.
 func checkUnitLimit(ctx context.Context, tx pgx.Tx, refund OrderRefunded, order OrderCompleted) error {
 	rows, err := tx.Query(ctx, refundedUnitsSQL, refund.ShopID, refund.OrderID)
 	if err != nil {

@@ -2242,22 +2242,28 @@ mlmforge streamline reject-event --streamline-id "$STREAMLINE" --event-id "$EVEN
 
 **Usage:**
 ```bash
-mlmforge streamline rebuild-tables --streamline-id "$STREAMLINE" | tee -a "rebuild-$STREAMLINE.txt"
+set -o pipefail
+mlmforge streamline show --streamline-id "$STREAMLINE"
+# Stop here when the version is higher than the one the saved events end at.
+pg_dump --data-only -t streamlines -t streamline_streams -t streamline_seats -t streamline_members "$DATABASE_URL" > "streamline-rows-$(date +%s).sql"
+mlmforge streamline rebuild-tables --streamline-id "$STREAMLINE" 2>&1 | tee -a "rebuild-$STREAMLINE.txt"
 mlmforge streamline load --streamline-id "$STREAMLINE"
 ```
 
 **Notes:**
-- **Keep the output of every run.** It is the only record of the old rows, and it lists at most 20 for each table. `tee -a` adds to the file, so a second run does not erase the first. Back up the four tables first when more rows may differ. The command saves no event and records no admin.
+- **Stop when `show` prints a streamline version higher than the one its saved events end at.** Its note gives both versions. `load` gives them in its error and names no command. Saved events may have been lost. A rebuild deletes what is left of those changes. Find out why first.
+- **Back up the four tables before you rebuild, and check that the backup worked.** The command prints the old rows and replaces them in one run, and it lists at most 20 for each table. After a rollback of migration 000020 there are no old rows, so you can skip this.
+- **Keep the output of every run.** Check first that the file can be written, because the rebuild goes on when `tee` cannot open it. `tee -a` adds to the file, so a second run does not erase the first.
+- The command saves no event and records no admin.
 - For each table it prints how many rows were missing, extra or different, and up to 20 of those rows as JSON. Extra rows come first, then different ones, then missing ones. The events cannot give the old values of the first two again.
 - Read the differences for people who left and streams that closed yourself. Nothing else checks those rows.
-- It exits 0 when it replaced the rows, and when nothing differed. Stdout says which. In a pipe, the shell reports the exit code of `tee` unless `pipefail` is set.
-- It exits 1 on any failure. When the rebuild itself fails, the error says that no row was changed. A failure before that, such as a bad flag, does not. When the commit returned an error, it says that the outcome is unknown. Run the command again then.
+- It exits 0 when it replaced the rows, and when nothing differed. Stdout says which. Without `pipefail`, the shell reports the exit code of `tee`.
+- It exits 1 on any failure. When the rebuild itself fails, the error says that no row was changed. A failure before that, such as a bad flag, does not. When the commit returned an error, it says that the outcome is unknown. Run the command again then. When the second run says that nothing differed, the rows match the events, and the first run has the list of old rows.
 - When it finds that a change was saved while it ran, it refuses. Run it again.
-- It cannot help when the worker refuses a saved event. The error names the event. `reject-event` clears a last event that cannot be applied, when the stored rows are level with the event before it.
-- When the rows are missing or too far behind and the last event is bad, neither command can fix the streamline.
+- It cannot help when the worker refuses a saved event. The error names the event. `reject-event` clears a last event that cannot be applied, when the stored rows match the events before it.
+- When the rows are missing, wrong or too far behind and the last event is bad, neither command can fix the streamline. **Do not delete the event.** Keep both errors and give them to a developer.
 - `load` can fail to apply the last event because leftover rows are in the way, such as with a duplicate key error. That error names no command. A rebuild puts such rows right too.
-- **Find out why before you rebuild rows that are ahead of the saved events. Back up the four tables first.** Saved events may have been lost. A rebuild deletes what is left of those changes, and it lists only the first 20 differing rows of each table.
 - **Run it when the streamline is quiet.** Another change to that streamline waits up to 30 seconds. Then it fails and changes nothing. A long rebuild can take longer than that. On 2026-12-28 a rebuild from empty tables took about 20 seconds for 100,000 joins. It took about 36 seconds when 50,000 of those people had then left.
 - After a rollback of migration 000020, apply it again. ADR-021 in `DEVELOPMENT.md` has a query that lists the streamlines with no rows. Run the command once for each.
-- Board plans have no such command. MLM-1364 has it.
+- Board plans have no such command. MLM-1364 is the ticket for one.
 - Related: UC-NET-055, UC-NET-059.

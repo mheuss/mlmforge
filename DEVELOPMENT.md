@@ -346,7 +346,7 @@ Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events a
 
 **Rolling back migration 000020 makes every changed streamline unusable until its rows are rebuilt. Applying it again creates empty tables.** The rollback keeps the events. The writer of a changed streamline then refuses to load it, change it or reject its last event.
 
-Amended 2026-12-28 by MLM-1326: `mlmforge streamline rebuild-tables` writes one streamline's rows again from its events. After the migration is applied again, run it once for each streamline that has no rows. This query lists them:
+Amended 2026-12-28 by MLM-1326: `mlmforge streamline rebuild-tables` writes one streamline's rows again from its events. After the migration is applied again, run it once for each streamline that has no rows. Read UC-NET-060 in `docs/use-cases/network-engine.md` first. It has the steps and the limits. This query lists those streamlines:
 
 ```sql
 SELECT substr(e.stream, 12) AS streamline_id
@@ -356,11 +356,9 @@ SELECT substr(e.stream, 12) AS streamline_id
    AND NOT EXISTS (SELECT 1 FROM streamlines s WHERE 'streamline-' || s.structure_id = e.stream);
 ```
 
-A board plan has no such command yet. MLM-1364 has it.
-
 Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events are the source of truth. The engine and five tables are projections of them. The tables are `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles`. Migration 000021 adds them. A board plan's writer calls the engine itself. It has no consumer.
 
-**Rolling back migration 000021 makes every changed board plan unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed board plan back. Its writer then refuses to load it, change it or reject its last event.
+**Rolling back migration 000021 makes every changed board plan unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed board plan back. Its writer then refuses to load it, change it or reject its last event. MLM-1364 is the ticket for a rebuild command.
 
 Amended 2026-12-26 by MLM-1346: one ID belongs to one tree, streamline or board plan. The first event of each claims its ID in the `event_claims` table. The claim commits with the event. The database refuses a second claim. So the rule holds even when a writer has lost its lock. A create of another kind that loses answers `structure_id_in_use` and saves nothing. When both creates are the same kind, the second save gets the concurrency error and stores nothing. That has not changed.
 

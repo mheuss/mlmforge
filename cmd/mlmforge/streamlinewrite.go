@@ -20,7 +20,8 @@ const (
 		"If the change was saved, the command appends nothing and prints the first event's ID and version. " +
 		"It refuses an ID that saved a different change, and one whose event was rejected.\n\n"
 	streamlineExitHelp = "Exits 0 when the change is saved and the store was observed current, with any warnings on stderr. " +
-		"Exits 3 when the change is saved and the store was not observed current. Exits 1 on any other failure. The cause is on stderr."
+		"Exits 3 when the change is saved and the store was not observed current. Exits 1 on any other failure, " +
+		"and when it cannot tell whether the saved event was rejected. The cause is on stderr."
 	streamlineAdminHelp = "--admin-id names the admin who asks for the change. The event records that ID as unverified. "
 )
 
@@ -29,9 +30,10 @@ type changeFlags struct {
 	streamlineID, adminID, requestID, reason string
 }
 
-// add adds the flags to cmd. reasonUsage is the help of --reason.
-func (f *changeFlags) add(cmd *cobra.Command, reasonUsage string) {
-	addStreamlineFlag(cmd, &f.streamlineID, "Streamline to change")
+// add adds the flags to cmd. idUsage and reasonUsage are the help of
+// --streamline-id and --reason.
+func (f *changeFlags) add(cmd *cobra.Command, idUsage, reasonUsage string) {
+	addStreamlineFlag(cmd, &f.streamlineID, idUsage)
 	addAdminFlag(cmd, &f.adminID)
 	addReasonFlag(cmd, &f.reason, reasonUsage)
 	cmd.Flags().StringVar(&f.requestID, "request-id", "", "Request ID of an earlier try of this same change (UUID). Leave it out for a new change")
@@ -104,7 +106,7 @@ func newStreamlineCreateCmd(resolve flagResolver, open streamlineOpener, writer 
 			})
 		},
 	}
-	flags.add(cmd, "Why the streamline is created. The event records it")
+	flags.add(cmd, "ID of the new streamline", "Why the streamline is created. The event records it")
 	addPlanFlag(cmd, &plan)
 	addPlanStructureFlag(cmd, &planStructureID)
 	return cmd

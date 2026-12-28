@@ -491,6 +491,7 @@ func TestWriterCore_AFailedReadAfterALostRaceNamesTheIDAndBothErrors(t *testing.
 	require.ErrorAs(t, err, &duplicate)
 	assert.Equal(t, boxRequestEvent, duplicate.EventID)
 	require.ErrorIs(t, err, errStopped)
+	require.ErrorContains(t, err, "; whether another try saved the request is unknown")
 	assert.Equal(t, WriteResult{Stream: boxStream}, res)
 }
 
@@ -571,7 +572,7 @@ func TestWriterCore_ALostRaceSaysWhyTheStoreVersionIsNotKnown(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, res.AlreadySaved)
 	require.ErrorIs(t, res.ProjectionErr, errStopped)
-	require.ErrorContains(t, res.ProjectionErr, "reading its version returned: ")
+	require.ErrorContains(t, res.ProjectionErr, "reading the projected version returned: ")
 }
 
 // deadlineEvents records the deadline of each read by ID that has one.

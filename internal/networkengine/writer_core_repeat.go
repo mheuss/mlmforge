@@ -123,8 +123,8 @@ type versionTakenError struct{ err error }
 func (e *versionTakenError) Error() string { return e.err.Error() }
 func (e *versionTakenError) Unwrap() error { return e.err }
 
-// lostRace reports whether an append did not land because another append came
-// first.
+// lostRace reports whether an append's error shows that its version or its event
+// ID was already taken.
 func lostRace(err error) bool {
 	var conflict *platform.ConcurrencyError
 	var duplicate *platform.DuplicateEventIDError
@@ -132,9 +132,9 @@ func lostRace(err error) bool {
 	return errors.As(err, &conflict) || errors.As(err, &duplicate) || errors.As(err, &taken)
 }
 
-// answerLostRace answers a write whose append returned appendErr. It
-// fills result when the append that came first was another try of the same
-// request. It only reads, because this write may have lost its lock.
+// answerLostRace answers a write whose append returned appendErr. It fills
+// result when another try of the request saved an event that was not rejected. It
+// only reads, because this write may have lost its lock.
 func (c *writerCore[S, R]) answerLostRace(ctx context.Context, op structureWrite[S], appendErr error, result *WriteResult) error {
 	// Before the reads below, so that a version a later rejection brought cannot
 	// make the event look applied.
@@ -146,7 +146,7 @@ func (c *writerCore[S, R]) answerLostRace(ctx context.Context, op structureWrite
 		return err
 	}
 	if err != nil {
-		return fmt.Errorf("%w; then: %w", appendErr, err)
+		return fmt.Errorf("%w; then: %w; whether another try saved the request is unknown", appendErr, err)
 	}
 	if saved == nil {
 		return appendErr
@@ -164,7 +164,7 @@ func (c *writerCore[S, R]) answerLostRace(ctx context.Context, op structureWrite
 func (o *ProjectionObservation) describe() error {
 	switch {
 	case o.Err != nil:
-		return fmt.Errorf("reading its version returned: %w", o.Err)
+		return fmt.Errorf("reading the projected version returned: %w", o.Err)
 	case !o.Found:
 		return errors.New("it held no version")
 	default:

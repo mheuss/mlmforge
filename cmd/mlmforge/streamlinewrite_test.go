@@ -33,11 +33,15 @@ func streamlineActor(requestID, permission string) networkengine.Actor {
 	return networkengine.Actor{Type: networkengine.ActorTypeAdmin, ID: testAdmin, Permission: permission, RequestID: requestID}
 }
 
-// savedJoin answers every read by event ID with one join.
-type savedJoin struct{ platform.EventStore }
+// savedJoin answers every read by event ID with one payload and one error.
+type savedJoin struct {
+	platform.EventStore
+	payload string
+	err     error
+}
 
-func (savedJoin) ReadEvent(context.Context, string) (*platform.Event, error) {
-	return &platform.Event{Payload: json.RawMessage(`{"changed_at": "2026-09-01T14:30:00+02:00"}`)}, nil
+func (s savedJoin) ReadEvent(context.Context, string) (*platform.Event, error) {
+	return &platform.Event{Payload: json.RawMessage(s.payload)}, s.err
 }
 
 func TestStreamlineChanges_ReportEachOutcome(t *testing.T) {
@@ -87,7 +91,7 @@ func TestStreamlineChanges_ReportEachOutcome(t *testing.T) {
 					stdout += "saved enrollment time: 2026-09-01T12:30:00Z\n"
 				}
 
-				r := answer.run(t, savedJoin{}, changeArgs(command)...)
+				r := answer.run(t, savedJoin{payload: `{"changed_at": "2026-09-01T14:30:00+02:00"}`}, changeArgs(command)...)
 
 				_, stderr := cutRequestID(t, r.stderr)
 				assert.Equal(t, tc.exit, exitCode(r.err))
@@ -344,12 +348,15 @@ func TestStreamlineChanges_RefuseWhatOnlyOneCommandTakes(t *testing.T) {
 		args []string
 		want string
 	}{
-		"a time with no reason":      {changeArgs("join", "--enrolled-at", "2026-09-01T12:30:00Z"), "--enrolled-at was given with no --reason"},
-		"a time that is not one":     {changeArgs("join", "--enrolled-at", "today"), `--enrolled-at "today" is not an RFC 3339 time: `},
-		"a stream that is negative":  {changeArgs("join", "--stream-id", "-1"), "--stream-id"},
-		"a total that is negative":   {changeArgs("set-allowance", "--total", "-1"), "--total"},
-		"a removal with no reason":   {changeArgs("remove")[:7], `required flag(s) "reason" not set`},
-		"an allowance with no total": {changeArgs("set-allowance")[:7], `required flag(s) "total" not set`},
+		"a time with no reason":       {changeArgs("join", "--enrolled-at", "2026-09-01T12:30:00Z"), "--enrolled-at was given with no --reason"},
+		"a time that is not one":      {changeArgs("join", "--enrolled-at", "today"), `--enrolled-at "today" is not an RFC 3339 time: `},
+		"a stream that is negative":   {changeArgs("join", "--stream-id", "-1"), "--stream-id"},
+		"a total that is negative":    {changeArgs("set-allowance", "--total", "-1"), "--total"},
+		"a removal with no reason":    {changeArgs("remove")[:7], `required flag(s) "reason" not set`},
+		"an allowance with no total":  {changeArgs("set-allowance")[:7], `required flag(s) "total" not set`},
+		"a join with no person":       {changeArgs("join")[:5], `required flag(s) "user-id" not set`},
+		"a removal with no person":    {append(changeArgs("remove")[:5], "--reason", testReason), `required flag(s) "user-id" not set`},
+		"an allowance with no person": {append(changeArgs("set-allowance")[:5], "--total", "3"), `required flag(s) "user-id" not set`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			answer := &streamlineAnswer{}
@@ -363,13 +370,6 @@ func TestStreamlineChanges_RefuseWhatOnlyOneCommandTakes(t *testing.T) {
 	}
 }
 
-// brokenEvents fails every read by event ID.
-type brokenEvents struct{ platform.EventStore }
-
-func (brokenEvents) ReadEvent(context.Context, string) (*platform.Event, error) {
-	return nil, errors.New("unread")
-}
-
 func TestStreamlineJoin_ARepeatPrintsTheSavedEnrollmentTime(t *testing.T) {
 	id, event := testTreeID(1), uuid.NewString()
 	saved := platform.NewMemoryEventStore()
@@ -380,6 +380,7 @@ func TestStreamlineJoin_ARepeatPrintsTheSavedEnrollmentTime(t *testing.T) {
 	require.NoError(t, saved.Append(t.Context(), networkengine.StreamlineStreamName(id), 0,
 		[]platform.NewEvent{{ID: event, Type: networkengine.EventTypeStreamlineChanged, Payload: payload}}))
 	first := "this request was already saved, as event " + event + " at version 2 of stream s; nothing was appended\n"
+	const warning = "warning: reading the saved enrollment time returned: "
 	for name, tc := range map[string]struct {
 		events         platform.EventStore
 		behind         error
@@ -391,12 +392,19 @@ func TestStreamlineJoin_ARepeatPrintsTheSavedEnrollmentTime(t *testing.T) {
 			stdout: first + "saved enrollment time: 2026-09-01T12:30:00Z\n",
 			stderr: "warning: event " + event + " at version 2 was already saved and checking that the store holds it returned an error: no rows. " +
 				"The streamline's projected version was not read.\nError: event " + event + " at version 2 was already saved and the store was not observed current\n"},
-		"a failed read": {events: brokenEvents{}, stdout: first, stderr: "warning: reading the saved enrollment time returned: unread\n"},
+		"a failed read": {events: savedJoin{err: errors.New("unread")}, stdout: first, stderr: warning + "unread\n"},
+		"a read that a timeout ended": {events: savedJoin{err: statementCancel}, stdout: first,
+			stderr: warning + statementCancel.Error() + " (the server canceled the statement: statement_timeout is 30s (set by: mlmforge default))\n"},
+		"a payload that cannot be read": {events: savedJoin{payload: "[]"}, stdout: first,
+			stderr: warning + "event " + event + ": json: cannot unmarshal array into Go value of type networkengine.StreamlineChangedPayload\n"},
+		"a payload with no time": {events: savedJoin{payload: "{}"}, stdout: first,
+			stderr: warning + "event " + event + " records no time\n"},
 		"no such event": {events: platform.NewMemoryEventStore(), stdout: first,
-			stderr: "warning: reading the saved enrollment time returned: no event has the ID " + event + "\n"},
+			stderr: warning + "no event has the ID " + event + "\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			answer := &streamlineAnswer{write: networkengine.WriteResult{Stream: "s", EventID: event, Version: 2, AlreadySaved: true, ProjectionErr: tc.behind}}
+			answer := &streamlineAnswer{timeouts: timeoutRecordWith(t),
+				write: networkengine.WriteResult{Stream: "s", EventID: event, Version: 2, AlreadySaved: true, ProjectionErr: tc.behind}}
 
 			r := answer.run(t, tc.events, changeArgs("join")...)
 

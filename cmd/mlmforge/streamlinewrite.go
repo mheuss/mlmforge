@@ -179,7 +179,7 @@ func newStreamlineJoinCmd(resolve flagResolver, open streamlineOpener, writer st
 				res, err := writer(deps).Join(ctx, req)
 				reported := reportWrite(ctx, streamlineKind, out, warn, annotateWrite(res, deps.timeouts), err)
 				if err == nil && res.AlreadySaved {
-					printSavedEnrollment(ctx, out, warn, deps.events, res.EventID)
+					printSavedEnrollment(ctx, out, warn, deps, res.EventID)
 				}
 				return reported
 			})
@@ -189,16 +189,16 @@ func newStreamlineJoinCmd(resolve flagResolver, open streamlineOpener, writer st
 	cmd.Flags().StringVar(&userID, "user-id", "", "Person to add (UUID)")
 	cmd.Flags().StringVar(&sponsorID, "sponsor-id", "", "The person's sponsor (UUID). Leave it out only for the first person")
 	cmd.Flags().Uint32Var(&streamID, "stream-id", 0, "Stream to join, when the streamline's settings let a request choose")
-	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrollment time, RFC 3339 (default now, in UTC). Needs --reason")
+	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrollment time, RFC 3339 (default now, in UTC). A fraction of a second is dropped. Needs --reason")
 	_ = cmd.MarkFlagRequired("user-id")
 	return cmd
 }
 
 // printSavedEnrollment prints the enrollment time that a saved join records.
-func printSavedEnrollment(ctx context.Context, out, warn io.Writer, events platform.EventStore, eventID string) {
-	at, err := savedEnrollment(ctx, events, eventID)
+func printSavedEnrollment(ctx context.Context, out, warn io.Writer, deps *streamlineDeps, eventID string) {
+	at, err := savedEnrollment(ctx, deps.events, eventID)
 	if err != nil {
-		_, _ = fmt.Fprintf(warn, "warning: reading the saved enrollment time returned: %s\n", err)
+		_, _ = fmt.Fprintf(warn, "warning: reading the saved enrollment time returned: %s\n", deps.timeouts.annotate(err))
 		return
 	}
 	_, _ = fmt.Fprintf(out, "saved enrollment time: %s\n", at.Format(time.RFC3339))
@@ -216,6 +216,9 @@ func savedEnrollment(ctx context.Context, events platform.EventStore, eventID st
 	var join networkengine.StreamlineChangedPayload
 	if err := json.Unmarshal(event.Payload, &join); err != nil {
 		return time.Time{}, fmt.Errorf("event %s: %w", eventID, err)
+	}
+	if join.ChangedAt.IsZero() {
+		return time.Time{}, fmt.Errorf("event %s records no time", eventID)
 	}
 	return join.ChangedAt.UTC(), nil
 }

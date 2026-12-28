@@ -2,6 +2,7 @@ package platform
 
 import (
 	"encoding/hex"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -31,4 +32,14 @@ func CanonicalUUID(id string) (string, bool) {
 		}
 	}
 	return u.String(), rest == ""
+}
+
+// canonicalEventID returns an event ID in canonical form, and refuses one that
+// does not parse as a UUID.
+func canonicalEventID(id string) (string, error) {
+	canonical, ok := CanonicalUUID(id)
+	if !ok {
+		return "", fmt.Errorf("eventstore: event ID %q does not parse as a UUID", id)
+	}
+	return canonical, nil
 }

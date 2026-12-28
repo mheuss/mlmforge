@@ -114,6 +114,86 @@ func TestPostgresEventStore_ReadLastEvent(t *testing.T) {
 	testReadLastEvent(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
 }
 
+// testReadEvent checks ReadEvent against an EventStore.
+func testReadEvent(t *testing.T, newStore func(t *testing.T) EventStore) {
+	ctx := context.Background()
+	const (
+		id1 = "00000000-0000-0000-0000-00000000000a"
+		id2 = "00000000-0000-0000-0000-00000000000b"
+		id3 = "00000000-0000-0000-0000-00000000000c"
+	)
+	event := func(id, payload string) NewEvent {
+		return NewEvent{ID: id, Type: "OrderPlaced", Payload: json.RawMessage(payload), Metadata: json.RawMessage(`{"a":1}`)}
+	}
+	filled := func(t *testing.T) EventStore {
+		t.Helper()
+		s := newStore(t)
+		require.NoError(t, s.Append(ctx, "order-1", 0, []NewEvent{event(id1, `{"n":1}`)}))
+		require.NoError(t, s.Append(ctx, "order-2", 0, []NewEvent{event(id2, `{"n":2}`), event(id3, `{"n":3}`)}))
+		return s
+	}
+
+	t.Run("an ID no event has returns nil", func(t *testing.T) {
+		got, err := filled(t).ReadEvent(ctx, "00000000-0000-0000-0000-00000000000d")
+
+		require.NoError(t, err)
+		assert.Nil(t, got)
+	})
+
+	t.Run("each event is found as its stream holds it", func(t *testing.T) {
+		s := filled(t)
+		for _, stream := range []string{"order-1", "order-2"} {
+			events, err := s.ReadStream(ctx, stream, 1, 0)
+			require.NoError(t, err)
+			require.NotEmpty(t, events)
+			for _, want := range events {
+				got, err := s.ReadEvent(ctx, want.ID)
+
+				require.NoError(t, err)
+				assert.Equal(t, &want, got)
+			}
+		}
+	})
+
+	t.Run("another spelling of the ID finds the event", func(t *testing.T) {
+		got, err := filled(t).ReadEvent(ctx, "{"+strings.ToUpper(id3)+"}")
+
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Equal(t, id3, got.ID)
+	})
+
+	t.Run("a malformed ID is refused", func(t *testing.T) {
+		_, err := filled(t).ReadEvent(ctx, "nope")
+
+		require.EqualError(t, err, `eventstore: event ID "nope" does not parse as a UUID`)
+	})
+
+	t.Run("the returned event does not share bytes with the store", func(t *testing.T) {
+		s := filled(t)
+		first, err := s.ReadEvent(ctx, id1)
+		require.NoError(t, err)
+		require.NotNil(t, first)
+
+		first.Payload[0] = 'X'
+		first.Metadata[0] = 'X'
+		again, err := s.ReadEvent(ctx, id1)
+
+		require.NoError(t, err)
+		require.NotNil(t, again)
+		assert.JSONEq(t, `{"n":1}`, string(again.Payload))
+		assert.JSONEq(t, `{"a":1}`, string(again.Metadata))
+	})
+}
+
+func TestMemoryEventStore_ReadEvent(t *testing.T) {
+	testReadEvent(t, func(*testing.T) EventStore { return NewMemoryEventStore() })
+}
+
+func TestPostgresEventStore_ReadEvent(t *testing.T) {
+	testReadEvent(t, func(t *testing.T) EventStore { return newTestPostgresStore(t) })
+}
+
 // testDuplicateEventIDs checks that an EventStore refuses a reused event ID.
 func testDuplicateEventIDs(t *testing.T, newStore func(t *testing.T) EventStore) {
 	ctx := context.Background()
@@ -1404,6 +1484,8 @@ func testCancelledContext(t *testing.T, newStore func(t *testing.T) EventStore) 
 		assert.ErrorIs(t, err, context.Canceled, "ReadStream")
 		_, err = s.ReadLastEvent(cancelled, "order-abc")
 		assert.ErrorIs(t, err, context.Canceled, "ReadLastEvent")
+		_, err = s.ReadEvent(cancelled, "00000000-0000-0000-0000-000000000001")
+		assert.ErrorIs(t, err, context.Canceled, "ReadEvent")
 		_, err = s.ReadCategory(cancelled, "order", 0, 0)
 		assert.ErrorIs(t, err, context.Canceled, "ReadCategory")
 
@@ -1422,6 +1504,8 @@ func testCancelledContext(t *testing.T, newStore func(t *testing.T) EventStore) 
 		assert.ErrorIs(t, err, ErrInvalidStreamName, "ReadStream")
 		_, err = s.ReadLastEvent(cancelled, "singleton")
 		assert.ErrorIs(t, err, ErrInvalidStreamName, "ReadLastEvent")
+		_, err = s.ReadEvent(cancelled, "nope")
+		assert.EqualError(t, err, `eventstore: event ID "nope" does not parse as a UUID`, "ReadEvent")
 		_, err = s.ReadCategory(cancelled, "ord\x00er", 0, 0)
 		assert.ErrorContains(t, err, "eventstore: category", "ReadCategory")
 		assert.NotErrorIs(t, err, context.Canceled, "ReadCategory")

@@ -157,6 +157,18 @@ func readStreamlineChanged(ev platform.Event) (StreamlineChangedPayload, error) 
 	return p, nil
 }
 
+// readStreamlineRequest decodes a changed event with what its caller asked for.
+func readStreamlineRequest(ev platform.Event) (StreamlineChangedPayload, error) {
+	var p StreamlineChangedPayload
+	if err := decodeStreamlineEvent(ev, &p, &p.StructureID); err != nil {
+		return p, err
+	}
+	if p.Schema != streamlineSchema {
+		return p, fmt.Errorf("event %s (%s) has schema %d, not %d", ev.ID, ev.Type, p.Schema, streamlineSchema)
+	}
+	return p, nil
+}
+
 // malformedStepID returns the first ID in step that is not a canonical UUID.
 func malformedStepID(step StreamStep) (string, bool) {
 	ids := slices.Clone(step.UserIDs)

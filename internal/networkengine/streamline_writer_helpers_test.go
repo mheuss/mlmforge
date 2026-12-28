@@ -39,8 +39,15 @@ func newCreatedStreamline(t *testing.T, settings StreamlineSettings) *streamline
 	return env
 }
 
+// asking returns testActor with a new request ID.
+func asking() Actor {
+	actor := testActor
+	actor.RequestID = uuid.NewString()
+	return actor
+}
+
 func createStreamline(settings StreamlineSettings) CreateStreamlineRequest {
-	return CreateStreamlineRequest{StructureID: historyStructure, Settings: settings, Actor: testActor, Reason: testReason}
+	return CreateStreamlineRequest{StructureID: historyStructure, Settings: settings, Actor: asking(), Reason: testReason}
 }
 
 // writer builds a writer over a fresh worker. Its clock reads writeTime.
@@ -57,8 +64,7 @@ func (e *streamlineEnv) writer(t *testing.T) *StreamlineWriter {
 
 // ask runs r through w, with a request ID no other request has.
 func ask(w *StreamlineWriter, r historyRequest) (WriteResult, error) {
-	ctx, actor := context.Background(), testActor
-	actor.RequestID = uuid.NewString()
+	ctx, actor := context.Background(), asking()
 	switch r.op {
 	case historyJoin:
 		return w.Join(ctx, StreamlineJoinRequest{StructureID: historyStructure, UserID: r.user, SponsorID: r.sponsor,

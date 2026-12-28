@@ -177,6 +177,7 @@ type streamlineCase struct {
 	line     measuredLine
 	later    int            // how many events follow the snapshot
 	noSnap   bool           // replay every event
+	rebuild  bool           // empty the tables, then time their rebuild
 	request  historyRequest // the write to time; a load when it names no operation
 	expected int            // how many people the streamline then has
 }
@@ -196,6 +197,8 @@ func streamlineCases(n int) []streamlineCase {
 		{name: "rebuild from a snapshot and later removals", limit: 10 * time.Second, line: topped, later: later, expected: n - later},
 		{name: "replay every join", limit: time.Minute, line: line, noSnap: true, expected: n},
 		{name: "replay the square case", limit: time.Minute, line: square, noSnap: true, expected: n - n/2},
+		{name: "rebuild the tables", line: line, noSnap: true, rebuild: true, expected: n},
+		{name: "rebuild the tables after removals", line: square, noSnap: true, rebuild: true, expected: n - n/2},
 	}
 }
 
@@ -219,16 +222,25 @@ func (c streamlineCase) run(t *testing.T, worker string) measured {
 		snapshotAt = 0
 	}
 	c.line.seed(t, env, snapshotAt)
+	if c.rebuild {
+		env.emptyTables(t)
+	}
 
 	var command time.Duration
 	start := time.Now()
 	w := env.writer(t)
-	if c.request.op == "" {
+	switch {
+	case c.rebuild:
+		rebuilt, err := w.RebuildTables(ctx, historyStructure, func([]TableDifferences) error { return nil })
+		command = time.Since(start)
+		require.NoError(t, err)
+		require.Equal(t, RebuildResult{Version: c.line.version(), Replaced: true}, rebuilt)
+	case c.request.op == "":
 		loaded, err := w.Load(ctx, historyStructure)
 		command = time.Since(start)
 		require.NoError(t, err)
 		require.Equal(t, LoadResult{TreeID: historyStructure, Nodes: c.expected}, loaded)
-	} else {
+	default:
 		res, err := ask(w, c.request)
 		command = time.Since(start)
 		requireWritten(t, res, err)

@@ -1498,6 +1498,13 @@ func TestMigrations_OrderRefundsHoldOnlyTheDesignedColumnsAndIndexes(t *testing.
 		"order_chargebacks_charged_back_at_idx btree (charged_back_at)",
 	}, list(`SELECT indexname || CASE WHEN indexdef LIKE 'CREATE UNIQUE %' THEN ' unique ' ELSE ' ' END || substring(indexdef FROM 'USING (.*)')
 		FROM pg_indexes WHERE schemaname = 'public' AND tablename = ANY($1)`), "indexes")
+	assert.ElementsMatch(t, []string{
+		"order_refunds_order_fkey FOREIGN KEY (shop_id, order_id) REFERENCES orders(shop_id, id)",
+		"order_refund_items_refund_fkey FOREIGN KEY (shop_id, order_id, refund_id) REFERENCES order_refunds(shop_id, order_id, id)",
+		"order_refund_items_line_fkey FOREIGN KEY (shop_id, order_id, line_no) REFERENCES order_items(shop_id, order_id, line_no)",
+		"order_chargebacks_order_fkey FOREIGN KEY (shop_id, order_id) REFERENCES orders(shop_id, id)",
+	}, list(`SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint
+		WHERE contype = 'f' AND conrelid::regclass::text = ANY($1)`), "foreign keys")
 }
 
 func TestMigrations_OrderRefundsRefuseBadRows(t *testing.T) {

@@ -1,6 +1,6 @@
 -- One row per refund. id is the ID the shop gave the refund. amount is 0 when
 -- units came back and no money was given back. refunded_at is when the shop made
--- the refund.
+-- the refund. reason is free text and can be empty.
 CREATE TABLE order_refunds (
     shop_id     TEXT NOT NULL,
     id          TEXT NOT NULL,
@@ -44,7 +44,8 @@ CREATE TABLE order_refund_items (
 CREATE INDEX order_refund_items_line_idx ON order_refund_items (shop_id, order_id, line_no);
 
 -- One row per chargeback. The payment gateway gives the dispute ID.
--- charged_back_at is when the dispute was opened.
+-- charged_back_at is when the dispute was opened. reason is free text and can be
+-- empty.
 CREATE TABLE order_chargebacks (
     shop_id            TEXT NOT NULL,
     gateway_dispute_id TEXT NOT NULL,

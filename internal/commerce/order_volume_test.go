@@ -187,7 +187,7 @@ func TestPostgresOrders_VolumeSendsOneStatementThatCanUseTheIndex(t *testing.T) 
 }
 
 // dropConstraint drops a constraint. When the test ends, it empties the order
-// tables and puts the constraint back.
+// tables, with every table that references them, and puts the constraint back.
 func dropConstraint(t *testing.T, pool *pgxpool.Pool, table, constraint string) {
 	t.Helper()
 	ctx := context.Background()

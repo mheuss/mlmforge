@@ -7,6 +7,7 @@ Use-cases for the Commerce bounded context.
 - [UC-COM-001: Save a completed order once](#uc-com-001-save-a-completed-order-once)
 - [UC-COM-002: Total each distributor's volume between two times](#uc-com-002-total-each-distributors-volume-between-two-times)
 - [UC-COM-003: Load orders from a file](#uc-com-003-load-orders-from-a-file)
+- [UC-COM-004: Save a refund or a chargeback of an order](#uc-com-004-save-a-refund-or-a-chargeback-of-an-order)
 
 ---
 
@@ -49,7 +50,7 @@ default:
 - Decoding refuses a key it doesn't know, on the order and on each line. Otherwise a misspelled `CustomerID` would make a customer's order the distributor's own. The error names the key. A loader for a shop's own file has to pick out the fields it needs before it decodes an order.
 - `Save` compares the lines in order. The same lines in another order are other content.
 - `OrderStore` can't change or delete a saved order.
-- Related: UC-COM-002, UC-COM-003, UC-PLATFORM-003, UC-PLATFORM-004.
+- Related: UC-COM-002, UC-COM-003, UC-COM-004, UC-PLATFORM-003, UC-PLATFORM-004.
 
 ---
 
@@ -92,8 +93,8 @@ for _, v := range volumes {
 - An order saved after its period was read is not in the earlier total. ADR-031 says why `saved_at` alone can't find every such order.
 - `Ordered` looks only at the distributor's own orders. A signup order counts.
 - Set both times. Each must fall in a year from 1 to 9999 in UTC. `Volume` refuses Go's largest time as an end.
-- `Volume` does not take off refunds.
-- Related: UC-COM-001.
+- `Volume` does not take off refunds. UC-COM-004 saves and lists them.
+- Related: UC-COM-001, UC-COM-004.
 
 ---
 
@@ -130,3 +131,50 @@ if err != nil {
 - The payment time has to be at most 5 minutes after `Now`. `Save` has no such rule.
 - Nothing records who ran a load or from which file. MLM-1381 covers that.
 - Related: UC-COM-001.
+
+---
+
+### UC-COM-004: Save a refund or a chargeback of an order
+
+**Added:** Unreleased (MLM-1373)
+**Files:** `internal/commerce/interfaces.go` (`RefundStore`), `internal/commerce/events.go`, `internal/commerce/refunds.go`, `internal/commerce/refunds_postgres.go`
+
+**Problem:** The system has to keep what was given back on an order, or taken back by a bank. The order itself must not change.
+
+**Solution:** `RefundStore.SaveRefund` saves an `OrderRefunded` with its items. `SaveChargeback` saves an `OrderChargedBack`. Each takes the distributor from the saved order and returns the record as it was saved. A refund also takes the CV of each item from the line it names. The same record saved again changes nothing and returns `true`. `Refunds` lists both kinds for each distributor between two times, with the time each was saved.
+
+**Usage:**
+```go
+refunds := commerce.NewPostgresRefunds(pool)
+saved, already, err := refunds.SaveRefund(ctx, refund)
+var conflict *commerce.RefundConflictError
+var broken *commerce.OrderRefusedError
+switch {
+case errors.Is(err, commerce.ErrOrderNotFound):
+	tryAgainLater = append(tryAgainLater, refund) // Its order can still arrive
+case errors.As(err, &conflict), errors.As(err, &broken):
+	refused = append(refused, err)
+case err != nil:
+	return err
+case already:
+	repeats++
+default:
+	record(saved)
+}
+```
+
+**Notes:**
+- **`Refunds` is a report. It doesn't say in which period a refund counts for pay.** It picks a record by when the refund or chargeback happened. A late one is listed in a period that was already paid. MLM-950 decides the pay rules.
+- **Don't put personal data in `Reason` or `DisputeReason`.** Both are free text of up to 1000 bytes, and nothing checks what they say.
+- `ShopID` and `OrderID` name the order, spelled as on the order.
+- Every refund needs a `RefundID`. A shop that gives its refunds none, or numbers them for each order, needs a stable one built for it, such as `1001-1`. An ID that changes on a resend counts the refund twice.
+- A chargeback names one order. A dispute that covers several orders shows on one of them.
+- Leave out `UserID` and `CVPoints`. One that differs from the order's is refused.
+- An item names the order's line, counted from 1, and the product on it. Its `Amount` is for all units of the line. Its `Quantity` is 0 when the buyer kept the product.
+- A refund can hold money and items, money only, or items only.
+- The item amounts can add up to more or less than `RefundAmount`. A restocking fee or refunded shipping causes that.
+- The refunds of one order can't pass its total, or the units of a line. Chargebacks don't count toward either limit and have none of their own. Refunds and chargebacks together can pass the order's total.
+- A dispute sent again with a new amount or reason returns a `*RefundConflictError`. The first version stays.
+- Nothing can change or delete a saved refund or chargeback.
+- `OrderStore.Volume` still counts a refunded order in full.
+- Related: UC-COM-001, UC-COM-002. ADR-033 has the decisions.

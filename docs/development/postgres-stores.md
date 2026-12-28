@@ -8,8 +8,8 @@ is invisible until it bites.
 
 Most store interfaces here have a memory twin for unit tests and a Postgres
 twin for production. These have only a Postgres one: `CaseManager` in
-Operations, `OrderStore` in Commerce, and `BoardStore` and `StreamlineStore` in
-Network Engine.
+Operations, `OrderStore` and `RefundStore` in Commerce, and `BoardStore` and
+`StreamlineStore` in Network Engine.
 
 **A new memory/Postgres store pair has one test body that takes a constructor and runs against both twins.**
 

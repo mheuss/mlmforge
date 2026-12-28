@@ -13,9 +13,9 @@ Read this first if you are new. Then follow the links.
 ## Context Wiring Today
 
 MLMForge is a modular monolith. Eight bounded contexts live under `internal/`.
-Only Network Engine and Platform are mostly built. Operations and Commerce each
-implement one of their interfaces. The rest are interface and type declarations
-waiting to be built.
+Only Network Engine and Platform are mostly built. Operations implements one of
+its interfaces, and Commerce implements two. The rest are interface and type
+declarations waiting to be built.
 
 ```mermaid
 flowchart TD
@@ -55,8 +55,9 @@ Operations is green for `CaseManager`. Its other interfaces have no
 implementation. `cmd/mlmforge` turns Network Engine's notices into the ones
 Operations takes. Neither package imports the other.
 
-Commerce is green for `OrderStore`. Its other interfaces have no implementation.
-`mlmforge orders load` saves orders through it.
+Commerce is green for `OrderStore` and `RefundStore`. Its other interfaces have
+no implementation. `mlmforge orders load` saves orders through `OrderStore`. No
+command saves refunds yet.
 
 Edges are the non-test imports reported by `go list`. All three cross-context
 edges point at Platform. Network Engine, Operations and Commerce import it.

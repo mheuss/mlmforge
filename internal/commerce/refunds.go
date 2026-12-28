@@ -10,6 +10,26 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
+// SavedRefund is a refund as it was stored, and when.
+type SavedRefund struct {
+	Refund  OrderRefunded
+	SavedAt time.Time
+}
+
+// SavedChargeback is a chargeback as it was stored, and when.
+type SavedChargeback struct {
+	Chargeback OrderChargedBack
+	SavedAt    time.Time
+}
+
+// DistributorRefunds is one distributor's refunds and chargebacks. Each list is
+// in order of time, then shop, then ID.
+type DistributorRefunds struct {
+	UserID      string
+	Refunds     []SavedRefund
+	Chargebacks []SavedChargeback
+}
+
 // The kinds in a RefundConflictError.
 const (
 	kindRefund     = "refund"

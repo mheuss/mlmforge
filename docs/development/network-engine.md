@@ -245,6 +245,12 @@ chain is built. `errors.As` works on those types and is the one to reach for.
 Before changing code to satisfy an assertion, check that the assertion measures
 what its name says.
 
+### A check that reads state from earlier subtests fails under `-run`
+
+A Go test can share a map across its subtests, filling it in one and reading it in a later one. `go test -run 'TestX/one_case'` runs only the matching subtest. The map is empty, so the check fails though nothing is wrong. A failure in an earlier subtest also leaves the map short, which adds a second, misleading failure.
+
+Make a check across fixtures before the subtest loop, from data the test already holds. `TestDetailCarriesVersionAndKind` works that way. Before its loop, it checks that each extra fixture's wanted kind in `wantKinds` is one a `detailFixtures` entry also has (MLM-1271).
+
 ### Property-based tests (proptest)
 
 Every tree type must have these six property tests:
@@ -424,7 +430,7 @@ A change set is a list of `seat`, `unseat`, `split` and `dissolve` steps. The en
 
 Each cycle names what happened to the cycled member in `cycled_member_outcome`. `reentered` means they took a seat on `re_entry_board`. `finished` means re-entry is off and they left. `re_entry_board` is set only for `reentered`. `waiting` means they were not seated again and are not finished. No Go rule produces it.
 
-`board_calculate_commissions` pays a list of cycles. It reads the loaded plan and not the boards. It requires `cycled_member_outcome` on every cycle. It also requires `structure_id`, the saved structure that made the cycle. When any cycle's `structure_id` is not the request's `structure`, it pays nothing. In Go, `SavedBoardCycle` holds both fields. `CycleEventDTO` rejects an unknown outcome.
+`board_calculate_commissions` pays a list of cycles. It reads the loaded plan and not the boards. It applies the plan's commission eligibility rules to each cycled member, using `distributors`. It requires `cycled_member_outcome` on every cycle. It also requires `structure_id`, the saved structure that made the cycle. When any cycle's `structure_id` is not the request's `structure`, the worker refuses the request with `CYCLE_STRUCTURE_MISMATCH`. In Go, `SavedBoardCycle` holds both fields. `CycleEventDTO` rejects an unknown outcome.
 
 All tree-layer types must remain serde-serializable. That includes BoardSet. See design-rationale 023.
 
@@ -690,6 +696,17 @@ The consequence for tests: **a test that uses `from_value` to "exercise the
 buffered path" is not exercising it.** It passes against code that has no key
 handling at all. To reach the buffer you need a tagged enum with the content key
 emitted first. `config/bonus.rs`'s `BufferProbe` test enum does exactly that.
+
+### A test can read an enum's variant names from its derived `Deserialize`
+
+A hand-written list of every variant, such as `EligibilityRule::ALL`, goes stale when a variant is added. An exhaustive `match` forces an edit where the variant is handled. It does not force one in the list.
+
+`#[derive(Deserialize)]` on a fieldless enum passes every variant's name to `Deserializer::deserialize_enum`. A test `Deserializer` that records that slice and returns an error gets the names without changing the enum. The test then checks that the list holds each name once. `all_lists_every_rule_once` in `commission/mod.rs` is an example.
+
+Two serde attributes break the check:
+
+- A `#[serde(skip)]` or `#[serde(skip_deserializing)]` variant is left out, so the test cannot see it.
+- A `#[serde(alias)]` adds a name, so the count no longer matches the variants.
 
 ### `pub(crate)` helpers used only from `#[cfg(test)]` fail `clippy --all-targets`
 
@@ -966,7 +983,8 @@ separate matter; HEU-632 tracks the three that remain, listed below.
 
 - `board_calculate_commissions` — fixed both ways (HEU-603). `cycle_events` is
   required and null-tolerant; `period_cycle_counts` is optional, null-tolerant,
-  and carries `omitempty` on the Go side.
+  and carries `omitempty` on the Go side. `distributors` is required and
+  null-tolerant, and refuses two keys that name one UUID (MLM-1271).
 - `evaluate_ranks` — `structures`, `distributors`, `volume_sources`, and each
   distributor's `active_products` are required and null-tolerant. `RankDriver.EvaluatePeriod`
   still normalizes nil to empty before the call; that is now belt and braces
@@ -982,11 +1000,16 @@ separate matter; HEU-632 tracks the three that remain, listed below.
   `omitempty` + `serde(default)` so a no-gate plan omits them. Absent, null, and
   empty all mean "no history".
 
-One helper, `network_engine::serde_helpers::null_as_empty`, backs all of it.
+One helper, `network_engine::serde_helpers::null_as_empty`, backs all of it but one map.
 HEU-626 moved it out of `config` and deleted a second, independently written
 copy that had grown in `handlers/board_plan.rs`. Note it widens null to
 `T::default()` for any `T: Default` — on a collection that reads as "empty", but
 on a numeric field it would silently produce `0`.
+
+The one map is `distributors` on `board_calculate_commissions`. It uses
+`null_as_empty_unique_uuid_keys`, which reads null the same way and also
+refuses two keys that name one UUID, repeated or spelled differently. A derived
+map would keep the last of them, so key order could change a payout (MLM-1271).
 
 One narrowing rode along with HEU-626. The serde work only widens what the
 worker accepts. `calculate_generation` is the exception: it now *rejects*
@@ -1569,9 +1592,9 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 - A cycle belongs to the period that holds its `cycled_at`. That is the time of the change that caused it. A period holds its start and not its end.
 - The read takes the board plan's lock. It refuses when the stored rows are not level with the events, because a cycle could be missing. `Load` brings them level. When `Load` returns a `*RejectionPendingError`, call `Reject` first.
 - **Take the board plan's ID from the run's set, with `Resolved().Get`.** A link can be replaced. The old board plan may have no cycles in the period. Then the request is empty, the worker accepts it, and nobody is paid.
-- **Send all of a period's cycles in one request.** `max_cycles_per_period` counts the cycles in the request, and what `period_cycle_counts` adds. Two requests that each hold part of a period can pay a member past that limit, with no error.
+- **Send all of a period's cycles in one request per plan structure.** `max_cycles_per_period` counts the cycles in the request, and what `period_cycle_counts` adds. Two requests that each hold part of a period can pay a member past that limit, with no error.
 - **Leave `PeriodCycleCounts` empty when one request holds the whole period.** Counts from an earlier period can make the worker pay too little, with no error.
-- The worker does not check eligibility for a cycle. A member who fails the plan's eligibility rules is still paid. MLM-1271 has that.
+- **Send the `Distributors` of the run's own period.** The worker applies the plan's commission eligibility rules to each cycled member. A member who fails one is paid 0, and `FailedEligibilityRules` names the rules. The cycle still counts toward `max_cycles_per_period`. Every cycled member needs an entry, including one who left the board or the company. A missing member refuses the whole request. So does a negative `personal_volume` in any entry, or two keys that name one member.
 - The read refuses an end that is later than the writer's clock, with the code `period_not_ended`. It reads the clock under the lock and to the second. Changes read it the same way. A later change can still fall inside a period already read. A clock that steps back can cause this. So can two machines whose clocks differ, or a change that loses its lock while it is being saved. The read cannot see a change that lost its lock. MLM-592 has the follow-up.
 - The read does not wait for the payout lag. The caller has to.
 - A `CycleOne` that is sent again cycles the next full board. `SavedCycles` returns that extra cycle like any other, and a request ID does not stop it. MLM-1326 has the decision about a change that is sent again. It comes before anything pays people from these cycles.

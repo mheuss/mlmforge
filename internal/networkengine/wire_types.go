@@ -215,6 +215,37 @@ func (o *CycledMemberOutcome) UnmarshalJSON(b []byte) error {
 	return fmt.Errorf("cycle outcome is %s; expected reentered, waiting or finished", b)
 }
 
+// EligibilityRule names one commission eligibility rule a member failed.
+type EligibilityRule string
+
+const (
+	EligibilityMinPersonalVolume    EligibilityRule = "min_personal_volume"
+	EligibilityRequireOrderInPeriod EligibilityRule = "require_order_in_period"
+	EligibilityEligibleStatuses     EligibilityRule = "eligible_statuses"
+)
+
+// known reports whether r is one of the declared rules.
+func (r EligibilityRule) known() bool {
+	switch r {
+	case EligibilityMinPersonalVolume, EligibilityRequireOrderInPeriod, EligibilityEligibleStatuses:
+		return true
+	}
+	return false
+}
+
+// UnmarshalJSON refuses any value other than the declared rules.
+func (r *EligibilityRule) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return fmt.Errorf("eligibility rule: %w", err)
+	}
+	if v := EligibilityRule(s); v.known() {
+		*r = v
+		return nil
+	}
+	return fmt.Errorf("eligibility rule is %s; expected min_personal_volume, require_order_in_period or eligible_statuses", b)
+}
+
 // CycleEventDTO is the wire format for a board cycle event.
 // Matches the Rust CycleEvent struct.
 type CycleEventDTO struct {
@@ -233,6 +264,27 @@ type BoardCycleEarningDTO struct {
 	DollarAmount dec.Amount `json:"dollar_amount"`
 	CycleNumber  uint32     `json:"cycle_number"`
 	Capped       bool       `json:"capped"`
+	// FailedEligibilityRules lists the rules the earner failed.
+	// Empty means eligible (MLM-1271).
+	FailedEligibilityRules []EligibilityRule `json:"failed_eligibility_rules"`
+}
+
+// UnmarshalJSON reads an earning, and refuses one with no failed_eligibility_rules list.
+func (e *BoardCycleEarningDTO) UnmarshalJSON(data []byte) error {
+	type plain BoardCycleEarningDTO
+	var sent struct {
+		plain
+		FailedEligibilityRules *[]EligibilityRule `json:"failed_eligibility_rules"`
+	}
+	if err := json.Unmarshal(data, &sent); err != nil {
+		return err
+	}
+	if sent.FailedEligibilityRules == nil {
+		return fmt.Errorf("board cycle earning for %s has no failed_eligibility_rules", sent.EarnerID)
+	}
+	*e = BoardCycleEarningDTO(sent.plain)
+	e.FailedEligibilityRules = *sent.FailedEligibilityRules
+	return nil
 }
 
 // BoardCommissionResultDTO is the wire format for board commission calculation results.
@@ -258,6 +310,10 @@ type CalculateBoardCommissionsRequest struct {
 	// tag is about keeping the wire tidy, not about avoiding a rejection.
 	// Mirrors CarryForward above.
 	PeriodCycleCounts map[string]uint32 `json:"period_cycle_counts,omitempty"`
+	// Distributors holds each member's facts for the run's own period, keyed
+	// by user ID. Send an entry for every cycled member. It has no omitempty,
+	// so a nil map is sent as null (MLM-1271).
+	Distributors map[string]DistributorPrimitivesDTO `json:"distributors"`
 }
 
 // --- Streamline wire types ---

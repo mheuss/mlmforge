@@ -96,11 +96,12 @@ func TestResultFromBinaryEarning(t *testing.T) {
 func TestResultFromBoardCycleEarning(t *testing.T) {
 	earner := uuid.MustParse("11111111-1111-1111-1111-111111111111")
 	in := BoardCycleEarningDTO{
-		EarnerID:     earner.String(),
-		BoardID:      "55555555-5555-5555-5555-555555555555",
-		DollarAmount: dec.MustParse("25"),
-		CycleNumber:  2,
-		Capped:       true,
+		EarnerID:               earner.String(),
+		BoardID:                "55555555-5555-5555-5555-555555555555",
+		DollarAmount:           dec.MustParse("25"),
+		CycleNumber:            2,
+		Capped:                 false,
+		FailedEligibilityRules: []EligibilityRule{},
 	}
 
 	got, err := ResultFromBoardCycleEarning(in)
@@ -118,7 +119,56 @@ func TestResultFromBoardCycleEarning(t *testing.T) {
 	}
 }
 
+// The unpaid example: a capped cycle whose member failed two rules.
+func TestResultFromBoardCycleEarning_IneligibleCycle(t *testing.T) {
+	got, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{
+		EarnerID: "11111111-1111-1111-1111-111111111111", BoardID: "55555555-5555-5555-5555-555555555555",
+		DollarAmount: dec.MustParse("0"), CycleNumber: 3, Capped: true,
+		FailedEligibilityRules: []EligibilityRule{EligibilityMinPersonalVolume, EligibilityEligibleStatuses},
+	})
+	if err != nil {
+		t.Fatalf("ResultFromBoardCycleEarning: %v", err)
+	}
+	if !got.DollarAmount.Equal(dec.MustParse("0").Decimal) {
+		t.Fatalf("DollarAmount = %v, want 0", got.DollarAmount)
+	}
+	if want := goldenDetail(t, "board_ineligible.json"); string(got.Detail) != want {
+		t.Fatalf("detail =\n%s\nwant\n%s", got.Detail, want)
+	}
+}
+
+// A DTO built directly with a rule name outside the three constants is
+// refused.
+func TestResultFromBoardCycleEarning_RefusesAnUnknownRule(t *testing.T) {
+	_, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{
+		EarnerID: "11111111-1111-1111-1111-111111111111", BoardID: "55555555-5555-5555-5555-555555555555",
+		FailedEligibilityRules: []EligibilityRule{"min_rank"},
+	})
+	if err == nil || !strings.Contains(err.Error(), `eligibility rule "min_rank"`) {
+		t.Fatalf("err = %v, want one naming the unknown rule", err)
+	}
+}
+
+// A DTO built directly with a nil list is refused. Saved as [], it would claim
+// an eligibility check that never ran.
+func TestResultFromBoardCycleEarning_RefusesANilList(t *testing.T) {
+	_, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{
+		EarnerID: "11111111-1111-1111-1111-111111111111", BoardID: "55555555-5555-5555-5555-555555555555",
+	})
+	if err == nil || !strings.Contains(err.Error(), "has no failed_eligibility_rules") {
+		t.Fatalf("err = %v, want one naming the missing failed_eligibility_rules", err)
+	}
+}
+
 var detailFixtures = []string{"commission_earning.json", "binary.json", "board.json"}
+
+// moreDetailFixtures holds further fixtures of a shape detailFixtures already
+// has, so the guards read them without a second shape claiming one kind.
+var moreDetailFixtures = []string{"board_ineligible.json"}
+
+func allDetailFixtures() []string {
+	return append(slices.Clone(detailFixtures), moreDetailFixtures...)
+}
 
 // TestDetailNeverRepeatsColumnFields guards the rule that makes the split
 // worth having: earner_id and dollar_amount are columns, so repeating them
@@ -127,7 +177,7 @@ var detailFixtures = []string{"commission_earning.json", "binary.json", "board.j
 // It reads fixtures rather than structs on purpose, so it still fails after
 // someone regenerates the goldens to match a bad change.
 func TestDetailNeverRepeatsColumnFields(t *testing.T) {
-	for _, name := range detailFixtures {
+	for _, name := range allDetailFixtures() {
 		t.Run(name, func(t *testing.T) {
 			body := goldenDetail(t, name)
 			for _, banned := range []string{`"earner_id"`, `"dollar_amount"`} {
@@ -149,9 +199,19 @@ func TestDetailCarriesVersionAndKind(t *testing.T) {
 		"commission_earning.json": kindCommissionEarning,
 		"binary.json":             kindBinaryPairing,
 		"board.json":              kindBoardCycle,
+		"board_ineligible.json":   kindBoardCycle,
+	}
+	shapes := map[string]bool{}
+	for _, name := range detailFixtures {
+		shapes[wantKinds[name]] = true
+	}
+	for _, name := range moreDetailFixtures {
+		if !shapes[wantKinds[name]] {
+			t.Fatalf("%s has kind %q, which no fixture in detailFixtures has", name, wantKinds[name])
+		}
 	}
 	seen := map[string]bool{}
-	for _, name := range detailFixtures {
+	for _, name := range allDetailFixtures() {
 		t.Run(name, func(t *testing.T) {
 			var parsed map[string]any
 			if err := json.Unmarshal([]byte(goldenDetail(t, name)), &parsed); err != nil {
@@ -166,6 +226,9 @@ func TestDetailCarriesVersionAndKind(t *testing.T) {
 			}
 			if kind != wantKinds[name] {
 				t.Fatalf("kind = %q, want %q", kind, wantKinds[name])
+			}
+			if slices.Contains(moreDetailFixtures, name) {
+				return
 			}
 			if seen[kind] {
 				t.Fatalf("kind %q is used by more than one shape, so it cannot discriminate", kind)
@@ -270,6 +333,7 @@ func TestMappedResultsSurviveTheWritePath(t *testing.T) {
 	}
 	board, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{
 		EarnerID: earner.String(), BoardID: source.String(), DollarAmount: dec.MustParse("3"), CycleNumber: 1,
+		FailedEligibilityRules: []EligibilityRule{},
 	})
 	if err != nil {
 		t.Fatalf("board: %v", err)
@@ -305,7 +369,7 @@ func TestResultMappersRejectABadEarnerID(t *testing.T) {
 	if _, err := ResultFromBinaryEarning(BinaryCommissionEarningDTO{EarnerID: ""}); err == nil {
 		t.Fatal("expected an error for an empty earner id")
 	}
-	if _, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{EarnerID: "nope"}); err == nil {
+	if _, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{EarnerID: "nope", FailedEligibilityRules: []EligibilityRule{}}); err == nil {
 		t.Fatal("expected an error for a malformed earner id")
 	}
 }

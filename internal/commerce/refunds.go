@@ -13,7 +13,7 @@ import (
 const maxReasonBytes = 1000
 
 // prepareRefund checks what can be checked without the order. It returns the
-// refund in its stored form, with UserID and CVPoints as they were sent.
+// refund in its stored form. It does not fill in UserID or CVPoints.
 func prepareRefund(r OrderRefunded) (OrderRefunded, error) {
 	var err error
 	if err := checkID("RefundID", r.RefundID); err != nil {
@@ -42,9 +42,8 @@ func prepareRefund(r OrderRefunded) (OrderRefunded, error) {
 	return r, nil
 }
 
-// prepareNames checks the order, the shop and the distributor that a refund or a
-// chargeback names. It returns the distributor in its stored form, or "" when
-// none was sent.
+// prepareNames checks an order ID, a shop ID and a distributor. It returns the
+// distributor in its stored form, or "" when none was sent.
 func prepareNames(orderID, shopID, userID string) (string, error) {
 	if err := checkID("OrderID", orderID); err != nil {
 		return "", err
@@ -128,8 +127,8 @@ func matchRefund(r *OrderRefunded, order OrderCompleted) error {
 	return nil
 }
 
-// matchOrder checks the fields that a refund and a chargeback share against the
-// order, and fills in the distributor.
+// matchOrder checks a distributor, a currency and a time against the order, and
+// fills in the distributor.
 func matchOrder(userID *string, currency, timeField string, at time.Time, order OrderCompleted) error {
 	if *userID != "" && *userID != order.UserID {
 		return refuse("UserID", "%s is not the order's distributor, %s", *userID, order.UserID)

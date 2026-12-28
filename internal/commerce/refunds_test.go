@@ -32,7 +32,7 @@ type brokenRefund struct {
 	says   string
 }
 
-// brokenRefunds breaks each rule that can be checked without the order.
+// brokenRefunds returns changes that are refused without a look at the order.
 func brokenRefunds() []brokenRefund {
 	long := strings.Repeat("x", 201)
 	return []brokenRefund{
@@ -64,7 +64,7 @@ func brokenRefunds() []brokenRefund {
 	}
 }
 
-// mismatchedRefunds breaks each rule that needs the order.
+// mismatchedRefunds returns changes that make a refund not fit its order.
 func mismatchedRefunds() []brokenRefund {
 	return []brokenRefund{
 		{"another distributor", func(r *OrderRefunded) { r.UserID = bob }, "UserID " + bob + " is not the order's distributor, " + alice},

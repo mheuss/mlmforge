@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -59,16 +60,22 @@ func (s *savedStreamline) stream(t *testing.T, name string) []platform.Event {
 	return events
 }
 
-// requireAppended requires that r exited 0 and that the event it appended is
-// the streamline's last, at version. It returns the request ID.
-func (s *savedStreamline) requireAppended(t *testing.T, r streamlineRun, version int, permission string) string {
+// requireAppended requires that r exited 0 with no warning, and that the event
+// it appended is the streamline's last, at version, and records want. It
+// returns the request ID.
+func (s *savedStreamline) requireAppended(t *testing.T, r streamlineRun, version int, permission string, want networkengine.StreamlineChangeRequest) string {
 	t.Helper()
 	require.NoError(t, r.err, r.stderr)
-	requestID, _ := cutRequestID(t, r.stderr)
+	requestID, rest := cutRequestID(t, r.stderr)
+	require.Empty(t, rest)
 	stream := s.stream(t, "streamline-"+s.id)
 	require.Len(t, stream, version)
 	last := stream[version-1]
+	require.Equal(t, fmt.Sprintf("appended event %s at version %d to stream streamline-%s; projected\n", last.ID, version, s.id), r.stdout)
 	require.Equal(t, requestID, requireRecordedAs(t, last, permission, testReason))
+	var saved networkengine.StreamlineChangedPayload
+	require.NoError(t, json.Unmarshal(last.Payload, &saved))
+	require.Equal(t, want, saved.Request)
 	return requestID
 }
 
@@ -78,17 +85,13 @@ func TestStreamlineCommands_DriveASavedStreamline(t *testing.T) {
 	}
 	s := newSavedStreamline(t, 13261)
 	first, second := testUserID(1), testUserID(2)
-	appended := func(version string) string {
-		return "^appended event " + eventIDPattern + " at version " + version + " to stream streamline-" + s.id + "; projected\n$"
-	}
+	total := uint32(2)
 
-	created := s.run("create")
-	s.requireAppended(t, created, 1, "streamline.create")
-	assert.Regexp(t, appended("1"), created.stdout)
+	s.requireAppended(t, s.run("create"), 1, "streamline.create", networkengine.StreamlineChangeRequest{})
 
 	joined := s.run("join", "--user-id", first, "--enrolled-at", "2026-09-01T12:30:00Z")
-	joinID := s.requireAppended(t, joined, 2, "streamline.join")
-	assert.Regexp(t, appended("2"), joined.stdout)
+	joinID := s.requireAppended(t, joined, 2, "streamline.join",
+		networkengine.StreamlineChangeRequest{Operation: networkengine.StreamlineOperationJoin, UserID: first})
 	joinEvent := appendedEventID(t, joined.stdout)
 
 	again := s.run("join", "--user-id", first, "--request-id", joinID)
@@ -100,8 +103,10 @@ func TestStreamlineCommands_DriveASavedStreamline(t *testing.T) {
 	assert.Equal(t, 1, exitCode(reused.err))
 	assert.Contains(t, reused.stderr, "Error: request ID "+joinID+" saved event "+joinEvent)
 
-	s.requireAppended(t, s.run("join", "--user-id", second, "--sponsor-id", first), 3, "streamline.join")
-	s.requireAppended(t, s.run("set-allowance", "--user-id", first, "--total", "2"), 4, "streamline.set_allowance")
+	s.requireAppended(t, s.run("join", "--user-id", second, "--sponsor-id", first), 3, "streamline.join",
+		networkengine.StreamlineChangeRequest{Operation: networkengine.StreamlineOperationJoin, UserID: second, SponsorID: first})
+	s.requireAppended(t, s.run("set-allowance", "--user-id", first, "--total", "2"), 4, "streamline.set_allowance",
+		networkengine.StreamlineChangeRequest{Operation: networkengine.StreamlineOperationSetAllowance, UserID: first, Total: &total})
 
 	unchanged := s.run("set-allowance", "--user-id", first, "--total", "2")
 	require.NoError(t, unchanged.err, unchanged.stderr)
@@ -120,21 +125,27 @@ func TestStreamlineCommands_DriveASavedStreamline(t *testing.T) {
 	assert.Equal(t, 1, exitCode(missing.err))
 	assert.Contains(t, missing.stderr, "streamline "+s.id+" has no open stream 9 at version 4")
 
-	s.requireAppended(t, s.run("remove", "--user-id", second), 5, "streamline.remove")
+	s.requireAppended(t, s.run("remove", "--user-id", second), 5, "streamline.remove",
+		networkengine.StreamlineChangeRequest{Operation: networkengine.StreamlineOperationRemove, UserID: second})
 	assert.Equal(t, streamlineRun{stdout: "loaded streamline " + s.id + " (1 people)\n"}, s.run("load"))
 
 	bad := s.saveUnusable(t, 5)
 	stopped := s.run("load")
 	assert.Equal(t, 1, exitCode(stopped.err))
 	assert.Contains(t, stopped.stderr, "load stopped at redelivery: ")
+	assert.Contains(t, stopped.stderr, "user "+testUserID(9)+" holds no seat")
 	rejected := s.run("reject-event", "--event-id", bad)
 	require.NoError(t, rejected.err, rejected.stderr)
-	assert.Regexp(t, "^appended rejection "+eventIDPattern+" at version 7 to stream streamline-"+s.id+" for event "+bad+"; projected\n$", rejected.stdout)
-	rejection := s.stream(t, "streamline-"+s.id)[6]
-	rejectionRequest, _ := cutRequestID(t, rejected.stderr)
+	stream := s.stream(t, "streamline-"+s.id)
+	require.Len(t, stream, 7)
+	rejection := stream[6]
+	assert.Equal(t, "appended rejection "+rejection.ID+" at version 7 to stream streamline-"+s.id+" for event "+bad+"; projected\n", rejected.stdout)
+	rejectionRequest, retried := cutRequestID(t, rejected.stderr)
+	assert.Regexp(t, "^retrying event "+bad+" at version 6 returned: .* holds no seat; nothing was appended\n$", retried)
 	var named networkengine.StreamlineEventRejectedPayload
 	require.NoError(t, json.Unmarshal(rejection.Payload, &named))
-	assert.Equal(t, testReason, named.Reason)
+	assert.Equal(t, networkengine.StreamlineEventRejectedPayload{StructureID: s.id, RejectedEventID: bad, RejectedVersion: 6,
+		RejectedType: networkengine.EventTypeStreamlineChanged, Reason: testReason}, named)
 	assert.Equal(t, rejectionRequest, requireRecordedAs(t, rejection, "streamline.reject_event", ""))
 	assert.Equal(t, streamlineRun{stdout: "loaded streamline " + s.id + " (1 people)\n"}, s.run("load"))
 
@@ -159,7 +170,7 @@ func (s *savedStreamline) saveUnusable(t *testing.T, after int64) string {
 	return event.ID
 }
 
-func TestStreamlineCreate_ExitsThreeUntilARepeatFindsTheStoreLevel(t *testing.T) {
+func TestStreamlineCreate_ExitsThreeUntilARepeatBringsTheStoreLevel(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
 	}
@@ -177,6 +188,8 @@ func TestStreamlineCreate_ExitsThreeUntilARepeatFindsTheStoreLevel(t *testing.T)
 
 	assert.Equal(t, 3, exitCode(first.err), first.stderr)
 	event := appendedEventID(t, first.stdout)
+	assert.Contains(t, first.stdout, "; projection returned an error\n")
+	assert.Contains(t, first.stderr, "lock_timeout is 500ms")
 	requestID, _ := cutRequestID(t, first.stderr)
 	saved := "this request was already saved, as event " + event + " at version 1 of stream streamline-" + s.id + "; nothing was appended\n"
 
@@ -195,6 +208,9 @@ func TestStreamlineCreate_ExitsThreeUntilARepeatFindsTheStoreLevel(t *testing.T)
 	require.NoError(t, level.err, level.stderr)
 	assert.Equal(t, "redelivered event "+event+" at version 1\n"+saved, level.stdout)
 	assert.Len(t, s.stream(t, "streamline-"+s.id), 1)
+	shown = s.run("show")
+	require.NoError(t, shown.err)
+	assert.True(t, strings.HasPrefix(shown.stdout, "streamline: "+s.id+"\nstreamline version: 1\n"), shown.stdout)
 }
 
 func TestStreamlineJoin_ARefusalExitsOneWhenSavedAndFourWhenNot(t *testing.T) {
@@ -213,6 +229,9 @@ func TestStreamlineJoin_ARefusalExitsOneWhenSavedAndFourWhenNot(t *testing.T) {
 	require.Len(t, stored, 1)
 	requestID, _ := cutRequestID(t, refused.stderr)
 	assert.Equal(t, requestID, requireRecordedAs(t, stored[0], "streamline.join", testReason))
+	var refusal networkengine.StreamlineJoinRefusedPayload
+	require.NoError(t, json.Unmarshal(stored[0].Payload, &refusal))
+	assert.Equal(t, []string{s.id, testUserID(2), testUserID(9)}, []string{refusal.StructureID, refusal.UserID, refusal.SponsorID})
 	assert.Equal(t, "recorded the refusal as event "+stored[0].ID+" in stream "+refusals+"\n", refused.stdout)
 
 	_, err := s.pool.Exec(t.Context(), `ALTER TABLE events ADD CONSTRAINT refuse_streamline_refusals CHECK (stream NOT LIKE 'streamline_refusal-%') NOT VALID`)
@@ -228,5 +247,6 @@ func TestStreamlineJoin_ARefusalExitsOneWhenSavedAndFourWhenNot(t *testing.T) {
 	assert.Empty(t, unsaved.stdout)
 	assert.Contains(t, unsaved.stderr, "sponsor "+testUserID(9)+" is not in the streamline")
 	assert.Contains(t, unsaved.stderr, "the refusal was not confirmed as recorded")
+	assert.Contains(t, unsaved.stderr, "refuse_streamline_refusals")
 	assert.Len(t, s.stream(t, refusals), 1)
 }

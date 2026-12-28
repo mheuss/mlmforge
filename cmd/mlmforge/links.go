@@ -230,6 +230,7 @@ func newLinksHistoryCmd(dbURL *string) *cobra.Command {
 // addPlanFlag adds the required --plan flag to cmd.
 func addPlanFlag(cmd *cobra.Command, path *string) {
 	cmd.Flags().StringVar(path, "plan", "", "Pay plan file (YAML)")
+	markFlag(cmd.Flags(), "plan", fileFlag)
 	_ = cmd.MarkFlagRequired("plan")
 }
 

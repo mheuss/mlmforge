@@ -9,16 +9,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestEveryCommandRefusesADatabaseURLWithoutPrintingIt(t *testing.T) {
-	var commands []*cobra.Command
-	var walk func(cmd *cobra.Command)
-	walk = func(cmd *cobra.Command) {
-		commands = append(commands, cmd)
-		for _, child := range cmd.Commands() {
-			walk(child)
-		}
+// allCommands returns root and every command under it.
+func allCommands(root *cobra.Command) []*cobra.Command {
+	commands := []*cobra.Command{root}
+	for _, child := range root.Commands() {
+		commands = append(commands, allCommands(child)...)
 	}
-	walk(newRootCmd())
+	return commands
+}
+
+func TestEveryCommandRefusesADatabaseURLWithoutPrintingIt(t *testing.T) {
+	commands := allCommands(newRootCmd())
 	// Without this the test passes when the walk finds nothing.
 	require.Greater(t, len(commands), 8)
 

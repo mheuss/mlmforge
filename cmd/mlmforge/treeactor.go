@@ -19,6 +19,7 @@ func addAdminFlag(cmd *cobra.Command, adminID *string) {
 // happens to whitespace.
 func addReasonFlag(cmd *cobra.Command, reason *string, usage string) {
 	cmd.Flags().StringVar(reason, "reason", "", usage+". Whitespace around the reason is removed. A blank value is refused")
+	markFlag(cmd.Flags(), "reason", textFlag)
 }
 
 // checkReasonFlag refuses a blank reason that was given to cmd's --reason flag.

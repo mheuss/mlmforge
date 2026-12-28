@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2173 (Rust), 2906 (Go)
+**Test count:** 2173 (Rust), 2916 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -194,7 +194,9 @@
 - With `sponsor_board` seating and re-entry on, a board change of more than 100 cycles reads sponsor lines in batches. `networkengine.SeatChooser` is no longer exported. (MLM-1235)
 
 ### Fixed
-- `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. This holds for every command except `__complete`, cobra's hidden command for shell completion. (`cmd/mlmforge/argguard.go`)
+- `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. (`cmd/mlmforge/argguard.go`)
+- `mlmforge` no longer prints a database URL given to the wrong flag, such as `--plan` or `--saved-id`. A flag's value that holds `://`, `@` or `=` is refused before the command does any work. The error names the flag. `--db-url` and `--reason` still take such a value. A file flag takes one when the path exists. Shell completion no longer prints a URL either. (MLM-1354, `cmd/mlmforge/argguard.go`)
+- `mlmforge links create`, `links replace` and `links list` print each warning about the plan file on stderr and go on. They used to say nothing. (MLM-1358, `cmd/mlmforge/links.go`)
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`
 - `cv_amount` validation added (rejects negative and NaN)
 - JSON Schema `search_mode` enum aligned with Rust types and ADR-008

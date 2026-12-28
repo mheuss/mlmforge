@@ -22,6 +22,7 @@ func newMigrateCmd() *cobra.Command {
 
 	dbURL := migrateCmd.PersistentFlags().String("db-url", "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
 	migrationsPath := migrateCmd.PersistentFlags().String("migrations", "./migrations", "Path to migration files")
+	markFlag(migrateCmd.PersistentFlags(), "migrations", fileFlag)
 
 	var afterFailedDown bool
 	resetDirtyCmd := &cobra.Command{

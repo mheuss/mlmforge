@@ -68,17 +68,24 @@ no case to write by hand.
 A leaf that genuinely takes a positional argument will fail the leaf walk. That
 is the point to decide how the walk should treat it, not to delete the walk.
 
-## Most errors do not print a database URL typed in the wrong place
+## Errors do not print a database URL typed in the wrong place
 
-A database URL goes in `--db-url`. It can hold a password, and cobra's errors print what was typed.
+A database URL goes in `--db-url`. It can hold a password, and an error often prints what was typed.
 
 - A command that runs refuses an argument that holds `://`, `@` or `=`. It exits 1 and does not print the argument.
-- An unknown command at the root and a flag error get the same refusal when the error text holds one of those.
+- It refuses a flag's value that holds one of those, before it does any work. The error names the flag and leaves out the value.
+- An unknown command at the root and a mistyped flag get the first refusal when the error text holds one of those. The error does not name the flag, because the name can be the URL itself.
 - A command that only prints its help ignores the argument.
+- `__complete` and `__completeNoDesc` are cobra's hidden commands for shell completion. A word that can hold a URL is replaced before cobra sees it. A flag keeps its name.
 
-`newRootCmd` sets up the argument check and the flag check. `execute` checks the error for an unknown command at the root. A test walks the tree, so a new command is covered.
+`newRootCmd` sets up the checks on arguments and flags. `execute` does the rest. A test walks every flag of every command, so a new command and a new flag are covered.
 
-An error that quotes a flag's value can still print a URL given to the wrong flag. `--plan` and `--saved-id` are examples. The same goes for `__complete`, cobra's hidden command for shell completion.
+A new flag is refused such a value unless its author marks it with `markFlag`. There are two marks.
+
+- `fileFlag` is for a path. A real path can hold `=` or `@`. The value is refused only when the path cannot be reached. So the error also leaves out a mistyped path that holds one of those.
+- `textFlag` is for free text. The value is never refused, so no error may print it.
+
+`--reason` is free text. It is saved and shown as typed.
 
 ## An exit code says whether the operation asked for was performed
 

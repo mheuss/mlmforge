@@ -4,6 +4,11 @@
 
 **Load no real orders until MLM-1380 is settled.** An order that was saved with a mistake can't be corrected or removed yet. MLM-1380 is the ticket for that. The command does not stop you, so ask whoever runs MLMForge at your company first.
 
+## Which orders belong in the file
+
+- Only orders whose payment succeeded. Leave out an order that is unpaid or was canceled before it was paid. Nothing in the file marks one, so it would be saved as paid.
+- An order that was paid and refunded later stays in the file as it was. A refund can't be loaded yet, so the order counts in full.
+
 ## What to get right first
 
 These mistakes are easy to make, and they are saved with no error.
@@ -49,6 +54,8 @@ Each item has these keys and no others.
 | `unit_cv` | Commissionable volume of one unit |
 
 - Every key is required. Only `customer_id` can be `null`.
+- `distributor_id` is the UUID that MLMForge has for the distributor. A shop often has its own distributor number. Ask whoever runs MLMForge at your company for a list that matches the two. Do not make up a UUID. The order would count for nobody.
+- `customer_id` is the same UUID on every order of one customer.
 - A key that is not in the tables is refused. So is a key in other capitals and a key that appears twice.
 - An amount is a bare number, such as `71.42`. Text such as `"71.42"` is refused. An amount has at most 10 decimal places, zeros at the end included. It is not negative and is below 10^15.
 - An ID is text, also when it is a number: `"1001"`, not `1001`. It is not empty, has at most 200 bytes and does not start or end with a space.

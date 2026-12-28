@@ -91,6 +91,7 @@ func TestFindTimeDates_NamesEachUseOutsideItsFiles(t *testing.T) {
 	write("internal/networkengine/alias.go", "package x\n\nimport clock \"time\"\n\nvar build = clock.Date\n")
 	write("internal/networkengine/dot.go", "package x\n\nimport . \"time\"\n\nvar at = Date(2026, 1, 1, 0, 0, 0, 0, UTC)\n")
 	write("internal/networkengine/twice.go", "package x\n\nimport (\n\t\"time\"\n\tclock \"time\"\n)\n\nvar now, build = time.Now, clock.Date\n")
+	write("internal/networkengine/calendar.go", "package x\n\nimport (\n\t. \"strings\"\n\tcal \"example.com/calendar\"\n)\n\nvar at = cal.Date\n")
 	write("internal/networkengine/other.go", "package x\n\nimport \"time\"\n\n// time.Date in a comment is not a use.\nvar y, m, d = time.Now().Date()\n")
 
 	found, used, err := findTimeDates(root)
@@ -102,7 +103,7 @@ func TestFindTimeDates_NamesEachUseOutsideItsFiles(t *testing.T) {
 		"internal/networkengine/twice.go:8",
 		"internal/periodic/run.go:5",
 	}, found)
-	assert.Equal(t, timeDateFiles, used)
+	assert.Equal(t, []string{"internal/networkengine/streamline_events.go"}, used)
 }
 
 func TestOnlyTheListedFilesUseTimeDate(t *testing.T) {
@@ -110,5 +111,5 @@ func TestOnlyTheListedFilesUseTimeDate(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, found, "uses of time.Date outside timeDateFiles; a period's start and end come from period.Sequence.Bounds")
-	assert.Equal(t, timeDateFiles, used, "the listed files that use time.Date")
+	assert.ElementsMatch(t, timeDateFiles, used, "the listed files that use time.Date")
 }

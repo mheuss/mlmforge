@@ -33,11 +33,13 @@ func testOrder(id string) OrderCompleted {
 	}
 }
 
-// orderAtTheLimits returns a valid order with each limited value as large as it can be.
+// orderAtTheLimits returns a valid order. Each limited value of the order and of
+// its first line is as large as it can be.
 func orderAtTheLimits() OrderCompleted {
 	largest := dec.MustParse("999999999999999.9999999999")
 	o := testOrder(strings.Repeat("é", 100))
-	o.ShopID, o.Total = strings.Repeat("ü", 100), largest
+	o.ShopID, o.MarketID, o.Total = strings.Repeat("ü", 100), strings.Repeat("m", 200), largest
+	o.Items[0].ProductID = strings.Repeat("p", 200)
 	o.Items[0].Quantity, o.Items[0].Price, o.Items[0].CVPoints = math.MaxInt32, largest, largest
 	return o
 }
@@ -148,7 +150,7 @@ func brokenOrders() []brokenOrder {
 func TestPrepareOrder_ReturnsAValidOrderUnchanged(t *testing.T) {
 	customers := testOrder("A-1")
 	customers.CustomerID = carol
-	for name, want := range map[string]OrderCompleted{"customer's order": customers, "every value at its limit": orderAtTheLimits()} {
+	for name, want := range map[string]OrderCompleted{"customer's order": customers, "values at their limits": orderAtTheLimits()} {
 		got, err := prepareOrder(want)
 		require.NoError(t, err, name)
 		assert.Equal(t, want, got, name)

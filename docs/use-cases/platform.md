@@ -257,7 +257,7 @@ start, end := periods.Bounds(today, zones) // periods is the plan's *period.Sequ
 - Load the zones once for a run and use them for the whole run. Load them again for the next run.
 - **Never fall back to UTC when `Load` fails.** A period paid on the wrong zone cannot be moved later.
 - A period holds its start and not its end.
-- Do not build a period start or end with `time.Date`. A guard test refuses it outside `internal/period`.
+- Do not build a period start or end with `time.Date`. Outside `internal/period`, a guard test refuses `time.Date` in any non-test file it does not list.
 - `mlmforge timezone set` records a change, and `mlmforge timezone show` prints every change.
 - `timezone set` takes `UTC` or a place, such as `America/Denver`. It refuses names under `Etc/`, because their sign is reversed. `Etc/GMT+7` is seven hours behind UTC.
 - The name has to match the zone's exact spelling, capitals included. Linux refuses `america/denver`. A machine whose disk ignores case can save it, and a Linux server then cannot load the history.

@@ -937,8 +937,9 @@ skip midnight that night.
 
 - `platform.TimeZoneStore.Load` returns the zones (UC-PLATFORM-008). Load them
   once for a run. With no zone set, its error wraps `platform.ErrNoTimeZone`.
-- **Do not build a period start or end with `time.Date`.** A guard test refuses
-  it outside `internal/period`.
+- **Do not build a period start or end with `time.Date`.** Outside
+  `internal/period`, a guard test refuses `time.Date` in any non-test file it
+  does not list.
 
 An admin sets the zone with `mlmforge timezone set`. These limits apply:
 

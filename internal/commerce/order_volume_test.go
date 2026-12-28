@@ -137,7 +137,7 @@ func TestPostgresOrders_VolumeRefusesTimesThatMakeNoRange(t *testing.T) {
 	}
 }
 
-// queryCounter counts the statements a connection sends.
+// queryCounter counts the Query, QueryRow and Exec calls on a connection.
 type queryCounter struct{ n int }
 
 func (c *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {

@@ -24,7 +24,7 @@ type OrderCompleted struct {
 	UserID      string // The distributor whose volume the order counts in. On a customer's order, not the buyer
 	CustomerID  string // The customer who bought it. Empty when the distributor did
 	MarketID    string
-	OrderType   string // "signup", "store", "autoship"
+	OrderType   string // One of the order types
 	Items       []OrderItem
 	Total       dec.Amount
 	Currency    string

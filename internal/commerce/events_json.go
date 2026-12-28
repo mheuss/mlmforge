@@ -16,7 +16,7 @@ type requiredField[T any] struct {
 	err   error
 }
 
-// UnmarshalJSON keeps a decoding failure for check to report with its key.
+// UnmarshalJSON records that the key was sent, and any decoding failure.
 func (f *requiredField[T]) UnmarshalJSON(data []byte) error {
 	f.seen = true
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
@@ -42,19 +42,20 @@ func (f *requiredField[T]) check(key string) error {
 // total, and an empty shop.
 func (o *OrderCompleted) UnmarshalJSON(data []byte) error {
 	type plain OrderCompleted
-	var in struct {
+	type orderJSON struct {
 		plain
 		ShopID requiredField[string]
 		Total  requiredField[dec.Amount]
 	}
+	var in orderJSON
 	if err := json.Unmarshal(data, &in); err != nil {
 		return err
 	}
-	err := errors.Join(in.ShopID.check("ShopID"), in.Total.check("Total"))
-	if err == nil && in.ShopID.value == "" {
-		err = errors.New("ShopID is empty")
+	shopErr := in.ShopID.check("ShopID")
+	if shopErr == nil && in.ShopID.value == "" {
+		shopErr = errors.New("ShopID is empty")
 	}
-	if err != nil {
+	if err := errors.Join(shopErr, in.Total.check("Total")); err != nil {
 		return fmt.Errorf("order %q: %w", in.OrderID, err)
 	}
 	in.plain.ShopID, in.plain.Total = in.ShopID.value, in.Total.value
@@ -65,12 +66,13 @@ func (o *OrderCompleted) UnmarshalJSON(data []byte) error {
 // UnmarshalJSON decodes a line and refuses a missing or null quantity, price or CV.
 func (i *OrderItem) UnmarshalJSON(data []byte) error {
 	type plain OrderItem
-	var in struct {
+	type lineJSON struct {
 		plain
 		Quantity requiredField[int]
 		Price    requiredField[dec.Amount]
 		CVPoints requiredField[dec.Amount]
 	}
+	var in lineJSON
 	if err := json.Unmarshal(data, &in); err != nil {
 		return err
 	}

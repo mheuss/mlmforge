@@ -86,6 +86,36 @@ func TestOrderCompletedRefusesNoShop(t *testing.T) {
 	}
 }
 
+func TestOrderCompletedAcceptsZeroAmounts(t *testing.T) {
+	fields, line := orderFields()
+	fields["Total"], line["Price"], line["CVPoints"] = 0, 0, 0
+
+	order, err := decodeOrder(t, fields)
+
+	require.NoError(t, err)
+	assert.True(t, order.Total.IsZero() && order.Items[0].Price.IsZero() && order.Items[0].CVPoints.IsZero(), "%+v", order)
+}
+
+func TestOrderCompletedErrorsNameTheOrderOrTheProduct(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(order, line map[string]any)
+		says   []string
+	}{
+		"order": {func(order, _ map[string]any) { order["ShopID"], order["Total"] = "", nil },
+			[]string{`order "A-1": `, "ShopID is empty", "Total: got null"}},
+		"line": {func(_, line map[string]any) { delete(line, "Price") }, []string{`order line with product "p1": Price is missing`}},
+		"product that is a number": {func(_, line map[string]any) { line["ProductID"] = 7 },
+			[]string{"cannot unmarshal number into Go struct field lineJSON", "ProductID"}},
+	} {
+		fields, line := orderFields()
+		tc.change(fields, line)
+		_, err := decodeOrder(t, fields)
+		for _, says := range tc.says {
+			assert.ErrorContains(t, err, says, name)
+		}
+	}
+}
+
 func TestOrderCompletedTakesNoCustomerAsTheDistributorsOwnOrder(t *testing.T) {
 	missing, _ := orderFields()
 	delete(missing, "CustomerID")

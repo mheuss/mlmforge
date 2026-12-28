@@ -2579,7 +2579,7 @@ func TestEngineClient_EvaluateRanks_OmitsEmptyHistory(t *testing.T) {
 }
 
 func TestCycledMemberOutcome_ReadsEveryOutcome(t *testing.T) {
-	for _, want := range []CycledMemberOutcome{CycledMemberReentered, CycledMemberWaiting, CycledMemberFinished} {
+	for _, want := range []CycledMemberOutcome{CycledMemberReentered, CycledMemberFinished} {
 		var got CycledMemberOutcome
 		require.NoError(t, json.Unmarshal([]byte(`"`+string(want)+`"`), &got))
 		assert.Equal(t, want, got)
@@ -2587,13 +2587,13 @@ func TestCycledMemberOutcome_ReadsEveryOutcome(t *testing.T) {
 }
 
 func TestCycledMemberOutcome_RefusalStatesTheWireValue(t *testing.T) {
-	for _, sent := range []string{`null`, `""`, `"promoted"`} {
+	for _, sent := range []string{`null`, `""`, `"promoted"`, `"waiting"`} {
 		var o CycledMemberOutcome
 
 		err := json.Unmarshal([]byte(sent), &o)
 
 		require.Error(t, err, sent)
-		assert.Equal(t, "cycle outcome is "+sent+"; expected reentered, waiting or finished", err.Error())
+		assert.Equal(t, "cycle outcome is "+sent+"; expected reentered or finished", err.Error())
 	}
 
 	var o CycledMemberOutcome

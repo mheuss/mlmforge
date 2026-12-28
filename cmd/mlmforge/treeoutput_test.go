@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +63,7 @@ func (a treeAnswer) Load(context.Context, networkengine.LoadRequest) (networkeng
 // pinnedRun is one command line and what stands behind it.
 type pinnedRun struct {
 	name   string
-	args   string // split at spaces; a word may use _ for a space
+	args   string // words split at spaces, with _ for a space inside a word
 	answer treeAnswer
 	ended  bool // the command's context has already ended
 }
@@ -112,10 +114,10 @@ func (r pinnedRun) run(t *testing.T, worker string) string {
 			args = append(args, "--db-url", "postgres://x", "--worker", worker)
 		}
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
 	if r.ended {
-		cancel()
+		cancel(errors.New("the test ended it"))
 	}
 	root.SetContext(ctx)
 	stdout, stderr, err := executeCaptured(root, args...)
@@ -153,6 +155,8 @@ func pinnedRuns() []pinnedRun {
 	recorded.write.Refusal = &networkengine.RecordedRefusal{EventID: "e9", Stream: "refusal-t"}
 	recordedLate := recorded
 	recordedLate.write.CaughtUp, recordedLate.write.Warnings, recordedLate.write.ReleaseErr = caughtUp, []string{"careful"}, errors.New("lock lost")
+	warned := recordedLate.write
+	warned.Refusal = nil
 	loaded := func(change func(r *networkengine.LoadResult)) treeAnswer {
 		r := networkengine.LoadResult{TreeID: "t", Nodes: 3}
 		change(&r)
@@ -166,8 +170,11 @@ func pinnedRuns() []pinnedRun {
 	retried.reject.RetryErr, retried.reject.Warnings, retried.reject.ReleaseErr = failed, []string{"careful"}, errors.New("lock lost")
 	refusedReject := retried
 	refusedReject.err = errors.New("not evidence")
+	odd, late, stopped := retried, retried, refusedReject
+	odd.reject.Outcome, late.reject.ProjectionErr, late.reject.Observed, stopped.err = "other", failed, at(1), failed
 	pending := &networkengine.RejectionPendingError{TreeID: "t", RejectionID: "r1", Version: 3, RejectedEventID: "e2", Projected: 1, Found: true}
 	replay := &networkengine.TreeReplayError{TreeID: "t", Stage: networkengine.TreeReplayStageReplay, ReachedVersion: 1, ProjectedVersion: 2, Err: failed}
+	refusedBuild := &networkengine.RefusedAfterFailedBuildError{Refusal: errors.New("stream moved"), Build: replay}
 	unknown := &networkengine.AppendOutcomeUnknownError{Stream: "tree-t", Version: 2, EventID: "e2", AppendErr: failed, ReadErr: context.Canceled}
 
 	return []pinnedRun{
@@ -190,12 +197,15 @@ func pinnedRuns() []pinnedRun {
 		{name: "a write with no projection row", args: pinRemove, answer: unprojected(failed, noRow)},
 		{name: "a write that was projected after all", args: pinRemove, answer: unprojected(failed, at(2))},
 		{name: "a write with the store two behind", args: pinRemove, answer: unprojected(failed, at(0))},
+		{name: "a write that was not projected and has warnings", args: pinRemove, answer: with(func(r *networkengine.WriteResult) {
+			r.ProjectionErr, r.Observed, r.Warnings, r.ReleaseErr = failed, at(1), []string{"careful"}, errors.New("lock lost")
+		})},
 		{name: "a removal that matched too few rows", args: pinRemove,
 			answer: unprojected(&networkengine.RemovalMismatchError{TreeID: "t", Users: []string{"u", "v"}, Matched: 1}, at(2))},
 		{name: "a refused write", args: pinPlace, answer: refused},
 		{name: "a refused write that was recorded", args: pinPlace, answer: recorded},
 		{name: "a refused write that prints everything", args: pinPlace, answer: recordedLate},
-		{name: "a refused write that was not recorded", args: pinPlace, answer: treeAnswer{
+		{name: "a refused write that was not recorded", args: pinPlace, answer: treeAnswer{write: warned,
 			err: &networkengine.RefusalNotRecordedError{Stream: "refusal-t", EventID: "e9", Refusal: failed, SaveErr: errors.New("no save"), ReadErr: errors.New("no read")}}},
 		{name: "a write that may have been appended", args: pinPlace, answer: treeAnswer{err: unknown}, ended: true},
 		{name: "a write whose context ended", args: pinPlace, answer: refused, ended: true},
@@ -219,8 +229,9 @@ func pinnedRuns() []pinnedRun {
 			r.CaughtUp, r.ProjectedAfter = caughtUp, noRow
 		})},
 		{name: "a load with a pending rejection", args: pinLoad, answer: treeAnswer{err: pending}},
-		{name: "a load refused after a failed build", args: pinLoad,
-			answer: treeAnswer{err: &networkengine.RefusedAfterFailedBuildError{Refusal: errors.New("stream moved"), Build: replay}}},
+		{name: "a cancelled load with a pending rejection", args: pinLoad, answer: treeAnswer{err: errors.Join(pending, context.Canceled)}},
+		{name: "a load refused after a failed build", args: pinLoad, answer: treeAnswer{err: refusedBuild}},
+		{name: "a cancelled load refused after a failed build", args: pinLoad, answer: treeAnswer{err: errors.Join(refusedBuild, context.Canceled)}},
 		{name: "a load that could not replay", args: pinLoad, answer: treeAnswer{err: replay}},
 		{name: "a load refused before the engine", args: pinLoad,
 			answer: treeAnswer{err: &networkengine.TreeLoadRejectedError{TreeID: "t", Kind: networkengine.TreeLoadDataInvalid}}},
@@ -232,14 +243,16 @@ func pinnedRuns() []pinnedRun {
 		{name: "reject-event", args: pinReject, answer: retried},
 		{name: "a rejection that was pending", args: pinReject, answer: rejected(networkengine.RejectOutcomeResumed, nil, nil)},
 		{name: "a rejection already projected", args: pinReject, answer: rejected(networkengine.RejectOutcomeAlreadyApplied, nil, nil)},
-		{name: "a rejection with an unknown outcome", args: pinReject, answer: rejected("other", nil, nil)},
+		{name: "a rejection with an unknown outcome", args: pinReject, answer: odd},
 		{name: "a rejection whose version was not read", args: pinReject, answer: rejected(networkengine.RejectOutcomeRejected, failed, nil)},
 		{name: "a rejection whose version could not be read", args: pinReject, answer: rejected(networkengine.RejectOutcomeRejected, failed, unreadable)},
 		{name: "a rejection with no projection row", args: pinReject, answer: rejected(networkengine.RejectOutcomeRejected, failed, noRow)},
 		{name: "a rejection with the store behind", args: pinReject, answer: rejected(networkengine.RejectOutcomeResumed, failed, at(1))},
 		{name: "a rejection that was projected after all", args: pinReject, answer: rejected(networkengine.RejectOutcomeRejected, failed, at(2))},
+		{name: "a rejection with the store past it", args: pinReject, answer: rejected(networkengine.RejectOutcomeRejected, failed, at(3))},
+		{name: "a rejection that was not projected and has warnings", args: pinReject, answer: late},
 		{name: "a refused rejection", args: pinReject, answer: refusedReject},
-		{name: "a rejection whose context ended", args: pinReject, answer: treeAnswer{err: failed}, ended: true},
+		{name: "a rejection whose context ended", args: pinReject, answer: stopped, ended: true},
 		{name: "a rejection that may have been appended", args: pinReject, answer: treeAnswer{err: unknown}, ended: true},
 
 		{name: "show-person", args: "show-person --tree-id " + testTreeID(1) + " --user-id " + testUserID(1)},
@@ -268,7 +281,11 @@ func TestTreeCommands_PrintWhatIsPinned(t *testing.T) {
 		assert.True(t, covered[leaf[0]], "no pinned run of %s", leaf[0])
 		runs = append(runs, pinnedRun{name: "help for " + leaf[0], args: leaf[0] + " --help"})
 	}
-	assert.Len(t, pinned, len(runs), "pinned outputs")
+	names := make([]string, len(runs))
+	for i, r := range runs {
+		names[i] = r.name
+	}
+	assert.ElementsMatch(t, names, slices.Collect(maps.Keys(pinned)), "pinned outputs")
 	worker := workerStub(t)
 	for _, r := range runs {
 		t.Run(r.name, func(t *testing.T) {

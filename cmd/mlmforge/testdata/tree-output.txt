@@ -82,6 +82,15 @@ appended event e2 at version 2 to stream tree-t; projection returned an error
 -- stderr
 warning: event e2 at version 2 was appended and its projection returned an error: it failed. The tree's projected version is 0.
 Error: event e2 at version 2 was appended and the store was not observed current
+=== a write that was not projected and has warnings
+exit 3
+-- stdout
+appended event e2 at version 2 to stream tree-t; projection returned an error
+-- stderr
+warning: event e2 at version 2 was appended and its projection returned an error: it failed. The tree's projected version is 1. The next write or tree load of this tree redelivers it.
+warning: careful
+warning: releasing the tree lock reported: lock lost
+Error: event e2 at version 2 was appended and the store was not observed current
 === a removal that matched too few rows
 exit 3
 -- stdout
@@ -112,7 +121,10 @@ Error: it failed
 === a refused write that was not recorded
 exit 4
 -- stdout
+redelivered event e1 at version 1
 -- stderr
+warning: careful
+warning: releasing the tree lock reported: lock lost
 Error: it failed; append of event e9 to stream refusal-t returned: no save; reading the stream to confirm it returned: no read; whether the refusal was recorded is unknown
 === a write that may have been appended
 exit 1
@@ -123,7 +135,7 @@ Error: append of event e2 to stream tree-t at version 2 returned: it failed; rea
 exit 1
 -- stdout
 -- stderr
-Error: the command's context ended (context canceled) and no append was confirmed: it failed
+Error: the command's context ended (the test ended it) and no append was confirmed: it failed
 === a write with a pending rejection
 exit 1
 -- stdout
@@ -195,11 +207,22 @@ exit 1
 -- stdout
 -- stderr
 Error: load stopped: stream tree-t ends with rejection r1 at version 3 of event e2, and tree t has projected version 1; nothing was appended. Run mlmforge tree reject-event --tree-id t --event-id e2 --admin-id <uuid> --reason <text> again to project it
+=== a cancelled load with a pending rejection
+exit 1
+-- stdout
+-- stderr
+Error: load stopped: stream tree-t ends with rejection r1 at version 3 of event e2, and tree t has projected version 1; nothing was appended. Run mlmforge tree reject-event --tree-id t --event-id e2 --admin-id <uuid> --reason <text> again to project it (the run was cancelled)
 === a load refused after a failed build
 exit 1
 -- stdout
 -- stderr
 Error: load failed: stream moved; the build had also failed: build tree t at stage replay: reached version 1 of projected version 2: it failed
+=== a cancelled load refused after a failed build
+exit 1
+-- stdout
+-- stderr
+Error: load failed: stream moved; the build had also failed: build tree t at stage replay: reached version 1 of projected version 2: it failed
+context canceled (the run was cancelled)
 === a load that could not replay
 exit 1
 -- stdout
@@ -247,6 +270,9 @@ rejection e2 at version 2 for event e1 is already projected; nothing was appende
 exit 1
 -- stdout
 -- stderr
+retrying event e1 at version 1 returned: it failed
+warning: careful
+warning: releasing the tree lock reported: lock lost
 Error: reject returned no error and outcome "other", which this command does not report
 === a rejection whose version was not read
 exit 3
@@ -282,6 +308,22 @@ exit 0
 appended rejection e2 at version 2 to stream tree-t for event e1; projection returned an error
 -- stderr
 warning: rejection e2 at version 2 is in the stream and its projection returned an error: it failed. The tree's projected version is 2.
+=== a rejection with the store past it
+exit 0
+-- stdout
+appended rejection e2 at version 2 to stream tree-t for event e1; projection returned an error
+-- stderr
+warning: rejection e2 at version 2 is in the stream and its projection returned an error: it failed. The tree's projected version is 3.
+=== a rejection that was not projected and has warnings
+exit 3
+-- stdout
+appended rejection e2 at version 2 to stream tree-t for event e1; projection returned an error
+-- stderr
+retrying event e1 at version 1 returned: it failed
+warning: rejection e2 at version 2 is in the stream and its projection returned an error: it failed. The tree's projected version is 1.
+warning: careful
+warning: releasing the tree lock reported: lock lost
+Error: rejection e2 at version 2 is in the stream and the store was not observed current; run tree reject-event again to project it
 === a refused rejection
 exit 1
 -- stdout
@@ -294,7 +336,9 @@ Error: not evidence
 exit 1
 -- stdout
 -- stderr
-Error: the command's context ended (context canceled) and no append was confirmed: it failed
+warning: careful
+warning: releasing the tree lock reported: lock lost
+Error: the command's context ended (the test ended it) and no append was confirmed: it failed
 === a rejection that may have been appended
 exit 1
 -- stdout

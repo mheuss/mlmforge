@@ -236,6 +236,8 @@ func TestPostgresOrders_SavesNoOrderWhenALineIsRefused(t *testing.T) {
 	_, err := pool.Exec(ctx, "ALTER TABLE order_items ADD CONSTRAINT refuse_p2 CHECK (product_id <> 'p2')")
 	require.NoError(t, err)
 	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
 		_, err := pool.Exec(ctx, "ALTER TABLE order_items DROP CONSTRAINT refuse_p2")
 		assert.NoError(t, err)
 	})
@@ -271,6 +273,15 @@ func TestPostgresOrders_TwoSavesOfOneNewOrderAtOnce(t *testing.T) {
 			racing, err := pgxpool.NewWithConfig(ctx, cfg)
 			require.NoError(t, err)
 			t.Cleanup(racing.Close)
+			var byDefault, begun string
+			require.NoError(t, racing.QueryRow(ctx, "SHOW default_transaction_isolation").Scan(&byDefault))
+			require.Equal(t, "repeatable read", byDefault, "SHOW default_transaction_isolation")
+			noOptions, err := racing.Begin(ctx)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = noOptions.Rollback(ctx) })
+			require.NoError(t, noOptions.QueryRow(ctx, "SHOW transaction_isolation").Scan(&begun))
+			require.Equal(t, "repeatable read", begun, "SHOW transaction_isolation in a transaction begun with no options")
+			require.NoError(t, noOptions.Rollback(ctx))
 			first, err := plain.Begin(ctx)
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = first.Rollback(ctx) })
@@ -285,27 +296,33 @@ func TestPostgresOrders_TwoSavesOfOneNewOrderAtOnce(t *testing.T) {
 			}
 			done := make(chan outcome, 1)
 			go func() {
+				ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
 				result, err := NewPostgresOrders(racing).Save(ctx, tc.second)
 				done <- outcome{result, err}
 			}()
-			waiting := -1
-			require.Eventually(t, func() bool {
-				err := plain.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
-					WHERE application_name = $1 AND wait_event_type = 'Lock'`, app).Scan(&waiting)
-				return err == nil && waiting == 1
-			}, 10*time.Second, 5*time.Millisecond, "the second save waiting on a lock")
+			for deadline, waiting := time.Now().Add(10*time.Second), 0; waiting != 1; time.Sleep(5 * time.Millisecond) {
+				require.NoError(t, plain.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+					WHERE application_name = $1 AND wait_event_type = 'Lock'`, app).Scan(&waiting))
+				require.True(t, waiting == 1 || time.Now().Before(deadline),
+					"after 10 seconds, sessions of the second save waiting on a lock: %d, expected 1", waiting)
+			}
 			require.NoError(t, tc.finish(first))
 			second := <-done
 
 			if tc.conflict {
 				var conflict *OrderConflictError
 				require.ErrorAs(t, second.err, &conflict)
+				assert.Equal(t, []string{"Total"}, conflict.Fields)
 			} else {
 				require.NoError(t, second.err)
 				assert.Equal(t, tc.already, second.result.AlreadySaved)
 			}
 			orders, items := countRows(t, plain)
 			assert.Equal(t, []int{1, 2}, []int{orders, items}, "rows in orders and order_items")
+			stored, err := NewPostgresOrders(plain).Get(ctx, "web", "A-1")
+			require.NoError(t, err)
+			assertSameOrder(t, o, stored.Order)
 		})
 	}
 }

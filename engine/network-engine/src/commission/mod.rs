@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::eligibility::CommissionEligibility;
 use crate::decimal::AuthoredDec;
+use crate::rank::DistributorPrimitives;
 use types::DistributorSnapshot as Snapshot;
 
 /// One of the plan's commission eligibility rules.
@@ -75,6 +76,16 @@ impl<'a> From<&'a Snapshot> for EligibilityFacts<'a> {
     }
 }
 
+impl<'a> From<&'a DistributorPrimitives> for EligibilityFacts<'a> {
+    fn from(member: &'a DistributorPrimitives) -> Self {
+        EligibilityFacts {
+            personal_volume: member.personal_volume,
+            has_order_in_period: member.has_order_in_period,
+            status: &member.status,
+        }
+    }
+}
+
 /// Whether `facts` pass one rule of the plan's eligibility config.
 pub(crate) fn rule_holds(
     rule: EligibilityRule,
@@ -105,6 +116,17 @@ pub(crate) fn is_eligible(snapshot: &Snapshot, eligibility: &CommissionEligibili
     EligibilityRule::ALL
         .iter()
         .all(|rule| rule_holds(*rule, &facts, eligibility))
+}
+
+/// The rules `facts` fail, in rule order. Empty means eligible.
+pub(crate) fn failed_eligibility_rules(
+    facts: &EligibilityFacts<'_>,
+    eligibility: &CommissionEligibility,
+) -> Vec<EligibilityRule> {
+    EligibilityRule::ALL
+        .into_iter()
+        .filter(|rule| !rule_holds(*rule, facts, eligibility))
+        .collect()
 }
 
 #[cfg(test)]
@@ -215,5 +237,59 @@ mod tests {
             ..snapshot
         };
         assert!(is_eligible(&ordered, &eligibility()));
+    }
+
+    fn primitives(
+        personal_volume: AuthoredDec,
+        has_order_in_period: bool,
+        status: &str,
+    ) -> DistributorPrimitives {
+        DistributorPrimitives {
+            personal_volume,
+            retail_volume: d!(0),
+            status: status.to_string(),
+            has_order_in_period,
+            active_products: vec![],
+        }
+    }
+
+    #[test]
+    fn failed_eligibility_rules_is_empty_for_an_eligible_member() {
+        let member = primitives(d!(100), true, "active");
+        assert!(
+            failed_eligibility_rules(&EligibilityFacts::from(&member), &eligibility()).is_empty()
+        );
+    }
+
+    #[test]
+    fn failed_eligibility_rules_names_each_rule_alone() {
+        for (member, rule) in [
+            (
+                primitives(d!(99), true, "active"),
+                EligibilityRule::MinPersonalVolume,
+            ),
+            (
+                primitives(d!(100), false, "active"),
+                EligibilityRule::RequireOrderInPeriod,
+            ),
+            (
+                primitives(d!(100), true, "suspended"),
+                EligibilityRule::EligibleStatuses,
+            ),
+        ] {
+            assert_eq!(
+                failed_eligibility_rules(&EligibilityFacts::from(&member), &eligibility()),
+                vec![rule]
+            );
+        }
+    }
+
+    #[test]
+    fn failed_eligibility_rules_lists_all_three_in_rule_order() {
+        let member = primitives(d!(0), false, "suspended");
+        assert_eq!(
+            failed_eligibility_rules(&EligibilityFacts::from(&member), &eligibility()),
+            EligibilityRule::ALL.to_vec()
+        );
     }
 }

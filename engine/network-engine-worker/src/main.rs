@@ -413,6 +413,7 @@ mod tests {
             "snapshots": null,
             "volume": null,
             "cycle_events": [],
+            "distributors": {},
             "steps": [],
             "event_id": "e-2",
             "user_ids": [],

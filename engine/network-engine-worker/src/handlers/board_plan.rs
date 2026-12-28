@@ -5,7 +5,8 @@ use network_engine::commission::{CalculationError, calculate_board_commissions};
 use network_engine::config::{
     BoardPlanStructureConfig, CompensationPlan, PlanStructureId, StructureConfig,
 };
-use network_engine::serde_helpers::null_as_empty;
+use network_engine::rank::DistributorPrimitives;
+use network_engine::serde_helpers::{null_as_empty, null_as_empty_unique_uuid_keys};
 use serde::de::IgnoredAny;
 use uuid::Uuid;
 
@@ -149,6 +150,7 @@ pub(crate) fn handle_get_board_plan(state: &WorkerState, request: &Request) -> R
 }
 
 /// Calculates board cycle commissions for a set of cycle events.
+/// `distributors` needs an entry for every cycled member.
 pub(crate) fn handle_board_calculate_commissions(
     state: &WorkerState,
     request: &Request,
@@ -187,6 +189,10 @@ pub(crate) fn handle_board_calculate_commissions(
         // counts", which is every first period.
         #[serde(default, deserialize_with = "null_as_empty")]
         period_cycle_counts: HashMap<Uuid, u32>,
+        // Required and null-tolerant. Two keys for one UUID, repeated or
+        // respelled, are refused (MLM-1271).
+        #[serde(deserialize_with = "null_as_empty_unique_uuid_keys")]
+        distributors: HashMap<Uuid, DistributorPrimitives>,
     }
 
     let params: Params = match parse_params_as(&request.params) {
@@ -232,14 +238,17 @@ pub(crate) fn handle_board_calculate_commissions(
         );
     };
 
-    let result = calculate_board_commissions(
+    match calculate_board_commissions(
         &events,
         &params.period_cycle_counts,
+        &params.distributors,
         &structure.board_cycling,
+        &plan.eligibility,
         minor_units,
-    );
-
-    Response::success(request.id.clone(), &result)
+    ) {
+        Ok(result) => Response::success(request.id.clone(), &result),
+        Err(e) => Response::error(request.id.clone(), "CALCULATION_ERROR", e.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -264,7 +273,7 @@ mod tests {
 
     fn calculate_request() -> Request {
         serde_json::from_str(
-            r#"{"id":"bp-1","op":"board_calculate_commissions","params":{"structure":"BoardTest","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{}}}"#,
+            r#"{"id":"bp-1","op":"board_calculate_commissions","params":{"structure":"BoardTest","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"period_cycle_counts":{},"distributors":{}}}"#,
         )
         .unwrap()
     }
@@ -295,7 +304,7 @@ mod tests {
     #[test]
     fn calculate_refuses_an_event_without_an_outcome() {
         let request: Request = serde_json::from_str(
-            r#"{"id":"bp-2","op":"board_calculate_commissions","params":{"structure":"BoardTest","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{"structure_id":"BoardTest","board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-000000000001","new_boards":[],"re_entry_board":null}],"period_cycle_counts":{}}}"#,
+            r#"{"id":"bp-2","op":"board_calculate_commissions","params":{"structure":"BoardTest","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{"structure_id":"BoardTest","board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"00000000-0000-0000-0000-000000000001","new_boards":[],"re_entry_board":null}],"period_cycle_counts":{},"distributors":{}}}"#,
         )
         .unwrap();
 
@@ -328,7 +337,8 @@ mod tests {
             "id": "bp-3", "op": "board_calculate_commissions",
             "params": {
                 "structure": "BoardTest", "plan_structure_id": plan_structure_id,
-                "cycle_events": cycles
+                "cycle_events": cycles,
+                "distributors": {}
             }
         });
         serde_json::from_str(&request.to_string()).unwrap()

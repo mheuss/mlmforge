@@ -2185,11 +2185,11 @@ return savePay(result) // the caller's own step
 ### UC-NET-059: Working on a saved streamline from the command line
 
 **Added:** Unreleased (MLM-1326)
-**Files:** `cmd/mlmforge/streamline.go`, `cmd/mlmforge/streamlinewrite.go`, `cmd/mlmforge/streamlineshow.go`, `cmd/mlmforge/streamlinereject.go`, `internal/networkengine/streamline_lookup.go`, `internal/config/streamline.go`
+**Files:** `cmd/mlmforge/streamline.go`, `cmd/mlmforge/streamlinewrite.go`, `cmd/mlmforge/streamlineshow.go`, `cmd/mlmforge/streamlinereject.go`, `cmd/mlmforge/structurereport.go`, `internal/networkengine/streamline_lookup.go`, `internal/config/streamline.go`
 
 **Problem:** An operator needs to create a saved streamline, change it, look at it, and repair one that no longer loads.
 
-**Solution:** `mlmforge streamline` has seven commands. `create`, `join`, `remove` and `set-allowance` change a streamline. `show` prints what is stored. `load` rebuilds the streamline and checks it. `reject-event` clears a last event that cannot be applied.
+**Solution:** `mlmforge streamline` has seven commands. `create`, `join`, `remove` and `set-allowance` change a streamline. `show` prints what is stored. `load` rebuilds the streamline and checks it. It also applies the last saved event when the stored rows are one event behind. `reject-event` clears a last event that cannot be applied.
 
 **Usage:**
 ```bash
@@ -2206,8 +2206,8 @@ mlmforge streamline reject-event --streamline-id "$STREAMLINE" --event-id "$EVEN
 
 **Notes:**
 - **To run a change again after a failure, pass the first run's request ID in `--request-id`.** Each command that appends prints that ID on stderr. Without it, a second run asks for a new change.
-- A second run with the same ID saves nothing when the first one saved the change. It prints the first run's event. A `join` also prints the saved enrollment time.
-- `reject-event` takes no `--request-id`. Run it again with the same `--event-id`.
+- A second run with the same ID saves nothing when the first one saved the change. It prints the first run's event. It is refused if that event was rejected. The change then needs a new request ID. A `join` also prints the saved enrollment time.
+- `reject-event` takes no `--request-id`. Run it again with the same `--event-id`. Once a later change is saved, that run is refused.
 - `create` reads the three settings from the plan structure's `streams` block. It refuses a structure with no such block. A later edit to the plan file does not change a saved streamline.
 - A person who joins an empty streamline names no `--sponsor-id`. Anyone else has to name a person who is in the streamline.
 - `show` reads the stored rows and the last saved event. It starts no worker and takes no lock.

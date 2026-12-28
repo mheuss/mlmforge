@@ -134,9 +134,11 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - Those four exit 3 when the change is saved and the store was not observed to hold it. Run `streamline load`, or the same command with the same `--request-id`.
     - Those four exit 1 when they cannot tell whether the saved event was rejected.
     - `join` can store a refusal as an event. It then exits 1, or 4 when it cannot confirm that the refusal was stored. This is the rule for `tree place` too.
-    - `reject-event` follows `tree reject-event`.
-    - `show` exits 0 when it showed the streamline, even when the stored rows are behind the saved events. Its output says how the two versions differ. It exits 1 when the streamline does not exist, when `--user-id` names a person who is not in it, or when `--stream-id` names a stream it does not have open. It exits 1 when both flags are given.
-    - A closed output pipe can end a command that appends after the change was saved. A shell then reports 141. Run it again with the same `--request-id`. For `reject-event`, use the same `--event-id`.
+    - Those four also exit 1 when the event that an earlier run saved was rejected. The change then needs a new request ID.
+    - `reject-event` follows `tree reject-event`. Once a later change is saved, a second run for the same event is refused and exits 1. The refusal does not say whether the rejection was saved.
+    - `load` exits 0 when the streamline loaded. That includes a load that also applied the last saved event, because the stored rows were one event behind.
+    - `show` exits 0 when it showed the streamline, even when the stored rows are behind the saved events. Its output says how the two versions differ. It exits 1 when the streamline does not exist. It exits 1 when `--user-id` names a person who is not in it. It exits 1 when `--stream-id` names a stream it does not have open. It exits 1 when both flags are given.
+    - A closed output pipe can end a command after it saved the change. A shell then reports 141. That code does not say whether the change was saved. Run the command again with the same `--request-id`. For `reject-event`, use the same `--event-id`.
     - A closed output pipe can end `show` and `load` too.
     - Each one exits 1 on any other failure.
 
@@ -148,10 +150,10 @@ A tree command that rebuilds the tree can print `replaying tree <id>: reached ve
 
 Each `streamline` command that appends prints `request ID: <uuid>` on stderr. It does so before it opens the database. An operator who loses the connection then still has the ID that a second run needs in `--request-id` (MLM-1326). `reject-event` takes no `--request-id`. A second run of it needs the same `--event-id`.
 
-`announceRequest` wraps the function that opens the dependencies. Use it for a new command that takes `--request-id`.
+`announceRequest` wraps the function that opens the dependencies. Use it for a new `streamline` command that takes `--request-id`.
 
 ## Tree and streamline commands share their code
 
 The `structure*.go` files in `cmd/mlmforge` hold what the two groups share. That is opening the database and the worker, reporting a write, a load or a rejection, and choosing the exit code. A `structureKind` carries the words that differ (MLM-1326).
 
-`TestTreeCommands_PrintWhatIsPinned` compares each tree command's stdout, stderr and exit code with `testdata/tree-output.txt`. A change that alters the output of one of its runs fails it. The runs use stand-ins for the database, the worker and the writer. So the test does not cover the messages of the code that opens them, or the replay progress line. The test has no flag that rewrites the file. Change the file by hand when the new output is intended.
+`TestTreeCommands_PrintWhatIsPinned` compares each tree command's stdout, stderr and exit code with `testdata/tree-output.txt`. A change that alters the output of one of its runs fails it. The runs use stand-ins for the database, the worker and the writer. So the test does not cover the messages of the code that opens them, the real writer's own errors or the replay progress line. The test has no flag that rewrites the file. Change the file by hand when the new output is intended.

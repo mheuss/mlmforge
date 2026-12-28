@@ -52,7 +52,7 @@ func TestStreamlineRebuildTables_ReportsEachOutcome(t *testing.T) {
 	}
 }
 
-func TestStreamlineRebuildTables_StopsWhenItsReportIsNotWritten(t *testing.T) {
+func TestPrintDifferences_ReturnsAWriteError(t *testing.T) {
 	broken := errors.New("broken pipe")
 
 	require.ErrorIs(t, printDifferences(brokenOut{broken}, testTreeID(1), nil), broken)

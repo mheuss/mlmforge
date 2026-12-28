@@ -40,8 +40,8 @@ type OrderStore interface {
 	// with another error.
 	Get(ctx context.Context, shopID, orderID string) (SavedOrder, error)
 
-	// Volume totals the orders of every shop paid from start up to, and not
-	// including, end. It lists distributors by ID and leaves out those with no
+	// Volume totals the orders of every shop paid at or after start and before
+	// end. It lists distributors by ID and leaves out those with no
 	// order. Both times are cut to the microsecond first, and each has to be in a
 	// year from 1 to 9999 in UTC.
 	Volume(ctx context.Context, start, end time.Time) ([]DistributorVolume, error)

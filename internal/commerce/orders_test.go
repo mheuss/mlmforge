@@ -21,7 +21,7 @@ const (
 
 var december = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
-// testOrder returns a valid store order that Alice bought from the web shop, with two lines, in stored form.
+// testOrder returns a valid store order in stored form.
 func testOrder(id string) OrderCompleted {
 	return OrderCompleted{
 		OrderID: id, ShopID: "web", UserID: alice, MarketID: "us", OrderType: OrderTypeStore,

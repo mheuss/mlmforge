@@ -66,7 +66,7 @@ func TestPostgresOrders_ReadsBackEveryField(t *testing.T) {
 			assertSameOrder(t, want, got.Order)
 			assert.Equal(t, want.CompletedAt, got.Order.CompletedAt)
 			assert.Equal(t, result.SavedAt, got.SavedAt)
-			assert.False(t, got.SavedAt.Before(before) || got.SavedAt.After(after), "saved at %s, between %s and %s", got.SavedAt, before, after)
+			assert.False(t, got.SavedAt.Before(before) || got.SavedAt.After(after), "saved at %s; expected a time from %s to %s", got.SavedAt, before, after)
 		})
 	}
 }

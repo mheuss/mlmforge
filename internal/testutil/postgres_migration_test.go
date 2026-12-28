@@ -1292,13 +1292,13 @@ func TestMigrations_OrdersHoldOnlyTheDesignedColumns(t *testing.T) {
 		"order_items.quantity integer", "order_items.unit_price numeric", "order_items.unit_cv numeric",
 	}, columns)
 	assert.True(t, sharedRowExists(t, `SELECT 1 FROM information_schema.columns
-		WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'saved_at' AND column_default = $1`, "clock_timestamp()"), "saved_at defaults to clock_timestamp()")
+		WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'saved_at' AND column_default = $1`, "clock_timestamp()"), "found no orders.saved_at column with the default clock_timestamp()")
 	for name, definition := range map[string]string{
 		"orders_pkey":      "PRIMARY KEY (shop_id, id)",
 		"order_items_pkey": "PRIMARY KEY (shop_id, order_id, line_no)",
 	} {
 		assert.True(t, sharedRowExists(t, `SELECT 1 FROM pg_constraint
-			WHERE pg_get_constraintdef(oid) = $1 AND conname = '`+name+`'`, definition), "%s is %s", name, definition)
+			WHERE pg_get_constraintdef(oid) = $1 AND conname = '`+name+`'`, definition), "found no constraint %s defined as %s", name, definition)
 	}
 }
 

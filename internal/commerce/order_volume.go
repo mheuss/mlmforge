@@ -39,7 +39,7 @@ WHERE o.completed_at >= $1 AND o.completed_at < $2
 GROUP BY o.distributor_id, o.customer_id IS NOT NULL, o.order_type
 ORDER BY o.distributor_id`
 
-// Volume implements OrderStore.
+// Volume totals orders by distributor.
 func (s *PostgresOrders) Volume(ctx context.Context, start, end time.Time) ([]DistributorVolume, error) {
 	start, end = start.Truncate(time.Microsecond).UTC(), end.Truncate(time.Microsecond).UTC()
 	if start.IsZero() || end.IsZero() {

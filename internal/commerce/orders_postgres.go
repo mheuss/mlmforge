@@ -37,7 +37,7 @@ const getOrderSQL = `SELECT shop_id, id, distributor_id::text, COALESCE(customer
 const getItemsSQL = `SELECT product_id, quantity, unit_price::text, unit_cv::text
 FROM order_items WHERE shop_id = $1 AND order_id = $2 ORDER BY line_no`
 
-// Save implements OrderStore.
+// Save stores a completed order.
 func (s *PostgresOrders) Save(ctx context.Context, sent OrderCompleted) (SaveResult, error) {
 	order, err := prepareOrder(sent)
 	if err != nil {
@@ -92,7 +92,7 @@ func insertItems(ctx context.Context, tx pgx.Tx, order OrderCompleted) error {
 	return err
 }
 
-// Get implements OrderStore.
+// Get returns one saved order.
 func (s *PostgresOrders) Get(ctx context.Context, shopID, orderID string) (SavedOrder, error) {
 	if err := errors.Join(checkID("ShopID", shopID), checkID("OrderID", orderID)); err != nil {
 		return SavedOrder{}, fmt.Errorf("get order: %w", err)
@@ -104,7 +104,7 @@ func (s *PostgresOrders) Get(ctx context.Context, shopID, orderID string) (Saved
 	return saved, nil
 }
 
-// getOrder reads one order. The error wraps ErrOrderNotFound when there is none.
+// getOrder reads one order.
 func getOrder(ctx context.Context, db interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row

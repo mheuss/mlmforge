@@ -26,8 +26,8 @@ CREATE TABLE orders (
 
 CREATE INDEX orders_completed_at_idx ON orders (completed_at);
 
--- One row per line of an order, numbered from 1. unit_price and unit_cv are for
--- one unit, in the order's currency and in CV points.
+-- One row per line of an order, numbered from 1. unit_price is for one unit in
+-- the order's currency. unit_cv is for one unit in CV points.
 CREATE TABLE order_items (
     shop_id    TEXT NOT NULL,
     order_id   TEXT NOT NULL,

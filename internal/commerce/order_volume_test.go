@@ -212,7 +212,7 @@ func TestPostgresOrders_VolumeGivesNoListWhenTheReadFailsPartWay(t *testing.T) {
 	second := testOrder("B-1")
 	second.UserID = bob
 	mustSave(t, s, second)
-	// Bob's total is too large for NUMERIC. Alice's row is read first.
+	// The read has to fail after Alice's row, so Bob's total is too large for NUMERIC.
 	_, err := pool.Exec(context.Background(), "UPDATE order_items SET unit_cv = 1e131071, quantity = 100 WHERE order_id = 'B-1'")
 	require.NoError(t, err)
 

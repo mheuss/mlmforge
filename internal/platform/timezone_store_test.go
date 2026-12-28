@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"math/rand"
 	"testing"
 	"time"
 
@@ -267,4 +268,185 @@ func TestTimeZoneStore_AStoredZoneThatDoesNotLoadIsAnError(t *testing.T) {
 	_, err = s.Set(t.Context(), zoneRequest(t, "America/Denver", "2027-06-01"))
 	require.ErrorContains(t, err, `time zone "America/Dever" does not load`)
 	assert.Len(t, zoneHistory(t, s), 1)
+}
+
+// setWhileHeld starts a Set for each request while another transaction holds the
+// table, lets each one wait, then frees them. It returns what each Set returned.
+func setWhileHeld(t *testing.T, pool *pgxpool.Pool, now func() time.Time, whileHeld string, reqs ...TimeZoneRequest) ([]TimeZoneResult, []error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	_, err = tx.Exec(ctx, `LOCK TABLE company_time_zones IN SHARE ROW EXCLUSIVE MODE`)
+	require.NoError(t, err)
+	if whileHeld != "" {
+		_, err = tx.Exec(ctx, whileHeld)
+		require.NoError(t, err)
+	}
+	type outcome struct {
+		result TimeZoneResult
+		err    error
+	}
+	waiting, app := appNamedPool(t, "timezone")
+	done := make([]chan outcome, len(reqs))
+	for i, req := range reqs {
+		done[i] = make(chan outcome, 1)
+		s := NewTimeZoneStore(waiting)
+		s.now = now
+		go func() {
+			result, err := s.Set(ctx, req)
+			done[i] <- outcome{result, err}
+		}()
+		waitForAppLockWaiters(t, pool, app, i+1)
+	}
+	history, err := NewTimeZoneStore(pool).History(ctx)
+	require.NoError(t, err, "a read while the table is held")
+	require.Empty(t, history, "changes that have not committed")
+	require.NoError(t, tx.Commit(ctx))
+	results, errs := make([]TimeZoneResult, len(reqs)), make([]error, len(reqs))
+	for i := range reqs {
+		got := receiveWithin(t, done[i], 10*time.Second, "Set")
+		results[i], errs[i] = got.result, got.err
+	}
+	return results, errs
+}
+
+const heldDenver = `INSERT INTO company_time_zones
+	(zone, recorded_at, actor_type, actor_id, actor_verified, permission, request_id, reason)
+	VALUES ('America/Denver', '2026-12-28T12:00:00Z', 'admin', 'a', false, 'p', 'r', 'held')`
+
+func TestTimeZoneStore_ASecondChangeWaitsAndIsCheckedAgainstTheFirst(t *testing.T) {
+	_, pool := newZoneStore(t)
+	clock := func() time.Time { return zoneTime }
+
+	results, errs := setWhileHeld(t, pool, clock, heldDenver,
+		zoneRequest(t, "Asia/Tokyo", "2027-03-01"), zoneRequest(t, "Europe/Paris", "2027-02-20"))
+
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	require.Len(t, results[1].Replaced, 1)
+	assert.Equal(t, "Asia/Tokyo", results[1].Replaced[0].Change.Zone)
+	assert.Equal(t, []string{"America/Denver " + allDates + " 0", "Asia/Tokyo 2027-03-01 3", "Europe/Paris 2027-02-20 0"},
+		zoneHistory(t, NewTimeZoneStore(pool)))
+}
+
+func TestTimeZoneStore_TwoFirstZonesAtOnce(t *testing.T) {
+	clock := func() time.Time { return zoneTime }
+
+	t.Run("a different zone is refused", func(t *testing.T) {
+		_, pool := newZoneStore(t)
+		_, errs := setWhileHeld(t, pool, clock, "", zoneRequest(t, "America/Denver", ""), zoneRequest(t, "Asia/Tokyo", ""))
+		require.NoError(t, errs[0])
+		require.ErrorContains(t, errs[1], `the change to time zone "Asia/Tokyo" has no start date`)
+		assert.Equal(t, []string{"America/Denver " + allDates + " 0"}, zoneHistory(t, NewTimeZoneStore(pool)))
+	})
+	t.Run("the same zone saves nothing", func(t *testing.T) {
+		_, pool := newZoneStore(t)
+		results, errs := setWhileHeld(t, pool, clock, "", zoneRequest(t, "America/Denver", ""), zoneRequest(t, "America/Denver", ""))
+		require.NoError(t, errs[0])
+		require.NoError(t, errs[1])
+		assert.True(t, results[0].Saved)
+		assert.False(t, results[1].Saved)
+		assert.Equal(t, []string{"America/Denver " + allDates + " 0"}, zoneHistory(t, NewTimeZoneStore(pool)))
+	})
+}
+
+func TestTimeZoneStore_NoticeIsMeasuredAfterTheWait(t *testing.T) {
+	_, pool := newZoneStore(t)
+	// The first change is not committed until the clock reads the next day.
+	clock := func() time.Time {
+		records, err := NewTimeZoneStore(pool).History(context.Background())
+		if err != nil || len(records) == 0 {
+			return zoneTime
+		}
+		return zoneTime.AddDate(0, 0, 1)
+	}
+
+	_, errs := setWhileHeld(t, pool, clock, heldDenver, zoneRequest(t, "Asia/Tokyo", "2026-12-30"))
+
+	require.ErrorContains(t, errs[0], "today is 2026-12-29 in UTC")
+}
+
+// zoneSetter tries one change at now. It returns the history with the change in
+// it, or an error when the change is refused.
+type zoneSetter func(change period.ZoneChange, now time.Time) (*period.Zones, error)
+
+// requirePastStartsNeverMove tries random changes at random times. No accepted
+// change may move the start of a date that has started, before or after it.
+func requirePastStartsNeverMove(t *testing.T, seed int64, steps int, set zoneSetter) {
+	t.Helper()
+	names := []string{"Pacific/Kiritimati", "Pacific/Pago_Pago", "Pacific/Apia", "America/Santiago", "Asia/Tokyo", "America/Denver", "UTC", "Europe/Paris"}
+	now := time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
+	if seed%2 == 0 {
+		// Pacific/Apia had no 2011-12-30.
+		now = time.Date(2011, 12, 18, 0, 0, 0, 0, time.UTC)
+	}
+	r := rand.New(rand.NewSource(seed))
+	zones, err := set(period.ZoneChange{Zone: names[r.Intn(len(names))]}, now)
+	require.NoError(t, err)
+	accepted, refused, moved := 0, 0, 0
+	for range steps {
+		now = now.Add(time.Duration(r.Intn(40*3600)) * time.Second)
+		today, err := period.NewDate(now.Date())
+		require.NoError(t, err)
+		change := period.ZoneChange{Zone: names[r.Intn(len(names))], From: today.AddDays(r.Intn(9) - 2)}
+		next, err := set(change, now)
+		if err != nil {
+			refused++
+			continue
+		}
+		accepted++
+		for d := today.AddDays(-8); d.Compare(today.AddDays(14)) < 0; d = d.AddDays(1) {
+			before, after := zones.Start(d), next.Start(d)
+			if before.Equal(after) {
+				continue
+			}
+			moved++
+			require.True(t, before.After(now) && after.After(now), "at %s, a change to %s from %s moved the start of %s from %s to %s",
+				now, change.Zone, change.From, d, before.UTC(), after.UTC())
+		}
+		zones = next
+	}
+	// Without these the test passes when every change is refused.
+	require.Positive(t, accepted, "changes accepted")
+	require.Positive(t, refused, "changes refused")
+	require.Positive(t, moved, "starts moved that had not passed")
+}
+
+func TestZoneChanges_NeverMoveAStartThatHasPassed(t *testing.T) {
+	for seed := range int64(100) {
+		var zones *period.Zones
+		requirePastStartsNeverMove(t, seed, 40, func(change period.ZoneChange, now time.Time) (*period.Zones, error) {
+			var next *period.Zones
+			var err error
+			if zones == nil {
+				next, err = period.NewZones([]period.ZoneChange{change})
+			} else {
+				next, err = zones.Add(change, now)
+			}
+			if err == nil {
+				zones = next
+			}
+			return next, err
+		})
+	}
+}
+
+func TestTimeZoneStore_NeverMovesAStartThatHasPassed(t *testing.T) {
+	for seed := range int64(4) {
+		s, _ := newZoneStore(t)
+		requirePastStartsNeverMove(t, seed, 30, func(change period.ZoneChange, now time.Time) (*period.Zones, error) {
+			s.now = func() time.Time { return now }
+			result, err := s.Set(t.Context(), TimeZoneRequest{Change: change, Actor: zoneActor, Reason: "property test"})
+			if err != nil {
+				return nil, err
+			}
+			loaded, err := s.Load(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, result.Zones, loaded)
+			return loaded, nil
+		})
+	}
 }

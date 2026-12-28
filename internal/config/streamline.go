@@ -25,8 +25,8 @@ func (p *CompensationPlan) StreamlineSettings(id PlanStructureID) (StreamlineSet
 			return StreamlineSettings{}, fmt.Errorf("plan structure %s holds commission settings of type %T", id, s.resolvedCommission)
 		}
 		if c.Streams == nil {
-			return StreamlineSettings{}, fmt.Errorf("plan structure %s (%q) has no streams block; "+
-				"it has to state assignment_mode, per_enrollment_choice and freeze_on_demotion", id, s.Name)
+			return StreamlineSettings{}, fmt.Errorf("plan structure %s (%s) has no streams block; "+
+				"it has to state assignment_mode, per_enrollment_choice and freeze_on_demotion", id, quoteKey(s.Name))
 		}
 		return StreamlineSettings{AssignmentMode: c.Streams.AssignmentMode, PerEnrollmentChoice: c.Streams.PerEnrollmentChoice,
 			FreezeOnDemotion: c.Streams.FreezeOnDemotion}, nil

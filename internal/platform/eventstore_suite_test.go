@@ -169,16 +169,6 @@ func testReadEvent(t *testing.T, newStore func(t *testing.T) EventStore) {
 		require.EqualError(t, err, `eventstore: event ID "nope" does not parse as a UUID`)
 	})
 
-	t.Run("a context that has ended is reported", func(t *testing.T) {
-		s := filled(t)
-		ended, cancel := context.WithCancel(ctx)
-		cancel()
-
-		_, err := s.ReadEvent(ended, id1)
-
-		require.ErrorIs(t, err, context.Canceled)
-	})
-
 	t.Run("the returned event does not share bytes with the store", func(t *testing.T) {
 		s := filled(t)
 		first, err := s.ReadEvent(ctx, id1)
@@ -1494,6 +1484,8 @@ func testCancelledContext(t *testing.T, newStore func(t *testing.T) EventStore) 
 		assert.ErrorIs(t, err, context.Canceled, "ReadStream")
 		_, err = s.ReadLastEvent(cancelled, "order-abc")
 		assert.ErrorIs(t, err, context.Canceled, "ReadLastEvent")
+		_, err = s.ReadEvent(cancelled, "00000000-0000-0000-0000-000000000001")
+		assert.ErrorIs(t, err, context.Canceled, "ReadEvent")
 		_, err = s.ReadCategory(cancelled, "order", 0, 0)
 		assert.ErrorIs(t, err, context.Canceled, "ReadCategory")
 
@@ -1512,6 +1504,8 @@ func testCancelledContext(t *testing.T, newStore func(t *testing.T) EventStore) 
 		assert.ErrorIs(t, err, ErrInvalidStreamName, "ReadStream")
 		_, err = s.ReadLastEvent(cancelled, "singleton")
 		assert.ErrorIs(t, err, ErrInvalidStreamName, "ReadLastEvent")
+		_, err = s.ReadEvent(cancelled, "nope")
+		assert.EqualError(t, err, `eventstore: event ID "nope" does not parse as a UUID`, "ReadEvent")
 		_, err = s.ReadCategory(cancelled, "ord\x00er", 0, 0)
 		assert.ErrorContains(t, err, "eventstore: category", "ReadCategory")
 		assert.NotErrorIs(t, err, context.Canceled, "ReadCategory")

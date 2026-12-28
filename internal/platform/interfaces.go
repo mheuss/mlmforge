@@ -79,7 +79,7 @@ type EventStore interface {
 	ReadLastEvent(ctx context.Context, stream string) (*Event, error)
 
 	// ReadEvent returns the event with an ID, from any stream, or nil when no
-	// event has that ID.
+	// event has that ID. An ID that is not a UUID is an error.
 	ReadEvent(ctx context.Context, id string) (*Event, error)
 
 	// ReadCategory returns events across all streams whose category matches

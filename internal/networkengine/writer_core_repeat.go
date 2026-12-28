@@ -75,8 +75,12 @@ func (c *writerCore[S, R]) savedBefore(ctx context.Context, stream string, repea
 	if saved.Stream != stream {
 		return nil, refusedAs(RefusalRequestIDReused, fmt.Errorf("%s, and this request is for stream %s; nothing was appended", seen, stream))
 	}
-	if err := repeat.requireSame(*saved); err != nil {
+	err = repeat.requireSame(*saved)
+	if refused := (*RefusedError)(nil); errors.As(err, &refused) {
 		return nil, err
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w; nothing was appended", err)
 	}
 	next, err := c.events.ReadStream(ctx, stream, saved.Version+1, 1)
 	if err != nil {
@@ -112,15 +116,23 @@ func (c *writerCore[S, R]) finishRepeat(ctx context.Context, op structureWrite[S
 	}
 }
 
-// lostRace reports whether an append was refused because another append came
+// versionTakenError reports an append with a lost reply, when a read of its
+// version found another event.
+type versionTakenError struct{ err error }
+
+func (e *versionTakenError) Error() string { return e.err.Error() }
+func (e *versionTakenError) Unwrap() error { return e.err }
+
+// lostRace reports whether an append did not land because another append came
 // first.
 func lostRace(err error) bool {
 	var conflict *platform.ConcurrencyError
 	var duplicate *platform.DuplicateEventIDError
-	return errors.As(err, &conflict) || errors.As(err, &duplicate)
+	var taken *versionTakenError
+	return errors.As(err, &conflict) || errors.As(err, &duplicate) || errors.As(err, &taken)
 }
 
-// answerLostRace answers a write whose append was refused with appendErr. It
+// answerLostRace answers a write whose append returned appendErr. It
 // fills result when the append that came first was another try of the same
 // request. It only reads, because this write may have lost its lock.
 func (c *writerCore[S, R]) answerLostRace(ctx context.Context, op structureWrite[S], appendErr error, result *WriteResult) error {
@@ -141,11 +153,23 @@ func (c *writerCore[S, R]) answerLostRace(ctx context.Context, op structureWrite
 	}
 	result.AlreadySaved, result.EventID, result.Version = true, saved.ID, saved.Version
 	if seen.Err != nil || !seen.Found || seen.Version < saved.Version {
-		result.ProjectionErr = fmt.Errorf("event %s at version %d of stream %s was not seen in the store: %w",
-			saved.ID, saved.Version, saved.Stream, appendErr)
+		result.ProjectionErr = fmt.Errorf("event %s at version %d of stream %s was not seen in the store: %w; this write's append returned: %w",
+			saved.ID, saved.Version, saved.Stream, seen.describe(), appendErr)
 		result.Observed = seen
 	}
 	return nil
+}
+
+// describe says what the read returned.
+func (o *ProjectionObservation) describe() error {
+	switch {
+	case o.Err != nil:
+		return fmt.Errorf("reading its version returned: %w", o.Err)
+	case !o.Found:
+		return errors.New("it held no version")
+	default:
+		return fmt.Errorf("it was at version %d", o.Version)
+	}
 }
 
 // requestField is one part of a request, as it was saved and as it is asked now.

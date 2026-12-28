@@ -146,6 +146,9 @@ func TestTreeWriterMessages_AnAppendThatDoesNotLand(t *testing.T) {
 	}{
 		"the store refuses the event": {platform.ErrInvalidEvent, nil,
 			fmt.Sprintf("append event %s to stream %s: %v", event.ID, stream, platform.ErrInvalidEvent)},
+		"the event's ID is taken, by an event at its version": {&platform.DuplicateEventIDError{EventID: event.ID},
+			&platform.Event{ID: event.ID, Stream: stream, Version: 1, Type: event.Type},
+			fmt.Sprintf("append to stream %s was refused: %v; nothing was appended", stream, &platform.DuplicateEventIDError{EventID: event.ID})},
 		"the version holds no event": {errors.New("boom"), nil,
 			fmt.Sprintf("append event %s to stream %s at version 1 returned: boom; a read of that version found no event", event.ID, stream)},
 		"the version holds another event": {errors.New("boom"), &other,

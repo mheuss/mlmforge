@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -227,7 +228,7 @@ func TestWriterCore_ARepeatThatCannotBeCheckedIsNotCalledSaved(t *testing.T) {
 		}, seen + ", and reading the event after it returned: "},
 		"the requests cannot be compared": {func(_ *boxEnv, op *structureWrite[string]) {
 			op.repeat.differs = func(platform.Event) (string, error) { return "", errStopped }
-		}, seen + ", and comparing the two requests returned: "},
+		}, seen + ", and comparing the two requests returned: " + errStopped.Error() + "; nothing was appended"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := newBoxEnv()
@@ -399,6 +400,12 @@ func TestWriterCore_ALostRaceDependsOnWhichRequestWon(t *testing.T) {
 			func(t *testing.T, err error) { requireCode(t, err, RefusalRequestIDReused) }},
 		"the same request ID with another item": {func(t *testing.T, env *boxEnv) { env.saveRequest(t, boxStream, 2, "x") },
 			func(t *testing.T, err error) { requireCode(t, err, RefusalRequestIDReused) }},
+		"the same request, and it was rejected": {func(t *testing.T, env *boxEnv) {
+			env.save(t, boxRejected, boxRejectionOf(env.saveRequest(t, boxStream, 2, "b")))
+		}, func(t *testing.T, err error) {
+			requireCode(t, err, RefusalRequestRejected)
+			assert.True(t, strings.HasPrefix(err.Error(), "request ID "+boxRequest+" saved event "), err.Error())
+		}},
 		"another request": {func(t *testing.T, env *boxEnv) { env.save(t, boxChanged, boxPayload{Item: "x"}) },
 			func(t *testing.T, err error) {
 				var conflict *appendConflictError
@@ -518,6 +525,78 @@ func TestWriterCore_AnotherRequestsEventIsNotTakenForThisOnes(t *testing.T) {
 			assert.Equal(t, []string{"a"}, env.store.items)
 		})
 	}
+}
+
+func TestWriterCore_ALostReplyAtATakenVersionLooksForTheRequest(t *testing.T) {
+	for name, saved := range map[string]bool{"another try saved the request": true, "no try saved the request": false} {
+		t.Run(name, func(t *testing.T) {
+			env := newBoxEnv()
+			env.fill(t, "a")
+			winner := &boxEnv{events: env.events}
+			env.events = &failingAppends{EventStore: env.events, answer: func(string) error { return errLostReply },
+				before: func() {
+					winner.save(t, boxChanged, boxPayload{Item: "x"})
+					if saved {
+						winner.saveRequest(t, boxStream, 3, "b")
+					}
+				}}
+
+			res, _, err := requestItem(t, env, "b")
+
+			assert.Equal(t, []string{"a"}, env.store.items)
+			if !saved {
+				require.ErrorIs(t, err, errLostReply)
+				require.ErrorContains(t, err, "so event "+boxRequestEvent+" was not appended")
+				assert.Equal(t, WriteResult{Stream: boxStream}, res)
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, res.AlreadySaved)
+			assert.Equal(t, int64(4), res.Version)
+			require.ErrorContains(t, res.ProjectionErr, "was not seen in the store: it was at version 2; this write's append returned: ")
+		})
+	}
+}
+
+func TestWriterCore_ALostRaceSaysWhyTheStoreVersionIsNotKnown(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	winner := &boxEnv{events: env.events}
+
+	res, err := raced(t, env, func() {
+		winner.saveRequest(t, boxStream, 2, "b")
+		env.store.readErr = errStopped
+	})
+
+	require.NoError(t, err)
+	assert.True(t, res.AlreadySaved)
+	require.ErrorIs(t, res.ProjectionErr, errStopped)
+	require.ErrorContains(t, res.ProjectionErr, "reading its version returned: ")
+}
+
+// deadlineEvents records the deadline of each read by ID that has one.
+type deadlineEvents struct {
+	platform.EventStore
+	deadlines
+}
+
+func (e *deadlineEvents) ReadEvent(ctx context.Context, id string) (*platform.Event, error) {
+	e.record(ctx)
+	return e.EventStore.ReadEvent(ctx, id)
+}
+
+func TestDetachedDeadline_LostRaceRead(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	winner := &boxEnv{events: env.events}
+	events := &deadlineEvents{EventStore: env.events}
+	env.events = events
+
+	res, err := raced(t, env, func() { winner.saveRequest(t, boxStream, 2, "b") })
+
+	require.NoError(t, err)
+	assert.True(t, res.AlreadySaved)
+	events.requireOneFlatDeadline(t, "ReadEvent")
 }
 
 func TestWriterCore_ALostReplyThatCannotBeComparedIsUnknown(t *testing.T) {

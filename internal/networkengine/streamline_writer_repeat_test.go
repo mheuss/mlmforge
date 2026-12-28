@@ -2,7 +2,9 @@ package networkengine
 
 import (
 	"context"
+	"errors"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -230,6 +232,113 @@ func TestStreamlineRequests_FieldCountIsPinned(t *testing.T) {
 	}
 }
 
+func TestStreamlineWriter_ARepeatAfterAFailedProjectionAppliesTheChangeOrSaysItIsSaved(t *testing.T) {
+	env := newCreatedStreamline(t, streamlineSettings())
+	store := env.store
+	env.store = stoppingStore{store}
+	join := sendJoin(StreamlineJoinRequest{StructureID: historyStructure, UserID: testUserUUID(1), Actor: asking()})
+	first, err := join(env.writer(t))
+	require.NoError(t, err)
+	require.ErrorIs(t, first.ProjectionErr, errStopped)
+
+	stopped, err := join(env.writer(t))
+
+	require.NoError(t, err)
+	require.ErrorIs(t, stopped.ProjectionErr, errStopped)
+	assert.True(t, stopped.AlreadySaved)
+	assert.Equal(t, first.EventID, stopped.EventID)
+	assert.Equal(t, int64(2), stopped.Version)
+	assert.Equal(t, &ProjectionObservation{Version: 1, Found: true}, stopped.Observed)
+	env.store = store
+	applied := env.send(t, join)
+	assert.Equal(t, WriteResult{Stream: first.Stream, EventID: first.EventID, Version: 2, AlreadySaved: true,
+		CaughtUp: &CaughtUpEvent{EventID: first.EventID, Version: 2, Type: EventTypeStreamlineChanged}}, applied)
+	assert.Len(t, streamEvents(t, env.events, first.Stream), 2)
+	loaded, _ := env.load(t)
+	assert.Equal(t, LoadResult{TreeID: historyStructure, Nodes: 1}, loaded)
+}
+
+// emptyTables deletes every streamline row, as a rollback of the tables does.
+func (e *streamlineEnv) emptyTables(t *testing.T) {
+	t.Helper()
+	_, err := e.pool.Exec(context.Background(), "TRUNCATE streamlines, streamline_streams, streamline_seats, streamline_members")
+	require.NoError(t, err)
+}
+
+func TestStreamlineWriter_ARepeatOnEmptyTables(t *testing.T) {
+	create := sendCreate(createStreamline(streamlineSettings()))
+	t.Run("fills them when the create is the only event", func(t *testing.T) {
+		env := newStreamlineEnv(t)
+		first := env.send(t, create)
+		env.emptyTables(t)
+
+		again := env.send(t, create)
+
+		assert.True(t, again.AlreadySaved)
+		assert.Equal(t, &CaughtUpEvent{EventID: first.EventID, Version: 1, Type: EventTypeStreamlineCreated}, again.CaughtUp)
+		env.run(t, streamJoin(1, 0, 10))
+	})
+	t.Run("says the change is saved when they are several events behind", func(t *testing.T) {
+		env := newStreamlineEnv(t)
+		first := env.send(t, create)
+		env.run(t, streamJoin(1, 0, 10), streamJoin(2, 1, 20))
+		env.emptyTables(t)
+
+		again, err := create(env.writer(t))
+
+		require.NoError(t, err)
+		var missing *ProjectionMissingError
+		require.ErrorAs(t, again.ProjectionErr, &missing)
+		assert.Equal(t, first.EventID, again.EventID)
+		assert.Equal(t, int64(1), again.Version)
+		assert.True(t, again.AlreadySaved)
+		assert.Equal(t, &ProjectionObservation{}, again.Observed)
+		assert.Len(t, streamEvents(t, env.events, first.Stream), 3)
+	})
+}
+
+func TestStreamlineWriter_ARefusedRequestIsTriedAgain(t *testing.T) {
+	env := newCreatedStreamline(t, streamlineSettings())
+	env.run(t, streamJoin(1, 0, 10))
+	actor := asking()
+	join := sendJoin(StreamlineJoinRequest{StructureID: historyStructure, UserID: testUserUUID(3), SponsorID: testUserUUID(2), Actor: actor})
+	refused, err := join(env.writer(t))
+	requireCode(t, err, RefusalSponsorNotInStreamline)
+	require.Equal(t, actor.RequestID, refused.Refusal.EventID)
+	env.run(t, streamJoin(2, 1, 20))
+
+	saved := env.send(t, join)
+
+	assert.False(t, saved.AlreadySaved)
+	assert.NotEqual(t, actor.RequestID, saved.EventID)
+	again := env.send(t, join)
+	assert.True(t, again.AlreadySaved)
+	assert.Equal(t, saved.EventID, again.EventID)
+	assert.Len(t, streamEvents(t, env.events, saved.Stream), 4)
+	assert.Len(t, streamEvents(t, env.events, StreamlineRefusalStreamName(historyStructure)), 1)
+}
+
+func TestStreamlineWriter_ARejectedRequestNeedsANewRequestID(t *testing.T) {
+	ctx := context.Background()
+	env := newCreatedStreamline(t, streamlineSettings())
+	env.run(t, streamJoin(1, 0, 10))
+	remove := StreamlineRemoveRequest{StructureID: historyStructure, UserID: testUserUUID(1), Actor: asking(), Reason: testReason}
+	bad := changeOf(StreamStep{Kind: StreamStepLeave, UserID: testUserUUID(9)})
+	bad.Request = StreamlineChangeRequest{Operation: StreamlineOperationRemove, UserID: remove.UserID}
+	event, err := newTreeEvent(EventTypeStreamlineChanged, bad, nil)
+	require.NoError(t, err)
+	event.ID = requestEventID(uuid.MustParse(remove.Actor.RequestID))
+	require.NoError(t, env.events.Append(ctx, StreamlineStreamName(historyStructure), 2, []platform.NewEvent{event}))
+	rejected, err := reject(t, env, event.ID)
+	require.NoError(t, errors.Join(err, rejected.ProjectionErr))
+
+	_, err = sendRemove(remove)(env.writer(t))
+
+	requireCode(t, err, RefusalRequestRejected)
+	remove.Actor = asking()
+	env.send(t, sendRemove(remove))
+}
+
 func TestStreamlineWriter_AnEventIDIsNotARequestID(t *testing.T) {
 	saved := asking()
 	saved.RequestID = requestEventID(uuid.New())
@@ -248,4 +357,79 @@ func TestStreamlineWriter_AnEventIDIsNotARequestID(t *testing.T) {
 			assert.Len(t, streamEvents(t, events, StreamlineStreamName(historyStructure)), 1)
 		})
 	}
+}
+
+func TestStreamlineWriter_OneRequestIDOnTwoStreamlinesAtOnceIsSavedOnce(t *testing.T) {
+	env := newStreamlineEnv(t)
+	for round := range 5 {
+		actor := asking()
+		ids := []string{testUserUUID(100 + round), testUserUUID(200 + round)}
+		results, errs := make([]WriteResult, len(ids)), make([]error, len(ids))
+		start := make(chan struct{})
+		var done sync.WaitGroup
+		for i, id := range ids {
+			r := createStreamline(streamlineSettings())
+			r.StructureID, r.Actor = id, actor
+			w := env.writer(t)
+			done.Go(func() {
+				<-start
+				results[i], errs[i] = w.Create(context.Background(), r)
+			})
+		}
+		close(start)
+		done.Wait()
+
+		won, lost := 0, 1
+		if errs[0] != nil {
+			won, lost = 1, 0
+		}
+		requireWritten(t, results[won], errs[won])
+		requireCode(t, errs[lost], RefusalRequestIDReused)
+		assert.Empty(t, results[lost].EventID)
+		assert.Len(t, streamEvents(t, env.events, StreamlineStreamName(ids[won])), 1)
+		assert.Empty(t, streamEvents(t, env.events, StreamlineStreamName(ids[lost])))
+	}
+}
+
+func TestStreamlineWriter_ARequestIDSavedElsewhereDuringAWriteIsRefused(t *testing.T) {
+	env := newStreamlineEnv(t)
+	here := createStreamline(streamlineSettings())
+	elsewhere := here
+	elsewhere.StructureID = writerTree
+	other := env.writer(t)
+	env.eventStore = &interruptedEvents{EventStore: env.events, before: func() {
+		res, err := other.Create(context.Background(), elsewhere)
+		requireWritten(t, res, err)
+	}}
+
+	res, err := env.writer(t).Create(context.Background(), here)
+
+	requireCode(t, err, RefusalRequestIDReused)
+	assert.Equal(t, WriteResult{Stream: StreamlineStreamName(historyStructure)}, res)
+	assert.Empty(t, streamEvents(t, env.events, StreamlineStreamName(historyStructure)))
+	assert.Len(t, streamEvents(t, env.events, StreamlineStreamName(writerTree)), 1)
+}
+
+func TestStreamlineWriter_AWriteThatLosesItsLockToItsOwnRepeatIsAlreadySaved(t *testing.T) {
+	env := newStreamlineEnv(t)
+	env.locker = NewPostgresTreeLocker(env.dsn)
+	create := sendCreate(createStreamline(streamlineSettings()))
+	second := env.writer(t)
+	var saved WriteResult
+	var savedErr error
+	env.eventStore = &interruptedEvents{EventStore: env.events, before: func() {
+		terminateTreeLockHolder(t, env.pool)
+		saved, savedErr = create(second)
+	}}
+
+	res, err := create(env.writer(t))
+
+	requireWritten(t, saved, savedErr)
+	require.NoError(t, errors.Join(err, res.ProjectionErr))
+	require.Error(t, res.ReleaseErr)
+	assert.False(t, saved.AlreadySaved)
+	assert.True(t, res.AlreadySaved)
+	assert.Equal(t, saved.EventID, res.EventID)
+	assert.Equal(t, int64(1), res.Version)
+	assert.Len(t, streamEvents(t, env.events, StreamlineStreamName(historyStructure)), 1)
 }

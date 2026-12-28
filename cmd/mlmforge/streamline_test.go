@@ -102,6 +102,7 @@ var streamlineCommands = map[string][]string{
 	"join":          {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2)},
 	"remove":        {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2), "--reason", testReason},
 	"set-allowance": {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2), "--total", "3"},
+	"reject-event":  {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--event-id", testEventID, "--reason", testReason},
 }
 
 // appends reports whether a streamline command appends an event.

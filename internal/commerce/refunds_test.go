@@ -113,6 +113,15 @@ func brokenChargebacks() []brokenChargeback {
 	}
 }
 
+func mismatchedChargebacks() []brokenChargeback {
+	return []brokenChargeback{
+		{"another distributor", func(c *OrderChargedBack) { c.UserID = bob }, "UserID " + bob + " is not the order's distributor, " + alice},
+		{"another currency", func(c *OrderChargedBack) { c.Currency = "CAD" }, `Currency "CAD" is not the order's currency, "USD"`},
+		{"before the payment", func(c *OrderChargedBack) { c.ChargedBackAt = testOrder("A-1").CompletedAt.Add(-time.Microsecond) },
+			"ChargedBackAt 2026-12-02 12:00:00.123455 +0000 UTC is before the order's payment at 2026-12-02 12:00:00.123456 +0000 UTC"},
+	}
+}
+
 func TestPrepareRefund_ReturnsTheStoredForm(t *testing.T) {
 	want := testRefund("R-1")
 	want.UserID, want.Items[0].CVPoints = alice, dec.MustParse("10.1")

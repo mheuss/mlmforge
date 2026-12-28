@@ -2,6 +2,8 @@ package commerce
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,4 +203,171 @@ func TestPostgresRefunds_ListShowsOneMoment(t *testing.T) {
 	assert.Empty(t, chargebacks, "chargebacks in a read that started before the commit")
 	_, chargebacks = idsOf(listAll(t, s))
 	assert.Equal(t, []string{"a web D-1"}, chargebacks, "chargebacks in a read that starts after the commit")
+}
+
+func mustChargeBack(t *testing.T, s *PostgresRefunds, c OrderChargedBack) SavedChargeback {
+	t.Helper()
+	saved, already, err := s.SaveChargeback(context.Background(), c)
+	require.NoError(t, err)
+	require.False(t, already, "chargeback %s was already saved", c.GatewayDisputeID)
+	return saved
+}
+
+func countRefundRows(t *testing.T, pool *pgxpool.Pool) (refunds, items, chargebacks int) {
+	t.Helper()
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM order_refunds),
+		(SELECT count(*) FROM order_refund_items), (SELECT count(*) FROM order_chargebacks)`).Scan(&refunds, &items, &chargebacks))
+	return refunds, items, chargebacks
+}
+
+func TestPostgresRefunds_ChargebackReadsBackEveryField(t *testing.T) {
+	s, _, _ := newTestRefunds(t)
+
+	saved := mustChargeBack(t, s, testChargeback("D-1"))
+
+	want := testChargeback("D-1")
+	want.UserID = alice
+	assert.Equal(t, want, saved.Chargeback)
+	assert.False(t, saved.SavedAt.IsZero())
+	assert.Equal(t, []DistributorRefunds{{UserID: alice, Chargebacks: []SavedChargeback{saved}}}, listAll(t, s))
+}
+
+func TestPostgresRefunds_ResentChargebackChangesNothing(t *testing.T) {
+	s, _, pool := newTestRefunds(t)
+	saved := mustChargeBack(t, s, testChargeback("D-1"))
+
+	for _, resent := range []OrderChargedBack{testChargeback("D-1"), saved.Chargeback} {
+		again, already, err := s.SaveChargeback(context.Background(), resent)
+		require.NoError(t, err)
+		assert.True(t, already)
+		assert.Equal(t, saved, again)
+	}
+
+	_, _, chargebacks := countRefundRows(t, pool)
+	assert.Equal(t, 1, chargebacks, "rows in order_chargebacks")
+	assert.Equal(t, []DistributorRefunds{{UserID: alice, Chargebacks: []SavedChargeback{saved}}}, listAll(t, s))
+}
+
+func TestPostgresRefunds_RefusesOtherContentUnderASavedDisputeID(t *testing.T) {
+	s, orders, _ := newTestRefunds(t)
+	mustSave(t, orders, testOrder("A-2"))
+	saved := mustChargeBack(t, s, testChargeback("D-1"))
+	for _, tc := range changedChargebacks() {
+		changed := testChargeback("D-1")
+		tc.change(&changed)
+
+		_, _, err := s.SaveChargeback(context.Background(), changed)
+
+		var conflict *RefundConflictError
+		require.ErrorAs(t, err, &conflict, tc.name)
+		assert.Equal(t, &RefundConflictError{Kind: "chargeback", ID: "D-1", ShopID: "web", Fields: tc.fields}, conflict, tc.name)
+		assert.EqualError(t, err, conflict.Error(), tc.name)
+	}
+	assert.Equal(t, []DistributorRefunds{{UserID: alice, Chargebacks: []SavedChargeback{saved}}}, listAll(t, s))
+}
+
+func TestPostgresRefunds_RefusesAChargebackThatBreaksARule(t *testing.T) {
+	s, _, pool := newTestRefunds(t)
+	for _, tc := range append(brokenChargebacks(), mismatchedChargebacks()...) {
+		c := testChargeback("D-1")
+		tc.change(&c)
+
+		_, _, err := s.SaveChargeback(context.Background(), c)
+
+		assert.ErrorContains(t, err, tc.says, tc.name)
+		var refused *OrderRefusedError
+		assert.ErrorAs(t, err, &refused, tc.name)
+	}
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, "ALTER TABLE order_chargebacks ADD CONSTRAINT refuse_d1 CHECK (gateway_dispute_id <> 'D-1')")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		_, err := pool.Exec(ctx, "ALTER TABLE order_chargebacks DROP CONSTRAINT refuse_d1")
+		assert.NoError(t, err)
+	})
+	_, _, err = s.SaveChargeback(ctx, testChargeback("D-1"))
+	var refused *OrderRefusedError
+	require.ErrorAs(t, err, &refused, "refused by the database")
+	assert.Contains(t, refused.Problem, `constraint "refuse_d1"`)
+
+	_, _, chargebacks := countRefundRows(t, pool)
+	assert.Equal(t, 0, chargebacks, "rows in order_chargebacks")
+}
+
+func TestPostgresRefunds_RefusesAChargebackWhoseOrderIsNotSaved(t *testing.T) {
+	s, orders, _ := newTestRefunds(t)
+	c := testChargeback("D-1")
+	c.OrderID = "A-2"
+
+	_, _, err := s.SaveChargeback(context.Background(), c)
+
+	assert.ErrorIs(t, err, ErrOrderNotFound)
+	assert.EqualError(t, err, `save chargeback "D-1" from shop "web": order "A-2": order not found`)
+	mustSave(t, orders, testOrder("A-2"))
+	mustChargeBack(t, s, c)
+}
+
+func TestPostgresRefunds_TwoChargebacksAtOnce(t *testing.T) {
+	otherOrder := testChargeback("D-1")
+	otherOrder.OrderID = "A-2"
+	for name, tc := range map[string]struct {
+		second OrderChargedBack
+		says   string // The end of the error. Empty when the second one is already saved
+	}{
+		"one chargeback twice":  {testChargeback("D-1"), ""},
+		"one ID for two orders": {otherOrder, "already saved with other content in: OrderID"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, orders, pool := newTestRefunds(t)
+			bobs := testOrder("A-2")
+			bobs.UserID = bob
+			mustSave(t, orders, bobs)
+			ctx := context.Background()
+			racing, app := racingRefunds(t, "repeatable read")
+			tx, err := pool.Begin(ctx)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = tx.Rollback(ctx) })
+			_, _, err = saveChargeback(ctx, tx, testChargeback("D-1"))
+			require.NoError(t, err)
+
+			type outcome struct {
+				already bool
+				err     error
+			}
+			done := make(chan outcome, 1)
+			go func() {
+				ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				_, already, err := racing.SaveChargeback(ctx, tc.second)
+				done <- outcome{already, err}
+			}()
+			requireOneWaiting(t, pool, app)
+			require.NoError(t, tx.Commit(ctx))
+			second := <-done
+
+			if tc.says != "" {
+				require.Error(t, second.err)
+				assert.True(t, strings.HasSuffix(second.err.Error(), tc.says), "the error is %q; expected it to end with %q", second.err, tc.says)
+			} else {
+				require.NoError(t, second.err)
+				assert.True(t, second.already, "already saved")
+			}
+			_, _, chargebacks := countRefundRows(t, pool)
+			assert.Equal(t, 1, chargebacks, "rows in order_chargebacks")
+		})
+	}
+}
+
+func TestPostgresRefunds_ALostDatabaseIsNotARefusedChargeback(t *testing.T) {
+	s, _, pool := newTestRefunds(t)
+	pool.Close()
+
+	_, _, err := s.SaveChargeback(context.Background(), testChargeback("D-1"))
+
+	require.Error(t, err)
+	var refused *OrderRefusedError
+	assert.False(t, errors.As(err, &refused), "SaveChargeback returned a refusal: %v", err)
+	assert.NotErrorIs(t, err, ErrOrderNotFound)
 }

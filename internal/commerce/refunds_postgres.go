@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -33,13 +34,104 @@ LEFT JOIN order_items l ON l.shop_id = i.shop_id AND l.order_id = i.order_id AND
 const refundsBetweenSQL = selectRefundsSQL + `WHERE r.refunded_at >= $1 AND r.refunded_at < $2
 ORDER BY r.refunded_at, r.shop_id, r.id, i.line_no`
 
+const insertChargebackSQL = `INSERT INTO order_chargebacks (shop_id, gateway_dispute_id, order_id, amount, currency, reason, charged_back_at)
+VALUES ($1, $2, $3, $4::text::numeric, $5, $6, $7)
+ON CONFLICT (shop_id, gateway_dispute_id) DO NOTHING RETURNING saved_at`
+
 const selectChargebacksSQL = `SELECT c.shop_id, c.gateway_dispute_id, c.order_id, o.distributor_id::text, c.amount::text, c.currency, c.reason,
 	c.charged_back_at, c.saved_at
 FROM order_chargebacks c JOIN orders o ON o.shop_id = c.shop_id AND o.id = c.order_id
 `
 
+const getChargebackSQL = selectChargebacksSQL + `WHERE c.shop_id = $1 AND c.gateway_dispute_id = $2`
+
 const chargebacksBetweenSQL = selectChargebacksSQL + `WHERE c.charged_back_at >= $1 AND c.charged_back_at < $2
 ORDER BY c.charged_back_at, c.shop_id, c.gateway_dispute_id`
+
+// SaveChargeback stores a chargeback of a saved order.
+func (s *PostgresRefunds) SaveChargeback(ctx context.Context, sent OrderChargedBack) (saved SavedChargeback, alreadySaved bool, err error) {
+	chargeback, err := prepareChargeback(sent)
+	if err == nil {
+		err = s.inTx(ctx, func(tx pgx.Tx) error {
+			saved, alreadySaved, err = saveChargeback(ctx, tx, chargeback)
+			return err
+		})
+	}
+	if err != nil {
+		return SavedChargeback{}, false, saveError(kindChargeback, sent.GatewayDisputeID, sent.ShopID, err)
+	}
+	return saved, alreadySaved, nil
+}
+
+// inTx runs save in a transaction and commits it when save returns no error.
+func (s *PostgresRefunds) inTx(ctx context.Context, save func(tx pgx.Tx) error) error {
+	// READ COMMITTED whatever the default is. At a stricter level, a save that
+	// waited for another one can't see what that one saved.
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if err := save(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+// saveError names the record in err. A conflict names it already.
+func saveError(kind, id, shopID string, err error) error {
+	if conflict, ok := errors.AsType[*RefundConflictError](err); ok {
+		return conflict
+	}
+	return fmt.Errorf("save %s %.200q from shop %.200q: %w", kind, id, shopID, databaseError(err))
+}
+
+// saveChargeback stores a prepared chargeback in tx.
+func saveChargeback(ctx context.Context, tx pgx.Tx, chargeback OrderChargedBack) (SavedChargeback, bool, error) {
+	if saved, err := findChargeback(ctx, tx, chargeback); !errors.Is(err, pgx.ErrNoRows) {
+		return saved, err == nil, err
+	}
+	order, err := getOrder(ctx, tx, chargeback.ShopID, chargeback.OrderID)
+	if err != nil {
+		return SavedChargeback{}, false, fmt.Errorf("order %q: %w", chargeback.OrderID, err)
+	}
+	// Keep a copy from before the distributor is filled in.
+	sent := chargeback
+	if err := matchOrder(&chargeback.UserID, chargeback.Currency, "ChargedBackAt", chargeback.ChargedBackAt, order.Order); err != nil {
+		return SavedChargeback{}, false, err
+	}
+	var savedAt time.Time
+	err = tx.QueryRow(ctx, insertChargebackSQL, chargeback.ShopID, chargeback.GatewayDisputeID, chargeback.OrderID,
+		chargeback.ChargebackAmount.String(), chargeback.Currency, chargeback.DisputeReason, chargeback.ChargedBackAt).Scan(&savedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		saved, err := findChargeback(ctx, tx, sent)
+		return saved, err == nil, err
+	}
+	if err != nil {
+		return SavedChargeback{}, false, fmt.Errorf("insert the chargeback: %w", err)
+	}
+	return SavedChargeback{Chargeback: chargeback, SavedAt: savedAt.UTC()}, false, nil
+}
+
+// findChargeback returns the saved chargeback with the shop and dispute ID of
+// chargeback. The error is pgx.ErrNoRows when there is none, and a
+// *RefundConflictError when its content differs.
+func findChargeback(ctx context.Context, tx pgx.Tx, chargeback OrderChargedBack) (SavedChargeback, error) {
+	chargebacks, err := queryChargebacks(ctx, tx, getChargebackSQL, chargeback.ShopID, chargeback.GatewayDisputeID)
+	if err != nil {
+		return SavedChargeback{}, err
+	}
+	if len(chargebacks) == 0 {
+		return SavedChargeback{}, pgx.ErrNoRows
+	}
+	if fields := differingChargebackFields(chargebacks[0].Chargeback, chargeback); len(fields) > 0 {
+		return SavedChargeback{}, &RefundConflictError{Kind: kindChargeback, ID: chargeback.GatewayDisputeID, ShopID: chargeback.ShopID, Fields: fields}
+	}
+	return chargebacks[0], nil
+}
 
 // queryRefunds runs a query built on selectRefundsSQL.
 func queryRefunds(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]SavedRefund, error) {

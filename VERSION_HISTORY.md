@@ -195,7 +195,7 @@
 
 ### Fixed
 - `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. (`cmd/mlmforge/argguard.go`)
-- `mlmforge` no longer prints a database URL given to the wrong flag, such as `--plan` or `--saved-id`. The command refuses a flag's value that holds `://`, `@` or `=` before it does any work. The error names the flag. `--db-url` and `--reason` still take such a value. A file flag takes one when the path exists. Shell completion no longer prints a URL either. (MLM-1354, `cmd/mlmforge/argguard.go`)
+- `mlmforge` no longer prints a database URL given to the wrong flag, such as `--plan` or `--saved-id`. A command that does work refuses a flag's value that holds `://`, `@` or `=` first. The error names the flag. A command group such as `mlmforge links` only prints its help. `--db-url` and `--reason` still take such a value. A file flag takes one when the path exists. Shell completion no longer prints a URL either. (MLM-1354, `cmd/mlmforge/argguard.go`)
 - `mlmforge links create`, `links replace` and `links list` print each warning about the plan file on stderr and go on. They used to say nothing. (MLM-1358, `cmd/mlmforge/links.go`)
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`
 - `cv_amount` validation added (rejects negative and NaN)

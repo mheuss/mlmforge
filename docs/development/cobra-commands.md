@@ -74,9 +74,10 @@ A database URL goes in `--db-url`. It can hold a password. An error often prints
 
 - A command that runs refuses an argument that holds `://`, `@` or `=`. It exits 1 and does not print the argument.
 - It also refuses a flag's value that holds one of those, before it does any work. The error names the flag and leaves out the value. The check skips `--db-url`. Flags with a mark have their own rule below.
-- An unknown command at the root and a mistyped flag get the first refusal when the error text holds one of those. The error does not name the flag, because the name can be the URL itself. A mistyped flag whose name holds `:` is not named either.
-- A command that only prints its help ignores the argument. A group such as `mlmforge links` prints its help and does not check its flags' values.
-- `__complete` and `__completeNoDesc` are cobra's hidden commands for shell completion. `mlmforge` replaces a word that can hold a URL before cobra sees it. A flag keeps its name.
+- An unknown command at the root and a mistyped flag get the first refusal when the error text holds one of those. The error does not name the flag, because the name can be the URL itself. A mistyped `--` flag whose name holds `:` is not named either.
+- A group such as `mlmforge links` refuses such an argument too. It only prints its help, so it does not check its flags' values.
+- `--help` and `mlmforge completion` ignore the argument.
+- `__complete` and `__completeNoDesc` are cobra's hidden commands for shell completion. `mlmforge` replaces a word that can hold a URL before cobra sees it. A flag that `mlmforge` defines keeps its name.
 
 `newRootCmd` sets up the checks on arguments and flags. `execute` does the rest. A test walks every flag of every command. It covers a new command and a new flag.
 

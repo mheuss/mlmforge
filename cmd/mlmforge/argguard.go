@@ -173,10 +173,10 @@ func guardCompletionWord(word string) string {
 	case strings.HasPrefix(name, "--") && !mayHoldDatabaseURL(value):
 		return word
 	}
-	// A keyword connection string can follow one dash, as in -password=x.
 	if _, err := strconv.ParseBool(value); err == nil {
 		return word
 	}
+	// A keyword connection string can follow one dash, as in -password=x.
 	return name + "=" + notPrinted
 }
 

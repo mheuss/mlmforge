@@ -46,8 +46,8 @@ type OrderStore interface {
 	HasOrders(ctx context.Context, shopID string) (bool, error)
 
 	// Get returns one saved order. The error wraps ErrOrderNotFound when the shop
-	// has no order with the ID. A shop or an ID that no order can have is refused
-	// with another error.
+	// has no order with the ID. For a shop or an ID that no order can have, the
+	// error wraps an *OrderRefusedError.
 	Get(ctx context.Context, shopID, orderID string) (SavedOrder, error)
 
 	// Volume totals the orders of every shop paid at or after start and before

@@ -17,8 +17,8 @@ import (
 const (
 	streamlineRequestHelp = "It prints its request ID on stderr before it opens the database. One request ID saves at most one change. " +
 		"If you do not know whether a change was saved, run the same command again with --request-id and that ID. " +
-		"If the change was saved, the command appends nothing and prints the first event's ID and version. " +
-		"It does not record the admin ID or reason of the second run. " +
+		"If the change was saved, the command appends nothing, does not record this run's admin ID or reason, " +
+		"and prints the first event's ID and version. " +
 		"It refuses an ID that saved a different change, and one whose event was rejected.\n\n"
 	streamlineExitHelp = "Exits 0 when the change is saved and the store was observed current, with any warnings on stderr. " +
 		"Exits 3 when the change is saved and the store was not observed current. Exits 1 on any other failure, " +

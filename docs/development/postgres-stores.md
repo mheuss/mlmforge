@@ -996,6 +996,26 @@ A payment time far in the future was saved as a different time with no error.
 Go's largest time as the end of a range gave an empty list. Refuse years
 outside 1 to 9999 before binding a time. Check the year in UTC.
 
+## Scan a DATE as a date, not as text
+
+MLM-1375, 2026-12-28.
+
+`from_date::text` follows the session's `DateStyle`. March 1, 2027 came back as
+`01.03.2027` under `German` and as `03-01-2027` under `Postgres, MDY`. A parser
+for `YYYY-MM-DD` refuses both. It also refuses `20270-03-01`, which Postgres
+stores. A history that nobody can edit could then never be read again.
+
+Select the column and scan it into a `*time.Time`. NULL gives nil. Build the
+`period.Date` from the year, month and day of that time.
+
+**The limit is pgx's simple protocol.** It gets results as text. With a
+`DateStyle` other than ISO, the scan of a DATE or a TIMESTAMPTZ then fails. It
+returns an error and never a wrong date. pgx's default query mode reads both
+under every style.
+
+Measured with pgx v5.9.2 on `postgres:16-alpine`, in the default mode and the
+simple protocol, under `ISO, MDY`, `German`, `SQL, DMY` and `Postgres, MDY`.
+
 ## pgx refuses an int outside int4 before sending
 
 HEU-1020, 2026-11-06.

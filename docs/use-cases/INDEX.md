@@ -17,7 +17,7 @@ Domain files are created when use-cases are first documented for that domain. Em
 | Engagement | engagement.md | Email campaigns, events, CRM, media management |
 | Operations | operations.md | Cases of people waiting for a place in a tree, reporting, customer service, CMS, configuration, i18n |
 | Portals | portals.md | Admin API routes, distributor back office API routes |
-| Platform | platform.md | Runtime, job scheduling, multi-tenant management |
+| Platform | platform.md | Runtime, job scheduling, multi-tenant management, company time zone |
 
 ## How to Use
 

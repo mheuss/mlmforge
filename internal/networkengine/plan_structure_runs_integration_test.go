@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
+	"github.com/mlmforge/mlmforge/internal/period"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -119,7 +120,7 @@ type paidPeriod struct {
 
 // pay runs the period that holds asOf. from is the run whose carried volume it
 // starts with, or all zeros.
-func (p *payer) pay(t *testing.T, planYAML []byte, asOf time.Time, from uuid.UUID, choices map[config.PlanStructureID]CarryChoice, leftCV, rightCV string) (paidPeriod, error) {
+func (p *payer) pay(t *testing.T, planYAML []byte, asOf period.Date, from uuid.UUID, choices map[config.PlanStructureID]CarryChoice, leftCV, rightCV string) (paidPeriod, error) {
 	t.Helper()
 	ctx := context.Background()
 	engineJSON, hash := hashPipelineOutput(t, identityPipeline(t), planYAML)
@@ -151,8 +152,7 @@ func (p *payer) pay(t *testing.T, planYAML []byte, asOf time.Time, from uuid.UUI
 		inputs.Distributors[user] = DistributorPrimitivesDTO{PersonalVolume: dec.MustParse("100"), Status: "active", HasOrderInPeriod: true, ActiveProducts: []string{}}
 		snapshots[user] = DistributorSnapshotDTO{Rank: "Member", PersonalVolume: dec.MustParse("100"), Status: "active", HasOrderInPeriod: true}
 	}
-	period := asOf.Format("2006-01-02")
-	runID, err := p.runs.CreateRun(ctx, period, RunInputs{PlanHash: hash, Structures: set, Carry: carry})
+	runID, err := p.runs.CreateRun(ctx, asOf.String(), RunInputs{PlanHash: hash, Structures: set, Carry: carry})
 	require.NoError(t, err)
 	var carriedOut []CarriedVolume
 	for _, s := range plan.Structures {
@@ -210,21 +210,21 @@ func (p *payer) read(t *testing.T, runID uuid.UUID, rankPeriod string) paidPerio
 	return out
 }
 
-var (
-	firstWeek  = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	secondWeek = firstWeek.AddDate(0, 0, 7)
+const (
+	firstWeek  = "2026-01-01"
+	secondWeek = "2026-01-08"
 )
 
 func TestPlanStructureRuns_ARenameKeepsPayVolumeAndRanks(t *testing.T) {
 	second := func(t *testing.T, name string, edits ...string) paidPeriod {
 		p := newPayer(t)
-		first, err := p.pay(t, twoPairsPlan(t), firstWeek, uuid.Nil, nil, "500", "200")
+		first, err := p.pay(t, twoPairsPlan(t), dateOf(t, firstWeek), uuid.Nil, nil, "500", "200")
 		require.NoError(t, err)
 		require.Equal(t, map[config.PlanStructureID]string{firstPlanID: "20", secondPlanID: "10"}, first.Pay)
 		require.Equal(t, map[config.PlanStructureID]LegVolumesDTO{firstPlanID: legs("300", "0"), secondPlanID: legs("100", "0")}, first.Carried)
 		// Only the left side has volume to carry, so the pay for right-side
 		// volume can come from carried volume alone.
-		got, err := p.pay(t, twoPairsPlan(t, edits...), secondWeek, first.Run, nil, "0", "300")
+		got, err := p.pay(t, twoPairsPlan(t, edits...), dateOf(t, secondWeek), first.Run, nil, "0", "300")
 		require.NoError(t, err)
 		moves, err := p.runs.NameMoves(context.Background(), got.Run)
 		require.NoError(t, err)
@@ -252,22 +252,22 @@ func TestPlanStructureRuns_ANewStructureWithAnOldNameInheritsNothing(t *testing.
 	const newID config.PlanStructureID = "5a000000-0000-4000-8000-000000000099"
 	ctx := context.Background()
 	p := newPayer(t)
-	first, err := p.pay(t, twoPairsPlan(t), firstWeek, uuid.Nil, nil, "500", "200")
+	first, err := p.pay(t, twoPairsPlan(t), dateOf(t, firstWeek), uuid.Nil, nil, "500", "200")
 	require.NoError(t, err)
 	plan := twoPairsPlan(t, string(firstPlanID), string(newID))
 
-	_, err = p.pay(t, plan, secondWeek, first.Run, nil, "0", "300")
+	_, err = p.pay(t, plan, dateOf(t, secondWeek), first.Run, nil, "0", "300")
 
 	var unresolved *UnresolvedStructuresError
 	require.ErrorAs(t, err, &unresolved)
 	assert.ErrorContains(t, err, string(newID))
 	p.link(t, newID)
-	_, err = p.pay(t, plan, secondWeek, first.Run, nil, "0", "300")
+	_, err = p.pay(t, plan, dateOf(t, secondWeek), first.Run, nil, "0", "300")
 	var needed *CarryChoiceNeededError
 	require.ErrorAs(t, err, &needed)
 	assert.Equal(t, []UndecidedCarry{{PlanID: firstPlanID, Name: "Pairs", CarriedOn: p.tree, Positions: 1, Allowed: []CarryChoice{CarryDrop}}}, needed.Undecided)
 
-	got, err := p.pay(t, plan, secondWeek, first.Run, map[config.PlanStructureID]CarryChoice{firstPlanID: CarryDrop}, "0", "300")
+	got, err := p.pay(t, plan, dateOf(t, secondWeek), first.Run, map[config.PlanStructureID]CarryChoice{firstPlanID: CarryDrop}, "0", "300")
 
 	require.NoError(t, err)
 	assert.NotContains(t, got.Pay, newID, "pay of the new structure")

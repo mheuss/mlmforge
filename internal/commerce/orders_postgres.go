@@ -47,7 +47,8 @@ func (s *PostgresOrders) Save(ctx context.Context, sent OrderCompleted) (SaveRes
 		return SaveResult{}, fmt.Errorf("save order %q from shop %q: %s: %w", order.OrderID, order.ShopID, step, err)
 	}
 	// READ COMMITTED whatever the default is. At a stricter level, a save that
-	// waited for another save of the same new order gets SQLSTATE 40001.
+	// waited for another save of the same new order gets SQLSTATE 40001 when the
+	// other one commits.
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return fail("begin", err)

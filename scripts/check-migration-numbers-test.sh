@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Asserts what the migration number check reports, not only that it failed, so
-# a deleted guard cannot hide behind a shared exit code. Every case but the
-# usage case builds its own throwaway git repository.
+# a deleted guard cannot hide behind a shared exit code. Each setup block but the
+# usage one builds its own throwaway git repository.
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -46,7 +46,7 @@ new_repo() {
   printf '%s\n' "$dir"
 }
 
-# Refuses any directory outside $work.
+# Refuses any path that does not start with $work/.
 in_work() {
   case $1 in
     "$work"/?*) ;;
@@ -175,7 +175,7 @@ expect 1 "is a blob, not a directory" \
 repo=$(base_repo lost-object) || die "setup failed: lost-object"
 tree=$(git -C "$repo" rev-parse HEAD:migrations) || die "rev-parse failed."
 add_migrations "$repo" 000004_d.up.sql
-rm -f "$repo/.git/objects/${tree:0:2}/${tree:2}" || die "cannot remove tree object."
+rm "$repo/.git/objects/${tree:0:2}/${tree:2}" || die "cannot remove tree object."
 expect 1 "git cat-file could not read migrations at the base revision" \
   "unreadable base tree" "$repo" HEAD^1
 
@@ -185,8 +185,8 @@ expect 1 "migrations/000004_Bad.up.sql at the head revision" \
   "malformed file name" "$repo" HEAD^1
 
 # A full-width digit (U+FF14) is no ASCII digit, whatever the caller's locale.
-# Without en_US.UTF-8 the case would pass whatever the check does, so it is
-# skipped and counted as skipped.
+# Without en_US.UTF-8 this case proves nothing, so it is skipped and counted
+# as skipped.
 locales=$(locale -a 2>/dev/null)
 if grep -qixE 'en_US\.utf-?8' <<< "$locales"; then
   repo=$(base_repo fullwidth) || die "setup failed: fullwidth"

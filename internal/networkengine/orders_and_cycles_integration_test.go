@@ -22,7 +22,6 @@ func TestPeriods_AnOrderAndABoardCycleAtOneTimeCountInTheSameDenverMonth(t *test
 	// October ends in Denver at 06:00 UTC on November 1.
 	evening := time.Date(2026, 11, 1, 2, 0, 0, 0, time.UTC)
 	midnight := time.Date(2026, 11, 1, 6, 0, 0, 0, time.UTC)
-	// The third, fourth and fifth person to join each make a board cycle.
 	requests := joining(1, 2, 3, 4, 5)
 	for i, at := range []time.Time{evening, evening, evening, midnight, midnight} {
 		requests[i].at = at.Unix()

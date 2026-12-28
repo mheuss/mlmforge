@@ -953,6 +953,12 @@ An admin sets the zone with `mlmforge timezone set`. These limits apply:
 4. Rolling back migration 000024 deletes the history, and past periods can then
    move.
 
+**To cancel a change that has not applied yet, set another one from the same
+date. Give it the zone that applies on the day before that date.** The date has
+to be at least two days away. The new change also replaces every other pending change that
+starts on or after that date. A replaced change stays replaced. Set it again if
+you still need it.
+
 ## Nil Go Collections Marshal as `null`
 
 This bites every request DTO with a map or slice, not one handler. Read it

@@ -745,7 +745,7 @@ Michael decided two rules on 2026-12-27. The caller of `Volume` applies them. Th
 - **The first zone cannot be corrected for past dates.** It applies to all dates, and a later change needs two days' notice. Check it as soon as it is set.
 - The period that is running at a change gets longer or shorter once.
 - A caller loads the zones once for a run. A caller that has a clock time turns it into a date with `Zones.DateOf`.
-- A guard test fails when a non-test file outside `internal/period` uses `time.Date`, unless the test lists that file. It cannot see a time that is built another way. `BoardWriter.SavedCycles` takes any two times. Review has to catch both.
+- A guard test fails when a non-test file outside `internal/period` uses `time.Date`, unless the test lists that file. It cannot see a time that is built another way. `BoardWriter.SavedCycles` and `OrderStore.Volume` take any two times. Review has to catch a wrong one.
 - A government can change its clock rules. Newer zone data can then move the computed end of an old period. MLM-592 covers saving the start and end that a run used.
 - `mlmforge timezone` sets the zone and shows its history.
 - **Rolling back migration 000024 deletes the history.** Past periods can then move.

@@ -178,7 +178,7 @@ type streamlineCase struct {
 	later    int            // how many events follow the snapshot
 	noSnap   bool           // replay every event
 	rebuild  bool           // empty the tables, then time their rebuild
-	request  historyRequest // the write to time; a load when it names no operation
+	request  historyRequest // the write to time; without one, a load, unless rebuild is set
 	expected int            // how many people the streamline then has
 }
 
@@ -456,7 +456,7 @@ func durablePostgres(t *testing.T) {
 	require.Equal(t, []string{"on", "on"}, []string{fsync, commit}, "fsync and synchronous_commit")
 }
 
-// TestMeasureStreamline times joins, removals, loads and engine calls on a long streamline.
+// TestMeasureStreamline times joins, removals, loads, rebuilds and engine calls on a long streamline.
 func TestMeasureStreamline(t *testing.T) {
 	setting := os.Getenv("MLMFORGE_MEASURE_STREAMLINE")
 	if setting == "" {

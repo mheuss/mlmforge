@@ -138,7 +138,7 @@ func TestResultFromBoardCycleEarning_IneligibleCycle(t *testing.T) {
 }
 
 // A DTO built directly with a rule name outside the three constants is
-// refused, so a version 4 row holds only known rules.
+// refused.
 func TestResultFromBoardCycleEarning_RefusesAnUnknownRule(t *testing.T) {
 	_, err := ResultFromBoardCycleEarning(BoardCycleEarningDTO{
 		EarnerID: "11111111-1111-1111-1111-111111111111", BoardID: "55555555-5555-5555-5555-555555555555",

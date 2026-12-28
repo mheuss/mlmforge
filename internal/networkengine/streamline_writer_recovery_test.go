@@ -170,7 +170,7 @@ func TestStreamlineWriter_AnEventThatCannotApplyStopsTheStreamlineUntilItIsRejec
 	}
 }
 
-func TestStreamlineWriter_ARejectionThatWasNotProjectedNamesNoCommand(t *testing.T) {
+func TestStreamlineWriter_ARejectionThatWasNotProjectedNamesTheCommand(t *testing.T) {
 	env := newCreatedStreamline(t, streamlineSettings())
 	bad := env.saveStreamlineEvent(t, EventTypeStreamlineChanged, changeOf(StreamStep{Kind: StreamStepLeave, UserID: testUserUUID(9)}))
 	rejection := env.saveStreamlineEvent(t, EventTypeStreamlineEventRejected, streamlineRejectionOf(bad))
@@ -178,7 +178,8 @@ func TestStreamlineWriter_ARejectionThatWasNotProjectedNamesNoCommand(t *testing
 	_, err := ask(env.writer(t), streamJoin(1, 0, 10))
 
 	require.EqualError(t, err, "stream "+rejection.Stream+" ends with rejection "+rejection.ID+" at version 3 of event "+bad.ID+
-		", and streamline "+historyStructure+" has projected version 1; nothing was appended. Reject event "+bad.ID+" again to project it")
+		", and streamline "+historyStructure+" has projected version 1; nothing was appended. "+
+		"Run mlmforge streamline reject-event --streamline-id "+historyStructure+" --event-id "+bad.ID+" --admin-id <uuid> --reason <text> again to project it")
 	resumed, err := reject(t, env, bad.ID)
 	require.NoError(t, errors.Join(err, resumed.ProjectionErr))
 	assert.Equal(t, RejectOutcomeResumed, resumed.Outcome)

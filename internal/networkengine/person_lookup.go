@@ -13,6 +13,7 @@ import (
 type TreeVersions struct {
 	Stored int64 // 0 when the store records no version
 	Last   int64 // 0 when the stream holds no events
+	noun   structureNoun
 }
 
 // Behind reports whether the stream ends past the stored version.
@@ -24,11 +25,11 @@ func (v TreeVersions) Note() string {
 	case v.Last == v.Stored:
 		return ""
 	case v.Stored == 0:
-		return fmt.Sprintf("the stored tree may be behind: it records no version, and its saved events end at version %d", v.Last)
+		return fmt.Sprintf("the stored %s may be behind: it records no version, and its saved events end at version %d", v.noun, v.Last)
 	case v.Behind():
-		return fmt.Sprintf("the stored tree is behind: it is at version %d, and its saved events end at version %d", v.Stored, v.Last)
+		return fmt.Sprintf("the stored %s is behind: it is at version %d, and its saved events end at version %d", v.noun, v.Stored, v.Last)
 	default:
-		return fmt.Sprintf("the stored tree is at version %d, and its saved events end at version %d", v.Stored, v.Last)
+		return fmt.Sprintf("the stored %s is at version %d, and its saved events end at version %d", v.noun, v.Stored, v.Last)
 	}
 }
 

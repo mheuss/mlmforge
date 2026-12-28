@@ -404,15 +404,15 @@ func requirePastStartsNeverMove(t *testing.T, seed int64, steps int, set zoneSet
 				continue
 			}
 			moved++
-			require.True(t, before.After(now) && after.After(now), "at %s, a change to %s from %s moved the start of %s from %s to %s",
-				now, change.Zone, change.From, d, before.UTC(), after.UTC())
+			require.True(t, before.After(now) && after.After(now), "seed %d: at %s, a change to %s from %s moved the start of %s from %s to %s",
+				seed, now, change.Zone, change.From, d, before.UTC(), after.UTC())
 		}
 		zones = next
 	}
 	// Without these the test passes when every change is refused.
-	require.Positive(t, accepted, "changes accepted")
-	require.Positive(t, refused, "changes refused")
-	require.Positive(t, moved, "starts moved that had not passed")
+	require.Positive(t, accepted, "seed %d: changes accepted", seed)
+	require.Positive(t, refused, "seed %d: changes refused", seed)
+	require.Positive(t, moved, "seed %d: starts moved that had not passed", seed)
 }
 
 func TestZoneChanges_NeverMoveAStartThatHasPassed(t *testing.T) {

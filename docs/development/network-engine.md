@@ -1320,7 +1320,7 @@ These carry no code.
 `Append` can commit and still return an error. Four kinds of append error mean the store refused the event. They are a concurrency conflict, a taken claim, a duplicate event ID and a validation refusal. On any other append error, the writer reads the version it tried. The read runs on a context detached from the caller's. What it finds decides the outcome:
 
 - Its own event: appended. A write with a `repeat` also checks that the event holds the same request. An event that another request saved is refused with `request_id_reused`. If the two cannot be compared, the outcome is unknown.
-- Another event: not appended at that version. A write with a `repeat` then looks for its event by ID, because another try may have saved it at a later version.
+- Another event: not appended at that version. A write with a `repeat` then looks for its event by ID. Another try may have saved it at a later version.
 - No event: treated as not appended. The error states only what the read found. A caller cancelled during COMMIT can see the commit fail while the server finishes it. The read may run before the commit is visible. Such an event shows up as the stream's last event. The next write or `tree load` redelivers it. When that event is a rejection, the write or load is refused instead, with `RejectionPendingError`.
 - The read fails: unknown. The CLI exits 1.
 
@@ -1479,8 +1479,9 @@ A frozen stream is withheld only from its owner. The owner cannot recruit into i
 
 One request ID saves at most one change (MLM-1326). This covers `Create`, `Join`, `Remove` and `SetAllowance`.
 
-- The event's ID comes from the request ID, through `requestEventID`. **That rule can never change.** ADR-029 has it.
-- The write looks for that event under the lock, before it plans anything. When the event is there, the write appends nothing and sets `AlreadySaved`. If the tables are behind that event, it tries to bring them level. A failure there is the `ProjectionErr`, with no error, because the event is saved.
+- The event's ID comes from the request ID, through `requestEventID`. ADR-029 has the rule.
+- **That rule can never change.**
+- The write looks for that event under the lock, before it plans anything. When the event is there, the write appends nothing and sets `AlreadySaved`. If the tables are behind that event, it tries to bring them level. A failure there goes in `ProjectionErr`. The write returns no error, because the event is saved.
 - It compares the saved request with this one. It compares the operation, the person, the sponsor, the stream and the total. For a create it compares the settings. It compares the enrollment time only when this request names one. It does not compare the reason or who asked.
 - A difference is refused with `request_id_reused`. So is an ID that saved an event on another stream.
 - A request whose event was rejected is refused with `request_rejected`.

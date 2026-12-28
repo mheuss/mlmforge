@@ -24,12 +24,13 @@ type repeatCheck struct {
 }
 
 // newRepeatCheck returns the check for a request ID. It refuses a version 5
-// UUID, which could be the ID of an event a request saved.
+// UUID.
 func newRepeatCheck(requestID string, differs func(platform.Event) (string, error)) (*repeatCheck, error) {
 	id, err := nonNilRequestID("request_id", requestID)
 	if err != nil {
 		return nil, err
 	}
+	// A version 5 UUID could be the ID of an event a request saved.
 	if id.Version() == 5 {
 		return nil, refusedAs(RefusalInvalidRequest,
 			fmt.Errorf("request_id %s is a version 5 UUID, which looks like an event ID; nothing was appended", id))
@@ -38,7 +39,7 @@ func newRepeatCheck(requestID string, differs func(platform.Event) (string, erro
 }
 
 // requestEventID returns the ID of the event a request saves. The rule must
-// never change, for the same reason as the namespace.
+// never change, or every request saved before the change looks new.
 func requestEventID(requestID uuid.UUID) string {
 	return uuid.NewSHA1(requestEventNamespace, []byte(requestID.String())).String()
 }
@@ -134,11 +135,11 @@ func lostRace(err error) bool {
 }
 
 // answerLostRace answers a write whose append returned appendErr. It fills
-// result when another try of the request saved an event that was not rejected. It
-// only reads, because this write may have lost its lock.
+// result when another try of the request saved an event that was not rejected.
 func (c *writerCore[S, R]) answerLostRace(ctx context.Context, op structureWrite[S], appendErr error, result *WriteResult) error {
-	// Before the reads below, so that a version a later rejection brought cannot
-	// make the event look applied.
+	// Only read here. This write may have lost its lock.
+	// Read the version first. A rejection saved later can raise it, and the event
+	// would then look applied.
 	seen := c.observe(ctx, op.id.String())
 	readCtx, cancel := detachedRead(ctx)
 	defer cancel()

@@ -316,7 +316,7 @@ func readStreamlineSettings(ctx context.Context, events platform.EventStore, id 
 // streamlineChange is one request, ready to plan.
 type streamlineChange struct {
 	at      time.Time // a whole second
-	atNamed bool      // the caller named at
+	atNamed bool      // the request gave the time in at
 	request StreamlineChangeRequest
 	// plan returns the checked steps, or none when nothing has to change.
 	plan    func(ctx context.Context, p streamlinePlanner) ([]StreamStep, error)

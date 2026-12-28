@@ -119,7 +119,7 @@ func TestWriterCore_ARequestIsSavedOnce(t *testing.T) {
 	assert.Len(t, streamEvents(t, env.events, boxStream), 4)
 	assert.Equal(t, []string{"a", "b", "c"}, env.store.items)
 	assert.Empty(t, env.store.projectionCalls)
-	assert.Empty(t, engine.boxes, "the box was loaded")
+	assert.Empty(t, engine.boxes, "the engine holds a box")
 }
 
 func TestWriterCore_ARequestIDUsedForSomethingElseIsRefused(t *testing.T) {
@@ -638,7 +638,8 @@ func TestWriterCore_ATakenEventIDIsNotReadBackAsThisWrites(t *testing.T) {
 	assert.Equal(t, []string{"a"}, env.store.items)
 }
 
-// readsFrom runs after behind the first read of a stream that starts at version from.
+// readsFrom calls its after func once, when the first read that starts at version
+// from returns.
 type readsFrom struct {
 	platform.EventStore
 	from  int64

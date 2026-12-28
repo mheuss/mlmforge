@@ -1293,6 +1293,13 @@ func TestMigrations_OrdersHoldOnlyTheDesignedColumns(t *testing.T) {
 	}, columns)
 	assert.True(t, sharedRowExists(t, `SELECT 1 FROM information_schema.columns
 		WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'saved_at' AND column_default = $1`, "clock_timestamp()"), "saved_at defaults to clock_timestamp()")
+	for name, definition := range map[string]string{
+		"orders_pkey":      "PRIMARY KEY (shop_id, id)",
+		"order_items_pkey": "PRIMARY KEY (shop_id, order_id, line_no)",
+	} {
+		assert.True(t, sharedRowExists(t, `SELECT 1 FROM pg_constraint
+			WHERE pg_get_constraintdef(oid) = $1 AND conname = '`+name+`'`, definition), "%s is %s", name, definition)
+	}
 }
 
 func TestMigrations_OrdersRefuseBadRows(t *testing.T) {

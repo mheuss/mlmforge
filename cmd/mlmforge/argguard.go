@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -93,6 +94,10 @@ func checkFlagValues(cmd *cobra.Command) error {
 // guardFlagError replaces a flag error that can hold a database URL.
 func guardFlagError(cmd *cobra.Command, err error) error {
 	if !mayHoldDatabaseURL(err.Error()) {
+		var unknown *pflag.NotExistError
+		if errors.As(err, &unknown) && strings.Contains(unknown.GetSpecifiedName(), ":") {
+			return fmt.Errorf("unknown flag for %q: its name holds \":\", and is not printed because it can hold a password", cmd.CommandPath())
+		}
 		return err
 	}
 	var invalid *pflag.InvalidValueError
@@ -103,7 +108,8 @@ func guardFlagError(cmd *cobra.Command, err error) error {
 }
 
 // guardArgs adds a check to every command under parent. It refuses an argument
-// or a flag's value that can hold a database URL, without printing it.
+// that can hold a database URL, without printing it. It does the same for a
+// flag's value, unless the command is a group.
 func guardArgs(parent *cobra.Command) {
 	for _, cmd := range parent.Commands() {
 		check := cmd.Args
@@ -116,9 +122,11 @@ func guardArgs(parent *cobra.Command) {
 					return databaseURLArgError(cmd)
 				}
 			}
-			if err := checkFlagValues(cmd); err != nil {
-				cmd.SilenceUsage = true
-				return err
+			if !cmd.HasSubCommands() {
+				if err := checkFlagValues(cmd); err != nil {
+					cmd.SilenceUsage = true
+					return err
+				}
 			}
 			return check(cmd, args)
 		}
@@ -133,7 +141,7 @@ const notPrinted = "<not printed>"
 // request.
 func isCompletionRequest(root *cobra.Command, args []string) bool {
 	request := &cobra.Command{Use: cobra.ShellCompRequestCmd, Aliases: []string{cobra.ShellCompNoDescRequestCmd}}
-	// Cobra adds its own command only while it runs a request.
+	// Added so Find can resolve a request, and removed so it is never listed.
 	root.AddCommand(request)
 	defer root.RemoveCommand(request)
 	found, _, _ := root.Find(args)
@@ -160,9 +168,13 @@ func guardCompletionWord(word string) string {
 	switch {
 	case !mayHoldDatabaseURL(word):
 		return word
-	case !assigned || !strings.HasPrefix(name, "-") || mayHoldDatabaseURL(name):
+	case !assigned || !strings.HasPrefix(name, "-") || mayHoldDatabaseURL(name) || strings.Contains(name, ":"):
 		return notPrinted
-	case strings.HasPrefix(name, "--") && !mayHoldDatabaseURL(value), value == "":
+	case strings.HasPrefix(name, "--") && !mayHoldDatabaseURL(value):
+		return word
+	}
+	// A keyword connection string can follow one dash, as in -password=x.
+	if _, err := strconv.ParseBool(value); err == nil {
 		return word
 	}
 	return name + "=" + notPrinted

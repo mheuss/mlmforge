@@ -33,7 +33,7 @@ func newLinksCmd() *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	dbURL := linksCmd.PersistentFlags().String("db-url", "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
+	dbURL := linksCmd.PersistentFlags().String(dbURLFlag, "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
 	linksCmd.AddCommand(newLinksCreateCmd(dbURL), newLinksReplaceCmd(dbURL), newLinksListCmd(dbURL), newLinksHistoryCmd(dbURL))
 	return linksCmd
 }

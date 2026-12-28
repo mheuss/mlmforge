@@ -33,7 +33,7 @@ func newEventsCmdWith(subscribers []subscriberFor) *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	dbURL := eventsCmd.PersistentFlags().String("db-url", "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
+	dbURL := eventsCmd.PersistentFlags().String(dbURLFlag, "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
 	eventsCmd.AddCommand(newEventsDeliverCmd(dbURL, subscribers))
 	return eventsCmd
 }

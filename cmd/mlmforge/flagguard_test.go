@@ -48,7 +48,14 @@ func TestNoFlagPrintsADatabaseURLGivenToIt(t *testing.T) {
 					if err != nil {
 						assert.NotContains(t, err.Error(), "sekret")
 					}
+					if cmd.HasSubCommands() && flag.Name != "help" {
+						require.NoError(t, err)
+						return
+					}
 					if flag.Name == dbURLFlag || isMarked(flag, textFlag) {
+						if err != nil {
+							assert.NotContains(t, err.Error(), wantNotPrinted)
+						}
 						allowed++
 						return
 					}
@@ -101,6 +108,14 @@ func TestAMistypedFlagIsNotNamed(t *testing.T) {
 
 		require.EqualError(t, err, `an argument of "mlmforge links list" holds "://", "@" or "=", and is not printed because it can hold a password: a database URL goes in --db-url`)
 	}
+	_, _, err := executeRootCaptured("links", "list", "--u:sekret=x@h/db")
+	require.EqualError(t, err, `unknown flag for "mlmforge links list": its name holds ":", and is not printed because it can hold a password`)
+}
+
+func TestAMistypedFlagWithASafeNameIsNamed(t *testing.T) {
+	_, _, err := executeRootCaptured("links", "list", "--pln=postgres://u:sekret@h/db")
+
+	require.EqualError(t, err, "unknown flag: --pln")
 }
 
 func TestAFileFlagTakesARealPathThatLooksLikeADatabaseURL(t *testing.T) {
@@ -153,6 +168,7 @@ func TestShellCompletionDoesNotPrintADatabaseURL(t *testing.T) {
 			{"stray", "--db-url", "postgres://u:sekret@h/db", ""},
 			{"stray", "--db-url=postgres://u:sekret@h/db", ""},
 			{"--postgres://u:sekret@h/db=", "x"},
+			{"stray", "--u:sekret=x@h/db", ""},
 			{"links", "list", "-password=sekret", ""},
 			{"tree", "place", "--position=postgres://u:sekret@h/db", ""},
 		} {
@@ -177,6 +193,7 @@ func TestShellCompletionStillWorksAroundADatabaseURL(t *testing.T) {
 		"after --db-url=<url>":  {[]string{"links", "list", "--db-url=postgres://u:sekret@h/db", "--pl"}, "--plan\tPay plan file (YAML)\n:4\n"},
 		"after --db-url <url>":  {[]string{"links", "list", "--db-url", "postgres://u:sekret@h/db", "--pl"}, "--plan\tPay plan file (YAML)\n:4\n"},
 		"an empty flag value":   {[]string{"links", "list", "--plan="}, ":0\n"},
+		"after -h=true":         {[]string{"links", "list", "-h=true", ""}, ":4\n"},
 		"after a number":        {[]string{"tree", "place", "--position=3", "--use"}, "--user-id\tUser to place (UUID)\n:4\n"},
 		"a value being written": {[]string{"links", "list", "--db-url=postgres://u:sekret@h/db"}, ":0\n"},
 	} {

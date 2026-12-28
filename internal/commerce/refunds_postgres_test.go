@@ -3,6 +3,7 @@ package commerce
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -812,6 +813,25 @@ func TestPostgresRefunds_RefusesMoreMoneyThanTheOrderTotal(t *testing.T) {
 	assert.ErrorAs(t, err, &refused)
 	refunds, _, _ := countRefundRows(t, pool)
 	assert.Equal(t, 2, refunds, "rows in order_refunds")
+}
+
+func TestPostgresRefunds_AddsUpTheLargestValues(t *testing.T) {
+	s, orders, _ := newTestRefunds(t)
+	o := orderAtTheLimits()
+	mustSave(t, orders, o)
+	whole := unitsOnly("R-1", math.MaxInt32)
+	whole.ShopID, whole.OrderID, whole.RefundAmount, whole.RefundedAt = o.ShopID, o.OrderID, o.Total, o.CompletedAt
+	whole.Items[0].ProductID = o.Items[0].ProductID
+	mustRefund(t, s, whole)
+	units, money := whole, whole
+	units.RefundID, units.RefundAmount = "R-2", dec.MustParse("0")
+	money.RefundID, money.RefundAmount, money.Items = "R-3", dec.MustParse("0.0000000001"), nil
+
+	_, _, unitsErr := s.SaveRefund(context.Background(), units)
+	_, _, moneyErr := s.SaveRefund(context.Background(), money)
+
+	assert.ErrorContains(t, unitsErr, "brings the units refunded on that line to 4294967294; the order has 2147483647")
+	assert.ErrorContains(t, moneyErr, "brings the refunds of the order to 1000000000000000; its total is 999999999999999.9999999999")
 }
 
 func TestPostgresRefunds_ARefundCountsNoChargeback(t *testing.T) {

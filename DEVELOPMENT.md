@@ -344,7 +344,19 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 
 Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events are the source of truth. The `streamlines`, `streamline_streams`, `streamline_seats` and `streamline_members` tables (migration 000020) and the engine are projections of them. A streamline's writer calls the engine itself. It has no consumer.
 
-**Rolling back migration 000020 makes every changed streamline unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed streamline back. Its writer then refuses to load it, change it or reject its last event.
+**Rolling back migration 000020 makes every changed streamline unusable until its rows are rebuilt. Applying it again creates empty tables.** The rollback keeps the events. The writer of a changed streamline then refuses to load it, change it or reject its last event.
+
+Amended 2026-12-28 by MLM-1326: `mlmforge streamline rebuild-tables` writes one streamline's rows again from its events. After the migration is applied again, run it once for each streamline that has no rows. This query lists them:
+
+```sql
+SELECT substr(e.stream, 12) AS streamline_id
+  FROM events e
+ WHERE e.stream LIKE 'streamline-%'
+   AND e.version = 1
+   AND NOT EXISTS (SELECT 1 FROM streamlines s WHERE 'streamline-' || s.structure_id = e.stream);
+```
+
+A board plan has no such command yet. MLM-1364 has it.
 
 Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events are the source of truth. The engine and five tables are projections of them. The tables are `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles`. Migration 000021 adds them. A board plan's writer calls the engine itself. It has no consumer.
 

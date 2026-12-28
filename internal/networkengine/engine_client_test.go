@@ -2220,11 +2220,11 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 }
 
 // TestEngineClient_CalculateBoardCommissions_NilCollections pins the wire shape
-// of a first-period call, where the natural Go request leaves both collections
-// nil: no prior cycle counts, and nothing cycled.
+// of a first-period call, where the natural Go request leaves every collection
+// nil: no prior cycle counts, nothing cycled, and no member facts.
 //
-// The two fields are treated differently on purpose, and this test is what
-// holds that difference in place.
+// PeriodCycleCounts and CycleEvents are treated differently on purpose, and
+// this test is what holds that difference in place.
 //
 // PeriodCycleCounts is optional, so it carries omitempty and drops off the
 // wire. CarryForward on CalculateBinaryPairingRequest (wire_types.go:92)
@@ -2240,8 +2240,8 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 // board_calculate_still_requires_cycle_events guards the other half from the
 // Rust side, but it builds its own JSON and never touches this struct.
 //
-// Distributors is required too, so it has no omitempty and a nil map travels
-// as null (MLM-1271).
+// Distributors has no omitempty either, so a nil map travels as null
+// (MLM-1271).
 func TestEngineClient_CalculateBoardCommissions_NilCollections(t *testing.T) {
 	mock := &mockTransport{
 		response: json.RawMessage(`{"earnings":[],"updated_cycle_counts":{}}`),

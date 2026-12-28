@@ -263,6 +263,13 @@ func TestPostgresRefunds_RefusesOtherContentUnderASavedDisputeID(t *testing.T) {
 		assert.Equal(t, &RefundConflictError{Kind: "chargeback", ID: "D-1", ShopID: "web", Fields: tc.fields}, conflict, tc.name)
 		assert.EqualError(t, err, conflict.Error(), tc.name)
 	}
+	for _, tc := range brokenChargebacks() {
+		malformed := testChargeback("D-1")
+		tc.change(&malformed)
+		_, _, err := s.SaveChargeback(context.Background(), malformed)
+		var refused *OrderRefusedError
+		assert.ErrorAs(t, err, &refused, "%s, under a saved ID", tc.name)
+	}
 	assert.Equal(t, []DistributorRefunds{{UserID: alice, Chargebacks: []SavedChargeback{saved}}}, listAll(t, s))
 }
 

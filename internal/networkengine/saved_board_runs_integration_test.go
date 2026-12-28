@@ -215,6 +215,42 @@ func TestSavedBoardRuns_TwoPlanStructuresOnOneSavedBoardEachPayTheirOwnRate(t *t
 	}, p.pay(t, november), "pay for November")
 }
 
+func TestSavedBoardRuns_ACycleOnTheLastEveningOfADenverMonthIsPaidInThatMonth(t *testing.T) {
+	p := newBoardPayer(t)
+	denver, err := period.NewZones([]period.ZoneChange{{Zone: "America/Denver"}})
+	require.NoError(t, err)
+	p.zones = denver
+	// October ends in Denver at 06:00 UTC on November 1.
+	evening := time.Date(2026, 11, 1, 2, 0, 0, 0, time.UTC)
+	midnight := time.Date(2026, 11, 1, 6, 0, 0, 0, time.UTC)
+	requests := joining(1, 2, 3, 4, 5)
+	times := []time.Time{evening, evening, evening, midnight, midnight}
+	for i := range requests {
+		requests[i].at = times[i].Unix()
+	}
+	p.env.run(t, requests...)
+	p.active(t, evening, 1, 2, 3, 4, 5)
+	p.active(t, midnight, 1, 2, 3, 4, 5)
+
+	require.Equal(t, map[config.PlanStructureID][]string{
+		salesBoardID: {testUserUUID(1) + " 500"},
+		bonusBoardID: {testUserUUID(1) + " 300"},
+	}, p.pay(t, evening), "pay for October")
+	require.Equal(t, map[config.PlanStructureID][]string{
+		salesBoardID: {testUserUUID(2) + " 500", testUserUUID(3) + " 500"},
+		bonusBoardID: {testUserUUID(2) + " 300", testUserUUID(3) + " 300"},
+	}, p.pay(t, midnight), "pay for November")
+	ranks := NewPostgresQualificationHistoryStore(p.env.pool)
+	for _, periodID := range []string{"2026-10", "2026-11"} {
+		saved, err := p.runs.GetLiveResults(context.Background(), periodID)
+		require.NoError(t, err)
+		require.NotEmpty(t, saved, "pay saved for %s", periodID)
+		ranked, err := ranks.GetByPeriod(context.Background(), periodID)
+		require.NoError(t, err)
+		require.NotEmpty(t, ranked, "ranks saved for %s", periodID)
+	}
+}
+
 func TestSavedBoardRuns_APersonWhoCyclesAgainIsPaidUpToThePeriodLimit(t *testing.T) {
 	p := newBoardPayer(t)
 	p.env.run(t, joining(1, 2, 3, 4, 5, 6, 7, 8, 9)...)

@@ -62,6 +62,8 @@ An event ID can be stored once, across all streams. `Append` refuses a repeated 
 
 A caller that uses its request ID as the event ID can therefore save the same request twice and store one event. It passes -1 as the expected version. So the repeat gets this error. On this error, the caller reads its own stream for the ID. If the ID is not there, another event holds it.
 
+`ReadEvent` finds an event by its ID, on any stream. A caller that works out its event ID from its request ID uses this to find an earlier try. It reads before it appends. Every caller must work out the ID in the same way, for as long as the events are kept.
+
 ### Claim Keys
 
 An event can carry a `ClaimKey`. The first stream to save an event with a key owns that key. `Append` refuses the key from any other stream with a `ClaimTakenError` and stores nothing. The owner can use its key again. Network Engine uses this so that no two structures share an ID.

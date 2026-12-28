@@ -1997,6 +1997,7 @@ req.CarryForward = carry.Use(teamBonusID)
 ```go
 writer := networkengine.NewStreamlineWriter(events, networkengine.NewPostgresStreamlineStore(pool), snapshots, engine, locker)
 
+// actor.RequestID is a UUID the caller saved before the first try. Every retry uses it again.
 result, err := writer.Join(ctx, networkengine.StreamlineJoinRequest{
 	StructureID: streamline, UserID: recruit, SponsorID: sponsor, Actor: actor,
 })
@@ -2012,7 +2013,7 @@ if errors.As(err, &refused) {
 	return askAgain(refused.Code) // the caller's own step
 }
 if err != nil {
-	return err // not known to be saved
+	return err // not known to be saved. A retry uses the same request ID
 }
 if result.ProjectionErr != nil {
 	return reportSaved(result.EventID, result.ProjectionErr) // saved. The next write or load tries it again
@@ -2022,12 +2023,16 @@ if result.ProjectionErr != nil {
 **Notes:**
 - Build a new writer over a new worker for each call. A call that builds the streamline leaves it in the engine. A later call through that engine that has to build it again fails with `TREE_EXISTS`.
 - Call `Create` first, with the `StreamlineSettings`. A person joining an empty streamline names no `SponsorID`. Anyone joining one with people in it must name one of them.
-- An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Look for that event before you send the request again. After any other error, the writer did not find the event in the streamline.
-- A `ProjectionErr` does not undo the save. After `Create`, `Join`, `Remove` or `SetAllowance`, do not send the request again. The next write or load tries the event again.
+- **Save the request ID before the first try, and use it on every retry.** A request sent again with the same ID saves nothing new. `AlreadySaved` is then true, and `EventID` and `Version` are the first try's. A request sent with a new ID is a new change.
+- An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Send the same request again with the same request ID. For `Reject`, call it again with the same `EventID`.
+- A `ProjectionErr` does not undo the save. The next write or load tries the event again. So does the same request sent again.
+- A repeat does not undo a newer change. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again leaves the total at 1.
+- Use one request ID for one request. The code is `request_id_reused` when the ID saved something else. It is `request_rejected` when `Reject` cleared the request's event. Send a new request ID to try that change again.
+- A refused request can be sent again with the same ID. It runs again.
+- A request ID cannot be a version 5 UUID. The code is `invalid_request`. An event ID that a result returned is one.
 - After a `ProjectionErr` from `Reject`, call `Reject` again with the same `EventID`. Writes and loads refuse with `RejectionPendingError` until then.
 - Check for `RefusalNotRecordedError` before `RefusedError`. A `RefusalNotRecordedError` also matches `*RefusedError`.
-- A request ID does not stop you from saving the same change again. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again saves a new event and sets the total to 4.
-- `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total.
+- `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total. A repeat of it runs again.
 - A structure ID is a UUID that no tree or board plan uses. `Create` refuses the ID of either. The tree's `AddRoot` and the board plan's `Create` refuse a streamline's. The code is `structure_id_in_use`. Two creates at the same moment cannot both save an ID.
 - `Remove` and `Reject` need a reason. So does a join that names its enrollment time.
 - Enrollment times are cut to whole seconds before the change is planned.
@@ -2072,6 +2077,7 @@ return w.write(ctx, structureWrite[StreamlineSettings]{
 - "To add a kind" in `docs/development/network-engine.md` lists the steps.
 - Use `plan` when the change depends on the loaded structure. Use `build` when it does not. `build` must return a check.
 - A `plan` that has already checked its steps returns a nil `writeCheck`.
+- Set `repeat` to save one change per request ID. `newRepeatCheck` makes it from the request ID and a function that says how two requests differ. The core then sets the event's ID.
 - `newTreeEvent` builds an event for any kind, whatever its name says.
 - A writer makes one call per structure per engine, as UC-NET-055 says.
 - `OnReplayProgress` sets a function that gets the progress of a long replay. It is optional. Set it before the first call.
@@ -2146,7 +2152,7 @@ return savePay(result) // the caller's own step
 - Send all of a period's cycles in one request. Leave `PeriodCycleCounts` empty. `max_cycles_per_period` counts the cycles in the request. Two requests can pay a member past it, with no error.
 - The worker does not check eligibility for a cycle. A member who fails the plan's eligibility rules is still paid. MLM-1271 has that.
 - `SavedCycles` refuses a board plan whose stored rows are not level with its events. Call `BoardWriter.Load`, then read again. When `Load` returns a `*RejectionPendingError`, call `Reject` first.
-- A `CycleOne` that is sent again saves an extra cycle. `SavedCycles` returns it like any other, and a request ID does not stop it. MLM-1326 has to decide what happens then, before anything pays people from these cycles.
+- A `CycleOne` that is sent again saves an extra cycle. `SavedCycles` returns it like any other, and a request ID does not stop it. MLM-1369 has the fix. It comes before anything pays people from these cycles.
 - When two plan structures link to one board plan, pay each of them with the same cycles.
 - The worker has to hold the plan. It does not have to hold the board plan.
 - `ResultFromBoardCycleEarning` turns an earning into a row that the run store saves.

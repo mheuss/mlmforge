@@ -1404,7 +1404,6 @@ func TestPostgresContainer_NewPool_TruncatesCompanyTimeZones(t *testing.T) {
 	assert.Equal(t, 0, count, "company_time_zones rows after NewPool")
 }
 
-// The seeded refund and chargeback name the order that seedOrderSQL inserts.
 const (
 	seedRefundSQL = `INSERT INTO order_refunds (shop_id, id, order_id, amount, currency, reason, refunded_at)
 		VALUES ('web', 'R-1', 'A-1', 10, 'USD', '', now())`
@@ -1490,15 +1489,15 @@ func TestMigrations_OrderRefundsHoldOnlyTheDesignedColumnsAndIndexes(t *testing.
 			COALESCE(' ' || column_default, '')
 		FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ANY($1)`), "columns")
 	assert.ElementsMatch(t, []string{
-		"order_refunds_pkey btree (shop_id, id)",
-		"order_refunds_order_key btree (shop_id, order_id, id)",
+		"order_refunds_pkey unique btree (shop_id, id)",
+		"order_refunds_order_key unique btree (shop_id, order_id, id)",
 		"order_refunds_refunded_at_idx btree (refunded_at)",
-		"order_refund_items_pkey btree (shop_id, refund_id, line_no)",
+		"order_refund_items_pkey unique btree (shop_id, refund_id, line_no)",
 		"order_refund_items_line_idx btree (shop_id, order_id, line_no)",
-		"order_chargebacks_pkey btree (shop_id, gateway_dispute_id)",
+		"order_chargebacks_pkey unique btree (shop_id, gateway_dispute_id)",
 		"order_chargebacks_charged_back_at_idx btree (charged_back_at)",
-	}, list(`SELECT indexname || ' ' || substring(indexdef FROM 'USING (.*)') FROM pg_indexes
-		WHERE schemaname = 'public' AND tablename = ANY($1)`), "indexes")
+	}, list(`SELECT indexname || CASE WHEN indexdef LIKE 'CREATE UNIQUE %' THEN ' unique ' ELSE ' ' END || substring(indexdef FROM 'USING (.*)')
+		FROM pg_indexes WHERE schemaname = 'public' AND tablename = ANY($1)`), "indexes")
 }
 
 func TestMigrations_OrderRefundsRefuseBadRows(t *testing.T) {
@@ -1575,7 +1574,7 @@ func TestMigrations_OrderRefundsRefuseBadRows(t *testing.T) {
 		{"order_refunds", map[string]string{"id": "'R-1'"}, "order_refunds_pkey"},
 		{"order_refund_items", map[string]string{"line_no": "2"}, "order_refund_items_line_fkey"},
 		{"order_refund_items", map[string]string{"refund_id": "'no such refund'"}, "order_refund_items_refund_fkey"},
-		// Line 2 is a line of A-2, and R-1 is a refund of A-1.
+		// The line exists, but on another order than the refund's.
 		{"order_refund_items", map[string]string{"order_id": "'A-2'", "line_no": "2"}, "order_refund_items_refund_fkey"},
 		{"order_chargebacks", map[string]string{"order_id": "'no such order'"}, "order_chargebacks_order_fkey"},
 		{"order_chargebacks", map[string]string{"shop_id": "'phone'"}, "order_chargebacks_order_fkey"},

@@ -201,6 +201,15 @@ func TestDetailCarriesVersionAndKind(t *testing.T) {
 		"board.json":              kindBoardCycle,
 		"board_ineligible.json":   kindBoardCycle,
 	}
+	shapes := map[string]bool{}
+	for _, name := range detailFixtures {
+		shapes[wantKinds[name]] = true
+	}
+	for _, name := range moreDetailFixtures {
+		if !shapes[wantKinds[name]] {
+			t.Fatalf("%s has kind %q, which no fixture in detailFixtures has", name, wantKinds[name])
+		}
+	}
 	seen := map[string]bool{}
 	for _, name := range allDetailFixtures() {
 		t.Run(name, func(t *testing.T) {
@@ -219,9 +228,6 @@ func TestDetailCarriesVersionAndKind(t *testing.T) {
 				t.Fatalf("kind = %q, want %q", kind, wantKinds[name])
 			}
 			if slices.Contains(moreDetailFixtures, name) {
-				if !seen[kind] {
-					t.Fatalf("kind %q has no fixture in detailFixtures", kind)
-				}
 				return
 			}
 			if seen[kind] {

@@ -719,8 +719,10 @@ Michael decided two rules on 2026-12-27. The caller of `Volume` applies them. Th
 - Nothing saves an `OrderCompleted` event yet. ADR-010 still calls for one. This is a delay. MLM-1376 tracks it. `EventStore.Append` opens its own transaction. Saving an order and its event together needs a change there first.
 - An order saved after its period was read is not in the earlier total. `saved_at` records when each order was saved. It is set before the order can be read. An order that a read missed can therefore have an earlier `saved_at` than that read. MLM-592 decides how a period closes.
 - A refunded order counts in full until MLM-1373 and MLM-950 are done.
-- Nothing can correct a saved order. No ticket covers corrections yet.
-- Nothing in the code can detect a shop that was renamed or spelled another way.
+- `mlmforge orders load` saves the orders of a file (MLM-1372). [`docs/order-file.md`](docs/order-file.md) describes the file.
+- **No real orders may be loaded until MLM-1380 is settled.** No command can correct or remove one saved order. No code enforces this limit.
+- Nothing records who ran a load or from which file. MLM-1381 covers that.
+- Nothing in the code can detect a shop that was renamed or spelled another way. `orders load` marks a shop that had no saved orders, as a hint.
 - Other Go types still name an order by its ID alone. MLM-1373 adds the shop to refunds and chargebacks. MLM-1379 covers the rest.
 - `Save` does not check that the distributor, customer, market or products exist. It does not check that the total matches the lines. An order with the wrong `UserID` gives its volume to that ID.
 - **Rolling back migration 000023 deletes every saved order.**

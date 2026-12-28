@@ -145,12 +145,15 @@ func TestOrderLoader_CountsAndNamesEachOrder(t *testing.T) {
 }
 
 func TestOrderLoader_NamesANewShopWhenItsFirstSaveFails(t *testing.T) {
-	orders := &fakeOrders{fail: map[string]error{"Save 1": errors.New("connection reset by peer")}}
+	for _, before := range []int{0, 41} {
+		orders := &fakeOrders{fail: map[string]error{"Save 2": errors.New("connection reset by peer")}}
+		file := append(shopLines(before), shopLine("Web", "2"))
 
-	load, _, err := loadFrom(t.Context(), orders, false, strings.NewReader(shopLine("Web", "1")))
+		load, _, err := loadFrom(t.Context(), orders, false, strings.NewReader(strings.Join(file, "\n")))
 
-	require.EqualError(t, err, `line 1: the order may or may not be saved, and shop "Web" had no order saved before this load: connection reset by peer`)
-	assert.Equal(t, 1, load.Unknown)
+		require.EqualError(t, err, fmt.Sprintf(`line %d: shop "Web" had no order saved before this load. The order may or may not be saved: connection reset by peer`, before+1))
+		assert.Equal(t, 1, load.Unknown)
+	}
 }
 
 func TestOrderLoader_StopsWhenASaveFails(t *testing.T) {
@@ -254,7 +257,7 @@ func TestOrderLoader_SaysWhenAShopItDoesNotListIsNew(t *testing.T) {
 				otherNew         bool
 			}{
 				{nil, 2, 42, false},
-				{[]string{shopLine("new 20", "1"), shopLine("new 21", "1")}, 4, 43, true},
+				{[]string{shopLine("new 20", "1"), shopLine("new 21", "1")}, 4, 44, true},
 			} {
 				orders := &fakeOrders{}
 				_, _, err := loadFrom(t.Context(), orders, false, strings.NewReader(strings.Join(known, "\n")))

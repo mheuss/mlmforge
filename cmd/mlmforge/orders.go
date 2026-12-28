@@ -86,7 +86,7 @@ func newOrdersLoadCmd(dbURL *string) *cobra.Command {
 	return cmd
 }
 
-// onceValue is a flag's first value and the number of times the flag was given.
+// onceValue holds the value of a flag and counts its uses. A repeat clears the value.
 type onceValue struct {
 	text string
 	uses int
@@ -95,11 +95,12 @@ type onceValue struct {
 func (v *onceValue) String() string { return v.text }
 func (v *onceValue) Type() string   { return "string" }
 
-// Set counts a repeat and returns no error. An error here breaks shell completion.
 func (v *onceValue) Set(text string) error {
-	if v.uses++; v.uses == 1 {
-		v.text = text
+	if v.uses++; v.uses > 1 {
+		text = ""
 	}
+	v.text = text
+	// An error for a repeat breaks shell completion.
 	return nil
 }
 

@@ -175,12 +175,14 @@ func TestOrdersLoad_RefusesAFileItCannotReadBeforeTheDatabase(t *testing.T) {
 
 func TestOrdersLoad_RefusesASecondFileBeforeItOpensOne(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "absent.jsonl")
-	for _, second := range []string{absent, "", "date=2026/b.jsonl", "postgres://user:secret@host/db"} {
-		stdout, stderr, err := executeRootCaptured("orders", "load", "--db-url", "postgres://x", "--file", absent, "--file", second)
+	for _, other := range []string{absent, "", "date=2026/b.jsonl", "postgres://user:secret@host/db"} {
+		for _, files := range [][2]string{{absent, other}, {other, absent}} {
+			stdout, stderr, err := executeRootCaptured("orders", "load", "--db-url", "postgres://x", "--file", files[0], "--file", files[1])
 
-		require.EqualError(t, err, "--file was given more than once", second)
-		assert.Equal(t, "Error: --file was given more than once\n", stderr)
-		assert.Empty(t, stdout)
+			require.EqualError(t, err, "--file was given more than once", files)
+			assert.Equal(t, "Error: --file was given more than once\n", stderr)
+			assert.Empty(t, stdout)
+		}
 	}
 }
 

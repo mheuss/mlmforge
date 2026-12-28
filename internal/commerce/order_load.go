@@ -93,7 +93,7 @@ func (l *OrderLoader) loadOrder(ctx context.Context, order OrderCompleted, load 
 	}
 	newShop := false
 	// Asked before the save, because the save would change the answer.
-	if load.shop(order.ShopID) == nil && !load.OtherNew {
+	if load.shop(order.ShopID) == nil {
 		has, err := l.Orders.HasOrders(ctx, order.ShopID)
 		if reason := refusal(err); reason != "" {
 			return name + reason, nil
@@ -111,7 +111,7 @@ func (l *OrderLoader) loadOrder(ctx context.Context, order OrderCompleted, load 
 		load.Read++
 		load.Unknown++
 		if newShop {
-			return "", fmt.Errorf("the order may or may not be saved, and shop %.200q had no order saved before this load: %w", order.ShopID, err)
+			return "", fmt.Errorf("shop %.200q had no order saved before this load. The order may or may not be saved: %w", order.ShopID, err)
 		}
 		return "", fmt.Errorf("the order may or may not be saved: %w", err)
 	}

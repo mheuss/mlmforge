@@ -123,8 +123,8 @@ func TestStreamlineSetAllowance_WarnsNextToTheAdviceToRunAgain(t *testing.T) {
 
 	require.NoError(t, r.err)
 	assert.Contains(t, r.stdout, "run the same command again with --request-id and that ID. "+
-		"Before you do, check the person's streams, and which are frozen, with mlmforge streamline show. "+
-		"A run that saved no change did not use up its request ID, so running it again can undo a change that was made since. ")
+		"Before you do, check the streams with mlmforge streamline show. It says which are frozen. "+
+		"A run that saved no change did not use up its request ID. Running it again can undo a change that was made since. ")
 }
 
 func TestReportWrite_AnEndedContextDoesNotDenyASavedEvent(t *testing.T) {

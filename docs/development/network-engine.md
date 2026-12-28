@@ -1536,7 +1536,7 @@ A frozen stream is withheld only from its owner. The owner cannot recruit into i
 - Replay applies the steps. It reads neither the policy nor the request. An old streamline therefore does not change when the rules do.
 - `changed_at` in a `streamline.changed` payload is when the change takes effect. For a join that is its enrollment time. That time can be in the past. The event's own timestamp says when it was saved.
 - A refused join is saved only when its code is `sponsor_not_in_streamline`. It goes on the `streamline_refusal-<id>` stream as a `streamline.join_refused` event. That event's ID is the request ID. A retry with the same ID saves it once.
-- Two joins can be sent with one request ID, and both can be refused with that code. Only the first refusal is saved. `Join` then compares the person and the sponsor. It does not compare the stream or the enrollment time.
+- Two joins can be sent with one request ID. Both can be refused with that code. Only the first refusal is saved. `Join` then compares the person and the sponsor. It does not compare the stream or the enrollment time.
     - When the saved refusal is on the same streamline and names another person or sponsor, or cannot be read, `Join` returns `RefusalNotRecordedError` with `Stored` set.
     - When it is on another streamline, `Stored` is nil. The error then wraps `DuplicateEventIDError`.
     - A tree does not make this check (UC-NET-046).

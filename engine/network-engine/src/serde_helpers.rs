@@ -43,9 +43,8 @@ where
 /// Deserializes a map keyed by UUID strings, refusing two keys that name one UUID.
 ///
 /// Two keys name one UUID when they repeat, `{"a…": 1, "a…": 2}`, or when they
-/// spell it differently, `"aaaaaaaa-…"` and `"AAAAAAAA-…"`. A derived map keeps
-/// the last of them, so key order would pick the value. This visitor reads each
-/// entry in turn and refuses the second.
+/// spell it differently, `"aaaaaaaa-…"` and `"AAAAAAAA-…"`. This visitor reads
+/// each entry in turn and refuses the second.
 ///
 /// A JSON `null` reads as an empty map. Pair it with no `default`, so an absent
 /// field is still refused.

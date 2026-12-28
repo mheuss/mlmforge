@@ -23,6 +23,7 @@ import (
 type savedStreamline struct {
 	id     string
 	worker string
+	dsn    string
 	pool   *pgxpool.Pool
 	events platform.EventStore
 	ran    map[string]bool // the commands that were run
@@ -31,7 +32,8 @@ type savedStreamline struct {
 func newSavedStreamline(t *testing.T, number int) *savedStreamline {
 	t.Helper()
 	worker, pool := requireWorker(t), pgContainer.NewPool(t)
-	return &savedStreamline{id: testTreeID(number), worker: worker, pool: pool, events: platform.NewPostgresEventStore(pool), ran: map[string]bool{}}
+	return &savedStreamline{id: testTreeID(number), worker: worker, dsn: pgContainer.DSN, pool: pool,
+		events: platform.NewPostgresEventStore(pool), ran: map[string]bool{}}
 }
 
 // run runs one command. A command that appends is given an admin ID and a reason.
@@ -48,7 +50,7 @@ func (s *savedStreamline) run(command string, more ...string) streamlineRun {
 		args = append(args, "--plan", streamlinePlan, "--plan-structure-id", planSecondID)
 	}
 	var r streamlineRun
-	r.stdout, r.stderr, r.err = runRoot(append(args, more...)...)
+	r.stdout, r.stderr, r.err = executeRootCaptured(append(append(args, more...), "--db-url", s.dsn)...)
 	return r
 }
 
@@ -159,11 +161,47 @@ func TestStreamlineCommands_DriveASavedStreamline(t *testing.T) {
 	assert.Equal(t, rejectionRequest, requireRecordedAs(t, rejection, "streamline.reject_event", ""))
 	assert.Equal(t, streamlineRun{stdout: "loaded streamline " + s.id + " (1 people)\n"}, s.run("load"))
 
+	stored := s.rowText(t)
+	_, err := s.pool.Exec(t.Context(), `UPDATE streamlines SET next_stream_id = 9`)
+	require.NoError(t, err)
+	differs := s.run("load")
+	assert.Equal(t, 1, exitCode(differs.err))
+	assert.Contains(t, differs.stderr, "the store's is 9")
+	rebuilt := s.run("rebuild-tables")
+	require.NoError(t, rebuilt.err)
+	assert.Empty(t, rebuilt.stderr)
+	assert.Regexp(t, `^the stored rows of streamline `+s.id+` differ from the rows its events give
+streamlines: 0 missing, 0 extra, 1 different
+  stored: \{.*"next_stream_id":9,.*\}
+  events: \{.*"next_stream_id":3,.*\}
+streamline_streams: 0 missing, 0 extra, 0 different
+streamline_seats: 0 missing, 0 extra, 0 different
+streamline_members: 0 missing, 0 extra, 0 different
+replaced the stored rows of streamline `+s.id+` with the rows its events through version 7 give
+$`, rebuilt.stdout)
+	assert.Equal(t, stored, s.rowText(t))
+	assert.Equal(t, streamlineRun{stdout: "nothing differed and no row was changed; the stored rows of streamline " + s.id +
+		" match its events through version 7\n"}, s.run("rebuild-tables"))
+	assert.Len(t, s.stream(t, "streamline-"+s.id), 7)
+
 	var leaves []string
 	for _, path := range leafPaths(newStreamlineCmd(), nil) {
 		leaves = append(leaves, strings.Join(path, " "))
 	}
 	assert.ElementsMatch(t, leaves, slices.Collect(maps.Keys(s.ran)))
+}
+
+// rowText returns every row of the streamline tables as text, by table.
+func (s *savedStreamline) rowText(t *testing.T) map[string]string {
+	t.Helper()
+	rows := map[string]string{}
+	for _, table := range []string{"streamlines", "streamline_streams", "streamline_seats", "streamline_members"} {
+		var text string
+		require.NoError(t, s.pool.QueryRow(t.Context(),
+			`SELECT coalesce(string_agg(r::text, E'\n' ORDER BY r::text), '') FROM `+table+` r`).Scan(&text))
+		rows[table] = text
+	}
+	return rows
 }
 
 // saveUnusable appends an event that takes out a person who is not in the

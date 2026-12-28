@@ -25,6 +25,7 @@ type streamlineWriter interface {
 	SetAllowance(ctx context.Context, r networkengine.StreamlineAllowanceRequest) (networkengine.WriteResult, error)
 	Load(ctx context.Context, structureID string) (networkengine.LoadResult, error)
 	Reject(ctx context.Context, r networkengine.StreamlineRejectRequest) (networkengine.RejectResult, error)
+	RebuildTables(ctx context.Context, structureID string, report func([]networkengine.TableDifferences) error) (networkengine.RebuildResult, error)
 }
 
 // streamlineWriterFor builds the writer one command drives.
@@ -79,6 +80,7 @@ func newStreamlineCmdWith(open streamlineOpener, writer streamlineWriterFor) *co
 		newStreamlineRemoveCmd(resolve, open, writer),
 		newStreamlineSetAllowanceCmd(resolve, open, writer),
 		newStreamlineRejectEventCmd(resolve, open, writer),
+		newStreamlineRebuildTablesCmd(resolve, open, writer),
 	)
 	return group
 }

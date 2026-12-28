@@ -40,17 +40,27 @@ WHERE o.completed_at >= $1 AND o.completed_at < $2
 GROUP BY o.distributor_id, o.customer_id IS NOT NULL, o.order_type
 ORDER BY o.distributor_id`
 
-// Volume totals orders by distributor.
-func (s *PostgresOrders) Volume(ctx context.Context, start, end time.Time) ([]DistributorVolume, error) {
+// storedRange checks a start and an end and returns both in UTC, cut to the
+// microsecond.
+func storedRange(start, end time.Time) (time.Time, time.Time, error) {
 	start, end = start.Truncate(time.Microsecond).UTC(), end.Truncate(time.Microsecond).UTC()
 	if start.IsZero() || end.IsZero() {
-		return nil, fmt.Errorf("total volume: the start is %s and the end is %s; both have to be set", start, end)
+		return start, end, fmt.Errorf("the start is %s and the end is %s; both have to be set", start, end)
 	}
 	if err := errors.Join(checkYear("the start "+start.String(), start), checkYear("the end "+end.String(), end)); err != nil {
-		return nil, fmt.Errorf("total volume: %w", err)
+		return start, end, err
 	}
 	if !end.After(start) {
-		return nil, fmt.Errorf("total volume: the end %s is not after the start %s", end, start)
+		return start, end, fmt.Errorf("the end %s is not after the start %s", end, start)
+	}
+	return start, end, nil
+}
+
+// Volume totals orders by distributor.
+func (s *PostgresOrders) Volume(ctx context.Context, start, end time.Time) ([]DistributorVolume, error) {
+	start, end, err := storedRange(start, end)
+	if err != nil {
+		return nil, fmt.Errorf("total volume: %w", err)
 	}
 	rows, err := s.pool.Query(ctx, volumeSQL, start, end)
 	if err != nil {

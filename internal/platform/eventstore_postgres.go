@@ -18,6 +18,7 @@ const eventSelectColumns = `global_position, id, stream, type, version, payload,
 const readStreamSQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE stream = $1 AND version >= $2 ORDER BY version`
 const readStreamLimitSQL = readStreamSQL + ` LIMIT $3`
 const readLastEventSQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE stream = $1 ORDER BY version DESC LIMIT 1`
+const readEventSQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE id = $1`
 const readCategorySQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE split_part(stream, '-', 1) = $1 AND global_position > $2 ORDER BY global_position`
 const readCategoryLimitSQL = readCategorySQL + ` LIMIT $3`
 const readRangeSQL = `SELECT ` + eventSelectColumns + ` FROM events WHERE split_part(stream, '-', 1) = ANY($1) AND global_position > $2 AND global_position <= $3 ORDER BY global_position`
@@ -227,6 +228,29 @@ func (s *PostgresEventStore) ReadLastEvent(ctx context.Context, stream string) (
 	}
 
 	rows, err := s.pool.Query(ctx, readLastEventSQL, stream)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	events, err := scanEvents(rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(events) == 0 {
+		return nil, nil
+	}
+	return &events[0], nil
+}
+
+// ReadEvent returns the event with an ID, or nil when no event has that ID.
+func (s *PostgresEventStore) ReadEvent(ctx context.Context, id string) (*Event, error) {
+	canonical, err := canonicalEventID(id)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := s.pool.Query(ctx, readEventSQL, canonical)
 	if err != nil {
 		return nil, err
 	}

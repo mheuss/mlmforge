@@ -162,6 +162,10 @@ type structureWrite[S any] struct {
 	// refusal, when set, is what to record when plan or the check returns a
 	// refusal that is stored.
 	refusal refusalSource
+	// repeat, when set, finds an earlier try of the request. The write saves at
+	// most one change for the request. shape must then be the saved change's
+	// shape too.
+	repeat *repeatCheck
 }
 
 // write runs the locked part of a write.
@@ -182,6 +186,21 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 		result.ProjectionErr = c.dropUnusable(ctx, id, result.ProjectionErr)
 	}()
 
+	// Must stay under the lock and before underLock and build. Either may refuse
+	// a request that is already saved.
+	if op.repeat != nil {
+		saved, err := c.savedBefore(ctx, stream, op.repeat)
+		if isRefusal(err) {
+			return result, err
+		}
+		if err != nil {
+			return result, fmt.Errorf("%w; nothing was appended", err)
+		}
+		if saved != nil {
+			err = c.finishRepeat(ctx, op, *saved, &result)
+			return result, err
+		}
+	}
 	shape := op.shape
 	if op.underLock != nil {
 		if shape, err = op.underLock(ctx); err != nil {
@@ -226,6 +245,9 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 			return result, err
 		}
 	}
+	if op.repeat != nil {
+		event.ID = op.repeat.eventID
+	}
 	if op.beforeAppend != nil {
 		if err := op.beforeAppend(event); err != nil {
 			return result, fmt.Errorf("%w; nothing was appended", err)
@@ -235,15 +257,25 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 	if expected == 0 {
 		event.ClaimKey = structureClaimKey(op.id)
 	}
-	version, err := c.append(ctx, stream, expected, event)
+	version, err := c.append(ctx, stream, expected, event, op.repeat)
 	if err != nil {
+		if op.repeat != nil && lostRace(err) {
+			err = c.answerLostRace(ctx, op, err, &result)
+		}
 		return result, err
 	}
-	result.EventID, result.Version = event.ID, version
-	result.ProjectionErr = c.project(ctx, stream, shape, event.ID, version)
-	if result.ProjectionErr != nil {
-		result.Observed = c.observe(ctx, id)
-	} else if version-prep.snapshotVersion >= snapshotInterval {
+	projectionErr := c.project(ctx, stream, shape, event.ID, version)
+	var observed *ProjectionObservation
+	if projectionErr != nil {
+		observed = c.observe(ctx, id)
+	}
+	// Must stay after project and observe. A rejection that either one met is then
+	// already in the stream. Must stay before the snapshot.
+	saved := platform.Event{ID: event.ID, Stream: stream, Version: version}
+	if err := c.reportSaved(ctx, op.repeat, saved, projectionErr, observed, &result); err != nil {
+		return result, err
+	}
+	if projectionErr == nil && version-prep.snapshotVersion >= snapshotInterval {
 		result.Warnings = append(result.Warnings, c.maybeSnapshot(ctx, id, shape, version, prep)...)
 	}
 	return result, nil
@@ -470,8 +502,10 @@ func (c *writerCore[S, R]) catchUp(ctx context.Context, id, stream string, shape
 }
 
 // append appends one event at the expected version and returns the version it
-// landed at. An error means the event is not known to have landed.
-func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected int64, event platform.NewEvent) (int64, error) {
+// landed at. An error means the event is not known to have landed. repeat is nil
+// when the event's ID does not come from its request.
+func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected int64, event platform.NewEvent,
+	repeat *repeatCheck) (int64, error) {
 	version := expected + 1
 	appendErr := c.events.Append(ctx, stream, expected, []platform.NewEvent{event})
 	if appendErr == nil {
@@ -484,6 +518,10 @@ func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected i
 	var taken *platform.ClaimTakenError
 	if errors.As(appendErr, &taken) {
 		return 0, refusedAs(RefusalStructureIDInUse, fmt.Errorf("append to stream %s was refused: %w; nothing was appended", stream, appendErr))
+	}
+	var duplicate *platform.DuplicateEventIDError
+	if errors.As(appendErr, &duplicate) {
+		return 0, fmt.Errorf("append to stream %s was refused: %w; nothing was appended", stream, appendErr)
 	}
 	if errors.Is(appendErr, platform.ErrInvalidStreamName) || errors.Is(appendErr, platform.ErrEmptyAppend) ||
 		errors.Is(appendErr, platform.ErrInvalidEvent) {
@@ -502,10 +540,25 @@ func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected i
 	}
 	if len(stored) == 1 && stored[0].Version == version {
 		if sameUUID(stored[0].ID, event.ID) {
+			if repeat != nil {
+				err := repeat.requireSame(stored[0])
+				if isRefusal(err) {
+					return 0, err
+				}
+				if err != nil {
+					return 0, &AppendOutcomeUnknownError{
+						Stream: stream, Version: version, EventID: event.ID, AppendErr: appendErr, ReadErr: err,
+					}
+				}
+			}
 			return version, nil
 		}
-		return 0, fmt.Errorf("append event %s to stream %s at version %d returned: %w; a read of that version found event %s, so event %s was not appended",
-			event.ID, stream, version, appendErr, stored[0].ID, event.ID)
+		if repeat != nil {
+			return 0, &versionTakenError{fmt.Errorf("append event %s to stream %s at version %d returned: %w; a read of that version found event %s",
+				event.ID, stream, version, appendErr, stored[0].ID)}
+		}
+		return 0, &versionTakenError{fmt.Errorf("append event %s to stream %s at version %d returned: %w; a read of that version found event %s, so event %s was not appended",
+			event.ID, stream, version, appendErr, stored[0].ID, event.ID)}
 	}
 	return 0, fmt.Errorf("append event %s to stream %s at version %d returned: %w; a read of that version found no event",
 		event.ID, stream, version, appendErr)

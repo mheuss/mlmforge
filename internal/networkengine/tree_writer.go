@@ -76,24 +76,25 @@ type Placement struct {
 	Slot     *int
 }
 
-// WriteResult describes one write. EventID, Version and Placed are set once the
-// append is confirmed.
+// WriteResult describes one write. Placed is set only once the append is
+// confirmed. EventID and Version are set only then, or with AlreadySaved.
 type WriteResult struct {
 	Stream        string
 	EventID       string
 	Version       int64
 	Unchanged     bool                   // nothing had to change, and nothing was appended
+	AlreadySaved  bool                   // an earlier try of the request saved the event, and nothing was appended
 	Placed        *Placement             // the place an appended node_placed records
 	CaughtUp      *CaughtUpEvent         // the stream's last event, redelivered and handled without error
-	ProjectionErr error                  // any failure after the append was confirmed
-	Observed      *ProjectionObservation // the projected version, re-read after a projection error
+	ProjectionErr error                  // why the store may not be level with EventID
+	Observed      *ProjectionObservation // the projected version, read when ProjectionErr is set
 	Refusal       *RecordedRefusal       // where the write's refusal is stored, when it was recorded
 	Warnings      []string               // what the write observed and carried on past, in order
 	ReleaseErr    error                  // the unlock failed
 }
 
-// ProjectionObservation is the tree's projected version, read after a
-// projection error.
+// ProjectionObservation is what a read of a structure's projected version
+// returned.
 type ProjectionObservation struct {
 	Version int64
 	Found   bool

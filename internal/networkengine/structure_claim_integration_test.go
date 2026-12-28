@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -16,29 +17,38 @@ import (
 type structureCreator struct {
 	kind   string
 	stream func(id string) string
-	create func(t *testing.T, it *writerIntegration, events platform.EventStore, id string) (WriteResult, error)
-	// requireRepeat checks the answer to a second create of the same structure.
-	requireRepeat func(t *testing.T, err error)
+	create func(t *testing.T, it *writerIntegration, events platform.EventStore, id string, actor Actor) (WriteResult, error)
+	// requireRepeat checks the answer to a create that is sent again after it was saved.
+	requireRepeat func(t *testing.T, res WriteResult, err error)
 }
 
 func structureCreators() []structureCreator {
 	ctx := context.Background()
 	return []structureCreator{
-		{"tree", TreeStreamName, func(t *testing.T, it *writerIntegration, events platform.EventStore, id string) (WriteResult, error) {
+		{"tree", TreeStreamName, func(t *testing.T, it *writerIntegration, events platform.EventStore, id string, actor Actor) (WriteResult, error) {
 			return NewTreeWriter(events, it.store, it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn)).AddRoot(ctx, AddRootRequest{
-				Actor: testActor, Reason: testReason, TreeID: id, UserID: testUserUUID(1), SponsorID: testUserUUID(1),
+				Actor: actor, Reason: testReason, TreeID: id, UserID: testUserUUID(1), SponsorID: testUserUUID(1),
 				TreeType: treeTypeUnilevel, EnrolledAt: writeTime})
-		}, func(t *testing.T, err error) { requireStepRefusal(t, err, engineCodeRootAlreadyExists) }},
-		{"streamline", StreamlineStreamName, func(t *testing.T, it *writerIntegration, events platform.EventStore, id string) (WriteResult, error) {
+		}, func(t *testing.T, res WriteResult, err error) {
+			requireStepRefusal(t, err, engineCodeRootAlreadyExists)
+			assert.Empty(t, res.EventID)
+		}},
+		{"streamline", StreamlineStreamName, func(t *testing.T, it *writerIntegration, events platform.EventStore, id string, actor Actor) (WriteResult, error) {
 			r := createStreamline(streamlineSettings())
-			r.StructureID = id
+			r.StructureID, r.Actor = id, actor
 			return NewStreamlineWriter(events, NewPostgresStreamlineStore(it.pool), it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn)).Create(ctx, r)
-		}, func(t *testing.T, err error) { requireCode(t, err, RefusalStreamlineAlreadyExists) }},
-		{"board plan", BoardStreamName, func(t *testing.T, it *writerIntegration, events platform.EventStore, id string) (WriteResult, error) {
+		}, func(t *testing.T, res WriteResult, err error) {
+			requireWritten(t, res, err)
+			assert.True(t, res.AlreadySaved)
+		}},
+		{"board plan", BoardStreamName, func(t *testing.T, it *writerIntegration, events platform.EventStore, id string, actor Actor) (WriteResult, error) {
 			r := createBoards(t, bottomBoards(), boardShape{2, 1})
-			r.StructureID = id
+			r.StructureID, r.Actor = id, actor
 			return NewBoardWriter(events, NewPostgresBoardStore(it.pool), it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn)).Create(ctx, r)
-		}, func(t *testing.T, err error) { requireCode(t, err, RefusalBoardPlanAlreadyExists) }},
+		}, func(t *testing.T, res WriteResult, err error) {
+			requireCode(t, err, RefusalBoardPlanAlreadyExists)
+			assert.Empty(t, res.EventID)
+		}},
 	}
 }
 
@@ -75,10 +85,10 @@ func TestCreates_OnlyOneOfTwoGetsAnIDWhenTheFirstLosesItsLock(t *testing.T) {
 				var savedErr error
 				events := &interruptedEvents{EventStore: it.events, before: func() {
 					terminateTreeLockHolder(t, it.pool)
-					saved, savedErr = fast.create(t, it, it.events, savedTree)
+					saved, savedErr = fast.create(t, it, it.events, savedTree, asking())
 				}}
 
-				lost, err := slow.create(t, it, events, strings.ToUpper(savedTree))
+				lost, err := slow.create(t, it, events, strings.ToUpper(savedTree), asking())
 
 				requireWritten(t, saved, savedErr)
 				require.Empty(t, lost.EventID)
@@ -128,16 +138,29 @@ func TestCreates_AnswerARepeatAfterALostReply(t *testing.T) {
 			it := newWriterIntegration(t)
 			it.addUnilevelRoot(t, writerTree, testUserUUID(1))
 
-			_, err := c.create(t, it, &lostReplyEvents{EventStore: it.events, readErr: errors.New("read timed out")}, savedTree)
+			_, err := c.create(t, it, &lostReplyEvents{EventStore: it.events, readErr: errors.New("read timed out")}, savedTree, testActor)
 
 			var unknown *AppendOutcomeUnknownError
 			require.ErrorAs(t, err, &unknown)
-			repeat, err := c.create(t, it, it.events, savedTree)
-			c.requireRepeat(t, err)
-			assert.Empty(t, repeat.EventID)
+			repeat, err := c.create(t, it, it.events, savedTree, testActor)
+			c.requireRepeat(t, repeat, err)
 			stored := streamEvents(t, it.events, c.stream(savedTree))
 			require.Len(t, stored, 1)
 			assert.Equal(t, unknown.EventID, stored[0].ID)
+		})
+	}
+}
+
+func TestCreates_OnlyAStreamlinesEventIDComesFromTheRequest(t *testing.T) {
+	for _, c := range structureCreators() {
+		t.Run(c.kind, func(t *testing.T) {
+			it := newWriterIntegration(t)
+			it.addUnilevelRoot(t, writerTree, testUserUUID(1))
+
+			res, err := c.create(t, it, it.events, savedTree, testActor)
+
+			requireWritten(t, res, err)
+			assert.Equal(t, c.kind == "streamline", res.EventID == requestEventID(uuid.MustParse(testActor.RequestID)))
 		})
 	}
 }
@@ -148,7 +171,7 @@ func TestCreates_ConfirmALostReplyByReadingTheStream(t *testing.T) {
 			it := newWriterIntegration(t)
 			it.addUnilevelRoot(t, writerTree, testUserUUID(1))
 
-			res, err := c.create(t, it, &lostReplyEvents{EventStore: it.events}, savedTree)
+			res, err := c.create(t, it, &lostReplyEvents{EventStore: it.events}, savedTree, testActor)
 
 			requireWritten(t, res, err)
 			assert.Equal(t, res.EventID, lastEvent(t, it.events, c.stream(savedTree)).ID)

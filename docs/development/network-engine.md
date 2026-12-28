@@ -1260,7 +1260,7 @@ Otherwise another write can place the person first. The refusal would then land 
 
 The read after a failed save loads every event on the tree's refusal stream, while the tree lock is held. A second refusal of one request takes the same path. If the stream is long enough, the read reaches its 5 second limit. The caller then gets `RefusalNotRecordedError`. That error says it is unknown whether the refusal was recorded. The commands exit 4. The refusal may be stored.
 
-Nobody has measured how many refusals that takes. The fix would be a lookup by event ID. That would change `EventStore`.
+Nobody has measured how many refusals that takes. The fix would be to look the event up by ID with `EventStore.ReadEvent`. The writer does not do that yet.
 
 ### Notices for other contexts
 
@@ -1340,14 +1340,16 @@ These carry no code.
 
 ### Three outcomes for an append
 
-`Append` can commit and still return an error. On any append error other than a concurrency conflict or a validation refusal, the writer reads the version it tried. The read runs on a context detached from the caller's. What it finds decides the outcome:
+`Append` can commit and still return an error. Four kinds of append error mean the store refused the event. They are a concurrency conflict, a taken claim, a duplicate event ID and a validation refusal. On any other append error, the writer reads the version it tried. The read runs on a context detached from the caller's. What it finds decides the outcome:
 
-- Its own event: appended.
-- Another event: not appended.
+- Its own event: appended. With a `repeat`, another try of the same request may have saved that event instead. The write cannot tell. It reports the event as its own save. It also checks that the event holds the same request. An event that another request saved is refused with `request_id_reused`. If the two cannot be compared, the outcome is unknown.
+- Another event: not appended at that version. A write with a `repeat` then looks for its event by ID. Another try may have saved it at a later version. So its error does not say that the write's own event was not appended.
 - No event: treated as not appended. The error states only what the read found. A caller cancelled during COMMIT can see the commit fail while the server finishes it. The read may run before the commit is visible. Such an event shows up as the stream's last event. The next write or `tree load` redelivers it. When that event is a rejection, the write or load is refused instead, with `RejectionPendingError`.
 - The read fails: unknown. The CLI exits 1.
 
-A confirmed append is a success even when projection fails. A projection error does not show the store is behind. So the writer reads the tree's projected version on a detached context and reports it as `Observed`. The CLI exits by what it saw:
+A write with a `repeat` also looks for its event by ID after a concurrency conflict or a duplicate event ID. "Saving a streamline" says how it answers.
+
+A confirmed append is a success even when projection fails. The exception is a write with a `repeat` whose event was rejected, or could not be checked for a rejection. "Saving a streamline" has that. A projection error does not show the store is behind. So the writer reads the tree's projected version on a detached context and reports it as `Observed`. The CLI exits by what it saw:
 
 - At or past the appended version, it exits 0 and states the version. The exception is a removal whose projection returned `RemovalMismatchError`. It exits 3 and states how many of the event's users the tombstone matched (HEU-1049).
 - Exactly one below, it exits 3, states what it saw, and says the next write or `tree load` redelivers the event. An appended version 1 with no projection row is one below.
@@ -1357,11 +1359,12 @@ A confirmed append is a success even when projection fails. A projection error d
 What `WriteResult` carries:
 
 - `Stream`, set on every path that reaches the lock.
-- `EventID` and `Version`, set once the append is confirmed.
+- `EventID` and `Version`, set once the append is confirmed, or when the write answers with an earlier try's event. A write that returns an error sets neither.
+- `AlreadySaved`, set when an earlier try of the same request saved the change. This write appended nothing. `EventID` and `Version` are the earlier event's. Only a write with a `repeat` sets it.
 - `Placed`, the parent and slot an appended `node_placed` records, set once the append is confirmed. It is nil for every other event. The slot is nil in a unilevel tree. `tree place` and `tree place-from-tank` print it (MLM-1283).
-- `CaughtUp`, the redelivered last event.
-- `ProjectionErr`, any failure after the append was confirmed.
-- `Observed`, the projected version read after a projection error, or the read's error.
+- `CaughtUp`, the redelivered last event. It can be set when the write returns an error. After `request_rejected`, it can name the rejected event itself. The tables may then still hold that change. MLM-1377 covers this.
+- `ProjectionErr`, why the tables may not be level with `EventID`. It is a projection failure after the append was confirmed. With `AlreadySaved`, it says that the tables could not be brought level, or were not seen level.
+- `Observed`, the projected version that was read, or the read's error. It is set with `ProjectionErr`.
 - `Refusal`, the stream and event ID of a refusal confirmed as stored.
 - `Warnings`, what the write observed and carried on past, in order: load fallbacks and snapshot outcomes.
 - `ReleaseErr`, set on every path after the lock is taken, including when the write returns an error.
@@ -1377,6 +1380,7 @@ What `WriteResult` carries:
 | Replays the stream and skips rejected events. Reports the progress of a long replay | The event types it knows, and each one's engine call |
 | Redelivers a saved event, appends, and projects | The projection of one event |
 | Claims the structure's ID with its first event | Nothing |
+| Answers a request that was saved before, for a write with a `repeat` | How two requests differ |
 | Takes a snapshot every 1,000 events | The type a snapshot records |
 | Stores a refusal | `refusalToStore` and the refusal's stream. `refusalToStore` reads the code and message out of the error. A write whose refusals are stored brings its own refusal event, through `refusalSource` |
 | Rejects a stuck event | The types that can be rejected, and which errors show an event cannot apply |
@@ -1387,7 +1391,7 @@ To add a kind:
 2. Write its `kindFacts`, its `structureKind` and its `replayKind`. Its `replay` passes `report` on to `replayEvents`. Test that a slow replay of the kind reports its progress.
 3. Decide what a snapshot with no active rows means. A tree refuses one in `compareRestored`, because a snapshot holds a root. A streamline accepts one, because everyone can leave it. A board plan accepts one too. It then has one or more empty boards.
 4. Let both snapshot stores take its type. The Postgres table has a check on `tree_type`. The memory store reads `snapshotTypes`. The shared snapshot suite stores one snapshot of each type. Add the new type there too.
-5. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`.
+5. Write its public writer. It parses requests, chooses the shape and calls `write`, `load` and `reject`. A write whose refusals are stored also passes a `refusalSource`. A write that saves one change per request ID passes a `repeat`, from `newRepeatCheck`.
 6. Make its `project` refuse a rejection of a type that cannot be rejected. Replay refuses one. When `reject` resumes a rejection already in the stream, only `project` checks the type.
 7. Refuse an ID that another kind already uses. Each kind's create checks the other kinds' streams under the lock, with `refuseIDInUse`. Add the new kind's stream to that check in `TreeWriter.AddRoot`, `StreamlineWriter.Create` and `BoardWriter.Create`. A snapshot and a lock are found by ID alone. Two kinds with one ID would share them. The core also claims the ID with the structure's first event. The event store refuses an ID that another stream has claimed. That covers a writer that lost its lock after the check. A new kind gets it with no code. Add its stream prefix to the two queries under MLM-1346 in ADR-021. Migration 000022 claims only trees, streamlines and board plans. If it is ever rolled back and applied again, run the second query to find the new kind's missing claims.
 8. Decide what notices its events give. `NoticeReader` returns an error for a type it does not know.
@@ -1496,6 +1500,31 @@ A frozen stream is withheld only from its owner. The owner cannot recruit into i
 - A step's time must be in the years 0 to 9999. An event with any other step time is refused when it is read. `Reject` can clear it.
 - The engine applies a change before the tables do. The tables then get it on a context that outlives the caller's.
 
+One request ID saves at most one change (MLM-1326). This covers `Create`, `Join`, `Remove` and `SetAllowance`.
+
+- The event's ID comes from the request ID, through `requestEventID`. ADR-029 has the rule.
+- **That rule can never change.**
+- The write looks for that event under the lock, before it plans anything. When the event is there, the write appends nothing and sets `AlreadySaved`. If the tables are behind that event, it tries to bring them level. A failure there goes in `ProjectionErr`. That failure alone is not returned as an error, because the event is saved.
+- It compares the saved request with this one. It compares the operation, the person, the sponsor, the stream and the total. For a create it compares the settings. It compares the enrollment time only when this request names one. It does not compare the reason or who asked.
+- A difference is refused with `request_id_reused`. So is an ID that saved an event on another stream.
+- A request whose event was rejected is refused with `request_rejected`.
+- Another write can save the event after this one looked for it. That happens when this write lost its lock, or when the other names another streamline. The append is then refused, or its reply is lost and another event holds the version. The write looks for the event by ID and answers from it. It applies nothing, because it may no longer hold the lock. When no event has the ID, it returns the append's error.
+- Another writer can reject the event while this write runs, if this write lost its lock. So the write looks for a rejection once more before it reports a save. It reads the event after the saved one. A new save does this after its projection. A repeat does it after its last read of the tables.
+- When that event is a rejection, the write is refused with `request_rejected`. The read can fail, or the rejection can name another event. The error then says that the event was saved. It also says that whether the event was rejected is unknown. With either error, `EventID`, `Version`, `AlreadySaved`, `ProjectionErr` and `Observed` are empty. The error's text has the event ID, the version and any projection error. A write that is refused here takes no snapshot.
+- `Join`, `Remove` and `SetAllowance` look the streamline up before the check. A used request ID on a streamline that does not exist is refused with `streamline_not_found`, not `request_id_reused`. Nothing is saved.
+- A version 5 UUID is refused as a request ID. It looks like an event ID, such as one copied from a result.
+- `Reject` has no repeat check. Its `EventID` already names what it rejects.
+
+The check does not cover these:
+
+- A change saved before the check existed. Its event has a random ID, so a repeat runs again.
+- A request ID that saved no change. The request runs again when it is sent again. Its first try may have been refused, found nothing to change, or failed before it saved.
+- A join that named an enrollment time and is sent again without one. It counts as the same request. The first time stays.
+- A write that loses its lock after it looked for the event and before it plans. Another try can save the request in that gap. The first try can then be refused, for example because the person is already seated. Nothing is saved twice. The same request sent again gets the right answer.
+- A `SetAllowance` that loses its lock in the same gap. When another try saved the total, this one finds nothing to change. It returns `Unchanged` with no error and no `EventID`. The total is as asked. The same request sent again returns the event.
+- A rejection saved after a write's last check for one. The write can still answer that the change was saved. It can also store a snapshot that holds the rejected change. No load succeeds on a snapshot of a rejected event. The same request sent again is refused with `request_rejected`.
+- A write that loses both its lock and its append's reply. Another try can save the request before the write reads the version it tried. Both tries then report the save as their own. Neither sets `AlreadySaved`. The first one also projects the event without the lock. MLM-1377 has what a late projection can do to the tables.
+
 Four tables hold what a streamline looks like now: `streamlines`, `streamline_streams`, `streamline_seats` and `streamline_members` (migration 000020).
 
 - A seat or a member who leaves keeps their row, with `left_version` set. A closed stream keeps its row, with `closed_version` set.
@@ -1597,7 +1626,7 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 - **Send the `Distributors` of the run's own period.** The worker applies the plan's commission eligibility rules to each cycled member. A member who fails one is paid 0, and `FailedEligibilityRules` names the rules. The cycle still counts toward `max_cycles_per_period`. Every cycled member needs an entry, including one who left the board or the company. A missing member refuses the whole request. So does a negative `personal_volume` in any entry, or two keys that name one member.
 - The read refuses an end that is later than the writer's clock, with the code `period_not_ended`. It reads the clock under the lock and to the second. Changes read it the same way. A later change can still fall inside a period already read. A clock that steps back can cause this. So can two machines whose clocks differ, or a change that loses its lock while it is being saved. The read cannot see a change that lost its lock. MLM-592 has the follow-up.
 - The read does not wait for the payout lag. The caller has to.
-- A `CycleOne` that is sent again cycles the next full board. `SavedCycles` returns that extra cycle like any other, and a request ID does not stop it. MLM-1326 has the decision about a change that is sent again. It comes before anything pays people from these cycles.
+- A `CycleOne` that is sent again cycles the next full board. `SavedCycles` returns that extra cycle like any other, and a request ID does not stop it. MLM-1369 has the fix. It comes before anything pays people from these cycles.
 - The worker does not need to hold the board plan. A cycle can be paid after its board is gone.
 - Two plan structures can link to one saved board plan. Each pays its own rate for the same cycles.
 

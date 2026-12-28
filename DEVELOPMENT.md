@@ -619,6 +619,17 @@ Until that row is gone, no other kind of structure can use the ID. Find the row 
 
 **Status:** Accepted
 
+Amended 2026-12-27 by MLM-1326: one request ID saves at most one change. Michael decided this on 2026-12-27. For a streamline, it replaces the rules below about a repeated write.
+
+- A change's event ID is worked out from its request ID. It is a version 5 UUID. The namespace is `6d1f3c52-8a0e-4b7d-9c35-2e7a41f0b986`. The name is the request ID as lowercase text with hyphens.
+- **The namespace and the form of the name can never change.** With another one, a saved request looks new. A repeat of it can then be saved again.
+- **The caller saves the request ID before the first try. It uses the same ID on every retry.** A retry with another ID is a new change.
+- A repeat gets the first answer. It saves nothing. If the first try's change was saved and not applied, the repeat tries to apply it. A repeat that ran at the same moment as the first try can leave that to the next write or load.
+- The same ID on a request that asks for something else is refused with `request_id_reused`. If the change was rejected with `Reject`, a repeat is refused with `request_rejected`. A new try needs a new request ID.
+- An ID that saved no change can be used again. The request then runs again. The first try may have been refused, found nothing to change, or failed before it saved.
+- `StreamlineWriter` does this now. A repeated tree change still runs again. MLM-1370 has that. So does a repeated board plan change. It can cycle a second board. MLM-1369 has that.
+- The version check below is still planned.
+
 **Context:** The only way to change a tree is to run `mlmforge tree` on a machine that can reach the database. No login exists. So an API could not tell who is calling (MLM-1303). The tree writer returned some refusals as plain text. A program could not tell them apart (MLM-1317).
 
 **Decision:** Michael decided these on 2026-12-22.

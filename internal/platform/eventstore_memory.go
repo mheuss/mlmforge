@@ -273,7 +273,7 @@ type MemoryEventStore struct {
 	mu      sync.RWMutex
 	streams map[string][]Event
 	global  []Event
-	ids     map[string]struct{}
+	ids     map[string]int    // each event's index in global
 	claims  map[string]string // the stream that holds each claim key
 }
 
@@ -281,7 +281,7 @@ type MemoryEventStore struct {
 func NewMemoryEventStore() *MemoryEventStore {
 	return &MemoryEventStore{
 		streams: make(map[string][]Event),
-		ids:     make(map[string]struct{}),
+		ids:     make(map[string]int),
 		claims:  make(map[string]string),
 	}
 }
@@ -358,8 +358,8 @@ func (m *MemoryEventStore) Append(ctx context.Context, stream string, expectedVe
 			Timestamp:      now,
 		}
 		m.streams[stream] = append(m.streams[stream], evt)
+		m.ids[ids[i]] = len(m.global)
 		m.global = append(m.global, evt)
-		m.ids[ids[i]] = struct{}{}
 	}
 
 	return nil
@@ -415,6 +415,29 @@ func (m *MemoryEventStore) ReadLastEvent(ctx context.Context, stream string) (*E
 	last.Payload = bytes.Clone(last.Payload)
 	last.Metadata = bytes.Clone(last.Metadata)
 	return &last, nil
+}
+
+// ReadEvent returns the event with an ID, or nil when no event has that ID.
+func (m *MemoryEventStore) ReadEvent(ctx context.Context, id string) (*Event, error) {
+	canonical, err := canonicalEventID(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	i, ok := m.ids[canonical]
+	if !ok {
+		return nil, nil
+	}
+	event := m.global[i]
+	event.Payload = bytes.Clone(event.Payload)
+	event.Metadata = bytes.Clone(event.Metadata)
+	return &event, nil
 }
 
 // ReadCategory returns events across all streams matching a category prefix.

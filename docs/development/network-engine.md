@@ -424,7 +424,7 @@ A change set is a list of `seat`, `unseat`, `split` and `dissolve` steps. The en
 
 Each cycle names what happened to the cycled member in `cycled_member_outcome`. `reentered` means they took a seat on `re_entry_board`. `finished` means re-entry is off and they left. `re_entry_board` is set only for `reentered`. `waiting` means they were not seated again and are not finished. No Go rule produces it.
 
-`board_calculate_commissions` pays a list of cycles. It reads the loaded plan and not the boards. It applies the plan's commission eligibility rules to each cycled member, using `distributors`. It requires `cycled_member_outcome` on every cycle. It also requires `structure_id`, the saved structure that made the cycle. When any cycle's `structure_id` is not the request's `structure`, it pays nothing. In Go, `SavedBoardCycle` holds both fields. `CycleEventDTO` rejects an unknown outcome.
+`board_calculate_commissions` pays a list of cycles. It reads the loaded plan and not the boards. It applies the plan's commission eligibility rules to each cycled member, using `distributors`. It requires `cycled_member_outcome` on every cycle. It also requires `structure_id`, the saved structure that made the cycle. When any cycle's `structure_id` is not the request's `structure`, the worker refuses the request with `CYCLE_STRUCTURE_MISMATCH`. In Go, `SavedBoardCycle` holds both fields. `CycleEventDTO` rejects an unknown outcome.
 
 All tree-layer types must remain serde-serializable. That includes BoardSet. See design-rationale 023.
 

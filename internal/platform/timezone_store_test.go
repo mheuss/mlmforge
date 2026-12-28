@@ -116,11 +116,16 @@ func TestTimeZoneStore_SetRecordsWhoAskedAndLoadReadsItBack(t *testing.T) {
 	s.now = func() time.Time { return zoneTime.Add(1999 * time.Nanosecond) }
 	req := zoneRequest(t, "America/Denver", "")
 	req.Reason = " launch \n"
+	req.Actor.ID = "{0000000A-0000-0000-0000-000000000001}"
+	req.Actor.RequestID = "0000000B-0000-0000-0000-000000000001"
+	req.Actor.Verified = true
+	actor := zoneActor
+	actor.Verified = true
 
 	result, err := s.Set(t.Context(), req)
 
 	require.NoError(t, err)
-	want := TimeZoneRecord{ID: 1, Change: req.Change, Actor: zoneActor, Reason: "launch", RecordedAt: zoneTime.Add(time.Microsecond)}
+	want := TimeZoneRecord{ID: 1, Change: req.Change, Actor: actor, Reason: "launch", RecordedAt: zoneTime.Add(time.Microsecond)}
 	assert.True(t, result.Saved)
 	assert.Equal(t, want, result.Record)
 	assert.Empty(t, result.Replaced)
@@ -131,6 +136,35 @@ func TestTimeZoneStore_SetRecordsWhoAskedAndLoadReadsItBack(t *testing.T) {
 	zones, err := s.Load(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "2026-12-28T07:00:00Z", zones.Start(zones.DateOf(zoneTime)).UTC().Format(time.RFC3339))
+}
+
+func TestTimeZoneStore_ADateReadsBackAsItWasSet(t *testing.T) {
+	s, _ := newZoneStore(t)
+	setZone(t, s, "America/Denver", "")
+	req := zoneRequest(t, "Asia/Tokyo", "2027-03-01")
+	_, err := s.Set(t.Context(), req)
+	require.NoError(t, err)
+	far := zoneRequest(t, "UTC", "")
+	far.Change.From, err = period.NewDate(20270, time.March, 1)
+	require.NoError(t, err)
+	_, err = s.Set(t.Context(), far)
+	require.NoError(t, err)
+	cfg, err := pgxpool.ParseConfig(pgContainer.DSN)
+	require.NoError(t, err)
+	cfg.ConnConfig.RuntimeParams["datestyle"] = "German"
+	german, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(german.Close)
+
+	for name, pool := range map[string]*pgxpool.Pool{"ISO": s.pool, "German": german} {
+		t.Run("DateStyle "+name, func(t *testing.T) {
+			records, err := NewTimeZoneStore(pool).History(t.Context())
+			require.NoError(t, err)
+			require.Len(t, records, 3)
+			assert.Equal(t, req.Change, records[1].Change)
+			assert.Equal(t, far.Change, records[2].Change)
+		})
+	}
 }
 
 func TestTimeZoneStore_AReplacementNamesEachPendingChangeItReplaced(t *testing.T) {

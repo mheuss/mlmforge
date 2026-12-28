@@ -75,7 +75,7 @@ func NewTimeZoneStore(pool *pgxpool.Pool) *TimeZoneStore {
 }
 
 const (
-	timeZoneHistorySQL = `SELECT id, zone, COALESCE(from_date::text, ''), recorded_at,
+	timeZoneHistorySQL = `SELECT id, zone, from_date, recorded_at,
 		actor_type, actor_id, actor_verified, permission, request_id, reason
 		FROM company_time_zones ORDER BY id`
 
@@ -232,16 +232,16 @@ func readTimeZones(ctx context.Context, db interface {
 
 func scanTimeZone(row pgx.CollectableRow) (TimeZoneRecord, error) {
 	var r TimeZoneRecord
-	var from string
+	var from *time.Time
 	if err := row.Scan(&r.ID, &r.Change.Zone, &from, &r.RecordedAt,
 		&r.Actor.Type, &r.Actor.ID, &r.Actor.Verified, &r.Actor.Permission, &r.Actor.RequestID, &r.Reason); err != nil {
 		return TimeZoneRecord{}, err
 	}
 	r.RecordedAt = r.RecordedAt.UTC()
-	if from == "" {
+	if from == nil {
 		return r, nil
 	}
-	date, err := period.ParseDate(from)
+	date, err := period.NewDate(from.Date())
 	if err != nil {
 		return TimeZoneRecord{}, fmt.Errorf("change %d: %w", r.ID, err)
 	}

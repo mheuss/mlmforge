@@ -1221,3 +1221,154 @@ func TestPostgresContainer_NewPool_TruncatesEventClaims(t *testing.T) {
 
 	assert.Empty(t, eventClaims(t, migrationContainer.NewPool(t)))
 }
+
+const (
+	seedOrderSQL = `INSERT INTO orders (shop_id, id, distributor_id, market_id, order_type, currency, total, completed_at)
+		VALUES ('web', 'A-1', gen_random_uuid(), 'us', 'store', 'USD', 10, now())`
+	seedOrderItemSQL = `INSERT INTO order_items (shop_id, order_id, line_no, product_id, quantity, unit_price, unit_cv)
+		VALUES ('web', 'A-1', 1, 'p1', 1, 10, 5)`
+)
+
+func TestMigrations_OrdersDownUpWithRowsInBothTables(t *testing.T) {
+	m := migrateShared(t)
+	ctx := context.Background()
+	pool := migrationContainer.NewPool(t)
+	for _, sql := range []string{seedOrderSQL, seedOrderItemSQL} {
+		_, err := pool.Exec(ctx, sql)
+		require.NoError(t, err)
+	}
+	tables := func() []bool {
+		var present []bool
+		for _, name := range []string{"orders", "order_items"} {
+			present = append(present, sharedRowExists(t, `SELECT 1 FROM information_schema.tables
+				WHERE table_schema = 'public' AND table_name = $1`, name))
+		}
+		return present
+	}
+
+	require.Equal(t, []bool{true, true}, tables(), "tables present at head")
+	require.NoError(t, m.Migrate(22), "migrate down to version 22 (drops 000023)")
+	require.Equal(t, []bool{false, false}, tables(), "tables present after migrating down to 22")
+	require.NoError(t, m.Migrate(23), "migrate back up to version 23")
+	require.Equal(t, []bool{true, true}, tables(), "tables present after migrating up to 23")
+}
+
+func TestPostgresContainer_NewPool_TruncatesOrders(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	seedPool := migrationContainer.NewPool(t)
+	for _, sql := range []string{seedOrderSQL, seedOrderItemSQL} {
+		_, err := seedPool.Exec(ctx, sql)
+		require.NoError(t, err)
+	}
+
+	freshPool := migrationContainer.NewPool(t)
+
+	for _, table := range []string{"orders", "order_items"} {
+		var count int
+		require.NoError(t, freshPool.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count))
+		assert.Equal(t, 0, count, "%s rows after NewPool", table)
+	}
+}
+
+func TestMigrations_OrdersHoldOnlyTheDesignedColumns(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	rows, err := migrationContainer.NewPool(t).Query(context.Background(), `SELECT table_name || '.' || column_name ||
+			CASE is_nullable WHEN 'YES' THEN ' null' ELSE '' END
+		FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name IN ('orders', 'order_items')`)
+	require.NoError(t, err)
+	columns, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{
+		"orders.shop_id", "orders.id", "orders.distributor_id", "orders.customer_id null", "orders.market_id", "orders.order_type",
+		"orders.currency", "orders.total", "orders.completed_at", "orders.saved_at",
+		"order_items.shop_id", "order_items.order_id", "order_items.line_no", "order_items.product_id", "order_items.quantity",
+		"order_items.unit_price", "order_items.unit_cv",
+	}, columns)
+	assert.True(t, sharedRowExists(t, `SELECT 1 FROM information_schema.columns
+		WHERE table_name = 'orders' AND column_name = 'saved_at' AND column_default = $1`, "clock_timestamp()"), "saved_at defaults to clock_timestamp()")
+}
+
+func TestMigrations_OrdersRefuseBadRows(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := migrationContainer.NewPool(t)
+	const (
+		zero = "'00000000-0000-0000-0000-000000000000'"
+		one  = "'11111111-1111-4111-8111-111111111111'"
+		two  = "'22222222-2222-4222-8222-222222222222'"
+		long = "repeat('x', 201)"
+	)
+	_, err := pool.Exec(ctx, seedOrderSQL)
+	require.NoError(t, err)
+	next := 0
+	insert := func(table string, changes map[string]string) error {
+		next++
+		row := map[string]string{"shop_id": "'web'", "id": fmt.Sprintf("'B-%d'", next), "distributor_id": one, "customer_id": "NULL", "market_id": "'us'",
+			"order_type": "'store'", "currency": "'USD'", "total": "10", "completed_at": "now()"}
+		if table == "order_items" {
+			row = map[string]string{"shop_id": "'web'", "order_id": "'A-1'", "line_no": fmt.Sprint(next), "product_id": "'p1'", "quantity": "1",
+				"unit_price": "10", "unit_cv": "5"}
+		}
+		maps.Copy(row, changes)
+		names := slices.Sorted(maps.Keys(row))
+		values := make([]string, len(names))
+		for i, name := range names {
+			values[i] = row[name]
+		}
+		_, err := pool.Exec(ctx, "INSERT INTO "+table+" ("+strings.Join(names, ", ")+") VALUES ("+strings.Join(values, ", ")+")")
+		return err
+	}
+	badAmounts := []string{"-0.01", "1000000000000000", "0.00000000001", "'NaN'", "'Infinity'", "'-Infinity'"}
+	refused := map[string]struct {
+		table, column string
+		values        []string
+	}{
+		"orders_shop_id_length":              {"orders", "shop_id", []string{"''", long}},
+		"orders_id_length":                   {"orders", "id", []string{"''", long}},
+		"orders_distributor_id_not_zero":     {"orders", "distributor_id", []string{zero}},
+		"orders_customer_id_not_zero":        {"orders", "customer_id", []string{zero}},
+		"orders_customer_is_not_distributor": {"orders", "customer_id", []string{one}},
+		"orders_market_id_length":            {"orders", "market_id", []string{"''", long}},
+		"orders_known_type":                  {"orders", "order_type", []string{"''", "'Store'"}},
+		"orders_total_in_range":              {"orders", "total", badAmounts},
+		"order_items_line_no_positive":       {"order_items", "line_no", []string{"0"}},
+		"order_items_product_id_length":      {"order_items", "product_id", []string{"''", long}},
+		"order_items_quantity_positive":      {"order_items", "quantity", []string{"0"}},
+		"order_items_unit_price_in_range":    {"order_items", "unit_price", badAmounts},
+		"order_items_unit_cv_in_range":       {"order_items", "unit_cv", badAmounts},
+	}
+	for constraint, tc := range refused {
+		for _, value := range tc.values {
+			assert.ErrorContains(t, insert(tc.table, map[string]string{tc.column: value}),
+				`violates check constraint "`+constraint+`"`, "%s row with %s %s", tc.table, tc.column, value)
+		}
+	}
+	assert.ErrorContains(t, insert("order_items", map[string]string{"order_id": "'no such order'"}), "violates foreign key constraint")
+	assert.ErrorContains(t, insert("order_items", map[string]string{"shop_id": "'phone'"}), "violates foreign key constraint")
+	assert.ErrorContains(t, insert("orders", map[string]string{"id": "'A-1'"}), `"orders_pkey"`)
+
+	for table, rows := range map[string][]map[string]string{
+		"orders": {{}, {"id": "repeat('x', 200)"}, {"shop_id": "repeat('x', 200)"}, {"shop_id": "'phone'", "id": "'A-1'"}, {"customer_id": two}, {"order_type": "'signup'"}, {"order_type": "'autoship'"},
+			{"total": "0"}, {"total": "999999999999999.9999999999"}},
+		"order_items": {{}, {"unit_price": "0", "unit_cv": "0"}, {"unit_price": "999999999999999.9999999999", "unit_cv": "999999999999999.9999999999"}},
+	} {
+		for _, row := range rows {
+			assert.NoError(t, insert(table, row), "%s row with %v", table, row)
+		}
+	}
+
+	rows, err := pool.Query(ctx, `SELECT conname::text FROM pg_constraint
+		WHERE contype = 'c' AND conrelid::regclass::text IN ('orders', 'order_items')`)
+	require.NoError(t, err)
+	checks, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	assert.ElementsMatch(t, checks, slices.Collect(maps.Keys(refused)), "the CHECK constraints of the order tables, and those this test covers")
+}

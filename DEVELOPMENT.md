@@ -696,18 +696,21 @@ Built now:
 - **A shop's name must never change once orders are saved under it. It has to be spelled the same way each time, capitals included.** `web` and `Web` are two shops. If the name changed, a resent order would be saved again and count twice.
 - The same order saved again changes nothing. Other content under a saved shop and ID is refused.
 - Price and CV are saved on the line, for one unit. A later catalog change can't alter an old order.
-- `Volume` takes a start and an end time. It returns the distributor's own orders and their customers' orders as separate numbers, for each order type. It adds up the orders of every shop.
+- `Volume` takes a start and an end time. It returns the distributor's own orders and their customers' orders as separate numbers, for each order type. It adds up the orders of every shop. The totals are worked out on each read and are not stored.
+- A paid autoship order is saved as an `OrderCompleted`. An `AutoshipProcessed` event has no unit price or unit CV.
 
 Michael decided two rules on 2026-12-27. The caller of `Volume` applies them, and the store does not.
 
 - A customer's order counts toward the distributor's personal volume by default. A plan setting is meant to say otherwise. The plan schema has none yet.
-- A period ends at midnight in the company's own time zone, which is configurable. MLM-1375 tracks this.
+- A period ends at midnight in the company's own time zone. The time zone will be a setting. None exists yet. MLM-1375 tracks this.
 
 **Consequences:**
 - No `OrderCompleted` event is saved yet. ADR-010 still calls for one. This is a delay, and MLM-1376 tracks it. `EventStore.Append` opens its own transaction, so saving an order and its event together needs a change there first.
 - An order saved after its period was read is not in the earlier total. `saved_at` records when each order was saved. It is set before the order can be read, so an order that a read missed can have an earlier `saved_at` than that read. MLM-592 decides how a period closes.
 - A refunded order counts in full until MLM-1373 and MLM-950 are done.
 - A saved order can't be corrected. No ticket covers corrections yet.
+- Nothing in the code can detect a shop that was renamed or spelled another way.
+- `Save` does not check that the distributor, customer, market or products exist, or that the total matches the lines. An order with the wrong `UserID` gives its volume to that ID.
 - **Rolling back migration 000023 deletes every saved order.**
 
 ---

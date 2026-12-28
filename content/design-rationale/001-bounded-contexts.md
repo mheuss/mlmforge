@@ -24,7 +24,7 @@ The system is divided into 8 bounded contexts. Each one owns a distinct slice of
 | **Identity** | Go | Users, addresses, status lifecycle, authentication |
 | **Network Engine** | Rust | Tree structures, volume attribution, rank qualification, commission calculation |
 | **Financial** | Go | Payment processing, wallet management, invoicing |
-| **Commerce** | Go | Product catalog, autoship subscriptions, order events |
+| **Commerce** | Go | Product catalog, autoship subscriptions, completed orders, order events |
 | **Engagement** | Go | Messaging, template token resolution, blacklist enforcement |
 | **Operations** | Go | Customer service ticketing, cases of people waiting for a place in a tree, cross-cutting reports, CMS content |
 | **Portals** | Go | Admin panel and distributor back office (pure API consumer) |

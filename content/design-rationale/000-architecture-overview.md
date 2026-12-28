@@ -58,9 +58,8 @@ Operations takes. Neither package imports the other.
 Commerce is green for `OrderStore`. Its other interfaces have no implementation.
 No command uses it yet.
 
-Edges are the non-test imports reported by `go list`. All three
-cross-context edges point at Platform. Network Engine, Operations and Commerce
-import it.
+Edges are the non-test imports reported by `go list`. All three cross-context
+edges point at Platform. Network Engine, Operations and Commerce import it.
 `config` and `period` are pulled in by `rank_driver.go`.
 
 The dashed edge is a relationship the code intends and does not yet have.
@@ -209,7 +208,8 @@ There are seven commission ops, one per plan type.
 ## Where Data Lives
 
 Two persistence models coexist on purpose. Tree topology is an event
-projection. Commission data is primary data.
+projection. Commission data is primary data. Completed orders are primary data
+too. ADR-031 in `DEVELOPMENT.md` covers them, and the diagram leaves them out.
 
 ```mermaid
 flowchart TD

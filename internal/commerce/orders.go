@@ -99,8 +99,8 @@ func prepareOrder(o OrderCompleted) (OrderCompleted, error) {
 	if o.CompletedAt.IsZero() {
 		return OrderCompleted{}, errors.New("CompletedAt is not set")
 	}
-	if year := o.CompletedAt.Year(); year < 1 || year > 9999 {
-		return OrderCompleted{}, fmt.Errorf("CompletedAt is in the year %d in UTC; the year has to be from 1 to 9999", year)
+	if err := checkYear("CompletedAt", o.CompletedAt); err != nil {
+		return OrderCompleted{}, err
 	}
 	return o, nil
 }
@@ -143,6 +143,13 @@ func checkAmount(field string, a dec.Amount) error {
 		return fmt.Errorf("%s %s is not below 10^15", field, a)
 	case a.Scale() > maxAmountPlaces:
 		return fmt.Errorf("%s %s has %d decimal places; the limit is %d", field, a.StringFixed(a.Scale()), a.Scale(), maxAmountPlaces)
+	}
+	return nil
+}
+
+func checkYear(what string, at time.Time) error {
+	if year := at.UTC().Year(); year < 1 || year > 9999 {
+		return fmt.Errorf("%s is in the year %d in UTC; the year has to be from 1 to 9999", what, year)
 	}
 	return nil
 }

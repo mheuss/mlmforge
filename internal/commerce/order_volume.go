@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -43,6 +44,9 @@ func (s *PostgresOrders) Volume(ctx context.Context, start, end time.Time) ([]Di
 	start, end = start.Truncate(time.Microsecond).UTC(), end.Truncate(time.Microsecond).UTC()
 	if start.IsZero() || end.IsZero() {
 		return nil, fmt.Errorf("total volume: the start is %s and the end is %s; both have to be set", start, end)
+	}
+	if err := errors.Join(checkYear("the start "+start.String(), start), checkYear("the end "+end.String(), end)); err != nil {
+		return nil, fmt.Errorf("total volume: %w", err)
 	}
 	if !end.After(start) {
 		return nil, fmt.Errorf("total volume: the end %s is not after the start %s", end, start)

@@ -42,6 +42,7 @@ type OrderStore interface {
 
 	// Volume totals the orders of every shop paid from start up to, and not
 	// including, end. It lists distributors by ID and leaves out those with no
-	// order. Both times are cut to the microsecond first.
+	// order. Both times are cut to the microsecond first, and each has to be in a
+	// year from 1 to 9999 in UTC.
 	Volume(ctx context.Context, start, end time.Time) ([]DistributorVolume, error)
 }

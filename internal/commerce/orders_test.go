@@ -162,11 +162,12 @@ func brokenOrders() []brokenOrder {
 func TestPrepareOrder_ReturnsAValidOrderUnchanged(t *testing.T) {
 	customers := testOrder("A-1")
 	customers.CustomerID = carol
-	signup, autoship, free := testOrder("A-1"), testOrder("A-1"), testOrder("A-1")
+	signup, autoship, free, earliest := testOrder("A-1"), testOrder("A-1"), testOrder("A-1"), testOrder("A-1")
+	earliest.CompletedAt = time.Date(1, 1, 1, 0, 0, 0, 1000, time.UTC)
 	signup.OrderType, autoship.OrderType, free.Total = OrderTypeSignup, OrderTypeAutoship, dec.MustParse("0")
 	for name, want := range map[string]OrderCompleted{
 		"customer's order": customers, "values at their limits": orderAtTheLimits(),
-		"signup": signup, "autoship": autoship, "zero total": free,
+		"signup": signup, "autoship": autoship, "zero total": free, "earliest payment time": earliest,
 	} {
 		got, err := prepareOrder(want)
 		require.NoError(t, err, name)

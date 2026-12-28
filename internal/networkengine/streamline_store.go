@@ -60,7 +60,8 @@ type StreamlineRebuild struct {
 	Settings    StreamlineSettings
 	CreatedAt   time.Time
 	Version     int64 // the stream version the new rows reflect
-	// Refill passes the steps of each changed event through Version to project, in order.
+	// Refill passes the steps of each changed event through Version to project, in
+	// order. It leaves out rejected events.
 	Refill func(ctx context.Context, project ProjectSteps) error
 	// Check is given the new rows, before anything is committed.
 	Check func(rows *StreamlineRows) error

@@ -9,7 +9,7 @@ import (
 
 // RebuildTables replaces the streamline's stored rows with the rows its saved
 // events give, under its lock. When any row differs, report is given how each
-// table differs, before a row is replaced. Its error stops the rebuild.
+// table differs, before anything is committed. Its error stops the rebuild.
 // report must not be nil.
 func (w *StreamlineWriter) RebuildTables(ctx context.Context, structureID string, report func([]TableDifferences) error) (RebuildResult, error) {
 	// The created event never changes, so it is safe to read before the lock.

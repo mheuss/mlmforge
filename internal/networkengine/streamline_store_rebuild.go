@@ -8,7 +8,7 @@ import (
 )
 
 // startRebuildSQL locks the streamline's row, adding it when there is none, and
-// sets it to what the created event records.
+// resets it.
 const startRebuildSQL = `INSERT INTO streamlines
 		 (structure_id, assignment_mode, enrollment_stream_choice, freeze_on_demotion, next_stream_id, projected_version, created_at)
 		 VALUES ($1, $2, $3, $4, 1, $6, $5)

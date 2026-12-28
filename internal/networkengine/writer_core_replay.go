@@ -39,7 +39,7 @@ type replayKind interface {
 	// rejected returns the event that rejection ev names. It refuses a payload
 	// that names another structure.
 	rejected(r *replayer, ev platform.Event) (rejectedEvent, error)
-	// apply checks ev against the stream and makes its engine call.
+	// apply checks ev against the stream and applies it.
 	apply(ctx context.Context, r *replayer, ev platform.Event) error
 }
 

@@ -12,7 +12,7 @@ import (
 )
 
 // newLivedInStreamline returns an env whose streamline has open and closed
-// streams, a person who left and one who came back, and a rejected event
+// streams, a person who left and came back, and a rejected event
 // between its changes. Its last event is at version 10.
 func newLivedInStreamline(t *testing.T) *streamlineEnv {
 	t.Helper()
@@ -26,7 +26,7 @@ func newLivedInStreamline(t *testing.T) *streamlineEnv {
 	return env
 }
 
-// exec runs one statement on the streamline tables, and requires that it changed a row.
+// exec runs one statement, and requires that it affected a row.
 func (e *streamlineEnv) exec(t *testing.T, sql string, args ...any) {
 	t.Helper()
 	tag, err := e.pool.Exec(context.Background(), sql, args...)

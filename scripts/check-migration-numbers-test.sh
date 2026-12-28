@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Asserts what the migration number check reports, not only that it failed, so
-# a deleted guard cannot hide behind a shared exit code. Each setup block but the
-# usage one builds its own throwaway git repository.
+# a deleted guard cannot hide behind a shared exit code. Each case but the usage
+# case runs against its own throwaway git repository.
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -46,7 +46,7 @@ new_repo() {
   printf '%s\n' "$dir"
 }
 
-# Refuses any path that does not start with $work/.
+# Refuses any path that is not below $work/.
 in_work() {
   case $1 in
     "$work"/?*) ;;
@@ -175,7 +175,9 @@ expect 1 "is a blob, not a directory" \
 repo=$(base_repo lost-object) || die "setup failed: lost-object"
 tree=$(git -C "$repo" rev-parse HEAD:migrations) || die "rev-parse failed."
 add_migrations "$repo" 000004_d.up.sql
-rm "$repo/.git/objects/${tree:0:2}/${tree:2}" || die "cannot remove tree object."
+obj=$repo/.git/objects/${tree:0:2}/${tree:2}
+[ -f "$obj" ] || die "tree object $tree is not a loose object."
+rm -f "$obj" || die "cannot remove tree object."
 expect 1 "git cat-file could not read migrations at the base revision" \
   "unreadable base tree" "$repo" HEAD^1
 

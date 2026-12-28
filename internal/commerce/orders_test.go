@@ -202,6 +202,14 @@ func TestPrepareOrder_RefusesAnOrderThatBreaksARule(t *testing.T) {
 	}
 }
 
+func TestOrderConflictError_NamesTheFirstTenFields(t *testing.T) {
+	fields := []string{"f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11"}
+	const ten = `order "A-1" from shop "web" is already saved with other content in: f1, f2, f3, f4, f5, f6, f7, f8, f9, f10`
+
+	assert.EqualError(t, &OrderConflictError{OrderID: "A-1", ShopID: "web", Fields: fields[:10]}, ten)
+	assert.EqualError(t, &OrderConflictError{OrderID: "A-1", ShopID: "web", Fields: fields}, ten+" and 1 more")
+}
+
 func TestDifferingFields_NamesEachFieldInOrder(t *testing.T) {
 	for _, tc := range changedOrders() {
 		assert.Equal(t, tc.fields, differingFields(tc.saved, tc.changed()), tc.name)

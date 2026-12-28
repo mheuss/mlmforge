@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/mlmforge/mlmforge/internal/dec"
 )
@@ -38,8 +40,25 @@ func (f *requiredField[T]) check(key string) error {
 	return nil
 }
 
-// UnmarshalJSON decodes an order and refuses a missing or null shop or
-// total, and an empty shop.
+// decodeKnownKeys decodes JSON into v and refuses a key that v has no field for.
+func decodeKnownKeys(data []byte, v any, what string) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(v)
+	if err == nil {
+		return nil
+	}
+	// The json package has no error type for an unknown key, only this text.
+	if quoted, found := strings.CutPrefix(err.Error(), "json: unknown field "); found {
+		if key, unquoteErr := strconv.Unquote(quoted); unquoteErr == nil {
+			return fmt.Errorf("unknown key %.200q in %s", key, what)
+		}
+	}
+	return err
+}
+
+// UnmarshalJSON decodes an order and refuses an unknown key, a missing or null
+// shop or total, and an empty shop.
 func (o *OrderCompleted) UnmarshalJSON(data []byte) error {
 	type plain OrderCompleted
 	type orderJSON struct {
@@ -48,7 +67,7 @@ func (o *OrderCompleted) UnmarshalJSON(data []byte) error {
 		Total  requiredField[dec.Amount]
 	}
 	var in orderJSON
-	if err := json.Unmarshal(data, &in); err != nil {
+	if err := decodeKnownKeys(data, &in, "an order"); err != nil {
 		return err
 	}
 	shopErr := in.ShopID.check("ShopID")
@@ -56,14 +75,15 @@ func (o *OrderCompleted) UnmarshalJSON(data []byte) error {
 		shopErr = errors.New("ShopID is empty")
 	}
 	if err := errors.Join(shopErr, in.Total.check("Total")); err != nil {
-		return fmt.Errorf("order %q: %w", in.OrderID, err)
+		return fmt.Errorf("order %.200q: %w", in.OrderID, err)
 	}
 	in.plain.ShopID, in.plain.Total = in.ShopID.value, in.Total.value
 	*o = OrderCompleted(in.plain)
 	return nil
 }
 
-// UnmarshalJSON decodes a line and refuses a missing or null quantity, price or CV.
+// UnmarshalJSON decodes a line and refuses an unknown key and a missing or null
+// quantity, price or CV.
 func (i *OrderItem) UnmarshalJSON(data []byte) error {
 	type plain OrderItem
 	type lineJSON struct {
@@ -73,11 +93,11 @@ func (i *OrderItem) UnmarshalJSON(data []byte) error {
 		CVPoints requiredField[dec.Amount]
 	}
 	var in lineJSON
-	if err := json.Unmarshal(data, &in); err != nil {
+	if err := decodeKnownKeys(data, &in, "an order line"); err != nil {
 		return err
 	}
 	if err := errors.Join(in.Quantity.check("Quantity"), in.Price.check("Price"), in.CVPoints.check("CVPoints")); err != nil {
-		return fmt.Errorf("order line with product %q: %w", in.ProductID, err)
+		return fmt.Errorf("order line with product %.200q: %w", in.ProductID, err)
 	}
 	in.plain.Quantity, in.plain.Price, in.plain.CVPoints = in.Quantity.value, in.Price.value, in.CVPoints.value
 	*i = OrderItem(in.plain)

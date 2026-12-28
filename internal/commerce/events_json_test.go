@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,6 +114,40 @@ func TestOrderCompletedErrorsNameTheOrderOrTheProduct(t *testing.T) {
 		for _, says := range tc.says {
 			assert.ErrorContains(t, err, says, name)
 		}
+	}
+}
+
+func TestOrderCompletedRefusesAnUnknownKey(t *testing.T) {
+	order, _ := orderFields()
+	order["CustomerNo"] = order["CustomerID"]
+	delete(order, "CustomerID")
+	_, err := decodeOrder(t, order)
+	assert.EqualError(t, err, `unknown key "CustomerNo" in an order`)
+
+	order, line := orderFields()
+	line["CVPoint"] = line["CVPoints"]
+	_, err = decodeOrder(t, order)
+	assert.EqualError(t, err, `unknown key "CVPoint" in an order line`)
+}
+
+func TestOrderCompletedErrorsShortenLongText(t *testing.T) {
+	long, cut := strings.Repeat("x", 1000), `"`+strings.Repeat("x", 200)+`"`
+	for says, change := range map[string]func(order, line map[string]any){
+		"order " + cut + ": Total is missing": func(order, _ map[string]any) {
+			order["OrderID"] = long
+			delete(order, "Total")
+		},
+		"order line with product " + cut + ": Price is missing": func(_, line map[string]any) {
+			line["ProductID"] = long
+			delete(line, "Price")
+		},
+		"unknown key " + cut + " in an order":      func(order, _ map[string]any) { order[long] = 1 },
+		"unknown key " + cut + " in an order line": func(_, line map[string]any) { line[long] = 1 },
+	} {
+		fields, line := orderFields()
+		change(fields, line)
+		_, err := decodeOrder(t, fields)
+		assert.EqualError(t, err, says)
 	}
 }
 

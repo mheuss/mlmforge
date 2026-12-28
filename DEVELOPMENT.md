@@ -710,6 +710,7 @@ Michael decided two rules on 2026-12-27. The caller of `Volume` applies them. Th
 - A refunded order counts in full until MLM-1373 and MLM-950 are done.
 - Nothing can correct a saved order. No ticket covers corrections yet.
 - Nothing in the code can detect a shop that was renamed or spelled another way.
+- Other types still name an order by its ID alone. MLM-1373 adds the shop to refunds and chargebacks. MLM-1379 covers the rest.
 - `Save` does not check that the distributor, customer, market or products exist. It does not check that the total matches the lines. An order with the wrong `UserID` gives its volume to that ID.
 - **Rolling back migration 000023 deletes every saved order.**
 

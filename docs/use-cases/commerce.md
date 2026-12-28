@@ -16,7 +16,7 @@ Use-cases for the Commerce bounded context.
 
 **Problem:** The system has to keep each paid order. The same order can arrive more than once.
 
-**Solution:** `OrderStore.Save` checks an `OrderCompleted` and stores it with its lines. It stores all of them or none. A second save with the same content changes nothing and sets `AlreadySaved`. A second save with other content returns an `*OrderConflictError` that names the shop, the ID and the fields that differ. `Get` takes the shop and the ID. It reads one order back. When there is none, its error wraps `ErrOrderNotFound`.
+**Solution:** `OrderStore.Save` checks an `OrderCompleted` and stores it with its lines. It stores all of them or none. A second save with the same content changes nothing and sets `AlreadySaved`. A second save with other content returns an `*OrderConflictError` that names the shop, the ID and the fields that differ. Its message names the first 10 fields. `Fields` holds them all. `Get` takes the shop and the ID. It reads one order back. When there is none, its error wraps `ErrOrderNotFound`.
 
 **Usage:**
 ```go
@@ -44,6 +44,7 @@ default:
 - `Save` does not check that the distributor, customer, market or products exist. It does not check that the total matches the lines.
 - `Price` and `CVPoints` on a line are for one unit.
 - Decoding refuses order JSON with a missing or null total, quantity, price or CV. It also refuses a missing, null or empty shop.
+- Decoding refuses a key it doesn't know, on the order and on each line. The error names the key. Otherwise a misspelled `CustomerID` would make a customer's order the distributor's own. A loader for a shop's own file has to pick the fields it needs first.
 - `Save` compares the lines in order. The same lines in another order are other content.
 - `OrderStore` can't change or delete a saved order.
 - Related: UC-COM-002, UC-PLATFORM-003, UC-PLATFORM-004.

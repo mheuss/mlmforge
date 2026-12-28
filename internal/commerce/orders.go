@@ -38,12 +38,17 @@ type OrderConflictError struct {
 }
 
 func (e *OrderConflictError) Error() string {
-	return fmt.Sprintf("order %q from shop %q is already saved with other content in: %s", e.OrderID, e.ShopID, strings.Join(e.Fields, ", "))
+	fields, more := e.Fields, ""
+	if n := len(fields) - maxNamedFields; n > 0 {
+		fields, more = fields[:maxNamedFields], fmt.Sprintf(" and %d more", n)
+	}
+	return fmt.Sprintf("order %q from shop %q is already saved with other content in: %s%s", e.OrderID, e.ShopID, strings.Join(fields, ", "), more)
 }
 
 const (
 	maxIDBytes      = 200
 	maxAmountPlaces = 10
+	maxNamedFields  = 10
 )
 
 // amountLimit is the first amount too large to save.

@@ -32,6 +32,7 @@ type OrderTotal struct {
 	CV     dec.Amount
 }
 
+// Without the sort by distributor, one distributor could be listed twice.
 const volumeSQL = `SELECT o.distributor_id::text, o.customer_id IS NOT NULL, o.order_type,
 	count(DISTINCT (o.shop_id, o.id)), sum(i.unit_cv * i.quantity)::text
 FROM orders o JOIN order_items i ON i.shop_id = o.shop_id AND i.order_id = o.id

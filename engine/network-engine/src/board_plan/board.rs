@@ -89,8 +89,6 @@ pub(super) fn check_dimensions(width: u8, height: u8) -> Result<(), BoardPlanErr
 
 /// Computes the total number of positions in a complete tree with
 /// the given width and height.
-///
-/// Formula: sum of w^k for k = 0..=h.
 pub fn total_positions(width: u8, height: u8) -> usize {
     let w = width as usize;
     let mut total = 0usize;

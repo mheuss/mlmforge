@@ -309,9 +309,9 @@ the net looked complete and mostly tested an empty engine.
 * Streamline. At the time, only a stream owner could sponsor an enrollment. With
   sponsors drawn from all members, about half of adds failed and runs stayed
   near four members.
-* Board plan. At the time, the engine decided who could join, and it kept the
+* Board plan. At the time, the engine decided who could join. It kept the
   sponsor of each removed member. Once every member was removed, no later add
-  had a sponsor, and 205 of 256 runs sat on an empty engine.
+  had a sponsor. 205 of 256 runs sat on an empty engine.
 
 Neither showed up as a failure. A probe that counted peak members, cycles and
 full boards found both.
@@ -410,7 +410,7 @@ A board plan is many small boards. In the engine it is a `BoardSet` (`board_plan
 A `BoardSet` is not a tree type. It doesn't use Arena or implement TreeNavigator. The `TreeInstance::BoardSet` variant returns `None` from `as_navigator()`. Query handlers that call `as_navigator()` must handle the `None` case.
 
 - Board dimensions are capped: width 2-5, height 1-4. A board is a flat position array in BFS order.
-- `create_board_plan` makes one empty board. The caller sends its ID and the time. Every later board comes from a `split`, and the caller sends those IDs too.
+- `create_board_plan` makes one empty board. The caller sends its ID and the time. Every later board comes from a `split`. The caller sends those IDs too.
 - Boards order by `(created_at, seq)`. The first board gets `seq` 0. In a split, the caller sends each new board's `seq`. The engine refuses any number but the next one, `next_board_seq`. The numbers go up by one in the order the new boards are listed.
 - One person can sit on any number of boards, with one seat on each.
 
@@ -1584,7 +1584,7 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 
 When you change a rule, add a fixed case for it to `fixedBoardHistories`. Add a new setting value to `everyBoardSettings`. The random test reads it.
 
-Until MLM-1235 the engine had board rules of its own. A test ran the same requests through both before the engine's rules went.
+Until MLM-1235 the engine had board rules of its own. Before those rules went, a test ran the same requests through them and through Go's rules.
 
 ## Looking Up One Person
 
@@ -1995,8 +1995,8 @@ structure-to-structure check passes and the payload looks consistent.
 
 HEU-706 closed two instances before anyone named the class. A board plan saved
 its count of positions. Restore recomputed it from width and height rather than
-trust it, because a cached count is a value the engine keeps correct and a
-caller does not. A `BoardSet` saves no such count. `next_stream_id` must be past
+trust it. The engine keeps a cached count correct. A caller does not. A
+`BoardSet` saves no such count. `next_stream_id` must be past
 the highest live key, for the same reason.
 
 The question to ask of any field on a restorable type: does a mutator maintain a

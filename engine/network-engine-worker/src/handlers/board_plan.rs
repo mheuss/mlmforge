@@ -71,8 +71,6 @@ fn find_board_plan_structure(
 // --- Board plan handlers ---
 
 /// Creates a board plan with one empty board.
-///
-/// Params: structure, width, height, timestamp, first_board_id.
 pub(crate) fn handle_create_board_plan(state: &mut WorkerState, request: &Request) -> Response {
     #[derive(serde::Deserialize)]
     struct Params {

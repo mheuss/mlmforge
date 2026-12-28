@@ -628,7 +628,7 @@ Widening `snapshots: null` to empty does not open a silent-zero path of its own.
 
 Those per-source checks reject volume naming a source with no snapshot. `walk::validate_source` does this for the level-based walks. `binary.rs` does it for pairing. It resolves the owner first and reports that UUID instead. Streamline runs the same rejection a second time, over all volume, before any stream is walked. Its per-stream filter would otherwise drop a source no walk reaches.
 
-Still null-intolerant, tracked by HEU-632: `history`'s inner per-period map (a null there has no defined meaning — absent-key and `Some(None)` are the two documented states), and `cycle_events[].new_boards`.
+HEU-632 tracks what is still null-intolerant. One is `history`'s inner per-period map. A null there has no defined meaning. Absent-key and `Some(None)` are the two documented states. The other is `cycle_events[].new_boards`.
 
 Cross-reference UC-NET-007, the other `deserialize_with` serde-edge entry, and `docs/development/network-engine.md` for the fuller treatment including the Go-side wire assertions.
 

@@ -133,7 +133,7 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - It exits 0 when it read the whole file and refused no order. A dry run and an empty file count too. An order that was already saved is not a refusal.
     - It exits 1 when it refused an order. The other orders of the file are saved.
     - It exits 1 when it stopped early, at a database failure, a signal or a file it can't read. Orders before that point are saved. Load the same file again.
-    - The first SIGINT or SIGTERM finishes the order in hand, and the counts are printed. A signal sent after the notice ends the process with no counts.
+    - During the load, the first SIGINT or SIGTERM finishes the order in hand, and the counts are printed. A signal sent after the notice ends the process with no counts.
     - It exits by the load alone, even when it then fails to print. A closed output pipe can end it after some orders are saved. A shell then reports 141.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.

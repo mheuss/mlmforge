@@ -101,4 +101,4 @@ A load stops at the first database failure, at Ctrl-C and when the file can't be
 
 `result unknown: 1` means that the database failed during a save. That order may or may not be saved. Loading the file again settles it.
 
-The command exits 0 when it read the whole file and refused no order. It exits 1 otherwise.
+The command exits 0 when it read the whole file and refused no order. It exits 1 when it refused an order, stopped early or could not start. A second Ctrl-C or a closed output pipe can end it by a signal instead.

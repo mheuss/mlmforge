@@ -7,7 +7,8 @@ is invisible until it bites.
 ## Pair the implementations through one suite
 
 Most store interfaces here have a memory twin for unit tests and a Postgres
-twin for production. `CaseManager` in Operations has only a Postgres one.
+twin for production. `CaseManager` in Operations, `OrderStore` in Commerce, and
+`BoardStore` and `StreamlineStore` in Network Engine have only a Postgres one.
 
 **A new memory/Postgres store pair has one test body that takes a constructor and runs against both twins.**
 

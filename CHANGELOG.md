@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Streamline engine. Linear chain structures with multiple streams per structure. Dynamic compression, stream expansion, frozen/unfrozen streams, member allowance management. Streamline commission calculator. Snapshot serialization. 50+ tests.
 - Handlers module split. Restructured monolithic `handlers.rs` (2,444 lines) into domain sub-modules: `handlers/{common,tree,commission,board_plan,streamline,snapshot}.rs`. Extracted `require_plan`, `require_unilevel_tree`, `require_binary_tree` helpers to deduplicate commission handler boilerplate.
 - Design rationale documents 021-024: sponsor vs placement in commission, shared commission walk, snapshot persistence, generation calculator reuse.
+- Completed orders are saved in Postgres. An order sent twice counts once. Each order names the shop it came from, so two shops can use the same order number. Each distributor's volume can be totaled between two times, split by who bought and by order type.
 
 ### Changed
 - `PairingConfig.weekly_cap` renamed to `cap_per_period`

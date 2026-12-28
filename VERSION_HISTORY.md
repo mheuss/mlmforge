@@ -99,6 +99,7 @@
 - `config.NewEmbeddedPipeline` checks a plan against the schema built into the binary. It needs no schema file. (MLM-1328, `internal/config/embedded_schema.go`)
 - A plan structure of type `board_plan` can link to a saved board plan, with `StructureLinker` or `mlmforge links`. A plan that has one can now start a commission run. (MLM-1235, `internal/networkengine/structure_linker.go`)
 - Go can pay a board plan from its saved cycles. `BoardWriter.SavedCycles` returns the cycles a board plan saved between two times. It refuses an end that has not passed. `period.Sequence.Bounds` gives the start and the end of a period. No command pays a board plan yet. (MLM-1235, `internal/networkengine/board_writer.go`)
+- Commerce saves completed orders. `OrderStore.Save` stores an order and its lines once. A shop and its order ID name one order. A saved order sent with other content is refused. `Volume` totals each distributor's CV and order count between two times. It splits them by who bought and by order type. `OrderCompleted` names the shop and the customer. Its JSON is refused when the shop or an amount is missing. Migration 000023 adds two tables. ADR-031 records the design. No command uses this yet. (MLM-1371, `internal/commerce/orders_postgres.go`)
 
 ### Changed
 - Doc block accuracy fixes in `error.rs` (panic documentation), `unilevel.rs` (get_node description, downline count terminology)

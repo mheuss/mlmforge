@@ -2,9 +2,9 @@
 
 > **Status: design intent, partly built.** The eight packages exist under
 > `internal/`. Platform and Network Engine have implementations. Operations has
-> one for `CaseManager` only. Identity, Financial, Commerce and Engagement hold
-> interface and type declarations with no method bodies. Portals is a package
-> comment.
+> one for `CaseManager` only. Commerce has one for `OrderStore` only. Identity,
+> Financial and Engagement hold interface and type declarations with no method
+> bodies. Portals is a package comment.
 > Per-context PostgreSQL schemas were never created. Every table in
 > `migrations/` lands in `public`. Read the context table as the target
 > decomposition, not as a description of shipped code.

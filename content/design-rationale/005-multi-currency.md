@@ -3,8 +3,9 @@
 > **Status: design intent, barely built.** `VolumeSourceItem` exists and the
 > engine is genuinely currency-free, so the Network Engine half of the chain is
 > real. The other two links are not. Commerce has no product catalog
-> implementation and Financial has no conversion or disbursement code. Both are
-> interface and type declarations only. Identity's `Address` does carry
+> implementation, though it saves completed orders with the price and CV of each
+> line. Financial has no conversion or disbursement code. It is interface and
+> type declarations only. Identity's `Address` does carry
 > `Region` and `Meta` as described. See [001](001-bounded-contexts.md) for
 > which contexts have code.
 

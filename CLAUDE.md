@@ -233,6 +233,8 @@ and paste from the repo root as written.
 | All lint | `scripts/lint-go.sh && (cd engine && cargo clippy --all-targets --workspace -- -D warnings)` |
 | Check Go version pins | `scripts/check-go-pins.sh && scripts/check-go-pins.sh .github/workflows/race-nightly.yml` |
 | Test the pin check | `scripts/check-go-pins-test.sh` |
+| Check new migration numbers | `scripts/check-migration-numbers.sh origin/main` |
+| Test the migration number check | `scripts/check-migration-numbers-test.sh` |
 | Test the lint check | `scripts/lint-go-test.sh` |
 | Test that lint can fail | `scripts/mutate-lint-go.sh` |
 | Check the lint config is valid | `scripts/lint-go.sh --check-only && golangci-lint config verify` |

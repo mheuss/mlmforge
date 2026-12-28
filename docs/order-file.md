@@ -100,7 +100,7 @@ Error: 2 of 120 orders refused
 Check four things.
 
 - Compare `orders read` with the number of orders your script wrote. A file that was cut off at the end of a line has no other sign.
-- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way. The first 20 shops of the file are listed. `other shops` counts the orders of the rest together.
+- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way. The first 20 shops are listed. `other shops` counts the orders of the rest together. Refused orders are left out, so a shop whose orders were all refused is not listed.
 - Compare the two payment times with the period you meant to load. They are in UTC.
 - Read each refused order. The first 100 are listed.
 

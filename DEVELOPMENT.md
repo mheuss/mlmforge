@@ -722,7 +722,7 @@ Michael decided two rules on 2026-12-27. The caller of `Volume` applies them. Th
 - `mlmforge orders load` saves the orders of a file (MLM-1372). [`docs/order-file.md`](docs/order-file.md) describes the file.
 - **No real orders may be loaded until MLM-1380 is settled.** No command can correct or remove one saved order. No code enforces this limit.
 - Nothing records who ran a load or from which file. MLM-1381 covers that.
-- Nothing in the code can detect a shop that was renamed or spelled another way. `orders load` marks a shop that had no saved orders, as a hint. It lists the first 20 shops of a file.
+- Nothing in the code can detect a shop that was renamed or spelled another way. `orders load` marks a shop that had no saved orders, as a hint. It lists the first 20 shops that have an order it did not refuse.
 - Other Go types still name an order by its ID alone. MLM-1373 adds the shop to refunds and chargebacks. MLM-1379 covers the rest.
 - `Save` does not check that the distributor, customer, market or products exist. It does not check that the total matches the lines. An order with the wrong `UserID` gives its volume to that ID.
 - **Rolling back migration 000023 deletes every saved order.**

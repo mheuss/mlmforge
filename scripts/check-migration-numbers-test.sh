@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Asserts what the migration number check reports, not only that it failed, so
-# a deleted guard cannot hide behind a shared exit code. Each case builds its
-# own throwaway git repository.
+# a deleted guard cannot hide behind a shared exit code. Every case but the
+# usage case builds its own throwaway git repository.
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -15,7 +15,6 @@ die() {
 work=$(mktemp -d) || die "mktemp -d failed."
 [ -n "$work" ] && [ -d "$work" ] || die "mktemp -d gave no directory."
 trap 'rm -rf "$work"' EXIT
-# A setup step that falls through then lands in a directory that is no repo.
 cd "$work" || die "cannot cd to $work."
 
 # The machine's git config must not reach these repositories. A global
@@ -27,6 +26,7 @@ export GIT_COMMITTER_NAME=check-test GIT_COMMITTER_EMAIL=check-test@example.inva
 
 pass=0
 fail=0
+skip=0
 
 record() {
   local ok=$1 name=$2 detail=$3
@@ -46,8 +46,7 @@ new_repo() {
   printf '%s\n' "$dir"
 }
 
-# Refuses any directory outside $work, so a failed setup cannot commit into
-# the repository the test was started from.
+# Refuses any directory outside $work.
 in_work() {
   case $1 in
     "$work"/?*) ;;
@@ -131,7 +130,7 @@ expect 0 "1 new migration files, all numbered above 000009" \
   "numbers with 8 and 9 read as decimal" "$repo" HEAD^1
 
 repo=$(base_repo none) || die "setup failed: none"
-printf 'readme\n' > "$repo/README"
+printf 'readme\n' > "$repo/README" || die "cannot write README."
 commit_all "$repo" "no migration"
 expect 0 "no new migration files at head" \
   "no new migration" "$repo" HEAD^1
@@ -154,7 +153,7 @@ expect 1 "cannot resolve the head revision \"no-such-rev\"" \
   "head rev missing" "$repo" HEAD no-such-rev
 
 repo=$(new_repo empty-base) || die "setup failed: empty-base"
-printf 'readme\n' > "$repo/README"
+printf 'readme\n' > "$repo/README" || die "cannot write README."
 commit_all "$repo" "no migrations yet"
 add_migrations "$repo" 000001_a.up.sql 000001_a.down.sql
 expect 1 "the base revision" \
@@ -165,14 +164,14 @@ expect 1 "has no migrations/ directory" \
 repo=$(base_repo blob) || die "setup failed: blob"
 in_work "$repo"
 git -C "$repo" rm -q -r migrations || die "git rm failed."
-printf 'not a directory\n' > "$repo/migrations"
+printf 'not a directory\n' > "$repo/migrations" || die "cannot write migrations."
 commit_all "$repo" "migrations becomes a file"
 expect 1 "migrations at the head revision" \
   "migrations is a file at head (revision named)" "$repo" HEAD^1
 expect 1 "is a blob, not a directory" \
   "migrations is a file at head" "$repo" HEAD^1
 
-# The base's migrations tree object is deleted, so the read itself fails.
+# The base's migrations tree object is deleted.
 repo=$(base_repo lost-object) || die "setup failed: lost-object"
 tree=$(git -C "$repo" rev-parse HEAD:migrations) || die "rev-parse failed."
 add_migrations "$repo" 000004_d.up.sql
@@ -186,14 +185,22 @@ expect 1 "migrations/000004_Bad.up.sql at the head revision" \
   "malformed file name" "$repo" HEAD^1
 
 # A full-width digit (U+FF14) is no ASCII digit, whatever the caller's locale.
-repo=$(base_repo fullwidth) || die "setup failed: fullwidth"
-add_migrations "$repo" "00000４_x.up.sql"
-check_env=(LC_ALL=en_US.UTF-8)
-expect 1 "does not match" \
-  "full-width digit under en_US.UTF-8" "$repo" HEAD^1
-check_env=()
+# Without en_US.UTF-8 the case would pass whatever the check does, so it is
+# skipped and counted as skipped.
+locales=$(locale -a 2>/dev/null)
+if grep -qixE 'en_US\.utf-?8' <<< "$locales"; then
+  repo=$(base_repo fullwidth) || die "setup failed: fullwidth"
+  add_migrations "$repo" "00000４_x.up.sql"
+  check_env=(LC_ALL=en_US.UTF-8)
+  expect 1 "does not match" \
+    "full-width digit under en_US.UTF-8" "$repo" HEAD^1
+  check_env=()
+else
+  skip=$((skip + 1))
+  echo "SKIP full-width digit under en_US.UTF-8: locale -a lists no en_US.UTF-8."
+fi
 
-# Run from a subdirectory, git ls-tree must still read from the top.
+# The check runs from a subdirectory of the repository.
 repo=$(base_repo subdir) || die "setup failed: subdir"
 add_migrations "$repo" 000004_d.up.sql
 expect 0 "read 6 files in migrations/ at base" \
@@ -201,5 +208,5 @@ expect 0 "read 6 files in migrations/ at base" \
 
 expect 1 "usage:" "no arguments" "$work"
 
-echo "$pass passed, $fail failed"
+echo "$pass passed, $fail failed, $skip skipped"
 [ "$fail" -eq 0 ]

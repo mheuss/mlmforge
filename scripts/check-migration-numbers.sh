@@ -9,11 +9,11 @@
 # base's highest.
 set -uo pipefail
 
-# The C locale makes [0-9] and [a-z] match ASCII only. Under en_US.UTF-8 they
-# also match full-width digits and accented letters.
+# In the C locale a regex range such as [0-9] matches ASCII only. Under
+# en_US.UTF-8 it also matches full-width digits.
 export LC_ALL=C
 
-# local -n needs bash 4.3 and mapfile -d needs 4.4.
+# Refuses bash older than 4.4.
 if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
   echo "check-migration-numbers: needs bash 4.4 or later, this is $BASH_VERSION." >&2
   exit 1
@@ -112,6 +112,7 @@ for f in "${head_files[@]}"; do
   fi
   if [ -z "${in_base[$f]:-}" ]; then
     new_files+=("$f")
+    # 10# keeps a leading zero from reading as octal.
     if [ "$((10#$num))" -le "$base_max" ]; then
       problems+=("migrations/$f is numbered $num, at or below $(printf '%06d' "$base_max"), the highest at base. Renumber it above $(printf '%06d' "$base_max").")
     fi

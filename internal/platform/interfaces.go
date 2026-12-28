@@ -54,6 +54,8 @@ type SessionManager interface {
 // Enterprise deployments can swap in EventStoreDB or Kafka without code
 // changes — this interface is the abstraction boundary.
 type EventStore interface {
+	StreamReader
+
 	// Append writes one or more events to a stream atomically.
 	// The expectedVersion parameter enforces optimistic concurrency:
 	// if the stream's current version doesn't match, Append returns
@@ -67,16 +69,6 @@ type EventStore interface {
 	// together or not at all. An expectedVersion that is already stale when
 	// Append checks it is reported first.
 	Append(ctx context.Context, stream string, expectedVersion int64, events []NewEvent) error
-
-	// ReadStream returns events from a single stream, ordered by version,
-	// starting at fromVersion (inclusive). Returns an empty slice if the
-	// stream doesn't exist or has no events at or after fromVersion.
-	// Pass limit=0 to read all matching events.
-	ReadStream(ctx context.Context, stream string, fromVersion int64, limit int64) ([]Event, error)
-
-	// ReadLastEvent returns the highest-versioned event in a stream, or nil when
-	// the stream has no events.
-	ReadLastEvent(ctx context.Context, stream string) (*Event, error)
 
 	// ReadEvent returns the event with an ID, from any stream, or nil when no
 	// event has that ID. An ID that is not a UUID is an error.
@@ -95,8 +87,9 @@ type EventStore interface {
 // StreamReader reads the events of one stream at a time.
 type StreamReader interface {
 	// ReadStream returns events from a single stream, ordered by version,
-	// starting at fromVersion (inclusive). Pass limit=0 to read all matching
-	// events.
+	// starting at fromVersion (inclusive). Returns an empty slice if the
+	// stream doesn't exist or has no events at or after fromVersion.
+	// Pass limit=0 to read all matching events.
 	ReadStream(ctx context.Context, stream string, fromVersion int64, limit int64) ([]Event, error)
 
 	// ReadLastEvent returns the highest-versioned event in a stream, or nil when

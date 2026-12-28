@@ -194,7 +194,7 @@ func (s *PostgresEventStore) versionConflict(ctx context.Context, stream string,
 	return &ConcurrencyError{Stream: stream, ExpectedVersion: expectedVersion, ActualVersion: actual}
 }
 
-// rowQuerier runs one query. A pool and a transaction are both one.
+// rowQuerier runs one query.
 type rowQuerier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }

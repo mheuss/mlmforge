@@ -43,8 +43,7 @@ type structureRebuild[S, R any] struct {
 type rowReplacement[R any] struct {
 	version int64 // the stream version the new rows reflect
 	// refill reads the structure's events through version from events, and applies
-	// them to kind. The transaction that replaces the rows holds a connection, so
-	// events must read on that one: the pool may have no other.
+	// them to kind. events must read on the transaction that replaces the rows.
 	refill func(ctx context.Context, events platform.StreamReader, kind replayKind) error
 	// check compares the new rows with the structure in the engine.
 	check func(rows R) error

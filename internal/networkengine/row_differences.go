@@ -17,7 +17,7 @@ type TableDifferences struct {
 	Missing   int             // rows the events give and the table did not hold
 	Extra     int             // rows the table held and the events do not give
 	Different int             // rows in both, with another value in some column
-	Listed    []RowDifference // the first of these rows, extra ones first, at most maxListedDifferences
+	Listed    []RowDifference // the first of these rows, at most maxListedDifferences
 }
 
 // Total returns how many rows differ.
@@ -36,7 +36,7 @@ type keyedRow struct {
 }
 
 // compareTable returns how the stored rows of table differ from the rebuilt
-// ones. It lists the extra rows first, then the different ones, then the missing ones.
+// ones, with the rows a rebuild loses listed first.
 func compareTable(table string, stored, rebuilt []keyedRow) TableDifferences {
 	d := TableDifferences{Table: table}
 	unmatched := make(map[string]string, len(rebuilt))

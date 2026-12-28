@@ -212,7 +212,7 @@ func mustChargeBack(t *testing.T, s *PostgresRefunds, c OrderChargedBack) SavedC
 	t.Helper()
 	saved, already, err := s.SaveChargeback(context.Background(), c)
 	require.NoError(t, err)
-	require.False(t, already, "chargeback %s was already saved", c.GatewayDisputeID)
+	require.False(t, already, "the alreadySaved result for chargeback %s", c.GatewayDisputeID)
 	return saved
 }
 
@@ -391,7 +391,7 @@ func mustRefund(t *testing.T, s *PostgresRefunds, r OrderRefunded) SavedRefund {
 	t.Helper()
 	saved, already, err := s.SaveRefund(context.Background(), r)
 	require.NoError(t, err)
-	require.False(t, already, "refund %s was already saved", r.RefundID)
+	require.False(t, already, "the alreadySaved result for refund %s", r.RefundID)
 	return saved
 }
 

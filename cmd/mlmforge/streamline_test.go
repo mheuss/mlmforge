@@ -76,17 +76,19 @@ func (a *streamlineAnswer) Reject(_ context.Context, r networkengine.StreamlineR
 type streamlineRun struct {
 	stdout, stderr string
 	err            error
+	opened         bool // whether the command opened its dependencies
 }
 
 // run runs one streamline command against a. The command reads events from
 // events, which may be nil.
 func (a *streamlineAnswer) run(t *testing.T, events platform.EventStore, args ...string) streamlineRun {
 	t.Helper()
+	var r streamlineRun
 	open := func(context.Context, string, string) (*streamlineDeps, error) {
+		r.opened = true
 		return &streamlineDeps{events: events, release: func() error { return nil }}, nil
 	}
 	cmd := newStreamlineCmdWith(open, func(*streamlineDeps) streamlineWriter { return a })
-	var r streamlineRun
 	r.stdout, r.stderr, r.err = executeCaptured(cmd, append(args, "--db-url", "postgres://x", "--worker", workerStub(t))...)
 	return r
 }
@@ -131,6 +133,7 @@ func TestStreamlineCommands_RefuseAnIDThatIsNotAUUIDBeforeTheDatabaseOpens(t *te
 					}
 					require.EqualError(t, r.err, fmt.Sprintf("--%s %q%s", flag.Name, value, want))
 					assert.NotContains(t, r.stderr, "request ID:")
+					assert.False(t, r.opened, "the command opened its dependencies")
 					assert.Empty(t, answer.asked)
 				})
 			}

@@ -2163,6 +2163,12 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 		PeriodCycleCounts: map[string]uint32{
 			"00000000-0000-0000-0000-000000000001": 2,
 		},
+		Distributors: map[string]DistributorPrimitivesDTO{
+			"00000000-0000-0000-0000-000000000001": {
+				PersonalVolume: dec.MustParse("100"), RetailVolume: dec.MustParse("0"),
+				Status: "active", HasOrderInPeriod: true, ActiveProducts: []string{},
+			},
+		},
 	}
 
 	result, err := client.CalculateBoardCommissions(context.Background(), resolvedAs(t, SavedBoard), firstPlanID, req)
@@ -2183,7 +2189,11 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 			"re_entry_board": null,
 			"cycled_member_outcome": "finished"
 		}],
-		"period_cycle_counts": {"00000000-0000-0000-0000-000000000001": 2}
+		"period_cycle_counts": {"00000000-0000-0000-0000-000000000001": 2},
+		"distributors": {"00000000-0000-0000-0000-000000000001": {
+			"personal_volume": 100, "retail_volume": 0, "status": "active",
+			"has_order_in_period": true, "active_products": []
+		}}
 	}`, string(mock.lastParams))
 
 	// Duplicates what JSONEq already catches, and earns its place for the same
@@ -2229,6 +2239,9 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 // handlers/board_plan.rs, so null is the correct shape to send.
 // board_calculate_still_requires_cycle_events guards the other half from the
 // Rust side, but it builds its own JSON and never touches this struct.
+//
+// Distributors is required too, so it has no omitempty and a nil map travels
+// as null (MLM-1271).
 func TestEngineClient_CalculateBoardCommissions_NilCollections(t *testing.T) {
 	mock := &mockTransport{
 		response: json.RawMessage(`{"earnings":[],"updated_cycle_counts":{}}`),
@@ -2248,7 +2261,8 @@ func TestEngineClient_CalculateBoardCommissions_NilCollections(t *testing.T) {
 	assert.JSONEq(t, `{
 		"structure": "7e000000-0000-4000-8000-000000000001",
 		"plan_structure_id": "5a000000-0000-4000-8000-000000000001",
-		"cycle_events": null
+		"cycle_events": null,
+		"distributors": null
 	}`, string(mock.lastParams))
 }
 

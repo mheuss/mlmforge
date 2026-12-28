@@ -652,7 +652,12 @@ func (o persistenceOption) apply(c *evaluateRanksConfig) {
 // --- Board plan methods ---
 
 // CalculateBoardCommissions computes cycle commissions for a set of board cycle events.
-// LoadPlan must run first. Pass cycle events and prior counts.
+// LoadPlan must run first.
+//
+// The caller's contract:
+//   - Send the Distributors of the run's own period, the one the cycles were saved in.
+//   - Give every cycled member an entry, including a member who later left the board or the company.
+//   - Send all of a period's cycles in one request.
 func (c *EngineClient) CalculateBoardCommissions(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
 	req CalculateBoardCommissionsRequest) (*BoardCommissionResultDTO, error) {
 	const op = "board_calculate_commissions"

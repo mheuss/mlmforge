@@ -258,6 +258,10 @@ type CalculateBoardCommissionsRequest struct {
 	// tag is about keeping the wire tidy, not about avoiding a rejection.
 	// Mirrors CarryForward above.
 	PeriodCycleCounts map[string]uint32 `json:"period_cycle_counts,omitempty"`
+	// Distributors holds each member's facts for the run's own period, keyed
+	// by user ID. Send an entry for every cycled member. It has no omitempty,
+	// so a nil map is sent as null (MLM-1271).
+	Distributors map[string]DistributorPrimitivesDTO `json:"distributors"`
 }
 
 // --- Streamline wire types ---

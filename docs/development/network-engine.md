@@ -1004,8 +1004,8 @@ separate matter; HEU-632 tracks the three that remain, listed below.
   empty all mean "no history". `history` refuses two keys that name one UUID
   (MLM-1365).
 
-One helper, `network_engine::serde_helpers::null_as_empty`, backs every
-collection the next paragraph does not name.
+One helper, `network_engine::serde_helpers::null_as_empty`, backs every top-level
+request collection the next paragraph does not name.
 HEU-626 moved it out of `config` and deleted a second, independently written
 copy that had grown in `handlers/board_plan.rs`. Note it widens null to
 `T::default()` for any `T: Default` — on a collection that reads as "empty", but

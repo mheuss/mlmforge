@@ -49,6 +49,10 @@ Three layers of customization.
 
 New to MLMForge? The [compensation structure guides](content/guides/INDEX.md) explain what each structure does, how commissions flow, and what options you have. Written for plan designers. No code, no config syntax. Just how things work.
 
+## Loading Orders
+
+`mlmforge orders load` saves completed orders from a file. The [order file guide](docs/order-file.md) describes the file for whoever writes the script that makes it. Load no real orders yet. The guide says why.
+
 ## Design Decisions
 
 The reasoning behind the architecture is documented in [content/design-rationale/](content/design-rationale/INDEX.md). Why 8 contexts, how they communicate, the currency-free commission engine, and the trade-offs along the way. Start there to understand the *why* before the *how*.

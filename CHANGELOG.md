@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Design rationale documents 021-024: sponsor vs placement in commission, shared commission walk, snapshot persistence, generation calculator reuse.
 - Commerce saves completed orders in Postgres. An order sent twice counts once. Each order names the shop it came from. Two shops can use the same order number. Commerce can total each distributor's volume between two times. It splits the total by who bought and by order type.
 - `mlmforge timezone set` and `mlmforge timezone show`. They set the company's time zone and show every change to it. A pay period starts and ends at midnight in that zone. It was midnight UTC.
+- `mlmforge orders load` saves completed orders from a file. Loading a file twice counts no order twice. The first 100 refused orders are listed with their lines and reasons. A dry run checks a file and saves nothing. Load no real orders yet. A saved order can't be corrected.
 
 ### Changed
 - `PairingConfig.weekly_cap` renamed to `cap_per_period`

@@ -56,7 +56,7 @@ implementation. `cmd/mlmforge` turns Network Engine's notices into the ones
 Operations takes. Neither package imports the other.
 
 Commerce is green for `OrderStore`. Its other interfaces have no implementation.
-No command uses it yet.
+`mlmforge orders load` saves orders through it.
 
 Edges are the non-test imports reported by `go list`. All three cross-context
 edges point at Platform. Network Engine, Operations and Commerce import it.

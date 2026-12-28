@@ -38,11 +38,34 @@ type OrderConflictError struct {
 }
 
 func (e *OrderConflictError) Error() string {
-	fields, more := e.Fields, ""
+	return fmt.Sprintf("order %q from shop %q is already saved with other content in: %s", e.OrderID, e.ShopID, nameFields(e.Fields))
+}
+
+// nameFields lists the first fields and counts the rest.
+func nameFields(fields []string) string {
+	more := ""
 	if n := len(fields) - maxNamedFields; n > 0 {
 		fields, more = fields[:maxNamedFields], fmt.Sprintf(" and %d more", n)
 	}
-	return fmt.Sprintf("order %q from shop %q is already saved with other content in: %s%s", e.OrderID, e.ShopID, strings.Join(fields, ", "), more)
+	return strings.Join(fields, ", ") + more
+}
+
+// OrderRefusedError reports an order, or a part of one, that can't be saved.
+type OrderRefusedError struct {
+	Field   string // Such as "Total" or "line 2 Price". Empty when no field is named
+	Problem string // Follows Field in the error's text
+}
+
+func (e *OrderRefusedError) Error() string {
+	if e.Field == "" {
+		return e.Problem
+	}
+	return e.Field + " " + e.Problem
+}
+
+// refuse returns an OrderRefusedError for a field.
+func refuse(field, format string, args ...any) error {
+	return &OrderRefusedError{Field: field, Problem: fmt.Sprintf(format, args...)}
 }
 
 const (
@@ -71,7 +94,7 @@ func prepareOrder(o OrderCompleted) (OrderCompleted, error) {
 			return OrderCompleted{}, err
 		}
 		if o.CustomerID == o.UserID {
-			return OrderCompleted{}, fmt.Errorf("CustomerID and UserID are both %s", o.UserID)
+			return OrderCompleted{}, refuse("CustomerID", "%s is also the distributor", o.CustomerID)
 		}
 	}
 	if err := checkID("MarketID", o.MarketID); err != nil {
@@ -80,62 +103,63 @@ func prepareOrder(o OrderCompleted) (OrderCompleted, error) {
 	switch o.OrderType {
 	case OrderTypeSignup, OrderTypeStore, OrderTypeAutoship:
 	default:
-		return OrderCompleted{}, fmt.Errorf("OrderType %.200q is not signup, store or autoship", o.OrderType)
+		return OrderCompleted{}, refuse("OrderType", "%.200q is not signup, store or autoship", o.OrderType)
 	}
 	if _, known := currency.MinorUnits(o.Currency); !known {
-		return OrderCompleted{}, fmt.Errorf("the Currency %.200q is not a known ISO 4217 code", o.Currency)
+		return OrderCompleted{}, refuse("Currency", "%.200q is not a known ISO 4217 code", o.Currency)
 	}
 	if err := checkAmount("Total", o.Total); err != nil {
 		return OrderCompleted{}, err
 	}
 	if len(o.Items) == 0 {
-		return OrderCompleted{}, errors.New("the order has no Items")
+		return OrderCompleted{}, refuse("Items", "is empty")
 	}
 	o.Total = storedAmount(o.Total)
 	o.Items = slices.Clone(o.Items)
 	for i := range o.Items {
 		item := &o.Items[i]
-		if err := checkItem(*item, o.Currency); err != nil {
-			return OrderCompleted{}, fmt.Errorf("line %d: %w", i+1, err)
+		if err := checkItem(fmt.Sprintf("line %d ", i+1), *item, o.Currency); err != nil {
+			return OrderCompleted{}, err
 		}
 		item.Price, item.CVPoints = storedAmount(item.Price), storedAmount(item.CVPoints)
 	}
 	o.CompletedAt = o.CompletedAt.Truncate(time.Microsecond).UTC()
 	if o.CompletedAt.IsZero() {
-		return OrderCompleted{}, errors.New("CompletedAt is not set")
+		return OrderCompleted{}, refuse("CompletedAt", "is not set")
 	}
-	if err := checkYear("CompletedAt", o.CompletedAt); err != nil {
-		return OrderCompleted{}, err
+	if problem := yearProblem(o.CompletedAt); problem != "" {
+		return OrderCompleted{}, refuse("CompletedAt", "%s", problem)
 	}
 	return o, nil
 }
 
-func checkItem(item OrderItem, orderCurrency string) error {
-	if err := checkID("ProductID", item.ProductID); err != nil {
+// checkItem checks one line of an order. Each field it names starts with line.
+func checkItem(line string, item OrderItem, orderCurrency string) error {
+	if err := checkID(line+"ProductID", item.ProductID); err != nil {
 		return err
 	}
 	if item.Quantity < 1 || item.Quantity > math.MaxInt32 {
-		return fmt.Errorf("the Quantity %d is not from 1 to %d", item.Quantity, math.MaxInt32)
+		return refuse(line+"Quantity", "%d is not from 1 to %d", item.Quantity, math.MaxInt32)
 	}
-	if err := checkAmount("Price", item.Price); err != nil {
+	if err := checkAmount(line+"Price", item.Price); err != nil {
 		return err
 	}
 	if item.Currency != orderCurrency {
-		return fmt.Errorf("the Currency %.200q is not the order's Currency %q", item.Currency, orderCurrency)
+		return refuse(line+"Currency", "%.200q is not the order's currency, %q", item.Currency, orderCurrency)
 	}
-	return checkAmount("CVPoints", item.CVPoints)
+	return checkAmount(line+"CVPoints", item.CVPoints)
 }
 
 func checkID(field, id string) error {
 	switch problem := platform.TextProblem(id); {
 	case id == "":
-		return fmt.Errorf("%s is empty", field)
+		return refuse(field, "is empty")
 	case len(id) > maxIDBytes:
-		return fmt.Errorf("%s %.20q... is %d bytes long; the limit is %d", field, id, len(id), maxIDBytes)
+		return refuse(field, "%.20q... is %d bytes long; the limit is %d", id, len(id), maxIDBytes)
 	case problem != "":
-		return fmt.Errorf("%s %q %s", field, id, problem)
+		return refuse(field, "%q %s", id, problem)
 	case strings.TrimSpace(id) != id:
-		return fmt.Errorf("%s %q starts or ends with a space", field, id)
+		return refuse(field, "%q starts or ends with a space", id)
 	}
 	return nil
 }
@@ -143,20 +167,28 @@ func checkID(field, id string) error {
 func checkAmount(field string, a dec.Amount) error {
 	switch {
 	case a.IsNegative():
-		return fmt.Errorf("%s %s is negative", field, a)
+		return refuse(field, "%s is negative", a)
 	case a.GreaterThanOrEqual(amountLimit.Decimal):
-		return fmt.Errorf("%s %s is not below 10^15", field, a)
+		return refuse(field, "%s is not below 10^15", a)
 	case a.Scale() > maxAmountPlaces:
-		return fmt.Errorf("%s %s has %d decimal places; the limit is %d", field, a.StringFixed(a.Scale()), a.Scale(), maxAmountPlaces)
+		return refuse(field, "%s has %d decimal places; the limit is %d", a.StringFixed(a.Scale()), a.Scale(), maxAmountPlaces)
 	}
 	return nil
 }
 
 func checkYear(what string, at time.Time) error {
-	if year := at.UTC().Year(); year < 1 || year > 9999 {
-		return fmt.Errorf("%s is in the year %d in UTC; the year has to be from 1 to 9999", what, year)
+	if problem := yearProblem(at); problem != "" {
+		return fmt.Errorf("%s %s", what, problem)
 	}
 	return nil
+}
+
+// yearProblem says why the year of at can't be saved, or returns "".
+func yearProblem(at time.Time) string {
+	if year := at.UTC().Year(); year < 1 || year > 9999 {
+		return fmt.Sprintf("is in the year %d in UTC; the year has to be from 1 to 9999", year)
+	}
+	return ""
 }
 
 // storedAmount returns a without trailing zeros after the point.
@@ -167,10 +199,10 @@ func storedAmount(a dec.Amount) dec.Amount {
 func storedUUID(field, id string) (string, error) {
 	canonical, ok := platform.CanonicalUUID(id)
 	if !ok {
-		return "", fmt.Errorf("%s %.200q is not a UUID", field, id)
+		return "", refuse(field, "%.200q is not a UUID", id)
 	}
 	if canonical == uuid.Nil.String() {
-		return "", fmt.Errorf("%s is all zeros", field)
+		return "", refuse(field, "is all zeros")
 	}
 	return canonical, nil
 }

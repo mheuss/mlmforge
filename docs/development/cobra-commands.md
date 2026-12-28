@@ -58,6 +58,12 @@ The command has to refuse the blank value itself. `cmd.Flags().Changed` tells a
 flag given with a blank value from a flag that was left out. `checkReasonFlag`,
 `checkIDFlags` and `timeFlag` in `cmd/mlmforge` use it.
 
+## A flag's `Set` must not refuse a repeat
+
+Cobra parses the flags twice for a shell completion. A `Set` that returns an
+error the second time ends the completion with no suggestions. Count the uses in
+`Set`, and refuse the repeat in `RunE`. `orders load --file` does this.
+
 ## How the binary holds new commands to this
 
 The `cmd/mlmforge` tests walk the command tree. One walk sends an unknown
@@ -129,7 +135,15 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - `timezone set` exits 0 even when it then fails to print the result. A closed output pipe can end it after the change was saved, as it can `cases withdraw`. Check with `timezone show`.
     - `timezone show` exits 0 when no zone is set. Its output says so. A closed output pipe can end it too. A shell then reports 141.
     - Each one exits 1 on any other failure.
-12. `streamline create`, `join`, `remove`, `set-allowance`, `show`, `load` and `reject-event` work on a saved streamline (MLM-1326).
+12. `orders load` saves the orders of a file (MLM-1372).
+    - It exits 0 when it read the whole file and refused no order. A dry run and an empty file count too. An order that was already saved is not a refusal.
+    - It exits 1 when it refused an order. A refused order does not stop a load.
+    - It exits 1 when it stopped early, at a database failure, a signal or a file it can't read. A load has then saved the orders before that point. After a failed save, the order in hand may or may not be saved. Load the same file again.
+    - A pipe is the exception. A stopped load that reads a pipe can exit 0 before the whole file was read. Use a regular file.
+    - It exits 1 when it could not start, such as when the file is missing or the database can't be reached.
+    - During the load, the first SIGINT or SIGTERM prints a stopping notice on stderr and finishes the order in hand. The counts are then printed. A signal sent after the notice ends the process with no counts.
+    - Its exit code depends only on the load, even when it then fails to print. A closed output pipe can end it after some orders are saved. A shell then reports 141.
+13. `streamline create`, `join`, `remove`, `set-allowance`, `show`, `load` and `reject-event` work on a saved streamline (MLM-1326).
     - `create`, `join`, `remove` and `set-allowance` exit 0 when the change is saved and the store holds it. They also exit 0 when an earlier run with the same `--request-id` saved the change and the store holds it. `set-allowance` also exits 0 when it had nothing to change. Stdout says which of the three it was.
     - Those four exit 3 when the change is saved and the store was not observed to hold it. Run `streamline load`, or the same command with the same `--request-id`.
     - Before you run a `set-allowance` again, check the streams with `streamline show`. A run that saved no change did not use up its request ID. Running it again can undo a change that was made since. `show --user-id` does not say which streams are frozen.

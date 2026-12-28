@@ -2195,7 +2195,7 @@ return savePay(result) // the caller's own step
 ```bash
 mlmforge streamline create --streamline-id "$STREAMLINE" --plan plan.yaml --plan-structure-id "$STRUCTURE" --admin-id "$ADMIN" --reason "launch"
 mlmforge streamline join --streamline-id "$STREAMLINE" --user-id "$FIRST" --admin-id "$ADMIN"
-mlmforge streamline join --streamline-id "$STREAMLINE" --user-id "$PERSON" --sponsor-id "$FIRST" --admin-id "$ADMIN" --request-id "$REQUEST"
+mlmforge streamline join --streamline-id "$STREAMLINE" --user-id "$PERSON" --sponsor-id "$FIRST" --admin-id "$ADMIN"
 mlmforge streamline set-allowance --streamline-id "$STREAMLINE" --user-id "$FIRST" --total 2 --admin-id "$ADMIN" --reason "new rank"
 mlmforge streamline show --streamline-id "$STREAMLINE" --user-id "$PERSON"
 mlmforge streamline show --streamline-id "$STREAMLINE" --stream-id 1
@@ -2209,7 +2209,7 @@ mlmforge streamline reject-event --streamline-id "$STREAMLINE" --event-id "$EVEN
 - A second run with the same ID saves nothing when the first one saved the change. It prints the first run's event. A `join` also prints the saved enrollment time.
 - `reject-event` takes no `--request-id`. Run it again with the same `--event-id`.
 - `create` reads the three settings from the plan structure's `streams` block. It refuses a structure with no such block. A later edit to the plan file does not change a saved streamline.
-- The first person to join names no `--sponsor-id`. Everyone after that has to name a person who is in the streamline.
+- A person who joins an empty streamline names no `--sponsor-id`. Anyone else has to name a person who is in the streamline.
 - `show` reads the stored rows and the last saved event. It starts no worker and takes no lock.
 - `show --user-id` prints one person's sponsor, the streams they sit in and the streams they own.
 - `show --stream-id` prints one open stream's people from the top down, each with their sponsor. It cannot be used with `--user-id`.

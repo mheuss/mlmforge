@@ -70,22 +70,22 @@ is the point to decide how the walk should treat it, not to delete the walk.
 
 ## Errors do not print a database URL typed in the wrong place
 
-A database URL goes in `--db-url`. It can hold a password, and an error often prints what was typed.
+A database URL goes in `--db-url`. It can hold a password. An error often prints what was typed.
 
 - A command that runs refuses an argument that holds `://`, `@` or `=`. It exits 1 and does not print the argument.
-- It also refuses a flag's value that holds one of those, before it does any work. The error names the flag and leaves out the value. `--db-url` is not checked, and flags with a mark have their own rule below.
+- It also refuses a flag's value that holds one of those, before it does any work. The error names the flag and leaves out the value. The check skips `--db-url`. Flags with a mark have their own rule below.
 - An unknown command at the root and a mistyped flag get the first refusal when the error text holds one of those. The error does not name the flag, because the name can be the URL itself.
 - A command that only prints its help ignores the argument.
-- `__complete` and `__completeNoDesc` are cobra's hidden commands for shell completion. A word that can hold a URL is replaced before cobra sees it. A flag keeps its name.
+- `__complete` and `__completeNoDesc` are cobra's hidden commands for shell completion. `mlmforge` replaces a word that can hold a URL before cobra sees it. A flag keeps its name.
 
-`newRootCmd` sets up the checks on arguments and flags. `execute` does the rest. A test walks every flag of every command, so a new command and a new flag are covered.
+`newRootCmd` sets up the checks on arguments and flags. `execute` does the rest. A test walks every flag of every command. It covers a new command and a new flag.
 
-A new flag is refused such a value unless its author marks it with `markFlag`. There are two marks.
+The check refuses such a value for a new flag, unless its author marks the flag with `markFlag`. There are two marks.
 
-- `fileFlag` is for a path. A real path can hold `=` or `@`. The value is refused only when the path cannot be reached. So the error also leaves out a mistyped path that holds one of those.
-- `textFlag` is for free text. The value is refused only when it is not text that Postgres can store. No other error may print it.
+- `fileFlag` is for a path. A real path can hold `=` or `@`. The command refuses the value only when it cannot reach the path. So the error also leaves out a mistyped path that holds one of those.
+- `textFlag` is for free text. The command refuses the value only when Postgres cannot store it as text. No error may print the value.
 
-`--reason` is free text. It is saved without the whitespace around it. Commands that show it leave nothing out, so a URL typed there is shown with its password.
+`--reason` is free text. `mlmforge` saves it without the whitespace around it. Commands that show it leave nothing out. They show a URL typed there with its password.
 
 ## An exit code says whether the operation asked for was performed
 

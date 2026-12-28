@@ -141,7 +141,7 @@ func isCompletionRequest(root *cobra.Command, args []string) bool {
 }
 
 // guardCompletion returns args with each database URL replaced, when args are a
-// shell completion request. Cobra prints a request's words on os.Stderr.
+// shell completion request.
 func guardCompletion(root *cobra.Command, args []string) []string {
 	if !isCompletionRequest(root, args) {
 		return args

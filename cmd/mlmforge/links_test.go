@@ -130,7 +130,7 @@ func TestLinksCommands_RefuseABlankRequiredFlag(t *testing.T) {
 	}
 }
 
-// longLagWarning is what a links command prints for the plan that longLagPlan writes.
+// longLagWarning is the warning line for the plan that longLagPlan writes.
 const longLagWarning = "warning: /period/payout_lag_days: payout_lag_days is 45, which exceeds 30 days\n"
 
 // longLagPlan writes a plan that has one warning and returns its path.

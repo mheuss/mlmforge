@@ -162,6 +162,9 @@ type structureWrite[S any] struct {
 	// refusal, when set, is what to record when plan or the check returns a
 	// refusal that is stored.
 	refusal refusalSource
+	// repeat, when set, finds an earlier try of the request. The write saves at
+	// most one event for the request.
+	repeat *repeatCheck
 }
 
 // write runs the locked part of a write.
@@ -182,6 +185,17 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 		result.ProjectionErr = c.dropUnusable(ctx, id, result.ProjectionErr)
 	}()
 
+	// First, because underLock refuses a create whose first try was saved.
+	if op.repeat != nil {
+		saved, err := c.savedBefore(ctx, stream, op.repeat)
+		if err != nil {
+			return result, err
+		}
+		if saved != nil {
+			c.finishRepeat(ctx, op, *saved, &result)
+			return result, nil
+		}
+	}
 	shape := op.shape
 	if op.underLock != nil {
 		if shape, err = op.underLock(ctx); err != nil {
@@ -225,6 +239,9 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 			result.Refusal, err = c.recordRefusal(ctx, id, op.refusal, codePolicyRefusal(err))
 			return result, err
 		}
+	}
+	if op.repeat != nil {
+		event.ID = op.repeat.eventID
 	}
 	if op.beforeAppend != nil {
 		if err := op.beforeAppend(event); err != nil {

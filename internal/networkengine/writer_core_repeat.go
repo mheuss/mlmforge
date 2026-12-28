@@ -1,6 +1,7 @@
 package networkengine
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -38,6 +39,76 @@ func newRepeatCheck(requestID string, differs func(platform.Event) (string, erro
 // never change, for the same reason as the namespace.
 func requestEventID(requestID uuid.UUID) string {
 	return uuid.NewSHA1(requestEventNamespace, []byte(requestID.String())).String()
+}
+
+// found says which event the request ID saved.
+func (r *repeatCheck) found(saved platform.Event) string {
+	return fmt.Sprintf("request ID %s saved event %s at version %d of stream %s", r.requestID, saved.ID, saved.Version, saved.Stream)
+}
+
+// requireSame refuses a saved event that another request saved.
+func (r *repeatCheck) requireSame(saved platform.Event) error {
+	difference, err := r.differs(saved)
+	if err != nil {
+		return fmt.Errorf("%s, and comparing the two requests returned: %w; nothing was appended", r.found(saved), err)
+	}
+	if difference != "" {
+		return refusedAs(RefusalRequestIDReused, fmt.Errorf("%s, and %s; nothing was appended", r.found(saved), difference))
+	}
+	return nil
+}
+
+// savedBefore returns the event an earlier try of the request saved, or nil when
+// no event has its ID. It refuses an ID that another request used, and a request
+// whose event was rejected.
+func (c *writerCore[S, R]) savedBefore(ctx context.Context, stream string, repeat *repeatCheck) (*platform.Event, error) {
+	saved, err := c.events.ReadEvent(ctx, repeat.eventID)
+	if err != nil {
+		return nil, fmt.Errorf("read event %s, which request %s would have saved; nothing was appended: %w",
+			repeat.eventID, repeat.requestID, err)
+	}
+	if saved == nil {
+		return nil, nil
+	}
+	seen := repeat.found(*saved)
+	if saved.Stream != stream {
+		return nil, refusedAs(RefusalRequestIDReused, fmt.Errorf("%s, and this request is for stream %s; nothing was appended", seen, stream))
+	}
+	if err := repeat.requireSame(*saved); err != nil {
+		return nil, err
+	}
+	next, err := c.events.ReadStream(ctx, stream, saved.Version+1, 1)
+	if err != nil {
+		return nil, fmt.Errorf("%s, and reading the event after it returned: %w; nothing was appended", seen, err)
+	}
+	if len(next) == 0 || next[0].Type != c.kind.facts().rejection {
+		return saved, nil
+	}
+	if err := c.checkRejectionTarget(ctx, stream, next[0]); err != nil {
+		return nil, fmt.Errorf("%s, and checking the rejection after it returned: %w; nothing was appended", seen, err)
+	}
+	return nil, refusedAs(RefusalRequestRejected, fmt.Errorf(
+		"%s, and event %s rejected it; nothing was appended. Send the request with a new request ID to try again", seen, next[0].ID))
+}
+
+// finishRepeat fills result for a request that saved an event before, and brings
+// the store level with that event when it is behind.
+func (c *writerCore[S, R]) finishRepeat(ctx context.Context, op structureWrite[S], saved platform.Event, result *WriteResult) {
+	id := op.id.String()
+	result.AlreadySaved, result.EventID, result.Version = true, saved.ID, saved.Version
+	if version, found, err := c.versions.ProjectedVersion(ctx, id); err == nil && found && version >= saved.Version {
+		return
+	}
+	prep, err := c.prepare(ctx, id, op.shape)
+	result.Warnings = prep.warnings
+	if err == nil && prep.last != nil {
+		result.CaughtUp, err = c.catchUp(ctx, id, saved.Stream, op.shape, *prep.last, prep.loaded, prep.found)
+	}
+	if err != nil {
+		result.ProjectionErr = fmt.Errorf("bring the store level with event %s at version %d of stream %s: %w",
+			saved.ID, saved.Version, saved.Stream, err)
+		result.Observed = c.observe(ctx, id)
+	}
 }
 
 // requestField is one part of a request, as it was saved and as it is asked now.

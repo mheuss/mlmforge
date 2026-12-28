@@ -61,7 +61,10 @@ func (s *PostgresStreamlineStore) ProjectedRows(ctx context.Context, structureID
 	if err != nil || rows == nil {
 		return 0, nil, err
 	}
-	return version, rows, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return 0, nil, err
+	}
+	return version, rows, nil
 }
 
 // readStreamlineRows reads the streamline's projected version and rows. rows is

@@ -86,7 +86,7 @@ type WriteResult struct {
 	AlreadySaved  bool                   // an earlier try of the request saved the event, and nothing was appended
 	Placed        *Placement             // the place an appended node_placed records
 	CaughtUp      *CaughtUpEvent         // the stream's last event, redelivered and handled without error
-	ProjectionErr error                  // any failure after the event was known to be saved
+	ProjectionErr error                  // any failure to bring the store level with EventID
 	Observed      *ProjectionObservation // the projected version, re-read after a projection error
 	Refusal       *RecordedRefusal       // where the write's refusal is stored, when it was recorded
 	Warnings      []string               // what the write observed and carried on past, in order

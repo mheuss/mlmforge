@@ -254,8 +254,11 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 	if expected == 0 {
 		event.ClaimKey = structureClaimKey(op.id)
 	}
-	version, err := c.append(ctx, stream, expected, event)
+	version, err := c.append(ctx, stream, expected, event, op.repeat)
 	if err != nil {
+		if op.repeat != nil && lostRace(err) {
+			err = c.answerLostRace(ctx, op, err, &result)
+		}
 		return result, err
 	}
 	result.EventID, result.Version = event.ID, version
@@ -489,8 +492,10 @@ func (c *writerCore[S, R]) catchUp(ctx context.Context, id, stream string, shape
 }
 
 // append appends one event at the expected version and returns the version it
-// landed at. An error means the event is not known to have landed.
-func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected int64, event platform.NewEvent) (int64, error) {
+// landed at. An error means the event is not known to have landed. repeat is nil
+// when the event's ID does not come from its request.
+func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected int64, event platform.NewEvent,
+	repeat *repeatCheck) (int64, error) {
 	version := expected + 1
 	appendErr := c.events.Append(ctx, stream, expected, []platform.NewEvent{event})
 	if appendErr == nil {
@@ -503,6 +508,10 @@ func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected i
 	var taken *platform.ClaimTakenError
 	if errors.As(appendErr, &taken) {
 		return 0, refusedAs(RefusalStructureIDInUse, fmt.Errorf("append to stream %s was refused: %w; nothing was appended", stream, appendErr))
+	}
+	var duplicate *platform.DuplicateEventIDError
+	if errors.As(appendErr, &duplicate) {
+		return 0, fmt.Errorf("append to stream %s was refused: %w; nothing was appended", stream, appendErr)
 	}
 	if errors.Is(appendErr, platform.ErrInvalidStreamName) || errors.Is(appendErr, platform.ErrEmptyAppend) ||
 		errors.Is(appendErr, platform.ErrInvalidEvent) {
@@ -521,6 +530,11 @@ func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected i
 	}
 	if len(stored) == 1 && stored[0].Version == version {
 		if sameUUID(stored[0].ID, event.ID) {
+			if repeat != nil {
+				if err := repeat.requireSame(stored[0]); err != nil {
+					return 0, err
+				}
+			}
 			return version, nil
 		}
 		return 0, fmt.Errorf("append event %s to stream %s at version %d returned: %w; a read of that version found event %s, so event %s was not appended",

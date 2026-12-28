@@ -346,6 +346,79 @@ func TestWriterCore_ARepeatThatCannotApplyItsEventSaysItIsSaved(t *testing.T) {
 	}
 }
 
+// raced runs before ahead of the append of boxRequest for item b.
+func raced(t *testing.T, env *boxEnv, before func()) (WriteResult, error) {
+	t.Helper()
+	inner := env.events
+	env.events = &interruptedEvents{EventStore: inner, before: before}
+	res, _, err := requestItem(t, env, "b")
+	env.events = inner
+	return res, err
+}
+
+func TestWriterCore_AWriteThatLosesToItsOwnRepeatIsAlreadySaved(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	inner := env.events
+
+	res, err := raced(t, env, func() {
+		// The first write has lost its lock, so the second gets one.
+		second := &boxEnv{events: inner, store: env.store, snapshots: env.snapshots, locker: NewMemoryTreeLocker()}
+		saved, _, err := requestItem(t, second, "b")
+		require.NoError(t, errors.Join(err, saved.ProjectionErr))
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, WriteResult{Stream: boxStream, EventID: boxRequestEvent, Version: 3, AlreadySaved: true}, res)
+	assert.Equal(t, []string{"a", "b"}, env.store.items)
+	assert.Len(t, streamEvents(t, env.events, boxStream), 3)
+}
+
+func TestWriterCore_AWriteThatLosesToItsOwnRepeatAppliesNothing(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	winner := &boxEnv{events: env.events}
+
+	res, err := raced(t, env, func() { winner.saveRequest(t, boxStream, 2, "b") })
+
+	require.NoError(t, err)
+	assert.True(t, res.AlreadySaved)
+	assert.Equal(t, int64(3), res.Version)
+	require.ErrorContains(t, res.ProjectionErr, "event "+boxRequestEvent+" at version 3 of stream "+boxStream+" was not seen in the store")
+	assert.Equal(t, &ProjectionObservation{Version: 2, Found: true}, res.Observed)
+	assert.Empty(t, env.store.projectionCalls)
+}
+
+func TestWriterCore_ALostRaceIsAnsweredFromTheEventThatWon(t *testing.T) {
+	other := "box-" + testUserUUID(1)
+	for name, tc := range map[string]struct {
+		before func(t *testing.T, env *boxEnv)
+		want   func(t *testing.T, err error)
+	}{
+		"the same request ID on another box": {func(t *testing.T, env *boxEnv) { env.saveRequest(t, other, 0, "b") },
+			func(t *testing.T, err error) { requireCode(t, err, RefusalRequestIDReused) }},
+		"the same request ID with another item": {func(t *testing.T, env *boxEnv) { env.saveRequest(t, boxStream, 2, "x") },
+			func(t *testing.T, err error) { requireCode(t, err, RefusalRequestIDReused) }},
+		"another request": {func(t *testing.T, env *boxEnv) { env.save(t, boxChanged, boxPayload{Item: "x"}) },
+			func(t *testing.T, err error) {
+				var conflict *appendConflictError
+				require.ErrorAs(t, err, &conflict)
+			}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newBoxEnv()
+			env.fill(t, "a")
+			winner := &boxEnv{events: env.events}
+
+			res, err := raced(t, env, func() { tc.before(t, winner) })
+
+			tc.want(t, err)
+			assert.Equal(t, WriteResult{Stream: boxStream}, res)
+			assert.Equal(t, []string{"a"}, env.store.items)
+		})
+	}
+}
+
 // eventReads counts the reads by ID, and fails those after the first good ones.
 type eventReads struct {
 	platform.EventStore
@@ -397,4 +470,128 @@ func TestWriterCore_AFailedReadByIDSavesNothing(t *testing.T) {
 	require.ErrorContains(t, err, "read event "+boxRequestEvent+", which request "+boxRequest+" would have saved; nothing was appended")
 	assert.Equal(t, WriteResult{Stream: boxStream}, res)
 	assert.Len(t, streamEvents(t, env.events, boxStream), 2)
+}
+
+func TestWriterCore_AFailedReadAfterALostRaceNamesTheIDAndBothErrors(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	winner := &boxEnv{events: env.events}
+	env.events = &eventReads{EventStore: env.events, good: 1}
+
+	res, err := raced(t, env, func() { winner.saveRequest(t, "box-"+testUserUUID(1), 0, "b") })
+
+	var duplicate *platform.DuplicateEventIDError
+	require.ErrorAs(t, err, &duplicate)
+	assert.Equal(t, boxRequestEvent, duplicate.EventID)
+	require.ErrorIs(t, err, errStopped)
+	assert.Equal(t, WriteResult{Stream: boxStream}, res)
+}
+
+// failingAppends runs before ahead of each append, saves nothing itself, and returns answer's error.
+type failingAppends struct {
+	platform.EventStore
+	before func()
+	answer func(eventID string) error
+}
+
+func (e *failingAppends) Append(_ context.Context, _ string, _ int64, events []platform.NewEvent) error {
+	e.before()
+	return e.answer(events[0].ID)
+}
+
+func TestWriterCore_AnotherRequestsEventIsNotTakenForThisOnes(t *testing.T) {
+	for name, answer := range map[string]func(eventID string) error{
+		"the ID is taken":   func(id string) error { return &platform.DuplicateEventIDError{EventID: id} },
+		"the reply is lost": func(string) error { return errLostReply },
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newBoxEnv()
+			env.fill(t, "a")
+			winner := &boxEnv{events: env.events}
+			env.events = &failingAppends{EventStore: env.events, answer: answer,
+				before: func() { winner.saveRequest(t, boxStream, 2, "x") }}
+
+			res, _, err := requestItem(t, env, "b")
+
+			requireCode(t, err, RefusalRequestIDReused)
+			assert.Equal(t, WriteResult{Stream: boxStream}, res)
+			assert.Equal(t, []string{"a"}, env.store.items)
+		})
+	}
+}
+
+func TestWriterCore_ATakenEventIDIsNotReadBackAsThisWrites(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	winner := &boxEnv{events: env.events}
+	env.events = &failingAppends{EventStore: env.events,
+		answer: func(id string) error { return &platform.DuplicateEventIDError{EventID: id} },
+		before: func() { winner.saveRequest(t, boxStream, 2, "b") }}
+
+	res, _, err := requestItem(t, env, "b")
+
+	require.NoError(t, err)
+	assert.True(t, res.AlreadySaved)
+	assert.Equal(t, boxRequestEvent, res.EventID)
+	assert.Equal(t, int64(3), res.Version)
+	require.Error(t, res.ProjectionErr)
+	assert.Equal(t, []string{"a"}, env.store.items)
+}
+
+// readsFrom runs after behind the first read of a stream that starts at version from.
+type readsFrom struct {
+	platform.EventStore
+	from  int64
+	after func()
+}
+
+func (e *readsFrom) ReadStream(ctx context.Context, stream string, from, limit int64) ([]platform.Event, error) {
+	events, err := e.EventStore.ReadStream(ctx, stream, from, limit)
+	if from == e.from && e.after != nil {
+		after := e.after
+		e.after = nil
+		after()
+	}
+	return events, err
+}
+
+func TestWriterCore_ARejectionDuringALostRaceDoesNotLookApplied(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	other := &boxEnv{events: env.events}
+	var saved platform.Event
+	rejected := false
+	env.events = &readsFrom{EventStore: env.events, from: 4, after: func() {
+		other.save(t, boxRejected, boxRejectionOf(saved))
+		env.store.version, rejected = 4, true
+	}}
+
+	res, err := raced(t, env, func() { saved = other.saveRequest(t, boxStream, 2, "b") })
+
+	require.NoError(t, err)
+	require.True(t, rejected)
+	assert.Equal(t, boxRequestEvent, res.EventID)
+	require.ErrorContains(t, res.ProjectionErr, "was not seen in the store")
+	assert.Equal(t, &ProjectionObservation{Version: 2, Found: true}, res.Observed)
+}
+
+func TestWriterCore_ALostRaceIsAnsweredAfterTheCallerStops(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	winner := &boxEnv{events: env.events}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env.events = &failingAppends{EventStore: env.events,
+		answer: func(string) error { return &platform.ConcurrencyError{} },
+		before: func() {
+			winner.saveRequest(t, boxStream, 2, "b")
+			cancel()
+		}}
+
+	res, _, err := requestItemIn(ctx, t, env, "b")
+
+	require.NoError(t, err)
+	assert.True(t, res.AlreadySaved)
+	assert.Equal(t, boxRequestEvent, res.EventID)
+	assert.Equal(t, &ProjectionObservation{Version: 2, Found: true}, res.Observed)
 }

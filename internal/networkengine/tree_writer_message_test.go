@@ -158,7 +158,7 @@ func TestTreeWriterMessages_AnAppendThatDoesNotLand(t *testing.T) {
 				readAs: tc.readAs, readAsVersion: 1}
 			w, _ := env.writer()
 
-			_, err := w.append(context.Background(), stream, 0, event)
+			_, err := w.append(context.Background(), stream, 0, event, nil)
 
 			require.EqualError(t, err, tc.want)
 		})

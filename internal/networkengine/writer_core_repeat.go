@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -109,6 +110,42 @@ func (c *writerCore[S, R]) finishRepeat(ctx context.Context, op structureWrite[S
 			saved.ID, saved.Version, saved.Stream, err)
 		result.Observed = c.observe(ctx, id)
 	}
+}
+
+// lostRace reports whether an append was refused because another append came
+// first.
+func lostRace(err error) bool {
+	var conflict *platform.ConcurrencyError
+	var duplicate *platform.DuplicateEventIDError
+	return errors.As(err, &conflict) || errors.As(err, &duplicate)
+}
+
+// answerLostRace answers a write whose append was refused with appendErr. It
+// fills result when the append that came first was another try of the same
+// request. It only reads, because this write may have lost its lock.
+func (c *writerCore[S, R]) answerLostRace(ctx context.Context, op structureWrite[S], appendErr error, result *WriteResult) error {
+	// Before the reads below, so that a version a later rejection brought cannot
+	// make the event look applied.
+	seen := c.observe(ctx, op.id.String())
+	readCtx, cancel := detachedRead(ctx)
+	defer cancel()
+	saved, err := c.savedBefore(readCtx, result.Stream, op.repeat)
+	if refused := (*RefusedError)(nil); errors.As(err, &refused) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("%w; then: %w", appendErr, err)
+	}
+	if saved == nil {
+		return appendErr
+	}
+	result.AlreadySaved, result.EventID, result.Version = true, saved.ID, saved.Version
+	if seen.Err != nil || !seen.Found || seen.Version < saved.Version {
+		result.ProjectionErr = fmt.Errorf("event %s at version %d of stream %s was not seen in the store: %w",
+			saved.ID, saved.Version, saved.Stream, appendErr)
+		result.Observed = seen
+	}
+	return nil
 }
 
 // requestField is one part of a request, as it was saved and as it is asked now.

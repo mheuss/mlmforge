@@ -186,8 +186,9 @@ pub(crate) fn handle_board_calculate_commissions(
         #[serde(deserialize_with = "null_as_empty")]
         cycle_events: Vec<PaidCycle>,
         // Optional *and* null-tolerant: absent and null both mean "no prior
-        // counts", which is every first period.
-        #[serde(default, deserialize_with = "null_as_empty")]
+        // counts", which is every first period. Two keys for one UUID are
+        // refused (MLM-1365).
+        #[serde(default, deserialize_with = "null_as_empty_unique_uuid_keys")]
         period_cycle_counts: HashMap<Uuid, u32>,
         // Required and null-tolerant. Two keys for one UUID, repeated or
         // respelled, are refused (MLM-1271).
@@ -427,6 +428,30 @@ mod tests {
             let path = format!("cycle_events[0].{field}: ");
             assert!(err.message.contains(&path), "{}", err.message);
         }
+    }
+
+    #[test]
+    fn calculate_refuses_the_waiting_outcome() {
+        let good = pay_request(
+            "5a000000-0000-4000-8000-000000000002",
+            &["BoardTest".into()],
+        );
+        let mut params: serde_json::Value = serde_json::from_str(good.params.get()).unwrap();
+        params["cycle_events"][0]["cycled_member_outcome"] = serde_json::json!("waiting");
+        let request = serde_json::json!({
+            "id": "bp-8", "op": "board_calculate_commissions", "params": params
+        });
+        let request: Request = serde_json::from_str(&request.to_string()).unwrap();
+
+        let (code, message) = refused(&state_with_base_currency("USD"), &request);
+
+        assert_eq!(code, "INVALID_PARAMS");
+        assert!(
+            message.contains(
+                "cycle_events[0].cycled_member_outcome: unknown variant `waiting`, expected `reentered` or `finished`"
+            ),
+            "{message}"
+        );
     }
 
     /// The request without its null `structure_id`.

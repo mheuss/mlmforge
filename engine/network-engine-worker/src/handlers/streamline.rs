@@ -4,7 +4,7 @@ use network_engine::commission::{DistributorSnapshot, VolumeSource, calculate_st
 use network_engine::config::{
     CompensationPlan, PlanStructureId, StreamlineStructureConfig, StructureConfig,
 };
-use network_engine::serde_helpers::null_as_empty;
+use network_engine::serde_helpers::{null_as_empty, null_as_empty_unique_uuid_keys};
 use network_engine::streamline::StreamlineEngine;
 use serde::de::IgnoredAny;
 use uuid::Uuid;
@@ -273,7 +273,7 @@ pub(crate) fn handle_calculate_streamline(state: &WorkerState, request: &Request
     struct Params {
         structure: String,
         plan_structure_id: PlanStructureId,
-        #[serde(deserialize_with = "null_as_empty")]
+        #[serde(deserialize_with = "null_as_empty_unique_uuid_keys")]
         snapshots: HashMap<Uuid, DistributorSnapshot>,
         #[serde(deserialize_with = "null_as_empty")]
         volume: Vec<VolumeSource>,

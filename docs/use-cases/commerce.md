@@ -141,7 +141,7 @@ if err != nil {
 
 **Problem:** The system has to keep what was given back on an order, or taken back by a bank. The order itself must not change.
 
-**Solution:** `RefundStore.SaveRefund` saves an `OrderRefunded` with its items. `SaveChargeback` saves an `OrderChargedBack`. Each takes the distributor from the saved order and returns the record as it was saved. A refund also takes the CV of each item from the line it names. The same record saved again changes nothing and returns `true`. Other content under a saved ID returns a `*RefundConflictError` that names the fields that differ. A new record whose order isn't saved returns an error that wraps `ErrOrderNotFound`. It can be sent again later. A record that breaks a rule returns an error that wraps an `*OrderRefusedError`. So does one that Postgres refuses for a value or a constraint. Any other error is a failure, such as a lost connection. `Refunds` lists both kinds for each distributor, with the time each was saved. It takes a start time and an end time. It includes the start and not the end.
+**Solution:** `RefundStore.SaveRefund` saves an `OrderRefunded` with its items. `SaveChargeback` saves an `OrderChargedBack`. Each takes the distributor from the saved order and returns the record as it was saved. A refund also takes the CV of each item from the line it names. The same record saved again changes nothing and returns `true`. Other content under a saved ID returns a `*RefundConflictError` that names the fields that differ. A new record whose order isn't saved returns an error that wraps `ErrOrderNotFound`. It can be sent again later. A record that breaks a rule returns an error that wraps an `*OrderRefusedError`. So does one that Postgres refuses for a value or a constraint. Any other error is a failure, such as a lost connection. `Refunds` lists both kinds for each distributor. It gives the time each was saved. It takes a start time and an end time. It includes the start and not the end.
 
 **Usage:**
 ```go
@@ -165,15 +165,15 @@ default:
 
 **Notes:**
 - **`Refunds` is a report. It doesn't say in which period a refund counts for pay.** It picks a record by when the refund or chargeback happened. A late one is listed in a period that was already paid. MLM-950 decides the pay rules.
-- **Don't put personal data in `Reason` or `DisputeReason`.** Both are free text of up to 1000 bytes, and nothing checks what they say.
-- `ShopID` and `OrderID` name the order, spelled as on the order.
+- **Don't put personal data in `Reason` or `DisputeReason`.** Both are free text of up to 1000 bytes. Nothing checks what they say.
+- `ShopID` and `OrderID` name the order. Spell them as on the order.
 - The currency has to be the order's. The time of the refund or chargeback can't be before the order's payment.
 - **Decoding refund JSON is not strict.** It ignores a key it doesn't know and leaves a missing amount at 0. A misspelled `RefundAmount` on a refund with units would be saved as 0. MLM-1385 covers strict decoding.
-- Every refund needs a `RefundID`. A shop that gives its refunds none, or numbers them for each order, needs a stable one built for it, such as `1001-1`. An ID that changes on a resend can count the refund twice. Only the limits below would stop it.
+- Every refund needs a `RefundID`. Some shops give their refunds none. Others number them for each order. Both need a stable ID built for each refund, such as `1001-1`. An ID that changes on a resend can count the refund twice. Only the limits below would stop it.
 - A chargeback names one order. A dispute that covers several orders shows on one of them. If the gateway reports each order, send one chargeback for each. Give each its own ID and its own share of the amount.
 - A dispute ID has to be unique within a shop. A shop with two gateways has to put the gateway's name in the ID.
 - Leave out `UserID` and `CVPoints`. One that differs from the order's is refused.
-- An item names the order's line, counted from 1, and the product on it. Its `Amount` is for all units of the line. Its `Quantity` is 0 when the buyer kept the product.
+- An item names the order's line and the product on it. Lines are counted from 1. Its `Amount` is for all units of the line. Its `Quantity` is 0 when the buyer kept the product.
 - A refund can hold money and items, money only, or items only.
 - The item amounts can add up to more or less than `RefundAmount`. A restocking fee or refunded shipping causes that.
 - Set both times of `Refunds`. They follow the rules of `Volume` in UC-COM-002.

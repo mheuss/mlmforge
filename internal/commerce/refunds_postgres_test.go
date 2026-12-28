@@ -180,7 +180,7 @@ func TestPostgresRefunds_ListShowsOneMoment(t *testing.T) {
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback(ctx) })
-	// The lock stops the read between its two queries.
+	// The lock makes the read of the chargebacks wait for the commit below.
 	_, err = tx.Exec(ctx, "LOCK TABLE order_chargebacks IN ACCESS EXCLUSIVE MODE")
 	require.NoError(t, err)
 

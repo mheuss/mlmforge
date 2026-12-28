@@ -14,7 +14,7 @@ Read this first if you are new. Then follow the links.
 
 MLMForge is a modular monolith. Eight bounded contexts live under `internal/`.
 Only Network Engine and Platform are mostly built. Operations implements one of
-its interfaces, and Commerce implements two. The rest are interface and type
+its interfaces. Commerce implements two. The rest are interface and type
 declarations waiting to be built.
 
 ```mermaid
@@ -210,7 +210,7 @@ There are seven commission ops, one per plan type.
 
 Two persistence models coexist on purpose. Tree topology is an event
 projection. Commission data is primary data. Completed orders are primary data
-too, and so are refunds and chargebacks. ADR-031 and ADR-033 in `DEVELOPMENT.md`
+too. So are refunds and chargebacks. ADR-031 and ADR-033 in `DEVELOPMENT.md`
 cover them. The diagram leaves them out.
 
 ```mermaid

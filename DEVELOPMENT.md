@@ -766,13 +766,13 @@ Michael decided two rules on 2026-12-27. The caller of `Volume` applies them. Th
 
 **Context:** A refunded order looked the same as one that was kept. Nothing saved a refund or a chargeback (MLM-1373).
 
-**Decision:** Commerce keeps them in `order_refunds`, `order_refund_items` and `order_chargebacks`. Each one points at its order. Neither changes after it is saved, and the order never changes.
+**Decision:** Commerce keeps them in `order_refunds`, `order_refund_items` and `order_chargebacks`. Each one points at its order. A refund or a chargeback doesn't change after it is saved. The order never changes.
 
 - A shop and the ID it gave a refund name one refund. A shop and the gateway's dispute ID name one chargeback. The same record saved again changes nothing. Other content under a saved ID is refused.
 - A chargeback names one order. A dispute can cover payments for several orders. Only the order it names shows the chargeback.
-- The distributor and the CV come from the saved order. They aren't copied, because an order never changes. A record whose order isn't saved is refused.
+- The distributor and the CV come from the saved order. An order never changes. So they aren't copied. A record whose order isn't saved is refused.
 - An item of a refund names the order's line number and the product on it. One order can sell a product on two lines with different CV.
-- The refunds of one order can't add up to more than its total. Michael decided this on 2026-12-28. A larger amount is usually a script error, such as cents sent as dollars, and nothing can correct a saved refund. They also can't return more units of a line than the order has.
+- The refunds of one order can't add up to more than its total. Michael decided this on 2026-12-28. A larger amount is usually a script error. Cents sent as dollars is one example. Nothing can correct a saved refund. The refunds also can't return more units of a line than the order has.
 - `SaveRefund` locks the order's row. Two refunds of one order saved at the same time can't both be saved when only one fits the limits.
 - A chargeback has no limit. The bank sets its amount.
 - `RefundStore.Refunds` returns records and no totals. A total would settle a question that MLM-950 holds.
@@ -785,7 +785,7 @@ Michael decided two rules on 2026-12-27. The caller of `Volume` applies them. Th
 - **A refund counts in the period it arrives in. Past periods never move.** Michael ruled this. MLM-950 decides which stored time says when a refund arrived. A search on `saved_at` alone can miss one. A refund that a read missed can have an earlier `saved_at` than that read.
 - A shop that refunds more than the order's total can't save that refund.
 - Nothing loads refunds yet. MLM-1385 covers a file of them.
-- Nothing can correct a saved refund or chargeback. A dispute sent again with a new amount is refused, and the first version stays. MLM-1380 covers corrections.
+- Nothing can correct a saved refund or chargeback. A dispute sent again with a new amount is refused. The first version stays. MLM-1380 covers corrections.
 - The kind of refusal can depend on timing. A record with the wrong currency or distributor is always refused. If its ID is new, it breaks a rule. If a correct record is already saved under that ID, it is a conflict.
 - Nothing records that a chargeback was won or withdrawn. MLM-1384 covers that.
 - Nothing saves an event for a refund or a chargeback.

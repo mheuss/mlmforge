@@ -142,7 +142,7 @@ func saveRefund(ctx context.Context, tx pgx.Tx, refund OrderRefunded) (SavedRefu
 	if err != nil {
 		return SavedRefund{}, false, fmt.Errorf("order %q: %w", refund.OrderID, err)
 	}
-	// Keep a copy from before the distributor and the CV are filled in.
+	// A saved refund has to be compared with this one as it was sent.
 	sent := refund
 	refund.Items = slices.Clone(refund.Items)
 	if err := matchRefund(&refund, order.Order); err != nil {
@@ -244,7 +244,7 @@ func saveChargeback(ctx context.Context, tx pgx.Tx, chargeback OrderChargedBack)
 	if err != nil {
 		return SavedChargeback{}, false, fmt.Errorf("order %q: %w", chargeback.OrderID, err)
 	}
-	// Keep a copy from before the distributor is filled in.
+	// A saved chargeback has to be compared with this one as it was sent.
 	sent := chargeback
 	if err := matchOrder(&chargeback.UserID, chargeback.Currency, "ChargedBackAt", chargeback.ChargedBackAt, order.Order); err != nil {
 		return SavedChargeback{}, false, err

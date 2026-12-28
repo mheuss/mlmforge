@@ -78,6 +78,7 @@ type RefundStore interface {
 	// Refunds lists what each distributor had refunded and charged back at or
 	// after start and before end. It is a report. It doesn't say in which period
 	// a refund counts for pay. It covers every shop and lists distributors by ID.
-	// The times follow the rules of OrderStore.Volume.
+	// Both times are cut to the microsecond first. Each has to be in a year from 1
+	// to 9999 in UTC, and the end has to be after the start.
 	Refunds(ctx context.Context, start, end time.Time) ([]DistributorRefunds, error)
 }

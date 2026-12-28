@@ -1,6 +1,6 @@
 # Board Plan Guide
 
-Board plan is a cycling variant of matrix. Small fixed-size matrices fill with distributors. When a board fills completely, the top position cycles out and earns a fixed commission. The board splits into new boards.
+Board plan is a cycling variant of matrix. Small fixed-size matrices fill with distributors. When a board fills completely, the top position cycles out. That member earns a fixed commission when they meet the plan's `commission_eligibility` rules. The board splits into new boards.
 
 ## How It Works
 
@@ -72,6 +72,8 @@ Board plan structures require a companion unilevel structure. The board plan han
 | `inactive_compression` | boolean | Remove inactive members from boards. Required, but nothing uses it yet |
 
 A board plan copies its seating settings when it is created. Those are `width`, `height`, `max_seats_per_person`, `re_entry_enabled`, `re_entry_position` and `max_cascade_depth`. A later version of the plan does not change them for a board plan that already exists. `cycle_commission` and `max_cycles_per_period` come from the plan that is loaded when cycles are paid.
+
+A cycle pays nothing when its member fails a `commission_eligibility` rule. The board still splits, and the cycle still counts toward `max_cycles_per_period`. The earning lists the rules the member failed.
 
 ## Re-Entry Modes
 

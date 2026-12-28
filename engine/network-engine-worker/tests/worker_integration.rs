@@ -3555,6 +3555,22 @@ fn load_board_test_plan(worker: &mut std::process::Child) {
     );
 }
 
+/// A `distributors` map with one active entry per member: 100 personal
+/// volume, active status and an order in the period.
+fn bp_distributors(members: &[&str]) -> serde_json::Value {
+    members
+        .iter()
+        .map(|member| {
+            let facts = serde_json::json!({
+                "personal_volume": 100, "retail_volume": 0, "status": "active",
+                "has_order_in_period": true, "active_products": []
+            });
+            (member.to_string(), facts)
+        })
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
 /// Proves `BOARD_TEST_PLAN_JSON` is a valid plan, so that when the negative
 /// `cycle_commission` gate test arrives it can attribute its rejection to the
 /// mutated value rather than to drift in the constant. Mirrors
@@ -3609,7 +3625,7 @@ fn board_calculate_accepts_null_collections() {
     load_board_test_plan(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-nullevents","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":null,"period_cycle_counts":null}}}}"#,
+        r#"{{"id":"bp-nullevents","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":null,"period_cycle_counts":null,"distributors":null}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -3643,7 +3659,7 @@ fn board_calculate_accepts_absent_period_cycle_counts() {
     load_board_test_plan(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-nocounts","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[]}}}}"#,
+        r#"{{"id":"bp-nocounts","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"distributors":{{}}}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
@@ -3683,7 +3699,8 @@ fn board_calculate_pays_a_held_board_from_the_loaded_plan() {
                 "cycled_member": ROOT, "new_boards": [],
                 "re_entry_board": null, "cycled_member_outcome": "finished"
             }],
-            "period_cycle_counts": {}
+            "period_cycle_counts": {},
+            "distributors": bp_distributors(&[ROOT])
         }
     });
     let resp = common::send_receive(&mut worker, &request.to_string());
@@ -3717,7 +3734,8 @@ fn board_calculate_pays_nothing_when_one_cycle_is_from_another_structure() {
             "params": {
                 "structure": BP_STRUCTURE,
                 "plan_structure_id": "5a000000-0000-4000-8000-000000000002",
-                "cycle_events": events
+                "cycle_events": events,
+                "distributors": bp_distributors(&[ROOT])
             }
         });
         let resp = common::send_receive(&mut worker, &request.to_string());
@@ -3754,9 +3772,15 @@ fn board_calculate_writes_the_same_bytes_in_every_worker() {
         })
         .collect::<Vec<_>>()
         .join(",");
+    let ids: Vec<String> = (1..=4)
+        .map(|i| format!("00000000-0000-0000-0000-00000000000{i}"))
+        .collect();
+    let members: Vec<&str> = ids.iter().map(String::as_str).collect();
     let request = format!(
-        r#"{{"id":"bp-bytes","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{}],"period_cycle_counts":{{}}}}}}"#,
-        BP_STRUCTURE, events
+        r#"{{"id":"bp-bytes","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{}],"period_cycle_counts":{{}},"distributors":{}}}}}"#,
+        BP_STRUCTURE,
+        events,
+        bp_distributors(&members)
     );
     let mut seen = std::collections::BTreeSet::new();
     // A fresh process per pass, so each pass gets fresh hash seeds.
@@ -3782,12 +3806,14 @@ fn board_calculate_still_requires_cycle_events() {
     load_board_test_plan(&mut worker);
 
     let request = format!(
-        r#"{{"id":"bp-noevents","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","period_cycle_counts":{{}}}}}}"#,
+        r#"{{"id":"bp-noevents","op":"board_calculate_commissions","params":{{"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","period_cycle_counts":{{}},"distributors":{{}}}}}}"#,
         BP_STRUCTURE
     );
     let resp = common::send_receive(&mut worker, &request);
     assert!(
-        resp.contains(r#""ok":false"#) && resp.contains("INVALID_PARAMS"),
+        resp.contains(r#""ok":false"#)
+            && resp.contains("INVALID_PARAMS")
+            && resp.contains("missing field `cycle_events`"),
         "a missing cycle_events must still fail, got: {}",
         resp
     );
@@ -3957,8 +3983,11 @@ fn board_calculate_ignores_request_scoped_config() {
         .collect::<Vec<_>>()
         .join(",");
     let request = format!(
-        r#"{{"id":"bp-hybrid","op":"board_calculate_commissions","params":{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{}],"period_cycle_counts":{{}}}}}}"#,
-        hostile, BP_STRUCTURE, events
+        r#"{{"id":"bp-hybrid","op":"board_calculate_commissions","params":{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{}],"period_cycle_counts":{{}},"distributors":{}}}}}"#,
+        hostile,
+        BP_STRUCTURE,
+        events,
+        bp_distributors(&[ROOT])
     );
     let resp = common::send_receive(&mut worker, &request);
     let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
@@ -4034,8 +4063,12 @@ fn board_calculate_ignores_malformed_request_config() {
     // before changing this.
     let bogus = r#""config":42,"#;
     let request = format!(
-        r#"{{"id":"bp-bogus","op":"board_calculate_commissions","params":{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{{"structure_id":"{}","board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}],"period_cycle_counts":{{}}}}}}"#,
-        bogus, BP_STRUCTURE, BP_STRUCTURE, ROOT
+        r#"{{"id":"bp-bogus","op":"board_calculate_commissions","params":{{{}"structure":"{}","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[{{"structure_id":"{}","board_id":"00000000-0000-0000-0000-000000000010","cycled_member":"{}","new_boards":[],"re_entry_board":null,"cycled_member_outcome":"finished"}}],"period_cycle_counts":{{}},"distributors":{}}}}}"#,
+        bogus,
+        BP_STRUCTURE,
+        BP_STRUCTURE,
+        ROOT,
+        bp_distributors(&[ROOT])
     );
     let resp = common::send_receive(&mut worker, &request);
     let parsed: serde_json::Value = serde_json::from_str(&resp).unwrap();
@@ -6522,7 +6555,7 @@ fn calculation_refusal(
     plan_structure_id: Option<&str>,
 ) -> (String, String) {
     let mut params = serde_json::json!({
-        "structure": structure, "snapshots": {}, "volume": [], "cycle_events": [],
+        "structure": structure, "snapshots": {}, "volume": [], "cycle_events": [], "distributors": {},
     });
     if let Some(id) = plan_structure_id {
         params["plan_structure_id"] = id.into();

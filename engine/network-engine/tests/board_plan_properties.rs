@@ -2,10 +2,13 @@ mod common;
 
 use common::uuid_from_index;
 use network_engine::board_plan::{CycleEvent, CycledMemberOutcome};
+use network_engine::commission::EligibilityRule;
 use network_engine::commission::calculate_board_commissions;
+use network_engine::config::CommissionEligibility;
 use network_engine::config::board_plan::{BoardPlanConfig, ReEntryPosition};
 use network_engine::d;
 use network_engine::decimal::Dec;
+use network_engine::rank::DistributorPrimitives;
 use network_engine::test_support::FromLiteral;
 use proptest::prelude::*;
 use std::collections::HashMap;
@@ -21,6 +24,27 @@ fn prop_config() -> BoardPlanConfig {
         max_cascade_depth: NonZeroU32::new(10).unwrap(),
         stall_threshold_periods: 3,
         inactive_compression: false,
+    }
+}
+
+/// An active member with 100 personal volume and an order in the period.
+fn eligible_member() -> DistributorPrimitives {
+    DistributorPrimitives {
+        personal_volume: d!(100),
+        retail_volume: d!(0),
+        status: "active".to_string(),
+        has_order_in_period: true,
+        active_products: vec![],
+    }
+}
+
+/// Eligibility with no rule switched on.
+fn open_eligibility() -> CommissionEligibility {
+    CommissionEligibility {
+        minimum_pv: d!(0),
+        require_order_in_period: false,
+        eligible_statuses: vec![],
+        active_leg_tiers: vec![],
     }
 }
 
@@ -61,7 +85,11 @@ proptest! {
             })
             .collect();
 
-        let result = calculate_board_commissions(&events, &HashMap::new(), &config, 2);
+        let distributors = HashMap::from([(member, eligible_member())]);
+        let result = calculate_board_commissions(
+            &events, &HashMap::new(), &distributors, &config, &open_eligibility(), 2,
+        )
+        .unwrap();
         prop_assert_eq!(result.earnings.len(), n_events as usize);
 
         for (i, earning) in result.earnings.iter().enumerate() {
@@ -115,5 +143,51 @@ proptest! {
             result.earnings.iter().any(|e| !e.capped),
             "no uncapped earning generated; paid law untested"
         );
+    }
+
+    /// A member who fails an eligibility rule is paid nothing for any cycle,
+    /// and every cycle still counts toward the period and the cap.
+    #[test]
+    fn an_ineligible_member_is_paid_nothing_and_still_counted(
+        max_cycles in 1u32..8,
+        n_events in 1u32..12,
+    ) {
+        let config = BoardPlanConfig {
+            max_cycles_per_period: max_cycles,
+            ..prop_config()
+        };
+        let eligibility = CommissionEligibility {
+            require_order_in_period: true,
+            ..open_eligibility()
+        };
+        let member = uuid_from_index(1);
+        let distributors = HashMap::from([(
+            member,
+            DistributorPrimitives { has_order_in_period: false, ..eligible_member() },
+        )]);
+        let events: Vec<CycleEvent> = (0..n_events)
+            .map(|_| CycleEvent {
+                board_id: uuid_from_index(2),
+                cycled_member: member,
+                new_boards: vec![],
+                re_entry_board: None,
+                cycled_member_outcome: CycledMemberOutcome::Finished,
+            })
+            .collect();
+
+        let result = calculate_board_commissions(
+            &events, &HashMap::new(), &distributors, &config, &eligibility, 2,
+        )
+        .unwrap();
+
+        prop_assert_eq!(result.earnings.len(), n_events as usize);
+        for (i, earning) in result.earnings.iter().enumerate() {
+            let cycle = (i + 1) as u32;
+            prop_assert_eq!(earning.cycle_number, cycle);
+            prop_assert_eq!(earning.capped, cycle > max_cycles);
+            prop_assert!(earning.dollar_amount == Dec::ZERO, "cycle {} paid {}", cycle, earning.dollar_amount);
+            prop_assert_eq!(&earning.failed_eligibility_rules, &vec![EligibilityRule::RequireOrderInPeriod]);
+        }
+        prop_assert_eq!(result.updated_cycle_counts.get(&member).copied(), Some(n_events));
     }
 }

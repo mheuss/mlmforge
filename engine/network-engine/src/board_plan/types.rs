@@ -1,5 +1,6 @@
 //! Result and event types for board plan operations.
 
+use crate::commission::EligibilityRule;
 use crate::decimal::Dec;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -54,6 +55,11 @@ pub struct BoardCycleEarning {
 
     /// Whether the earning was capped by max_cycles_per_period.
     pub capped: bool,
+
+    /// The plan's eligibility rules the earner failed, in rule order.
+    ///
+    /// Empty means eligible.
+    pub failed_eligibility_rules: Vec<EligibilityRule>,
 }
 
 /// Result of computing board cycle commissions for a period.

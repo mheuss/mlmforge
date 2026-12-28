@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2023 (Rust), 2955 (Go)
+**Test count:** 2055 (Rust), 2960 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -194,6 +194,7 @@
 - With `sponsor_board` seating and re-entry on, a board change of more than 100 cycles reads sponsor lines in batches. `networkengine.SeatChooser` is no longer exported. (MLM-1235)
 - `create_board_plan` takes no settings. A request that sends `config` is refused with `INVALID_PARAMS`. A null counts as not sent. `first_board_id` and `timestamp` are required. A `create_board_plan` with a `config` used to store those settings unchecked. It gave the first board a random ID. A missing `timestamp` counted as 0. The protocol number stays 33. Rebuild the worker. (MLM-1235, MLM-607)
 - `restore_snapshot` refuses a board plan snapshot that has a top-level field a board plan does not have, such as `config`. The code is `INVALID_PARAMS`. A snapshot of a board plan made with a `config` used to restore and is now refused. Make that board plan again with `create_board_plan`, and seat its people with `apply_board_change`. The protocol number stays 33. (MLM-1235)
+- Board pay follows the plan's commission eligibility rules. `board_calculate_commissions` takes a required `distributors` map of each member's period facts. A cycled member who fails a rule is paid 0, and the board still splits. Each earning lists `failed_eligibility_rules`, empty when the member is eligible. The worker refuses a cycled member with no entry, and a negative `personal_volume` in any entry. It also refuses two keys that name one member, repeated or spelled differently. `calculate_board_commissions` now returns a `Result`. Saved result details move to version 4. A `board_cycle` row at version 3 or lower was written without an eligibility check. The protocol number stays 33. Rebuild Go and the worker together. The Version allocation table of the hub contract `contracts/ndjson-engine-protocol.md` records this change. (MLM-1271)
 - A streamline change can be sent again safely with the same request ID. `StreamlineWriter` saves at most one change for each request ID. This covers `Create`, `Join`, `Remove` and `SetAllowance`. A repeat saves nothing and returns the first try's event, with `AlreadySaved` set. It can also apply that event if the first try did not. The same ID on another request is refused with `request_id_reused`. A repeat of a rejected change is refused with `request_rejected`. A version 5 UUID is refused as a request ID. `EventStore` has a new `ReadEvent`. It finds an event by its ID. On a tree or a board plan, a repeated change still runs again. (MLM-1326)
 
 ### Fixed

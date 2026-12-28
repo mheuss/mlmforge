@@ -129,6 +129,14 @@ pub enum CalculationError {
     #[error("snapshot for {0} has personal_volume {1}; it must not be negative")]
     InvalidPersonalVolume(Uuid, AuthoredDec),
 
+    /// A board pay `distributors` entry has a negative personal_volume.
+    #[error("distributors entry for {0} has personal_volume {1}; it must not be negative")]
+    NegativeDistributorVolume(Uuid, AuthoredDec),
+
+    /// A cycled board member has no `distributors` entry.
+    #[error("cycled member {0} has no entry in distributors")]
+    CycledMemberNotInDistributors(Uuid),
+
     /// Commission config failed validation.
     #[error("config error: {0}")]
     ConfigError(String),
@@ -832,6 +840,7 @@ mod tests {
                 dollar_amount: two,
                 cycle_number: 1,
                 capped: false,
+                failed_eligibility_rules: vec![],
             })
             .unwrap(),
             serde_json::to_string(&VolumeSource {

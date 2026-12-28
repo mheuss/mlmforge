@@ -25,6 +25,8 @@ const (
 	RefusalPositionNotAllowed    RefusalCode = "position_not_allowed"
 	RefusalPositionRequired      RefusalCode = "position_required"
 	RefusalPositionTaken         RefusalCode = "position_taken"
+	RefusalRequestIDReused       RefusalCode = "request_id_reused"
+	RefusalRequestRejected       RefusalCode = "request_rejected"
 	RefusalRootAlreadyExists     RefusalCode = "root_already_exists"
 	RefusalRootCannotLeave       RefusalCode = "root_cannot_leave"
 	RefusalRootCannotMove        RefusalCode = "root_cannot_move"

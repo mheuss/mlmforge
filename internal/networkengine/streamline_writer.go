@@ -88,7 +88,8 @@ func NewStreamlineWriter(events platform.EventStore, store StreamlineStore, snap
 	}
 }
 
-// Create appends a streamline.created event and projects it.
+// Create appends a streamline.created event and projects it. A repeat of a
+// saved request appends nothing.
 func (w *StreamlineWriter) Create(ctx context.Context, r CreateStreamlineRequest) (WriteResult, error) {
 	meta, err := newTreeEventMetadata(r.Actor, r.Reason)
 	if err != nil {
@@ -134,6 +135,7 @@ func (w *StreamlineWriter) Create(ctx context.Context, r CreateStreamlineRequest
 }
 
 // Join appends a streamline.changed event that seats a person, and projects it.
+// A repeat of a saved request appends nothing.
 func (w *StreamlineWriter) Join(ctx context.Context, r StreamlineJoinRequest) (WriteResult, error) {
 	meta, err := newTreeEventMetadata(r.Actor, r.Reason)
 	if err != nil {
@@ -173,7 +175,7 @@ func (w *StreamlineWriter) Join(ctx context.Context, r StreamlineJoinRequest) (W
 }
 
 // Remove appends a streamline.changed event that takes a person out of every
-// stream, and projects it.
+// stream, and projects it. A repeat of a saved request appends nothing.
 func (w *StreamlineWriter) Remove(ctx context.Context, r StreamlineRemoveRequest) (WriteResult, error) {
 	meta, err := newTreeEventMetadata(r.Actor, r.Reason)
 	if err != nil {
@@ -196,7 +198,8 @@ func (w *StreamlineWriter) Remove(ctx context.Context, r StreamlineRemoveRequest
 }
 
 // SetAllowance appends a streamline.changed event that moves a person to a total
-// number of streams, and projects it. It appends nothing when nothing has to change.
+// number of streams, and projects it. It appends nothing when nothing has to change,
+// or for a repeat of a saved request.
 func (w *StreamlineWriter) SetAllowance(ctx context.Context, r StreamlineAllowanceRequest) (WriteResult, error) {
 	meta, err := newTreeEventMetadata(r.Actor, r.Reason)
 	if err != nil {

@@ -20,12 +20,13 @@ func newStreamlineRejectEventCmd(resolve flagResolver, open streamlineOpener, wr
 			"--admin-id names the admin who asks for the change. The rejection records that ID as unverified. " +
 			"The command prints its request ID on stderr before it opens the database. A rejection that it appends records that ID.\n\n" +
 			"While the rejection is the stream's last event, a second run for the rejected event appends nothing. " +
-			"If the rejection was not projected, that run projects it. " +
+			"If the rejection was not projected, that run tries to project it. " +
 			"It still needs --admin-id and --reason. It does not record them or its request ID, and the rejection keeps its own. " +
 			"Once a later change is saved, a run for the rejected event is refused.\n\n" +
 			"Exits 0 when the rejection was projected without error or was already projected, or when its projection returned an error and the store was then observed at or past it. " +
 			"Exits 3 when the rejection is in the stream, its projection returned an error, and the store was not then observed at or past it. Run the command again to project it. " +
-			"Exits 1 on any other failure. The cause is on stderr.",
+			"Exits 1 on any other failure. The cause is on stderr. " +
+			"If the command could not confirm that the rejection was saved, run it again.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {

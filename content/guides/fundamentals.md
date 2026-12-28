@@ -10,7 +10,7 @@ Every commission calculation starts with volume. Volume is a point value assigne
 
 There are three types of volume you need to know.
 
-**Personal volume (PV)** is the total points a distributor generates from their own purchases in a given period. If a distributor buys two products worth 50 points each, their PV is 100.
+**Personal volume (PV)** is the total points from a distributor's own purchases and their customers' purchases in a given period. If a distributor buys two products worth 50 points each, their PV is 100. If a customer of theirs then buys a 50-point product, their PV is 150.
 
 **Group volume (GV)** is the total volume from a distributor plus everyone in their downline organization. If a distributor has 100 PV and their team has 5,000 PV combined, their GV is 5,100. GV is what most rank qualifications look at.
 
@@ -54,7 +54,7 @@ Earning commissions is not automatic. A distributor must meet certain conditions
 
 **Active status.** Every distributor account has a status. Only certain statuses qualify for commissions. Typically "active" always qualifies. Some plans also allow "grace" status to earn. Statuses like "suspended" or "terminated" never qualify.
 
-**Order-in-period requirement.** Some plans go beyond the PV minimum and require at least one purchase in the current period. Even if a distributor has leftover volume from a large prior order, they need to place a new order to stay eligible. This encourages consistent activity.
+**Order-in-period requirement.** Some plans go beyond the PV minimum and require at least one purchase in the current period. Even if a distributor has leftover volume from a large prior order, they need to place a new order to stay eligible. A customer's order does not meet this requirement. This encourages consistent activity.
 
 **Active leg tiers.** This one rewards wide building. An "active leg" is a direct frontline recruit who meets the PV minimum and status requirements. The more active legs a distributor has, the deeper they can earn commissions in their downline. For example, 2 active legs might let a distributor earn 3 levels deep. 4 active legs might unlock 5 levels. 7 active legs might unlock unlimited depth. This pushes distributors to recruit and support multiple people instead of stacking everyone under one star performer.
 

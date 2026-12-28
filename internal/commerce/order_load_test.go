@@ -118,14 +118,15 @@ func TestOrderLoader_CountsAndNamesEachOrder(t *testing.T) {
 				"nonsense",
 				fileLine("1", map[string]string{"shop_id": `"Web"`, "paid_at": `"2026-12-02T11:00:00Z"`}),
 				fileLine("5", map[string]string{"paid_at": `"2025-01-01T00:00:00Z"`, "market_id": `""`}),
+				shopLine("web", "1"),
 			}, "\n")
 
 			load, refused, err := loadFrom(t.Context(), orders, dryRun, strings.NewReader(file))
 
 			require.NoError(t, err)
-			assert.Equal(t, OrderLoad{Read: 7, Saved: 2, AlreadySaved: 1, Refused: 4,
+			assert.Equal(t, OrderLoad{Read: 8, Saved: 2, AlreadySaved: 2, Refused: 4,
 				FirstPaid: time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC), LastPaid: time.Date(2027, 1, 1, 0, 0, 0, 1000, time.UTC),
-				Shops: []ShopOrders{{ShopID: "web", Orders: 2}, {ShopID: "Web", Orders: 1, New: true}}}, load)
+				Shops: []ShopOrders{{ShopID: "web", Orders: 3}, {ShopID: "Web", Orders: 1, New: true}}}, load)
 			assert.Equal(t, load.Read, load.Saved+load.AlreadySaved+load.Refused+load.Unknown)
 			assert.Equal(t, []string{
 				`3: order "3" from shop "web": distributor_id "x" is not a UUID`,
@@ -281,6 +282,10 @@ func TestOrderLoader_AReasonStaysShortAndOnOneLine(t *testing.T) {
 	_, refused, err = loadFrom(t.Context(), &fakeOrders{}, false, strings.NewReader(fileLine(long, nil)))
 	require.NoError(t, err)
 	assert.Equal(t, []string{`1: order "` + strings.Repeat("é", 200) + `" from shop "web": order_id "` + strings.Repeat("é", 20) + `"... is 10000 bytes long; the limit is 200`}, refused)
+
+	_, refused, err = loadFrom(t.Context(), &fakeOrders{}, false, strings.NewReader(shopLine(long, "1")))
+	require.NoError(t, err)
+	assert.Equal(t, []string{`1: order "1" from shop "` + strings.Repeat("é", 200) + `": shop_id "` + strings.Repeat("é", 20) + `"... is 10000 bytes long; the limit is 200`}, refused)
 
 	conflict := &OrderConflictError{Fields: slices.Repeat([]string{"Total"}, 12)}
 	_, refused, err = loadFrom(t.Context(), &fakeOrders{fail: map[string]error{"Save 1": conflict}}, false, strings.NewReader(fileLine("1", nil)))

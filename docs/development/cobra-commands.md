@@ -154,6 +154,6 @@ Each `streamline` command that appends prints `request ID: <uuid>` on stderr. It
 
 ## Tree and streamline commands share their code
 
-The `structure*.go` files in `cmd/mlmforge` hold what the two groups share. That is opening the database and the worker, reporting a write, a load or a rejection, and choosing the exit code. A `structureKind` carries the words that differ (MLM-1326).
+The `structure*.go` files in `cmd/mlmforge` open the database and the worker, run a command, report a write, a load or a rejection, and choose the exit code. Both groups use them. A `structureKind` carries the words that differ (MLM-1326).
 
 `TestTreeCommands_PrintWhatIsPinned` compares each tree command's stdout, stderr and exit code with `testdata/tree-output.txt`. A change that alters the output of one of its runs fails it. The runs use stand-ins for the database, the worker and the writer. So the test does not cover the messages of the code that opens them, or the replay progress line. It does not show which errors the real writer returns. The test has no flag that rewrites the file. Change the file by hand when the new output is intended.

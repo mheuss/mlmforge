@@ -611,11 +611,11 @@ use network_engine::serde_helpers::null_as_empty;
 
 // Required: absent stays a loud INVALID_PARAMS.
 #[serde(deserialize_with = "null_as_empty")]
-snapshots: HashMap<Uuid, DistributorSnapshot>,
+volume: Vec<VolumeSource>,
 
 // Optional: absent and null both mean empty.
 #[serde(default, deserialize_with = "null_as_empty")]
-carry_forward: HashMap<Uuid, LegVolumes>,
+history_window: Vec<String>,
 ```
 
 **Notes:** The reason this is catalogued rather than left in the dev guide: the repo grew **two** independently written copies of this helper before anyone noticed — `deserialize_null_default` in `config/`, then `null_as_default` added to `handlers/board_plan.rs` by HEU-603, which did the identical job. One helper, one name, one place.
@@ -630,7 +630,7 @@ Those per-source checks reject volume naming a source with no snapshot. `walk::v
 
 HEU-632 tracks two fields that still refuse null. One is `history`'s inner per-period map. A null there has no defined meaning. Absent-key and `Some(None)` are the two documented states. The other is `cycle_events[].new_boards`.
 
-A map keyed by member or position ID has one more hazard. Two keys can name one UUID, repeated or spelled differently, and a derived map keeps the last of them. `null_as_empty_unique_uuid_keys` reads null the same way as `null_as_empty` and refuses that second key. Every member-keyed or position-keyed map in a pay or rank request uses it (MLM-1271, MLM-1365). Binary pairing's `ownership` uses `optional_unique_uuid_keys`, which reads null as `None`.
+A map keyed by member or position ID has one more hazard. Two keys can name one UUID, repeated or spelled differently, and a derived map keeps the last of them. `null_as_empty_unique_uuid_keys` reads null the same way as `null_as_empty` and refuses that second key. Every member-keyed or position-keyed map in a pay or rank request uses it, except binary pairing's `ownership` (MLM-1271, MLM-1365). `ownership` uses `optional_unique_uuid_keys`, which refuses the same second key and reads null as `None`.
 
 Cross-reference UC-NET-007, the other `deserialize_with` serde-edge entry, and `docs/development/network-engine.md` for the fuller treatment including the Go-side wire assertions.
 

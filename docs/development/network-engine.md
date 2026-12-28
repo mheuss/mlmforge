@@ -1010,11 +1010,13 @@ copy that had grown in `handlers/board_plan.rs`. Note it widens null to
 `T::default()` for any `T: Default` — on a collection that reads as "empty", but
 on a numeric field it would silently produce `0`.
 
-Every map keyed by member or position uses `null_as_empty_unique_uuid_keys`.
+Every request map keyed by member or position, except `ownership`, uses
+`null_as_empty_unique_uuid_keys`.
 It reads null the same way and also refuses two keys that name one UUID,
 repeated or spelled differently. A derived map would keep the last of them, so
 key order could change a payout (MLM-1271, MLM-1365). Binary pairing's
-`ownership` uses `optional_unique_uuid_keys`, which reads null as `None`.
+`ownership` uses `optional_unique_uuid_keys`, which refuses the same second key
+and reads null as `None`.
 
 One narrowing rode along with HEU-626. The serde work only widens what the
 worker accepts. `calculate_generation` is the exception: it now *rejects*

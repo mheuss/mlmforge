@@ -430,6 +430,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn calculate_refuses_the_waiting_outcome() {
+        let good = pay_request(
+            "5a000000-0000-4000-8000-000000000002",
+            &["BoardTest".into()],
+        );
+        let mut params: serde_json::Value = serde_json::from_str(good.params.get()).unwrap();
+        params["cycle_events"][0]["cycled_member_outcome"] = serde_json::json!("waiting");
+        let request = serde_json::json!({
+            "id": "bp-6", "op": "board_calculate_commissions", "params": params
+        });
+        let request: Request = serde_json::from_str(&request.to_string()).unwrap();
+
+        let (code, message) = refused(&state_with_base_currency("USD"), &request);
+
+        assert_eq!(code, "INVALID_PARAMS");
+        assert!(
+            message.contains(
+                "cycle_events[0].cycled_member_outcome: unknown variant `waiting`, expected `reentered` or `finished`"
+            ),
+            "{message}"
+        );
+    }
+
     /// The request without its null `structure_id`.
     fn null_removed(request: &Request) -> String {
         let params = request.params.get();

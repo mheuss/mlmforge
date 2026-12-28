@@ -143,6 +143,7 @@ func TestPostgresOrders_VolumeRefusesTimesThatMakeNoRange(t *testing.T) {
 	} {
 		volumes, err := s.Volume(context.Background(), tc.start, tc.end)
 		assert.ErrorContains(t, err, tc.says, name)
+		assert.ErrorContains(t, err, "total volume: the ", name)
 		assert.Nil(t, volumes, name)
 	}
 	_, err := s.Volume(context.Background(), time.Date(1, 1, 1, 0, 0, 0, 1000, time.UTC), time.Date(9999, 12, 31, 23, 59, 59, 999_999_000, time.UTC))

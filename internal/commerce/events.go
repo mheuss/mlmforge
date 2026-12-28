@@ -71,7 +71,7 @@ type OrderChargedBack struct {
 	ChargebackAmount dec.Amount // Set by the bank. It can be more than the order's total
 	Currency         string     // The order's currency
 	DisputeReason    string     // Free text. Put no personal data in it
-	GatewayDisputeID string     // Within a shop, one ID names one order
+	GatewayDisputeID string     // The ID the payment gateway gave the dispute. Unique within a shop
 	ChargedBackAt    time.Time  // When the dispute was opened
 }
 

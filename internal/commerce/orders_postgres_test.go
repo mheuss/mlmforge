@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +130,8 @@ func TestPostgresOrders_GetRefusesAnIDNoOrderCanHave(t *testing.T) {
 		_, err := s.Get(context.Background(), id[0], id[1])
 		assert.ErrorContains(t, err, says)
 		assert.NotErrorIs(t, err, ErrOrderNotFound, says)
+		var refused *OrderRefusedError
+		assert.ErrorAs(t, err, &refused, says)
 	}
 }
 
@@ -216,6 +219,8 @@ func TestPostgresOrders_RefusesAnOrderThatBreaksARule(t *testing.T) {
 			_, err := s.Save(context.Background(), o)
 
 			assert.ErrorContains(t, err, tc.says)
+			var refused *OrderRefusedError
+			assert.ErrorAs(t, err, &refused)
 			orders, items := countRows(t, pool)
 			assert.Equal(t, []int{0, 0}, []int{orders, items}, "rows in orders and order_items")
 		})
@@ -228,6 +233,73 @@ func TestPostgresOrders_RefusesAnOrderThatBreaksARule(t *testing.T) {
 		require.NoError(t, err)
 		assertSameOrder(t, o, got.Order)
 	})
+}
+
+func TestPostgresOrders_CheckAnswersLikeSaveAndWritesNothing(t *testing.T) {
+	s, pool := newTestOrders(t)
+	ctx := context.Background()
+
+	already, err := s.Check(ctx, testOrder("A-1"))
+
+	require.NoError(t, err)
+	assert.False(t, already, "before the save")
+	orders, items := countRows(t, pool)
+	assert.Equal(t, []int{0, 0}, []int{orders, items}, "rows in orders and order_items")
+	mustSave(t, s, testOrder("A-1"))
+	spelled := testOrder("A-1")
+	spelled.UserID, spelled.Total = strings.ToUpper(alice), dec.MustParse("71.420")
+	already, err = s.Check(ctx, spelled)
+	require.NoError(t, err)
+	assert.True(t, already, "after the save")
+
+	changed := testOrder("A-1")
+	changed.Total = dec.MustParse("1")
+	_, saveErr := s.Save(ctx, changed)
+	_, checkErr := s.Check(ctx, changed)
+	require.Error(t, saveErr)
+	assert.Equal(t, saveErr, checkErr)
+	for _, tc := range brokenOrders() {
+		o := testOrder("A-1")
+		tc.change(&o)
+		_, err := s.Check(ctx, o)
+		var refused *OrderRefusedError
+		assert.ErrorAs(t, err, &refused, tc.name)
+		assert.ErrorContains(t, err, tc.says, tc.name)
+	}
+}
+
+func TestPostgresOrders_HasOrdersAnswersForOneSpellingOfAShop(t *testing.T) {
+	s, _ := newTestOrders(t)
+	ctx := context.Background()
+	mustSave(t, s, testOrder("A-1"))
+
+	for shop, want := range map[string]bool{"web": true, "Web": false, "phone": false} {
+		has, err := s.HasOrders(ctx, shop)
+		require.NoError(t, err, shop)
+		assert.Equal(t, want, has, shop)
+	}
+	for _, shop := range []string{"", "web ", strings.Repeat("x", 201), "w\x00eb"} {
+		_, err := s.HasOrders(ctx, shop)
+		var refused *OrderRefusedError
+		require.ErrorAs(t, err, &refused, "%q", shop)
+		assert.Equal(t, "ShopID", refused.Field)
+	}
+}
+
+func TestPostgresOrders_ALostDatabaseIsNotARefusal(t *testing.T) {
+	s, pool := newTestOrders(t)
+	ctx := context.Background()
+	pool.Close()
+
+	_, saveErr := s.Save(ctx, testOrder("A-1"))
+	_, checkErr := s.Check(ctx, testOrder("A-1"))
+	_, hasErr := s.HasOrders(ctx, "web")
+
+	for name, err := range map[string]error{"Save": saveErr, "Check": checkErr, "HasOrders": hasErr} {
+		require.Error(t, err, name)
+		var refused *OrderRefusedError
+		assert.False(t, errors.As(err, &refused), "%s returned a refusal: %v", name, err)
+	}
 }
 
 func TestPostgresOrders_SavesNoOrderWhenALineIsRefused(t *testing.T) {
@@ -244,7 +316,11 @@ func TestPostgresOrders_SavesNoOrderWhenALineIsRefused(t *testing.T) {
 
 	_, err = s.Save(ctx, testOrder("A-1"))
 
-	require.ErrorContains(t, err, "refuse_p2")
+	var refused *OrderRefusedError
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, &OrderRefusedError{Problem: `the database refused it: new row for relation "order_items" violates check constraint "refuse_p2"` +
+		` (constraint "refuse_p2", SQLSTATE 23514)`}, refused)
+	assert.EqualError(t, err, `save order "A-1" from shop "web": insert the lines: `+refused.Problem)
 	orders, items := countRows(t, pool)
 	assert.Equal(t, []int{0, 0}, []int{orders, items}, "rows in orders and order_items")
 }

@@ -32,12 +32,22 @@ type AutoshipManager interface {
 type OrderStore interface {
 	// Save stores a completed order. When the order is already saved with the
 	// same content, it changes nothing and says so. When the content differs,
-	// the error is an *OrderConflictError.
+	// the error is an *OrderConflictError. When the order can't be saved as it
+	// is, the error wraps an *OrderRefusedError.
 	Save(ctx context.Context, order OrderCompleted) (SaveResult, error)
 
+	// Check says whether an order is already saved with the same content. Its
+	// errors are the ones Save returns. It writes nothing, so it can't find a
+	// refusal that only a write causes.
+	Check(ctx context.Context, order OrderCompleted) (alreadySaved bool, err error)
+
+	// HasOrders says whether any order is saved for a shop. For a shop that no
+	// order can have, the error wraps an *OrderRefusedError.
+	HasOrders(ctx context.Context, shopID string) (bool, error)
+
 	// Get returns one saved order. The error wraps ErrOrderNotFound when the shop
-	// has no order with the ID. A shop or an ID that no order can have is refused
-	// with another error.
+	// has no order with the ID. For a shop or an ID that no order can have, the
+	// error wraps an *OrderRefusedError.
 	Get(ctx context.Context, shopID, orderID string) (SavedOrder, error)
 
 	// Volume totals the orders of every shop paid at or after start and before

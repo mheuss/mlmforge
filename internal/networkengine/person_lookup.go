@@ -8,8 +8,8 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// TreeVersions pairs the version a tree's stored rows reflect with the version
-// its event stream ends at.
+// TreeVersions pairs the version a structure's stored rows reflect with the
+// version its event stream ends at.
 type TreeVersions struct {
 	Stored int64 // 0 when the store records no version
 	Last   int64 // 0 when the stream holds no events

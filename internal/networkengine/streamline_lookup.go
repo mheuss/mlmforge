@@ -101,14 +101,10 @@ func (s StoredStreamline) Place(userID string) (StreamlinePlace, error) {
 		return StreamlinePlace{}, err
 	}
 	place := StreamlinePlace{UserID: user.String()}
-	at := -1
-	if s.Rows != nil {
-		at = slices.IndexFunc(s.Rows.Members, func(m StreamlineMember) bool { return m.UserID == place.UserID })
+	absent := &PersonNotInStreamlineError{StructureID: s.StructureID, UserID: place.UserID, Versions: s.Versions}
+	if s.Rows == nil {
+		return StreamlinePlace{}, absent
 	}
-	if at < 0 {
-		return StreamlinePlace{}, &PersonNotInStreamlineError{StructureID: s.StructureID, UserID: place.UserID, Versions: s.Versions}
-	}
-	place.SponsorID = s.Rows.Members[at].SponsorID
 	for _, stream := range s.Rows.Streams {
 		if slices.ContainsFunc(stream.People, func(p StreamPerson) bool { return p.UserID == place.UserID }) {
 			place.SitsIn = append(place.SitsIn, stream.ID)
@@ -117,7 +113,22 @@ func (s StoredStreamline) Place(userID string) (StreamlinePlace, error) {
 			place.Owns = append(place.Owns, stream.ID)
 		}
 	}
-	return place, nil
+	at := slices.IndexFunc(s.Rows.Members, func(m StreamlineMember) bool { return m.UserID == place.UserID })
+	switch {
+	case at >= 0:
+		place.SponsorID = s.Rows.Members[at].SponsorID
+		return place, nil
+	case len(place.SitsIn) > 0:
+		return StreamlinePlace{}, s.seatWithNoMember(place.UserID, place.SitsIn[0])
+	default:
+		return StreamlinePlace{}, absent
+	}
+}
+
+// seatWithNoMember reports a seat whose person has no member row.
+func (s StoredStreamline) seatWithNoMember(userID string, streamID uint32) error {
+	return fmt.Errorf("%s has a seat in stream %d of streamline %s, and the stored rows hold no member with that ID",
+		userID, streamID, s.StructureID)
 }
 
 // Stream returns one open stream, and its people with their sponsors from the
@@ -139,8 +150,7 @@ func (s StoredStreamline) Stream(id uint32) (StreamState, []StreamlineMember, er
 	for i, person := range stream.People {
 		member, found := members[person.UserID]
 		if !found {
-			return StreamState{}, nil, fmt.Errorf("%s has a seat in stream %d of streamline %s, and the stored rows hold no member with that ID",
-				person.UserID, id, s.StructureID)
+			return StreamState{}, nil, s.seatWithNoMember(person.UserID, id)
 		}
 		people[i] = member
 	}

@@ -67,7 +67,7 @@ func TestLookUpStreamline_ReturnsTheRowsAndBothVersions(t *testing.T) {
 	assert.Empty(t, got.Versions.Note())
 }
 
-func TestLookUpStreamline_ReadsAnotherSpellingOfTheIDs(t *testing.T) {
+func TestLookUpStreamline_ReadsAnotherSpellingOfTheID(t *testing.T) {
 	id := "abcdefab-cdef-abcd-efab-cdefabcdefab"
 
 	got, err := LookUpStreamline(t.Context(), streamlineEvents(t, id, 1), storedRows{version: 1, rows: twoStreams()}, strings.ToUpper(id))
@@ -116,18 +116,60 @@ func TestLookUpStreamline_AnEventSavedAfterTheRowsWereReadShows(t *testing.T) {
 }
 
 func TestLookUpStreamline_Refusals(t *testing.T) {
-	id, unread := testTreeUUID(1), errors.New("unread")
+	id := testTreeUUID(1)
 
 	_, err := LookUpStreamline(t.Context(), platform.NewMemoryEventStore(), storedRows{}, id)
 	var missing *StreamlineNotFoundError
 	require.ErrorAs(t, err, &missing)
 	assert.EqualError(t, err, "streamline "+id+" does not exist: it has no saved events and no stored rows")
 
-	_, err = LookUpStreamline(t.Context(), platform.NewMemoryEventStore(), storedRows{err: unread}, id)
-	assert.ErrorIs(t, err, unread)
-
 	_, err = LookUpStreamline(t.Context(), platform.NewMemoryEventStore(), storedRows{}, "s9")
 	assert.ErrorContains(t, err, `structure_id "s9" is not a UUID`)
+}
+
+func TestLookUpStreamline_AFailedReadReturnsNothing(t *testing.T) {
+	id, cause := testTreeUUID(1), errors.New("connection reset")
+	for name, tc := range map[string]struct {
+		rowsErr, lastErr error
+		want             string
+	}{
+		"the stored rows": {rowsErr: cause, want: "read the stored rows of streamline " + id + ": connection reset"},
+		"the stream":      {lastErr: cause, want: "read the last saved event of streamline " + id + ": connection reset"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := LookUpStreamline(t.Context(), &orderedReads{lastErr: tc.lastErr},
+				storedRows{version: 1, rows: twoStreams(), err: tc.rowsErr}, id)
+
+			require.ErrorIs(t, err, cause)
+			assert.EqualError(t, err, tc.want)
+			assert.Equal(t, StoredStreamline{}, got)
+		})
+	}
+}
+
+func TestStoredStreamline_PlaceReadsAnotherSpellingOfTheID(t *testing.T) {
+	id := "fedcbafe-dcba-fedc-bafe-dcbafedcbafe"
+	stored := StoredStreamline{StructureID: testTreeUUID(1), Rows: &StreamlineRows{
+		Streams: []StreamState{{ID: 1, OwnerID: &id, People: []StreamPerson{{UserID: id}}}},
+		Members: []StreamlineMember{{UserID: id}}}}
+
+	got, err := stored.Place(strings.ToUpper(id))
+
+	require.NoError(t, err)
+	assert.Equal(t, StreamlinePlace{UserID: id, SitsIn: []uint32{1}, Owns: []uint32{1}}, got)
+}
+
+func TestStoredStreamline_ASeatWithNoMemberRowIsReportedTheSameWay(t *testing.T) {
+	id, rows := testTreeUUID(1), twoStreams()
+	rows.Members = rows.Members[:1]
+	stored := StoredStreamline{StructureID: id, Versions: TreeVersions{Stored: 4, Last: 4, noun: streamlineNoun}, Rows: rows}
+	want := testUserUUID(2) + " has a seat in stream 2 of streamline " + id + ", and the stored rows hold no member with that ID"
+
+	_, _, err := stored.Stream(2)
+	assert.EqualError(t, err, want)
+
+	_, err = stored.Place(testUserUUID(2))
+	assert.EqualError(t, err, want)
 }
 
 func TestStoredStreamline_PlaceSaysWhereAPersonIs(t *testing.T) {
@@ -173,9 +215,4 @@ func TestStoredStreamline_StreamRefusals(t *testing.T) {
 
 	_, _, err = StoredStreamline{StructureID: id, Versions: late}.Stream(1)
 	assert.EqualError(t, err, "streamline "+id+" has no open stream 1 at version 0; "+late.Note())
-
-	rows := twoStreams()
-	rows.Members = rows.Members[:1]
-	_, _, err = StoredStreamline{StructureID: id, Versions: level, Rows: rows}.Stream(2)
-	assert.EqualError(t, err, testUserUUID(2)+" has a seat in stream 2 of streamline "+id+", and the stored rows hold no member with that ID")
 }

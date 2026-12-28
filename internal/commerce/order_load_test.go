@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,7 +88,7 @@ func (f *fakeOrders) compare(order OrderCompleted) (stored OrderCompleted, alrea
 }
 
 // newYear is the time on the clock of a test load.
-var newYear = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+var newYear = time.Date(2026, 12, 31, 17, 0, 0, 0, time.FixedZone("", -7*60*60))
 
 // loadFrom loads a file and returns each refusal as its line and its reason.
 func loadFrom(ctx context.Context, orders OrderStore, dryRun bool, file io.Reader) (load OrderLoad, refused []string, err error) {
@@ -115,7 +116,7 @@ func TestOrderLoader_CountsAndNamesEachOrder(t *testing.T) {
 				fileLine("4", map[string]string{"paid_at": `"2026-12-31T23:00:00.0000019-01:00"`}),
 				fileLine("2", map[string]string{"total": "1", "items": `[{"product_id":"p1","quantity":3,"unit_price":19.99,"unit_cv":10.1},{"product_id":"p2","quantity":1,"unit_price":6,"unit_cv":0}]`}),
 				"nonsense",
-				shopLine("Web", "1"),
+				fileLine("1", map[string]string{"shop_id": `"Web"`, "paid_at": `"2026-12-02T11:00:00Z"`}),
 				fileLine("5", map[string]string{"paid_at": `"2025-01-01T00:00:00Z"`, "market_id": `""`}),
 			}, "\n")
 
@@ -123,7 +124,7 @@ func TestOrderLoader_CountsAndNamesEachOrder(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, OrderLoad{Read: 7, Saved: 2, AlreadySaved: 1, Refused: 4,
-				FirstPaid: time.Date(2026, 12, 2, 12, 0, 0, 123456000, time.UTC), LastPaid: time.Date(2027, 1, 1, 0, 0, 0, 1000, time.UTC),
+				FirstPaid: time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC), LastPaid: time.Date(2027, 1, 1, 0, 0, 0, 1000, time.UTC),
 				Shops: []ShopOrders{{ShopID: "web", Orders: 2}, {ShopID: "Web", Orders: 1, New: true}}}, load)
 			assert.Equal(t, load.Read, load.Saved+load.AlreadySaved+load.Refused+load.Unknown)
 			assert.Equal(t, []string{
@@ -276,6 +277,15 @@ func TestOrderLoader_AReasonStaysShortAndOnOneLine(t *testing.T) {
 	_, refused, err = loadFrom(t.Context(), &fakeOrders{}, false, strings.NewReader(fileLine("1", map[string]string{"distributor_id": strconv.Quote(long)})))
 	require.NoError(t, err)
 	assert.Equal(t, []string{`1: order "1" from shop "web": distributor_id "` + strings.Repeat("é", 200) + `" is not a UUID`}, refused)
+
+	_, refused, err = loadFrom(t.Context(), &fakeOrders{}, false, strings.NewReader(fileLine(long, nil)))
+	require.NoError(t, err)
+	assert.Equal(t, []string{`1: order "` + strings.Repeat("é", 200) + `" from shop "web": order_id "` + strings.Repeat("é", 20) + `"... is 10000 bytes long; the limit is 200`}, refused)
+
+	conflict := &OrderConflictError{Fields: slices.Repeat([]string{"Total"}, 12)}
+	_, refused, err = loadFrom(t.Context(), &fakeOrders{fail: map[string]error{"Save 1": conflict}}, false, strings.NewReader(fileLine("1", nil)))
+	require.NoError(t, err)
+	assert.Equal(t, []string{`1: order "1" from shop "web": already saved with other content in: ` + strings.Repeat("total, ", 9) + "total and 2 more"}, refused)
 }
 
 func TestFileKey_KnowsEveryFieldTheStoreCanName(t *testing.T) {

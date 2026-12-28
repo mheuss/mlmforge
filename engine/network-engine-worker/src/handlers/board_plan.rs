@@ -439,7 +439,7 @@ mod tests {
         let mut params: serde_json::Value = serde_json::from_str(good.params.get()).unwrap();
         params["cycle_events"][0]["cycled_member_outcome"] = serde_json::json!("waiting");
         let request = serde_json::json!({
-            "id": "bp-6", "op": "board_calculate_commissions", "params": params
+            "id": "bp-8", "op": "board_calculate_commissions", "params": params
         });
         let request: Request = serde_json::from_str(&request.to_string()).unwrap();
 

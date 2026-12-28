@@ -76,7 +76,7 @@ func (a *streamlineAnswer) Reject(_ context.Context, r networkengine.StreamlineR
 type streamlineRun struct {
 	stdout, stderr string
 	err            error
-	opened         bool // whether the command opened its dependencies
+	opened         bool // whether the injected opener ran
 }
 
 // run runs one streamline command against a. The command reads events from
@@ -340,6 +340,14 @@ func TestStreamlineShow_ReachesTheDatabaseWithNoWorkerSet(t *testing.T) {
 	require.ErrorContains(t, err, "reach database")
 }
 
+// printedError is the line the root prints for err.
+func printedError(err error) string {
+	if err == nil {
+		return ""
+	}
+	return "Error: " + err.Error() + "\n"
+}
+
 func TestStreamlineLoad_ReportsWhatTheLoadDid(t *testing.T) {
 	id := testTreeID(1)
 	caughtUp := &networkengine.CaughtUpEvent{EventID: "e4", Version: 4}
@@ -364,10 +372,10 @@ func TestStreamlineLoad_ReportsWhatTheLoadDid(t *testing.T) {
 			r := tc.answer.run(t, nil, "load", "--streamline-id", id)
 
 			assert.Equal(t, tc.stdout, r.stdout)
+			assert.Equal(t, tc.stderr, strings.TrimSuffix(r.stderr, printedError(r.err)))
 			assert.Equal(t, []any{id}, tc.answer.asked)
 			if tc.failure == "" {
 				require.NoError(t, r.err)
-				assert.Equal(t, tc.stderr, r.stderr)
 				return
 			}
 			require.ErrorContains(t, r.err, tc.failure)

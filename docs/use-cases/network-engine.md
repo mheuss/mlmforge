@@ -2023,11 +2023,13 @@ if result.ProjectionErr != nil {
 **Notes:**
 - Build a new writer over a new worker for each call. A call that builds the streamline leaves it in the engine. A later call through that engine that has to build it again fails with `TREE_EXISTS`.
 - Call `Create` first, with the `StreamlineSettings`. A person joining an empty streamline names no `SponsorID`. Anyone joining one with people in it must name one of them.
-- **Save the request ID before the first try. Use it on every retry.** If an earlier try saved the change, a retry saves nothing new. When that retry returns no error, `AlreadySaved` is true. `EventID` and `Version` are then the saved event's. If no try saved it, the retry runs the request again and can save it. A request sent with a new ID is a new change.
+- **Save the request ID before the first try. Use it on every retry.** If an earlier try saved the change, a retry saves nothing new. When that retry returns no error, `EventID` and `Version` are the saved event's, and `AlreadySaved` is true. `AlreadySaved` can be false when two tries ran at the same moment. If no try saved it, the retry runs the request again and can save it. A request sent with a new ID is a new change.
 - An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Send the same request again with the same request ID. For `Reject`, call it again with the same `EventID`.
 - A `ProjectionErr` does not undo the save. The next write or load tries the event again. So does the same request sent again.
 - A repeat does not undo a newer change. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again leaves the total at 1.
-- Use one request ID for one request. The code is `request_id_reused` when the ID already saved something else. That first change stays saved. The code is `request_rejected` when `Reject` cleared the request's event. In both cases this try saved nothing. Send the request with a new request ID if you still want it.
+- Use one request ID for one request. The code is `request_id_reused` when the ID already saved something else. That first change stays saved. The code is `request_rejected` when `Reject` cleared the request's event. In both cases this request's change does not stand. Send the request with a new request ID if you still want it.
+- An error can say that the event was saved and that whether it was rejected is unknown. Send the same request again with the same request ID.
+- A write can return no error although its event is rejected a moment later. That takes a writer that lost its lock. The same request sent again is refused with `request_rejected`.
 - After any other refusal, the request can be sent again with the same ID. It runs again, unless another try saved it. A write that loses its lock can be refused although another try saved the change. The same request sent again then returns `AlreadySaved`.
 - `Create`, `Join`, `Remove` and `SetAllowance` always refuse a version 5 UUID as a request ID. The `EventID` of a change they saved is one. The code is `invalid_request`, unless the call is refused for something else first, such as `streamline_not_found`.
 - After a `ProjectionErr` from `Reject`, call `Reject` again with the same `EventID`. Writes and loads refuse with `RejectionPendingError` until then.
@@ -2070,6 +2072,7 @@ return w.write(ctx, structureWrite[StreamlineSettings]{
 		event, err := newTreeEvent(EventTypeStreamlineChanged, payloadOf(steps), meta)
 		return event, nil, err
 	},
+	repeat: repeat, // from newRepeatCheck. Without it, a repeated request runs again.
 })
 ```
 

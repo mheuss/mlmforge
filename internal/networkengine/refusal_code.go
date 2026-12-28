@@ -102,6 +102,12 @@ func refusedAs(code RefusalCode, err error) error {
 	return &RefusedError{Code: code, Err: err}
 }
 
+// isRefusal reports whether err carries a refusal code.
+func isRefusal(err error) bool {
+	var refused *RefusedError
+	return errors.As(err, &refused)
+}
+
 // codePolicyRefusal returns err with the code of the policy refusal it carries.
 // It returns err unchanged when it finds no code, or when err already has one.
 func codePolicyRefusal(err error) error {

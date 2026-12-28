@@ -261,11 +261,22 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 		}
 		return result, err
 	}
+	projectionErr := c.project(ctx, stream, shape, event.ID, version)
+	var observed *ProjectionObservation
+	if projectionErr != nil {
+		observed = c.observe(ctx, id)
+	}
+	if op.repeat != nil {
+		// Must stay after project and observe. A rejection that either one met is
+		// then already in the stream. Must stay before the snapshot.
+		saved := platform.Event{ID: event.ID, Stream: stream, Version: version}
+		if err := c.requireNotRejected(ctx, op.repeat, saved, projectionErr); err != nil {
+			return result, err
+		}
+	}
 	result.EventID, result.Version = event.ID, version
-	result.ProjectionErr = c.project(ctx, stream, shape, event.ID, version)
-	if result.ProjectionErr != nil {
-		result.Observed = c.observe(ctx, id)
-	} else if version-prep.snapshotVersion >= snapshotInterval {
+	result.ProjectionErr, result.Observed = projectionErr, observed
+	if projectionErr == nil && version-prep.snapshotVersion >= snapshotInterval {
 		result.Warnings = append(result.Warnings, c.maybeSnapshot(ctx, id, shape, version, prep)...)
 	}
 	return result, nil
@@ -532,7 +543,7 @@ func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected i
 		if sameUUID(stored[0].ID, event.ID) {
 			if repeat != nil {
 				err := repeat.requireSame(stored[0])
-				if refused := (*RefusedError)(nil); errors.As(err, &refused) {
+				if isRefusal(err) {
 					return 0, err
 				}
 				if err != nil {

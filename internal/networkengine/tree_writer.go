@@ -77,7 +77,8 @@ type Placement struct {
 }
 
 // WriteResult describes one write. EventID, Version and Placed are set once the
-// append is confirmed. EventID and Version are also set with AlreadySaved.
+// append is confirmed. EventID and Version are also set with AlreadySaved. None
+// of them is set when the write returns an error.
 type WriteResult struct {
 	Stream        string
 	EventID       string

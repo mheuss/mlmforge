@@ -434,3 +434,76 @@ func TestStreamlineWriter_AWriteThatLosesItsLockToItsOwnRepeatIsAlreadySaved(t *
 	assert.Equal(t, int64(1), res.Version)
 	assert.Len(t, streamEvents(t, env.events, StreamlineStreamName(historyStructure)), 1)
 }
+
+// lostAfter saves each append, runs after with the saved event, and then returns
+// an error for the append.
+type lostAfter struct {
+	platform.EventStore
+	after func(saved platform.Event)
+}
+
+func (e *lostAfter) Append(ctx context.Context, stream string, expected int64, events []platform.NewEvent) error {
+	if err := e.EventStore.Append(ctx, stream, expected, events); err != nil {
+		return err
+	}
+	saved, err := e.ReadEvent(ctx, events[0].ID)
+	if err != nil {
+		return err
+	}
+	e.after(*saved)
+	return errLostReply
+}
+
+func TestStreamlineWriter_AChangeRejectedDuringItsWriteIsNotReportedAsSaved(t *testing.T) {
+	ctx := context.Background()
+	stream := StreamlineStreamName(historyStructure)
+	for name, arrange := range map[string]func(t *testing.T, env *streamlineEnv, r StreamlineRemoveRequest) platform.EventStore{
+		"another try saved an event the worker refuses": func(t *testing.T, env *streamlineEnv, r StreamlineRemoveRequest) platform.EventStore {
+			return &failingAppends{EventStore: env.events, answer: func(string) error { return errLostReply }, before: func() {
+				terminateTreeLockHolder(t, env.pool)
+				bad := changeOf(StreamStep{Kind: StreamStepLeave, UserID: testUserUUID(9)})
+				bad.Request = StreamlineChangeRequest{Operation: StreamlineOperationRemove, UserID: r.UserID}
+				event, err := newTreeEvent(EventTypeStreamlineChanged, bad, nil)
+				require.NoError(t, err)
+				event.ID = requestEventID(uuid.MustParse(r.Actor.RequestID))
+				require.NoError(t, env.events.Append(ctx, stream, 2, []platform.NewEvent{event}))
+				rejecter := NewStreamlineWriter(env.events, env.store, env.snapshots, env.engine(t), env.locker)
+				rejected, err := rejecter.Reject(ctx, StreamlineRejectRequest{StructureID: historyStructure, EventID: event.ID,
+					Actor: testActor, Reason: testReason})
+				require.NoError(t, errors.Join(err, rejected.ProjectionErr))
+			}}
+		},
+		"the worker accepts the event, and the rejection is projected": func(t *testing.T, env *streamlineEnv, _ StreamlineRemoveRequest) platform.EventStore {
+			return &lostAfter{EventStore: env.events, after: func(saved platform.Event) {
+				terminateTreeLockHolder(t, env.pool)
+				rejection := appendStreamlineEvent(t, env.events, EventTypeStreamlineEventRejected, streamlineRejectionOf(saved))
+				require.NoError(t, env.store.ProjectRejection(ctx, historyStructure, rejection.Version))
+			}}
+		},
+		"the worker accepts the event, and the rejection is only saved": func(t *testing.T, env *streamlineEnv, _ StreamlineRemoveRequest) platform.EventStore {
+			return &lostAfter{EventStore: env.events, after: func(saved platform.Event) {
+				terminateTreeLockHolder(t, env.pool)
+				appendStreamlineEvent(t, env.events, EventTypeStreamlineEventRejected, streamlineRejectionOf(saved))
+			}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newCreatedStreamline(t, streamlineSettings())
+			env.locker = NewPostgresTreeLocker(env.dsn)
+			env.run(t, streamJoin(1, 0, 10))
+			r := StreamlineRemoveRequest{StructureID: historyStructure, UserID: testUserUUID(1), Actor: asking(), Reason: testReason}
+			env.eventStore = arrange(t, env, r)
+
+			res, err := sendRemove(r)(env.writer(t))
+
+			requireCode(t, err, RefusalRequestRejected)
+			assert.NotContains(t, err.Error(), "nothing was appended")
+			require.Error(t, res.ReleaseErr)
+			assert.Equal(t, WriteResult{Stream: stream, ReleaseErr: res.ReleaseErr}, res)
+			env.eventStore = env.events
+			_, err = sendRemove(r)(env.writer(t))
+			requireCode(t, err, RefusalRequestRejected)
+			assert.Len(t, streamEvents(t, env.events, stream), 4)
+		})
+	}
+}

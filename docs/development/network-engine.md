@@ -1319,7 +1319,7 @@ These carry no code.
 
 `Append` can commit and still return an error. Four kinds of append error mean the store refused the event. They are a concurrency conflict, a taken claim, a duplicate event ID and a validation refusal. On any other append error, the writer reads the version it tried. The read runs on a context detached from the caller's. What it finds decides the outcome:
 
-- Its own event: appended. A write with a `repeat` also checks that the event holds the same request. An event that another request saved is refused with `request_id_reused`. If the two cannot be compared, the outcome is unknown.
+- Its own event: appended. With a `repeat`, another try of the same request may have saved that event instead. The write cannot tell, and reports it as its own save. It also checks that the event holds the same request. An event that another request saved is refused with `request_id_reused`. If the two cannot be compared, the outcome is unknown.
 - Another event: not appended at that version. A write with a `repeat` then looks for its event by ID. Another try may have saved it at a later version.
 - No event: treated as not appended. The error states only what the read found. A caller cancelled during COMMIT can see the commit fail while the server finishes it. The read may run before the commit is visible. Such an event shows up as the stream's last event. The next write or `tree load` redelivers it. When that event is a rejection, the write or load is refused instead, with `RejectionPendingError`.
 - The read fails: unknown. The CLI exits 1.
@@ -1336,7 +1336,7 @@ A confirmed append is a success even when projection fails. A projection error d
 What `WriteResult` carries:
 
 - `Stream`, set on every path that reaches the lock.
-- `EventID` and `Version`, set once the append is confirmed, or when the write answers with an earlier try's event.
+- `EventID` and `Version`, set once the append is confirmed, or when the write answers with an earlier try's event. A write that returns an error sets neither.
 - `AlreadySaved`, set when an earlier try of the same request saved the change. This write appended nothing. `EventID` and `Version` are the earlier event's. Only a write with a `repeat` sets it.
 - `Placed`, the parent and slot an appended `node_placed` records, set once the append is confirmed. It is nil for every other event. The slot is nil in a unilevel tree. `tree place` and `tree place-from-tank` print it (MLM-1283).
 - `CaughtUp`, the redelivered last event.
@@ -1486,6 +1486,7 @@ One request ID saves at most one change (MLM-1326). This covers `Create`, `Join`
 - A difference is refused with `request_id_reused`. So is an ID that saved an event on another stream.
 - A request whose event was rejected is refused with `request_rejected`.
 - Another write can save the event after this one looked for it. That happens when this write lost its lock, or when the other names another streamline. The append is then refused, or its reply is lost and another event holds the version. The write looks for the event by ID and answers from it. It applies nothing, because it may no longer hold the lock. When no event has the ID, it returns the append's error.
+- A write that saved its event reads the event after it once more, when the projection is done. Another writer can reject the event if this one lost its lock. A rejection there is refused with `request_rejected`. The read can fail, or the rejection can name another event. The error then says that the event was saved. It also says that whether the event was rejected is unknown. With either error, `EventID`, `Version`, `ProjectionErr` and `Observed` are empty. The error's text has the event ID, the version and any projection error. A write that is refused here takes no snapshot.
 - `Join`, `Remove` and `SetAllowance` look the streamline up before the check. A used request ID on a streamline that does not exist is refused with `streamline_not_found`, not `request_id_reused`. Nothing is saved.
 - A version 5 UUID is refused as a request ID. It looks like an event ID, such as one copied from a result.
 - `Reject` has no repeat check. Its `EventID` already names what it rejects.
@@ -1496,6 +1497,8 @@ The check does not cover these:
 - A request ID that saved no change. The request runs again when it is sent again. Its first try may have been refused, found nothing to change, or failed before it saved.
 - A join that named an enrollment time and is sent again without one. It counts as the same request. The first time stays.
 - A write that loses its lock after it looked for the event and before it plans. Another try can save the request in that gap. The first try can then be refused, for example because the person is already seated. Nothing is saved twice. The same request sent again gets the right answer.
+- A rejection saved after a write's last read. The write has then already answered that the change was saved. The same request sent again is refused with `request_rejected`.
+- A write that loses both its lock and its append's reply. Another try can save the request before the write reads that version. Both tries then report the save as their own, and neither sets `AlreadySaved`. The first one also projects the event without the lock. MLM-1377 has what a late projection can do to the tables.
 
 Four tables hold what a streamline looks like now: `streamlines`, `streamline_streams`, `streamline_seats` and `streamline_members` (migration 000020).
 

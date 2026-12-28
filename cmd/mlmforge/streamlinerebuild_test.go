@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/mlmforge/mlmforge/internal/networkengine"
@@ -37,12 +40,14 @@ func TestStreamlineRebuildTables_ReportsEachOutcome(t *testing.T) {
 			stderr: "warning: releasing the streamline lock reported: lock lost\n"},
 		"a failure before the report": {answer: streamlineAnswer{err: errors.New("no row was changed")}, exit: 1,
 			stderr: "Error: no row was changed\n"},
+		"a failure and a lock that was not released": {answer: streamlineAnswer{rebuilt: networkengine.RebuildResult{ReleaseErr: errors.New("lock lost")}, err: errors.New("no row was changed")}, exit: 1,
+			stderr: "warning: releasing the streamline lock reported: lock lost\nError: no row was changed\n"},
 		"a failure after the report": {answer: streamlineAnswer{tables: tables, err: &networkengine.RebuildOutcomeUnknownError{Err: errors.New("no reply")}}, exit: 1,
 			stdout: differences,
 			stderr: "Error: committing the rebuilt rows returned: no reply; whether the rows were replaced is unknown, and it is safe to run the rebuild again\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := tc.answer.run(t, nil, "rebuild-tables", "--streamline-id", id)
+			r := tc.answer.run(t, nil, "rebuild-tables", "--streamline-id", strings.ToUpper(id))
 
 			assert.Equal(t, tc.stdout, r.stdout)
 			assert.Equal(t, tc.stderr, r.stderr)
@@ -52,8 +57,16 @@ func TestStreamlineRebuildTables_ReportsEachOutcome(t *testing.T) {
 	}
 }
 
-func TestPrintDifferences_ReturnsAWriteError(t *testing.T) {
+func TestStreamlineRebuildTables_ReturnsAFailedReport(t *testing.T) {
 	broken := errors.New("broken pipe")
+	answer := &streamlineAnswer{tables: []networkengine.TableDifferences{}, rebuilt: networkengine.RebuildResult{Replaced: true}}
+	open := func(context.Context, string, string) (*streamlineDeps, error) {
+		return &streamlineDeps{release: func() error { return nil }}, nil
+	}
+	cmd := newStreamlineCmdWith(open, func(*streamlineDeps) streamlineWriter { return answer })
+	cmd.SetOut(brokenOut{broken})
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"rebuild-tables", "--streamline-id", testTreeID(1), "--db-url", "postgres://x", "--worker", workerStub(t)})
 
-	require.ErrorIs(t, printDifferences(brokenOut{broken}, testTreeID(1), nil), broken)
+	require.ErrorIs(t, cmd.Execute(), broken)
 }

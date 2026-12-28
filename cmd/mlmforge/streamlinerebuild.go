@@ -26,7 +26,7 @@ func newStreamlineRebuildTablesCmd(resolve flagResolver, open streamlineOpener, 
 			"All rows are replaced or none are. The command appends nothing and records no admin. " +
 			"Other changes to the streamline wait while it runs, and fail when they have waited too long. Run it when the streamline is quiet. " +
 			"A long run prints its progress on stderr as it goes, first for the worker and then for the rows.\n\n" +
-			"Exits 0 when the rows were replaced, and when nothing differed and no row was changed. Stdout says which. " +
+			"Exits 0 when the rows were replaced, and when nothing differed and no row was changed, with any warnings on stderr. Stdout says which. " +
 			"Exits 1 on any failure, with the cause on stderr. When the rebuild itself fails, the error says that no row was changed. " +
 			"If it says instead that the outcome is unknown, run the command again.",
 		Args:         cobra.NoArgs,
@@ -35,6 +35,7 @@ func newStreamlineRebuildTablesCmd(resolve flagResolver, open streamlineOpener, 
 			if err := checkIDFlags(cmd); err != nil {
 				return err
 			}
+			id = strings.ToLower(id)
 			return runStructureCommand(cmd, resolve, open, func(ctx context.Context, deps *streamlineDeps) error {
 				out := cmd.OutOrStdout()
 				res, err := writer(deps).RebuildTables(ctx, id, func(tables []networkengine.TableDifferences) error {

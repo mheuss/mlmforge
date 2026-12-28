@@ -130,7 +130,7 @@ func TestSavedStreamlineRuns_ARenameKeepsThePay(t *testing.T) {
 		secondPlanID: {one + " 100", one + " 50", two + " 70", three + " 100"},
 	}
 
-	first, before := p.pay(t, string(fixture), firstWeek)
+	first, before := p.pay(t, string(fixture), dateOf(t, firstWeek))
 	run, after := p.pay(t, replacedOnce(t, string(fixture), "StreamlineTree", "Fast line"), dateOf(t, "2026-02-01"))
 
 	assert.Equal(t, want, before, "pay before the rename")

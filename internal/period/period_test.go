@@ -446,4 +446,12 @@ func TestIsBeforeStart(t *testing.T) {
 		t.Parallel()
 		assert.False(t, month.IsBeforeStart(date(2026, time.March, 1)))
 	})
+
+	t.Run("a plan that starts part-way through a period has that whole period", func(t *testing.T) {
+		t.Parallel()
+		plan := &Sequence{length: Month, anchor: date(2026, time.March, 10)}
+		assert.True(t, plan.IsBeforeStart(date(2026, time.February, 28)))
+		assert.False(t, plan.IsBeforeStart(date(2026, time.March, 5)))
+		assert.False(t, plan.IsBeforeStart(date(2026, time.March, 20)))
+	})
 }

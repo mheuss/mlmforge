@@ -69,20 +69,26 @@ func requestItem(t *testing.T, env *boxEnv, item string) (WriteResult, *boxEngin
 func requestItemIn(ctx context.Context, t *testing.T, env *boxEnv, item string) (WriteResult, *boxEngine, error) {
 	t.Helper()
 	c, engine := env.core()
+	res, err := c.write(ctx, itemRequest(t, item))
+	return res, engine, err
+}
+
+// itemRequest is the write that adds item to the box for boxRequest.
+func itemRequest(t *testing.T, item string) structureWrite[string] {
+	t.Helper()
 	repeat, err := newRepeatCheck(boxRequest, func(saved platform.Event) (string, error) {
 		var p boxPayload
 		err := json.Unmarshal(saved.Payload, &p)
 		return firstDifference(requestField{"item", p.Item, item}), err
 	})
 	require.NoError(t, err)
-	res, err := c.write(ctx, structureWrite[string]{
+	return structureWrite[string]{
 		id: uuid.MustParse(boxID),
 		build: func(string) (platform.NewEvent, writeCheck, error) {
 			return boxEvent(t, boxChanged, boxPayload{Item: item}), func(context.Context) error { return nil }, nil
 		},
 		repeat: repeat,
-	})
-	return res, engine, err
+	}
 }
 
 // saveRequest appends the event boxRequest saves for item, without projecting it.
@@ -154,6 +160,123 @@ func TestWriterCore_ARequestWhoseEventWasRejectedIsRefused(t *testing.T) {
 		", and event "+rejection.ID+" rejected it; nothing was appended. Send the request with a new request ID to try again")
 	assert.Equal(t, WriteResult{Stream: boxStream}, res)
 	assert.Equal(t, rejection, lastEvent(t, env.events, boxStream))
+}
+
+func TestWriterCore_ARepeatIsAnsweredBeforeTheWriteCanBeRefused(t *testing.T) {
+	for name, projected := range map[string]int64{"the store is level": 3, "the store is behind": 2} {
+		t.Run(name, func(t *testing.T) {
+			env := newBoxEnv()
+			env.fill(t, "a")
+			env.saveRequest(t, boxStream, 2, "b")
+			env.store.version = projected
+			op := itemRequest(t, "b")
+			op.underLock = func(context.Context) (string, error) { return "", errors.New("underLock ran") }
+			op.build = func(string) (platform.NewEvent, writeCheck, error) {
+				return platform.NewEvent{}, nil, errors.New("build ran")
+			}
+			c, _ := env.core()
+
+			res, err := c.write(context.Background(), op)
+
+			require.NoError(t, errors.Join(err, res.ProjectionErr))
+			assert.True(t, res.AlreadySaved)
+			assert.Equal(t, int64(3), env.store.version)
+		})
+	}
+}
+
+func TestWriterCore_ARepeatWaitsForTheLock(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	env.saveRequest(t, boxStream, 2, "b")
+	reads := &eventReads{EventStore: env.events, good: 1}
+	env.events = reads
+	unlock, err := env.locker.Lock(context.Background(), uuid.MustParse(boxID))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, unlock()) }()
+
+	res, _, err := requestItem(t, env, "b")
+
+	var waited *TreeLockWaitError
+	require.ErrorAs(t, err, &waited)
+	assert.Equal(t, WriteResult{Stream: boxStream}, res)
+	assert.Zero(t, reads.count)
+}
+
+// nextReadFails fails a read of a stream that starts at version from.
+type nextReadFails struct {
+	platform.EventStore
+	from int64
+}
+
+func (e *nextReadFails) ReadStream(ctx context.Context, stream string, from, limit int64) ([]platform.Event, error) {
+	if from == e.from {
+		return nil, errStopped
+	}
+	return e.EventStore.ReadStream(ctx, stream, from, limit)
+}
+
+func TestWriterCore_ARepeatThatCannotBeCheckedIsNotCalledSaved(t *testing.T) {
+	seen := "request ID " + boxRequest + " saved event " + boxRequestEvent + " at version 3 of stream " + boxStream
+	for name, tc := range map[string]struct {
+		breakIt func(env *boxEnv, op *structureWrite[string])
+		want    string
+	}{
+		"the event after it cannot be read": {func(env *boxEnv, _ *structureWrite[string]) {
+			env.events = &nextReadFails{EventStore: env.events, from: 4}
+		}, seen + ", and reading the event after it returned: "},
+		"the requests cannot be compared": {func(_ *boxEnv, op *structureWrite[string]) {
+			op.repeat.differs = func(platform.Event) (string, error) { return "", errStopped }
+		}, seen + ", and comparing the two requests returned: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newBoxEnv()
+			env.fill(t, "a")
+			saved := env.saveRequest(t, boxStream, 2, "b")
+			op := itemRequest(t, "b")
+			events := env.events
+			tc.breakIt(env, &op)
+			c, _ := env.core()
+
+			res, err := c.write(context.Background(), op)
+
+			requireCode(t, err, "")
+			require.ErrorIs(t, err, errStopped)
+			require.ErrorContains(t, err, tc.want)
+			assert.Equal(t, WriteResult{Stream: boxStream}, res)
+			assert.Equal(t, saved, lastEvent(t, events, boxStream))
+		})
+	}
+}
+
+func TestWriterCore_ARepeatKeepsTheWarningsOfItsLoad(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	env.snapshot(t, 2, boxShape, `["z"]`)
+	env.saveRequest(t, boxStream, 2, "b")
+
+	res, _, err := requestItem(t, env, "b")
+
+	require.NoError(t, errors.Join(err, res.ProjectionErr))
+	assert.True(t, res.AlreadySaved)
+	assert.Len(t, res.Warnings, 1)
+}
+
+func TestWriterCore_BeforeAppendSeesTheRequestsEventID(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	op := itemRequest(t, "b")
+	var seen string
+	op.beforeAppend = func(event platform.NewEvent) error {
+		seen = event.ID
+		return nil
+	}
+	c, _ := env.core()
+
+	res, err := c.write(context.Background(), op)
+
+	require.NoError(t, errors.Join(err, res.ProjectionErr))
+	assert.Equal(t, boxRequestEvent, seen)
 }
 
 func TestWriterCore_ARepeatDoesNotTrustARejectionOfAnotherEvent(t *testing.T) {

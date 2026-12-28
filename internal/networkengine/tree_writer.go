@@ -77,7 +77,7 @@ type Placement struct {
 }
 
 // WriteResult describes one write. EventID, Version and Placed are set once the
-// append is confirmed.
+// append is confirmed. EventID and Version are also set with AlreadySaved.
 type WriteResult struct {
 	Stream        string
 	EventID       string
@@ -86,7 +86,7 @@ type WriteResult struct {
 	AlreadySaved  bool                   // an earlier try of the request saved the event, and nothing was appended
 	Placed        *Placement             // the place an appended node_placed records
 	CaughtUp      *CaughtUpEvent         // the stream's last event, redelivered and handled without error
-	ProjectionErr error                  // any failure after the append was confirmed
+	ProjectionErr error                  // any failure after the event was known to be saved
 	Observed      *ProjectionObservation // the projected version, re-read after a projection error
 	Refusal       *RecordedRefusal       // where the write's refusal is stored, when it was recorded
 	Warnings      []string               // what the write observed and carried on past, in order

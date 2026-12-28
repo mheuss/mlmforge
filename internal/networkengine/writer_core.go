@@ -163,7 +163,8 @@ type structureWrite[S any] struct {
 	// refusal that is stored.
 	refusal refusalSource
 	// repeat, when set, finds an earlier try of the request. The write saves at
-	// most one event for the request.
+	// most one change for the request. shape must then be the saved change's
+	// shape too.
 	repeat *repeatCheck
 }
 
@@ -185,7 +186,8 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 		result.ProjectionErr = c.dropUnusable(ctx, id, result.ProjectionErr)
 	}()
 
-	// First, because underLock refuses a create whose first try was saved.
+	// Must stay under the lock and before underLock and build. Either may refuse
+	// a request that is already saved.
 	if op.repeat != nil {
 		saved, err := c.savedBefore(ctx, stream, op.repeat)
 		if err != nil {

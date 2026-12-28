@@ -57,9 +57,19 @@ func (s *PostgresStreamlineStore) ProjectedRows(ctx context.Context, structureID
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	version, rows, err := readStreamlineRows(ctx, tx, structureID)
+	if err != nil || rows == nil {
+		return 0, nil, err
+	}
+	return version, rows, tx.Commit(ctx)
+}
+
+// readStreamlineRows reads the streamline's projected version and rows. rows is
+// nil when it has no streamlines row.
+func readStreamlineRows(ctx context.Context, tx pgx.Tx, structureID string) (int64, *StreamlineRows, error) {
 	var version int64
 	var rows StreamlineRows
-	err = tx.QueryRow(ctx, streamlineRowSQL, structureID).Scan(&version, &rows.Settings.AssignmentMode,
+	err := tx.QueryRow(ctx, streamlineRowSQL, structureID).Scan(&version, &rows.Settings.AssignmentMode,
 		&rows.Settings.EnrollmentStreamChoice, &rows.Settings.FreezeOnDemotion, &rows.NextStreamID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil, nil
@@ -75,9 +85,6 @@ func (s *PostgresStreamlineStore) ProjectedRows(ctx context.Context, structureID
 		return 0, nil, err
 	}
 	if rows.Members, err = pgx.CollectRows(members, pgx.RowToStructByPos[StreamlineMember]); err != nil {
-		return 0, nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return 0, nil, err
 	}
 	return version, &rows, nil
@@ -130,14 +137,19 @@ func (s *PostgresStreamlineStore) ProjectCreated(ctx context.Context, structureI
 
 func (s *PostgresStreamlineStore) ProjectChange(ctx context.Context, structureID string, steps []StreamStep, eventVersion int64) error {
 	return s.project(ctx, structureID, eventVersion-1, eventVersion, func(tx pgx.Tx) error {
-		for i, step := range steps {
-			p := stepProjection{tx: tx, structureID: structureID, version: eventVersion, index: i}
-			if err := p.project(ctx, step); err != nil {
-				return fmt.Errorf("project step %d (%s) of the event at version %d in streamline %s: %w", i, step.Kind, eventVersion, structureID, err)
-			}
-		}
-		return nil
+		return projectSteps(ctx, tx, structureID, steps, eventVersion)
 	})
+}
+
+// projectSteps stores what the steps of the event at eventVersion do.
+func projectSteps(ctx context.Context, tx pgx.Tx, structureID string, steps []StreamStep, eventVersion int64) error {
+	for i, step := range steps {
+		p := stepProjection{tx: tx, structureID: structureID, version: eventVersion, index: i}
+		if err := p.project(ctx, step); err != nil {
+			return fmt.Errorf("project step %d (%s) of the event at version %d in streamline %s: %w", i, step.Kind, eventVersion, structureID, err)
+		}
+	}
+	return nil
 }
 
 func (s *PostgresStreamlineStore) ProjectRejection(ctx context.Context, structureID string, eventVersion int64) error {

@@ -2,7 +2,8 @@
 //! params.
 
 use crate::decimal::AuthoredDec;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use uuid::Uuid;
 
 /// Deserializes a value, reading an explicit JSON `null` as `T::default()`.
 ///
@@ -37,6 +38,68 @@ where
 {
     let opt = <Option<T> as serde::Deserialize>::deserialize(deserializer)?;
     Ok(opt.unwrap_or_default())
+}
+
+/// Deserializes a map keyed by UUID strings, refusing two keys that name one UUID.
+///
+/// Two keys name one UUID when they repeat, `{"a…": 1, "a…": 2}`, or when they
+/// spell it differently, `"aaaaaaaa-…"` and `"AAAAAAAA-…"`. This visitor reads
+/// each entry in turn and refuses the second.
+///
+/// A JSON `null` reads as an empty map. Pair it with no `default`, so an absent
+/// field is still refused.
+pub fn null_as_empty_unique_uuid_keys<'de, D, V>(
+    deserializer: D,
+) -> Result<HashMap<Uuid, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    V: serde::Deserialize<'de>,
+{
+    struct Entries<V>(std::marker::PhantomData<V>);
+
+    impl<'de, V: serde::Deserialize<'de>> serde::de::Visitor<'de> for Entries<V> {
+        type Value = HashMap<Uuid, V>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("null or a map keyed by UUID")
+        }
+
+        fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(HashMap::new())
+        }
+
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            Ok(HashMap::new())
+        }
+
+        fn visit_some<D2: serde::Deserializer<'de>>(
+            self,
+            deserializer: D2,
+        ) -> Result<Self::Value, D2::Error> {
+            deserializer.deserialize_map(self)
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut out = HashMap::new();
+            while let Some(key) = map.next_key::<String>()? {
+                let id = Uuid::parse_str(&key).map_err(|e| {
+                    serde::de::Error::custom(format!("key {key:?} is not a UUID: {e}"))
+                })?;
+                let value = map.next_value::<V>()?;
+                if out.insert(id, value).is_some() {
+                    return Err(serde::de::Error::custom(format!(
+                        "{id} is named by two keys"
+                    )));
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    deserializer.deserialize_option(Entries(std::marker::PhantomData))
 }
 
 /// Parses JSON string map keys into `u8`, rejecting two spellings of one key.
@@ -295,5 +358,73 @@ mod tests {
     fn optional_map_parses_string_keys() {
         let v: Optional = serde_json::from_str(r#"{"rates":{"2":0.03}}"#).unwrap();
         assert_d!(v.rates.unwrap()[&2], 0.03);
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct UuidKeyed {
+        #[serde(deserialize_with = "null_as_empty_unique_uuid_keys")]
+        map: HashMap<Uuid, u32>,
+    }
+
+    const LOWER: &str = "aaaaaaaa-0000-4000-8000-00000000000a";
+    const UPPER: &str = "AAAAAAAA-0000-4000-8000-00000000000A";
+
+    #[test]
+    fn unique_uuid_keys_refuses_two_spellings_of_one_uuid_in_either_order() {
+        for text in [
+            format!(r#"{{"map":{{"{LOWER}":1,"{UPPER}":2}}}}"#),
+            format!(r#"{{"map":{{"{UPPER}":2,"{LOWER}":1}}}}"#),
+        ] {
+            let err = serde_json::from_str::<UuidKeyed>(&text)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains(&format!("{LOWER} is named by two keys")),
+                "{err}"
+            );
+        }
+    }
+
+    /// A repeated key could hide one entry's value.
+    #[test]
+    fn unique_uuid_keys_refuses_a_repeated_key_in_either_order() {
+        for text in [
+            format!(r#"{{"map":{{"{LOWER}":1,"{LOWER}":2}}}}"#),
+            format!(r#"{{"map":{{"{LOWER}":2,"{LOWER}":1}}}}"#),
+        ] {
+            let err = serde_json::from_str::<UuidKeyed>(&text)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains(&format!("{LOWER} is named by two keys")),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn unique_uuid_keys_keeps_distinct_uuids() {
+        let text = format!(r#"{{"map":{{"{UPPER}":1,"aaaaaaaa-0000-4000-8000-00000000000b":2}}}}"#);
+        let parsed: UuidKeyed = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.map.len(), 2);
+        assert_eq!(parsed.map[&Uuid::parse_str(LOWER).unwrap()], 1);
+    }
+
+    #[test]
+    fn unique_uuid_keys_reads_null_as_empty_and_refuses_absent() {
+        let parsed: UuidKeyed = serde_json::from_str(r#"{"map":null}"#).unwrap();
+        assert!(parsed.map.is_empty());
+        let err = serde_json::from_str::<UuidKeyed>("{}")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("missing field `map`"), "{err}");
+    }
+
+    #[test]
+    fn unique_uuid_keys_refuses_a_key_that_is_not_a_uuid() {
+        let err = serde_json::from_str::<UuidKeyed>(r#"{"map":{"nope":1}}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(r#"key "nope" is not a UUID"#), "{err}");
     }
 }

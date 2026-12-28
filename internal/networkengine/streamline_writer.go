@@ -60,6 +60,7 @@ type StreamlineRejectRequest struct {
 // at a time.
 type StreamlineWriter struct {
 	*writerCore[StreamlineSettings, *StreamlineRows]
+	store  StreamlineStore
 	engine StreamlineEngine
 	now    func() time.Time
 }
@@ -83,6 +84,7 @@ func NewStreamlineWriter(events platform.EventStore, store StreamlineStore, snap
 			lockWait:  defaultTreeLockWait,
 			kind:      streamlineKind{events: events, store: store, engine: engine},
 		},
+		store:  store,
 		engine: engine,
 		now:    time.Now,
 	}

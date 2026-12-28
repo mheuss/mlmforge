@@ -403,15 +403,6 @@ func TestStreamlineMeasurements_HoldTheHistoryTheySayTheyDo(t *testing.T) {
 
 func TestStreamlineMeasurements_SeedTheRowsTheirEventsWrite(t *testing.T) {
 	ctx := context.Background()
-	rowsOf := func(env *streamlineEnv) map[string]string {
-		rows := map[string]string{}
-		for _, table := range []string{"streamlines", "streamline_streams", "streamline_seats", "streamline_members"} {
-			var text string
-			require.NoError(t, env.pool.QueryRow(ctx, `SELECT coalesce(string_agg(r::text, E'\n' ORDER BY r::text), '') FROM `+table+` r`).Scan(&text))
-			rows[table] = text
-		}
-		return rows
-	}
 	for name, line := range map[string]measuredLine{
 		"a sponsor of many": {people: 12, fan: 5},
 		"people who left":   {people: 12, fan: 1, removed: 5},
@@ -425,12 +416,12 @@ func TestStreamlineMeasurements_SeedTheRowsTheirEventsWrite(t *testing.T) {
 				require.NoError(t, env.events.Append(ctx, stream, v-1, []platform.NewEvent{line.event(t, v)}))
 				require.NoError(t, kind.project(ctx, streamlineSettings(), lastEvent(t, env.events, stream)))
 			}
-			projected := rowsOf(env)
+			projected := env.rowText(t)
 
 			env = newCreatedStreamline(t, streamlineSettings())
 			line.seed(t, env, 0)
 
-			assert.Equal(t, projected, rowsOf(env))
+			assert.Equal(t, projected, env.rowText(t))
 		})
 	}
 }

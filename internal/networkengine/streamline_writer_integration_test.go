@@ -154,6 +154,10 @@ func TestStreamlineWriter_RandomHistoriesAreSavedAsTheEngineHoldsThem(t *testing
 				require.Empty(t, streamlineDifference(state, rows.state()), "%s", r)
 				require.NoError(t, streamlineKind{}.checkRows(historyStructure, settings, rows), "%s", r)
 			}
+			stored := env.rowText(t)
+			env.emptyTables(t)
+			env.rebuild(t)
+			require.Equal(t, stored, env.rowText(t), "rows rebuilt from the events")
 			for _, ev := range streamEvents(t, env.events, StreamlineStreamName(historyStructure))[1:] {
 				changed, err := readStreamlineChanged(ev)
 				require.NoError(t, err)

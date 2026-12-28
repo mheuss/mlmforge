@@ -31,12 +31,17 @@ type TreeReplayError struct {
 	Mismatch         string
 	Err              error
 	noun             structureNoun
+	rebuilding       bool // ProjectedVersion is the stream's last version, and the stored rows may not reflect it
 }
 
 func (e *TreeReplayError) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "build %s %s at stage %s: reached version %d of projected version %d",
-		e.noun, e.TreeID, e.Stage, e.ReachedVersion, e.ProjectedVersion)
+	target := "projected version"
+	if e.rebuilding {
+		target = "stream version"
+	}
+	fmt.Fprintf(&b, "build %s %s at stage %s: reached version %d of %s %d",
+		e.noun, e.TreeID, e.Stage, e.ReachedVersion, target, e.ProjectedVersion)
 	if e.FailedVersion > 0 && e.FailedEventID != "" {
 		fmt.Fprintf(&b, "; event %s at version %d of type %s failed", e.FailedEventID, e.FailedVersion, e.FailedType)
 	} else if e.FailedVersion > 0 {

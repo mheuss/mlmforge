@@ -46,4 +46,28 @@ type StreamlineStore interface {
 	// projected version. It changes nothing when that version is already projected.
 	// It refuses a rejection of an event whose rows are stored.
 	ProjectRejection(ctx context.Context, structureID string, eventVersion int64) error
+
+	// RebuildRows replaces every row of the streamline, those of people who left
+	// and streams that closed included. All of it lands or none of it does. It
+	// changes nothing, and returns false, when the new rows match the stored ones.
+	RebuildRows(ctx context.Context, r StreamlineRebuild) (replaced bool, err error)
 }
+
+// StreamlineRebuild is what RebuildRows writes a streamline's rows from. An
+// error from any of its functions leaves every row as it was.
+type StreamlineRebuild struct {
+	StructureID string
+	Settings    StreamlineSettings
+	CreatedAt   time.Time
+	Version     int64 // the stream version the new rows reflect
+	// Refill passes the steps of each changed event through Version to project, in order.
+	Refill func(ctx context.Context, project ProjectSteps) error
+	// Check is given the new rows, before anything is committed.
+	Check func(rows *StreamlineRows) error
+	// Report is given how each table differs, before anything is committed. It is
+	// not called when no row differs. It must not be nil.
+	Report func(tables []TableDifferences) error
+}
+
+// ProjectSteps stores what the steps of the event at eventVersion do.
+type ProjectSteps func(ctx context.Context, steps []StreamStep, eventVersion int64) error

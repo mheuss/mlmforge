@@ -9,6 +9,16 @@
 # base's highest.
 set -uo pipefail
 
+# The C locale makes [0-9] and [a-z] match ASCII only. Under en_US.UTF-8 they
+# also match full-width digits and accented letters.
+export LC_ALL=C
+
+# local -n needs bash 4.3 and mapfile -d needs 4.4.
+if [ "${BASH_VERSINFO[0]}" -lt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -lt 4 ]; }; then
+  echo "check-migration-numbers: needs bash 4.4 or later, this is $BASH_VERSION." >&2
+  exit 1
+fi
+
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
   echo "usage: ${0##*/} <base-rev> [<head-rev>]" >&2
   exit 1
@@ -41,13 +51,19 @@ resolve() {
 list_migrations() {
   local which=$1 sha=$2 type f
   local -n into=$3
-  if ! type=$(git cat-file -t "$sha:migrations" 2>/dev/null); then
+  if ! git ls-tree --full-tree --name-only "$sha" -- migrations > "$tmp"; then
+    refuse "git ls-tree failed listing the top level of the $which revision ${sha:0:12}."
+  fi
+  if ! [ -s "$tmp" ]; then
     refuse "the $which revision ${sha:0:12} has no migrations/ directory."
+  fi
+  if ! type=$(git cat-file -t "$sha:migrations"); then
+    refuse "git cat-file could not read migrations at the $which revision ${sha:0:12}."
   fi
   if [ "$type" != tree ]; then
     refuse "migrations at the $which revision ${sha:0:12} is a $type, not a directory."
   fi
-  if ! git ls-tree -z --name-only "$sha:migrations" > "$tmp"; then
+  if ! git ls-tree --full-tree -z --name-only "$sha:migrations" > "$tmp"; then
     refuse "git ls-tree failed listing migrations/ at the $which revision ${sha:0:12}."
   fi
   mapfile -d '' into < "$tmp"
@@ -69,8 +85,7 @@ head_files=()
 list_migrations base "$base_sha" base_files
 list_migrations head "$head_sha" head_files
 
-# The pattern bounds every number to six digits. 10# keeps a leading zero from
-# reading as octal.
+# 10# keeps a leading zero from reading as octal.
 base_max=0
 declare -A in_base=()
 for f in "${base_files[@]}"; do

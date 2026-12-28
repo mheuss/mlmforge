@@ -33,7 +33,7 @@ func streamlineActor(requestID, permission string) networkengine.Actor {
 	return networkengine.Actor{Type: networkengine.ActorTypeAdmin, ID: testAdmin, Permission: permission, RequestID: requestID}
 }
 
-// savedJoin answers every read by event ID with one payload and one error.
+// savedJoin answers every read by event ID with err, or with one payload.
 type savedJoin struct {
 	platform.EventStore
 	payload string
@@ -41,7 +41,10 @@ type savedJoin struct {
 }
 
 func (s savedJoin) ReadEvent(context.Context, string) (*platform.Event, error) {
-	return &platform.Event{Payload: json.RawMessage(s.payload)}, s.err
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &platform.Event{Payload: json.RawMessage(s.payload)}, nil
 }
 
 func TestStreamlineChanges_ReportEachOutcome(t *testing.T) {

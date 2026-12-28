@@ -98,16 +98,23 @@ func TestZones_RefuseANameThatIsNotAPlace(t *testing.T) {
 	for problem, names := range map[string][]string{
 		"is not UTC or an Area/Location name, such as America/Denver": {"", "Local", "EST", "MST7MDT", "GMT+7", "utc", "posixrules", "America",
 			"posix/America/Denver", "right/America/Denver", "./EST", "America//Denver", "America/./Denver", "America/"},
+		"is under Etc/, where the sign of an offset is reversed: use UTC, or a place such as America/Phoenix": {"Etc/GMT+7", "Etc/UTC"},
 		"does not load": {"America/Dever", "/America/Denver", "../America/Denver", "America/Denver "},
 	} {
 		for _, name := range names {
 			want := `time zone "` + name + `" ` + problem
 			_, err := NewZones([]ZoneChange{{Zone: name}})
 			require.ErrorContains(t, err, want)
-			assert.ErrorContains(t, err, "such as America/Denver")
+			assert.ErrorContains(t, err, "such as America/")
 			_, err = z.Add(ZoneChange{name, date(2027, 6, 1)}, now)
 			require.ErrorContains(t, err, want)
 		}
+	}
+}
+
+func TestZones_TakeUTCAndAPlaceWithAFixedOffset(t *testing.T) {
+	for _, name := range []string{"UTC", "America/Phoenix"} {
+		assert.Equal(t, name, zones(t, ZoneChange{Zone: name}).Start(date(2026, 7, 1)).Location().String())
 	}
 }
 

@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -240,4 +241,80 @@ func TestSavedBoardRuns_ACycleFromAnotherStructureIsRefused(t *testing.T) {
 
 	require.True(t, isEngineCode(err, "CYCLE_STRUCTURE_MISMATCH"), "%v", err)
 	require.ErrorContains(t, err, "cycle_events[1] has structure_id '"+secondTree.String()+"'; the request's structure is '"+boardStructure+"'")
+}
+
+// orderRequiredPlan is twoBoardsPlan with an order required in the period.
+func orderRequiredPlan(t *testing.T) []byte {
+	t.Helper()
+	return []byte(replacedOnce(t, string(twoBoardsPlan(t)), "require_order_in_period: false", "require_order_in_period: true"))
+}
+
+// failedRules reads back each earner's saved failed rules for the period that holds asOf, by plan structure.
+func (p *boardPayer) failedRules(t *testing.T, asOf time.Time) map[config.PlanStructureID]map[string][]EligibilityRule {
+	t.Helper()
+	saved, err := p.runs.GetLiveResults(context.Background(), p.seq.Label(asOf))
+	require.NoError(t, err)
+	out := map[config.PlanStructureID]map[string][]EligibilityRule{}
+	for _, r := range saved {
+		var detail struct {
+			V     int                `json:"v"`
+			Rules *[]EligibilityRule `json:"failed_eligibility_rules"`
+		}
+		require.NoError(t, json.Unmarshal(r.Detail, &detail))
+		require.Equal(t, 4, detail.V)
+		require.NotNil(t, detail.Rules, "the detail for %s has no failed_eligibility_rules", r.EarnerID)
+		if out[r.PlanStructureID] == nil {
+			out[r.PlanStructureID] = map[string][]EligibilityRule{}
+		}
+		out[r.PlanStructureID][r.EarnerID.String()] = *detail.Rules
+	}
+	return out
+}
+
+func TestSavedBoardRuns_AMemberWhoFailsEligibilityIsPaidNothingAndTheBoardStillSplits(t *testing.T) {
+	p := newBoardPayerFor(t, orderRequiredPlan(t))
+	october := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	november := october.AddDate(0, 1, 0)
+	requests := joining(1, 2, 3, 4, 5)
+	times := []time.Time{october, october, november.Add(-time.Second), november, november}
+	for i := range requests {
+		requests[i].at = times[i].Unix()
+	}
+	p.env.run(t, requests...)
+	cycles := countOf(t, p.env.store.(*PostgresBoardStore), `SELECT count(*) FROM board_cycles WHERE structure_id = $1`)
+	require.Equal(t, 3, cycles, "cycles saved")
+	open := countOf(t, p.env.store.(*PostgresBoardStore), `SELECT count(*) FROM boards JOIN board_cycles USING (structure_id, board_id)
+		WHERE structure_id = $1 AND closed_version IS NULL`)
+	require.Zero(t, open, "open boards that cycled")
+
+	// Persons 1 and 2 ordered in October and not in November. Person 1 cycles in
+	// October and person 2 in November, so each run must read its own period.
+	noOrder := DistributorPrimitivesDTO{PersonalVolume: dec.MustParse("100"), Status: "active"}
+	p.active(t, october, 1, 2, 3, 4, 5)
+	p.active(t, november, 3, 4, 5)
+	p.member(t, november, 1, noOrder)
+	p.member(t, november, 2, noOrder)
+
+	// Every join and cycle happened in p.env.run above, so nothing writes to
+	// the boards between this read and the one after the November pay.
+	boardsBeforePay := p.env.savedRows(t)
+
+	one, two, three := testUserUUID(1), testUserUUID(2), testUserUUID(3)
+	require.Equal(t, map[config.PlanStructureID][]string{
+		salesBoardID: {one + " 500"},
+		bonusBoardID: {one + " 300"},
+	}, p.pay(t, october), "pay for October")
+	require.Equal(t, map[config.PlanStructureID][]string{
+		salesBoardID: {two + " 0", three + " 500"},
+		bonusBoardID: {two + " 0", three + " 300"},
+	}, p.pay(t, november), "pay for November")
+
+	byEarner := map[string][]EligibilityRule{two: {EligibilityRequireOrderInPeriod}, three: {}}
+	require.Equal(t, map[config.PlanStructureID]map[string][]EligibilityRule{
+		salesBoardID: byEarner, bonusBoardID: byEarner,
+	}, p.failedRules(t, november), "failed rules saved for November")
+
+	// Pay touches no board. Every board, seat, member and cycle row, child
+	// boards included, is as it was before the ineligible member was paid 0.
+	require.Equal(t, boardsBeforePay, p.env.savedRows(t), "saved board rows after pay")
 }

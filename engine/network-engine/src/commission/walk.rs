@@ -120,21 +120,36 @@ pub(crate) fn validate_snapshot_ranks(
     }
 }
 
+/// The lowest user ID whose personal volume is negative, with that volume.
+pub(crate) fn lowest_negative_volume(
+    volumes: impl IntoIterator<Item = (Uuid, AuthoredDec)>,
+) -> Option<(Uuid, AuthoredDec)> {
+    volumes
+        .into_iter()
+        .filter(|(_, volume)| volume.is_negative())
+        .min_by_key(|(id, _)| *id)
+}
+
+/// The lowest required user ID that `entries` has no entry for.
+pub(crate) fn lowest_missing<V>(
+    required: impl IntoIterator<Item = Uuid>,
+    entries: &HashMap<Uuid, V>,
+) -> Option<Uuid> {
+    required
+        .into_iter()
+        .filter(|id| !entries.contains_key(id))
+        .min()
+}
+
 /// Reject a snapshot whose personal volume is negative.
 ///
 /// On `Err`, the user ID is the lowest among the offending snapshots.
 pub(crate) fn validate_snapshot_volumes(
     snapshots: &HashMap<Uuid, DistributorSnapshot>,
 ) -> Result<(), CalculationError> {
-    let offender = snapshots
-        .iter()
-        .filter(|(_, s)| s.personal_volume.is_negative())
-        .min_by_key(|(id, _)| **id);
-    match offender {
-        Some((user_id, s)) => Err(CalculationError::InvalidPersonalVolume(
-            *user_id,
-            s.personal_volume,
-        )),
+    let volumes = snapshots.iter().map(|(id, s)| (*id, s.personal_volume));
+    match lowest_negative_volume(volumes) {
+        Some((user_id, volume)) => Err(CalculationError::InvalidPersonalVolume(user_id, volume)),
         None => Ok(()),
     }
 }
@@ -146,11 +161,7 @@ pub(crate) fn validate_snapshot_coverage(
     required: impl IntoIterator<Item = Uuid>,
     snapshots: &HashMap<Uuid, DistributorSnapshot>,
 ) -> Result<(), CalculationError> {
-    match required
-        .into_iter()
-        .filter(|id| !snapshots.contains_key(id))
-        .min()
-    {
+    match lowest_missing(required, snapshots) {
         Some(user_id) => Err(CalculationError::DistributorNotInSnapshot(user_id)),
         None => Ok(()),
     }
@@ -1020,6 +1031,35 @@ mod tests {
             validate_snapshot_coverage(std::iter::empty(), &HashMap::new()),
             Ok(())
         );
+    }
+
+    // --- lowest_negative_volume and lowest_missing ---
+
+    #[test]
+    fn lowest_negative_volume_names_the_lowest_negative_user() {
+        let low: AuthoredDec = d!(-2.5);
+        let volumes: [(Uuid, AuthoredDec); 3] = [
+            (test_uuid(3), d!(-1)),
+            (test_uuid(1), d!(0)),
+            (test_uuid(2), low),
+        ];
+        assert_eq!(lowest_negative_volume(volumes), Some((test_uuid(2), low)));
+    }
+
+    #[test]
+    fn lowest_negative_volume_finds_none_when_no_volume_is_negative() {
+        let volumes: [(Uuid, AuthoredDec); 1] = [(test_uuid(1), d!(0))];
+        assert_eq!(lowest_negative_volume(volumes), None);
+    }
+
+    #[test]
+    fn lowest_missing_reads_a_map_of_any_value() {
+        let counts: HashMap<Uuid, u32> = HashMap::from([(test_uuid(2), 1)]);
+        assert_eq!(
+            lowest_missing([test_uuid(4), test_uuid(2), test_uuid(3)], &counts),
+            Some(test_uuid(3))
+        );
+        assert_eq!(lowest_missing([test_uuid(2)], &counts), None);
     }
 
     // --- validate_snapshots ---

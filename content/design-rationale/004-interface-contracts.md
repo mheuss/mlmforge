@@ -41,7 +41,7 @@ The clearest example is Network Engine's commission interfaces. `CommissionResul
 
 When one context needs to inform others about something that happened, it emits a domain event.
 
-Commerce emits `OrderCompleted` when an order is finalized. Network Engine listens and records volume. Financial listens and records income. Commerce does not need to know its consumers.
+Commerce emits `OrderCompleted` when payment for an order succeeds. Network Engine listens and records volume. Financial listens and records income. Commerce does not need to know its consumers.
 
 Events carry enough data for consumers to react without calling back into the producer. `OrderCompleted` includes the full item list with CV points. Network Engine does not need to ask Commerce what was in the order.
 
@@ -95,7 +95,7 @@ Each context below provides its own interfaces. Portals is a pure consumer with 
 | Identity | UserReader, AddressReader, StatusTransition, AuthProvider |
 | Network Engine | TreeNavigator, VolumeRecorder, CommissionResult, CommissionAdmin, StructurePlacer, PlanConfiguration, EngineTransport |
 | Financial | PaymentProcessor, WalletManager, InvoiceProvider |
-| Commerce | ProductCatalog, AutoshipManager |
+| Commerce | ProductCatalog, AutoshipManager, OrderStore |
 | Engagement | MessageSender |
 | Operations | TicketManager, CaseManager, ReportRunner, ContentManager |
 

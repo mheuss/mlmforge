@@ -619,6 +619,17 @@ Until that row is gone, no other kind of structure can use the ID. Find the row 
 
 **Status:** Accepted
 
+Amended 2026-12-27 by MLM-1326: one request ID saves at most one change. Michael decided this on 2026-12-27. For a streamline, it replaces the rules below about a repeated write.
+
+- A change's event ID is worked out from its request ID. It is a version 5 UUID. The namespace is `6d1f3c52-8a0e-4b7d-9c35-2e7a41f0b986`. The name is the request ID as lowercase text with hyphens.
+- **The namespace and the form of the name can never change.** With another one, a saved request looks new. A repeat of it can then be saved again.
+- **The caller saves the request ID before the first try. It uses the same ID on every retry.** A retry with another ID is a new change.
+- A repeat gets the first answer. It saves nothing. If the first try's change was saved and not applied, the repeat tries to apply it. A repeat that ran at the same moment as the first try can leave that to the next write or load.
+- The same ID on a request that asks for something else is refused with `request_id_reused`. If the change was rejected with `Reject`, a repeat is refused with `request_rejected`. A new try needs a new request ID.
+- An ID that saved no change can be used again. The request then runs again. The first try may have been refused, found nothing to change, or failed before it saved.
+- `StreamlineWriter` does this now. A repeated tree change still runs again. MLM-1370 has that. So does a repeated board plan change. It can cycle a second board. MLM-1369 has that.
+- The version check below is still planned.
+
 **Context:** The only way to change a tree is to run `mlmforge tree` on a machine that can reach the database. No login exists. So an API could not tell who is calling (MLM-1303). The tree writer returned some refusals as plain text. A program could not tell them apart (MLM-1317).
 
 **Decision:** Michael decided these on 2026-12-22.
@@ -682,6 +693,37 @@ Built now:
 - **Rolling back migration 000018 deletes every link and its history.** Someone has to make the links again before a plan can pay.
 - **Rolling back migration 000019 deletes the structure records of every run and rank evaluation.** The carried volume that runs left unused goes too. So do the plan structure ID of every result and the number that orders the runs. If the database holds results, the migration cannot be applied again.
 - Migration 000019 fails on a database that holds commission results. The schema stays as it was. The migration record is left dirty at 19. ADR-022 says when `migrate reset-dirty` may clear it. Someone has to decide what those rows belong to.
+
+### ADR-031: Completed Orders Are Kept In Tables
+
+**Status:** Accepted
+
+**Context:** Ranks and commissions need the volume each distributor sold in a period. Nothing saved orders (MLM-1371).
+
+**Decision:** Commerce keeps completed orders in two tables, `orders` and `order_items`. They are the source of truth. Nothing rebuilds them from events.
+
+- ADR-003 calls for deleting events after 90 days by default. Nothing deletes them yet. A chargeback or a dispute can come later than that.
+- An order is named by its shop and the ID that shop gave it. Two shops can use the same number. Every order must name its shop. A company with one shop sends one fixed name. Michael decided this on 2026-12-28. It replaces the first design. That design assumed one numbering system for each installation.
+- **A shop's name must never change once orders are saved under it. Always spell it the same way. Capitals count.** `web` and `Web` are two shops. If the name changed, a resent order would be saved again and count twice.
+- The same order saved again changes nothing. `Save` refuses other content under a saved shop and ID.
+- Each line saves the price and CV for one unit. A later catalog change can't alter an old order.
+- `Volume` takes a start and an end time. It returns the distributor's own orders and their customers' orders as separate numbers, for each order type. It adds up the orders of every shop. `Volume` works out the totals on each read. It does not store them.
+- A paid autoship order is saved as an `OrderCompleted`. An `AutoshipProcessed` event has no unit price or unit CV.
+
+Michael decided two rules on 2026-12-27. The caller of `Volume` applies them. The store does not.
+
+- A customer's order counts toward the distributor's personal volume by default. A plan setting is meant to say otherwise. The plan schema has none yet.
+- A period ends at midnight in the company's own time zone. ADR-032 has the setting.
+
+**Consequences:**
+- Nothing saves an `OrderCompleted` event yet. ADR-010 still calls for one. This is a delay. MLM-1376 tracks it. `EventStore.Append` opens its own transaction. Saving an order and its event together needs a change there first.
+- An order saved after its period was read is not in the earlier total. `saved_at` records when each order was saved. It is set before the order can be read. An order that a read missed can therefore have an earlier `saved_at` than that read. MLM-592 decides how a period closes.
+- A refunded order counts in full until MLM-1373 and MLM-950 are done.
+- Nothing can correct a saved order. No ticket covers corrections yet.
+- Nothing in the code can detect a shop that was renamed or spelled another way.
+- Other Go types still name an order by its ID alone. MLM-1373 adds the shop to refunds and chargebacks. MLM-1379 covers the rest.
+- `Save` does not check that the distributor, customer, market or products exist. It does not check that the total matches the lines. An order with the wrong `UserID` gives its volume to that ID.
+- **Rolling back migration 000023 deletes every saved order.**
 
 ### ADR-032: Periods Follow the Company's Time Zone
 

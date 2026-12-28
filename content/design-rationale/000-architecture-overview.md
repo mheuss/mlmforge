@@ -13,9 +13,9 @@ Read this first if you are new. Then follow the links.
 ## Context Wiring Today
 
 MLMForge is a modular monolith. Eight bounded contexts live under `internal/`.
-Only Network Engine and Platform are mostly built. Operations implements one
-of its interfaces. The rest are interface and type declarations waiting to be
-built.
+Only Network Engine and Platform are mostly built. Operations and Commerce each
+implement one of their interfaces. The rest are interface and type declarations
+waiting to be built.
 
 ```mermaid
 flowchart TD
@@ -33,6 +33,7 @@ flowchart TD
 
     ne --> pf
     ops --> pf
+    com --> pf
     ne --> cfg
     ne --> per
     ne -. "signal handler, not wired" .-> obs
@@ -40,22 +41,25 @@ flowchart TD
     classDef built fill:#2d6a4f,stroke:#1b4332,color:#fff
     classDef support fill:#40516e,stroke:#2b3648,color:#fff
     classDef stub fill:#5a5a5a,stroke:#3d3d3d,color:#ddd,stroke-dasharray: 5 3
-    class ne,pf,ops built
+    class ne,pf,ops,com built
     class cfg,obs,per support
-    class id,fin,com,eng,por stub
+    class id,fin,eng,por stub
 ```
 
 Green has an implementation. Blue is a support package, not a bounded context.
-Gray and dashed means the package exists but has no method bodies. Four of the
-five declare interfaces and types. `portals` is four lines of package comment.
+Gray and dashed means the package exists but has no method bodies. Three of the
+four declare interfaces and types. `portals` is four lines of package comment.
 Nothing imports any of them.
 
 Operations is green for `CaseManager`. Its other interfaces have no
 implementation. `cmd/mlmforge` turns Network Engine's notices into the ones
 Operations takes. Neither package imports the other.
 
-Edges are the non-test imports reported by `go list`. Both
-cross-context edges point at Platform. Network Engine and Operations import it.
+Commerce is green for `OrderStore`. Its other interfaces have no implementation.
+No command uses it yet.
+
+Edges are the non-test imports reported by `go list`. All three cross-context
+edges point at Platform. Network Engine, Operations and Commerce import it.
 `config` and `period` are pulled in by `rank_driver.go`.
 
 The dashed edge is a relationship the code intends and does not yet have.
@@ -204,7 +208,8 @@ There are seven commission ops, one per plan type.
 ## Where Data Lives
 
 Two persistence models coexist on purpose. Tree topology is an event
-projection. Commission data is primary data.
+projection. Commission data is primary data. Completed orders are primary data
+too. ADR-031 in `DEVELOPMENT.md` covers them. The diagram leaves them out.
 
 ```mermaid
 flowchart TD

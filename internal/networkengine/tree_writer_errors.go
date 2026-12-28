@@ -38,7 +38,7 @@ func (e *CatchUpFailedError) Error() string {
 func (e *CatchUpFailedError) Unwrap() error { return e.Err }
 
 // AppendOutcomeUnknownError reports an append that returned an error, whose
-// version could not be read to learn whether it landed.
+// version could not be read or checked to learn whether it landed.
 type AppendOutcomeUnknownError struct {
 	Stream    string
 	Version   int64

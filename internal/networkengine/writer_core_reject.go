@@ -199,7 +199,7 @@ func (c *writerCore[S, R]) reject(ctx context.Context, op structureReject[S]) (r
 	if err != nil {
 		return result, err
 	}
-	version, err := c.append(ctx, stream, last.Version, event)
+	version, err := c.append(ctx, stream, last.Version, event, nil)
 	if err != nil {
 		return result, err
 	}

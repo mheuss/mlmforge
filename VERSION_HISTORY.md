@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2055 (Rust), 2900 (Go)
+**Test count:** 2055 (Rust), 3004 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -99,6 +99,7 @@
 - `config.NewEmbeddedPipeline` checks a plan against the schema built into the binary. It needs no schema file. (MLM-1328, `internal/config/embedded_schema.go`)
 - A plan structure of type `board_plan` can link to a saved board plan, with `StructureLinker` or `mlmforge links`. A plan that has one can now start a commission run. (MLM-1235, `internal/networkengine/structure_linker.go`)
 - Go can pay a board plan from its saved cycles. `BoardWriter.SavedCycles` returns the cycles a board plan saved between two times. It refuses an end that has not passed. `period.Sequence.Bounds` gives the start and the end of a period. No command pays a board plan yet. (MLM-1235, `internal/networkengine/board_writer.go`)
+- Commerce saves completed orders. `OrderStore.Save` stores an order and its lines once. A shop and its order ID name one order. `Save` refuses a saved order sent with other content. `Volume` totals each distributor's CV and order count between two times. It splits them by who bought and by order type. `OrderCompleted` names the shop and the customer. Decoding refuses its JSON when the shop or an amount is missing, or when it holds an unknown key. Migration 000023 adds two tables. ADR-031 records the design. No command uses this yet. (MLM-1371, `internal/commerce/orders_postgres.go`)
 - A pay period starts and ends at midnight in the company's time zone. It was midnight UTC. `mlmforge timezone set` sets the zone. `mlmforge timezone show` shows every change to it. A change after the first needs two days' notice and moves no past period. With no zone set, a period's start and end cannot be worked out. `RankDriver` takes calendar dates. Migration 000024 adds `company_time_zones`. ADR-032 records the design. (MLM-1375, `internal/period/zones.go`, `internal/platform/timezone_store.go`, `cmd/mlmforge/timezone.go`)
 
 ### Changed
@@ -196,6 +197,7 @@
 - `create_board_plan` takes no settings. A request that sends `config` is refused with `INVALID_PARAMS`. A null counts as not sent. `first_board_id` and `timestamp` are required. A `create_board_plan` with a `config` used to store those settings unchecked. It gave the first board a random ID. A missing `timestamp` counted as 0. The protocol number stays 33. Rebuild the worker. (MLM-1235, MLM-607)
 - `restore_snapshot` refuses a board plan snapshot that has a top-level field a board plan does not have, such as `config`. The code is `INVALID_PARAMS`. A snapshot of a board plan made with a `config` used to restore and is now refused. Make that board plan again with `create_board_plan`, and seat its people with `apply_board_change`. The protocol number stays 33. (MLM-1235)
 - Board pay follows the plan's commission eligibility rules. `board_calculate_commissions` takes a required `distributors` map of each member's period facts. A cycled member who fails a rule is paid 0, and the board still splits. Each earning lists `failed_eligibility_rules`, empty when the member is eligible. The worker refuses a cycled member with no entry, and a negative `personal_volume` in any entry. It also refuses two keys that name one member, repeated or spelled differently. `calculate_board_commissions` now returns a `Result`. Saved result details move to version 4. A `board_cycle` row at version 3 or lower was written without an eligibility check. The protocol number stays 33. Rebuild Go and the worker together. The Version allocation table of the hub contract `contracts/ndjson-engine-protocol.md` records this change. (MLM-1271)
+- A streamline change can be sent again safely with the same request ID. `StreamlineWriter` saves at most one change for each request ID. This covers `Create`, `Join`, `Remove` and `SetAllowance`. A repeat saves nothing and returns the first try's event, with `AlreadySaved` set. It can also apply that event if the first try did not. The same ID on another request is refused with `request_id_reused`. A repeat of a rejected change is refused with `request_rejected`. A version 5 UUID is refused as a request ID. `EventStore` has a new `ReadEvent`. It finds an event by its ID. On a tree or a board plan, a repeated change still runs again. (MLM-1326)
 
 ### Fixed
 - `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. (`cmd/mlmforge/argguard.go`)

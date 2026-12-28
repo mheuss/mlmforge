@@ -2,9 +2,9 @@
 
 > **Status: design intent, partly built.** The eight packages exist under
 > `internal/`. Platform and Network Engine have implementations. Operations has
-> one for `CaseManager` only. Identity, Financial, Commerce and Engagement hold
-> interface and type declarations with no method bodies. Portals is a package
-> comment.
+> one for `CaseManager` only. Commerce has one for `OrderStore` only. Identity,
+> Financial and Engagement hold interface and type declarations with no method
+> bodies. Portals is a package comment.
 > Per-context PostgreSQL schemas were never created. Every table in
 > `migrations/` lands in `public`. Read the context table as the target
 > decomposition, not as a description of shipped code.
@@ -24,7 +24,7 @@ The system is divided into 8 bounded contexts. Each one owns a distinct slice of
 | **Identity** | Go | Users, addresses, status lifecycle, authentication |
 | **Network Engine** | Rust | Tree structures, volume attribution, rank qualification, commission calculation |
 | **Financial** | Go | Payment processing, wallet management, invoicing |
-| **Commerce** | Go | Product catalog, autoship subscriptions, order events |
+| **Commerce** | Go | Product catalog, autoship subscriptions, completed orders, order events |
 | **Engagement** | Go | Messaging, template token resolution, blacklist enforcement |
 | **Operations** | Go | Customer service ticketing, cases of people waiting for a place in a tree, cross-cutting reports, CMS content |
 | **Portals** | Go | Admin panel and distributor back office (pure API consumer) |

@@ -10,25 +10,34 @@ import (
 // Each carries enough data for consumers to react without calling back
 // into Commerce.
 
-// OrderCompleted is emitted when a store or signup order is finalized.
+// The order types.
+const (
+	OrderTypeSignup   = "signup"
+	OrderTypeStore    = "store"
+	OrderTypeAutoship = "autoship"
+)
+
+// OrderCompleted is emitted when payment for an order succeeds.
 type OrderCompleted struct {
-	OrderID     string
-	UserID      string
+	OrderID     string // The number the shop gave the order. Another shop can use the same one
+	ShopID      string // The system that sold the order. Always required, and always spelled the same way, capitals included
+	UserID      string // The distributor whose volume the order counts in. On a customer's order, not the buyer
+	CustomerID  string // The customer who bought it. Empty when the distributor did
 	MarketID    string
-	OrderType   string // "store", "signup"
+	OrderType   string // One of the order types
 	Items       []OrderItem
 	Total       dec.Amount
 	Currency    string
-	CompletedAt time.Time
+	CompletedAt time.Time // When payment succeeded
 }
 
 // OrderItem is a line item in an order event.
 type OrderItem struct {
 	ProductID string
 	Quantity  int
-	Price     dec.Amount
+	Price     dec.Amount // For one unit
 	Currency  string
-	CVPoints  dec.Amount
+	CVPoints  dec.Amount // For one unit
 }
 
 // OrderRefunded is emitted when a voluntary refund is processed.

@@ -25,6 +25,8 @@ const (
 	RefusalPositionNotAllowed    RefusalCode = "position_not_allowed"
 	RefusalPositionRequired      RefusalCode = "position_required"
 	RefusalPositionTaken         RefusalCode = "position_taken"
+	RefusalRequestIDReused       RefusalCode = "request_id_reused"
+	RefusalRequestRejected       RefusalCode = "request_rejected"
 	RefusalRootAlreadyExists     RefusalCode = "root_already_exists"
 	RefusalRootCannotLeave       RefusalCode = "root_cannot_leave"
 	RefusalRootCannotMove        RefusalCode = "root_cannot_move"
@@ -98,6 +100,12 @@ func refusedAs(code RefusalCode, err error) error {
 		return err
 	}
 	return &RefusedError{Code: code, Err: err}
+}
+
+// isRefusal reports whether err carries a refusal code.
+func isRefusal(err error) bool {
+	var refused *RefusedError
+	return errors.As(err, &refused)
 }
 
 // codePolicyRefusal returns err with the code of the policy refusal it carries.

@@ -7,7 +7,9 @@ is invisible until it bites.
 ## Pair the implementations through one suite
 
 Most store interfaces here have a memory twin for unit tests and a Postgres
-twin for production. `CaseManager` in Operations has only a Postgres one.
+twin for production. These have only a Postgres one: `CaseManager` in
+Operations, `OrderStore` in Commerce, and `BoardStore` and `StreamlineStore` in
+Network Engine.
 
 **A new memory/Postgres store pair has one test body that takes a constructor and runs against both twins.**
 
@@ -456,6 +458,15 @@ if d.More() { return errTrailing }
 if _, err := d.Token(); err != io.EOF { return errTrailing }
 ```
 
+## A type's own UnmarshalJSON turns off strict decoding
+
+MLM-1371, 2026-12-28.
+
+Go's `DisallowUnknownFields` does not reach a type that has its own
+`UnmarshalJSON`. A misspelled key is then ignored with no error. Each such
+method needs its own strict decoder. On MLM-1371, a misspelled `CustomerID`
+changed whose order it was.
+
 ## NUMERIC accepts Infinity since Postgres 14
 
 `CHECK (col <> 'NaN'::numeric)` does not make a column finite. `Infinity`,
@@ -656,6 +667,8 @@ For an audit column, use `clock_timestamp()`. Measured on HEU-555: a
 replacement run's `started_at` landed 1.95s *before* the run it superseded was
 voided, making the lifecycle read backwards.
 
+Don't use the column to find rows saved since a read. The next entry says why.
+
 One exception, decided on HEU-849: `tree_nodes` keeps `DEFAULT now()` on its
 audit columns at insert. The cost is that an inserted row's stamps can predate a
 removal that committed before it. Binding one `clock_timestamp()` reading to
@@ -675,6 +688,15 @@ A write that stamps audit columns across several statements reads
 statement its own reading. A memory twin that reads the clock once then
 disagrees with Postgres on whether those rows share an instant. Found on
 HEU-849.
+
+## A row's `clock_timestamp()` is not its commit time
+
+MLM-1371, 2026-12-28.
+
+`clock_timestamp()` is still the right default for an audit column, as the
+entry above says. But it is set before other transactions can read the row. So
+a read can miss a row whose stamp is earlier than that read. A search for rows
+stamped after the read misses it too. Found on `orders.saved_at`.
 
 ## A same-period foreign key is expressible
 
@@ -965,6 +987,14 @@ drops the monotonic reading.
 A shared case needs values at or above the half microsecond, such as +998ns and
 +999ns. Values below the half, such as +400ns, give the same answer under
 rounding as under truncation. So the case also passes on a twin that rounds.
+
+## A time in a far-off year can be stored as another time
+
+MLM-1371, 2026-12-28.
+
+A payment time far in the future was saved as a different time with no error.
+Go's largest time as the end of a range gave an empty list. Refuse years
+outside 1 to 9999 before binding a time. Check the year in UTC.
 
 ## Scan a DATE as a date, not as text
 

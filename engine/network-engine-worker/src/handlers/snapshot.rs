@@ -1,4 +1,4 @@
-use network_engine::board_plan::{BoardPlanEngine, BoardSet};
+use network_engine::board_plan::BoardSet;
 use network_engine::streamline::StreamlineEngine;
 use network_engine::tree::binary::BinaryTree;
 use network_engine::tree::matrix::MatrixTree;
@@ -24,7 +24,7 @@ struct Snapshot<'a> {
     data: Box<serde_json::value::RawValue>,
 }
 
-/// Serializes a tree or board plan engine for snapshot persistence.
+/// Serializes a structure for snapshot persistence.
 ///
 /// Params: structure.
 ///
@@ -63,7 +63,6 @@ pub(crate) fn handle_take_snapshot(state: &WorkerState, request: &Request) -> Re
         TreeInstance::Unilevel(t) => serde_json::value::to_raw_value(t),
         TreeInstance::Binary(t) => serde_json::value::to_raw_value(t),
         TreeInstance::Matrix(t) => serde_json::value::to_raw_value(t),
-        TreeInstance::BoardPlan(e) => serde_json::value::to_raw_value(e),
         TreeInstance::BoardSet(e) => serde_json::value::to_raw_value(e),
         TreeInstance::Streamline(e) => serde_json::value::to_raw_value(e),
     };
@@ -74,7 +73,7 @@ pub(crate) fn handle_take_snapshot(state: &WorkerState, request: &Request) -> Re
                 TreeInstance::Unilevel(_) => "unilevel",
                 TreeInstance::Binary(_) => "binary",
                 TreeInstance::Matrix(_) => "matrix",
-                TreeInstance::BoardPlan(_) | TreeInstance::BoardSet(_) => "board_plan",
+                TreeInstance::BoardSet(_) => "board_plan",
                 TreeInstance::Streamline(_) => "streamline",
             };
             Response::success(
@@ -122,11 +121,6 @@ fn top_level_fields(
     data: &serde_json::value::RawValue,
 ) -> Option<std::collections::BTreeMap<String, serde::de::IgnoredAny>> {
     serde_json::from_str(data.get()).ok()
-}
-
-/// Whether board plan snapshot data holds a structure's settings.
-fn holds_board_settings(data: &serde_json::value::RawValue) -> bool {
-    top_level_fields(data).is_some_and(|fields| fields.contains_key("config"))
 }
 
 /// Names the fields in `data` that another tree type's snapshot carries and a `tree_type` snapshot does not.
@@ -290,30 +284,9 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
                 );
             }
         },
-        "board_plan" if !holds_board_settings(&params.data) => {
-            match serde_json::from_str::<BoardSet>(params.data.get()) {
-                Ok(set) => match set.validate_restored() {
-                    Ok(()) => TreeInstance::BoardSet(set),
-                    Err(err) => {
-                        return Response::error(
-                            request.id.clone(),
-                            "INCONSISTENT_SNAPSHOT",
-                            err.to_string(),
-                        );
-                    }
-                },
-                Err(e) => {
-                    return Response::error(
-                        request.id.clone(),
-                        "INVALID_PARAMS",
-                        format!("failed to deserialize board plan snapshot: {e} {POSITION_NOTE}"),
-                    );
-                }
-            }
-        }
-        "board_plan" => match serde_json::from_str::<BoardPlanEngine>(params.data.get()) {
-            Ok(e) => match e.validate_restored() {
-                Ok(()) => TreeInstance::BoardPlan(e),
+        "board_plan" => match serde_json::from_str::<BoardSet>(params.data.get()) {
+            Ok(set) => match set.validate_restored() {
+                Ok(()) => TreeInstance::BoardSet(set),
                 Err(err) => {
                     return Response::error(
                         request.id.clone(),
@@ -365,26 +338,15 @@ pub(crate) fn handle_restore_snapshot(state: &mut WorkerState, request: &Request
 #[cfg(test)]
 mod tests {
     use super::*;
-    use network_engine::config::board_plan::BoardPlanConfig;
 
     /// Returns one empty structure of every `TreeInstance` variant.
     fn one_of_each_structure() -> Vec<TreeInstance> {
-        let board_config: BoardPlanConfig = serde_json::from_value(serde_json::json!({
-            "cycle_commission": 500.0, "re_entry_enabled": true,
-            "re_entry_position": "bottom", "max_cycles_per_period": 4,
-            "max_cascade_depth": 10, "stall_threshold_periods": 3,
-            "inactive_compression": false
-        }))
-        .expect("a board plan config parses");
         let structures = vec![
             TreeInstance::Unilevel(UnilevelTree::new()),
             TreeInstance::Binary(BinaryTree::new()),
             TreeInstance::Matrix(MatrixTree::new(2).expect("a width-2 matrix builds")),
-            TreeInstance::BoardPlan(
-                BoardPlanEngine::new(2, 2, board_config, 0).expect("a 2x2 board plan builds"),
-            ),
             TreeInstance::BoardSet(
-                BoardSet::new(2, 2, uuid::Uuid::from_u128(1), 0).expect("a 2x2 board set builds"),
+                BoardSet::new(2, 2, uuid::Uuid::from_u128(1), 0).expect("a 2x2 board plan builds"),
             ),
             TreeInstance::Streamline(StreamlineEngine::empty()),
         ];
@@ -394,7 +356,6 @@ mod tests {
                 TreeInstance::Unilevel(_)
                 | TreeInstance::Binary(_)
                 | TreeInstance::Matrix(_)
-                | TreeInstance::BoardPlan(_)
                 | TreeInstance::BoardSet(_)
                 | TreeInstance::Streamline(_) => {}
             }

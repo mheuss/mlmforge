@@ -334,7 +334,7 @@ Full document: [`content/design-rationale/019-ndjson-protocol.md`](content/desig
 
 Full document: [`content/design-rationale/020-tree-topology-separation.md`](content/design-rationale/020-tree-topology-separation.md)
 
-**Summary:** Tree structures are pure topology. They enforce shape constraints and provide traversals but contain no placement logic, holding tank knowledge, or business rules. The Go platform layer decides where to place a node. The tree validates the position and wires it up. Sponsor edges are topological data stored alongside placement edges for cache-friendly traversal during commission calculations. Since MLM-554, Go also decides where a removal moves each surviving node and who sponsors each recruit whose sponsor leaves. Go keeps the holding tank in Postgres. Since MLM-1234, Go decides every streamline change too. The engine holds no streamline settings.
+**Summary:** Tree structures are pure topology. They enforce shape constraints and provide traversals but contain no placement logic, holding tank knowledge, or business rules. The Go platform layer decides where to place a node. The tree validates the position and wires it up. Sponsor edges are topological data stored alongside placement edges for cache-friendly traversal during commission calculations. Since MLM-554, Go also decides where a removal moves each surviving node and who sponsors each recruit whose sponsor leaves. Go keeps the holding tank in Postgres. Since MLM-1234, Go decides every streamline change too. Since MLM-1235, Go decides every board plan change. The engine holds no settings for either.
 
 ### ADR-021: Tree Persistence as Event Projection
 

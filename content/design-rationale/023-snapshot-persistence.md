@@ -2,7 +2,7 @@
 
 ## The Problem
 
-Tree types in the network engine reconstruct from domain event replay. For the board plan engine, which manages many small boards with cycling history, full replay becomes expensive over time. Server outages and hardware failures require fast recovery.
+Tree types in the network engine reconstruct from domain event replay. A board plan holds many small boards with a cycling history. Replaying all of it becomes expensive over time. Server outages and hardware failures require fast recovery.
 
 ## Decision
 
@@ -12,7 +12,7 @@ All tree-layer data structures must remain serde-serializable. Snapshot persiste
 
 ### Constraint
 
-This constraint covers these types: Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardPlanEngine, BoardSet, and Board. Adding a non-serializable field to any of them breaks snapshot persistence. Function pointers, file handles and runtime-only state are examples. This is a breaking change.
+This constraint covers these types: Arena, Node, UnilevelTree, BinaryTree, MatrixTree, StreamlineEngine, Stream, BoardSet, and Board. Adding a non-serializable field to any of them breaks snapshot persistence. Function pointers, file handles and runtime-only state are examples. This is a breaking change.
 
 `Line` holds a stream's people. Its `Serialize` and `Deserialize` are written by hand (MLM-1234). It saves only its tree. A new field on `Line` does not survive a save and a load unless both change too. The compiler asks for a value on read. It does not notice that the save leaves the field out.
 

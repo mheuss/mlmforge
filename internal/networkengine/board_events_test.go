@@ -199,6 +199,9 @@ func TestReadBoardPlanChanged(t *testing.T) {
 	withStep := func(n int, key string, value any) func(map[string]any) {
 		return func(f map[string]any) { f["steps"].([]any)[n].(map[string]any)[key] = value }
 	}
+	withOutcome := func(value any) func(map[string]any) {
+		return func(f map[string]any) { f["cycles"].([]any)[0].(map[string]any)["outcome"] = value }
+	}
 	for want, edit := range map[string]func(map[string]any){
 		`names structure_id "` + writerTree + `"`:                                   set("structure_id", writerTree),
 		"has schema 0, not 1":                                                       without("schema"),
@@ -227,7 +230,12 @@ func TestReadBoardPlanChanged(t *testing.T) {
 		`joined names sponsor_id "` + nilUserID + `", which is nil`: func(f map[string]any) {
 			f["joined"].(map[string]any)["sponsor_id"] = nilUserID
 		},
-		"joined has no sponsor_id": func(f map[string]any) { delete(f["joined"].(map[string]any), "sponsor_id") },
+		`cycles entry 0 has outcome ""`: func(f map[string]any) {
+			delete(f["cycles"].([]any)[0].(map[string]any), "outcome")
+		},
+		`cycles entry 0 has outcome "waiting"`:                             withOutcome("waiting"),
+		`cycle outcome is "left"; expected reentered, waiting or finished`: withOutcome("left"),
+		"joined has no sponsor_id":                                         func(f map[string]any) { delete(f["joined"].(map[string]any), "sponsor_id") },
 		`step 0 (dissolve) names "D", which is nil or not a canonical UUID`: func(f map[string]any) {
 			f["steps"] = []any{map[string]any{"kind": "dissolve", "board_id": numberedBoard(1), "user_ids": []any{"D"}}}
 		},

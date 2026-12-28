@@ -118,10 +118,10 @@ A board plan is a cycling matrix variant implemented as its own structure type (
 |--------|------|-----------------|
 | **Cycle commission** | float | Amount earned when cycling out of a board. |
 | **Re-entry enabled** | boolean | Whether cycled-out members automatically re-enter a board. The re-entry position picks which one. |
-| **Re-entry position** | `bottom` or `sponsor_board` | Where new and re-entering members are placed. New members follow it too, despite the name. Bottom: the first open position on the oldest board with room. Sponsor board: the board of the nearest person in the sponsor line who is on one, if it has room. Otherwise the oldest board with room. A board the member already sits on never counts as having room. The Go planner uses this rule for joins and re-entry. On re-entry, the Rust engine still checks only the direct sponsor. MLM-1304 holds that difference. |
+| **Re-entry position** | `bottom` or `sponsor_board` | Where new and re-entering members are placed. New members follow it too, despite the name. Bottom: the first open position on the oldest board with room. Sponsor board: the board of the nearest person in the sponsor line who is on one, if it has room. Otherwise the oldest board with room. A board the member already sits on never counts as having room. The people of a dissolved board are placed by the same rule. |
 | **Max cycles per period** | integer (>= 1) | Cap on how many of a member's cycles are paid per period. Cycles past the cap still happen and pay nothing. Prevents runaway earnings on fast-filling boards. |
-| **Stall threshold periods** | integer (>= 1) | Periods a board can go without filling before it is flagged as stalled. |
-| **Inactive compression** | boolean | Whether inactive members are compressed out when a board cycles. |
+| **Stall threshold periods** | integer (>= 1) | Periods a board can go without activity before it is flagged as stalled. Nothing reads it yet. |
+| **Inactive compression** | boolean | Whether inactive members are taken off their boards. Nothing reads it yet. |
 | **Max cascade depth** | integer (>= 1) | How far a single cycle may cascade into further cycles. Optional. |
 
 There is no separate "cycling enabled" switch. A structure is a board plan by
@@ -129,15 +129,17 @@ being typed `board_plan`; presence of the `board_cycling` block configures it.
 
 ### Board Plan Status
 
-**Implemented in HEU-30.** Configuration schema fully populated. Engine handles board lifecycle, cycling, re-entry, stall detection, and inactive compression.
+HEU-30 built the board plan in the Rust engine. MLM-1235 moved its rules to Go. Go decides who sits where, when a board cycles, and who returns. The engine holds the boards and checks each step. `BoardWriter` saves every change.
+
+Two settings have no job yet. Nothing finds stalled boards. Nothing finds inactive members. Go code can dissolve a board, or take a list of people off their boards.
 
 Board plan dimensions are capped at width 2-5 and height 1-4. A 5x4 board has 781 positions, which is already impractically large for cycling.
 
 Board plan structures require a companion unilevel structure for sponsor-based commissions.
 
-Board cycling adds board splitting, re-entry tracking, and cycle event recording. Board plan companies face higher regulatory scrutiny because the cycling mechanic can resemble a pyramid scheme when not paired with genuine product sales requirements. Every cycle event must be recorded as a domain event for audit.
+Board cycling adds board splitting, re-entry tracking, and cycle event recording. Board plan companies face higher regulatory scrutiny because the cycling mechanic can resemble a pyramid scheme when not paired with genuine product sales requirements. Each cycle is recorded for audit, in the event of the change that caused it.
 
 ## What This Enables
 
 - Standard matrix plans are fully configurable through width, height, rate table, compression, and placement direction.
-- Board plan cycling handles board lifecycle, splitting, re-entry, stall detection, and inactive compression.
+- Board plan cycling handles board lifecycle, splitting and re-entry.

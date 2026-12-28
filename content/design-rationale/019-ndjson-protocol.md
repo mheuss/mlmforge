@@ -112,29 +112,25 @@ and rank handlers when they read the loaded plan. See [028](028-commission-confi
 | `NO_PLAN` | The operation requires a loaded plan and `load_plan` has not been called |
 | `PLAN_STRUCTURE_NOT_FOUND` | The loaded plan has no structure with this ID, or has one of another type. `evaluate_ranks` also returns it when a rank above the lowest names a structure the plan does not have. Loading a tree does not fix it |
 
-**Board plan.** Mapped from `BoardPlanError` in `handlers/board_plan.rs`.
+**Board plan.** Raised in `handlers/board_plan.rs`.
 
 | Code | Meaning |
 |------|---------|
-| `BOARD_NOT_FOUND` | Named board does not exist in the structure |
-| `MEMBER_NOT_FOUND` | Referenced member is not on the board. Also raised by streamline |
-| `MEMBER_ALREADY_EXISTS` | Member is already on the board |
-| `NO_BOARDS_AVAILABLE` | No board has an open slot for placement |
-| `BOARD_FULL` | `board_dissolve` named a board whose positions are all filled. A later operation that passes its preconditions cycles it |
 | `INVALID_DIMENSIONS` | Board width or height is outside the allowed bounds |
-| `MEMBER_AWAITING_REASSIGNMENT` | Member is held for reassignment and cannot be placed |
+| `CYCLE_STRUCTURE_MISMATCH` | `board_calculate_commissions` only. A `cycle_events` entry names another saved structure than the request does. The message names the first one. Nothing is paid |
 
-`board_calculate_commissions` raises one more code itself.
-
-| Code | Meaning |
-|------|---------|
-| `CYCLE_STRUCTURE_MISMATCH` | A `cycle_events` entry names another saved structure than the request does. The message names the first one. Nothing is paid |
+Every change to a board plan goes through a change set (MLM-1235). A refused step
+arrives as `CHANGE_STEP_REFUSED`. The message names the rule, such as
+`BOARD_FULL`. `board_step_rules.json` lists the step rules. Go refuses a request
+its own rules do not allow before it applies a change set. Those refusals are Go
+errors and never cross the wire.
 
 **Streamline.** Raised in `handlers/streamline.rs`.
 
 | Code | Meaning |
 |------|---------|
 | `STREAMLINE_ERROR` | `streamline_get_stream` named a stream the structure does not have |
+| `MEMBER_NOT_FOUND` | `streamline_get_member` named a person who is not in the structure |
 
 Every change to a streamline goes through a change set (MLM-1234). A refused step
 arrives as `CHANGE_STEP_REFUSED`. The message names the rule, such as
@@ -175,11 +171,11 @@ A refused set leaves the structure as it was.
 | Code | Meaning |
 |------|---------|
 | `INVALID_REQUEST` | Request JSON itself is malformed |
-| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step is accepted and dropped today. So is any `position` on a `place_root` step. MLM-1281 will refuse both with `INVALID_PARAMS`. A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207). So does a `create_streamline` that sends `assignment_mode`, `enrollment_stream_choice`, `freeze_on_demotion` or `timestamp` with a value other than null (MLM-1234). So does a `restore_snapshot` whose streamline data has a `config` key (MLM-1234) |
+| `INVALID_PARAMS` | Params are malformed or not a JSON object. Omitting `params` entirely is legal and deserializes as `{}`, so a genuinely required field that is absent returns `MISSING_PARAM` instead. `restore_snapshot` also answers it when unilevel, binary or matrix data carries a top-level field that the named `tree_type` lacks and another of those types has (HEU-1111). It also answers it when snapshot `data` is a JSON array instead of an object, for every structure type (MLM-1148). `restore_snapshot` also answers it when the snapshot's `format` is not the one this worker restores (MLM-554). A unilevel `place` or `move` step with a numeric `position` is refused instead, as `CHANGE_STEP_REFUSED` with rule `POSITION_NOT_ALLOWED`. A `null` position on such a step is accepted and dropped today. So is any `position` on a `place_root` step. MLM-1281 will refuse both with `INVALID_PARAMS`. A matrix `create_tree` whose `spillover` is present but not a string gets it too (MLM-1207). So does a `create_streamline` that sends `assignment_mode`, `enrollment_stream_choice`, `freeze_on_demotion` or `timestamp` with a value other than null (MLM-1234). So does a `restore_snapshot` whose streamline data has a `config` key (MLM-1234). A `create_board_plan` that sends `config` with a value other than null gets it (MLM-1235). So does one with no `first_board_id` or no `timestamp`. So does a `restore_snapshot` whose board plan data has a field that a board plan does not have, such as `config` (MLM-1235) |
 | `MISSING_PARAM` | A required parameter is absent |
 | `INVALID_UUID` | A user ID is not a valid UUID |
 | `UNKNOWN_OP` | Unrecognized operation name |
-| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type. A board plan with settings and one without take different ops. Each answers this to the other's ops (MLM-1235) |
+| `UNSUPPORTED_OP` | Known operation, but not supported for this structure type |
 | `INTERNAL_ERROR` | Handler panicked unexpectedly |
 
 The codes grew more specific during implementation. The original design used

@@ -95,7 +95,7 @@ type boardStateWire struct {
 	UserIDs        *[]string           `json:"user_ids"`
 }
 
-// CreateChangeSetBoardPlan creates a board plan that holds no settings and one empty board.
+// CreateChangeSetBoardPlan creates a board plan with one empty board.
 func (c *EngineClient) CreateChangeSetBoardPlan(ctx context.Context, structure string, width, height uint8, firstBoardID string, createdAt int64) error {
 	return c.callConfirmed(ctx, "create_board_plan", "created", map[string]any{
 		"structure":      structure,

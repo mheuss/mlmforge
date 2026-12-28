@@ -151,12 +151,15 @@ func TestStreamlineCommands_PrintTheRequestIDBeforeTheDatabaseOpens(t *testing.T
 }
 
 func TestStreamlineChanges_RefuseABadFlagBeforeTheDatabase(t *testing.T) {
+	event := uuid.NewSHA1(uuid.NameSpaceURL, []byte("e")).String()
 	for _, command := range streamlineChanges {
 		for name, tc := range map[string]struct{ flag, value, want string }{
 			"a request ID that is no UUID": {"--request-id", "again", `--request-id "again" is not a UUID`},
 			"an empty request ID":          {"--request-id", "", `--request-id "" is not a UUID`},
 			"a request ID of all zeros":    {"--request-id", uuid.Nil.String(), `--request-id "` + uuid.Nil.String() + `" is all zeros`},
-			"a blank reason":               {"--reason", " ", `--reason " " is blank`},
+			"a request ID that looks like an event ID": {"--request-id", event,
+				`--request-id "` + event + `" is a version 5 UUID, which looks like an event ID`},
+			"a blank reason": {"--reason", " ", `--reason " " is blank`},
 		} {
 			t.Run(command+"/"+name, func(t *testing.T) {
 				answer := &streamlineAnswer{}
@@ -165,6 +168,7 @@ func TestStreamlineChanges_RefuseABadFlagBeforeTheDatabase(t *testing.T) {
 
 				require.EqualError(t, r.err, tc.want)
 				assert.Equal(t, "Error: "+tc.want+"\n", r.stderr)
+				assert.False(t, r.opened, "the command opened its dependencies")
 				assert.Empty(t, answer.asked)
 			})
 		}
@@ -245,7 +249,9 @@ func TestStreamlineCreate_RefusesAPlanWithNoSettings(t *testing.T) {
 		"no streams block": {changedPlan(t, streamlinePlan, planStreams, ""), planSecondID,
 			`plan "Streamline Direct": plan structure ` + planSecondID + ` ("StreamlineTree") has no streams block; ` +
 				"it has to state assignment_mode, per_enrollment_choice and freeze_on_demotion"},
-		"a unilevel structure":  {streamlinePlan, planFirstID, `plan "Streamline Direct": plan structure ` + planFirstID + ` has type "unilevel", not "streamline"`},
+		"a unilevel structure": {streamlinePlan, planFirstID, `plan "Streamline Direct": plan structure ` + planFirstID + ` has type "unilevel", not "streamline"`},
+		"an ID that the plan does not have": {streamlinePlan, testTreeID(9),
+			`plan "Streamline Direct" has no structure with the ID "` + testTreeID(9) + `"`},
 		"a structure's name":    {streamlinePlan, "StreamlineTree", `--plan-structure-id "StreamlineTree" is not a UUID`},
 		"a file that is absent": {"absent.yaml", planSecondID, "read the plan: open absent.yaml: no such file or directory"},
 	} {

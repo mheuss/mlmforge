@@ -13,11 +13,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Help text that the commands with a --request-id share.
+// Help text about a change to a streamline.
 const (
 	streamlineRequestHelp = "It prints its request ID on stderr before it opens the database. One request ID saves at most one change. " +
 		"If you do not know whether a change was saved, run the same command again with --request-id and that ID. " +
 		"If the change was saved, the command appends nothing and prints the first event's ID and version. " +
+		"It does not record the admin ID or reason of the second run. " +
 		"It refuses an ID that saved a different change, and one whose event was rejected.\n\n"
 	streamlineExitHelp = "Exits 0 when the change is saved and the store was observed current, with any warnings on stderr. " +
 		"Exits 3 when the change is saved and the store was not observed current. Exits 1 on any other failure, " +
@@ -25,7 +26,7 @@ const (
 	streamlineAdminHelp = "--admin-id names the admin who asks for the change. The event records that ID as unverified. "
 )
 
-// changeFlags are the flags that every command with a --request-id has.
+// changeFlags holds the flags that ask for a change.
 type changeFlags struct {
 	streamlineID, adminID, requestID, reason string
 }
@@ -52,6 +53,9 @@ func (f *changeFlags) actor(cmd *cobra.Command, permission string) (networkengin
 		var err error
 		if request, err = uuidFlag("request-id", f.requestID); err != nil {
 			return networkengine.Actor{}, err
+		}
+		if request.Version() == 5 {
+			return networkengine.Actor{}, fmt.Errorf("--request-id %q is a version 5 UUID, which looks like an event ID", f.requestID)
 		}
 	}
 	return adminActorFor(request, f.adminID, permission), nil

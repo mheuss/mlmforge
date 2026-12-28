@@ -159,6 +159,8 @@ func TestWriterCore_ARequestWhoseEventWasRejectedIsRefused(t *testing.T) {
 	requireCode(t, err, RefusalRequestRejected)
 	require.EqualError(t, err, "request ID "+boxRequest+" saved event "+boxRequestEvent+" at version 3 of stream "+boxStream+
 		", and event "+rejection.ID+" rejected it; nothing was appended. Send the request with a new request ID to try again")
+	var savedErr *SavedEventError
+	assert.ErrorAs(t, err, &savedErr)
 	assert.Equal(t, WriteResult{Stream: boxStream}, res)
 	assert.Equal(t, rejection, lastEvent(t, env.events, boxStream))
 }
@@ -221,14 +223,15 @@ func TestWriterCore_ARepeatThatCannotBeCheckedIsNotCalledSaved(t *testing.T) {
 	seen := "request ID " + boxRequest + " saved event " + boxRequestEvent + " at version 3 of stream " + boxStream
 	for name, tc := range map[string]struct {
 		breakIt func(env *boxEnv, op *structureWrite[string])
+		saved   bool // whether the error is a SavedEventError
 		want    string
 	}{
 		"the event after it cannot be read": {func(env *boxEnv, _ *structureWrite[string]) {
 			env.events = &nextReadFails{EventStore: env.events, from: 4}
-		}, seen + ", and reading the event after it returned: " + errStopped.Error() + "; whether that event was rejected is unknown; nothing was appended"},
+		}, true, seen + ", and reading the event after it returned: " + errStopped.Error() + "; whether that event was rejected is unknown; nothing was appended"},
 		"the requests cannot be compared": {func(_ *boxEnv, op *structureWrite[string]) {
 			op.repeat.differs = func(platform.Event) (string, error) { return "", errStopped }
-		}, seen + ", and comparing the two requests returned: " + errStopped.Error() + "; nothing was appended"},
+		}, false, seen + ", and comparing the two requests returned: " + errStopped.Error() + "; nothing was appended"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := newBoxEnv()
@@ -244,6 +247,8 @@ func TestWriterCore_ARepeatThatCannotBeCheckedIsNotCalledSaved(t *testing.T) {
 			requireCode(t, err, "")
 			require.ErrorIs(t, err, errStopped)
 			require.ErrorContains(t, err, tc.want)
+			var savedErr *SavedEventError
+			assert.Equal(t, tc.saved, errors.As(err, &savedErr))
 			assert.Equal(t, WriteResult{Stream: boxStream}, res)
 			assert.Equal(t, saved, lastEvent(t, events, boxStream))
 		})

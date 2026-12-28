@@ -82,13 +82,13 @@ func (c *writerCore[S, R]) savedBefore(ctx context.Context, stream string, repea
 	}
 	rejection, err := c.rejectionOf(ctx, *saved)
 	if err != nil {
-		return nil, fmt.Errorf("%s, and %w; whether that event was rejected is unknown", seen, err)
+		return nil, &SavedEventError{Err: fmt.Errorf("%s, and %w; whether that event was rejected is unknown", seen, err)}
 	}
 	if rejection == nil {
 		return saved, nil
 	}
-	return nil, refusedAs(RefusalRequestRejected, fmt.Errorf(
-		"%s, and event %s rejected it; nothing was appended. Send the request with a new request ID to try again", seen, rejection.ID))
+	return nil, &SavedEventError{Err: refusedAs(RefusalRequestRejected, fmt.Errorf(
+		"%s, and event %s rejected it; nothing was appended. Send the request with a new request ID to try again", seen, rejection.ID))}
 }
 
 // rejectionOf returns the event that rejects saved, or nil when the event after

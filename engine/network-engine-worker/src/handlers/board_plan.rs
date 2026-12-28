@@ -436,4 +436,206 @@ mod tests {
         assert_ne!(params, without);
         format!(r#"{{"id":"bp-4","op":"board_calculate_commissions","params":{without}}}"#)
     }
+
+    const MEMBER_1: &str = "00000000-0000-0000-0000-000000000001";
+    const MEMBER_2: &str = "00000000-0000-0000-0000-000000000002";
+    const MEMBER_3: &str = "00000000-0000-0000-0000-000000000003";
+
+    /// Reads a request from its JSON.
+    fn request_from(value: serde_json::Value) -> Request {
+        serde_json::from_str(&value.to_string()).unwrap()
+    }
+
+    /// A "BoardTest" pay request with these cycled members and this `distributors` value.
+    fn paying(members: &[&str], distributors: serde_json::Value) -> Request {
+        request_from(paying_json(members, distributors))
+    }
+
+    /// The JSON of `paying`, for a test that edits it first.
+    fn paying_json(members: &[&str], distributors: serde_json::Value) -> serde_json::Value {
+        let cycles: Vec<serde_json::Value> = members
+            .iter()
+            .map(|member| {
+                serde_json::json!({
+                    "structure_id": "BoardTest",
+                    "board_id": "00000000-0000-0000-0000-000000000010",
+                    "cycled_member": member, "new_boards": [], "re_entry_board": null,
+                    "cycled_member_outcome": "finished"
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "id": "bp-6", "op": "board_calculate_commissions",
+            "params": {
+                "structure": "BoardTest",
+                "plan_structure_id": "5a000000-0000-4000-8000-000000000002",
+                "cycle_events": cycles, "distributors": distributors
+            }
+        })
+    }
+
+    /// One `distributors` entry.
+    fn facts(personal_volume: i64, has_order_in_period: bool) -> serde_json::Value {
+        serde_json::json!({
+            "personal_volume": personal_volume, "retail_volume": 0, "status": "active",
+            "has_order_in_period": has_order_in_period, "active_products": []
+        })
+    }
+
+    /// The code and message of a refused request.
+    fn refused(state: &WorkerState, request: &Request) -> (String, String) {
+        let resp = handle_board_calculate_commissions(state, request);
+        assert!(resp.result.is_none());
+        let err = resp.error.expect("expected an error response");
+        (err.code, err.message)
+    }
+
+    #[test]
+    fn a_cycled_member_with_no_entry_refuses_the_request_naming_the_lowest() {
+        let state = state_with_base_currency("USD");
+        let request = paying(
+            &[MEMBER_3, MEMBER_2],
+            serde_json::json!({ MEMBER_1: facts(100, true) }),
+        );
+        assert_eq!(
+            refused(&state, &request),
+            (
+                "CALCULATION_ERROR".to_string(),
+                format!("cycled member {MEMBER_2} has no entry in distributors")
+            )
+        );
+    }
+
+    #[test]
+    fn a_null_distributors_reads_as_empty() {
+        let state = state_with_base_currency("USD");
+        assert_eq!(
+            refused(&state, &paying(&[MEMBER_1], serde_json::Value::Null)),
+            (
+                "CALCULATION_ERROR".to_string(),
+                format!("cycled member {MEMBER_1} has no entry in distributors")
+            )
+        );
+        let resp =
+            handle_board_calculate_commissions(&state, &paying(&[], serde_json::Value::Null));
+        assert!(resp.ok);
+    }
+
+    #[test]
+    fn an_absent_distributors_is_refused() {
+        let state = state_with_base_currency("USD");
+        let mut request = paying_json(&[], serde_json::json!({}));
+        request["params"]
+            .as_object_mut()
+            .unwrap()
+            .remove("distributors");
+        let (code, message) = refused(&state, &request_from(request));
+        assert_eq!(code, "INVALID_PARAMS");
+        assert!(
+            message.contains("missing field `distributors`"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_negative_volume_is_refused_even_for_a_member_who_did_not_cycle() {
+        let state = state_with_base_currency("USD");
+        let request = paying(
+            &[MEMBER_1],
+            serde_json::json!({
+                MEMBER_1: facts(100, true), MEMBER_3: facts(-1, true), MEMBER_2: facts(-2, true)
+            }),
+        );
+        assert_eq!(
+            refused(&state, &request),
+            (
+                "CALCULATION_ERROR".to_string(),
+                format!(
+                    "distributors entry for {MEMBER_2} has personal_volume -2; it must not be negative"
+                )
+            )
+        );
+    }
+
+    #[test]
+    fn the_last_three_refusals_keep_their_order() {
+        let both = paying(
+            &[MEMBER_1],
+            serde_json::json!({ MEMBER_2: facts(-1, true) }),
+        );
+        let (code, message) = refused(&state_with_base_currency("ZZZ"), &both);
+        assert_eq!(code, "CALCULATION_ERROR");
+        assert_eq!(
+            message,
+            r#"plan base_currency "ZZZ" is not in the minor-unit table"#
+        );
+        let (_, message) = refused(&state_with_base_currency("USD"), &both);
+        assert_eq!(
+            message,
+            format!(
+                "distributors entry for {MEMBER_2} has personal_volume -1; it must not be negative"
+            )
+        );
+    }
+
+    #[test]
+    fn one_member_named_by_two_keys_is_refused_in_either_order() {
+        let state = state_with_base_currency("USD");
+        let lower = "aaaaaaaa-0000-4000-8000-00000000000a";
+        let upper = "AAAAAAAA-0000-4000-8000-00000000000A";
+        let (paid, unpaid) = (facts(100, true), facts(100, false));
+        // Two spellings, then one key repeated.
+        for (first, second) in [
+            (
+                format!(r#""{lower}":{paid}"#),
+                format!(r#""{upper}":{unpaid}"#),
+            ),
+            (
+                format!(r#""{upper}":{unpaid}"#),
+                format!(r#""{lower}":{paid}"#),
+            ),
+            (
+                format!(r#""{lower}":{paid}"#),
+                format!(r#""{lower}":{unpaid}"#),
+            ),
+            (
+                format!(r#""{lower}":{unpaid}"#),
+                format!(r#""{lower}":{paid}"#),
+            ),
+        ] {
+            let text = format!(
+                r#"{{"id":"bp-7","op":"board_calculate_commissions","params":{{"structure":"BoardTest","plan_structure_id":"5a000000-0000-4000-8000-000000000002","cycle_events":[],"distributors":{{{first},{second}}}}}}}"#
+            );
+            let request: Request = serde_json::from_str(&text).unwrap();
+            let (code, message) = refused(&state, &request);
+            assert_eq!(code, "INVALID_PARAMS");
+            assert!(
+                message.contains(&format!("{lower} is named by two keys")),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_handler_pays_by_the_loaded_plan_eligibility() {
+        let mut state = state_with_base_currency("USD");
+        state
+            .plan
+            .as_mut()
+            .unwrap()
+            .eligibility
+            .require_order_in_period = true;
+        let request = paying(
+            &[MEMBER_1],
+            serde_json::json!({ MEMBER_1: facts(100, false) }),
+        );
+        let resp = handle_board_calculate_commissions(&state, &request);
+        let raw = resp.result.expect("expected a result");
+        let result: serde_json::Value = serde_json::from_str(raw.get()).unwrap();
+        assert_eq!(result["earnings"][0]["dollar_amount"], 0);
+        assert_eq!(
+            result["earnings"][0]["failed_eligibility_rules"],
+            serde_json::json!(["require_order_in_period"])
+        );
+    }
 }

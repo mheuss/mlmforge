@@ -355,7 +355,7 @@ func TestTimeZoneStore_TwoFirstZonesAtOnce(t *testing.T) {
 
 func TestTimeZoneStore_NoticeIsMeasuredAfterTheWait(t *testing.T) {
 	_, pool := newZoneStore(t)
-	// The first change is not committed until the clock reads the next day.
+	// The clock reads the next day once the first change is committed.
 	clock := func() time.Time {
 		records, err := NewTimeZoneStore(pool).History(context.Background())
 		if err != nil || len(records) == 0 {

@@ -37,7 +37,7 @@ use types::DistributorSnapshot as Snapshot;
 
 /// One of the plan's commission eligibility rules.
 ///
-/// The variants are in rule order, the order a list of failed rules uses.
+/// The variants are in rule order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EligibilityRule {

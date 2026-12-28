@@ -253,7 +253,8 @@ func uuidFlag(name, value string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// readPlan reads and checks a pay plan file. It prints the plan's warnings to warn.
+// readPlan reads and checks a pay plan file. It prints the warnings of a
+// plan it accepts to warn.
 func readPlan(path string, warn io.Writer) (*config.CompensationPlan, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

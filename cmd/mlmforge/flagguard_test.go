@@ -48,7 +48,7 @@ func TestNoFlagPrintsADatabaseURLGivenToIt(t *testing.T) {
 					if err != nil {
 						assert.NotContains(t, err.Error(), "sekret")
 					}
-					if mayPrintAsTyped(flag) {
+					if flag.Name == dbURLFlag || isMarked(flag, textFlag) {
 						allowed++
 						return
 					}
@@ -81,6 +81,18 @@ func TestANewStringFlagRefusesADatabaseURL(t *testing.T) {
 	assert.Equal(t, "Error: "+err.Error()+"\n", stderr)
 	assert.Empty(t, stdout)
 	assert.False(t, ran, "the command ran")
+}
+
+func TestAReasonThatIsNotValidTextIsNotPrinted(t *testing.T) {
+	for value, problem := range map[string]string{
+		"postgres://u:sekret@h/db\xff": "is not valid UTF-8",
+		"postgres://u:sekret@h/db\x00": "holds a NUL byte",
+	} {
+		_, stderr, err := executeRootCaptured(linkArgs("create", map[string]string{"reason": value})...)
+
+		require.EqualError(t, err, "--reason: the value "+problem+": it "+strings.TrimPrefix(wantNotPrinted, "the value "))
+		assert.NotContains(t, stderr, "sekret")
+	}
 }
 
 func TestAMistypedFlagIsNotNamed(t *testing.T) {
@@ -121,11 +133,11 @@ func TestAFileFlagLeavesOutAPathItCannotReach(t *testing.T) {
 	}
 }
 
-// complete runs a shell completion request in a new process and returns what it printed.
-func complete(t *testing.T, request string, words ...string) (stdout, stderr string) {
+// complete runs args in a new process and returns what it printed.
+func complete(t *testing.T, args ...string) (stdout, stderr string) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), migrateHelperEnv+"="+strings.Join(append([]string{request}, words...), "\n"))
+	cmd.Env = append(os.Environ(), migrateHelperEnv+"="+strings.Join(args, "\n"))
 	var out, errOut strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	require.NoError(t, cmd.Run())
@@ -144,12 +156,15 @@ func TestShellCompletionDoesNotPrintADatabaseURL(t *testing.T) {
 			{"links", "list", "-password=sekret", ""},
 			{"tree", "place", "--position=postgres://u:sekret@h/db", ""},
 		} {
-			t.Run(request+" "+strings.Join(words, " "), func(t *testing.T) {
-				stdout, stderr := complete(t, request, words...)
+			for _, before := range [][]string{nil, {"--db-url", "postgres://u:sekret@h/db"}, {"--db-url=postgres://u:sekret@h/db"}} {
+				typed := slices.Concat(before, []string{request}, words)
+				t.Run(strings.Join(typed, " "), func(t *testing.T) {
+					stdout, stderr := complete(t, typed...)
 
-				assert.NotContains(t, stdout+stderr, "sekret")
-				assert.Contains(t, stderr, "[Error]")
-			})
+					assert.NotContains(t, stdout+stderr, "sekret")
+					assert.Contains(t, stderr, "[Error]")
+				})
+			}
 		}
 	}
 }
@@ -166,7 +181,7 @@ func TestShellCompletionStillWorksAroundADatabaseURL(t *testing.T) {
 		"a value being written": {[]string{"links", "list", "--db-url=postgres://u:sekret@h/db"}, ":0\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			stdout, stderr := complete(t, cobra.ShellCompRequestCmd, tc.words...)
+			stdout, stderr := complete(t, append([]string{cobra.ShellCompRequestCmd}, tc.words...)...)
 
 			assert.Equal(t, tc.want, stdout)
 			assert.NotContains(t, stderr, "[Error]")
@@ -177,5 +192,5 @@ func TestShellCompletionStillWorksAroundADatabaseURL(t *testing.T) {
 func TestACompletionWordInAFlagValueIsNotACompletionRequest(t *testing.T) {
 	args := []string{"links", "list", "--plan", cobra.ShellCompRequestCmd, "--db-url", "postgres://h/db"}
 
-	assert.Equal(t, args, guardCompletion(args))
+	assert.Equal(t, args, guardCompletion(newRootCmd(), args))
 }

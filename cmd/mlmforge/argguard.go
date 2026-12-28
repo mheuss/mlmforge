@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -31,10 +32,9 @@ func markFlag(flags *pflag.FlagSet, name, kind string) {
 	_ = flags.SetAnnotation(name, flagKind, []string{kind})
 }
 
-// mayPrintAsTyped reports whether flag takes a value that can hold "://", "@"
-// or "=" and is not a file.
-func mayPrintAsTyped(flag *pflag.Flag) bool {
-	return flag.Name == dbURLFlag || slices.Contains(flag.Annotations[flagKind], textFlag)
+// isMarked reports whether flag takes a value of kind.
+func isMarked(flag *pflag.Flag, kind string) bool {
+	return slices.Contains(flag.Annotations[flagKind], kind)
 }
 
 // mayHoldDatabaseURL reports whether text can hold a database URL or a
@@ -57,20 +57,24 @@ func flagValueError(flag *pflag.Flag) error {
 // the flag takes such a value.
 func checkFlagValue(flag *pflag.Flag) error {
 	value := flag.Value.String()
-	if !mayHoldDatabaseURL(value) || mayPrintAsTyped(flag) {
+	switch {
+	case !mayHoldDatabaseURL(value) || flag.Name == dbURLFlag:
 		return nil
-	}
-	if !slices.Contains(flag.Annotations[flagKind], fileFlag) {
-		return flagValueError(flag)
-	}
-	_, err := os.Stat(value)
-	if err == nil {
+	case isMarked(flag, textFlag):
+		if problem := platform.TextProblem(value); problem != "" {
+			return fmt.Errorf("--%s: the value %s: it %s", flag.Name, problem, notPrintedReason)
+		}
 		return nil
-	}
-	// The whole error holds the path.
-	var pathErr *fs.PathError
-	if errors.As(err, &pathErr) {
-		return fmt.Errorf("--%s: %w: the value %s", flag.Name, pathErr.Err, notPrintedReason)
+	case isMarked(flag, fileFlag):
+		_, err := os.Stat(value)
+		if err == nil {
+			return nil
+		}
+		// The whole error holds the path.
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			return fmt.Errorf("--%s: %w: the value %s", flag.Name, pathErr.Err, notPrintedReason)
+		}
 	}
 	return flagValueError(flag)
 }
@@ -125,11 +129,21 @@ func guardArgs(parent *cobra.Command) {
 // notPrinted stands in for a word of a completion request.
 const notPrinted = "<not printed>"
 
+// isCompletionRequest reports whether root runs args as a shell completion
+// request.
+func isCompletionRequest(root *cobra.Command, args []string) bool {
+	request := &cobra.Command{Use: cobra.ShellCompRequestCmd, Aliases: []string{cobra.ShellCompNoDescRequestCmd}}
+	// Cobra adds its own command only while it runs a request.
+	root.AddCommand(request)
+	defer root.RemoveCommand(request)
+	found, _, _ := root.Find(args)
+	return found == request
+}
+
 // guardCompletion returns args with each database URL replaced, when args are a
 // shell completion request. Cobra prints a request's words on os.Stderr.
-func guardCompletion(args []string) []string {
-	first := slices.IndexFunc(args, func(arg string) bool { return !strings.HasPrefix(arg, "-") })
-	if first < 0 || (args[first] != cobra.ShellCompRequestCmd && args[first] != cobra.ShellCompNoDescRequestCmd) {
+func guardCompletion(root *cobra.Command, args []string) []string {
+	if !isCompletionRequest(root, args) {
 		return args
 	}
 	guarded := make([]string, len(args))
@@ -157,7 +171,7 @@ func guardCompletionWord(word string) string {
 // execute runs root with args. It keeps a database URL out of the error for an
 // unknown command and out of a shell completion request.
 func execute(root *cobra.Command, args []string) error {
-	args = guardCompletion(args)
+	args = guardCompletion(root, args)
 	root.SetArgs(args)
 	if _, _, err := root.Find(args); err != nil && mayHoldDatabaseURL(err.Error()) {
 		err = databaseURLArgError(root)

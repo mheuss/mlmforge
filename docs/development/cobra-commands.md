@@ -73,7 +73,7 @@ is the point to decide how the walk should treat it, not to delete the walk.
 A database URL goes in `--db-url`. It can hold a password, and an error often prints what was typed.
 
 - A command that runs refuses an argument that holds `://`, `@` or `=`. It exits 1 and does not print the argument.
-- It refuses a flag's value that holds one of those, before it does any work. The error names the flag and leaves out the value.
+- It also refuses a flag's value that holds one of those, before it does any work. The error names the flag and leaves out the value. `--db-url` is not checked, and flags with a mark have their own rule below.
 - An unknown command at the root and a mistyped flag get the first refusal when the error text holds one of those. The error does not name the flag, because the name can be the URL itself.
 - A command that only prints its help ignores the argument.
 - `__complete` and `__completeNoDesc` are cobra's hidden commands for shell completion. A word that can hold a URL is replaced before cobra sees it. A flag keeps its name.
@@ -83,9 +83,9 @@ A database URL goes in `--db-url`. It can hold a password, and an error often pr
 A new flag is refused such a value unless its author marks it with `markFlag`. There are two marks.
 
 - `fileFlag` is for a path. A real path can hold `=` or `@`. The value is refused only when the path cannot be reached. So the error also leaves out a mistyped path that holds one of those.
-- `textFlag` is for free text. The value is never refused, so no error may print it.
+- `textFlag` is for free text. The value is refused only when it is not text that Postgres can store. No other error may print it.
 
-`--reason` is free text. It is saved and shown as typed.
+`--reason` is free text. It is saved without the whitespace around it. Commands that show it leave nothing out, so a URL typed there is shown with its password.
 
 ## An exit code says whether the operation asked for was performed
 

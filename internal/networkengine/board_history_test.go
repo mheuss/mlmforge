@@ -2,7 +2,6 @@ package networkengine
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -12,9 +11,7 @@ import (
 
 func TestBoardHistories_EndWithTheExpectedBoards(t *testing.T) {
 	findWorkerBinary(t)
-	histories := fixedBoardHistories()
-	maps.Copy(histories, goOnlyBoardHistories())
-	for name, tc := range histories {
+	for name, tc := range fixedBoardHistories() {
 		t.Run(name, func(t *testing.T) {
 			h := newPlannedBoards(startWorker(t), boardPolicyFor(t, tc.settings))
 			require.NoError(t, h.start(tc.shape, sponsoredBy(tc.company), tc.startBoards()))
@@ -34,7 +31,8 @@ func TestBoardHistories_EndWithTheExpectedBoards(t *testing.T) {
 			}
 			state, err := h.state()
 			require.NoError(t, err)
-			requireFixedEnd(t, tc, state, cycles)
+			require.Equal(t, tc.boards, boardLists(state))
+			require.Equal(t, tc.cycles, cycles)
 		})
 	}
 }

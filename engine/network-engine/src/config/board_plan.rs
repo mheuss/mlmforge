@@ -3,7 +3,7 @@
 //! Board plans use small fixed-size matrices that cycle. When a board
 //! fills, the top position cycles out and earns a fixed commission.
 //! Re-entry rules control whether cycled-out members rejoin new boards.
-//! Cascade limits prevent runaway chain reactions from a single add.
+//! Cascade limits prevent runaway chain reactions from a single change.
 
 use crate::decimal::AuthoredDec;
 use std::num::NonZeroU32;
@@ -22,7 +22,7 @@ pub struct BoardPlanConfig {
     /// Whether cycled-out members automatically re-enter a new board.
     pub re_entry_enabled: bool,
 
-    /// Where re-entered members are placed.
+    /// Which board new and returning members go to.
     pub re_entry_position: ReEntryPosition,
 
     /// Maximum times a member can earn cycle commission per period.
@@ -32,20 +32,20 @@ pub struct BoardPlanConfig {
     #[serde(default = "default_max_cascade_depth")]
     pub max_cascade_depth: NonZeroU32,
 
-    /// Stall threshold in periods. Go converts to timestamp at detection time.
+    /// How many periods without activity make a board stalled.
     pub stall_threshold_periods: u32,
 
     /// Whether inactive members are compressed out of boards.
     pub inactive_compression: bool,
 }
 
-/// Where a cycled-out member re-enters.
+/// Which board a new or returning member goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReEntryPosition {
     /// Placed in the oldest board with an open slot.
     Bottom,
-    /// Placed in the sponsor's current board. Falls back to Bottom if full.
+    /// Prefers the board of the nearest seated person in the sponsor line.
     SponsorBoard,
 }
 

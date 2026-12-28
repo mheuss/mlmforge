@@ -2412,7 +2412,7 @@
         "re_entry_position": {
           "type": "string",
           "enum": ["bottom", "sponsor_board"],
-          "description": "Where re-entered members are placed."
+          "description": "Which board new and returning members go to."
         },
         "max_cycles_per_period": {
           "type": "integer",

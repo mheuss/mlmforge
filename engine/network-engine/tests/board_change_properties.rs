@@ -1,4 +1,4 @@
-//! Random change sets over a board plan that holds no settings.
+//! Random change sets over a board plan.
 
 use std::collections::{BTreeMap, BTreeSet};
 

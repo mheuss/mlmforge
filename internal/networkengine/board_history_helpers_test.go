@@ -1,16 +1,12 @@
 package networkengine
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
-	"testing"
-
-	"github.com/stretchr/testify/require"
 )
 
 const firstHistoryBoardAt = 990
@@ -193,11 +189,11 @@ func (h *plannedBoards) start(shape boardShape, company map[string]sponsorRow, b
 	if err := h.engine.CreateChangeSetBoardPlan(ctx, boardStructure, shape.width, shape.height, h.planner.newID(), firstHistoryBoardAt); err != nil || boards == nil {
 		return err
 	}
-	return restoreBoards(ctx, h.engine, boards, company)
+	return restoreBoards(ctx, h.engine, boards)
 }
 
 // restoreBoards replaces the boards engine holds, through an edited snapshot.
-func restoreBoards(ctx context.Context, engine *EngineClient, state *BoardPlanState, company map[string]sponsorRow) error {
+func restoreBoards(ctx context.Context, engine *EngineClient, state *BoardPlanState) error {
 	snap, err := engine.TakeSnapshot(ctx, boardStructure)
 	if err != nil {
 		return err
@@ -206,24 +202,16 @@ func restoreBoards(ctx context.Context, engine *EngineClient, state *BoardPlanSt
 	if err := json.Unmarshal(snap.Data, &data); err != nil {
 		return err
 	}
-	_, old := data["sponsor_map"]
-	boards, seated, sponsors := map[string]any{}, map[string]any{}, map[string]string{}
+	boards, seated := map[string]any{}, map[string]any{}
 	for _, b := range state.Boards {
 		positions := make([]*string, boardSeats(int(state.Width), int(state.Height)))
 		for i, person := range b.UserIDs {
 			positions[i], seated[person] = &person, []string{b.BoardID}
-			if old {
-				seated[person] = b.BoardID
-			}
-			sponsors[person] = cmp.Or(company[person].sponsorID, person)
 		}
 		boards[b.BoardID] = map[string]any{"id": b.BoardID, "positions": positions, "created_at": b.CreatedAt,
 			"seq": b.Seq, "last_activity_at": b.LastActivityAt, "parent_board_id": b.ParentBoardID}
 	}
 	data["boards"], data["member_boards"], data["next_board_seq"] = boards, seated, state.NextBoardSeq
-	if old {
-		data["sponsor_map"] = sponsors
-	}
 	edited, err := json.Marshal(data)
 	if err != nil {
 		return err
@@ -307,8 +295,6 @@ func (h fixedBoardHistory) startBoards() *BoardPlanState {
 	return boardState(h.shape.width, h.shape.height, h.start...)
 }
 
-const fullSponsorBoard = "a full sponsor board sends people to the oldest board with room"
-
 // underOne is a company where person 1 sponsors everyone else.
 func underOne() map[int]int {
 	company := map[int]int{1: 0}
@@ -323,6 +309,8 @@ func fixedBoardHistories() map[string]fixedBoardHistory {
 		s.MaxCascadeDepth = limit
 		return s
 	}
+	chain := []testBoard{{0, 10, []int{1, 2}}, {1, 20, []int{4, 5}}, {2, 30, []int{6, 7}}, {3, 40, []int{8, 9}}, {4, 50, []int{10, 11}}}
+	cycleOne := []boardRequest{{op: boardCycleOne, at: 100}}
 	finishing := bottomBoards()
 	finishing.ReEntryEnabled = false
 	return map[string]fixedBoardHistory{
@@ -350,7 +338,7 @@ func fixedBoardHistories() map[string]fixedBoardHistory {
 			limited(bottomBoards(), 1), boardShape{2, 1}, underOne(), nil, []testBoard{{0, 10, []int{1, 2}}, {1, 20, []int{4, 5}}},
 			append(joins(100, 3), boardRequest{op: boardLeave, people: users(5), at: 110}),
 			[]string{"#2[2 4]", "#3[3]", "#4[]", "#5[1]"}, []string{"#0 1 reentered #1", "#1 4 reentered #2"}},
-		fullSponsorBoard: {
+		"a full sponsor board sends people to the oldest board with room": {
 			limited(sponsorBoards(), 1), boardShape{2, 1}, map[int]int{1: 0, 3: 1, 7: 1, 2: 7, 4: 3, 8: 3, 5: 1, 6: 1, 9: 1}, nil,
 			[]testBoard{{0, 10, []int{2, 5, 6}}, {1, 20, []int{3, 7}}, {2, 30, []int{1}}, {3, 5, []int{8, 9}}}, joins(100, 4),
 			[]string{"#1[3 7 2]", "#2[1 8]", "#4[5]", "#5[6]", "#6[9]", "#7[4]"},
@@ -361,17 +349,22 @@ func fixedBoardHistories() map[string]fixedBoardHistory {
 			[]boardRequest{{op: boardCompress, people: users(10, 7), at: 100}},
 			[]string{"#4[2]", "#5[3]", "#6[5]", "#7[6]", "#8[11]", "#9[4]", "#10[8]", "#11[1]"},
 			[]string{"#0 1 reentered #2", "#1 4 reentered #3", "#3 10 reentered #4", "#2 7 reentered #4"}},
+		"a chain stops at a limit of two": {
+			limited(bottomBoards(), 2), boardShape{2, 1}, underOne(), nil, chain, joins(100, 3),
+			[]string{"#2[6 7 4]", "#3[8 9]", "#4[10 11]", "#5[2]", "#6[3]", "#7[5]", "#8[1]"},
+			[]string{"#0 1 reentered #1", "#1 4 reentered #2"}},
+		"a chain stops at a limit of three": {
+			limited(bottomBoards(), 3), boardShape{2, 1}, underOne(), nil, chain, joins(100, 3),
+			[]string{"#3[8 9 6]", "#4[10 11]", "#5[2]", "#6[3]", "#7[5]", "#8[1]", "#9[7]", "#10[4]"},
+			[]string{"#0 1 reentered #1", "#1 4 reentered #2", "#2 6 reentered #3"}},
+		"a chain of five ends under a limit of ten": {
+			limited(bottomBoards(), 10), boardShape{2, 1}, underOne(), nil, chain, joins(100, 3),
+			[]string{"#5[2 10]", "#6[3]", "#7[5]", "#8[1]", "#9[7]", "#10[4]", "#11[9]", "#12[6]", "#13[11]", "#14[8]"},
+			[]string{"#0 1 reentered #1", "#1 4 reentered #2", "#2 6 reentered #3", "#3 8 reentered #4", "#4 10 reentered #5"}},
 		"a compression takes several people off": {
 			bottomBoards(), boardShape{2, 1}, underOne(), nil, nil,
 			append(joins(1000, 1, 2, 3), boardRequest{op: boardCompress, people: users(1, 7, 3, 1), at: 1010}),
 			[]string{"#1[2]", "#2[]"}, []string{"#0 1 reentered #1"}},
-	}
-}
-
-// goOnlyBoardHistories lists fixed histories for cycle one, dissolves and returning people.
-func goOnlyBoardHistories() map[string]fixedBoardHistory {
-	cycleOne := []boardRequest{{op: boardCycleOne, at: 100}}
-	return map[string]fixedBoardHistory{
 		"cycle one leaves the other full board alone": {
 			settings: bottomBoards(), shape: boardShape{2, 1}, company: underOne(),
 			start:    []testBoard{{0, 10, []int{1, 2, 3}}, {1, 20, []int{4, 5, 6}}},
@@ -393,11 +386,4 @@ func goOnlyBoardHistories() map[string]fixedBoardHistory {
 			requests: cycleOne,
 			boards:   []string{"#0[]", "#2[1 3]", "#3[2]", "#4[4]", "#5[5]"}, cycles: []string{"#1 3 reentered #2"}},
 	}
-}
-
-// requireFixedEnd checks what a history ended with against what it has to end with.
-func requireFixedEnd(t *testing.T, want fixedBoardHistory, state *BoardPlanState, cycles []string) {
-	t.Helper()
-	require.Equal(t, want.boards, boardLists(state))
-	require.Equal(t, want.cycles, cycles)
 }

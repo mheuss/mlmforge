@@ -1,5 +1,5 @@
 {
-    "description": "restore_snapshot accepts a board plan snapshot with no config that seats one person on two boards",
+    "description": "restore_snapshot accepts a board plan snapshot that seats one person on two boards",
     "request": {
         "id": "rs-two",
         "op": "restore_snapshot",

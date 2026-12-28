@@ -9,7 +9,7 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
-// BoardPlanEngine is what builds, changes and reads a board plan made without settings.
+// BoardPlanEngine is what builds, changes and reads a board plan.
 type BoardPlanEngine interface {
 	BoardEngine
 	structureEngine

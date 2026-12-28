@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2064 (Rust), 3004 (Go)
+**Test count:** 2064 (Rust), 3047 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -100,6 +100,7 @@
 - A plan structure of type `board_plan` can link to a saved board plan, with `StructureLinker` or `mlmforge links`. A plan that has one can now start a commission run. (MLM-1235, `internal/networkengine/structure_linker.go`)
 - Go can pay a board plan from its saved cycles. `BoardWriter.SavedCycles` returns the cycles a board plan saved between two times. It refuses an end that has not passed. `period.Sequence.Bounds` gives the start and the end of a period. No command pays a board plan yet. (MLM-1235, `internal/networkengine/board_writer.go`)
 - Commerce saves completed orders. `OrderStore.Save` stores an order and its lines once. A shop and its order ID name one order. `Save` refuses a saved order sent with other content. `Volume` totals each distributor's CV and order count between two times. It splits them by who bought and by order type. `OrderCompleted` names the shop and the customer. Decoding refuses its JSON when the shop or an amount is missing, or when it holds an unknown key. Migration 000023 adds two tables. ADR-031 records the design. No command uses this yet. (MLM-1371, `internal/commerce/orders_postgres.go`)
+- A pay period starts and ends at midnight in the company's time zone. It was midnight UTC. `mlmforge timezone set` sets the zone. `mlmforge timezone show` shows every change to it. A change after the first needs two days' notice and moves no past period. With no zone set, a period's start and end cannot be worked out. `RankDriver` takes calendar dates. Migration 000024 adds `company_time_zones`. ADR-032 records the design. (MLM-1375, `internal/period/zones.go`, `internal/platform/timezone_store.go`, `cmd/mlmforge/timezone.go`)
 
 ### Changed
 - Doc block accuracy fixes in `error.rs` (panic documentation), `unilevel.rs` (get_node description, downline count terminology)

@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Handlers module split. Restructured monolithic `handlers.rs` (2,444 lines) into domain sub-modules: `handlers/{common,tree,commission,board_plan,streamline,snapshot}.rs`. Extracted `require_plan`, `require_unilevel_tree`, `require_binary_tree` helpers to deduplicate commission handler boilerplate.
 - Design rationale documents 021-024: sponsor vs placement in commission, shared commission walk, snapshot persistence, generation calculator reuse.
 - Commerce saves completed orders in Postgres. An order sent twice counts once. Each order names the shop it came from. Two shops can use the same order number. Commerce can total each distributor's volume between two times. It splits the total by who bought and by order type.
+- `mlmforge timezone set` and `mlmforge timezone show`. They set the company's time zone and show every change to it. A pay period starts and ends at midnight in that zone. It was midnight UTC.
 
 ### Changed
 - `PairingConfig.weekly_cap` renamed to `cap_per_period`

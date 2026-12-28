@@ -53,7 +53,7 @@ func TestRankDriver_RefusesAPeriodRankedOnAnotherSavedStructure(t *testing.T) {
 	store := NewMemoryQualificationHistoryStore()
 	driver, err := NewRankDriver(client, store, monthlyWindowPlan("2026-01-01", 1), provider)
 	require.NoError(t, err)
-	january, february, march := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	january, february, march := dateOf(t, "2026-01-01"), dateOf(t, "2026-02-01"), dateOf(t, "2026-03-01")
 	_, err = driver.EvaluatePeriod(ctx, on(firstTree), february)
 	require.NoError(t, err)
 	recorded := func(period string) map[config.PlanStructureID]uuid.UUID {

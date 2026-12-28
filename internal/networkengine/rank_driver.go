@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
@@ -43,7 +42,7 @@ func NewRankDriver(
 }
 
 // guardAfterStart rejects evaluation of a period before the plan begins (BR9).
-func (d *RankDriver) guardAfterStart(asOf time.Time) error {
+func (d *RankDriver) guardAfterStart(asOf period.Date) error {
 	if d.seq.IsBeforeStart(asOf) {
 		return fmt.Errorf("rank driver: %s is before the plan start period", d.seq.Label(asOf))
 	}
@@ -57,7 +56,7 @@ func (d *RankDriver) guardAfterStart(asOf time.Time) error {
 //
 // The error wraps *StructuresChangedError when the period was ranked on other
 // saved structures and opts does not hold AcceptingChangedStructures.
-func (d *RankDriver) EvaluatePeriod(ctx context.Context, structures ResolvedStructures, asOf time.Time, opts ...EvaluateRanksOption) (*EvaluationResultDTO, error) {
+func (d *RankDriver) EvaluatePeriod(ctx context.Context, structures ResolvedStructures, asOf period.Date, opts ...EvaluateRanksOption) (*EvaluationResultDTO, error) {
 	if err := d.guardAfterStart(asOf); err != nil {
 		return nil, err
 	}
@@ -124,13 +123,13 @@ func (d *RankDriver) EvaluatePeriod(ctx context.Context, structures ResolvedStru
 //
 // A period that was ranked on other saved structures is a failure, unless opts
 // holds AcceptingChangedStructures.
-func (d *RankDriver) Backfill(ctx context.Context, structures ResolvedStructures, from, to time.Time, opts ...EvaluateRanksOption) error {
+func (d *RankDriver) Backfill(ctx context.Context, structures ResolvedStructures, from, to period.Date, opts ...EvaluateRanksOption) error {
 	if err := d.guardAfterStart(from); err != nil {
 		return err
 	}
 	starts := d.seq.PeriodStartsInRange(from, to)
 	if len(starts) == 0 {
-		return fmt.Errorf("rank driver: empty backfill range from=%s to=%s", from.Format("2006-01-02"), to.Format("2006-01-02"))
+		return fmt.Errorf("rank driver: empty backfill range from=%s to=%s", from, to)
 	}
 	for _, asOf := range starts {
 		if _, err := d.EvaluatePeriod(ctx, structures, asOf, opts...); err != nil {

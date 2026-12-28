@@ -150,7 +150,7 @@ func (c *PostgresContainer) NewPool(tb testing.TB) *pgxpool.Pool {
 		"qualification_history, rank_evaluation_structures, commission_results, commission_run_structures, commission_runs, "+
 		"structure_links, streamlines, streamline_streams, streamline_seats, streamline_members, "+
 		"board_plans, boards, board_seats, board_members, board_cycles, "+
-		"order_items, orders RESTART IDENTITY")
+		"order_items, orders, company_time_zones RESTART IDENTITY")
 	if err != nil {
 		tb.Fatalf("truncate tables: %v", err)
 	}

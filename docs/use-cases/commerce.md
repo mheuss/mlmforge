@@ -86,7 +86,7 @@ for _, v := range volumes {
 - A distributor with no orders in the range is not in the list. The caller supplies the full list of distributors.
 - A customer's order counts toward the distributor's personal volume by default. The caller adds it.
 - The caller reads the plan to decide whether signup orders count.
-- A period ends at midnight in the company's own time zone. `period.Sequence.Bounds` gives midnight in UTC. Its times are wrong for a company in another zone. MLM-1375 tracks the time zone setting.
+- A period ends at midnight in the company's own time zone. Take its start and end from `period.Sequence.Bounds`, with the company's zones (UC-PLATFORM-008).
 - An order saved after its period was read is not in the earlier total. ADR-031 says why `saved_at` alone can't find every such order.
 - `Ordered` looks only at the distributor's own orders. A signup order counts.
 - Set both times. Each must fall in a year from 1 to 9999 in UTC. `Volume` refuses Go's largest time as an end.

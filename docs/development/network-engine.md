@@ -904,15 +904,16 @@ the store write or surface the failure. A retry does not help with a
 ## Period ID Labels (`internal/period`)
 
 `internal/period` turns a plan's `PeriodConfig` (length + `start_date`) into
-ordered, lexicographically sortable `period_id` labels. It is pure: no clock, no
-I/O. The periodic `RankDriver` (use-case UC-NET-010) uses it to size and build
-the prior-period axis.
+ordered, lexicographically sortable `period_id` labels. It also gives the moment
+each period starts and ends in the company's time zone. It reads no clock and no
+database. The periodic `RankDriver` (use-case UC-NET-010) uses it to size and
+build the prior-period axis.
 
-All math is date-only and civil-date-anchored (BR10): every `time.Time` reduces
-to its own calendar Y/M/D (in the value's location) at UTC midnight before any
-arithmetic. The caller's civil date is authoritative, not the UTC-shifted
-instant, so labels are stable across timezone and DST. A `2026-05-15T23:30-05:00`
-input labels as May 15, not the UTC-shifted May 16.
+Labels are worked out from calendar dates. `period.Date` is a year, a month and a
+day, with no clock time. A label never depends on a time zone. Code that has a
+clock time turns it into the company's date with `Zones.DateOf` first. In a
+Denver company, 20:00 on October 31 is October 31. In UTC it is already
+November 1.
 
 Label formats, all zero-padded so the strings sort chronologically: month
 `2006-01`, quarter `YYYY-QN`, semi-month `YYYY-MM-H{1,2}` (H1 = days 1-15,
@@ -926,6 +927,37 @@ consecutive ISO weeks (7 days shifts the weekday by zero and the ISO week by
 one), so labels stay sortable and unique. `TestLabelSortable` verifies this
 across 53-week ISO years. Do not "fix" the label to use the input date's ISO
 week.
+
+### Period start and end
+
+`Sequence.Bounds` takes a date and the company's zones. It returns the moment
+the period starts and the moment the next one starts. Each is the first moment of
+a date in the company's time zone (ADR-032). That is midnight, unless the clocks
+skip midnight that night.
+
+- `platform.TimeZoneStore.Load` returns the zones (UC-PLATFORM-008). Load them
+  once for a run. With no zone set, its error wraps `platform.ErrNoTimeZone`.
+- **Do not build a period start or end with `time.Date`.** Outside
+  `internal/period`, a guard test refuses `time.Date` in any non-test file it
+  does not list.
+
+An admin sets the zone with `mlmforge timezone set`. These limits apply:
+
+1. The first zone applies to all dates, so check it as soon as it is set. A later
+   change applies only from its own date, which is at least two days ahead. A
+   date that has already started keeps the zone it had, even if no pay run has
+   used it.
+2. The period that is running when the zone changes gets longer or shorter once,
+   by the time difference.
+3. One installation serves one company, and it has one time zone.
+4. Rolling back migration 000024 deletes the history, and past periods can then
+   move.
+
+**To cancel a change that has not applied yet, set another one from the same
+date. Give it the zone that applies on the day before that date.** The date has
+to be at least two days away. The new change also replaces every other pending
+change that starts on or after that date. A replaced change stays replaced. Set
+it again if you still need it.
 
 ## Nil Go Collections Marshal as `null`
 
@@ -1624,7 +1656,7 @@ Five tables hold what a board plan looks like now: `board_plans`, `boards`, `boa
 
 ### Paying a board plan
 
-`BoardWriter.SavedCycles` returns the cycles a board plan saved between two times, in the order they happened. `period.Sequence.Bounds` gives the two times for a period, both at midnight UTC. `CalculateBoardCommissions` takes the cycles as they are. UC-NET-058 has the calls.
+`BoardWriter.SavedCycles` returns the cycles a board plan saved between two times, in the order they happened. `period.Sequence.Bounds` gives the two times for a period, in the company's time zone. `CalculateBoardCommissions` takes the cycles as they are. UC-NET-058 has the calls.
 
 - A cycle belongs to the period that holds its `cycled_at`. That is the time of the change that caused it. A period holds its start and not its end.
 - The read takes the board plan's lock. It refuses when the stored rows are not level with the events, because a cycle could be missing. `Load` brings them level. When `Load` returns a `*RejectionPendingError`, call `Reject` first.

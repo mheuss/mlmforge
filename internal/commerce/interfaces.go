@@ -39,4 +39,9 @@ type OrderStore interface {
 	// has no order with the ID. A shop or an ID that no order can have is refused
 	// with another error.
 	Get(ctx context.Context, shopID, orderID string) (SavedOrder, error)
+
+	// Volume totals the orders of every shop paid from start up to, and not
+	// including, end. It lists distributors by ID and leaves out those with no
+	// order. Both times are cut to the microsecond first.
+	Volume(ctx context.Context, start, end time.Time) ([]DistributorVolume, error)
 }

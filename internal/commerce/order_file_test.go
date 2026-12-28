@@ -2,7 +2,9 @@ package commerce
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -74,15 +76,29 @@ func TestOrderFile_KeepsNoPartOfALineOverTheLimit(t *testing.T) {
 }
 
 func TestOrderFile_MemoryDoesNotGrowWithALongLine(t *testing.T) {
-	file := NewOrderFile(io.MultiReader(strings.NewReader(strings.Repeat("x", 20*maxOrderLineBytes)+"\n"), strings.NewReader("b\n")))
-	for {
-		if _, err := file.readLine(); err != nil {
-			require.ErrorIs(t, err, io.EOF)
-			break
-		}
-		assert.Less(t, cap(file.buf), 2*maxOrderLineBytes, "bytes held after line %d", file.line)
-	}
-	assert.Equal(t, 2, file.line, "lines read")
+	in := strings.NewReader(strings.Repeat("x", 20*maxOrderLineBytes) + "\nb")
+	file := NewOrderFile(in)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+
+	tooLong, err := file.readLine()
+
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	assert.True(t, tooLong)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(8*maxOrderLineBytes), "bytes allocated for a line of %d", 20*maxOrderLineBytes)
+}
+
+func TestOrderFile_AReadErrorThatWrapsEOFIsNotTheEndOfTheFile(t *testing.T) {
+	cut := fmt.Errorf("connection lost: %w", io.EOF)
+	file := NewOrderFile(io.MultiReader(strings.NewReader("a\n"+strings.Repeat("x", 100_000)), iotest.ErrReader(cut)))
+
+	_, err := file.readLine()
+	require.NoError(t, err)
+	_, err = file.readLine()
+
+	assert.EqualError(t, err, "read the file after line 1: connection lost: EOF")
+	assert.Empty(t, file.buf, "bytes kept of the line that was cut")
 }
 
 func TestOrderFile_AReadErrorNamesTheLastLineRead(t *testing.T) {

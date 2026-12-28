@@ -18,7 +18,7 @@ var byteOrderMark = []byte("\xef\xbb\xbf")
 type OrderFile struct {
 	in   *bufio.Reader
 	line int    // The number of the last line read
-	buf  []byte // The last line read. Empty when it was too long
+	buf  []byte // The last line read. Empty after one too long or a read error
 }
 
 // NewOrderFile returns an OrderFile that reads from in.
@@ -32,10 +32,11 @@ func (f *OrderFile) readLine() (tooLong bool, err error) {
 	f.buf = f.buf[:0]
 	for first := true; ; first = false {
 		part, err := f.in.ReadSlice('\n')
-		if err != nil && !errors.Is(err, bufio.ErrBufferFull) && !errors.Is(err, io.EOF) {
+		if err != nil && !errors.Is(err, bufio.ErrBufferFull) && err != io.EOF {
+			f.buf = f.buf[:0]
 			return false, fmt.Errorf("read the file after line %d: %w", f.line, err)
 		}
-		if errors.Is(err, io.EOF) && first && len(part) == 0 {
+		if err == io.EOF && first && len(part) == 0 {
 			return false, io.EOF
 		}
 		if first && f.line == 0 {

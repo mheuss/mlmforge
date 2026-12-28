@@ -531,8 +531,14 @@ func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected i
 	if len(stored) == 1 && stored[0].Version == version {
 		if sameUUID(stored[0].ID, event.ID) {
 			if repeat != nil {
-				if err := repeat.requireSame(stored[0]); err != nil {
+				err := repeat.requireSame(stored[0])
+				if refused := (*RefusedError)(nil); errors.As(err, &refused) {
 					return 0, err
+				}
+				if err != nil {
+					return 0, &AppendOutcomeUnknownError{
+						Stream: stream, Version: version, EventID: event.ID, AppendErr: appendErr, ReadErr: err,
+					}
 				}
 			}
 			return version, nil

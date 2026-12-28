@@ -51,7 +51,7 @@ func (r *repeatCheck) found(saved platform.Event) string {
 func (r *repeatCheck) requireSame(saved platform.Event) error {
 	difference, err := r.differs(saved)
 	if err != nil {
-		return fmt.Errorf("%s, and comparing the two requests returned: %w; nothing was appended", r.found(saved), err)
+		return fmt.Errorf("%s, and comparing the two requests returned: %w", r.found(saved), err)
 	}
 	if difference != "" {
 		return refusedAs(RefusalRequestIDReused, fmt.Errorf("%s, and %s; nothing was appended", r.found(saved), difference))

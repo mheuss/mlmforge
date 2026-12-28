@@ -389,7 +389,7 @@ func TestWriterCore_AWriteThatLosesToItsOwnRepeatAppliesNothing(t *testing.T) {
 	assert.Empty(t, env.store.projectionCalls)
 }
 
-func TestWriterCore_ALostRaceIsAnsweredFromTheEventThatWon(t *testing.T) {
+func TestWriterCore_ALostRaceDependsOnWhichRequestWon(t *testing.T) {
 	other := "box-" + testUserUUID(1)
 	for name, tc := range map[string]struct {
 		before func(t *testing.T, env *boxEnv)
@@ -518,6 +518,26 @@ func TestWriterCore_AnotherRequestsEventIsNotTakenForThisOnes(t *testing.T) {
 			assert.Equal(t, []string{"a"}, env.store.items)
 		})
 	}
+}
+
+func TestWriterCore_ALostReplyThatCannotBeComparedIsUnknown(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	env.events = &lostReplyEvents{EventStore: env.events}
+	op := itemRequest(t, "b")
+	op.repeat.differs = func(platform.Event) (string, error) { return "", errStopped }
+	c, _ := env.core()
+
+	res, err := c.write(context.Background(), op)
+
+	var unknown *AppendOutcomeUnknownError
+	require.ErrorAs(t, err, &unknown)
+	assert.Equal(t, boxRequestEvent, unknown.EventID)
+	require.ErrorIs(t, err, errLostReply)
+	require.ErrorIs(t, err, errStopped)
+	assert.NotContains(t, err.Error(), "nothing was appended")
+	assert.Equal(t, WriteResult{Stream: boxStream}, res)
+	assert.Equal(t, boxRequestEvent, lastEvent(t, env.events, boxStream).ID)
 }
 
 func TestWriterCore_ATakenEventIDIsNotReadBackAsThisWrites(t *testing.T) {

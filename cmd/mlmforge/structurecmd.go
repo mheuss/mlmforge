@@ -8,8 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// structureKind is the word for one kind of saved structure. It is also the
-// name of the kind's command group.
+// structureKind is the word for one kind of saved structure.
 type structureKind string
 
 // flagResolver returns the database target and the worker path.

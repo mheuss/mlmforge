@@ -24,7 +24,7 @@ func newTreeCmdOver(open depsOpener) *cobra.Command {
 // newTreeCmdWith builds the group over injectable seams.
 func newTreeCmdWith(open depsOpener, loader loadWriterFor, writer writerFor) *cobra.Command {
 	treeCmd := &cobra.Command{
-		Use:   "tree",
+		Use:   string(treeKind),
 		Short: "Tree persistence commands",
 		Long: "Commands that reach the tree persistence layer.\n\n" +
 			"Each session in the tree commands' pool gets a statement_timeout and a lock_timeout. " +

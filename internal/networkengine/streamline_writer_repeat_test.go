@@ -258,7 +258,7 @@ func TestStreamlineWriter_ARepeatAfterAFailedProjectionAppliesTheChangeOrSaysItI
 	assert.Equal(t, LoadResult{TreeID: historyStructure, Nodes: 1}, loaded)
 }
 
-// emptyTables deletes every streamline row, as a rollback of the tables does.
+// emptyTables deletes every streamline row.
 func (e *streamlineEnv) emptyTables(t *testing.T) {
 	t.Helper()
 	_, err := e.pool.Exec(context.Background(), "TRUNCATE streamlines, streamline_streams, streamline_seats, streamline_members")
@@ -304,6 +304,7 @@ func TestStreamlineWriter_ARefusedRequestIsTriedAgain(t *testing.T) {
 	join := sendJoin(StreamlineJoinRequest{StructureID: historyStructure, UserID: testUserUUID(3), SponsorID: testUserUUID(2), Actor: actor})
 	refused, err := join(env.writer(t))
 	requireCode(t, err, RefusalSponsorNotInStreamline)
+	require.NotNil(t, refused.Refusal, "%v", err)
 	require.Equal(t, actor.RequestID, refused.Refusal.EventID)
 	env.run(t, streamJoin(2, 1, 20))
 
@@ -336,7 +337,7 @@ func TestStreamlineWriter_ARejectedRequestNeedsANewRequestID(t *testing.T) {
 
 	requireCode(t, err, RefusalRequestRejected)
 	remove.Actor = asking()
-	env.send(t, sendRemove(remove))
+	assert.Equal(t, int64(5), env.send(t, sendRemove(remove)).Version)
 }
 
 func TestStreamlineWriter_AnEventIDIsNotARequestID(t *testing.T) {

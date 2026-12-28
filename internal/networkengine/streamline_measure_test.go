@@ -208,7 +208,7 @@ type measured struct {
 	stored              bool // whether the command stored a snapshot
 }
 
-// run seeds the case, times its command in a fresh worker, and then times the
+// run prepares the case, times its command in a fresh worker, and then times the
 // comparison that command made on its own.
 func (c streamlineCase) run(t *testing.T, worker string) measured {
 	t.Helper()
@@ -231,10 +231,17 @@ func (c streamlineCase) run(t *testing.T, worker string) measured {
 	w := env.writer(t)
 	switch {
 	case c.rebuild:
-		rebuilt, err := w.RebuildTables(ctx, historyStructure, func([]TableDifferences) error { return nil })
+		var tables []TableDifferences
+		rebuilt, err := w.RebuildTables(ctx, historyStructure, func(found []TableDifferences) error {
+			tables = found
+			return nil
+		})
 		command = time.Since(start)
 		require.NoError(t, err)
 		require.Equal(t, RebuildResult{Version: c.line.version(), Replaced: true}, rebuilt)
+		people := [3]int{c.line.people, 0, 0}
+		require.Equal(t, map[string][3]int{"streamlines": {1, 0, 0}, "streamline_streams": {1, 0, 0},
+			"streamline_seats": people, "streamline_members": people}, counts(tables))
 	case c.request.op == "":
 		loaded, err := w.Load(ctx, historyStructure)
 		command = time.Since(start)

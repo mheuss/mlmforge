@@ -219,6 +219,9 @@ func TestDetailCarriesVersionAndKind(t *testing.T) {
 				t.Fatalf("kind = %q, want %q", kind, wantKinds[name])
 			}
 			if slices.Contains(moreDetailFixtures, name) {
+				if !seen[kind] {
+					t.Fatalf("kind %q has no fixture in detailFixtures", kind)
+				}
 				return
 			}
 			if seen[kind] {

@@ -955,9 +955,9 @@ An admin sets the zone with `mlmforge timezone set`. These limits apply:
 
 **To cancel a change that has not applied yet, set another one from the same
 date. Give it the zone that applies on the day before that date.** The date has
-to be at least two days away. The new change also replaces every other pending change that
-starts on or after that date. A replaced change stays replaced. Set it again if
-you still need it.
+to be at least two days away. The new change also replaces every other pending
+change that starts on or after that date. A replaced change stays replaced. Set
+it again if you still need it.
 
 ## Nil Go Collections Marshal as `null`
 

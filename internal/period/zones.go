@@ -110,7 +110,7 @@ func (z *Zones) DateOf(t time.Time) Date {
 	return d
 }
 
-// firstMoment returns the first moment of d in location. time.Date returns
+// firstMoment returns the first moment of d in location. time.Date can return
 // another moment when the clocks skip midnight.
 func firstMoment(d Date, location *time.Location) time.Time {
 	midnight := utcMidnight(d)

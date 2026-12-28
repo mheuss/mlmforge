@@ -124,6 +124,11 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - `links history` exits 0 even when the plan structure never had a link. It reads no plan. So it cannot tell whether a plan has the ID.
     - A closed output pipe can end `links list` and `links history` too. A shell then reports 141.
     - Each one exits 1 on any other failure.
+11. `timezone set` and `timezone show` change and show the company's time zone (MLM-1375).
+    - `timezone set` exits 0 when it recorded the change. It also exits 0 when the last recorded change already had that zone and date. It then saves nothing. Its output says so. It also says that the admin ID and reason were not recorded.
+    - `timezone set` exits 0 even when it then fails to print the result. A closed output pipe can end it after the change was saved, as it can `cases withdraw`. Check with `timezone show`.
+    - `timezone show` exits 0 when no zone is set. Its output says so. A closed output pipe can end it too. A shell then reports 141.
+    - Each one exits 1 on any other failure.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.
 

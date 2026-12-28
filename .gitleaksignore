@@ -1,1 +1,3 @@
 5fac641c34dc8e579f537683e154da08d5ef0175:go.sum:generic-api-key:86
+f2ee7ff2b8bbddb50e5e231dbcdebf6b1ce5958d:internal/period/zones_test.go:generic-api-key:206
+823a0948beb3af8a68a1972bb8809d245af4568b:internal/platform/timezone_store_test.go:generic-api-key:380

@@ -115,6 +115,9 @@ loader := commerce.OrderLoader{
 }
 load, err := loader.Load(ctx, commerce.NewOrderFile(file))
 show(load) // The counts hold even when err is not nil
+if err != nil {
+	return err
+}
 ```
 
 **Notes:**

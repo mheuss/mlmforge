@@ -116,8 +116,8 @@ An order that is "already saved with other content" can't be corrected by loadin
 
 ## When a load stops early
 
-A load stops at the first database failure, at Ctrl-C and when the file can't be read. It prints the counts so far. Load the same file again. A shop that the first load marked can have saved orders by then. The next load then does not mark it. A second Ctrl-C ends the command at once, without the counts.
+A load stops at the first database failure, at Ctrl-C and when the file can't be read. It prints the counts so far. Load the same file again. A Ctrl-C while the command still connects to the database prints the stopping notice and no counts. Nothing has been read then. A shop that the first load marked can have saved orders by then. The next load then does not mark it. A second Ctrl-C ends the command at once, without the counts.
 
 `result unknown: 1` means that the database failed during a save. That order may or may not be saved. Loading the file again settles it. When it was the first order for a shop with no saved orders, the error names the shop. Check how the name is spelled before you load the file again. The next load may not mark the shop.
 
-The command exits 0 when it read the whole file and refused no order. It exits 1 when it refused an order, stopped early or could not start. A second Ctrl-C or a closed output pipe can end it by a signal instead.
+With a regular file, the command exits 0 only when it read the whole file and refused no order. It exits 1 when it refused an order, stopped early or could not start. With a pipe, a load that you stop can also exit 0. A second Ctrl-C or a closed output pipe can end it by a signal instead.

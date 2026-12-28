@@ -139,6 +139,7 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - It exits 0 when it read the whole file and refused no order. A dry run and an empty file count too. An order that was already saved is not a refusal.
     - It exits 1 when it refused an order. A refused order does not stop a load.
     - It exits 1 when it stopped early, at a database failure, a signal or a file it can't read. A load has then saved the orders before that point. After a failed save, the order in hand may or may not be saved. Load the same file again.
+    - A pipe is the exception. A stopped load that reads a pipe can exit 0 before the whole file was read. Use a regular file.
     - It exits 1 when it could not start, such as when the file is missing or the database can't be reached.
     - During the load, the first SIGINT or SIGTERM prints a stopping notice on stderr and finishes the order in hand. The counts are then printed. A signal sent after the notice ends the process with no counts.
     - Its exit code depends only on the load, even when it then fails to print. A closed output pipe can end it after some orders are saved. A shell then reports 141.

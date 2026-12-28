@@ -89,7 +89,7 @@ func TestAnnotateWrite_AnnotatesTheProjectionError(t *testing.T) {
 				ProjectionErr: fmt.Errorf("store placed node: %w", tc.pg)}
 			var out, warn bytes.Buffer
 
-			_ = reportWrite(context.Background(), &out, &warn, annotateWrite(res, timeoutRecordWith(t)), nil)
+			_ = reportWrite(context.Background(), treeKind, &out, &warn, annotateWrite(res, timeoutRecordWith(t)), nil)
 
 			assert.Contains(t, warn.String(), tc.want)
 		})
@@ -103,7 +103,7 @@ func TestAnnotateReject_AnnotatesAPrintedRetryError(t *testing.T) {
 				RetryErr: fmt.Errorf("retry: %w", tc.pg), Outcome: networkengine.RejectOutcomeRejected}
 			var out, warn bytes.Buffer
 
-			_ = reportReject(context.Background(), &out, &warn, annotateReject(res, timeoutRecordWith(t), nil), nil)
+			_ = reportReject(context.Background(), treeKind, &out, &warn, annotateReject(res, timeoutRecordWith(t), nil), nil)
 
 			assert.Contains(t, warn.String(), tc.want)
 		})
@@ -116,7 +116,7 @@ func TestAnnotateReject_DoesNotPrintARetryErrorTheReturnedErrorCarries(t *testin
 	returned := fmt.Errorf("reject: %w", retry)
 	var out, warn bytes.Buffer
 
-	_ = reportReject(context.Background(), &out, &warn, annotateReject(res, timeoutRecordWith(t), returned), returned)
+	_ = reportReject(context.Background(), treeKind, &out, &warn, annotateReject(res, timeoutRecordWith(t), returned), returned)
 
 	assert.NotContains(t, warn.String(), "retrying event", "the retry error was printed beside a returned error that carries it")
 }
@@ -129,7 +129,7 @@ func TestWithTreeDeps_AnnotatesTheReturnedError(t *testing.T) {
 				return &treeDeps{timeouts: r, release: func() error { return nil }}, nil
 			}
 
-			err := withTreeDeps(context.Background(), io.Discard, open, "", "", func(context.Context, *treeDeps) error {
+			err := withStructureDeps(context.Background(), io.Discard, open, "", "", func(context.Context, *treeDeps) error {
 				return fmt.Errorf("read rows: %w", tc.pg)
 			})
 

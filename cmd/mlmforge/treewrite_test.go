@@ -456,7 +456,7 @@ func TestReportWrite_PrintsNoPlaceWhenNoAppendWasConfirmed(t *testing.T) {
 	}
 	res := networkengine.WriteResult{Stream: "tree-t", Placed: &networkengine.Placement{ParentID: "p"}}
 
-	err := reportWrite(t.Context(), &out, &warn, res, unknown)
+	err := reportWrite(t.Context(), treeKind, &out, &warn, res, unknown)
 
 	require.ErrorIs(t, err, unknown)
 	assert.Empty(t, out.String())
@@ -817,7 +817,7 @@ func TestReportWrite_PrintsEachWarning(t *testing.T) {
 	var out, warn bytes.Buffer
 	res := networkengine.WriteResult{Stream: "tree-t", EventID: "e", Version: 2, Warnings: []string{"first", "second"}}
 
-	require.NoError(t, reportWrite(t.Context(), &out, &warn, res, nil))
+	require.NoError(t, reportWrite(t.Context(), treeKind, &out, &warn, res, nil))
 
 	assert.Contains(t, warn.String(), "warning: first\nwarning: second\n")
 }
@@ -827,7 +827,7 @@ func TestReportWrite_AFailedSnapshotPutExitsZeroAndNamesTheTreeAndVersion(t *tes
 	res := networkengine.WriteResult{Stream: "tree-t", EventID: "e", Version: 1000,
 		Warnings: []string{"storing the snapshot of tree t at version 1000 returned: disk full"}}
 
-	err := reportWrite(t.Context(), &out, &warn, res, nil)
+	err := reportWrite(t.Context(), treeKind, &out, &warn, res, nil)
 
 	require.NoError(t, err)
 	assert.Contains(t, warn.String(), "warning: storing the snapshot of tree t at version 1000 returned: disk full\n")
@@ -838,7 +838,7 @@ func TestReportWrite_PrintsWarningsAfterItsOutputAndBeforeTheReleaseWarning(t *t
 	res := networkengine.WriteResult{Stream: "tree-t", EventID: "e", Version: 2, Warnings: []string{"first"},
 		ReleaseErr: errors.New("unlock failed")}
 
-	require.NoError(t, reportWrite(t.Context(), &both, &both, res, nil))
+	require.NoError(t, reportWrite(t.Context(), treeKind, &both, &both, res, nil))
 
 	assert.Equal(t, "appended event e at version 2 to stream tree-t; projected\nwarning: first\n"+
 		"warning: releasing the tree lock reported: unlock failed\n", both.String())

@@ -258,7 +258,7 @@ func TestTreeLoadFailureMessage_NamesAPendingRejection(t *testing.T) {
 			&networkengine.TreeLoadRejectedError{TreeID: "t", Kind: networkengine.TreeLoadDataInvalid}),
 	}
 
-	assert.Equal(t, "load stopped: "+pending.Error(), treeLoadFailureMessage(pending))
+	assert.Equal(t, "load stopped: "+pending.Error(), loadFailureMessage(treeKind, pending))
 }
 
 func TestTreeRejectEventCmd_PrintsARetryErrorTheRefusalDoesNotCarry(t *testing.T) {
@@ -298,7 +298,7 @@ func TestReportReject_PrintsEachWarning(t *testing.T) {
 			var out, warn bytes.Buffer
 			res := networkengine.RejectResult{Outcome: networkengine.RejectOutcomeRejected, Warnings: []string{"first"}}
 
-			_ = reportReject(t.Context(), &out, &warn, res, err)
+			_ = reportReject(t.Context(), treeKind, &out, &warn, res, err)
 
 			assert.Contains(t, warn.String(), "warning: first\n")
 		})
@@ -314,7 +314,7 @@ func TestReportReject_ReturnsAnUnknownOutcomeAsItsOwnValue(t *testing.T) {
 	cancel()
 	var out, warn bytes.Buffer
 
-	err := reportReject(ctx, &out, &warn, networkengine.RejectResult{Stream: "tree-t"}, unknown)
+	err := reportReject(ctx, treeKind, &out, &warn, networkengine.RejectResult{Stream: "tree-t"}, unknown)
 
 	require.Same(t, unknown, err)
 	assert.Empty(t, out.String())
@@ -326,7 +326,7 @@ func TestReportReject_WrapsAPlainErrorWhoseContextEnded(t *testing.T) {
 	cancel()
 	var out, warn bytes.Buffer
 
-	err := reportReject(ctx, &out, &warn, networkengine.RejectResult{Stream: "tree-t"}, context.Canceled)
+	err := reportReject(ctx, treeKind, &out, &warn, networkengine.RejectResult{Stream: "tree-t"}, context.Canceled)
 
 	require.ErrorIs(t, err, context.Canceled)
 	require.EqualError(t, err, "the command's context ended (context canceled) and no append was confirmed: context canceled")

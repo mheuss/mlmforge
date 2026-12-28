@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
-	"os/signal"
-	"syscall"
 
 	"github.com/mlmforge/mlmforge/internal/networkengine"
 	"github.com/spf13/cobra"
@@ -19,8 +16,8 @@ func newTreeCmd() *cobra.Command { return newTreeCmdOver(openTreeDeps) }
 // newTreeCmdOver builds the group with real writers over what open returns.
 func newTreeCmdOver(open depsOpener) *cobra.Command {
 	return newTreeCmdWith(open,
-		func(d *treeDeps) treeLoadWriter { return d.writer() },
-		func(d *treeDeps) treeWriter { return d.writer() },
+		func(d *treeDeps) treeLoadWriter { return newTreeWriter(d) },
+		func(d *treeDeps) treeWriter { return newTreeWriter(d) },
 	)
 }
 
@@ -41,28 +38,7 @@ func newTreeCmdWith(open depsOpener, loader loadWriterFor, writer writerFor) *co
 		},
 	}
 
-	dbURL := treeCmd.PersistentFlags().String(dbURLFlag, "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
-	worker := treeCmd.PersistentFlags().String("worker", "", "Path to the network-engine-worker binary (or set "+workerPathEnv+" env var)")
-	markFlag(treeCmd.PersistentFlags(), "worker", fileFlag)
-
-	// resolve reads both flags needed to open the tree dependencies.
-	resolve := func() (dbTarget, string, error) {
-		target, err := resolveDBURL(*dbURL)
-		if err != nil {
-			return dbTarget{}, "", err
-		}
-		path, err := resolveWorkerPath(*worker)
-		if err != nil {
-			return dbTarget{}, "", err
-		}
-		return target, path, nil
-	}
-
-	resolveDB := func() (dbTarget, string, error) {
-		target, err := resolveDBURL(*dbURL)
-		return target, "", err
-	}
-
+	resolve, resolveDB := addConnectionFlags(treeCmd)
 	treeCmd.AddCommand(
 		newTreeLoadCmd(resolve, open, loader),
 		newTreeAddRootCmd(resolve, open, writer),
@@ -75,23 +51,6 @@ func newTreeCmdWith(open depsOpener, loader loadWriterFor, writer writerFor) *co
 		newTreeShowPersonCmd(resolveDB, openTreeReadDeps),
 	)
 	return treeCmd
-}
-
-// flagResolver returns the database target and the worker path.
-type flagResolver func() (dbTarget, string, error)
-
-// runTreeCommand resolves the connection flags and runs one tree command under
-// the command's own signal context.
-func runTreeCommand(cmd *cobra.Command, resolve flagResolver, open depsOpener, run treeRunner) error {
-	target, workerPath, err := resolve()
-	if err != nil {
-		return err
-	}
-	// Established here rather than on the root command, which would disable the
-	// default SIGINT kill for every command in the binary.
-	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	return connectError(withTreeDeps(ctx, cmd.ErrOrStderr(), open, target.url, workerPath, run), target)
 }
 
 func newTreeLoadCmd(resolve flagResolver, open depsOpener, loader loadWriterFor) *cobra.Command {
@@ -123,7 +82,7 @@ func newTreeLoadCmd(resolve flagResolver, open depsOpener, loader loadWriterFor)
 			if cmd.Flags().Changed("matrix-spillover") {
 				req.MatrixSpillover = &spillover
 			}
-			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+			return runStructureCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
 				return runTreeLoad(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), loader(deps), req)
 			})
 		},

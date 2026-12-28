@@ -65,7 +65,7 @@ func TestWithTreeDeps_ReleasesWhenTheOperationFails(t *testing.T) {
 	rec := &recordingDeps{}
 	boom := errors.New("operation failed")
 
-	err := withTreeDeps(t.Context(), io.Discard, rec.open, "db", "worker",
+	err := withStructureDeps(t.Context(), io.Discard, rec.open, "db", "worker",
 		func(context.Context, *treeDeps) error { return boom })
 
 	require.ErrorIs(t, err, boom)
@@ -75,7 +75,7 @@ func TestWithTreeDeps_ReleasesWhenTheOperationFails(t *testing.T) {
 func TestWithTreeDeps_ReleasesWhenTheOperationSucceeds(t *testing.T) {
 	rec := &recordingDeps{}
 
-	err := withTreeDeps(t.Context(), io.Discard, rec.open, "db", "worker",
+	err := withStructureDeps(t.Context(), io.Discard, rec.open, "db", "worker",
 		func(context.Context, *treeDeps) error { return nil })
 
 	require.NoError(t, err)
@@ -86,7 +86,7 @@ func TestWithTreeDeps_ReleasesWhenTheOperationPanics(t *testing.T) {
 	rec := &recordingDeps{}
 
 	require.Panics(t, func() {
-		_ = withTreeDeps(t.Context(), io.Discard, rec.open, "db", "worker",
+		_ = withStructureDeps(t.Context(), io.Discard, rec.open, "db", "worker",
 			func(context.Context, *treeDeps) error { panic("worker wedged") })
 	})
 
@@ -98,7 +98,7 @@ func TestWithTreeDeps_SucceedsWhenOnlyTheReleaseFailed(t *testing.T) {
 	rec := &recordingDeps{err: stopErr}
 	var warn bytes.Buffer
 
-	err := withTreeDeps(t.Context(), &warn, rec.open, "db", "worker",
+	err := withStructureDeps(t.Context(), &warn, rec.open, "db", "worker",
 		func(context.Context, *treeDeps) error { return nil })
 
 	require.NoError(t, err, "a run that completed must not report failure")
@@ -111,7 +111,7 @@ func TestWithTreeDeps_ReturnsTheRunErrorAndWarnsAboutRelease(t *testing.T) {
 	rec := &recordingDeps{err: stopErr}
 	var warn bytes.Buffer
 
-	err := withTreeDeps(t.Context(), &warn, rec.open, "db", "worker",
+	err := withStructureDeps(t.Context(), &warn, rec.open, "db", "worker",
 		func(context.Context, *treeDeps) error { return boom })
 
 	require.ErrorIs(t, err, boom, "the operation failure must survive")
@@ -125,7 +125,7 @@ func TestWithTreeDeps_WarningDoesNotInferACause(t *testing.T) {
 	rec := &recordingDeps{err: errors.New("stop failed")}
 	var warn bytes.Buffer
 
-	_ = withTreeDeps(t.Context(), &warn, rec.open, "db", "worker",
+	_ = withStructureDeps(t.Context(), &warn, rec.open, "db", "worker",
 		func(context.Context, *treeDeps) error { return nil })
 
 	for _, banned := range []string{"leaked", "still running", "kill"} {
@@ -137,7 +137,7 @@ func TestWithTreeDeps_ReturnsTheOpenErrorAndRunsNothing(t *testing.T) {
 	openErr := errors.New("open failed")
 	ran := false
 
-	err := withTreeDeps(t.Context(), io.Discard,
+	err := withStructureDeps(t.Context(), io.Discard,
 		func(context.Context, string, string) (*treeDeps, error) { return nil, openErr },
 		"db", "worker",
 		func(context.Context, *treeDeps) error { ran = true; return nil })
@@ -219,7 +219,7 @@ func TestWithTreeDeps_PassesTheResolvedArgumentsToTheOpener(t *testing.T) {
 		return &treeDeps{release: func() error { return nil }}, nil
 	}
 
-	err := withTreeDeps(t.Context(), io.Discard, open, "postgres://x", "/bin/worker",
+	err := withStructureDeps(t.Context(), io.Discard, open, "postgres://x", "/bin/worker",
 		func(context.Context, *treeDeps) error { return nil })
 
 	require.NoError(t, err)

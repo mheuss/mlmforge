@@ -579,7 +579,7 @@ func TestTreeLoadFailureMessage_NamesTheReplayStage(t *testing.T) {
 	replay := &networkengine.TreeReplayError{TreeID: "t", Stage: networkengine.TreeReplayStageMembership,
 		ReachedVersion: 3, ProjectedVersion: 3, Mismatch: "the engine holds 1 nodes"}
 
-	got := treeLoadFailureMessage(fmt.Errorf("load tree t; nothing was appended: %w", replay))
+	got := loadFailureMessage(treeKind, fmt.Errorf("load tree t; nothing was appended: %w", replay))
 
 	require.Equal(t, "load stopped at the membership stage while building the tree from its stream: "+replay.Error(), got)
 }
@@ -591,7 +591,7 @@ func TestTreeLoadFailureMessage_KeepsAStreamRefusalAheadOfAFailedBuild(t *testin
 			Mismatch: "the replay left no root; the store holds 2 active rows"},
 	}
 
-	got := treeLoadFailureMessage(err)
+	got := loadFailureMessage(treeKind, err)
 
 	require.Equal(t, "load failed: "+err.Error(), got)
 }

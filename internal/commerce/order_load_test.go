@@ -257,7 +257,7 @@ func TestOrderLoader_SaysWhenAShopItDoesNotListIsNew(t *testing.T) {
 				otherNew         bool
 			}{
 				{nil, 2, 42, false},
-				{[]string{shopLine("new 20", "1"), shopLine("new 21", "1")}, 4, 44, true},
+				{[]string{shopLine("new 20", "1"), shopLine("new 21", "1"), shopLine("new 20", "2")}, 5, 45, true},
 			} {
 				orders := &fakeOrders{}
 				_, _, err := loadFrom(t.Context(), orders, false, strings.NewReader(strings.Join(known, "\n")))

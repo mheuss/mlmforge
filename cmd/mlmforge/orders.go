@@ -86,7 +86,7 @@ func newOrdersLoadCmd(dbURL *string) *cobra.Command {
 	return cmd
 }
 
-// onceValue holds the value of a flag and counts its uses. A repeat clears the value.
+// onceValue holds the value of a flag and counts its uses.
 type onceValue struct {
 	text string
 	uses int

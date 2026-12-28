@@ -100,7 +100,7 @@ Error: 2 of 120 orders refused
 Check four things.
 
 - Compare `orders read` with the number of orders your script wrote. A file that was cut off at the end of a line has no other sign.
-- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way. The output can say that one of the other shops had no saved orders. Then compare the shop names in the file with the ones you loaded before.
+- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way. The output can say that a shop counted under `other shops` had no saved orders. Then compare the shop names in the file with the ones you loaded before.
 - Compare the two payment times with the period you meant to load. They are in UTC.
 - Read each refused order. The first 100 are listed.
 
@@ -118,6 +118,6 @@ An order that is "already saved with other content" can't be corrected by loadin
 
 A load stops at the first database failure, at Ctrl-C and when the file can't be read. It prints the counts so far. Load the same file again. A shop that the first load marked can have saved orders by then. The next load then does not mark it. A second Ctrl-C ends the command at once, without the counts.
 
-`result unknown: 1` means that the database failed during a save. That order may or may not be saved. Loading the file again settles it. If the shop had no saved orders before, the error names the shop. Check how its name is spelled. The next load may not mark it.
+`result unknown: 1` means that the database failed during a save. That order may or may not be saved. Loading the file again settles it. When it was the first order for a shop with no saved orders, the error names the shop. Check how the name is spelled before you load the file again. The next load may not mark the shop.
 
 The command exits 0 when it read the whole file and refused no order. It exits 1 when it refused an order, stopped early or could not start. A second Ctrl-C or a closed output pipe can end it by a signal instead.

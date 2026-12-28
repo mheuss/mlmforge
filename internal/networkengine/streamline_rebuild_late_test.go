@@ -19,8 +19,8 @@ func (e *streamlineEnv) waitForALockedRow(t *testing.T) {
 	}, 10*time.Second, 10*time.Millisecond, "a session waiting for another transaction")
 }
 
-// rival returns an env over the same stores whose writers hold another lock,
-// as a writer that lost its lock does.
+// rival returns an env over the same stores whose writers use another locker,
+// so they do not wait for this env's writers.
 func (e *streamlineEnv) rival() *streamlineEnv {
 	other := *e
 	other.locker = NewMemoryTreeLocker()
@@ -167,7 +167,7 @@ func TestStreamlineRebuild_ALateCreateLeavesTheRebuiltRows(t *testing.T) {
 		require.NoError(t, receiveWithin(t, done, 10*time.Second, "RebuildTables"))
 		assert.Equal(t, before, env.rowText(t))
 	})
-	t.Run("stored during the refill", func(t *testing.T) {
+	t.Run("sent during the refill", func(t *testing.T) {
 		env := newLivedInStreamline(t)
 		rival, before, done := env.rival(), env.rowText(t), make(chan error, 1)
 		env.emptyTables(t)

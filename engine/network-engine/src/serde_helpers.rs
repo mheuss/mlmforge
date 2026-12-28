@@ -386,8 +386,7 @@ mod tests {
         }
     }
 
-    /// A derived map keeps the last of two identical keys, so a repeat could
-    /// hide one entry's value.
+    /// A repeated key could hide one entry's value.
     #[test]
     fn unique_uuid_keys_refuses_a_repeated_key_in_either_order() {
         for text in [

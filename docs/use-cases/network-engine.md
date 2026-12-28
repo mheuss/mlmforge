@@ -589,7 +589,7 @@ One asymmetry showed up on the board application. Streamline carried two legacy 
 ### UC-NET-017: Reading a nil caller collection as empty
 
 **Added:** Unreleased (HEU-626)
-**Files:** `engine/network-engine/src/serde_helpers.rs` (`null_as_empty`), `engine/network-engine-worker/src/handlers/commission.rs`, `engine/network-engine-worker/src/handlers/streamline.rs`, `engine/network-engine-worker/src/handlers/board_plan.rs`, `engine/network-engine/src/rank/types.rs`, `internal/networkengine/engine_client_test.go` (the `_NilCollections` tests), `engine/network-engine/src/serde_helpers.rs` (`null_as_empty_unique_uuid_keys`)
+**Files:** `engine/network-engine/src/serde_helpers.rs` (`null_as_empty`, `null_as_empty_unique_uuid_keys`), `engine/network-engine-worker/src/handlers/commission.rs`, `engine/network-engine-worker/src/handlers/streamline.rs`, `engine/network-engine-worker/src/handlers/board_plan.rs`, `engine/network-engine/src/rank/types.rs`, `internal/networkengine/engine_client_test.go` (the `_NilCollections` tests)
 
 **Problem:** A nil Go map or slice marshals to JSON `null`, not `{}` or `[]`. On the Rust side `#[serde(default)]` covers an *absent* key; it does not cover a key present with a null value. So a caller that leaves a collection unset sends the one shape neither plain serde path accepts, and the whole request dies with `INVALID_PARAMS`.
 
@@ -630,7 +630,7 @@ Those per-source checks reject volume naming a source with no snapshot. `walk::v
 
 HEU-632 tracks two fields that still refuse null. One is `history`'s inner per-period map. A null there has no defined meaning. Absent-key and `Some(None)` are the two documented states. The other is `cycle_events[].new_boards`.
 
-A map keyed by user ID has one more hazard. Two keys can name one UUID, repeated or spelled in another case, and a derived map keeps the last of them. `null_as_empty_unique_uuid_keys` reads null the same way as `null_as_empty` and refuses that second key. `distributors` on `board_calculate_commissions` uses it (MLM-1271).
+A map keyed by user ID has one more hazard. Two keys can name one UUID, repeated or spelled differently, and a derived map keeps the last of them. `null_as_empty_unique_uuid_keys` reads null the same way as `null_as_empty` and refuses that second key. `distributors` on `board_calculate_commissions` uses it (MLM-1271).
 
 Cross-reference UC-NET-007, the other `deserialize_with` serde-edge entry, and `docs/development/network-engine.md` for the fuller treatment including the Go-side wire assertions.
 
@@ -2152,6 +2152,7 @@ return savePay(result) // the caller's own step
 - Send all of a period's cycles in one request per plan structure. Leave `PeriodCycleCounts` empty. `max_cycles_per_period` counts the cycles in the request. Two requests can pay a member past it, with no error.
 - Send the `Distributors` of the run's own period, the one the cycles were saved in. (MLM-1271)
 - Give every cycled member an entry, including one who later left the board or the company. A missing member refuses the whole request with `CALCULATION_ERROR`.
+- A negative `personal_volume` in any entry refuses the whole request with `CALCULATION_ERROR`. Two keys that name one member refuse it with `INVALID_PARAMS`.
 - An ineligible cycle still counts toward `max_cycles_per_period`, and the board still splits.
 - `SavedCycles` refuses a board plan whose stored rows are not level with its events. Call `BoardWriter.Load`, then read again. When `Load` returns a `*RejectionPendingError`, call `Reject` first.
 - A `CycleOne` that is sent again saves an extra cycle. `SavedCycles` returns it like any other, and a request ID does not stop it. MLM-1326 has to decide what happens then, before anything pays people from these cycles.

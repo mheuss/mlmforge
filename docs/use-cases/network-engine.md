@@ -589,7 +589,7 @@ One asymmetry showed up on the board application. Streamline carried two legacy 
 ### UC-NET-017: Reading a nil caller collection as empty
 
 **Added:** Unreleased (HEU-626)
-**Files:** `engine/network-engine/src/serde_helpers.rs` (`null_as_empty`), `engine/network-engine-worker/src/handlers/commission.rs`, `engine/network-engine-worker/src/handlers/streamline.rs`, `engine/network-engine-worker/src/handlers/board_plan.rs`, `engine/network-engine/src/rank/types.rs`, `internal/networkengine/engine_client_test.go` (the `_NilCollections` tests)
+**Files:** `engine/network-engine/src/serde_helpers.rs` (`null_as_empty`), `engine/network-engine-worker/src/handlers/commission.rs`, `engine/network-engine-worker/src/handlers/streamline.rs`, `engine/network-engine-worker/src/handlers/board_plan.rs`, `engine/network-engine/src/rank/types.rs`, `internal/networkengine/engine_client_test.go` (the `_NilCollections` tests), `engine/network-engine/src/serde_helpers.rs` (`null_as_empty_unique_uuid_keys`)
 
 **Problem:** A nil Go map or slice marshals to JSON `null`, not `{}` or `[]`. On the Rust side `#[serde(default)]` covers an *absent* key; it does not cover a key present with a null value. So a caller that leaves a collection unset sends the one shape neither plain serde path accepts, and the whole request dies with `INVALID_PARAMS`.
 
@@ -629,6 +629,8 @@ Widening `snapshots: null` to empty does not open a silent-zero path of its own.
 Those per-source checks reject volume naming a source with no snapshot. `walk::validate_source` does this for the level-based walks. `binary.rs` does it for pairing. It resolves the owner first and reports that UUID instead. Streamline runs the same rejection a second time, over all volume, before any stream is walked. Its per-stream filter would otherwise drop a source no walk reaches.
 
 HEU-632 tracks two fields that still refuse null. One is `history`'s inner per-period map. A null there has no defined meaning. Absent-key and `Some(None)` are the two documented states. The other is `cycle_events[].new_boards`.
+
+A map keyed by user ID has one more hazard. Two keys can name one UUID, repeated or spelled in another case, and a derived map keeps the last of them. `null_as_empty_unique_uuid_keys` reads null the same way as `null_as_empty` and refuses that second key. `distributors` on `board_calculate_commissions` uses it (MLM-1271).
 
 Cross-reference UC-NET-007, the other `deserialize_with` serde-edge entry, and `docs/development/network-engine.md` for the fuller treatment including the Go-side wire assertions.
 
@@ -2114,11 +2116,11 @@ mlmforge links history --plan-structure-id "$STRUCTURE"
 ### UC-NET-058: Paying a board plan from its saved cycles
 
 **Added:** Unreleased (MLM-1235)
-**Files:** `internal/networkengine/board_writer.go`, `internal/networkengine/wire_types.go`, `internal/period/period.go`
+**Files:** `internal/networkengine/board_writer.go`, `internal/networkengine/wire_types.go`, `internal/period/period.go`, `engine/network-engine/src/commission/board_plan.rs`
 
 **Problem:** A board plan pays for each cycle. A run has to pay every cycle of its period once, at the rates of the right plan structure.
 
-**Solution:** `BoardWriter.SavedCycles` returns the cycles a board plan saved in a period. `CalculateBoardCommissions` pays them at the rates of one plan structure. Each cycle names the board plan it came from. The worker refuses the whole request when one came from another.
+**Solution:** `BoardWriter.SavedCycles` returns the cycles a board plan saved in a period. `CalculateBoardCommissions` pays them at the rates of one plan structure. Each cycle names the board plan it came from. The worker refuses the whole request when one came from another. The worker applies the plan's commission eligibility rules to each cycled member. A member who fails one is paid 0, and the earning's `FailedEligibilityRules` names the rules.
 
 **Usage:**
 ```go
@@ -2132,8 +2134,12 @@ cycles, err := boards.SavedCycles(ctx, saved.SavedID.String(), start, end) // bo
 if err != nil {
 	return err
 }
+inputs, err := provider.InputsFor(ctx, periods.Label(asOf)) // provider is the run's PeriodInputProvider
+if err != nil {
+	return err
+}
 result, err := client.CalculateBoardCommissions(ctx, structures.Resolved(), salesBoardID,
-	networkengine.CalculateBoardCommissionsRequest{CycleEvents: cycles})
+	networkengine.CalculateBoardCommissionsRequest{CycleEvents: cycles, Distributors: inputs.Distributors})
 if err != nil {
 	return err
 }
@@ -2143,8 +2149,10 @@ return savePay(result) // the caller's own step
 **Notes:**
 - `SavedCycles` refuses a period that has not ended, with the code `period_not_ended`. It does not wait for the payout lag.
 - Take the board plan's ID from the run's set, as above. With another board plan's ID, the cycles can come back empty. The worker then pays nobody and reports no error.
-- Send all of a period's cycles in one request. Leave `PeriodCycleCounts` empty. `max_cycles_per_period` counts the cycles in the request. Two requests can pay a member past it, with no error.
-- The worker does not check eligibility for a cycle. A member who fails the plan's eligibility rules is still paid. MLM-1271 has that.
+- Send all of a period's cycles in one request per plan structure. Leave `PeriodCycleCounts` empty. `max_cycles_per_period` counts the cycles in the request. Two requests can pay a member past it, with no error.
+- Send the `Distributors` of the run's own period, the one the cycles were saved in. (MLM-1271)
+- Give every cycled member an entry, including one who later left the board or the company. A missing member refuses the whole request with `CALCULATION_ERROR`.
+- An ineligible cycle still counts toward `max_cycles_per_period`, and the board still splits.
 - `SavedCycles` refuses a board plan whose stored rows are not level with its events. Call `BoardWriter.Load`, then read again. When `Load` returns a `*RejectionPendingError`, call `Reject` first.
 - A `CycleOne` that is sent again saves an extra cycle. `SavedCycles` returns it like any other, and a request ID does not stop it. MLM-1326 has to decide what happens then, before anything pays people from these cycles.
 - When two plan structures link to one board plan, pay each of them with the same cycles.

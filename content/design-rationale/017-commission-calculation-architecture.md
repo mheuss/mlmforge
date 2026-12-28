@@ -28,7 +28,7 @@ Two do not, because they carry state a flat list cannot hold.
 |------------|---------|
 | unilevel, matrix, stairstep, generation, streamline | `Result<CommissionCalculationResult, CalculationError>`, which is `earnings: Vec<CommissionEarning>` plus `walks` and `plan` |
 | `calculate_binary_pairing` | `Result<BinaryCalculationResult, CalculationError>`, which is `earnings: Vec<BinaryCommissionEarning>` plus `carry_forward` |
-| `calculate_board_commissions` | `BoardCommissionResult`, which is `earnings: Vec<BoardCycleEarning>` plus `updated_cycle_counts`. Not a `Result`, because it cannot fail |
+| `calculate_board_commissions` | `Result<BoardCommissionResult, CalculationError>`, which is `earnings: Vec<BoardCycleEarning>` plus `updated_cycle_counts`. It refuses a negative personal volume and a cycled member with no facts (MLM-1271) |
 
 Binary has to return post-payout leg volumes for every distributor, earners and non-earners alike, or the next period cannot resume. Board plan has to return updated cycle counts for the same reason. Both are period state, not earnings. Decision [022](022-shared-commission-walk.md) treats the same split as one reason binary stays out of the shared walk. The flat-list rule below is about the earnings themselves, and it holds inside all three shapes.
 

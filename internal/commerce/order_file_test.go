@@ -243,7 +243,7 @@ func TestOrderFile_RefusesAValueOfTheWrongKind(t *testing.T) {
 	}
 }
 
-func TestOrderFile_RefusesAPaymentTimeWithNoOffset(t *testing.T) {
+func TestOrderFile_RefusesAPaymentTimeThatIsNotRFC3339(t *testing.T) {
 	for text, want := range map[string]time.Time{
 		"2026-12-01T14:03:00Z":        time.Date(2026, 12, 1, 14, 3, 0, 0, time.UTC),
 		"2026-12-01T14:03:00-06:00":   time.Date(2026, 12, 1, 20, 3, 0, 0, time.UTC),
@@ -254,10 +254,36 @@ func TestOrderFile_RefusesAPaymentTimeWithNoOffset(t *testing.T) {
 		assert.Empty(t, next.Problem)
 		assert.True(t, want.Equal(next.Order.CompletedAt), "%s was read as %s", text, next.Order.CompletedAt)
 	}
-	for _, text := range []string{"2026-12-01T14:03:00", "2026-12-01 14:03:00Z", "2026-12-01", "", "2026-13-01T00:00:00Z", "12/01/2026"} {
+	for _, text := range []string{
+		"2026-12-01T14:03:00", "2026-12-01 14:03:00Z", "2026-12-01", "", "2026-13-01T00:00:00Z", "12/01/2026",
+		"2026-12-01T14:03:00+24:00", "2026-12-01T14:03:00+05:60", "2026-12-01T4:03:00Z", "2026-12-01T14:03:00,5Z",
+	} {
 		assert.Equal(t, `paid_at "`+text+`" is not a time such as 2026-12-01T14:03:00Z or 2026-12-01T14:03:00-07:00`,
 			problemOf(t, fileLine("A-1", map[string]string{"paid_at": strconv.Quote(text)})))
 	}
+}
+
+func TestOrderFile_CutsALongValueInAReason(t *testing.T) {
+	long, cut := strings.Repeat("é", 300), strings.Repeat("é", 200)
+	quantity := func(value string) string {
+		return jsonObject(orderKeys("A-1", jsonObject(itemKeys("p1", value, "1", "1"))))
+	}
+	for says, line := range map[string]string{
+		`the line has the unknown key "` + cut + `"`:                                                    jsonObject(append(orderKeys("A-1"), jsonKey{long, "1"})),
+		`the line has the key "` + cut + `" more than once`:                                             fileLine("A-1", map[string]string{"shop_id": `{"` + long + `":1,"` + long + `":1}`}),
+		`paid_at "` + cut + `" is not a time such as 2026-12-01T14:03:00Z or 2026-12-01T14:03:00-07:00`: fileLine("A-1", map[string]string{"paid_at": strconv.Quote(long)}),
+		"item 1 quantity " + strings.Repeat("9", 200) + " is too large":                                 quantity(strings.Repeat("9", 300)),
+		"item 1 quantity 1." + strings.Repeat("0", 198) + " is not a whole number":                      quantity("1." + strings.Repeat("0", 300)),
+	} {
+		assert.Equal(t, says, problemOf(t, line))
+	}
+}
+
+func TestOrderFile_ListsAHundredAbsentKeysAtMost(t *testing.T) {
+	problem := problemOf(t, fileLine("A-1", map[string]string{"items": "[{}" + strings.Repeat(",{}", 200) + "]"}))
+
+	assert.Equal(t, 100, strings.Count(problem, " is missing"), "keys listed")
+	assert.True(t, strings.HasSuffix(problem, ", item 25 unit_cv is missing"), problem)
 }
 
 func TestOrderFile_RefusesALineThatIsNotOneObject(t *testing.T) {

@@ -226,10 +226,16 @@ func objectAt(at jsontext.Pointer, what string) string {
 	return what
 }
 
-// absentKeys holds what is wrong with each key that is missing or null.
+// maxAbsentKeys is how many absent keys a reason names.
+const maxAbsentKeys = 100
+
+// absentKeys holds what is wrong with the first keys that are missing or null.
 type absentKeys []string
 
 func (a *absentKeys) check(key string, value jsontext.Value) {
+	if len(*a) >= maxAbsentKeys {
+		return
+	}
 	switch value.Kind() {
 	case jsontext.KindInvalid:
 		*a = append(*a, key+" is missing")
@@ -302,7 +308,7 @@ func (f *fileValues) wholeNumber(key string, value jsontext.Value) int {
 func (f *fileValues) time(key string, value jsontext.Value) time.Time {
 	text := f.text(key, value)
 	var at time.Time
-	if err := at.UnmarshalText([]byte(text)); err != nil {
+	if err := json.Unmarshal(value, &at); err != nil {
 		f.fail("%s %.200q is not a time such as 2026-12-01T14:03:00Z or 2026-12-01T14:03:00-07:00", key, text)
 	}
 	return at

@@ -657,7 +657,7 @@ func (o persistenceOption) apply(c *evaluateRanksConfig) {
 // The caller's contract:
 //   - Send the Distributors of the run's own period, the one the cycles were saved in.
 //   - Give every cycled member an entry, including a member who later left the board or the company.
-//   - Send all of a period's cycles in one request.
+//   - Send all of a period's cycles in one request per plan structure.
 func (c *EngineClient) CalculateBoardCommissions(ctx context.Context, structures ResolvedStructures, id config.PlanStructureID,
 	req CalculateBoardCommissionsRequest) (*BoardCommissionResultDTO, error) {
 	const op = "board_calculate_commissions"

@@ -3,7 +3,6 @@ package networkengine
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -265,7 +264,7 @@ type BoardCycleEarningDTO struct {
 	DollarAmount dec.Amount `json:"dollar_amount"`
 	CycleNumber  uint32     `json:"cycle_number"`
 	Capped       bool       `json:"capped"`
-	// FailedEligibilityRules lists the rules the earner failed, in rule order.
+	// FailedEligibilityRules lists the rules the earner failed.
 	// Empty means eligible (MLM-1271).
 	FailedEligibilityRules []EligibilityRule `json:"failed_eligibility_rules"`
 }
@@ -281,7 +280,7 @@ func (e *BoardCycleEarningDTO) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if sent.FailedEligibilityRules == nil {
-		return errors.New("board cycle earning has no failed_eligibility_rules")
+		return fmt.Errorf("board cycle earning for %s has no failed_eligibility_rules", sent.EarnerID)
 	}
 	*e = BoardCycleEarningDTO(sent.plain)
 	e.FailedEligibilityRules = *sent.FailedEligibilityRules

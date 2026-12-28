@@ -2237,8 +2237,8 @@ func TestEngineClient_CalculateBoardCommissions_MockParams(t *testing.T) {
 func TestEngineClient_CalculateBoardCommissions_RefusesAnEarningWithoutItsFailedRules(t *testing.T) {
 	const earning = `"earner_id":"00000000-0000-0000-0000-000000000001","board_id":"board-001","dollar_amount":0,"cycle_number":1,"capped":false`
 	for name, tc := range map[string]struct{ rules, want string }{
-		"absent":  {``, "board cycle earning has no failed_eligibility_rules"},
-		"null":    {`,"failed_eligibility_rules":null`, "board cycle earning has no failed_eligibility_rules"},
+		"absent":  {``, "board cycle earning for 00000000-0000-0000-0000-000000000001 has no failed_eligibility_rules"},
+		"null":    {`,"failed_eligibility_rules":null`, "board cycle earning for 00000000-0000-0000-0000-000000000001 has no failed_eligibility_rules"},
 		"unknown": {`,"failed_eligibility_rules":["min_rank"]`, `eligibility rule is "min_rank"`},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -123,7 +123,7 @@ type boardCycleDetail struct {
 	// int64, not int: int is 32 bits on some targets and this holds a u32.
 	CycleNumber int64 `json:"cycle_number"`
 	Capped      bool  `json:"capped"`
-	// Always written, as [] when the earner was eligible. Never null.
+	// Always written, as [] when the earner was eligible.
 	FailedEligibilityRules []EligibilityRule `json:"failed_eligibility_rules"`
 }
 

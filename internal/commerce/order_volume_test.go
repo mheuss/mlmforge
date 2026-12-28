@@ -200,7 +200,9 @@ func TestPostgresOrders_VolumeAddsUpTheSameNumberFromTwoShops(t *testing.T) {
 
 func TestPostgresOrders_VolumeIsExactForTheLargestOrder(t *testing.T) {
 	s, _ := newTestOrders(t)
-	mustSave(t, s, orderAtTheLimits())
+	o := orderAtTheLimits()
+	o.CompletedAt = december
+	mustSave(t, s, o)
 
 	volumes := mustVolume(t, s)
 

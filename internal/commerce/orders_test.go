@@ -39,6 +39,7 @@ func orderAtTheLimits() OrderCompleted {
 	largest := dec.MustParse("999999999999999.9999999999")
 	o := testOrder(strings.Repeat("é", 100))
 	o.ShopID, o.MarketID, o.Total = strings.Repeat("ü", 100), strings.Repeat("m", 200), largest
+	o.CompletedAt = time.Date(9999, 12, 31, 23, 59, 59, 999_999_000, time.UTC)
 	o.Items[0].ProductID = strings.Repeat("p", 200)
 	o.Items[0].Quantity, o.Items[0].Price, o.Items[0].CVPoints = math.MaxInt32, largest, largest
 	return o
@@ -134,6 +135,12 @@ func brokenOrders() []brokenOrder {
 		{"total with 11 places", func(o *OrderCompleted) { o.Total = dec.MustParse("1.00000000000") }, "Total 1.00000000000 has 11 decimal places; the limit is 10"},
 		{"no lines", func(o *OrderCompleted) { o.Items = nil }, "the order has no Items"},
 		{"no payment time", func(o *OrderCompleted) { o.CompletedAt = time.Time{} }, "CompletedAt is not set"},
+		{"payment in the year 10000 in UTC", func(o *OrderCompleted) {
+			o.CompletedAt = time.Date(9999, 12, 31, 23, 0, 0, 0, time.FixedZone("UTC-5", -5*60*60))
+		}, "CompletedAt is in the year 10000 in UTC; the year has to be from 1 to 9999"},
+		{"payment in the year 0 in UTC", func(o *OrderCompleted) {
+			o.CompletedAt = time.Date(1, 1, 1, 0, 0, 0, 0, time.FixedZone("UTC+5", 5*60*60))
+		}, "CompletedAt is in the year 0 in UTC; the year has to be from 1 to 9999"},
 		{"no product", func(o *OrderCompleted) { o.Items[1].ProductID = "" }, "line 2: ProductID is empty"},
 		{"long product", func(o *OrderCompleted) { o.Items[1].ProductID = long }, "line 2: ProductID \"xxxxxxxxxxxxxxxxxxxx\"... is 201 bytes long; the limit is 200"},
 		{"space after product", func(o *OrderCompleted) { o.Items[1].ProductID = "p2 " }, `line 2: ProductID "p2 " starts or ends with a space`},

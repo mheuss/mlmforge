@@ -99,6 +99,9 @@ func prepareOrder(o OrderCompleted) (OrderCompleted, error) {
 	if o.CompletedAt.IsZero() {
 		return OrderCompleted{}, errors.New("CompletedAt is not set")
 	}
+	if year := o.CompletedAt.Year(); year < 1 || year > 9999 {
+		return OrderCompleted{}, fmt.Errorf("CompletedAt is in the year %d in UTC; the year has to be from 1 to 9999", year)
+	}
 	return o, nil
 }
 

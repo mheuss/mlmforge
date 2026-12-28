@@ -89,7 +89,7 @@ func newRootCmd() *cobra.Command {
 
 	root.AddCommand(newMigrateCmd())
 	root.AddCommand(newTreeCmd())
-	root.AddCommand(newEventsCmd(), newCasesCmd(), newLinksCmd())
+	root.AddCommand(newEventsCmd(), newCasesCmd(), newLinksCmd(), newOrdersCmd())
 	// The guard covers only commands that exist when it runs.
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()

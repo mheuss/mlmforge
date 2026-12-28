@@ -79,7 +79,7 @@ The mode picks a board for a returning member. It also picks one for a new membe
 
 **Bottom:** The person goes to the oldest board with an open position. Older boards fill first.
 
-**Sponsor Board:** The person goes to the board of the nearest person above them in the sponsor tree who is on one. When that board is full, they go to the oldest board with an open position. The same happens when nobody above them is on a board.
+**Sponsor Board:** The person goes to the board of the nearest person above them who is on one. A new member's search starts at their sponsor in the sponsor tree. Anyone already in the board plan starts at the sponsor recorded when they joined it. The search then climbs the sponsor tree. When that board is full, they go to the oldest board with an open position. The same happens when nobody above them is on a board.
 
 ## Stall Detection
 

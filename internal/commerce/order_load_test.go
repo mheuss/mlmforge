@@ -272,7 +272,6 @@ func TestOrderLoader_AReasonStaysShortAndOnOneLine(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, refused, 1)
 	assert.True(t, strings.HasPrefix(refused[0], `1: order "1" from shop "web": the database refused it:\nline\x1b[2J éé`), refused[0])
-	// The cut adds 3 dots.
 	assert.Len(t, []rune(strings.TrimPrefix(refused[0], "1: ")), maxReasonRunes+3)
 
 	_, refused, err = loadFrom(t.Context(), &fakeOrders{}, false, strings.NewReader(fileLine("1", map[string]string{"distributor_id": strconv.Quote(long)})))

@@ -134,8 +134,8 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - It exits 1 when it refused an order. A refused order does not stop a load.
     - It exits 1 when it stopped early, at a database failure, a signal or a file it can't read. A load has then saved the orders before that point. After a failed save, the order in hand may or may not be saved. Load the same file again.
     - It exits 1 when it could not start, such as when the file is missing or the database can't be reached.
-    - During the load, the first SIGINT or SIGTERM finishes the order in hand, and the counts are printed. A signal sent after the notice ends the process with no counts.
-    - It exits by the load alone, even when it then fails to print. A closed output pipe can end it after some orders are saved. A shell then reports 141.
+    - During the load, the first SIGINT or SIGTERM prints a stopping notice on stderr and finishes the order in hand. The counts are then printed. A signal sent after the notice ends the process with no counts.
+    - Its exit code depends only on the load, even when it then fails to print. A closed output pipe can end it after some orders are saved. A shell then reports 141.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.
 

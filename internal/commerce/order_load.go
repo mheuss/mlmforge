@@ -186,9 +186,9 @@ var fileKeys = map[string]string{
 	"ProductID": "product_id", "Quantity": "quantity", "Price": "unit_price", "CVPoints": "unit_cv",
 }
 
-// fileKey returns the file's name for a field. The second line of an order is
-// "item 2", because a line of the file is something else.
+// fileKey returns the file's name for a field.
 func fileKey(field string) string {
+	// A line of an order is called an item, because "line" means a line of the file.
 	if line, ok := strings.CutPrefix(field, "line "); ok {
 		number, name, _ := strings.Cut(line, " ")
 		return "item " + number + " " + fileKey(name)

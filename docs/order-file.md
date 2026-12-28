@@ -2,16 +2,16 @@
 
 `mlmforge orders load` reads this file and saves the orders in it. This guide is for the person who writes the script that makes the file from a shop's data.
 
-**Load no real orders until MLM-1380 is settled.** An order that was saved with a mistake can't be corrected or removed yet. MLM-1380 is the ticket for that. The command does not stop you, so ask whoever runs MLMForge at your company first.
+**Load no real orders until MLM-1380 is settled.** An order that was saved with a mistake can't be corrected or removed yet. MLM-1380 is the ticket for that. The command does not stop you. Ask whoever runs MLMForge at your company first.
 
 ## Which orders belong in the file
 
-- Only orders whose payment succeeded. Leave out an order that is unpaid or was canceled before it was paid. Nothing in the file marks one, so it would be saved as paid.
-- An order that was paid and refunded later stays in the file as it was. A refund can't be loaded yet, so the order counts in full.
+- Only orders whose payment succeeded. Leave out an order that is unpaid or was canceled before it was paid. Nothing in the file marks one. It would be saved as paid.
+- An order that was paid and refunded later stays in the file as it was. A refund can't be loaded yet. The order counts in full.
 
 ## What to get right first
 
-These mistakes are easy to make, and they are saved with no error.
+These mistakes are easy to make. They are saved with no error.
 
 - **Always spell a shop the same way, capitals included.** `web` and `Web` are two shops. If the name changes, an order sent again is saved again and counts twice.
 - **Give an order the same `order_id` in every file.** An order that comes back with a new ID is saved again and counts twice.
@@ -61,7 +61,7 @@ Each item has these keys and no others.
 - An ID is text, also when it is a number: `"1001"`, not `1001`. It is not empty, has at most 200 bytes and does not start or end with a space.
 - `order_type` is written in small letters and `currency` in capitals.
 - `customer_id` can't be the same as `distributor_id`.
-- **Write an order's items in the same order every time.** The same items in another order are other content, so an order that is already saved is refused.
+- **Write an order's items in the same order every time.** The same items in another order are other content. An order that is already saved is then refused.
 - `paid_at` can't be more than 5 minutes ahead of the clock of the computer that loads the file.
 - A line has at most 1,048,576 bytes.
 - Blank lines are skipped. They still count in line numbers.
@@ -100,7 +100,7 @@ Error: 2 of 120 orders refused
 Check four things.
 
 - Compare `orders read` with the number of orders your script wrote. A file that was cut off at the end of a line has no other sign.
-- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way. The first 20 shops are listed. `other shops` counts the orders of the rest together. Refused orders are left out, so a shop whose orders were all refused is not listed.
+- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way. The first 20 shops are listed. `other shops` counts the orders of the rest together. Refused orders are left out. A shop whose orders were all refused is not listed.
 - Compare the two payment times with the period you meant to load. They are in UTC.
 - Read each refused order. The first 100 are listed.
 

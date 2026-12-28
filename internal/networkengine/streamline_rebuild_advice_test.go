@@ -21,6 +21,13 @@ func (noLastEvent) ReadLastEvent(context.Context, string) (*platform.Event, erro
 	return nil, errStopped
 }
 
+// noVersion fails every read of a projected version on its own.
+type noVersion struct{ StreamlineStore }
+
+func (noVersion) ProjectedVersion(context.Context, string) (int64, bool, error) {
+	return 0, false, errStopped
+}
+
 func TestStreamlineWriter_NamesTheRebuildOnlyWhereItCanHelp(t *testing.T) {
 	refused := changeOf(StreamStep{Kind: StreamStepLeave, UserID: testUserUUID(9)})
 	bad := func(t *testing.T, env *streamlineEnv) platform.Event {
@@ -67,6 +74,10 @@ func TestStreamlineWriter_NamesTheRebuildOnlyWhereItCanHelp(t *testing.T) {
 		"a seat in a closed stream and an unread last event": {func(t *testing.T, env *streamlineEnv) {
 			env.exec(t, `UPDATE streamline_streams SET closed_version = 10 WHERE stream_id = 1`)
 			env.eventStore = noLastEvent{env.eventStore}
+		}, "and no open stream has that ID", false},
+		"a seat in a closed stream and an unread version": {func(t *testing.T, env *streamlineEnv) {
+			env.exec(t, `UPDATE streamline_streams SET closed_version = 10 WHERE stream_id = 1`)
+			env.store = noVersion{env.store}
 		}, "and no open stream has that ID", false},
 		"a member with no seat and an unread last event": {func(t *testing.T, env *streamlineEnv) {
 			env.exec(t, `UPDATE streamline_seats SET left_version = 10 WHERE user_id = $1 AND left_version IS NULL`, testUserUUID(4))

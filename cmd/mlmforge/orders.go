@@ -60,6 +60,7 @@ func newOrdersLoadCmd(dbURL *string) *cobra.Command {
 			"In each case, load the same file again.\n\n" +
 			sessionTimeoutsHelp +
 			"Exits 0 when it read the whole file and refused no order. Exits 1 when it refused an order, stopped early or could not start. " +
+			"With a pipe in place of a regular file, a load that is stopped can exit 0 before the whole file was read. " +
 			"If the command's output pipe is closed, a signal can end the command after some orders are saved.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,

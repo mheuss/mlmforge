@@ -92,6 +92,17 @@ recorded: `+at(2)+`, by admin `+otherAdmin+` (unverified), reason "moved"
 `, run("timezone", "show"))
 }
 
+func TestTimezoneSet_SucceedsWhenItsOutputCannotBeWritten(t *testing.T) {
+	store := newTimezoneEnv(t)
+	root := newRootCmd()
+	root.SetOut(closedOutput{})
+	root.SetArgs(append(timezoneArgs(nil), "--db-url", pgContainer.DSN))
+
+	require.NoError(t, root.Execute())
+
+	assert.Len(t, timeZones(t, store), 1)
+}
+
 func TestTimezoneSet_ARefusalSavesNothing(t *testing.T) {
 	store := newTimezoneEnv(t)
 	refuse := func(set map[string]string, want string) {

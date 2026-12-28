@@ -50,8 +50,9 @@ func newTimezoneSetCmd(dbURL *string) *cobra.Command {
 			"The command refuses a date that would begin in the new zone before the day before it begins.\n\n" +
 			"To replace a change that has not applied yet, set another one from the same date or an earlier one. " +
 			"To cancel it, set the zone that applies on the day before that change, from the date of that change. " +
-			"A new change also replaces every other pending change that starts on or after its date. " +
 			"Both need that date to be at least two days away.\n\n" +
+			"A new change also replaces every other pending change that starts on or after its date. " +
+			"A replaced change stays replaced. Set it again if you still need it.\n\n" +
 			"If the last recorded change already has this zone and date, the command saves nothing and says so.\n\n" +
 			sessionTimeoutsHelp +
 			"Exits 0 when it recorded the change or the change was already there. Exits 1 on any failure. " +

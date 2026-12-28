@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,6 +92,25 @@ func TestTimeZoneSetText_SaysWhetherTheDateHasBegun(t *testing.T) {
 	}
 }
 
+func TestTimeZoneText_ALineBreakInARecordAddsNoLine(t *testing.T) {
+	record := platform.TimeZoneRecord{ID: 1, Change: period.ZoneChange{Zone: "UTC\nstate: zone"}, Reason: "launch\nstate: reason"}
+	zones, err := period.NewZones([]period.ZoneChange{{Zone: "UTC"}})
+	require.NoError(t, err)
+	var shown strings.Builder
+	require.NoError(t, printTimeZones(&shown, []platform.TimeZoneRecord{record}))
+	record.Change.Zone = "UTC"
+	replaced := platform.TimeZoneRecord{Change: period.ZoneChange{Zone: "UTC\nstate: replaced"}}
+
+	set := timeZoneSetText(platform.TimeZoneResult{Record: record, Replaced: []platform.TimeZoneRecord{replaced}, Zones: zones})
+
+	for _, text := range []string{shown.String(), set} {
+		assert.NotContains(t, text, "\nstate:")
+		assert.Contains(t, text, `reason "launch\nstate: reason"`)
+	}
+	assert.Contains(t, shown.String(), `zone: "UTC\nstate: zone"`)
+	assert.Contains(t, set, `replaced before it applied: "UTC\nstate: replaced"`)
+}
+
 func TestTimezoneSetHelp_StatesTheLimits(t *testing.T) {
 	stdout, _, err := executeRootCaptured("timezone", "set", "--help")
 	require.NoError(t, err)
@@ -104,6 +124,7 @@ func TestTimezoneSetHelp_StatesTheLimits(t *testing.T) {
 		"Rolling back migration 000024 deletes the history, and past periods can then move.",
 		"To cancel it, set the zone that applies on the day before that change, from the date of that change.",
 		"A new change also replaces every other pending change that starts on or after its date.",
+		"A replaced change stays replaced. Set it again if you still need it.",
 	} {
 		assert.Contains(t, stdout, limit)
 	}

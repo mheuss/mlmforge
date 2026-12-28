@@ -66,7 +66,7 @@ func newStreamlineShowCmd(resolve flagResolver, open streamlineOpener) *cobra.Co
 	return cmd
 }
 
-// streamlineHead is the start of what show prints.
+// streamlineHead returns the lines that name a streamline and the version read.
 func streamlineHead(s networkengine.StoredStreamline) string {
 	head := fmt.Sprintf("streamline: %s\nstreamline version: %d\n", s.StructureID, s.Versions.Stored)
 	if note := s.Versions.Note(); note != "" {

@@ -64,7 +64,7 @@ func newStreamlineCmdWith(open streamlineOpener, writer streamlineWriterFor) *co
 		Use:   string(streamlineKind),
 		Short: "Saved streamlines and the people in them",
 		Long: "Commands that read and change saved streamlines.\n\n" +
-			"Each session gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.",
+			"Each session in these commands' pool gets its statement_timeout and lock_timeout by the same rules as the tree commands. See mlmforge tree --help.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
@@ -108,7 +108,7 @@ func newStreamlineLoadCmd(resolve flagResolver, open streamlineOpener, writer st
 		Short: "Check a saved streamline, and apply an event its rows are missing",
 		Long: "Builds one streamline in the engine worker from its last snapshot and its saved events, and compares it with the stored rows. " +
 			"When the stored rows are one event behind, it applies that event to them and prints a redelivered line. " +
-			"When the stream ends with a rejection that the stored rows do not hold, it refuses and names streamline reject-event.\n\n" +
+			"When the stream ends with a rejection one or two events past the stored rows, it refuses instead and names streamline reject-event.\n\n" +
 			"It appends nothing. The worker is started and stopped per invocation.\n\n" +
 			"Exits 0 when the load finished, including after a redelivery, with any warnings on stderr. " +
 			"Exits 1 on any failure, including a streamline that does not exist, and stored rows that differ from the events " +

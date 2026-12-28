@@ -2,15 +2,17 @@
 
 `mlmforge orders load` reads this file and saves the orders in it. This guide is for the person who writes the script that makes the file from a shop's data.
 
-**Load no real orders until MLM-1380 is settled.** No command can correct or remove one saved order yet. The command does not stop you.
+**Load no real orders until MLM-1380 is settled.** An order that was saved with a mistake can't be corrected or removed yet. MLM-1380 is the ticket for that. The command does not stop you, so ask whoever runs MLMForge at your company first.
 
-## Three things to get right
+## What to get right first
 
-A mistake in any of these is saved with no error.
+These mistakes are easy to make, and they are saved with no error.
 
 - **Always spell a shop the same way, capitals included.** `web` and `Web` are two shops. If the name changes, an order sent again is saved again and counts twice.
+- **Give an order the same `order_id` in every file.** An order that comes back with a new ID is saved again and counts twice.
 - **Put the distributor in `distributor_id`, not the buyer.** The order counts toward this person's volume. When a customer bought the order, the customer goes in `customer_id`.
 - **Put the time the payment succeeded in `paid_at`, not the time the order shipped.** It decides which period the order counts in.
+- **Give the price and the volume of one unit in `unit_price` and `unit_cv`, not of the whole line.** The volume is multiplied by `quantity`.
 
 ## The format
 
@@ -31,20 +33,28 @@ The file is UTF-8 text in the JSON Lines format. Each line holds one order. This
 | `distributor_id` | UUID of the distributor whose volume the order counts in |
 | `customer_id` | UUID of the customer who bought the order. It is `null` when the distributor bought it |
 | `market_id` | The market the order was sold in |
-| `order_type` | `signup`, `store` or `autoship` |
+| `order_type` | `signup` for the purchase a new distributor joins with, `autoship` for a recurring order, `store` for any other. Some plans count no volume for `signup` orders |
 | `currency` | ISO 4217 code, such as `USD`. It applies to the total and to every item |
 | `total` | What was charged. It can differ from the sum of the items, because of shipping, tax or a discount |
 | `paid_at` | RFC 3339 time with `Z` or an offset |
 | `items` | List with at least one item |
+
+Each item has these keys and no others.
+
+| Key | Value |
+|---|---|
 | `product_id` | The product |
-| `quantity` | Whole number of units, with no decimal point |
+| `quantity` | Whole number of units, at least 1, with no decimal point |
 | `unit_price` | Price of one unit |
 | `unit_cv` | Commissionable volume of one unit |
 
 - Every key is required. Only `customer_id` can be `null`.
-- A key that is not in the table is refused. So is a key in other capitals and a key that appears twice.
-- An amount is a bare number, such as `71.42`. Text such as `"71.42"` is refused. An amount has at most 10 decimal places, is not negative and is below 10^15.
-- A text value has at most 200 bytes and does not start or end with a space.
+- A key that is not in the tables is refused. So is a key in other capitals and a key that appears twice.
+- An amount is a bare number, such as `71.42`. Text such as `"71.42"` is refused. An amount has at most 10 decimal places, zeros at the end included. It is not negative and is below 10^15.
+- An ID is text, also when it is a number: `"1001"`, not `1001`. It is not empty, has at most 200 bytes and does not start or end with a space.
+- `order_type` is written in small letters and `currency` in capitals.
+- `customer_id` can't be the same as `distributor_id`.
+- **Write an order's items in the same order every time.** The same items in another order are other content, so an order that is already saved is refused.
 - `paid_at` can't be more than 5 minutes ahead of the clock of the computer that loads the file.
 - A line has at most 1,048,576 bytes.
 - Blank lines are skipped. They still count in line numbers.
@@ -83,7 +93,7 @@ Error: 2 of 120 orders refused
 Check four things.
 
 - Compare `orders read` with the number of orders your script wrote. A file that was cut off at the end of a line has no other sign.
-- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way.
+- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way. The first 20 shops of the file are listed. `other shops` counts the orders of the rest together.
 - Compare the two payment times with the period you meant to load. They are in UTC.
 - Read each refused order. The first 100 are listed.
 
@@ -91,9 +101,9 @@ A dry run does not compare two orders in the same file with each other. It also 
 
 ## After a refusal
 
-The other orders of the file are saved. Correct the refused orders in the script, make the file again and load all of it. An order that is already saved with the same content is counted as already saved. Nothing is counted twice.
+A refused order does not stop a load. The other orders are saved. Correct the refused orders in the script, make the file again and load all of it. An order that is already saved with the same content is counted as already saved. Nothing is counted twice.
 
-An order that is "already saved with other content" can't be corrected by loading it. The saved order stays as it was. MLM-1380 covers corrections.
+An order that is "already saved with other content" can't be corrected by loading it. The saved order stays as it was. First check that your script did not change the order of the items.
 
 ## When a load stops early
 

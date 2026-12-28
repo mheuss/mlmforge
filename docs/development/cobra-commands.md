@@ -131,8 +131,9 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - Each one exits 1 on any other failure.
 12. `orders load` saves the orders of a file (MLM-1372).
     - It exits 0 when it read the whole file and refused no order. A dry run and an empty file count too. An order that was already saved is not a refusal.
-    - It exits 1 when it refused an order. The other orders of the file are saved.
-    - It exits 1 when it stopped early, at a database failure, a signal or a file it can't read. Orders before that point are saved. Load the same file again.
+    - It exits 1 when it refused an order. A refused order does not stop a load.
+    - It exits 1 when it stopped early, at a database failure, a signal or a file it can't read. A load has then saved the orders before that point. After a failed save, the order in hand may or may not be saved. Load the same file again.
+    - It exits 1 when it could not start, such as when the file is missing or the database can't be reached.
     - During the load, the first SIGINT or SIGTERM finishes the order in hand, and the counts are printed. A signal sent after the notice ends the process with no counts.
     - It exits by the load alone, even when it then fails to print. A closed output pipe can end it after some orders are saved. A shell then reports 141.
 

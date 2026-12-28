@@ -281,8 +281,8 @@ func newStreamlineSetAllowanceCmd(resolve flagResolver, open streamlineOpener, w
 			"With any other freeze_on_demotion, a lower total changes nothing.\n\n" +
 			"When nothing has to change, the command appends nothing, says so and exits 0.\n\n" +
 			streamlineAdminHelp + streamlineRerunHelp +
-			"Before you do, check the person with mlmforge streamline show --user-id. " +
-			"A run that had nothing to change does not save its request ID, so running it again can undo a change that was made since. " +
+			"Before you do, check the person's streams, and which are frozen, with mlmforge streamline show. " +
+			"A run that saved no change did not use up its request ID, so running it again can undo a change that was made since. " +
 			streamlineRepeatHelp + streamlineExitHelp,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,

@@ -1536,7 +1536,10 @@ A frozen stream is withheld only from its owner. The owner cannot recruit into i
 - Replay applies the steps. It reads neither the policy nor the request. An old streamline therefore does not change when the rules do.
 - `changed_at` in a `streamline.changed` payload is when the change takes effect. For a join that is its enrollment time. That time can be in the past. The event's own timestamp says when it was saved.
 - A refused join is saved only when its code is `sponsor_not_in_streamline`. It goes on the `streamline_refusal-<id>` stream as a `streamline.join_refused` event. That event's ID is the request ID. A retry with the same ID saves it once.
-- Two different joins can be sent with one request ID, and both can be refused with that code. Only the first refusal is saved. When the saved one names another person or sponsor, or cannot be read, `Join` returns `RefusalNotRecordedError` with `Stored` set. It does not compare the enrollment time. A tree does not make this check (UC-NET-046).
+- Two joins can be sent with one request ID, and both can be refused with that code. Only the first refusal is saved. `Join` then compares the person and the sponsor. It does not compare the stream or the enrollment time.
+    - When the saved refusal is on the same streamline and names another person or sponsor, or cannot be read, `Join` returns `RefusalNotRecordedError` with `Stored` set.
+    - When it is on another streamline, `Stored` is nil. The error then wraps `DuplicateEventIDError`.
+    - A tree does not make this check (UC-NET-046).
 - A `streamline.changed` payload over the event store's size limit is refused before the append. Nothing changes.
 - A step's time must be in the years 0 to 9999. An event with any other step time is refused when it is read. `Reject` can clear it.
 - The engine applies a change before the tables do. The tables then get it on a context that outlives the caller's.
@@ -1559,7 +1562,7 @@ One request ID saves at most one change (MLM-1326). This covers `Create`, `Join`
 The check does not cover these:
 
 - A change saved before the check existed. Its event has a random ID, so a repeat runs again.
-- A request ID that saved no change. The request runs again when it is sent again. Its first try may have been refused, found nothing to change, or failed before it saved. A `SetAllowance` that found nothing to change and is sent again can undo a newer change.
+- A request ID that saved no change. The request runs again when it is sent again. Its first try may have been refused, found nothing to change, or failed before it saved. So a `SetAllowance` that saved no change can undo a newer one when it is sent again.
 - A join that named an enrollment time and is sent again without one. It counts as the same request. The first time stays.
 - A write that loses its lock after it looked for the event and before it plans. Another try can save the request in that gap. The first try can then be refused, for example because the person is already seated. Nothing is saved twice. The same request sent again gets the right answer.
 - A `SetAllowance` that loses its lock in the same gap. When another try saved the total, this one finds nothing to change. It returns `Unchanged` with no error and no `EventID`. The total is as asked. The same request sent again returns the event.

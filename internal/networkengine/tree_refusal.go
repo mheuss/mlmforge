@@ -90,7 +90,7 @@ func (r *refusalRecord) refusalEvent(ctx context.Context, tree string, refusal s
 	return event, err
 }
 
-// checkStored accepts any event that has the request's ID.
+// checkStored accepts every event.
 func (r *refusalRecord) checkStored(platform.Event) error { return nil }
 
 // placedEnrollment returns the sponsor and enrollment time of user's place in tree.

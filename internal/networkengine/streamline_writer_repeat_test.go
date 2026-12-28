@@ -339,6 +339,8 @@ func TestStreamlineWriter_AnotherRefusalWithTheRequestIDIsNotThisOnesRecord(t *t
 			want: []string{", and reading it returned: unmarshal the payload of event ", unknown}},
 		"another streamline in the payload": {payload: refusal(testUserUUID(7)), user: testUserUUID(2), sponsor: absentSponsor,
 			want: []string{" names structure_id ", unknown}},
+		"no person in the payload": {payload: `{"structure_id": "` + historyStructure + `", "sponsor_id": "` + absentSponsor + `"}`,
+			user: testUserUUID(2), sponsor: absentSponsor, want: []string{` has user_id "" and sponsor_id `, unknown}},
 		"another event type": {eventType: "streamline.other", user: testUserUUID(2), sponsor: absentSponsor,
 			want: []string{" has type streamline.other, not streamline.join_refused", unknown}},
 	} {

@@ -116,8 +116,8 @@ type structureKind[S, R any] interface {
 // refusalSource builds the event that records a refusal, and recognizes it.
 type refusalSource interface {
 	refusalEvent(ctx context.Context, id string, refusal storedRefusal) (platform.NewEvent, error)
-	// checkStored returns why stored, which has the refusal event's ID, does not
-	// record this refusal, or nil when it does.
+	// checkStored takes a stored event with the refusal event's ID. It returns nil
+	// when that event records this refusal, and otherwise why it does not.
 	checkStored(stored platform.Event) error
 }
 

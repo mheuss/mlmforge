@@ -113,6 +113,7 @@ func TestStreamlineJoin_ARequestIDWithAnotherRefusalSaysWhatToDo(t *testing.T) {
 
 	_, stderr := cutRequestID(t, r.stderr)
 	assert.Equal(t, 4, exitCode(r.err))
+	require.ErrorIs(t, r.err, taken.Stored)
 	assert.Empty(t, r.stdout)
 	assert.Equal(t, "Error: no such sponsor; event r is another refusal. For a different join, leave out --request-id\n", stderr)
 }
@@ -122,8 +123,8 @@ func TestStreamlineSetAllowance_WarnsNextToTheAdviceToRunAgain(t *testing.T) {
 
 	require.NoError(t, r.err)
 	assert.Contains(t, r.stdout, "run the same command again with --request-id and that ID. "+
-		"Before you do, check the person with mlmforge streamline show --user-id. "+
-		"A run that had nothing to change does not save its request ID, so running it again can undo a change that was made since. ")
+		"Before you do, check the person's streams, and which are frozen, with mlmforge streamline show. "+
+		"A run that saved no change did not use up its request ID, so running it again can undo a change that was made since. ")
 }
 
 func TestReportWrite_AnEndedContextDoesNotDenyASavedEvent(t *testing.T) {

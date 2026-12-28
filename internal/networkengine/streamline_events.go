@@ -216,8 +216,9 @@ func readStreamlineRejection(ev platform.Event) (StreamlineEventRejectedPayload,
 	return p, err
 }
 
-// readStreamlineJoinRefused decodes a refused join, and refuses an event of
-// another type or one that names another streamline than its stream does.
+// readStreamlineJoinRefused decodes a refused join. It refuses an event of
+// another type, one that names another streamline than its stream does, and one
+// with no person or no sponsor.
 func readStreamlineJoinRefused(ev platform.Event) (StreamlineJoinRefusedPayload, error) {
 	var p StreamlineJoinRefusedPayload
 	if ev.Type != EventTypeStreamlineJoinRefused {
@@ -228,6 +229,9 @@ func readStreamlineJoinRefused(ev platform.Event) (StreamlineJoinRefusedPayload,
 	}
 	if StreamlineRefusalStreamName(p.StructureID) != ev.Stream {
 		return p, fmt.Errorf("event %s (%s) in stream %s names structure_id %q", ev.ID, ev.Type, ev.Stream, p.StructureID)
+	}
+	if p.UserID == "" || p.SponsorID == "" {
+		return p, fmt.Errorf("event %s (%s) has user_id %q and sponsor_id %q", ev.ID, ev.Type, p.UserID, p.SponsorID)
 	}
 	return p, nil
 }

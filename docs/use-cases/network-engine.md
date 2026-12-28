@@ -2012,6 +2012,10 @@ if result.ReleaseErr != nil {
 }
 var unrecorded *networkengine.RefusalNotRecordedError
 if errors.As(err, &unrecorded) {
+	var taken *platform.DuplicateEventIDError
+	if errors.As(err, &taken) && unrecorded.ReadErr == nil {
+		return askWithNewID(err) // another event has the request ID
+	}
 	return retryLater(actor.RequestID, err) // refused, and the refusal was not confirmed as stored
 }
 var refused *networkengine.RefusedError
@@ -2033,7 +2037,7 @@ if result.ProjectionErr != nil {
 - An `AppendOutcomeUnknownError` means the event may have been saved. It names the stream, the version and the event ID. Send the same request again with the same request ID. For `Reject`, call it again with the same `EventID`.
 - A `ProjectionErr` does not undo the save. The next write or load tries the event again. So does the same request sent again.
 - A repeat does not undo a newer change. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again leaves the total at 1.
-- **Read the person's streams before you send a `SetAllowance` again.** One that found nothing to change saved no request ID. Sending it again can undo a newer change.
+- **Read the person's streams before you send a `SetAllowance` again.** One that saved no change did not use up its request ID. Sending it again can undo a newer change.
 - Use one request ID for one request. The code is `request_id_reused` when the ID already saved something else. That first change stays saved. The code is `request_rejected` when `Reject` cleared the request's event. In both cases this request's change does not stand. Send the request with a new request ID if you still want it.
 - Some errors say that the event was saved and that whether it was rejected is unknown. Send the same request again with the same request ID.
 - A write can return no error although its event is rejected a moment later. That takes a writer that lost its lock. The same request sent again is refused with `request_rejected`.
@@ -2041,7 +2045,7 @@ if result.ProjectionErr != nil {
 - `Create`, `Join`, `Remove` and `SetAllowance` always refuse a version 5 UUID as a request ID. The `EventID` of a change they saved is one. The code is `invalid_request`, unless the call is refused for something else first, such as `streamline_not_found`.
 - After a `ProjectionErr` from `Reject`, call `Reject` again with the same `EventID`. Writes and loads refuse with `RejectionPendingError` until then.
 - Check for `RefusalNotRecordedError` before `RefusedError`. A `RefusalNotRecordedError` also matches `*RefusedError`.
-- Suppose a refused join was saved, and a different join uses its request ID and is refused with the same code. That join returns `RefusalNotRecordedError`, and its refusal is not saved. Send it with a new request ID.
+- Suppose a refused join was saved. A join of another person, or with another sponsor, then uses its request ID and is refused with the same code. That join returns `RefusalNotRecordedError`, and its refusal is not saved. Send it with a new request ID.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total. A repeat of it runs again.
 - A structure ID is a UUID that no tree or board plan uses. `Create` refuses the ID of either. The tree's `AddRoot` and the board plan's `Create` refuse a streamline's. The code is `structure_id_in_use`. Two creates at the same moment cannot both save an ID.
 - `Remove` and `Reject` need a reason. So does a join that names its enrollment time.
@@ -2209,8 +2213,8 @@ mlmforge streamline reject-event --streamline-id "$STREAMLINE" --event-id "$EVEN
 **Notes:**
 - **To run a change again after a failure, pass the first run's request ID in `--request-id`.** Each command that appends prints that ID on stderr. Without it, a second run asks for a new change.
 - A second run with the same ID saves nothing when the first one saved the change. It prints the first run's event. A `join` also prints the saved enrollment time. The second run is refused if the first run's event was rejected. The change then needs a new request ID.
-- **Before you run `set-allowance` again, check the person with `show --user-id`.** A run that had nothing to change saves no request ID. Running it again can undo a change that was made since.
-- Use one request ID for one join. A join whose sponsor is not in the streamline is refused, and the refusal is saved under that ID. A different join with that ID can be refused for the same reason. It then exits 4, and its refusal is not saved. Leave out `--request-id` for a different join.
+- **Before you run `set-allowance` again, check the person's streams with `show`.** A run that saved no change did not use up its request ID. Running it again can undo a change that was made since. `show --user-id` does not say which streams are frozen.
+- Use one request ID for one join. A join whose sponsor is not in the streamline is refused, and the refusal is saved under that ID. A join of another person, or with another sponsor, can be refused for the same reason with that ID. It then exits 4, and its refusal is not saved. Leave out `--request-id` for a different join.
 - `reject-event` takes no `--request-id`. Run it again with the same `--event-id`. Once a later change is saved, that run is refused.
 - `create` reads the three settings from the plan structure's `streams` block. It refuses a structure with no such block. A later edit to the plan file does not change a saved streamline.
 - A person who joins an empty streamline names no `--sponsor-id`. Anyone else has to name a person who is in the streamline.

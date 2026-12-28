@@ -1,0 +1,137 @@
+package commerce
+
+import (
+	"math"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/dec"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// testRefund returns a valid refund in stored form, with no distributor and no CV.
+func testRefund(id string) OrderRefunded {
+	return OrderRefunded{
+		RefundID: id, OrderID: "A-1", ShopID: "web", RefundAmount: dec.MustParse("24.99"), Currency: "USD",
+		Items: []RefundItem{
+			{Line: 1, ProductID: "p1", Quantity: 1, Amount: dec.MustParse("19.99"), CVPoints: dec.MustParse("0")},
+			{Line: 2, ProductID: "p2", Quantity: 1, Amount: dec.MustParse("5"), CVPoints: dec.MustParse("0")},
+		},
+		Reason: "damaged", RefundedAt: december.Add(72*time.Hour + 654321*time.Microsecond),
+	}
+}
+
+// brokenRefund is a change that breaks one rule, and what the refusal says.
+type brokenRefund struct {
+	name   string
+	change func(r *OrderRefunded)
+	says   string
+}
+
+// brokenRefunds breaks each rule that can be checked without the order.
+func brokenRefunds() []brokenRefund {
+	long := strings.Repeat("x", 201)
+	return []brokenRefund{
+		{"no refund ID", func(r *OrderRefunded) { r.RefundID = "" }, "RefundID is empty"},
+		{"long refund ID", func(r *OrderRefunded) { r.RefundID = long }, `RefundID "xxxxxxxxxxxxxxxxxxxx"... is 201 bytes long; the limit is 200`},
+		{"no order ID", func(r *OrderRefunded) { r.OrderID = "" }, "OrderID is empty"},
+		{"no shop", func(r *OrderRefunded) { r.ShopID = "" }, "ShopID is empty"},
+		{"distributor is no UUID", func(r *OrderRefunded) { r.UserID = "alice" }, `UserID "alice" is not a UUID`},
+		{"zero distributor", func(r *OrderRefunded) { r.UserID = uuid.Nil.String() }, "UserID is all zeros"},
+		{"negative amount", func(r *OrderRefunded) { r.RefundAmount = dec.MustParse("-0.01") }, "RefundAmount -0.01 is negative"},
+		{"amount with 11 places", func(r *OrderRefunded) { r.RefundAmount = dec.MustParse("1.00000000001") }, "RefundAmount 1.00000000001 has 11 decimal places; the limit is 10"},
+		{"no money and no items", func(r *OrderRefunded) { r.RefundAmount, r.Items = dec.MustParse("0"), nil }, "RefundAmount is 0 and no item has a unit"},
+		{"no money and no units", func(r *OrderRefunded) {
+			r.RefundAmount, r.Items[0].Quantity, r.Items[1].Quantity = dec.MustParse("0"), 0, 0
+		}, "RefundAmount is 0 and no item has a unit"},
+		{"line 0", func(r *OrderRefunded) { r.Items[1].Line = 0 }, "item 2 Line 0 is below 1"},
+		{"a line twice", func(r *OrderRefunded) { r.Items[1].Line = 1 }, "item 2 Line 1 is on an earlier item too"},
+		{"no product", func(r *OrderRefunded) { r.Items[1].ProductID = "" }, "line 2 ProductID is empty"},
+		{"negative quantity", func(r *OrderRefunded) { r.Items[1].Quantity = -1 }, "line 2 Quantity -1 is not from 0 to 2147483647"},
+		{"quantity over the limit", func(r *OrderRefunded) { r.Items[1].Quantity = math.MaxInt32 + 1 }, "line 2 Quantity 2147483648 is not from 0 to 2147483647"},
+		{"negative item amount", func(r *OrderRefunded) { r.Items[1].Amount = dec.MustParse("-1") }, "line 2 Amount -1 is negative"},
+		{"item with no units and no money", func(r *OrderRefunded) { r.Items[1].Quantity, r.Items[1].Amount = 0, dec.MustParse("0") }, "line 2 Quantity is 0 and its Amount is 0"},
+		{"negative CV", func(r *OrderRefunded) { r.Items[1].CVPoints = dec.MustParse("-1") }, "line 2 CVPoints -1 is negative"},
+		{"long reason", func(r *OrderRefunded) { r.Reason = strings.Repeat("é", 501) }, "Reason is 1002 bytes long; the limit is 1000"},
+		{"NUL in reason", func(r *OrderRefunded) { r.Reason = "a\x00b" }, "Reason holds a NUL byte"},
+		{"no time", func(r *OrderRefunded) { r.RefundedAt = time.Time{} }, "RefundedAt is not set"},
+		{"time in the year 10000", func(r *OrderRefunded) { r.RefundedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC) },
+			"RefundedAt is in the year 10000 in UTC; the year has to be from 1 to 9999"},
+	}
+}
+
+// mismatchedRefunds breaks each rule that needs the order.
+func mismatchedRefunds() []brokenRefund {
+	return []brokenRefund{
+		{"another distributor", func(r *OrderRefunded) { r.UserID = bob }, "UserID " + bob + " is not the order's distributor, " + alice},
+		{"another currency", func(r *OrderRefunded) { r.Currency = "CAD" }, `Currency "CAD" is not the order's currency, "USD"`},
+		{"before the payment", func(r *OrderRefunded) { r.RefundedAt = testOrder("A-1").CompletedAt.Add(-time.Microsecond) },
+			"RefundedAt 2026-12-02 12:00:00.123455 +0000 UTC is before the order's payment at 2026-12-02 12:00:00.123456 +0000 UTC"},
+		{"a line the order doesn't have", func(r *OrderRefunded) { r.Items[1].Line = 3 }, "Items name line 3; the order has 2"},
+		{"the product of another line", func(r *OrderRefunded) { r.Items[0].ProductID = "p2" }, `line 1 ProductID "p2" is not the product on that line of the order, "p1"`},
+		{"another CV", func(r *OrderRefunded) { r.Items[0].CVPoints = dec.MustParse("10") }, "line 1 CVPoints 10 is not the CV on that line of the order, 10.1"},
+	}
+}
+
+func TestPrepareRefund_ReturnsTheStoredForm(t *testing.T) {
+	want := testRefund("R-1")
+	want.UserID = alice
+	sent := want
+	sent.UserID, sent.RefundAmount = strings.ToUpper(alice), dec.MustParse("24.990")
+	sent.RefundedAt = want.RefundedAt.Add(999 * time.Nanosecond).In(time.FixedZone("UTC-5", -5*60*60))
+	sent.Items = slices.Clone(want.Items)
+	sent.Items[1].Amount = dec.MustParse("5.00")
+	slices.Reverse(sent.Items)
+	before := slices.Clone(sent.Items)
+
+	got, err := prepareRefund(sent)
+
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	assert.Equal(t, before, sent.Items, "the caller's items")
+}
+
+func TestPrepareRefund_AcceptsValuesAtTheirLimits(t *testing.T) {
+	want := testRefund(strings.Repeat("r", 200))
+	want.Reason = strings.Repeat("é", 500)
+	want.Items[0].Quantity = math.MaxInt32
+	want.Items[1].Quantity = 0
+
+	got, err := prepareRefund(want)
+
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestPrepareRefund_RefusesARefundThatBreaksARule(t *testing.T) {
+	for _, tc := range brokenRefunds() {
+		r := testRefund("R-1")
+		tc.change(&r)
+		_, err := prepareRefund(r)
+		assert.EqualError(t, err, tc.says, tc.name)
+		var refused *OrderRefusedError
+		assert.ErrorAs(t, err, &refused, tc.name)
+	}
+}
+
+func TestMatchRefund_FillsInTheDistributorAndTheCV(t *testing.T) {
+	sent := testRefund("R-1")
+	sent.RefundedAt = testOrder("A-1").CompletedAt
+
+	require.NoError(t, matchRefund(&sent, testOrder("A-1")))
+
+	assert.Equal(t, alice, sent.UserID)
+	assert.Equal(t, []string{"10.1", "0"}, []string{sent.Items[0].CVPoints.String(), sent.Items[1].CVPoints.String()})
+}
+
+func TestMatchRefund_RefusesARefundThatDoesNotFitTheOrder(t *testing.T) {
+	for _, tc := range mismatchedRefunds() {
+		r := testRefund("R-1")
+		tc.change(&r)
+		assert.EqualError(t, matchRefund(&r, testOrder("A-1")), tc.says, tc.name)
+	}
+}

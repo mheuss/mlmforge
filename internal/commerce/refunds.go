@@ -1,0 +1,145 @@
+package commerce
+
+import (
+	"cmp"
+	"fmt"
+	"math"
+	"slices"
+	"time"
+
+	"github.com/mlmforge/mlmforge/internal/platform"
+)
+
+const maxReasonBytes = 1000
+
+// prepareRefund checks what can be checked without the order. It returns the
+// refund in its stored form, with UserID and CVPoints as they were sent.
+func prepareRefund(r OrderRefunded) (OrderRefunded, error) {
+	var err error
+	if err := checkID("RefundID", r.RefundID); err != nil {
+		return OrderRefunded{}, err
+	}
+	if r.UserID, err = prepareNames(r.OrderID, r.ShopID, r.UserID); err != nil {
+		return OrderRefunded{}, err
+	}
+	if err := checkAmount("RefundAmount", r.RefundAmount); err != nil {
+		return OrderRefunded{}, err
+	}
+	r.RefundAmount = storedAmount(r.RefundAmount)
+	if r.Items, err = prepareRefundItems(r.Items); err != nil {
+		return OrderRefunded{}, err
+	}
+	hasUnits := slices.ContainsFunc(r.Items, func(i RefundItem) bool { return i.Quantity > 0 })
+	if r.RefundAmount.IsZero() && !hasUnits {
+		return OrderRefunded{}, refuse("RefundAmount", "is 0 and no item has a unit")
+	}
+	if err := checkReason("Reason", r.Reason); err != nil {
+		return OrderRefunded{}, err
+	}
+	if r.RefundedAt, err = storedTime("RefundedAt", r.RefundedAt); err != nil {
+		return OrderRefunded{}, err
+	}
+	return r, nil
+}
+
+// prepareNames checks the order, the shop and the distributor that a refund or a
+// chargeback names. It returns the distributor in its stored form, or "" when
+// none was sent.
+func prepareNames(orderID, shopID, userID string) (string, error) {
+	if err := checkID("OrderID", orderID); err != nil {
+		return "", err
+	}
+	if err := checkID("ShopID", shopID); err != nil {
+		return "", err
+	}
+	if userID == "" {
+		return "", nil
+	}
+	return storedUUID("UserID", userID)
+}
+
+// prepareRefundItems returns the items in their stored form, sorted by line.
+func prepareRefundItems(sent []RefundItem) ([]RefundItem, error) {
+	var items []RefundItem
+	seen := map[int]bool{}
+	for i, item := range sent {
+		if item.Line < 1 {
+			return nil, refuse(fmt.Sprintf("item %d Line", i+1), "%d is below 1", item.Line)
+		}
+		if seen[item.Line] {
+			return nil, refuse(fmt.Sprintf("item %d Line", i+1), "%d is on an earlier item too", item.Line)
+		}
+		seen[item.Line] = true
+		line := fmt.Sprintf("line %d ", item.Line)
+		if err := checkID(line+"ProductID", item.ProductID); err != nil {
+			return nil, err
+		}
+		if item.Quantity < 0 || item.Quantity > math.MaxInt32 {
+			return nil, refuse(line+"Quantity", "%d is not from 0 to %d", item.Quantity, math.MaxInt32)
+		}
+		if err := checkAmount(line+"Amount", item.Amount); err != nil {
+			return nil, err
+		}
+		if item.Quantity == 0 && item.Amount.IsZero() {
+			return nil, refuse(line+"Quantity", "is 0 and its Amount is 0")
+		}
+		if err := checkAmount(line+"CVPoints", item.CVPoints); err != nil {
+			return nil, err
+		}
+		item.Amount, item.CVPoints = storedAmount(item.Amount), storedAmount(item.CVPoints)
+		items = append(items, item)
+	}
+	slices.SortFunc(items, func(a, b RefundItem) int { return cmp.Compare(a.Line, b.Line) })
+	return items, nil
+}
+
+// checkReason leaves the text out of its errors, because it can hold personal
+// data.
+func checkReason(field, reason string) error {
+	if len(reason) > maxReasonBytes {
+		return refuse(field, "is %d bytes long; the limit is %d", len(reason), maxReasonBytes)
+	}
+	if problem := platform.TextProblem(reason); problem != "" {
+		return refuse(field, "%s", problem)
+	}
+	return nil
+}
+
+// matchRefund checks a prepared refund against its order and fills in the
+// distributor and the CV.
+func matchRefund(r *OrderRefunded, order OrderCompleted) error {
+	if err := matchOrder(&r.UserID, r.Currency, "RefundedAt", r.RefundedAt, order); err != nil {
+		return err
+	}
+	for i := range r.Items {
+		item := &r.Items[i]
+		if item.Line > len(order.Items) {
+			return refuse("Items", "name line %d; the order has %d", item.Line, len(order.Items))
+		}
+		sold, line := order.Items[item.Line-1], fmt.Sprintf("line %d ", item.Line)
+		if item.ProductID != sold.ProductID {
+			return refuse(line+"ProductID", "%q is not the product on that line of the order, %q", item.ProductID, sold.ProductID)
+		}
+		if !item.CVPoints.IsZero() && !item.CVPoints.Equal(sold.CVPoints.Decimal) {
+			return refuse(line+"CVPoints", "%s is not the CV on that line of the order, %s", item.CVPoints, sold.CVPoints)
+		}
+		item.CVPoints = sold.CVPoints
+	}
+	return nil
+}
+
+// matchOrder checks the fields that a refund and a chargeback share against the
+// order, and fills in the distributor.
+func matchOrder(userID *string, currency, timeField string, at time.Time, order OrderCompleted) error {
+	if *userID != "" && *userID != order.UserID {
+		return refuse("UserID", "%s is not the order's distributor, %s", *userID, order.UserID)
+	}
+	*userID = order.UserID
+	if currency != order.Currency {
+		return refuse("Currency", "%.200q is not the order's currency, %q", currency, order.Currency)
+	}
+	if at.Before(order.CompletedAt) {
+		return refuse(timeField, "%s is before the order's payment at %s", at, order.CompletedAt)
+	}
+	return nil
+}

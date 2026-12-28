@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mlmforge/mlmforge/internal/dec"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -376,5 +378,375 @@ func TestPostgresRefunds_ALostDatabaseIsNotARefusedChargeback(t *testing.T) {
 	require.Error(t, err)
 	var refused *OrderRefusedError
 	assert.False(t, errors.As(err, &refused), "SaveChargeback returned a refusal: %v", err)
+	assert.NotErrorIs(t, err, ErrOrderNotFound)
+}
+
+func mustRefund(t *testing.T, s *PostgresRefunds, r OrderRefunded) SavedRefund {
+	t.Helper()
+	saved, already, err := s.SaveRefund(context.Background(), r)
+	require.NoError(t, err)
+	require.False(t, already, "refund %s was already saved", r.RefundID)
+	return saved
+}
+
+// moneyOnly returns a refund of an amount with no items.
+func moneyOnly(id, amount string) OrderRefunded {
+	r := testRefund(id)
+	r.RefundAmount, r.Items = dec.MustParse(amount), nil
+	return r
+}
+
+// unitsOnly returns a refund of units of line 1 with no money.
+func unitsOnly(id string, units int) OrderRefunded {
+	r := testRefund(id)
+	r.RefundAmount = dec.MustParse("0")
+	r.Items = []RefundItem{{Line: 1, ProductID: "p1", Quantity: units, Amount: dec.MustParse("0")}}
+	return r
+}
+
+func TestPostgresRefunds_RefundReadsBackEveryField(t *testing.T) {
+	s, _, pool := newTestRefunds(t)
+	var before, after time.Time
+	require.NoError(t, pool.QueryRow(context.Background(), "SELECT clock_timestamp()").Scan(&before))
+
+	saved := mustRefund(t, s, testRefund("R-1"))
+
+	require.NoError(t, pool.QueryRow(context.Background(), "SELECT clock_timestamp()").Scan(&after))
+	assert.Equal(t, withOrderFields(testRefund("R-1")), saved.Refund)
+	assert.False(t, saved.SavedAt.Before(before) || saved.SavedAt.After(after), "saved at %s; expected a time from %s to %s", saved.SavedAt, before, after)
+	assert.Equal(t, []DistributorRefunds{{UserID: alice, Refunds: []SavedRefund{saved}}}, listAll(t, s))
+}
+
+func TestPostgresRefunds_ReadsTheItemsByLine(t *testing.T) {
+	s, _, pool := newTestRefunds(t)
+	ctx := context.Background()
+	saved := mustRefund(t, s, testRefund("R-1"))
+	require.Len(t, saved.Refund.Items, 2)
+	// The update moves line 1 behind line 2 in the table.
+	_, err := pool.Exec(ctx, "UPDATE order_refund_items SET quantity = quantity WHERE line_no = 1")
+	require.NoError(t, err)
+	// With these plans off, the rows come back in table order unless they are sorted.
+	cfg, err := pgxpool.ParseConfig(pgContainer.DSN)
+	require.NoError(t, err)
+	for _, plan := range []string{"indexscan", "bitmapscan", "hashjoin", "mergejoin"} {
+		cfg.ConnConfig.RuntimeParams["enable_"+plan] = "off"
+	}
+	tableOrder, err := pgxpool.NewWithConfig(ctx, cfg)
+	require.NoError(t, err)
+	t.Cleanup(tableOrder.Close)
+	reader := NewPostgresRefunds(tableOrder)
+
+	again, already, err := reader.SaveRefund(ctx, testRefund("R-1"))
+
+	assert.NoError(t, err, "the refund sent again")
+	assert.True(t, already, "already saved")
+	assert.Equal(t, saved, again, "the refund sent again")
+	assert.Equal(t, []DistributorRefunds{{UserID: alice, Refunds: []SavedRefund{saved}}}, listAll(t, reader), "the list")
+}
+
+func TestPostgresRefunds_KeepsAnAmountExact(t *testing.T) {
+	s, orders, _ := newTestRefunds(t)
+	large := testOrder("A-2")
+	large.Total = dec.MustParse("123456789012.0123456789")
+	mustSave(t, orders, large)
+	r := moneyOnly("R-1", "123456789012.0123456789")
+	r.OrderID = "A-2"
+
+	mustRefund(t, s, r)
+
+	assert.Equal(t, "123456789012.0123456789", listAll(t, s)[0].Refunds[0].Refund.RefundAmount.String())
+}
+
+func TestPostgresRefunds_ResentRefundChangesNothing(t *testing.T) {
+	whole := testRefund("R-1")
+	whole.RefundAmount, whole.Items[0].Quantity = dec.MustParse("71.42"), 3
+	asSaved := withOrderFields(whole)
+	for name, resent := range map[string]OrderRefunded{"as first sent": whole, "as saved": asSaved} {
+		t.Run(name, func(t *testing.T) {
+			s, _, pool := newTestRefunds(t)
+			saved := mustRefund(t, s, whole)
+
+			again, already, err := s.SaveRefund(context.Background(), resent)
+
+			require.NoError(t, err)
+			assert.True(t, already)
+			assert.Equal(t, saved, again)
+			refunds, items, _ := countRefundRows(t, pool)
+			assert.Equal(t, []int{1, 2}, []int{refunds, items}, "rows in order_refunds and order_refund_items")
+			assert.Equal(t, []DistributorRefunds{{UserID: alice, Refunds: []SavedRefund{saved}}}, listAll(t, s))
+		})
+	}
+}
+
+func TestPostgresRefunds_RefusesOtherContentUnderASavedRefundID(t *testing.T) {
+	for _, tc := range changedRefunds() {
+		t.Run(tc.name, func(t *testing.T) {
+			s, orders, _ := newTestRefunds(t)
+			mustSave(t, orders, testOrder("A-2"))
+			saved := mustRefund(t, s, testRefund("R-1"))
+			changed := testRefund("R-1")
+			tc.change(&changed)
+
+			_, _, err := s.SaveRefund(context.Background(), changed)
+
+			var conflict *RefundConflictError
+			require.ErrorAs(t, err, &conflict)
+			assert.Equal(t, &RefundConflictError{Kind: "refund", ID: "R-1", ShopID: "web", Fields: tc.fields}, conflict)
+			assert.EqualError(t, err, conflict.Error())
+			assert.Equal(t, []DistributorRefunds{{UserID: alice, Refunds: []SavedRefund{saved}}}, listAll(t, s))
+		})
+	}
+}
+
+func TestPostgresRefunds_RefusesARefundThatBreaksARule(t *testing.T) {
+	s, _, pool := newTestRefunds(t)
+	for _, tc := range append(brokenRefunds(), mismatchedRefunds()...) {
+		r := testRefund("R-1")
+		tc.change(&r)
+
+		_, _, err := s.SaveRefund(context.Background(), r)
+
+		assert.ErrorContains(t, err, tc.says, tc.name)
+		var refused *OrderRefusedError
+		assert.ErrorAs(t, err, &refused, tc.name)
+		refunds, items, _ := countRefundRows(t, pool)
+		assert.Equal(t, []int{0, 0}, []int{refunds, items}, "%s: rows in order_refunds and order_refund_items", tc.name)
+	}
+
+	mustRefund(t, s, testRefund("R-1"))
+	for _, tc := range brokenRefunds() {
+		r := testRefund("R-1")
+		tc.change(&r)
+		_, _, err := s.SaveRefund(context.Background(), r)
+		var refused *OrderRefusedError
+		assert.ErrorAs(t, err, &refused, "%s, under a saved ID", tc.name)
+	}
+}
+
+func TestPostgresRefunds_RefusesARefundWhoseOrderIsNotSaved(t *testing.T) {
+	s, orders, _ := newTestRefunds(t)
+	ctx := context.Background()
+	r := testRefund("R-1")
+	r.OrderID = "A-2"
+
+	_, _, err := s.SaveRefund(ctx, r)
+
+	assert.ErrorIs(t, err, ErrOrderNotFound)
+	assert.EqualError(t, err, `save refund "R-1" from shop "web": order "A-2": order not found`)
+	var refused *OrderRefusedError
+	assert.False(t, errors.As(err, &refused), "the error is an *OrderRefusedError: %v", err)
+	mustSave(t, orders, testOrder("A-2"))
+	mustRefund(t, s, r)
+}
+
+// txWithHook runs after once, when its first Exec returns.
+type txWithHook struct {
+	pgx.Tx
+	after func()
+}
+
+func (tx *txWithHook) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	tag, err := tx.Tx.Exec(ctx, sql, args...)
+	if tx.after != nil {
+		tx.after()
+		tx.after = nil
+	}
+	return tag, err
+}
+
+func TestPostgresRefunds_RefusesARefundWhoseOrderIsSavedAfterTheLock(t *testing.T) {
+	_, orders, pool := newTestRefunds(t)
+	ctx := context.Background()
+	r := moneyOnly("R-1", "1")
+	r.OrderID = "A-2"
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
+	hooked := &txWithHook{Tx: tx, after: func() { mustSave(t, orders, testOrder("A-2")) }}
+
+	_, _, err = saveRefund(ctx, hooked, r)
+
+	assert.Nil(t, hooked.after, "the order was not saved during the refund")
+	assert.ErrorIs(t, err, ErrOrderNotFound)
+}
+
+func TestPostgresRefunds_SavesEachShapeOfRefund(t *testing.T) {
+	s, _, _ := newTestRefunds(t)
+	keptProduct := testRefund("R-4")
+	keptProduct.RefundAmount = dec.MustParse("1")
+	keptProduct.Items = []RefundItem{{Line: 1, ProductID: "p1", Quantity: 0, Amount: dec.MustParse("1")}}
+
+	for _, r := range []OrderRefunded{testRefund("R-1"), moneyOnly("R-2", "2.50"), unitsOnly("R-3", 1), keptProduct} {
+		mustRefund(t, s, r)
+	}
+
+	got := listAll(t, s)[0].Refunds
+	require.Len(t, got, 4)
+	shapes := map[string][]int{}
+	for _, saved := range got {
+		units := 0
+		for _, item := range saved.Refund.Items {
+			units += item.Quantity
+		}
+		shapes[saved.Refund.RefundID+" "+saved.Refund.RefundAmount.String()] = []int{len(saved.Refund.Items), units}
+	}
+	assert.Equal(t, map[string][]int{"R-1 24.99": {2, 2}, "R-2 2.5": {0, 0}, "R-3 0": {1, 1}, "R-4 1": {1, 0}}, shapes, "items and units of each refund")
+}
+
+func TestPostgresRefunds_TakesTheCVFromTheLine(t *testing.T) {
+	s, orders, _ := newTestRefunds(t)
+	twice := testOrder("A-2")
+	twice.Items[1].ProductID, twice.Items[1].CVPoints = "p1", dec.MustParse("4.5")
+	mustSave(t, orders, twice)
+	r := testRefund("R-1")
+	r.OrderID = "A-2"
+	r.Items = []RefundItem{{Line: 2, ProductID: "p1", Quantity: 1, Amount: dec.MustParse("5")}}
+
+	saved := mustRefund(t, s, r)
+
+	assert.Equal(t, "4.5", saved.Refund.Items[0].CVPoints.String())
+	assert.Equal(t, "4.5", listAll(t, s)[0].Refunds[0].Refund.Items[0].CVPoints.String())
+}
+
+func TestPostgresRefunds_SavesNoRefundWhenAnItemIsRefused(t *testing.T) {
+	s, _, pool := newTestRefunds(t)
+	ctx := context.Background()
+	_, err := pool.Exec(ctx, "ALTER TABLE order_refund_items ADD CONSTRAINT refuse_line_2 CHECK (line_no <> 2)")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		_, err := pool.Exec(ctx, "ALTER TABLE order_refund_items DROP CONSTRAINT refuse_line_2")
+		assert.NoError(t, err)
+	})
+
+	_, _, err = s.SaveRefund(ctx, testRefund("R-1"))
+
+	var refused *OrderRefusedError
+	require.ErrorAs(t, err, &refused)
+	assert.ErrorContains(t, err, `constraint "refuse_line_2"`)
+	refunds, items, _ := countRefundRows(t, pool)
+	assert.Equal(t, []int{0, 0}, []int{refunds, items}, "rows in order_refunds and order_refund_items")
+}
+
+func TestPostgresRefunds_TwoRefundsAtOnce(t *testing.T) {
+	commit := func(tx pgx.Tx) error { return tx.Commit(context.Background()) }
+	otherOrder := testRefund("R-1")
+	otherOrder.OrderID = "A-2"
+	for name, tc := range map[string]struct {
+		first, second OrderRefunded
+		finish        func(tx pgx.Tx) error
+		says          string // The end of the error. Empty when the second refund is saved or already saved
+		already       bool
+	}{
+		"one refund twice":      {moneyOnly("R-1", "50"), moneyOnly("R-1", "50"), commit, "", true},
+		"one ID for two orders": {testRefund("R-1"), otherOrder, commit, "already saved with other content in: OrderID", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, orders, pool := newTestRefunds(t)
+			bobs := testOrder("A-2")
+			bobs.UserID, bobs.Items[0].CVPoints = bob, dec.MustParse("20")
+			mustSave(t, orders, bobs)
+			ctx := context.Background()
+			racing, app := racingRefunds(t, "repeatable read")
+			tx, err := pool.Begin(ctx)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = tx.Rollback(ctx) })
+			_, _, err = saveRefund(ctx, tx, tc.first)
+			require.NoError(t, err)
+
+			type outcome struct {
+				already bool
+				err     error
+			}
+			done := make(chan outcome, 1)
+			go func() {
+				ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				_, already, err := racing.SaveRefund(ctx, tc.second)
+				done <- outcome{already, err}
+			}()
+			requireOneWaiting(t, pool, app)
+			require.NoError(t, tc.finish(tx))
+			second := <-done
+
+			if tc.says != "" {
+				require.Error(t, second.err)
+				assert.True(t, strings.HasSuffix(second.err.Error(), tc.says), "the error is %q; expected it to end with %q", second.err, tc.says)
+			} else {
+				require.NoError(t, second.err)
+				assert.Equal(t, tc.already, second.already, "already saved")
+			}
+			refunds, _, _ := countRefundRows(t, pool)
+			assert.Equal(t, 1, refunds, "rows in order_refunds")
+		})
+	}
+}
+
+func TestPostgresRefunds_ChargebackHasNoLimit(t *testing.T) {
+	s, _, _ := newTestRefunds(t)
+	whole := testRefund("R-1")
+	whole.RefundAmount, whole.Items[0].Quantity = dec.MustParse("71.42"), 3
+	mustRefund(t, s, whole)
+	large := testChargeback("D-1")
+	large.ChargebackAmount = dec.MustParse("150")
+
+	mustChargeBack(t, s, large)
+	mustChargeBack(t, s, testChargeback("D-2"))
+
+	assert.Len(t, listAll(t, s)[0].Chargebacks, 2)
+}
+
+func TestPostgresRefunds_TouchOnlyTheOrderOfTheirShop(t *testing.T) {
+	s, orders, _ := newTestRefunds(t)
+	ctx := context.Background()
+	web, phone := testOrder("1001"), testOrder("1001")
+	phone.ShopID, phone.UserID = "phone", bob
+	for _, o := range []OrderCompleted{web, phone} {
+		mustSave(t, orders, o)
+	}
+	r, c := testRefund("R-1"), testChargeback("D-1")
+	r.OrderID, r.ShopID, c.OrderID, c.ShopID = "1001", "phone", "1001", "phone"
+
+	refund, chargeback := mustRefund(t, s, r), mustChargeBack(t, s, c)
+
+	assert.Equal(t, []DistributorRefunds{{UserID: bob, Refunds: []SavedRefund{refund}, Chargebacks: []SavedChargeback{chargeback}}}, listAll(t, s))
+	for _, o := range []OrderCompleted{web, phone} {
+		got, err := orders.Get(ctx, o.ShopID, "1001")
+		require.NoError(t, err)
+		assert.Equal(t, o, got.Order)
+	}
+	r.ShopID, c.ShopID = "web", "web"
+	webRefund, webChargeback := mustRefund(t, s, r), mustChargeBack(t, s, c)
+	assert.Equal(t, []DistributorRefunds{
+		{UserID: alice, Refunds: []SavedRefund{webRefund}, Chargebacks: []SavedChargeback{webChargeback}},
+		{UserID: bob, Refunds: []SavedRefund{refund}, Chargebacks: []SavedChargeback{chargeback}},
+	}, listAll(t, s), "the same IDs in two shops")
+}
+
+func TestPostgresRefunds_LeaveVolumeAlone(t *testing.T) {
+	s, orders, _ := newTestRefunds(t)
+	ctx := context.Background()
+	before, err := orders.Volume(ctx, december, december.AddDate(0, 1, 0))
+	require.NoError(t, err)
+	require.Len(t, before, 1)
+
+	mustRefund(t, s, testRefund("R-1"))
+	mustChargeBack(t, s, testChargeback("D-1"))
+
+	after, err := orders.Volume(ctx, december, december.AddDate(0, 1, 0))
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
+func TestPostgresRefunds_ALostDatabaseIsNotARefusedRefund(t *testing.T) {
+	s, _, pool := newTestRefunds(t)
+	pool.Close()
+
+	_, _, err := s.SaveRefund(context.Background(), testRefund("R-1"))
+
+	require.Error(t, err)
+	var refused *OrderRefusedError
+	assert.False(t, errors.As(err, &refused), "SaveRefund returned a refusal: %v", err)
 	assert.NotErrorIs(t, err, ErrOrderNotFound)
 }

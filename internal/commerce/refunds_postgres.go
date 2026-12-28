@@ -12,6 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+var _ RefundStore = (*PostgresRefunds)(nil)
+
 // PostgresRefunds keeps refunds and chargebacks in Postgres.
 type PostgresRefunds struct {
 	pool *pgxpool.Pool
@@ -22,6 +24,16 @@ func NewPostgresRefunds(pool *pgxpool.Pool) *PostgresRefunds {
 	return &PostgresRefunds{pool: pool}
 }
 
+const lockOrderSQL = `SELECT 1 FROM orders WHERE shop_id = $1 AND id = $2 FOR NO KEY UPDATE`
+
+const insertRefundSQL = `INSERT INTO order_refunds (shop_id, id, order_id, amount, currency, reason, refunded_at)
+VALUES ($1, $2, $3, $4::text::numeric, $5, $6, $7)
+ON CONFLICT (shop_id, id) DO NOTHING RETURNING saved_at`
+
+const insertRefundItemsSQL = `INSERT INTO order_refund_items (shop_id, refund_id, order_id, line_no, quantity, amount)
+SELECT $1, $2, $3, line_no, quantity, amount::numeric
+FROM unnest($4::int[], $5::int[], $6::text[]) AS items (line_no, quantity, amount)`
+
 // One row per item, or one row with line 0 for a refund with no items.
 const selectRefundsSQL = `SELECT r.shop_id, r.id, r.order_id, o.distributor_id::text, r.amount::text, r.currency, r.reason, r.refunded_at, r.saved_at,
 	COALESCE(i.line_no, 0), COALESCE(l.product_id, ''), COALESCE(i.quantity, 0), COALESCE(i.amount, 0)::text, COALESCE(l.unit_cv, 0)::text
@@ -30,6 +42,8 @@ JOIN orders o ON o.shop_id = r.shop_id AND o.id = r.order_id
 LEFT JOIN order_refund_items i ON i.shop_id = r.shop_id AND i.refund_id = r.id
 LEFT JOIN order_items l ON l.shop_id = i.shop_id AND l.order_id = i.order_id AND l.line_no = i.line_no
 `
+
+const getRefundSQL = selectRefundsSQL + `WHERE r.shop_id = $1 AND r.id = $2 ORDER BY i.line_no`
 
 const refundsBetweenSQL = selectRefundsSQL + `WHERE r.refunded_at >= $1 AND r.refunded_at < $2
 ORDER BY r.refunded_at, r.shop_id, r.id, i.line_no`
@@ -47,6 +61,21 @@ const getChargebackSQL = selectChargebacksSQL + `WHERE c.shop_id = $1 AND c.gate
 
 const chargebacksBetweenSQL = selectChargebacksSQL + `WHERE c.charged_back_at >= $1 AND c.charged_back_at < $2
 ORDER BY c.charged_back_at, c.shop_id, c.gateway_dispute_id`
+
+// SaveRefund stores a refund of a saved order.
+func (s *PostgresRefunds) SaveRefund(ctx context.Context, sent OrderRefunded) (saved SavedRefund, alreadySaved bool, err error) {
+	refund, err := prepareRefund(sent)
+	if err == nil {
+		err = s.inTx(ctx, func(tx pgx.Tx) error {
+			saved, alreadySaved, err = saveRefund(ctx, tx, refund)
+			return err
+		})
+	}
+	if err != nil {
+		return SavedRefund{}, false, saveError(kindRefund, sent.RefundID, sent.ShopID, err)
+	}
+	return saved, alreadySaved, nil
+}
 
 // SaveChargeback stores a chargeback of a saved order.
 func (s *PostgresRefunds) SaveChargeback(ctx context.Context, sent OrderChargedBack) (saved SavedChargeback, alreadySaved bool, err error) {
@@ -87,6 +116,73 @@ func saveError(kind, id, shopID string, err error) error {
 		return conflict
 	}
 	return fmt.Errorf("save %s %.200q from shop %.200q: %w", kind, id, shopID, databaseError(err))
+}
+
+// saveRefund stores a prepared refund in tx.
+func saveRefund(ctx context.Context, tx pgx.Tx, refund OrderRefunded) (SavedRefund, bool, error) {
+	if saved, err := findRefund(ctx, tx, refund); !errors.Is(err, pgx.ErrNoRows) {
+		return saved, err == nil, err
+	}
+	// Refunds of one order take turns here. Each one sees what was saved before it.
+	locked, err := tx.Exec(ctx, lockOrderSQL, refund.ShopID, refund.OrderID)
+	if err != nil {
+		return SavedRefund{}, false, fmt.Errorf("lock the order: %w", err)
+	}
+	// A read could find an order that was committed after the lock found none.
+	if locked.RowsAffected() == 0 {
+		return SavedRefund{}, false, fmt.Errorf("order %q: %w", refund.OrderID, ErrOrderNotFound)
+	}
+	order, err := getOrder(ctx, tx, refund.ShopID, refund.OrderID)
+	if err != nil {
+		return SavedRefund{}, false, fmt.Errorf("order %q: %w", refund.OrderID, err)
+	}
+	// Keep a copy from before the distributor and the CV are filled in.
+	sent := refund
+	refund.Items = slices.Clone(refund.Items)
+	if err := matchRefund(&refund, order.Order); err != nil {
+		return SavedRefund{}, false, err
+	}
+	var savedAt time.Time
+	err = tx.QueryRow(ctx, insertRefundSQL, refund.ShopID, refund.RefundID, refund.OrderID, refund.RefundAmount.String(), refund.Currency,
+		refund.Reason, refund.RefundedAt).Scan(&savedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		saved, err := findRefund(ctx, tx, sent)
+		return saved, err == nil, err
+	}
+	if err != nil {
+		return SavedRefund{}, false, fmt.Errorf("insert the refund: %w", err)
+	}
+	if err := insertRefundItems(ctx, tx, refund); err != nil {
+		return SavedRefund{}, false, fmt.Errorf("insert the items: %w", err)
+	}
+	return SavedRefund{Refund: refund, SavedAt: savedAt.UTC()}, false, nil
+}
+
+// findRefund returns the saved refund with the shop and ID of refund. The error is
+// pgx.ErrNoRows when there is none, and a *RefundConflictError when its content
+// differs.
+func findRefund(ctx context.Context, tx pgx.Tx, refund OrderRefunded) (SavedRefund, error) {
+	refunds, err := queryRefunds(ctx, tx, getRefundSQL, refund.ShopID, refund.RefundID)
+	if err != nil {
+		return SavedRefund{}, err
+	}
+	if len(refunds) == 0 {
+		return SavedRefund{}, pgx.ErrNoRows
+	}
+	if fields := differingRefundFields(refunds[0].Refund, refund); len(fields) > 0 {
+		return SavedRefund{}, &RefundConflictError{Kind: kindRefund, ID: refund.RefundID, ShopID: refund.ShopID, Fields: fields}
+	}
+	return refunds[0], nil
+}
+
+func insertRefundItems(ctx context.Context, tx pgx.Tx, refund OrderRefunded) error {
+	n := len(refund.Items)
+	lines, quantities, amounts := make([]int, n), make([]int, n), make([]string, n)
+	for i, item := range refund.Items {
+		lines[i], quantities[i], amounts[i] = item.Line, item.Quantity, item.Amount.String()
+	}
+	_, err := tx.Exec(ctx, insertRefundItemsSQL, refund.ShopID, refund.RefundID, refund.OrderID, lines, quantities, amounts)
+	return err
 }
 
 // saveChargeback stores a prepared chargeback in tx.

@@ -1384,3 +1384,22 @@ func TestMigrations_OrdersRefuseBadRows(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, checks, slices.Collect(maps.Keys(refused)), "the CHECK constraints of the order tables, and those this test covers")
 }
+
+func TestPostgresContainer_NewPool_TruncatesCompanyTimeZones(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	seedPool, err := pgxpool.New(context.Background(), migrationContainer.DSN)
+	require.NoError(t, err)
+	defer seedPool.Close()
+	_, err = seedPool.Exec(context.Background(), `INSERT INTO company_time_zones
+		(zone, recorded_at, actor_type, actor_id, actor_verified, permission, request_id, reason)
+		VALUES ('UTC', now(), 'admin', 'a', false, 'p', 'r', 'seeded by the test')`)
+	require.NoError(t, err)
+
+	freshPool := migrationContainer.NewPool(t)
+
+	var count int
+	require.NoError(t, freshPool.QueryRow(context.Background(), "SELECT count(*) FROM company_time_zones").Scan(&count))
+	assert.Equal(t, 0, count, "company_time_zones rows after NewPool")
+}

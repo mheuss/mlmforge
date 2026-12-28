@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Streamline engine. Linear chain structures with multiple streams per structure. Dynamic compression, stream expansion, frozen/unfrozen streams, member allowance management. Streamline commission calculator. Snapshot serialization. 50+ tests.
 - Handlers module split. Restructured monolithic `handlers.rs` (2,444 lines) into domain sub-modules: `handlers/{common,tree,commission,board_plan,streamline,snapshot}.rs`. Extracted `require_plan`, `require_unilevel_tree`, `require_binary_tree` helpers to deduplicate commission handler boilerplate.
 - Design rationale documents 021-024: sponsor vs placement in commission, shared commission walk, snapshot persistence, generation calculator reuse.
+- `mlmforge timezone set` and `mlmforge timezone show`. They set the company's time zone and show every change to it. A pay period starts and ends at midnight in that zone. It was midnight UTC.
 
 ### Changed
 - `PairingConfig.weekly_cap` renamed to `cap_per_period`

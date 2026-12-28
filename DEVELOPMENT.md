@@ -683,6 +683,31 @@ Built now:
 - **Rolling back migration 000019 deletes the structure records of every run and rank evaluation.** The carried volume that runs left unused goes too. So do the plan structure ID of every result and the number that orders the runs. If the database holds results, the migration cannot be applied again.
 - Migration 000019 fails on a database that holds commission results. The schema stays as it was. The migration record is left dirty at 19. ADR-022 says when `migrate reset-dirty` may clear it. Someone has to decide what those rows belong to.
 
+### ADR-032: Periods Follow the Company's Time Zone
+
+**Status:** Accepted
+
+**Context:** A pay period ended at midnight UTC. A company in Denver closed its month at 5 or 6 in the evening. The rank driver took a `time.Time` and used the date it carried. On a UTC server that gave the wrong month on the last evening (MLM-1375).
+
+**Decision:** A period starts and ends at the first moment of its boundary dates in the company's time zone. **Every period start and end comes from `period.Sequence.Bounds` with the company's zones.**
+
+- Postgres holds the zone and every change to it, in `company_time_zones`. Platform owns the table. `platform.TimeZoneStore` reads and writes it.
+- One installation has one zone. A plan does not hold it. An active plan cannot change (ADR-012), and two plans could name different zones.
+- A change starts on a calendar date. The last recorded change that covers a date applies. No row is edited.
+- A change after the first needs two days' notice, counted in UTC dates. It is refused when its first date would begin before the day before it does.
+- A missing zone is an error. Nothing reads it as UTC.
+- Labels and ranks take a `period.Date`, which has no clock time.
+
+**Consequences:**
+- No accepted change moves a start or end that has passed. The first zone is the exception, because it applies to all dates.
+- **The first zone cannot be corrected for past dates.** It applies to all dates, and a later change needs two days' notice. Check it as soon as it is set.
+- The period that is running at a change gets longer or shorter once.
+- A caller loads the zones once for a run. A caller that has a clock time turns it into a date with `Zones.DateOf`.
+- A guard test fails when a non-test file outside `internal/period` uses `time.Date`. It cannot see a time that is built another way. `BoardWriter.SavedCycles` takes any two times. Review has to catch both.
+- A government can change its clock rules. Newer zone data can then move the computed end of an old period. MLM-592 covers saving the start and end that a run used.
+- `mlmforge timezone` sets the zone and shows its history.
+- **Rolling back migration 000024 deletes the history.** Past periods can then move.
+
 ---
 
 ## Context-Specific Development Guides

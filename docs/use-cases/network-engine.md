@@ -399,18 +399,21 @@ res, _ := client.EvaluateRanks(ctx, structures, networkengine.EvaluateRanksReque
 **Added:** v0.0.1 (HEU-501)
 **Files:** `internal/networkengine/rank_driver.go`,
 `internal/networkengine/period_input_provider.go`,
-`internal/period/period.go`
+`internal/period/period.go`, `internal/period/date.go`, `internal/period/zones.go`
 
 **Problem:** Windowed and tenure gates (UC-NET-009) need per-period rank history to exist — something must evaluate and persist each period in order, supply the prior-period axis, and backfill a range, without the Rust engine (which is stateless and has no clock).
 
-**Solution:** `RankDriver` composes the existing pieces for one period: `config.MaxHistoryDepth` sizes the axis, `period.Sequence.PriorLabels` builds the strictly-prior DESC axis, `BuildHistoryWindow` (UC-NET-008) fetches it, and `EvaluateRanks(WithPersistence)` evaluates and persists. `Backfill` loops the same call oldest-first so each period reads the rows the earlier ones just wrote. Per-period distributor inputs come from an injected `PeriodInputProvider` (the seam for a real volume/order source). The pure `internal/period` package turns a plan's `PeriodConfig` into ordered, sortable `period_id` labels via date-only civil-date math (week, semi-month, month, quarter).
+**Solution:** `RankDriver` composes the existing pieces for one period: `config.MaxHistoryDepth` sizes the axis, `period.Sequence.PriorLabels` builds the strictly-prior DESC axis, `BuildHistoryWindow` (UC-NET-008) fetches it, and `EvaluateRanks(WithPersistence)` evaluates and persists. `Backfill` loops the same call oldest-first so each period reads the rows the earlier ones just wrote. Per-period distributor inputs come from an injected `PeriodInputProvider` (the seam for a real volume/order source). The pure `internal/period` package turns a plan's `PeriodConfig` into ordered, sortable `period_id` labels, worked out from calendar dates (`period.Date`; week, semi-month, month, quarter).
 
 **Usage:**
 ```go
 driver, _ := networkengine.NewRankDriver(client, store, plan, provider)
-// One period (asOf falls anywhere inside it):
-_, _ = driver.EvaluatePeriod(ctx, structures, time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC))
-// Backfill a contiguous range, oldest-first, accumulating history:
+// One period (the date falls anywhere inside it):
+date, _ := period.ParseDate("2026-06-10")
+_, _ = driver.EvaluatePeriod(ctx, structures, date)
+// From a clock time, with the company's zones (UC-PLATFORM-008):
+_, _ = driver.EvaluatePeriod(ctx, structures, zones.DateOf(at))
+// Backfill a contiguous range of dates, oldest-first, accumulating history:
 _ = driver.Backfill(ctx, structures, from, to)
 ```
 
@@ -1910,7 +1913,7 @@ if err != nil {
 	return err
 }
 // Rank evaluation takes what is linked.
-if _, err := driver.EvaluatePeriod(ctx, resolved.Linked(), asOf); err != nil {
+if _, err := driver.EvaluatePeriod(ctx, resolved.Linked(), date); err != nil {
 	return err
 }
 
@@ -2129,12 +2132,16 @@ saved, ok := structures.Resolved().Get(salesBoardID)
 if !ok {
 	return fmt.Errorf("the run has no plan structure %s", salesBoardID)
 }
-start, end := periods.Bounds(asOf) // periods is the plan's *period.Sequence
+zones, err := platform.NewTimeZoneStore(pool).Load(ctx)
+if err != nil {
+	return err
+}
+start, end := periods.Bounds(date, zones) // periods is the plan's *period.Sequence, and date is a day in the period
 cycles, err := boards.SavedCycles(ctx, saved.SavedID.String(), start, end) // boards is a *networkengine.BoardWriter
 if err != nil {
 	return err
 }
-inputs, err := provider.InputsFor(ctx, periods.Label(asOf)) // provider is the run's PeriodInputProvider
+inputs, err := provider.InputsFor(ctx, periods.Label(date)) // provider is the run's PeriodInputProvider
 if err != nil {
 	return err
 }
@@ -2147,6 +2154,7 @@ return savePay(result) // the caller's own step
 ```
 
 **Notes:**
+- The period starts and ends in the company's time zone. UC-PLATFORM-008 reads it.
 - `SavedCycles` refuses a period that has not ended, with the code `period_not_ended`. It does not wait for the payout lag.
 - Take the board plan's ID from the run's set, as above. With another board plan's ID, the cycles can come back empty. The worker then pays nobody and reports no error.
 - Send all of a period's cycles in one request per plan structure. Leave `PeriodCycleCounts` empty. `max_cycles_per_period` counts the cycles in the request. Two requests can pay a member past it, with no error.

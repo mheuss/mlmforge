@@ -11,6 +11,7 @@ Use-cases for the Platform bounded context.
 - [UC-PLATFORM-005: React to another context's saved events](#uc-platform-005-react-to-another-contexts-saved-events)
 - [UC-PLATFORM-006: Read saved events without missing one that commits late](#uc-platform-006-read-saved-events-without-missing-one-that-commits-late)
 - [UC-PLATFORM-007: Let only one stream own a key](#uc-platform-007-let-only-one-stream-own-a-key)
+- [UC-PLATFORM-008: Read the company's time zone](#uc-platform-008-read-the-companys-time-zone)
 
 ---
 
@@ -227,5 +228,39 @@ if errors.As(err, &taken) {
 - An append takes one key at most. A key holds 255 bytes at most.
 - No code frees a key. Deleting the events by hand leaves its row in `event_claims`.
 - The claim commits with the events. An append that does not commit claims nothing.
+
+---
+
+### UC-PLATFORM-008: Read the company's time zone
+
+**Added:** Unreleased (MLM-1375)
+**Files:** `internal/platform/timezone_store.go`, `internal/period/zones.go`, `cmd/mlmforge/timezone.go`, `migrations/000024_create_company_time_zones.up.sql`
+
+**Problem:** A pay period starts and ends at midnight in the company's time zone. The company can change its zone, and past periods must not move.
+
+**Solution:** `TimeZoneStore.Load` returns the company's zones as a `*period.Zones`. `Sequence.Bounds` uses them to give a period's start and end. `Zones.DateOf` turns a clock time into the company's date.
+
+**Usage:**
+```go
+zones, err := platform.NewTimeZoneStore(pool).Load(ctx)
+if errors.Is(err, platform.ErrNoTimeZone) {
+	return err // an admin has to run mlmforge timezone set
+}
+if err != nil {
+	return err
+}
+today := zones.DateOf(now)
+start, end := periods.Bounds(today, zones) // periods is the plan's *period.Sequence
+```
+
+**Notes:**
+- Load the zones once for a run and use them for the whole run. Load them again for the next run.
+- **Never fall back to UTC when `Load` fails.** A period paid on the wrong zone cannot be moved later.
+- A period holds its start and not its end.
+- Do not build a period start or end with `time.Date`. A guard test refuses it outside `internal/period`.
+- `mlmforge timezone set` records a change, and `mlmforge timezone show` prints every change.
+- `timezone set` takes `UTC` or a place, such as `America/Denver`. It refuses names under `Etc/`, because their sign is reversed. `Etc/GMT+7` is seven hours behind UTC.
+- The name has to match the zone's exact spelling, capitals included. Linux refuses `america/denver`. A machine whose disk ignores case can save it, and a Linux server then cannot load the history.
+- Related: UC-NET-010, UC-NET-058. ADR-032 has the rules for a change.
 
 ---

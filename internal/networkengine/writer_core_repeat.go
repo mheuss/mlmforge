@@ -86,7 +86,7 @@ func (c *writerCore[S, R]) savedBefore(ctx context.Context, stream string, repea
 	}
 	rejection, err := c.rejectionOf(ctx, *saved)
 	if err != nil {
-		return nil, fmt.Errorf("%s, and %w; nothing was appended", seen, err)
+		return nil, fmt.Errorf("%s, and %w; whether that event was rejected is unknown; nothing was appended", seen, err)
 	}
 	if rejection == nil {
 		return saved, nil
@@ -111,8 +111,21 @@ func (c *writerCore[S, R]) rejectionOf(ctx context.Context, saved platform.Event
 	return &next[0], nil
 }
 
-// requireNotRejected refuses a request whose saved event was rejected. Its error
-// carries projectionErr, the error projecting that event returned.
+// reportSaved fills result with the event a request saved. When repeat is set,
+// it refuses an event that was rejected, and leaves result as it was.
+func (c *writerCore[S, R]) reportSaved(ctx context.Context, repeat *repeatCheck, saved platform.Event,
+	projectionErr error, observed *ProjectionObservation, result *WriteResult) error {
+	if repeat != nil {
+		if err := c.requireNotRejected(ctx, repeat, saved, projectionErr); err != nil {
+			return err
+		}
+	}
+	result.EventID, result.Version = saved.ID, saved.Version
+	result.ProjectionErr, result.Observed = projectionErr, observed
+	return nil
+}
+
+// requireNotRejected refuses a request whose saved event was rejected.
 func (c *writerCore[S, R]) requireNotRejected(ctx context.Context, repeat *repeatCheck, saved platform.Event, projectionErr error) error {
 	readCtx, cancel := detachedRead(ctx)
 	defer cancel()
@@ -127,29 +140,37 @@ func (c *writerCore[S, R]) requireNotRejected(ctx context.Context, repeat *repea
 		return nil
 	}
 	if projectionErr != nil {
-		return fmt.Errorf("%w; projecting event %s returned: %w", err, saved.ID, projectionErr)
+		return fmt.Errorf("%w; updating the tables for event %s returned: %w", err, saved.ID, projectionErr)
 	}
 	return err
 }
 
 // finishRepeat fills result for a request that saved an event before, and brings
-// the store level with that event when it is behind.
-func (c *writerCore[S, R]) finishRepeat(ctx context.Context, op structureWrite[S], saved platform.Event, result *WriteResult) {
+// the store level with that event when it is behind. It refuses an event that
+// was rejected.
+func (c *writerCore[S, R]) finishRepeat(ctx context.Context, op structureWrite[S], saved platform.Event, result *WriteResult) error {
+	var projectionErr error
+	var observed *ProjectionObservation
 	id := op.id.String()
-	result.AlreadySaved, result.EventID, result.Version = true, saved.ID, saved.Version
-	if version, found, err := c.versions.ProjectedVersion(ctx, id); err == nil && found && version >= saved.Version {
-		return
+	if version, found, err := c.versions.ProjectedVersion(ctx, id); err != nil || !found || version < saved.Version {
+		prep, err := c.prepare(ctx, id, op.shape)
+		result.Warnings = prep.warnings
+		if err == nil && prep.last != nil {
+			result.CaughtUp, err = c.catchUp(ctx, id, saved.Stream, op.shape, *prep.last, prep.loaded, prep.found)
+		}
+		if err != nil {
+			projectionErr = fmt.Errorf("bring the store level with event %s at version %d of stream %s: %w",
+				saved.ID, saved.Version, saved.Stream, err)
+			observed = c.observe(ctx, id)
+		}
 	}
-	prep, err := c.prepare(ctx, id, op.shape)
-	result.Warnings = prep.warnings
-	if err == nil && prep.last != nil {
-		result.CaughtUp, err = c.catchUp(ctx, id, saved.Stream, op.shape, *prep.last, prep.loaded, prep.found)
+	// Must stay last. A rejection saved during the reads above can raise the
+	// projected version, and the event would then look applied.
+	if err := c.reportSaved(ctx, op.repeat, saved, projectionErr, observed, result); err != nil {
+		return err
 	}
-	if err != nil {
-		result.ProjectionErr = fmt.Errorf("bring the store level with event %s at version %d of stream %s: %w",
-			saved.ID, saved.Version, saved.Stream, err)
-		result.Observed = c.observe(ctx, id)
-	}
+	result.AlreadySaved = true
+	return nil
 }
 
 // versionTakenError reports an append with a lost reply, when a read of its

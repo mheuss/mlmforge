@@ -194,8 +194,8 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 			return result, err
 		}
 		if saved != nil {
-			c.finishRepeat(ctx, op, *saved, &result)
-			return result, nil
+			err = c.finishRepeat(ctx, op, *saved, &result)
+			return result, err
 		}
 	}
 	shape := op.shape
@@ -266,16 +266,12 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 	if projectionErr != nil {
 		observed = c.observe(ctx, id)
 	}
-	if op.repeat != nil {
-		// Must stay after project and observe. A rejection that either one met is
-		// then already in the stream. Must stay before the snapshot.
-		saved := platform.Event{ID: event.ID, Stream: stream, Version: version}
-		if err := c.requireNotRejected(ctx, op.repeat, saved, projectionErr); err != nil {
-			return result, err
-		}
+	// Must stay after project and observe. A rejection that either one met is then
+	// already in the stream. Must stay before the snapshot.
+	saved := platform.Event{ID: event.ID, Stream: stream, Version: version}
+	if err := c.reportSaved(ctx, op.repeat, saved, projectionErr, observed, &result); err != nil {
+		return result, err
 	}
-	result.EventID, result.Version = event.ID, version
-	result.ProjectionErr, result.Observed = projectionErr, observed
 	if projectionErr == nil && version-prep.snapshotVersion >= snapshotInterval {
 		result.Warnings = append(result.Warnings, c.maybeSnapshot(ctx, id, shape, version, prep)...)
 	}
@@ -553,6 +549,10 @@ func (c *writerCore[S, R]) append(ctx context.Context, stream string, expected i
 				}
 			}
 			return version, nil
+		}
+		if repeat != nil {
+			return 0, &versionTakenError{fmt.Errorf("append event %s to stream %s at version %d returned: %w; a read of that version found event %s",
+				event.ID, stream, version, appendErr, stored[0].ID)}
 		}
 		return 0, &versionTakenError{fmt.Errorf("append event %s to stream %s at version %d returned: %w; a read of that version found event %s, so event %s was not appended",
 			event.ID, stream, version, appendErr, stored[0].ID, event.ID)}

@@ -225,7 +225,7 @@ func TestWriterCore_ARepeatThatCannotBeCheckedIsNotCalledSaved(t *testing.T) {
 	}{
 		"the event after it cannot be read": {func(env *boxEnv, _ *structureWrite[string]) {
 			env.events = &nextReadFails{EventStore: env.events, from: 4}
-		}, seen + ", and reading the event after it returned: "},
+		}, seen + ", and reading the event after it returned: " + errStopped.Error() + "; whether that event was rejected is unknown; nothing was appended"},
 		"the requests cannot be compared": {func(_ *boxEnv, op *structureWrite[string]) {
 			op.repeat.differs = func(platform.Event) (string, error) { return "", errStopped }
 		}, seen + ", and comparing the two requests returned: " + errStopped.Error() + "; nothing was appended"},
@@ -547,7 +547,9 @@ func TestWriterCore_ALostReplyAtATakenVersionLooksForTheRequest(t *testing.T) {
 			assert.Equal(t, []string{"a"}, env.store.items)
 			if !saved {
 				require.ErrorIs(t, err, errLostReply)
-				require.ErrorContains(t, err, "so event "+boxRequestEvent+" was not appended")
+				require.ErrorContains(t, err, "at version 3 returned: ")
+				require.ErrorContains(t, err, "; a read of that version found event "+lastEvent(t, winner.events, boxStream).ID)
+				assert.NotContains(t, err.Error(), "was not appended")
 				assert.Equal(t, WriteResult{Stream: boxStream}, res)
 				return
 			}
@@ -709,26 +711,23 @@ func TestWriterCore_ALostRaceIsAnsweredAfterTheCallerStops(t *testing.T) {
 
 func TestWriterCore_AWriteWhoseEventWasRejectedIsRefused(t *testing.T) {
 	const refusal = "request ID " + boxRequest + " saved event " + boxRequestEvent + " at version 3 of stream " + boxStream + ", and event "
-	cases := map[string]struct {
-		items []string // what the box holds. A box with three is full.
-		wrap  func(events platform.EventStore, reject func()) platform.EventStore
-	}{
-		"another try saved it, and the projection works": {[]string{"a"}, func(events platform.EventStore, reject func()) platform.EventStore {
+	cases := map[string]func(events platform.EventStore, reject func()) platform.EventStore{
+		"another try saved it, and the projection works": func(events platform.EventStore, reject func()) platform.EventStore {
 			return &failingAppends{EventStore: events, before: reject, answer: func(string) error { return errLostReply }}
-		}},
-		"rejected during the projection": {[]string{"a"}, func(events platform.EventStore, reject func()) platform.EventStore {
+		},
+		"rejected during the projection": func(events platform.EventStore, reject func()) platform.EventStore {
 			return &readsFrom{EventStore: events, from: 3, after: reject}
-		}},
-		"rejected after the projection": {[]string{"a"}, func(events platform.EventStore, reject func()) platform.EventStore {
+		},
+		"rejected after the projection": func(events platform.EventStore, reject func()) platform.EventStore {
 			return &readsFrom{EventStore: events, from: 4, before: reject}
-		}},
+		},
 	}
-	for name, tc := range cases {
+	for name, wrap := range cases {
 		t.Run(name, func(t *testing.T) {
 			env := newBoxEnv()
-			env.fill(t, tc.items...)
+			env.fill(t, "a")
 			other := &boxEnv{events: env.events}
-			env.events = tc.wrap(env.events, func() {
+			env.events = wrap(env.events, func() {
 				saved := lastEvent(t, other.events, boxStream)
 				if saved.ID != boxRequestEvent {
 					saved = other.saveRequest(t, boxStream, 2, "b")
@@ -757,7 +756,7 @@ func TestWriterCore_ARejectedWriteAlsoSaysWhyItsProjectionFailed(t *testing.T) {
 
 	requireCode(t, err, RefusalRequestRejected)
 	require.ErrorIs(t, err, errBoxFull)
-	require.ErrorContains(t, err, "; projecting event "+boxRequestEvent+" returned: ")
+	require.ErrorContains(t, err, "; updating the tables for event "+boxRequestEvent+" returned: ")
 	assert.Equal(t, WriteResult{Stream: boxStream}, res)
 }
 
@@ -855,14 +854,20 @@ func TestWriterCore_ARejectedWriteTakesNoSnapshot(t *testing.T) {
 	}
 }
 
-// changingVersions runs before ahead of each read of a projected version.
+// changingVersions runs before ahead of each read of a projected version, and
+// after once it returns.
 type changingVersions struct {
 	projectedVersions
-	before func()
+	before, after func()
 }
 
 func (v changingVersions) ProjectedVersion(ctx context.Context, id string) (int64, bool, error) {
-	v.before()
+	if v.before != nil {
+		v.before()
+	}
+	if v.after != nil {
+		defer v.after()
+	}
 	return v.projectedVersions.ProjectedVersion(ctx, id)
 }
 
@@ -870,7 +875,7 @@ func TestWriterCore_ARejectionThatRaisesTheObservedVersionIsFound(t *testing.T) 
 	env := newBoxEnv()
 	env.fill(t, "a", "b", "c")
 	c, _ := env.core()
-	c.versions = changingVersions{env.store, func() {
+	c.versions = changingVersions{projectedVersions: env.store, before: func() {
 		env.save(t, boxRejected, boxRejectionOf(lastEvent(t, env.events, boxStream)))
 		env.store.version = 6
 	}}
@@ -879,4 +884,118 @@ func TestWriterCore_ARejectionThatRaisesTheObservedVersionIsFound(t *testing.T) 
 
 	requireCode(t, err, RefusalRequestRejected)
 	assert.Equal(t, WriteResult{Stream: boxStream}, res)
+}
+
+// lastReads calls after once a read of a stream's last event returns.
+type lastReads struct {
+	platform.EventStore
+	after func()
+}
+
+func (e *lastReads) ReadLastEvent(ctx context.Context, stream string) (*platform.Event, error) {
+	last, err := e.EventStore.ReadLastEvent(ctx, stream)
+	e.after()
+	return last, err
+}
+
+func TestWriterCore_ARepeatWhoseEventIsRejectedMeanwhileIsRefused(t *testing.T) {
+	afterCheck := func(env *boxEnv, _ *writerCore[string, []string], reject func()) {
+		env.events.(*readsFrom).after = reject
+	}
+	afterVersionRead := func(env *boxEnv, c *writerCore[string, []string], reject func()) {
+		c.versions = changingVersions{projectedVersions: env.store, after: reject}
+	}
+	duringCatchUp := func(env *boxEnv, _ *writerCore[string, []string], reject func()) {
+		env.events.(*readsFrom).EventStore.(*lastReads).after = reject
+	}
+	caughtUp := &CaughtUpEvent{EventID: boxRequestEvent, Version: 3, Type: boxChanged}
+	for name, tc := range map[string]struct {
+		applied   bool // the store holds the saved event before the repeat
+		projected bool // the rejection is projected too
+		at        func(env *boxEnv, c *writerCore[string, []string], reject func())
+		caughtUp  *CaughtUpEvent
+		pending   bool
+	}{
+		"before the version read, and projected":             {projected: true, at: afterCheck},
+		"before the version read, and only saved":            {at: afterCheck, pending: true},
+		"before the version read of an applied event":        {applied: true, at: afterCheck},
+		"after the version read of an applied event":         {applied: true, at: afterVersionRead},
+		"after the version read, and projected":              {projected: true, at: afterVersionRead},
+		"after the version read, and only saved":             {at: afterVersionRead, pending: true},
+		"during catch-up, and only saved":                    {at: duringCatchUp, caughtUp: caughtUp},
+		"during catch-up of a store that is already past it": {projected: true, at: duringCatchUp, caughtUp: caughtUp},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newBoxEnv()
+			env.fill(t, "a")
+			saved := env.saveRequest(t, boxStream, 2, "b")
+			if tc.applied {
+				env.store.version, env.store.items = 3, []string{"a", "b"}
+			}
+			other := &boxEnv{events: env.events}
+			var rejection platform.Event
+			reject := func() {
+				if rejection.ID != "" {
+					return
+				}
+				rejection = other.save(t, boxRejected, boxRejectionOf(saved))
+				if tc.projected {
+					env.store.version = rejection.Version
+				}
+			}
+			env.events = &readsFrom{EventStore: &lastReads{EventStore: env.events, after: func() {}}, from: 4}
+			c, _ := env.core()
+			tc.at(env, c, reject)
+
+			res, err := c.write(context.Background(), itemRequest(t, "b"))
+
+			require.NotEmpty(t, rejection.ID)
+			requireCode(t, err, RefusalRequestRejected)
+			require.ErrorContains(t, err, "saved event "+boxRequestEvent+" at version 3 of stream "+boxStream+", and event "+rejection.ID+" rejected it")
+			assert.Equal(t, WriteResult{Stream: boxStream, CaughtUp: tc.caughtUp}, res)
+			var pending *RejectionPendingError
+			assert.Equal(t, tc.pending, errors.As(err, &pending))
+		})
+	}
+}
+
+func TestWriterCore_ARepeatWhoseLastCheckFailsIsUnknown(t *testing.T) {
+	for name, applied := range map[string]bool{"the event is applied": true, "the event has to be applied": false} {
+		t.Run(name, func(t *testing.T) {
+			env := newBoxEnv()
+			env.fill(t, "a")
+			env.saveRequest(t, boxStream, 2, "b")
+			want := WriteResult{Stream: boxStream}
+			if applied {
+				env.store.version, env.store.items = 3, []string{"a", "b"}
+			} else {
+				want.CaughtUp = &CaughtUpEvent{EventID: boxRequestEvent, Version: 3, Type: boxChanged}
+			}
+			failing := &readsFrom{EventStore: env.events, from: 4}
+			env.events = &readsFrom{EventStore: failing, from: 4, after: func() { failing.err = errStopped }}
+
+			res, _, err := requestItem(t, env, "b")
+
+			require.ErrorIs(t, err, errStopped)
+			require.ErrorContains(t, err, "; whether that event was rejected is unknown")
+			assert.False(t, isRefusal(err))
+			assert.Equal(t, want, res)
+		})
+	}
+}
+
+func TestWriterCore_ARepeatIsAnsweredAfterTheCallerStops(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	env.saveRequest(t, boxStream, 2, "b")
+	env.store.version, env.store.items = 3, []string{"a", "b"}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env.events = &readsFrom{EventStore: env.events, from: 4, after: cancel}
+
+	res, _, err := requestItemIn(ctx, t, env, "b")
+
+	require.Error(t, ctx.Err())
+	require.NoError(t, err)
+	assert.Equal(t, WriteResult{Stream: boxStream, EventID: boxRequestEvent, Version: 3, AlreadySaved: true}, res)
 }

@@ -507,3 +507,32 @@ func TestStreamlineWriter_AChangeRejectedDuringItsWriteIsNotReportedAsSaved(t *t
 		})
 	}
 }
+
+func TestStreamlineWriter_ARepeatWhoseChangeIsRejectedMeanwhileIsRefused(t *testing.T) {
+	ctx := context.Background()
+	stream := StreamlineStreamName(historyStructure)
+	env := newCreatedStreamline(t, streamlineSettings())
+	env.locker = NewPostgresTreeLocker(env.dsn)
+	env.run(t, streamJoin(1, 0, 10))
+	r := StreamlineRemoveRequest{StructureID: historyStructure, UserID: testUserUUID(1), Actor: asking(), Reason: testReason}
+	bad := changeOf(StreamStep{Kind: StreamStepLeave, UserID: testUserUUID(9)})
+	bad.Request = StreamlineChangeRequest{Operation: StreamlineOperationRemove, UserID: r.UserID}
+	event, err := newTreeEvent(EventTypeStreamlineChanged, bad, nil)
+	require.NoError(t, err)
+	event.ID = requestEventID(uuid.MustParse(r.Actor.RequestID))
+	require.NoError(t, env.events.Append(ctx, stream, 2, []platform.NewEvent{event}))
+	env.eventStore = &readsFrom{EventStore: env.events, from: 4, after: func() {
+		terminateTreeLockHolder(t, env.pool)
+		rejecter := NewStreamlineWriter(env.events, env.store, env.snapshots, env.engine(t), env.locker)
+		rejected, err := rejecter.Reject(ctx, StreamlineRejectRequest{StructureID: historyStructure, EventID: event.ID,
+			Actor: testActor, Reason: testReason})
+		require.NoError(t, errors.Join(err, rejected.ProjectionErr))
+	}}
+
+	res, err := sendRemove(r)(env.writer(t))
+
+	requireCode(t, err, RefusalRequestRejected)
+	require.Error(t, res.ReleaseErr)
+	assert.Equal(t, WriteResult{Stream: stream, ReleaseErr: res.ReleaseErr}, res)
+	assert.Len(t, streamEvents(t, env.events, stream), 4)
+}

@@ -1,0 +1,273 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/config"
+	"github.com/mlmforge/mlmforge/internal/networkengine"
+	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// streamlineChanges are the commands that take a --request-id.
+var streamlineChanges = []string{"create"}
+
+// changeArgs returns a complete command line for a change, followed by more flags.
+func changeArgs(command string, more ...string) []string {
+	return append(append([]string{command}, streamlineCommands[command]...), more...)
+}
+
+// streamlineActor is the actor that a command asks as.
+func streamlineActor(requestID, permission string) networkengine.Actor {
+	return networkengine.Actor{Type: networkengine.ActorTypeAdmin, ID: testAdmin, Permission: permission, RequestID: requestID}
+}
+
+func TestStreamlineChanges_ReportEachOutcome(t *testing.T) {
+	broken, stream := errors.New("no rows"), "streamline-s"
+	seen := func(version int64) *networkengine.ProjectionObservation {
+		return &networkengine.ProjectionObservation{Version: version, Found: true}
+	}
+	appended := networkengine.WriteResult{Stream: stream, EventID: "e", Version: 4}
+	appendedBehind := networkengine.WriteResult{Stream: stream, EventID: "e", Version: 4, ProjectionErr: broken, Observed: seen(3)}
+	repeat := networkengine.WriteResult{Stream: stream, EventID: "e", Version: 4, AlreadySaved: true}
+	repeatBehind, repeatLevel := repeat, repeat
+	repeatBehind.ProjectionErr, repeatBehind.Observed = broken, seen(3)
+	repeatLevel.ProjectionErr, repeatLevel.Observed = broken, seen(6)
+	savedLine := "this request was already saved, as event e at version 4 of stream streamline-s; nothing was appended\n"
+	repeatWarning := "warning: event e at version 4 was already saved and checking that the store holds it returned an error: no rows. "
+	unsaved := &networkengine.RefusalNotRecordedError{Stream: "streamline_refusal-s", EventID: "r", Refusal: errors.New("no such sponsor"), SaveErr: errors.New("lost")}
+	for name, tc := range map[string]struct {
+		res            networkengine.WriteResult
+		err            error
+		exit           int
+		stdout, stderr string
+	}{
+		"saved": {res: appended, stdout: "appended event e at version 4 to stream streamline-s; projected\n"},
+		"saved, with the store behind": {res: appendedBehind, exit: 3,
+			stdout: "appended event e at version 4 to stream streamline-s; projection returned an error\n",
+			stderr: "warning: event e at version 4 was appended and its projection returned an error: no rows. " +
+				"The streamline's projected version is 3. The next write or streamline load of this streamline redelivers it.\n" +
+				"Error: event e at version 4 was appended and the store was not observed current\n"},
+		"already saved": {res: repeat, stdout: savedLine},
+		"already saved, with the store behind": {res: repeatBehind, exit: 3, stdout: savedLine,
+			stderr: repeatWarning + "The streamline's projected version is 3.\n" +
+				"Error: event e at version 4 was already saved and the store was not observed current\n"},
+		"already saved, with the store past it": {res: repeatLevel, stdout: savedLine, stderr: repeatWarning + "The streamline's projected version is 6.\n"},
+		"nothing to change": {res: networkengine.WriteResult{Stream: stream, Unchanged: true},
+			stdout: "nothing had to change; no event was appended to stream streamline-s\n"},
+		"refused": {res: networkengine.WriteResult{Stream: stream}, err: errors.New("no such person"), exit: 1, stderr: "Error: no such person\n"},
+		"refused, and the refusal saved": {err: errors.New("no such sponsor"), exit: 1, stderr: "Error: no such sponsor\n",
+			res:    networkengine.WriteResult{Stream: stream, Refusal: &networkengine.RecordedRefusal{EventID: "r", Stream: "streamline_refusal-s"}},
+			stdout: "recorded the refusal as event r in stream streamline_refusal-s\n"},
+		"refused, and the refusal not confirmed as saved": {res: networkengine.WriteResult{Stream: stream}, err: unsaved, exit: 4,
+			stderr: "Error: " + unsaved.Error() + "\n"},
+	} {
+		for _, command := range streamlineChanges {
+			t.Run(command+"/"+name, func(t *testing.T) {
+				answer := &streamlineAnswer{write: tc.res, err: tc.err}
+
+				r := answer.run(t, nil, changeArgs(command)...)
+
+				_, stderr := cutRequestID(t, r.stderr)
+				assert.Equal(t, tc.exit, exitCode(r.err))
+				assert.Equal(t, tc.stdout, r.stdout)
+				assert.Equal(t, tc.stderr, stderr)
+			})
+		}
+	}
+}
+
+func TestReportWrite_AnEndedContextDoesNotDenyASavedEvent(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	lost := errors.New("lost")
+	report := func(err error) error {
+		var out, warn strings.Builder
+		return reportWrite(ctx, streamlineKind, &out, &warn, networkengine.WriteResult{}, err)
+	}
+
+	assert.EqualError(t, report(lost), "the command's context ended (context canceled) and no append was confirmed: lost")
+	assert.EqualError(t, report(&networkengine.SavedEventError{Err: lost}), "lost")
+}
+
+func TestStreamlineChanges_SendTheRequestIDTheyPrint(t *testing.T) {
+	requestOf := func(asked any) string {
+		if r, ok := asked.(networkengine.CreateStreamlineRequest); ok {
+			return r.Actor.RequestID
+		}
+		return ""
+	}
+	given := "ABCDEFAB-CDEF-4BCD-8FAB-CDEFABCDEFAB"
+	for _, command := range streamlineChanges {
+		t.Run(command, func(t *testing.T) {
+			answer := &streamlineAnswer{}
+			first, _ := cutRequestID(t, answer.run(t, nil, changeArgs(command)...).stderr)
+			second, _ := cutRequestID(t, answer.run(t, nil, changeArgs(command)...).stderr)
+			third, _ := cutRequestID(t, answer.run(t, nil, changeArgs(command, "--request-id", given)...).stderr)
+
+			assert.NotEqual(t, first, second)
+			assert.Equal(t, uuid.Version(4), uuid.MustParse(first).Version())
+			assert.Equal(t, strings.ToLower(given), third)
+			require.Len(t, answer.asked, 3)
+			assert.Equal(t, []string{first, second, third}, []string{requestOf(answer.asked[0]), requestOf(answer.asked[1]), requestOf(answer.asked[2])})
+		})
+	}
+}
+
+func TestStreamlineCommands_PrintTheRequestIDBeforeTheDatabaseOpens(t *testing.T) {
+	for name := range streamlineCommands {
+		if !appends(name) {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			var opened bool
+			root := &cobra.Command{Use: "mlmforge"}
+			var printed func() string
+			root.AddCommand(newStreamlineCmdWith(func(context.Context, string, string) (*streamlineDeps, error) {
+				opened = true
+				cutRequestID(t, printed())
+				return nil, errors.New("no database")
+			}, newStreamlineWriter))
+			var out, errOut strings.Builder
+			printed = errOut.String
+			root.SetOut(&out)
+			root.SetErr(&errOut)
+
+			err := execute(root, append([]string{"streamline"}, changeArgs(name, "--db-url", "postgres://x", "--worker", workerStub(t))...))
+
+			require.EqualError(t, err, "no database")
+			assert.True(t, opened)
+			assert.Empty(t, out.String())
+		})
+	}
+}
+
+func TestStreamlineChanges_RefuseABadFlagBeforeTheDatabase(t *testing.T) {
+	for _, command := range streamlineChanges {
+		for name, tc := range map[string]struct{ flag, value, want string }{
+			"a request ID that is no UUID": {"--request-id", "again", `--request-id "again" is not a UUID`},
+			"an empty request ID":          {"--request-id", "", `--request-id "" is not a UUID`},
+			"a request ID of all zeros":    {"--request-id", uuid.Nil.String(), `--request-id "` + uuid.Nil.String() + `" is all zeros`},
+			"a blank reason":               {"--reason", " ", `--reason " " is blank`},
+		} {
+			t.Run(command+"/"+name, func(t *testing.T) {
+				answer := &streamlineAnswer{}
+
+				r := answer.run(t, nil, changeArgs(command, tc.flag, tc.value)...)
+
+				require.EqualError(t, r.err, tc.want)
+				assert.Equal(t, "Error: "+tc.want+"\n", r.stderr)
+				assert.Empty(t, answer.asked)
+			})
+		}
+	}
+}
+
+// changedPlan writes the plan at path with old replaced by new, and returns the
+// new file's path.
+func changedPlan(t *testing.T, path, old, new string) string {
+	t.Helper()
+	plan, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(string(plan), old))
+	changed := filepath.Join(t.TempDir(), "plan.yaml")
+	require.NoError(t, os.WriteFile(changed, []byte(strings.Replace(string(plan), old, new, 1)), 0o600))
+	return changed
+}
+
+const planStreams = `      streams:
+        assignment_mode: sponsor_stream
+        per_enrollment_choice: false
+        freeze_on_demotion: freeze_owner
+        additional_per_rank:
+          Team Lead: 1
+          Director: 2
+`
+
+func TestStreamlineChanges_NameTheTimeoutThatEndedAProjection(t *testing.T) {
+	ended := fmt.Errorf("store the change: %w", statementCancel)
+	for command := range streamlineCommands {
+		if !appends(command) {
+			continue
+		}
+		t.Run(command, func(t *testing.T) {
+			answer := &streamlineAnswer{timeouts: timeoutRecordWith(t), write: networkengine.WriteResult{Stream: "s", EventID: "e", Version: 2, ProjectionErr: ended},
+				reject: networkengine.RejectResult{Outcome: networkengine.RejectOutcomeRejected, ProjectionErr: ended}}
+
+			r := answer.run(t, nil, changeArgs(command)...)
+
+			assert.Equal(t, 3, exitCode(r.err))
+			assert.Contains(t, r.stderr, "the server canceled the statement: statement_timeout is ")
+		})
+	}
+}
+
+func TestStreamlineCreate_SendsThePlansSettings(t *testing.T) {
+	other := changedPlan(t, streamlinePlan, planStreams, `      streams:
+        assignment_mode: round_robin
+        per_enrollment_choice: true
+        freeze_on_demotion: no_effect
+        additional_per_rank: {}
+`)
+	for name, tc := range map[string]struct {
+		plan, structure string
+		want            networkengine.StreamlineSettings
+	}{
+		"as the fixture has them": {streamlinePlan, planSecondID, networkengine.StreamlineSettings{
+			AssignmentMode: config.AssignmentModeSponsorStream, FreezeOnDemotion: config.FreezeOnDemotionFreezeOwner}},
+		"each one changed": {other, strings.ToUpper(planSecondID), networkengine.StreamlineSettings{
+			AssignmentMode: config.AssignmentModeRoundRobin, EnrollmentStreamChoice: true, FreezeOnDemotion: config.FreezeOnDemotionNoEffect}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := &streamlineAnswer{}
+
+			r := answer.run(t, nil, changeArgs("create", "--plan", tc.plan, "--plan-structure-id", tc.structure, "--reason", testReason)...)
+
+			require.NoError(t, r.err)
+			requestID, rest := cutRequestID(t, r.stderr)
+			assert.Empty(t, rest)
+			assert.Equal(t, []any{networkengine.CreateStreamlineRequest{StructureID: testTreeID(1), Settings: tc.want,
+				Actor: streamlineActor(requestID, "streamline.create"), Reason: testReason}}, answer.asked)
+		})
+	}
+}
+
+func TestStreamlineCreate_RefusesAPlanWithNoSettings(t *testing.T) {
+	for name, tc := range map[string]struct{ plan, structure, want string }{
+		"no streams block": {changedPlan(t, streamlinePlan, planStreams, ""), planSecondID,
+			`plan "Streamline Direct": plan structure ` + planSecondID + ` ("StreamlineTree") has no streams block; ` +
+				"it has to state assignment_mode, per_enrollment_choice and freeze_on_demotion"},
+		"a unilevel structure":  {streamlinePlan, planFirstID, `plan "Streamline Direct": plan structure ` + planFirstID + ` has type "unilevel", not "streamline"`},
+		"a structure's name":    {streamlinePlan, "StreamlineTree", `--plan-structure-id "StreamlineTree" is not a UUID`},
+		"a file that is absent": {"absent.yaml", planSecondID, "read the plan: open absent.yaml: no such file or directory"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := &streamlineAnswer{}
+
+			r := answer.run(t, nil, changeArgs("create", "--plan", tc.plan, "--plan-structure-id", tc.structure)...)
+
+			require.EqualError(t, r.err, tc.want)
+			assert.Equal(t, "Error: "+tc.want+"\n", r.stderr)
+			assert.Empty(t, answer.asked)
+		})
+	}
+}
+
+func TestStreamlineCreate_PrintsThePlansWarnings(t *testing.T) {
+	lag := changedPlan(t, streamlinePlan, "payout_lag_days: 7", "payout_lag_days: 45")
+
+	r := (&streamlineAnswer{}).run(t, nil, changeArgs("create", "--plan", lag)...)
+
+	require.NoError(t, r.err)
+	rest, found := strings.CutPrefix(r.stderr, longLagWarning)
+	require.True(t, found, r.stderr)
+	cutRequestID(t, rest)
+}

@@ -32,11 +32,16 @@ func checkReasonFlag(cmd *cobra.Command, reason string) error {
 
 // adminActor returns the actor for one run of a command by adminID.
 func adminActor(adminID, permission string) networkengine.Actor {
+	return adminActorFor(uuid.New(), adminID, permission)
+}
+
+// adminActorFor returns the actor for request, which adminID asked for.
+func adminActorFor(request uuid.UUID, adminID, permission string) networkengine.Actor {
 	return networkengine.Actor{
 		Type:       networkengine.ActorTypeAdmin,
 		ID:         adminID,
 		Verified:   false,
 		Permission: permission,
-		RequestID:  uuid.NewString(),
+		RequestID:  request.String(),
 	}
 }

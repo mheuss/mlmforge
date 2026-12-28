@@ -27,12 +27,13 @@ import (
 // streamlineAnswer is a writer that records each request and answers all of
 // them the same way.
 type streamlineAnswer struct {
-	write  networkengine.WriteResult
-	load   networkengine.LoadResult
-	reject networkengine.RejectResult
-	err    error
-	asked  []any
-	onCall func()
+	write    networkengine.WriteResult
+	load     networkengine.LoadResult
+	reject   networkengine.RejectResult
+	err      error
+	timeouts *timeoutRecord
+	asked    []any
+	onCall   func()
 }
 
 func (a *streamlineAnswer) record(request any) {
@@ -86,7 +87,7 @@ func (a *streamlineAnswer) run(t *testing.T, events platform.EventStore, args ..
 	var r streamlineRun
 	open := func(context.Context, string, string) (*streamlineDeps, error) {
 		r.opened = true
-		return &streamlineDeps{events: events, release: func() error { return nil }}, nil
+		return &streamlineDeps{events: events, timeouts: a.timeouts, release: func() error { return nil }}, nil
 	}
 	cmd := newStreamlineCmdWith(open, func(*streamlineDeps) streamlineWriter { return a })
 	r.stdout, r.stderr, r.err = executeCaptured(cmd, append(args, "--db-url", "postgres://x", "--worker", workerStub(t))...)
@@ -95,8 +96,23 @@ func (a *streamlineAnswer) run(t *testing.T, events platform.EventStore, args ..
 
 // streamlineCommands is a complete command line for each streamline command.
 var streamlineCommands = map[string][]string{
-	"show": {"--streamline-id", testTreeID(1)},
-	"load": {"--streamline-id", testTreeID(1)},
+	"show":   {"--streamline-id", testTreeID(1)},
+	"load":   {"--streamline-id", testTreeID(1)},
+	"create": {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--plan", streamlinePlan, "--plan-structure-id", planSecondID},
+}
+
+// appends reports whether a streamline command appends an event.
+func appends(name string) bool { return name != "show" && name != "load" }
+
+// cutRequestID checks that stderr starts with a request ID, and returns the ID
+// and the rest of stderr.
+func cutRequestID(t *testing.T, stderr string) (id, rest string) {
+	t.Helper()
+	line, rest, _ := strings.Cut(stderr, "\n")
+	id, found := strings.CutPrefix(line, "request ID: ")
+	require.True(t, found, "stderr starts with: %s", line)
+	require.NoError(t, uuid.Validate(id))
+	return id, rest
 }
 
 func TestStreamlineCommands_TheTableNamesEveryCommand(t *testing.T) {
@@ -156,6 +172,9 @@ func TestStreamlineCommands_ARefusedConnStringPrintsNoPassword(t *testing.T) {
 
 				stdout, stderr, err := executeRootCaptured(append([]string{"streamline", name, "--db-url", tc.ConnString, "--worker", workerStub(t)}, flags...)...)
 
+				if appends(name) {
+					_, stderr = cutRequestID(t, stderr)
+				}
 				requireRefusalPrinted(t, tc, want, stdout, stderr, err)
 			})
 		}

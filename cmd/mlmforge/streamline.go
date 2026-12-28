@@ -74,6 +74,7 @@ func newStreamlineCmdWith(open streamlineOpener, writer streamlineWriterFor) *co
 	group.AddCommand(
 		newStreamlineShowCmd(resolveDB, openStreamlineReadDeps),
 		newStreamlineLoadCmd(resolve, open, writer),
+		newStreamlineCreateCmd(resolve, open, writer),
 	)
 	return group
 }
@@ -85,7 +86,7 @@ func addStreamlineFlag(cmd *cobra.Command, id *string, usage string) {
 }
 
 // streamlineIDFlags are the flags whose value has to be a UUID.
-var streamlineIDFlags = []string{"streamline-id", "user-id"}
+var streamlineIDFlags = []string{"streamline-id", "user-id", "admin-id", "plan-structure-id"}
 
 // checkIDFlags refuses a value that is not a UUID in the ID flags given to cmd.
 func checkIDFlags(cmd *cobra.Command) error {

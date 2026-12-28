@@ -14,12 +14,7 @@ func reportWrite(ctx context.Context, kind structureKind, out, warn io.Writer, r
 	printRedelivered(out, res.CaughtUp, "")
 	var notCurrent error
 	if err == nil {
-		projected := "projected"
-		if res.ProjectionErr != nil {
-			projected = "projection returned an error"
-		}
-		_, _ = fmt.Fprintf(out, "appended event %s at version %d to stream %s; %s\n",
-			res.EventID, res.Version, res.Stream, projected)
+		_, _ = fmt.Fprintln(out, writeLine(res))
 		printPlacement(out, res)
 		if res.ProjectionErr != nil {
 			notCurrent = warnProjection(kind, warn, res)
@@ -39,10 +34,27 @@ func reportWrite(ctx context.Context, kind structureKind, out, warn io.Writer, r
 		return err
 	}
 	var unknown *networkengine.AppendOutcomeUnknownError
-	if errors.As(err, &unknown) || ctx.Err() == nil {
+	var saved *networkengine.SavedEventError
+	if errors.As(err, &unknown) || errors.As(err, &saved) || ctx.Err() == nil {
 		return err
 	}
 	return fmt.Errorf("the command's context ended (%v) and no append was confirmed: %w", context.Cause(ctx), err)
+}
+
+// writeLine says what a write that returned no error did.
+func writeLine(res networkengine.WriteResult) string {
+	switch {
+	case res.Unchanged:
+		return fmt.Sprintf("nothing had to change; no event was appended to stream %s", res.Stream)
+	case res.AlreadySaved:
+		return fmt.Sprintf("this request was already saved, as event %s at version %d of stream %s; nothing was appended",
+			res.EventID, res.Version, res.Stream)
+	}
+	projected := "projected"
+	if res.ProjectionErr != nil {
+		projected = "projection returned an error"
+	}
+	return fmt.Sprintf("appended event %s at version %d to stream %s; %s", res.EventID, res.Version, res.Stream, projected)
 }
 
 // printPlacement prints the place an appended event records, when it records one.
@@ -62,10 +74,13 @@ func printPlacement(out io.Writer, res networkengine.WriteResult) {
 // warnProjection prints what a write observed after its projection returned an
 // error, and returns the error to report.
 func warnProjection(kind structureKind, warn io.Writer, res networkengine.WriteResult) error {
-	head := fmt.Sprintf("warning: event %s at version %d was appended and its projection returned an error: %s.",
-		res.EventID, res.Version, res.ProjectionErr)
+	did, failed := "was appended", "its projection returned an error"
+	if res.AlreadySaved {
+		did, failed = "was already saved", "checking that the store holds it returned an error"
+	}
+	head := fmt.Sprintf("warning: event %s at version %d %s and %s: %s.", res.EventID, res.Version, did, failed, res.ProjectionErr)
 	notCurrent := &exitCodeError{code: exitNotCurrent, err: fmt.Errorf(
-		"event %s at version %d was appended and the store was not observed current", res.EventID, res.Version)}
+		"event %s at version %d %s and the store was not observed current", res.EventID, res.Version, did)}
 	obs := res.Observed
 	switch {
 	case obs == nil:
@@ -89,7 +104,8 @@ func warnProjection(kind structureKind, warn io.Writer, res networkengine.WriteR
 		}
 		return nil
 	}
-	if obs.Version == res.Version-1 {
+	// Events after one that was already saved may also be missing from the store.
+	if obs.Version == res.Version-1 && !res.AlreadySaved {
 		seen += fmt.Sprintf(" The next write or %[1]s load of this %[1]s redelivers it.", kind)
 	}
 	_, _ = fmt.Fprintf(warn, "%s %s\n", head, seen)

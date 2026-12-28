@@ -972,6 +972,8 @@ func TestWriterCore_ARepeatWhoseEventIsRejectedMeanwhileIsRefused(t *testing.T) 
 			assert.Equal(t, WriteResult{Stream: boxStream, CaughtUp: tc.caughtUp}, res)
 			var pending *RejectionPendingError
 			assert.Equal(t, tc.pending, errors.As(err, &pending))
+			var after *SavedEventError
+			assert.ErrorAs(t, err, &after)
 		})
 	}
 }
@@ -996,6 +998,8 @@ func TestWriterCore_ARepeatWhoseLastCheckFailsIsUnknown(t *testing.T) {
 			require.ErrorIs(t, err, errStopped)
 			require.ErrorContains(t, err, "; whether that event was rejected is unknown")
 			assert.False(t, isRefusal(err))
+			var after *SavedEventError
+			assert.ErrorAs(t, err, &after)
 			assert.Equal(t, want, res)
 		})
 	}

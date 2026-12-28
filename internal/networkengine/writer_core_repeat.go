@@ -121,6 +121,13 @@ func (c *writerCore[S, R]) reportSaved(ctx context.Context, repeat *repeatCheck,
 	return nil
 }
 
+// SavedEventError reports that a request's event was saved, and that the event
+// was rejected or may have been.
+type SavedEventError struct{ Err error }
+
+func (e *SavedEventError) Error() string { return e.Err.Error() }
+func (e *SavedEventError) Unwrap() error { return e.Err }
+
 // requireNotRejected refuses a request whose saved event was rejected.
 func (c *writerCore[S, R]) requireNotRejected(ctx context.Context, repeat *repeatCheck, saved platform.Event, projectionErr error) error {
 	readCtx, cancel := detachedRead(ctx)
@@ -136,9 +143,9 @@ func (c *writerCore[S, R]) requireNotRejected(ctx context.Context, repeat *repea
 		return nil
 	}
 	if projectionErr != nil {
-		return fmt.Errorf("%w; the error before that check was: %w", err, projectionErr)
+		err = fmt.Errorf("%w; the error before that check was: %w", err, projectionErr)
 	}
-	return err
+	return &SavedEventError{Err: err}
 }
 
 // finishRepeat fills result for a request that saved an event before, and brings

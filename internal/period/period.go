@@ -41,8 +41,8 @@ func NewSequence(length, startDate string) (*Sequence, error) {
 	return &Sequence{length: l, anchor: anchor}, nil
 }
 
-// monthStart returns the first day of a month. months can be out of range, and
-// then counts on from the year's January.
+// monthStart returns the first day of a month. A month past December is in a
+// later year, and one before January is in an earlier year.
 func monthStart(year int, month time.Month) Date {
 	return utcDate(time.Date(year, month, 1, 0, 0, 0, 0, time.UTC))
 }

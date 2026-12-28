@@ -249,7 +249,7 @@ what its name says.
 
 A Go test can share a map across its subtests, filling it in one and reading it in a later one. `go test -run 'TestX/one_case'` runs only the matching subtest. The map is empty, so the check fails though nothing is wrong. A failure in an earlier subtest also leaves the map short, which adds a second, misleading failure.
 
-Make a check across fixtures before the subtest loop, from data the test already holds. `TestDetailCarriesVersionAndKind` checks each extra fixture's kind against its `wantKinds` map that way (MLM-1271).
+Make a check across fixtures before the subtest loop, from data the test already holds. `TestDetailCarriesVersionAndKind` works that way. Before its loop, it checks that each extra fixture's wanted kind in `wantKinds` is one a `detailFixtures` entry also has (MLM-1271).
 
 ### Property-based tests (proptest)
 
@@ -703,7 +703,7 @@ A hand-written list of every variant, such as `EligibilityRule::ALL`, goes stale
 
 `#[derive(Deserialize)]` on a fieldless enum passes every variant's name to `Deserializer::deserialize_enum`. A test `Deserializer` that records that slice and returns an error gets the names without changing the enum. The test then checks that the list holds each name once. `all_lists_every_rule_once` in `commission/mod.rs` is an example.
 
-Two serde attributes change the slice:
+Two serde attributes break the check:
 
 - A `#[serde(skip)]` or `#[serde(skip_deserializing)]` variant is left out, so the test cannot see it.
 - A `#[serde(alias)]` adds a name, so the count no longer matches the variants.

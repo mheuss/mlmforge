@@ -39,6 +39,8 @@ const getOrderSQL = `SELECT shop_id, id, distributor_id::text, COALESCE(customer
 const getItemsSQL = `SELECT product_id, quantity, unit_price::text, unit_cv::text
 FROM order_items WHERE shop_id = $1 AND order_id = $2 ORDER BY line_no`
 
+const hasOrdersSQL = `SELECT EXISTS (SELECT 1 FROM orders WHERE shop_id = $1)`
+
 // Save stores a completed order.
 func (s *PostgresOrders) Save(ctx context.Context, sent OrderCompleted) (SaveResult, error) {
 	order, err := prepareOrder(sent)
@@ -108,6 +110,37 @@ func insertItems(ctx context.Context, tx pgx.Tx, order OrderCompleted) error {
 	}
 	_, err := tx.Exec(ctx, insertItemsSQL, order.ShopID, order.OrderID, products, quantities, prices, cvs)
 	return err
+}
+
+// Check says whether an order is already saved.
+func (s *PostgresOrders) Check(ctx context.Context, sent OrderCompleted) (bool, error) {
+	order, err := prepareOrder(sent)
+	if err != nil {
+		return false, fmt.Errorf("check order %.200q from shop %.200q: %w", sent.OrderID, sent.ShopID, err)
+	}
+	saved, err := getOrder(ctx, s.pool, order.ShopID, order.OrderID)
+	if errors.Is(err, ErrOrderNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check order %q from shop %q: %w", order.OrderID, order.ShopID, databaseError(err))
+	}
+	if fields := differingFields(saved.Order, order); len(fields) > 0 {
+		return false, &OrderConflictError{OrderID: order.OrderID, ShopID: order.ShopID, Fields: fields}
+	}
+	return true, nil
+}
+
+// HasOrders says whether any order is saved for a shop.
+func (s *PostgresOrders) HasOrders(ctx context.Context, shopID string) (bool, error) {
+	if err := checkID("ShopID", shopID); err != nil {
+		return false, fmt.Errorf("look for orders: %w", err)
+	}
+	var has bool
+	if err := s.pool.QueryRow(ctx, hasOrdersSQL, shopID).Scan(&has); err != nil {
+		return false, fmt.Errorf("look for orders from shop %q: %w", shopID, databaseError(err))
+	}
+	return has, nil
 }
 
 // Get returns one saved order.

@@ -44,7 +44,7 @@ default:
 - `Save` does not check that the distributor, customer, market or products exist. It does not check that the total matches the lines.
 - `Price` and `CVPoints` on a line are for one unit.
 - Decoding refuses order JSON with a missing or null total, quantity, price or CV. It also refuses a missing, null or empty shop.
-- Decoding refuses a key it doesn't know, on the order and on each line. The error names the key. Otherwise a misspelled `CustomerID` would make a customer's order the distributor's own. A loader for a shop's own file has to pick the fields it needs first.
+- Decoding refuses a key it doesn't know, on the order and on each line. Otherwise a misspelled `CustomerID` would make a customer's order the distributor's own. The error names the key. A loader for a shop's own file has to pick out the fields it needs before it decodes an order.
 - `Save` compares the lines in order. The same lines in another order are other content.
 - `OrderStore` can't change or delete a saved order.
 - Related: UC-COM-002, UC-PLATFORM-003, UC-PLATFORM-004.

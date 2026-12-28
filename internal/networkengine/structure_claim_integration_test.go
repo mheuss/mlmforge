@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -37,8 +38,8 @@ func structureCreators() []structureCreator {
 			r.StructureID, r.Actor = id, actor
 			return NewStreamlineWriter(events, NewPostgresStreamlineStore(it.pool), it.snapshots, it.engine(t), NewPostgresTreeLocker(it.dsn)).Create(ctx, r)
 		}, func(t *testing.T, res WriteResult, err error) {
-			requireCode(t, err, RefusalStreamlineAlreadyExists)
-			assert.Empty(t, res.EventID)
+			requireWritten(t, res, err)
+			assert.True(t, res.AlreadySaved)
 		}},
 		{"board plan", BoardStreamName, func(t *testing.T, it *writerIntegration, events platform.EventStore, id string, actor Actor) (WriteResult, error) {
 			r := createBoards(t, bottomBoards(), boardShape{2, 1})
@@ -146,6 +147,20 @@ func TestCreates_AnswerARepeatAfterALostReply(t *testing.T) {
 			stored := streamEvents(t, it.events, c.stream(savedTree))
 			require.Len(t, stored, 1)
 			assert.Equal(t, unknown.EventID, stored[0].ID)
+		})
+	}
+}
+
+func TestCreates_OnlyAStreamlinesEventIDComesFromTheRequest(t *testing.T) {
+	for _, c := range structureCreators() {
+		t.Run(c.kind, func(t *testing.T) {
+			it := newWriterIntegration(t)
+			it.addUnilevelRoot(t, writerTree, testUserUUID(1))
+
+			res, err := c.create(t, it, it.events, savedTree, testActor)
+
+			requireWritten(t, res, err)
+			assert.Equal(t, c.kind == "streamline", res.EventID == requestEventID(uuid.MustParse(testActor.RequestID)))
 		})
 	}
 }

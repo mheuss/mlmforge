@@ -39,7 +39,7 @@ func newCreatedStreamline(t *testing.T, settings StreamlineSettings) *streamline
 	return env
 }
 
-// asking returns testActor in a request of its own.
+// asking returns testActor with a new request ID.
 func asking() Actor {
 	actor := testActor
 	actor.RequestID = uuid.NewString()

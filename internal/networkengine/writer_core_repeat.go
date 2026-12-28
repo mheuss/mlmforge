@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/platform"
@@ -184,4 +185,12 @@ func firstDifference(fields ...requestField) string {
 		}
 	}
 	return ""
+}
+
+// optionalNumber returns n as text, or "" when it is absent.
+func optionalNumber(n *uint32) string {
+	if n == nil {
+		return ""
+	}
+	return strconv.FormatUint(uint64(*n), 10)
 }

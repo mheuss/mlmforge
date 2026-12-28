@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -100,10 +101,17 @@ func (w *StreamlineWriter) Create(ctx context.Context, r CreateStreamlineRequest
 	if _, err := resolveStreamlinePolicy(r.Settings); err != nil {
 		return WriteResult{}, refusedAs(RefusalInvalidRequest, err)
 	}
+	repeat, err := newRepeatCheck(r.Actor.RequestID, func(saved platform.Event) (string, error) {
+		return createDifference(saved, r.Settings)
+	})
+	if err != nil {
+		return WriteResult{}, err
+	}
 	id := structureID.String()
 	return w.write(ctx, structureWrite[StreamlineSettings]{
-		id:    structureID,
-		shape: r.Settings,
+		id:     structureID,
+		shape:  r.Settings,
+		repeat: repeat,
 		underLock: func(ctx context.Context) (StreamlineSettings, error) {
 			if err := refuseIDInUse(ctx, w.events, id, StreamlineStreamName(id), RefusalStreamlineAlreadyExists); err != nil {
 				return StreamlineSettings{}, err
@@ -153,8 +161,9 @@ func (w *StreamlineWriter) Join(ctx context.Context, r StreamlineJoinRequest) (W
 		return WriteResult{}, refusedAs(RefusalInvalidRequest,
 			fmt.Errorf("enrolled_at %s cannot be stored; nothing was appended", r.EnrolledAt.Format(time.RFC3339Nano)))
 	}
-	return w.change(ctx, target, meta, streamlineChange{
+	return w.change(ctx, target, r.Actor.RequestID, meta, streamlineChange{
 		at:      at,
+		atNamed: !r.EnrolledAt.IsZero(),
 		request: StreamlineChangeRequest{Operation: StreamlineOperationJoin, UserID: target.user, SponsorID: sponsor, StreamID: r.StreamID},
 		plan: func(ctx context.Context, p streamlinePlanner) ([]StreamStep, error) {
 			return p.PlanJoin(ctx, streamlineJoin{UserID: target.user, SponsorID: sponsor, StreamID: r.StreamID, EnrolledAt: at.Unix()})
@@ -177,7 +186,7 @@ func (w *StreamlineWriter) Remove(ctx context.Context, r StreamlineRemoveRequest
 	if err != nil {
 		return WriteResult{}, err
 	}
-	return w.change(ctx, target, meta, streamlineChange{
+	return w.change(ctx, target, r.Actor.RequestID, meta, streamlineChange{
 		at:      w.wholeSecond(),
 		request: StreamlineChangeRequest{Operation: StreamlineOperationRemove, UserID: target.user},
 		plan: func(ctx context.Context, p streamlinePlanner) ([]StreamStep, error) {
@@ -198,7 +207,7 @@ func (w *StreamlineWriter) SetAllowance(ctx context.Context, r StreamlineAllowan
 		return WriteResult{}, err
 	}
 	at := w.wholeSecond()
-	return w.change(ctx, target, meta, streamlineChange{
+	return w.change(ctx, target, r.Actor.RequestID, meta, streamlineChange{
 		at:      at,
 		request: StreamlineChangeRequest{Operation: StreamlineOperationSetAllowance, UserID: target.user, Total: &r.Total},
 		plan: func(ctx context.Context, p streamlinePlanner) ([]StreamStep, error) {
@@ -304,19 +313,67 @@ func readStreamlineSettings(ctx context.Context, events platform.EventStore, id 
 // streamlineChange is one request, ready to plan.
 type streamlineChange struct {
 	at      time.Time // a whole second
+	atNamed bool      // the caller named at
 	request StreamlineChangeRequest
 	// plan returns the checked steps, or none when nothing has to change.
 	plan    func(ctx context.Context, p streamlinePlanner) ([]StreamStep, error)
 	refusal refusalSource // nil when no refusal of the request is stored
 }
 
+// difference returns how the request that saved an event differs from c, or ""
+// when they are the same.
+func (c streamlineChange) difference(saved platform.Event) (string, error) {
+	if saved.Type != EventTypeStreamlineChanged {
+		return firstDifference(requestField{"event type", saved.Type, EventTypeStreamlineChanged}), nil
+	}
+	p, err := readStreamlineRequest(saved)
+	if err != nil {
+		return "", err
+	}
+	fields := []requestField{
+		{"operation", p.Request.Operation, c.request.Operation},
+		{"user_id", p.Request.UserID, c.request.UserID},
+		{"sponsor_id", p.Request.SponsorID, c.request.SponsorID},
+		{"stream_id", optionalNumber(p.Request.StreamID), optionalNumber(c.request.StreamID)},
+		{"total", optionalNumber(p.Request.Total), optionalNumber(c.request.Total)},
+	}
+	if c.atNamed {
+		fields = append(fields, requestField{"enrolled_at", p.ChangedAt.UTC().Format(time.RFC3339), c.at.Format(time.RFC3339)})
+	}
+	return firstDifference(fields...), nil
+}
+
+// createDifference returns how the request that saved an event differs from a
+// create with settings, or "" when they are the same.
+func createDifference(saved platform.Event, settings StreamlineSettings) (string, error) {
+	if saved.Type != EventTypeStreamlineCreated {
+		return firstDifference(requestField{"event type", saved.Type, EventTypeStreamlineCreated}), nil
+	}
+	created, err := readStreamlineCreated(saved)
+	if err != nil {
+		return "", err
+	}
+	was := created.settings()
+	return firstDifference(
+		requestField{"assignment_mode", string(was.AssignmentMode), string(settings.AssignmentMode)},
+		requestField{"enrollment_stream_choice", strconv.FormatBool(was.EnrollmentStreamChoice), strconv.FormatBool(settings.EnrollmentStreamChoice)},
+		requestField{"freeze_on_demotion", string(was.FreezeOnDemotion), string(settings.FreezeOnDemotion)},
+	), nil
+}
+
 // change plans a request from the loaded streamline, and appends and projects
 // the steps.
-func (w *StreamlineWriter) change(ctx context.Context, target streamlineTarget, meta json.RawMessage, c streamlineChange) (WriteResult, error) {
+func (w *StreamlineWriter) change(ctx context.Context, target streamlineTarget, requestID string, meta json.RawMessage,
+	c streamlineChange) (WriteResult, error) {
+	repeat, err := newRepeatCheck(requestID, c.difference)
+	if err != nil {
+		return WriteResult{}, err
+	}
 	id := target.id.String()
 	return w.write(ctx, structureWrite[StreamlineSettings]{
-		id:    target.id,
-		shape: target.settings,
+		id:     target.id,
+		shape:  target.settings,
+		repeat: repeat,
 		plan: func(ctx context.Context, settings StreamlineSettings) (platform.NewEvent, writeCheck, error) {
 			policy, err := resolveStreamlinePolicy(settings)
 			if err != nil {

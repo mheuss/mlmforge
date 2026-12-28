@@ -94,9 +94,9 @@ func requireOneWaiting(t *testing.T, pool *pgxpool.Pool, app string) {
 
 func TestPostgresRefunds_ListsByDistributorThenTimeThenShopThenID(t *testing.T) {
 	s, orders, pool := newTestRefunds(t)
-	bobs, phone := testOrder("B-1"), testOrder("A-1")
-	bobs.UserID, phone.ShopID = bob, "phone"
-	for _, o := range []OrderCompleted{bobs, phone} {
+	bobs, carols, phone := testOrder("B-1"), testOrder("C-1"), testOrder("A-1")
+	bobs.UserID, carols.UserID, phone.UserID, phone.ShopID = bob, carol, bob, "phone"
+	for _, o := range []OrderCompleted{bobs, carols, phone} {
 		mustSave(t, orders, o)
 	}
 	at := december.AddDate(0, 0, 5)
@@ -104,7 +104,9 @@ func TestPostgresRefunds_ListsByDistributorThenTimeThenShopThenID(t *testing.T) 
 		shop, order, id string
 		at              time.Time
 	}{
-		{"web", "B-1", "5", at}, {"web", "A-1", "3", at}, {"web", "A-1", "2", at}, {"phone", "A-1", "9", at}, {"web", "A-1", "4", at.Add(-time.Hour)},
+		{"web", "C-1", "8", at.Add(-3 * time.Hour)}, {"web", "B-1", "7", at.Add(-2 * time.Hour)}, {"phone", "A-1", "9", at.Add(-2 * time.Hour)},
+		{"web", "A-1", "2", at}, {"web", "A-1", "3", at}, {"web", "A-1", "1", at}, {"web", "A-1", "4", at.Add(-time.Hour)},
+		{"web", "B-1", "5", at}, {"phone", "A-1", "1", at},
 	} {
 		addRefundRow(t, pool, row.shop, row.order, row.id, row.at)
 		addChargebackRow(t, pool, row.shop, row.order, row.id, row.at)
@@ -112,7 +114,7 @@ func TestPostgresRefunds_ListsByDistributorThenTimeThenShopThenID(t *testing.T) 
 
 	refunds, chargebacks := idsOf(listAll(t, s))
 
-	want := []string{"a web 4", "a phone 9", "a web 2", "a web 3", "b web 5"}
+	want := []string{"a web 4", "a web 1", "a web 2", "a web 3", "b phone 9", "b web 7", "b phone 1", "b web 5", "c web 8"}
 	assert.Equal(t, want, refunds)
 	assert.Equal(t, want, chargebacks)
 }

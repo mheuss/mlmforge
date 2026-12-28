@@ -26,3 +26,17 @@ type AutoshipManager interface {
 	Pause(ctx context.Context, userID string, resumeDate time.Time) error
 	Cancel(ctx context.Context, userID string, reason string) error
 }
+
+// OrderStore keeps completed orders. A shop and the ID it gave an order name one
+// order. An order never changes after it is saved.
+type OrderStore interface {
+	// Save stores a completed order. When the order is already saved with the
+	// same content, it changes nothing and says so. When the content differs,
+	// the error is an *OrderConflictError.
+	Save(ctx context.Context, order OrderCompleted) (SaveResult, error)
+
+	// Get returns one saved order. The error wraps ErrOrderNotFound when the shop
+	// has no order with the ID. A shop or an ID that no order can have is refused
+	// with another error.
+	Get(ctx context.Context, shopID, orderID string) (SavedOrder, error)
+}

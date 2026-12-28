@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
 // startRebuildSQL locks the streamline's row, adding it when there is none, and
@@ -66,7 +68,7 @@ func (s *PostgresStreamlineStore) RebuildRows(ctx context.Context, r StreamlineR
 			return false, err
 		}
 	}
-	if err := r.Refill(ctx, func(ctx context.Context, steps []StreamStep, eventVersion int64) error {
+	if err := r.Refill(ctx, platform.NewTxStreamReader(tx), func(ctx context.Context, steps []StreamStep, eventVersion int64) error {
 		return projectSteps(ctx, tx, r.StructureID, steps, eventVersion)
 	}); err != nil {
 		return false, err

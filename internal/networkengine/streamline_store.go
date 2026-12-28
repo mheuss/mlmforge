@@ -3,6 +3,8 @@ package networkengine
 import (
 	"context"
 	"time"
+
+	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
 // StreamlineRows is what the store holds for one streamline now.
@@ -61,8 +63,8 @@ type StreamlineRebuild struct {
 	CreatedAt   time.Time
 	Version     int64 // the stream version the new rows reflect
 	// Refill passes the steps of each changed event through Version to project, in
-	// order. It leaves out rejected events.
-	Refill func(ctx context.Context, project ProjectSteps) error
+	// order. It leaves out rejected events. It reads them from events.
+	Refill func(ctx context.Context, events platform.StreamReader, project ProjectSteps) error
 	// Check is given the new rows, before anything is committed.
 	Check func(rows *StreamlineRows) error
 	// Report is given how each table differs, before anything is committed. It is

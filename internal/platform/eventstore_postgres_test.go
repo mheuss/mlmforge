@@ -28,6 +28,30 @@ func newTestPostgresStore(t *testing.T) *PostgresEventStore {
 	return NewPostgresEventStore(pool)
 }
 
+func TestTxStreamReader_ReadsInsideItsTransaction(t *testing.T) {
+	if pgContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := pgContainer.NewPool(t)
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, `INSERT INTO events (id, stream, type, version, payload, metadata) VALUES (gen_random_uuid(), 'order-1', 'order.placed', 1, '{}', '{}')`)
+	require.NoError(t, err)
+
+	inside, err := NewTxStreamReader(tx).ReadStream(ctx, "order-1", 1, 0)
+	require.NoError(t, err)
+	last, err := NewTxStreamReader(tx).ReadLastEvent(ctx, "order-1")
+	require.NoError(t, err)
+	outside, err := NewPostgresEventStore(pool).ReadStream(ctx, "order-1", 1, 0)
+	require.NoError(t, err)
+
+	require.Len(t, inside, 1)
+	assert.Equal(t, &inside[0], last)
+	assert.Empty(t, outside, "events another connection reads before the commit")
+}
+
 // TestPostgresRefusesUnstorableValuesDirectly checks that Postgres itself refuses each listed value, bypassing the store's validators.
 func TestPostgresRefusesUnstorableValuesDirectly(t *testing.T) {
 	if pgContainer == nil {

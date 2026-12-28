@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+
+	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
 // RebuildResult describes one rebuild of a structure's stored rows.
@@ -40,8 +42,10 @@ type structureRebuild[S, R any] struct {
 // rowReplacement is what the core supplies to a kind that replaces stored rows.
 type rowReplacement[R any] struct {
 	version int64 // the stream version the new rows reflect
-	// refill applies the structure's events through version to kind.
-	refill func(ctx context.Context, kind replayKind) error
+	// refill reads the structure's events through version from events, and applies
+	// them to kind. The transaction that replaces the rows holds a connection, so
+	// events must read on that one: the pool may have no other.
+	refill func(ctx context.Context, events platform.StreamReader, kind replayKind) error
 	// check compares the new rows with the structure in the engine.
 	check func(rows R) error
 }
@@ -66,7 +70,7 @@ func (c *writerCore[S, R]) rebuild(ctx context.Context, op structureRebuild[S, R
 	}()
 
 	stream := noun.stream(id)
-	if result.Version, err = c.lastVersion(ctx, stream); err != nil {
+	if result.Version, err = lastVersion(ctx, c.events, stream); err != nil {
 		return result, err
 	}
 	if err := c.kind.create(ctx, id, op.shape); err != nil {
@@ -78,10 +82,10 @@ func (c *writerCore[S, R]) rebuild(ctx context.Context, op structureRebuild[S, R
 	}
 	result.Replaced, err = op.replaceRows(ctx, rowReplacement[R]{
 		version: result.Version,
-		refill: func(ctx context.Context, kind replayKind) error {
+		refill: func(ctx context.Context, events platform.StreamReader, kind replayKind) error {
 			// A writer that lost its lock may have saved and projected an event since
 			// the first read. Rows rebuilt without it would be older than the stored ones.
-			last, err := c.lastVersion(ctx, stream)
+			last, err := lastVersion(ctx, events, stream)
 			if err != nil {
 				return err
 			}
@@ -89,7 +93,7 @@ func (c *writerCore[S, R]) rebuild(ctx context.Context, op structureRebuild[S, R
 				return fmt.Errorf("stream %s ended at version %d when the rebuild started, and now ends at version %d; run the rebuild again",
 					stream, result.Version, last)
 			}
-			_, err = replayEvents(ctx, c.events, kind, id, 1, last, c.progress)
+			_, err = replayEvents(ctx, events, kind, id, 1, last, c.storingProgress())
 			return err
 		},
 		check: func(rows R) error {
@@ -103,9 +107,21 @@ func (c *writerCore[S, R]) rebuild(ctx context.Context, op structureRebuild[S, R
 	return result, err
 }
 
+// storingProgress returns a function that reports a replay as one that stores
+// rows, or nil when the writer reports no progress.
+func (c *writerCore[S, R]) storingProgress() func(ReplayProgress) {
+	if c.progress == nil {
+		return nil
+	}
+	return func(p ReplayProgress) {
+		p.Storing = true
+		c.progress(p)
+	}
+}
+
 // lastVersion reads the version of the stream's last event.
-func (c *writerCore[S, R]) lastVersion(ctx context.Context, stream string) (int64, error) {
-	last, err := c.events.ReadLastEvent(ctx, stream)
+func lastVersion(ctx context.Context, events platform.StreamReader, stream string) (int64, error) {
+	last, err := events.ReadLastEvent(ctx, stream)
 	if err != nil {
 		return 0, fmt.Errorf("read the last event of stream %s: %w", stream, err)
 	}

@@ -7,8 +7,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
 // newLivedInStreamline returns an env whose streamline has open and closed
@@ -171,8 +174,8 @@ func (s watchedRebuild) RebuildRows(ctx context.Context, r StreamlineRebuild) (b
 	}
 	if s.step != nil {
 		refill := r.Refill
-		r.Refill = func(ctx context.Context, project ProjectSteps) error {
-			return refill(ctx, func(ctx context.Context, steps []StreamStep, version int64) error {
+		r.Refill = func(ctx context.Context, events platform.StreamReader, project ProjectSteps) error {
+			return refill(ctx, events, func(ctx context.Context, steps []StreamStep, version int64) error {
 				if err := s.step(version); err != nil {
 					return err
 				}
@@ -287,6 +290,28 @@ func TestStreamlineRebuild_RefusesAStreamlineWithNoEvents(t *testing.T) {
 
 	requireCode(t, err, RefusalStreamlineNotFound)
 	require.ErrorContains(t, err, "no row was changed: ")
+}
+
+func TestStreamlineRebuild_NeedsOnePoolConnection(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	env := newLivedInStreamline(t)
+	want := env.rowText(t)
+	env.exec(t, `DELETE FROM streamline_members`)
+	settings, err := pgxpool.ParseConfig(env.dsn)
+	require.NoError(t, err)
+	settings.MaxConns = 1
+	pool, err := pgxpool.NewWithConfig(ctx, settings)
+	require.NoError(t, err)
+	defer pool.Close()
+	w := NewStreamlineWriter(platform.NewPostgresEventStore(pool), NewPostgresStreamlineStore(pool), NewPostgresSnapshotStore(pool),
+		env.engine(t), NewPostgresTreeLocker(env.dsn))
+
+	res, err := w.RebuildTables(ctx, historyStructure, func([]TableDifferences) error { return nil })
+
+	require.NoError(t, errors.Join(err, res.ReleaseErr))
+	assert.True(t, res.Replaced)
+	assert.Equal(t, want, env.rowText(t))
 }
 
 func TestStreamlineRebuild_WaitsForTheStreamlinesLock(t *testing.T) {

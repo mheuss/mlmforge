@@ -21,10 +21,15 @@ type ReplayProgress struct {
 	ID      string // the structure's ID
 	Reached int64  // the last version applied or skipped
 	Target  int64  // the version the replay stops at
+	Storing bool   // whether the replay writes stored rows, not the engine's structure
 }
 
 func (p ReplayProgress) String() string {
-	return fmt.Sprintf("replaying %s %s: reached version %d, target version %d", p.Kind, p.ID, p.Reached, p.Target)
+	doing := "replaying"
+	if p.Storing {
+		doing = "storing the rows of"
+	}
+	return fmt.Sprintf("%s %s %s: reached version %d, target version %d", doing, p.Kind, p.ID, p.Reached, p.Target)
 }
 
 // replayResult is how far a replay got.
@@ -47,7 +52,7 @@ type replayKind interface {
 // kind, and returns the last version it applied or skipped. It skips an event
 // when the next event in that range is a rejection naming it. Between events it
 // calls report while it runs past replayReportInterval, unless report is nil.
-func replayEvents(ctx context.Context, events platform.EventStore, kind replayKind, id string, from, to int64,
+func replayEvents(ctx context.Context, events platform.StreamReader, kind replayKind, id string, from, to int64,
 	report func(ReplayProgress)) (int64, error) {
 	noun := kind.facts().noun
 	stream := noun.stream(id)

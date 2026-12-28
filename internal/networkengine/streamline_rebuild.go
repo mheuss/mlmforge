@@ -26,8 +26,8 @@ func (w *StreamlineWriter) RebuildTables(ctx context.Context, structureID string
 				Settings:    created.settings(),
 				CreatedAt:   created.CreatedAt,
 				Version:     r.version,
-				Refill: func(ctx context.Context, project ProjectSteps) error {
-					return r.refill(ctx, streamlineRefill{project: project})
+				Refill: func(ctx context.Context, events platform.StreamReader, project ProjectSteps) error {
+					return r.refill(ctx, events, streamlineRefill{project: project})
 				},
 				Check:  r.check,
 				Report: report,

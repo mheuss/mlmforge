@@ -92,6 +92,18 @@ type EventStore interface {
 	ReadCategory(ctx context.Context, category string, afterPosition int64, limit int64) ([]Event, error)
 }
 
+// StreamReader reads the events of one stream at a time.
+type StreamReader interface {
+	// ReadStream returns events from a single stream, ordered by version,
+	// starting at fromVersion (inclusive). Pass limit=0 to read all matching
+	// events.
+	ReadStream(ctx context.Context, stream string, fromVersion int64, limit int64) ([]Event, error)
+
+	// ReadLastEvent returns the highest-versioned event in a stream, or nil when
+	// the stream has no events.
+	ReadLastEvent(ctx context.Context, stream string) (*Event, error)
+}
+
 // DeliverySource reads saved events by their global position.
 type DeliverySource interface {
 	// SafePosition returns a global position that no later append can land at

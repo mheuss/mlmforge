@@ -2,14 +2,18 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/networkengine"
+	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/spf13/cobra"
 )
 
@@ -133,4 +137,151 @@ func readStreamlineSettings(path, planStructureID string, warn io.Writer) (netwo
 	}
 	return networkengine.StreamlineSettings{AssignmentMode: set.AssignmentMode, EnrollmentStreamChoice: set.PerEnrollmentChoice,
 		FreezeOnDemotion: set.FreezeOnDemotion}, nil
+}
+
+func newStreamlineJoinCmd(resolve flagResolver, open streamlineOpener, writer streamlineWriterFor) *cobra.Command {
+	var flags changeFlags
+	var userID, sponsorID, enrolledAt string
+	var streamID uint32
+
+	cmd := &cobra.Command{
+		Use:   "join",
+		Short: "Add a person to a streamline",
+		Long: "Adds a person at the bottom of one of their sponsor's streams. The streamline's assignment_mode chooses the stream. " +
+			"When its per_enrollment_choice is true, --stream-id can name the stream instead. " +
+			"The first person in an empty streamline has no sponsor and opens a stream. Everyone else needs a --sponsor-id.\n\n" +
+			"With no --enrolled-at, the event records the current time as the enrollment time. A typed --enrolled-at needs a --reason. " +
+			"For a join that was saved before, the command prints the enrollment time that was saved.\n\n" +
+			streamlineAdminHelp + streamlineRequestHelp +
+			"A sponsor who is not in the streamline is refused, and the refusal is saved as a streamline.join_refused event.\n\n" +
+			"Exits 4 when a refusal was not confirmed as saved. " + streamlineExitHelp,
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			actor, err := flags.actor(cmd, networkengine.PermissionStreamlineJoin)
+			if err != nil {
+				return err
+			}
+			at, err := timeFlag(cmd, "enrolled-at", enrolledAt)
+			if err != nil {
+				return err
+			}
+			if !at.IsZero() && flags.reason == "" {
+				return errors.New("--enrolled-at was given with no --reason")
+			}
+			req := networkengine.StreamlineJoinRequest{StructureID: flags.streamlineID, UserID: userID, SponsorID: sponsorID, EnrolledAt: at,
+				Actor: actor, Reason: flags.reason}
+			if cmd.Flags().Changed("stream-id") {
+				req.StreamID = &streamID
+			}
+			out, warn := cmd.OutOrStdout(), cmd.ErrOrStderr()
+			return runStructureCommand(cmd, resolve, announceRequest(open, warn, actor.RequestID), func(ctx context.Context, deps *streamlineDeps) error {
+				res, err := writer(deps).Join(ctx, req)
+				reported := reportWrite(ctx, streamlineKind, out, warn, annotateWrite(res, deps.timeouts), err)
+				if err == nil && res.AlreadySaved {
+					printSavedEnrollment(ctx, out, warn, deps.events, res.EventID)
+				}
+				return reported
+			})
+		},
+	}
+	flags.add(cmd, "Streamline to change", "Why the change is made. The event records it. Required with --enrolled-at")
+	cmd.Flags().StringVar(&userID, "user-id", "", "Person to add (UUID)")
+	cmd.Flags().StringVar(&sponsorID, "sponsor-id", "", "The person's sponsor (UUID). Leave it out only for the first person")
+	cmd.Flags().Uint32Var(&streamID, "stream-id", 0, "Stream to join, when the streamline's settings let a request choose")
+	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrollment time, RFC 3339 (default now, in UTC). Needs --reason")
+	_ = cmd.MarkFlagRequired("user-id")
+	return cmd
+}
+
+// printSavedEnrollment prints the enrollment time that a saved join records.
+func printSavedEnrollment(ctx context.Context, out, warn io.Writer, events platform.EventStore, eventID string) {
+	at, err := savedEnrollment(ctx, events, eventID)
+	if err != nil {
+		_, _ = fmt.Fprintf(warn, "warning: reading the saved enrollment time returned: %s\n", err)
+		return
+	}
+	_, _ = fmt.Fprintf(out, "saved enrollment time: %s\n", at.Format(time.RFC3339))
+}
+
+// savedEnrollment returns the enrollment time a join event records.
+func savedEnrollment(ctx context.Context, events platform.EventStore, eventID string) (time.Time, error) {
+	event, err := events.ReadEvent(ctx, eventID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if event == nil {
+		return time.Time{}, fmt.Errorf("no event has the ID %s", eventID)
+	}
+	var join networkengine.StreamlineChangedPayload
+	if err := json.Unmarshal(event.Payload, &join); err != nil {
+		return time.Time{}, fmt.Errorf("event %s: %w", eventID, err)
+	}
+	return join.ChangedAt.UTC(), nil
+}
+
+func newStreamlineRemoveCmd(resolve flagResolver, open streamlineOpener, writer streamlineWriterFor) *cobra.Command {
+	var flags changeFlags
+	var userID string
+
+	cmd := &cobra.Command{
+		Use:   "remove",
+		Short: "Take a person out of a streamline",
+		Long: "Takes a person out of every stream they sit in. A stream they leave empty is closed. " +
+			"The other streams they own lose their owner, and a frozen one is unfrozen. The people they sponsored get the leaver's own sponsor, when there is one.\n\n" +
+			"--reason is required, and the event records it. " +
+			streamlineAdminHelp + streamlineRequestHelp + streamlineExitHelp,
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			actor, err := flags.actor(cmd, networkengine.PermissionStreamlineRemove)
+			if err != nil {
+				return err
+			}
+			return runStreamlineChange(cmd, resolve, open, writer, actor, func(ctx context.Context, w streamlineWriter) (networkengine.WriteResult, error) {
+				return w.Remove(ctx, networkengine.StreamlineRemoveRequest{
+					StructureID: flags.streamlineID, UserID: userID, Actor: actor, Reason: flags.reason})
+			})
+		},
+	}
+	flags.add(cmd, "Streamline to change", "Why the person is removed. The event records it")
+	cmd.Flags().StringVar(&userID, "user-id", "", "Person to remove (UUID)")
+	_ = cmd.MarkFlagRequired("user-id")
+	_ = cmd.MarkFlagRequired("reason")
+	return cmd
+}
+
+func newStreamlineSetAllowanceCmd(resolve flagResolver, open streamlineOpener, writer streamlineWriterFor) *cobra.Command {
+	var flags changeFlags
+	var userID string
+	var total uint32
+
+	cmd := &cobra.Command{
+		Use:   "set-allowance",
+		Short: "Set how many streams a person has",
+		Long: "Moves a person to --total streams. The streams they sit in are counted, except those they own that are frozen. " +
+			"A higher total unfreezes their own frozen streams, oldest first, and then opens new ones. " +
+			"A lower total freezes the newest streams they own when the streamline's freeze_on_demotion is freeze_owner. " +
+			"Otherwise a lower total changes nothing.\n\n" +
+			"When nothing has to change, the command appends nothing, says so and exits 0.\n\n" +
+			streamlineAdminHelp + streamlineRequestHelp + streamlineExitHelp,
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			actor, err := flags.actor(cmd, networkengine.PermissionStreamlineSetAllowance)
+			if err != nil {
+				return err
+			}
+			return runStreamlineChange(cmd, resolve, open, writer, actor, func(ctx context.Context, w streamlineWriter) (networkengine.WriteResult, error) {
+				return w.SetAllowance(ctx, networkengine.StreamlineAllowanceRequest{
+					StructureID: flags.streamlineID, UserID: userID, Total: total, Actor: actor, Reason: flags.reason})
+			})
+		},
+	}
+	flags.add(cmd, "Streamline to change", "Why the change is made. The event records it")
+	cmd.Flags().StringVar(&userID, "user-id", "", "Person to change (UUID)")
+	cmd.Flags().Uint32Var(&total, "total", 0, "Streams the person has after the change")
+	_ = cmd.MarkFlagRequired("user-id")
+	_ = cmd.MarkFlagRequired("total")
+	return cmd
 }

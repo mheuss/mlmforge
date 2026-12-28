@@ -96,9 +96,12 @@ func (a *streamlineAnswer) run(t *testing.T, events platform.EventStore, args ..
 
 // streamlineCommands is a complete command line for each streamline command.
 var streamlineCommands = map[string][]string{
-	"show":   {"--streamline-id", testTreeID(1)},
-	"load":   {"--streamline-id", testTreeID(1)},
-	"create": {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--plan", streamlinePlan, "--plan-structure-id", planSecondID},
+	"show":          {"--streamline-id", testTreeID(1)},
+	"load":          {"--streamline-id", testTreeID(1)},
+	"create":        {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--plan", streamlinePlan, "--plan-structure-id", planSecondID},
+	"join":          {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2)},
+	"remove":        {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2), "--reason", testReason},
+	"set-allowance": {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2), "--total", "3"},
 }
 
 // appends reports whether a streamline command appends an event.

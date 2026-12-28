@@ -2,23 +2,26 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/networkengine"
+	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // streamlineChanges are the commands that take a --request-id.
-var streamlineChanges = []string{"create"}
+var streamlineChanges = []string{"create", "join", "remove", "set-allowance"}
 
 // changeArgs returns a complete command line for a change, followed by more flags.
 func changeArgs(command string, more ...string) []string {
@@ -28,6 +31,13 @@ func changeArgs(command string, more ...string) []string {
 // streamlineActor is the actor that a command asks as.
 func streamlineActor(requestID, permission string) networkengine.Actor {
 	return networkengine.Actor{Type: networkengine.ActorTypeAdmin, ID: testAdmin, Permission: permission, RequestID: requestID}
+}
+
+// savedJoin answers every read by event ID with one join.
+type savedJoin struct{ platform.EventStore }
+
+func (savedJoin) ReadEvent(context.Context, string) (*platform.Event, error) {
+	return &platform.Event{Payload: json.RawMessage(`{"changed_at": "2026-09-01T14:30:00+02:00"}`)}, nil
 }
 
 func TestStreamlineChanges_ReportEachOutcome(t *testing.T) {
@@ -72,13 +82,16 @@ func TestStreamlineChanges_ReportEachOutcome(t *testing.T) {
 	} {
 		for _, command := range streamlineChanges {
 			t.Run(command+"/"+name, func(t *testing.T) {
-				answer := &streamlineAnswer{write: tc.res, err: tc.err}
+				answer, stdout := &streamlineAnswer{write: tc.res, err: tc.err}, tc.stdout
+				if command == "join" && tc.res.AlreadySaved {
+					stdout += "saved enrollment time: 2026-09-01T12:30:00Z\n"
+				}
 
-				r := answer.run(t, nil, changeArgs(command)...)
+				r := answer.run(t, savedJoin{}, changeArgs(command)...)
 
 				_, stderr := cutRequestID(t, r.stderr)
 				assert.Equal(t, tc.exit, exitCode(r.err))
-				assert.Equal(t, tc.stdout, r.stdout)
+				assert.Equal(t, stdout, r.stdout)
 				assert.Equal(t, tc.stderr, stderr)
 			})
 		}
@@ -100,7 +113,14 @@ func TestReportWrite_AnEndedContextDoesNotDenyASavedEvent(t *testing.T) {
 
 func TestStreamlineChanges_SendTheRequestIDTheyPrint(t *testing.T) {
 	requestOf := func(asked any) string {
-		if r, ok := asked.(networkengine.CreateStreamlineRequest); ok {
+		switch r := asked.(type) {
+		case networkengine.CreateStreamlineRequest:
+			return r.Actor.RequestID
+		case networkengine.StreamlineJoinRequest:
+			return r.Actor.RequestID
+		case networkengine.StreamlineRemoveRequest:
+			return r.Actor.RequestID
+		case networkengine.StreamlineAllowanceRequest:
 			return r.Actor.RequestID
 		}
 		return ""
@@ -276,4 +296,114 @@ func TestStreamlineCreate_PrintsThePlansWarnings(t *testing.T) {
 	rest, found := strings.CutPrefix(r.stderr, longLagWarning)
 	require.True(t, found, r.stderr)
 	cutRequestID(t, rest)
+}
+
+func TestStreamlineChanges_SendWhatTheFlagsAsk(t *testing.T) {
+	id, user, sponsor := testTreeID(1), testUserID(2), testUserID(1)
+	stream := uint32(7)
+	at := time.Date(2026, 9, 1, 12, 30, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		args       []string
+		permission string
+		want       func(networkengine.Actor) any
+	}{
+		"join as the first person": {changeArgs("join"), "streamline.join", func(a networkengine.Actor) any {
+			return networkengine.StreamlineJoinRequest{StructureID: id, UserID: user, Actor: a}
+		}},
+		"join with every flag": {
+			changeArgs("join", "--sponsor-id", sponsor, "--stream-id", "7", "--enrolled-at", "2026-09-01T14:30:00+02:00", "--reason", testReason),
+			"streamline.join", func(a networkengine.Actor) any {
+				return networkengine.StreamlineJoinRequest{StructureID: id, UserID: user, SponsorID: sponsor, StreamID: &stream, EnrolledAt: at,
+					Actor: a, Reason: testReason}
+			}},
+		"join a stream named 0": {changeArgs("join", "--stream-id", "0"), "streamline.join", func(a networkengine.Actor) any {
+			return networkengine.StreamlineJoinRequest{StructureID: id, UserID: user, StreamID: new(uint32), Actor: a}
+		}},
+		"remove": {changeArgs("remove"), "streamline.remove", func(a networkengine.Actor) any {
+			return networkengine.StreamlineRemoveRequest{StructureID: id, UserID: user, Actor: a, Reason: testReason}
+		}},
+		"set-allowance": {changeArgs("set-allowance", "--reason", testReason), "streamline.set_allowance", func(a networkengine.Actor) any {
+			return networkengine.StreamlineAllowanceRequest{StructureID: id, UserID: user, Total: 3, Actor: a, Reason: testReason}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := &streamlineAnswer{}
+
+			r := answer.run(t, nil, tc.args...)
+
+			require.NoError(t, r.err)
+			requestID, rest := cutRequestID(t, r.stderr)
+			assert.Empty(t, rest)
+			assert.Equal(t, []any{tc.want(streamlineActor(requestID, tc.permission))}, answer.asked)
+		})
+	}
+}
+
+func TestStreamlineChanges_RefuseWhatOnlyOneCommandTakes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"a time with no reason":      {changeArgs("join", "--enrolled-at", "2026-09-01T12:30:00Z"), "--enrolled-at was given with no --reason"},
+		"a time that is not one":     {changeArgs("join", "--enrolled-at", "today"), `--enrolled-at "today" is not an RFC 3339 time: `},
+		"a stream that is negative":  {changeArgs("join", "--stream-id", "-1"), "--stream-id"},
+		"a total that is negative":   {changeArgs("set-allowance", "--total", "-1"), "--total"},
+		"a removal with no reason":   {changeArgs("remove")[:7], `required flag(s) "reason" not set`},
+		"an allowance with no total": {changeArgs("set-allowance")[:7], `required flag(s) "total" not set`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := &streamlineAnswer{}
+
+			r := answer.run(t, nil, tc.args...)
+
+			require.ErrorContains(t, r.err, tc.want)
+			assert.NotContains(t, r.stderr, "request ID:")
+			assert.Empty(t, answer.asked)
+		})
+	}
+}
+
+// brokenEvents fails every read by event ID.
+type brokenEvents struct{ platform.EventStore }
+
+func (brokenEvents) ReadEvent(context.Context, string) (*platform.Event, error) {
+	return nil, errors.New("unread")
+}
+
+func TestStreamlineJoin_ARepeatPrintsTheSavedEnrollmentTime(t *testing.T) {
+	id, event := testTreeID(1), uuid.NewString()
+	saved := platform.NewMemoryEventStore()
+	payload, err := json.Marshal(networkengine.StreamlineChangedPayload{Schema: 1, StructureID: id,
+		ChangedAt: time.Date(2026, 9, 1, 12, 30, 0, 0, time.UTC),
+		Steps:     []networkengine.StreamStep{{Kind: networkengine.StreamStepFreeze, StreamIDs: []uint32{1}}}})
+	require.NoError(t, err)
+	require.NoError(t, saved.Append(t.Context(), networkengine.StreamlineStreamName(id), 0,
+		[]platform.NewEvent{{ID: event, Type: networkengine.EventTypeStreamlineChanged, Payload: payload}}))
+	first := "this request was already saved, as event " + event + " at version 2 of stream s; nothing was appended\n"
+	for name, tc := range map[string]struct {
+		events         platform.EventStore
+		behind         error
+		stdout, stderr string
+		exit           int
+	}{
+		"the event": {events: saved, stdout: first + "saved enrollment time: 2026-09-01T12:30:00Z\n"},
+		"the event, with the store behind": {events: saved, behind: errors.New("no rows"), exit: 3,
+			stdout: first + "saved enrollment time: 2026-09-01T12:30:00Z\n",
+			stderr: "warning: event " + event + " at version 2 was already saved and checking that the store holds it returned an error: no rows. " +
+				"The streamline's projected version was not read.\nError: event " + event + " at version 2 was already saved and the store was not observed current\n"},
+		"a failed read": {events: brokenEvents{}, stdout: first, stderr: "warning: reading the saved enrollment time returned: unread\n"},
+		"no such event": {events: platform.NewMemoryEventStore(), stdout: first,
+			stderr: "warning: reading the saved enrollment time returned: no event has the ID " + event + "\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answer := &streamlineAnswer{write: networkengine.WriteResult{Stream: "s", EventID: event, Version: 2, AlreadySaved: true, ProjectionErr: tc.behind}}
+
+			r := answer.run(t, tc.events, changeArgs("join")...)
+
+			_, stderr := cutRequestID(t, r.stderr)
+			assert.Equal(t, tc.exit, exitCode(r.err))
+			assert.Equal(t, tc.stdout, r.stdout)
+			assert.Equal(t, tc.stderr, stderr)
+		})
+	}
 }

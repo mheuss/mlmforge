@@ -259,10 +259,11 @@ func newStreamlineSetAllowanceCmd(resolve flagResolver, open streamlineOpener, w
 	cmd := &cobra.Command{
 		Use:   "set-allowance",
 		Short: "Set how many streams a person has",
-		Long: "Moves a person to --total streams. The streams they sit in are counted, except those they own that are frozen. " +
+		Long: "Changes how many streams a person has, toward --total. The streams they sit in are counted, except those they own that are frozen. " +
 			"A higher total unfreezes their own frozen streams, oldest first, and then opens new ones. " +
 			"A lower total freezes the newest streams they own when the streamline's freeze_on_demotion is freeze_owner. " +
-			"Otherwise a lower total changes nothing.\n\n" +
+			"It freezes no stream that someone else owns, so the person can stay above --total. " +
+			"With any other freeze_on_demotion, a lower total changes nothing.\n\n" +
 			"When nothing has to change, the command appends nothing, says so and exits 0.\n\n" +
 			streamlineAdminHelp + streamlineRequestHelp + streamlineExitHelp,
 		Args:         cobra.NoArgs,
@@ -280,7 +281,7 @@ func newStreamlineSetAllowanceCmd(resolve flagResolver, open streamlineOpener, w
 	}
 	flags.add(cmd, "Streamline to change", "Why the change is made. The event records it")
 	cmd.Flags().StringVar(&userID, "user-id", "", "Person to change (UUID)")
-	cmd.Flags().Uint32Var(&total, "total", 0, "Streams the person has after the change")
+	cmd.Flags().Uint32Var(&total, "total", 0, "Number of streams to move the person toward")
 	_ = cmd.MarkFlagRequired("user-id")
 	_ = cmd.MarkFlagRequired("total")
 	return cmd

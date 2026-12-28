@@ -499,6 +499,14 @@ mod tests {
                 },
             ),
             (
+                |s| s.boards.get_mut(&u(102)).unwrap().seq = 3,
+                Fault::BoardSeqNotBelowCounter {
+                    board_id: u(102),
+                    seq: 3,
+                    next_board_seq: 2,
+                },
+            ),
+            (
                 |s| s.boards.get_mut(&u(102)).unwrap().seq = 0,
                 Fault::BoardSeqRepeated {
                     seq: 0,
@@ -517,6 +525,24 @@ mod tests {
             damage(&mut set);
             assert_eq!(set.validate_restored(), Err(fault));
         }
+    }
+
+    #[test]
+    fn a_refused_board_number_is_named_in_the_message() {
+        let mut above = person_1_on_two_boards();
+        above.boards.get_mut(&u(102)).unwrap().seq = 3;
+        assert_eq!(
+            above.validate_restored().unwrap_err().to_string(),
+            "board 00000000-0000-0000-0000-000000000066 carries seq 3; the next board seq is 2"
+        );
+
+        let mut exhausted = person_1_on_two_boards();
+        exhausted.next_board_seq = MAX_RESTORED_BOARD_SEQ + 1;
+        assert_eq!(
+            exhausted.validate_restored().unwrap_err().to_string(),
+            "the next board seq is 9223372036854775808; \
+             a restored counter above 9223372036854775807 is refused"
+        );
     }
 
     #[test]

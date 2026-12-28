@@ -411,7 +411,7 @@ A `BoardSet` is not a tree type. It doesn't use Arena or implement TreeNavigator
 
 - Board dimensions are capped: width 2-5, height 1-4. A board is a flat position array in BFS order.
 - `create_board_plan` makes one empty board. The caller sends its ID and the time. Every later board comes from a `split`, and the caller sends those IDs too.
-- Boards order by `(created_at, seq)`. The engine takes `seq` from `next_board_seq` when it creates a board. A split numbers its new boards in child order.
+- Boards order by `(created_at, seq)`. The first board gets `seq` 0. In a split, the caller sends each new board's `seq`. The engine refuses any number but the next one, `next_board_seq`. The numbers go up by one in the order the new boards are listed.
 - One person can sit on any number of boards, with one seat on each.
 
 `apply_board_change` is the only op that changes a board plan. `check_board_change` tries the same steps and changes nothing. `get_board_plan` reads every board.

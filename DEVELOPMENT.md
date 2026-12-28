@@ -787,6 +787,7 @@ Michael decided two rules on 2026-12-27. The caller of `Volume` applies them. Th
 - Nothing loads refunds yet. MLM-1385 covers a file of them.
 - Nothing can correct a saved refund or chargeback. A dispute sent again with a new amount is refused. The first version stays. MLM-1380 covers corrections.
 - The kind of refusal can depend on timing. A record with the wrong currency or distributor is always refused. If its ID is new, it breaks a rule. If a correct record is already saved under that ID, it is a conflict.
+- Saved refunds and chargebacks depend on their order. Their distributor and CV are read from it. The limits are checked only when a refund is saved. If MLM-1380 lets an order be corrected or removed, it has to decide what happens to them.
 - Nothing records that a chargeback was won or withdrawn. MLM-1384 covers that.
 - Nothing saves an event for a refund or a chargeback.
 - The reasons are free text. Code can't tell whether one holds personal data.

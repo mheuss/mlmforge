@@ -299,7 +299,7 @@ func TestPostgresRefunds_RefusesAChargebackThatBreaksARule(t *testing.T) {
 	})
 	_, _, err = s.SaveChargeback(ctx, testChargeback("D-1"))
 	var refused *OrderRefusedError
-	require.ErrorAs(t, err, &refused, "refused by the database")
+	require.ErrorAs(t, err, &refused, "the error from saving a chargeback that breaks refuse_d1")
 	assert.Contains(t, refused.Problem, `constraint "refuse_d1"`)
 
 	_, _, chargebacks := countRefundRows(t, pool)
@@ -367,7 +367,7 @@ func TestPostgresRefunds_TwoChargebacksAtOnce(t *testing.T) {
 				assert.True(t, strings.HasSuffix(second.err.Error(), tc.says), "the error is %q; expected it to end with %q", second.err, tc.says)
 			} else {
 				require.NoError(t, second.err)
-				assert.True(t, second.already, "already saved")
+				assert.True(t, second.already, "the alreadySaved result")
 			}
 			_, _, chargebacks := countRefundRows(t, pool)
 			assert.Equal(t, 1, chargebacks, "rows in order_chargebacks")
@@ -445,7 +445,7 @@ func TestPostgresRefunds_ReadsTheItemsByLine(t *testing.T) {
 	again, already, err := reader.SaveRefund(ctx, testRefund("R-1"))
 
 	assert.NoError(t, err, "the refund sent again")
-	assert.True(t, already, "already saved")
+	assert.True(t, already, "the alreadySaved result")
 	assert.Equal(t, saved, again, "the refund sent again")
 	assert.Equal(t, []DistributorRefunds{{UserID: alice, Refunds: []SavedRefund{saved}}}, listAll(t, reader), "the list")
 }
@@ -690,7 +690,7 @@ func TestPostgresRefunds_TwoRefundsAtOnce(t *testing.T) {
 				assert.True(t, strings.HasSuffix(second.err.Error(), tc.says), "the error is %q; expected it to end with %q", second.err, tc.says)
 			} else {
 				require.NoError(t, second.err)
-				assert.Equal(t, tc.already, second.already, "already saved")
+				assert.Equal(t, tc.already, second.already, "the alreadySaved result")
 			}
 			refunds, _, _ := countRefundRows(t, pool)
 			assert.Equal(t, 1, refunds, "rows in order_refunds")

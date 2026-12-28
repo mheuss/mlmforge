@@ -66,7 +66,8 @@ type RefundStore interface {
 	// changes nothing and says so. When the content differs, the error is a
 	// *RefundConflictError. When the refund is new and its order isn't saved, the
 	// error wraps ErrOrderNotFound. When the refund can't be saved as it is, the
-	// error wraps an *OrderRefusedError.
+	// error wraps an *OrderRefusedError. A malformed refund is refused this way even
+	// when its ID is already saved.
 	SaveRefund(ctx context.Context, refund OrderRefunded) (saved SavedRefund, alreadySaved bool, err error)
 
 	// SaveChargeback stores a chargeback. It answers like SaveRefund.

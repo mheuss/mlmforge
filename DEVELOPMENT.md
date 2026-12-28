@@ -691,7 +691,7 @@ Built now:
 
 **Decision:** Commerce keeps completed orders in two tables, `orders` and `order_items`. They are the source of truth. They are not rebuilt from events.
 
-- ADR-003 deletes events after 90 days by default. A chargeback or a dispute can come later than that.
+- ADR-003 calls for deleting events after 90 days by default. Nothing deletes them yet. A chargeback or a dispute can come later than that.
 - An order is named by its shop and the ID that shop gave it. Two shops can use the same number. The shop is always required. A company with one shop sends one fixed name. Michael decided this on 2026-12-28. It replaces the first design, which assumed one numbering system for each installation.
 - **A shop's name must never change once orders are saved under it. It has to be spelled the same way each time, capitals included.** `web` and `Web` are two shops. If the name changed, a resent order would be saved again and count twice.
 - The same order saved again changes nothing. Other content under a saved shop and ID is refused.

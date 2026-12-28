@@ -167,7 +167,7 @@ default:
 - **`Refunds` is a report. It doesn't say in which period a refund counts for pay.** It picks a record by when the refund or chargeback happened. A late one is listed in a period that was already paid. MLM-950 decides the pay rules.
 - **Don't put personal data in `Reason` or `DisputeReason`.** Both are free text of up to 1000 bytes, and nothing checks what they say.
 - `ShopID` and `OrderID` name the order, spelled as on the order.
-- Every refund needs a `RefundID`. A shop that gives its refunds none, or numbers them for each order, needs a stable one built for it, such as `1001-1`. An ID that changes on a resend counts the refund twice.
+- Every refund needs a `RefundID`. A shop that gives its refunds none, or numbers them for each order, needs a stable one built for it, such as `1001-1`. An ID that changes on a resend can count the refund twice. Only the limits below would stop it.
 - A chargeback names one order. A dispute that covers several orders shows on one of them.
 - Leave out `UserID` and `CVPoints`. One that differs from the order's is refused.
 - An item names the order's line, counted from 1, and the product on it. Its `Amount` is for all units of the line. Its `Quantity` is 0 when the buyer kept the product.

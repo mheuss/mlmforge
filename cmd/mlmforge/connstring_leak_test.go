@@ -9,12 +9,17 @@ import (
 
 	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/mlmforge/mlmforge/internal/testutil"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
 
 // executeRootCaptured runs one command line through the real command tree and returns what it printed.
 func executeRootCaptured(args ...string) (stdout, stderr string, err error) {
-	root := newRootCmd()
+	return executeCaptured(newRootCmd(), args...)
+}
+
+// executeCaptured runs one command line through root and returns what it printed.
+func executeCaptured(root *cobra.Command, args ...string) (stdout, stderr string, err error) {
 	var out, errOut bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&errOut)

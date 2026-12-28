@@ -68,17 +68,25 @@ no case to write by hand.
 A leaf that genuinely takes a positional argument will fail the leaf walk. That
 is the point to decide how the walk should treat it, not to delete the walk.
 
-## Most errors do not print a database URL typed in the wrong place
+## Errors do not print a database URL typed in the wrong place
 
-A database URL goes in `--db-url`. It can hold a password, and cobra's errors print what was typed.
+A database URL goes in `--db-url`. It can hold a password. An error often prints what was typed.
 
 - A command that runs refuses an argument that holds `://`, `@` or `=`. It exits 1 and does not print the argument.
-- An unknown command at the root and a flag error get the same refusal when the error text holds one of those.
-- A command that only prints its help ignores the argument.
+- It also refuses a flag's value that holds one of those, before it does any work. The error names the flag and leaves out the value. The check skips `--db-url`. Flags with a mark have their own rule below.
+- An unknown command at the root and a mistyped flag get the first refusal when the error text holds one of those. The error does not name the flag, because the name can be the URL itself. A mistyped `--` flag whose name holds `:` is not named either.
+- A group such as `mlmforge links` refuses such an argument too. It only prints its help, so it does not check its flags' values.
+- `--help` and `mlmforge completion` ignore the argument.
+- `__complete` and `__completeNoDesc` are cobra's hidden commands for shell completion. `mlmforge` replaces a word that can hold a URL before cobra sees it. A flag that `mlmforge` defines keeps its name.
 
-`newRootCmd` sets up the argument check and the flag check. `execute` checks the error for an unknown command at the root. A test walks the tree, so a new command is covered.
+`newRootCmd` sets up the checks on arguments and flags. `execute` does the rest. A test walks every flag of every command. It covers a new command and a new flag.
 
-An error that quotes a flag's value can still print a URL given to the wrong flag. `--plan` and `--saved-id` are examples. The same goes for `__complete`, cobra's hidden command for shell completion.
+The check refuses such a value for a new flag, unless its author marks the flag with `markFlag`. There are two marks.
+
+- `fileFlag` is for a path. A real path can hold `=` or `@`. The command refuses the value only when it cannot reach the path. So the error also leaves out a mistyped path that holds one of those.
+- `textFlag` is for free text. The command refuses the value only when Postgres cannot store it as text. No error may print a value that holds one of those.
+
+`--reason` is free text. `mlmforge` saves it without the whitespace around it. Commands that show it leave nothing out. They show a URL typed there with its password.
 
 ## An exit code says whether the operation asked for was performed
 

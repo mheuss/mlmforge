@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -129,6 +130,21 @@ func TestLinksCommands_RefuseABlankRequiredFlag(t *testing.T) {
 	}
 }
 
+// longLagWarning is the warning line for the plan that longLagPlan writes.
+const longLagWarning = "warning: /period/payout_lag_days: payout_lag_days is 45, which exceeds 30 days\n"
+
+// longLagPlan writes a plan that has one warning and returns its path.
+func longLagPlan(t *testing.T) string {
+	t.Helper()
+	plan, err := os.ReadFile(hybridPlan)
+	require.NoError(t, err)
+	changed := strings.Replace(string(plan), "payout_lag_days: 14", "payout_lag_days: 45", 1)
+	require.NotEqual(t, string(plan), changed)
+	path := filepath.Join(t.TempDir(), "plan.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(changed), 0o600))
+	return path
+}
+
 func TestReadPlan(t *testing.T) {
 	minimal, err := os.ReadFile("../../internal/config/testdata/valid/minimal-unilevel.yaml")
 	require.NoError(t, err)
@@ -139,10 +155,35 @@ func TestReadPlan(t *testing.T) {
 		return path
 	}
 
+	const firstRank = "  - name: Associate\n    ordinal: 1\n"
 	t.Run("a plan with only warnings is accepted", func(t *testing.T) {
-		plan, err := readPlan(planWith("payout_lag_days: 14", "payout_lag_days: 45"))
+		var warn strings.Builder
+		plan, err := readPlan(planWith("payout_lag_days: 14", "payout_lag_days: 45"), &warn)
 		require.NoError(t, err)
 		assert.NotNil(t, plan)
+		assert.Equal(t, longLagWarning, warn.String())
+	})
+	t.Run("a plan with no warnings prints nothing", func(t *testing.T) {
+		var warn strings.Builder
+		_, err := readPlan(planWith("", ""), &warn)
+		require.NoError(t, err)
+		assert.Empty(t, warn.String())
+	})
+	t.Run("a plan with errors and warnings prints only its errors", func(t *testing.T) {
+		var warn strings.Builder
+		_, err := readPlan(planWith(firstRank, "  - name: Other\n    ordinal: 2\n    qualification: {structures: []}\n"+firstRank), &warn)
+		require.ErrorContains(t, err, "has errors:")
+		assert.NotContains(t, err.Error(), "is missing ranks")
+		assert.Empty(t, warn.String())
+	})
+	t.Run("a warning cannot forge a line", func(t *testing.T) {
+		var warn strings.Builder
+		_, err := readPlan(planWith(firstRank,
+			"  - name: \"x\\n\\e[31m\"\n    ordinal: 1\n    qualification: {structures: []}\n  - name: Associate\n    ordinal: 2\n"), &warn)
+		require.NoError(t, err)
+		assert.Equal(t, 1, strings.Count(warn.String(), "\n"))
+		assert.Contains(t, warn.String(), "is missing ranks")
+		assert.NotContains(t, warn.String(), "\x1b")
 	})
 	const forged = `x\n  /ranks: forged\e[31m`
 	rateTable := "      rate_table:\n"
@@ -156,7 +197,7 @@ func TestReadPlan(t *testing.T) {
 	} {
 		t.Run(name+" cannot forge a line", func(t *testing.T) {
 			path := planWith(tc.old, tc.changed)
-			_, err := readPlan(path)
+			_, err := readPlan(path, io.Discard)
 			require.Error(t, err)
 			lines := strings.Split(err.Error(), "\n")
 			require.Len(t, lines, 2)
@@ -166,7 +207,7 @@ func TestReadPlan(t *testing.T) {
 		})
 	}
 	t.Run("a path that cannot be read cannot forge a line", func(t *testing.T) {
-		_, err := readPlan("absent\n  forged\x1b[31m")
+		_, err := readPlan("absent\n  forged\x1b[31m", io.Discard)
 		require.EqualError(t, err, `read the plan: open absent\n  forged\x1b[31m: no such file or directory`)
 	})
 }
@@ -220,4 +261,27 @@ func TestCreatedText_ALinkOfAnotherRequestIsNotReportedAsMade(t *testing.T) {
 	assert.Equal(t, "plan structure "+named+" was already linked to saved structure "+testTreeID(1)+" (unilevel_tree)\n"+
 		"linked: 2026-09-01T12:00:00Z, by admin a-1 (unverified), reason \"launch\"\n"+
 		"Nothing was saved. The admin ID and reason of this command were not recorded.\n", createdText(s, link, "second"))
+}
+
+func TestLinksCommands_PrintAPlansWarningsOnStderrOnly(t *testing.T) {
+	for _, command := range []string{"create", "replace", "list"} {
+		for name, tc := range map[string]struct{ plan, want string }{
+			"no warnings": {hybridPlan, ""},
+			"a warning":   {longLagPlan(t), longLagWarning},
+		} {
+			t.Run(command+"/"+name, func(t *testing.T) {
+				testutil.IsolatePgxEnv(t)
+				args := []string{"links", "list", "--plan", tc.plan}
+				if command != "list" {
+					args = linkArgs(command, map[string]string{"plan": tc.plan})
+				}
+
+				stdout, stderr, err := executeRootCaptured(append(args, "--db-url", "postgres://u@127.0.0.1:1/db")...)
+
+				require.ErrorContains(t, err, "connection refused")
+				assert.Equal(t, tc.want+"Error: "+err.Error()+"\n", stderr)
+				assert.Empty(t, stdout)
+			})
+		}
+	}
 }

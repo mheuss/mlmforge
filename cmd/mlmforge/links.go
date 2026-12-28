@@ -33,7 +33,7 @@ func newLinksCmd() *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	dbURL := linksCmd.PersistentFlags().String("db-url", "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
+	dbURL := linksCmd.PersistentFlags().String(dbURLFlag, "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
 	linksCmd.AddCommand(newLinksCreateCmd(dbURL), newLinksReplaceCmd(dbURL), newLinksListCmd(dbURL), newLinksHistoryCmd(dbURL))
 	return linksCmd
 }
@@ -70,7 +70,7 @@ func (f *linkFlags) request(cmd *cobra.Command, permission string) (networkengin
 	if err != nil {
 		return fail(err)
 	}
-	plan, err := readPlan(f.plan)
+	plan, err := readPlan(f.plan, cmd.ErrOrStderr())
 	if err != nil {
 		return fail(err)
 	}
@@ -178,7 +178,7 @@ func newLinksListCmd(dbURL *string) *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			plan, err := readPlan(path)
+			plan, err := readPlan(path, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -230,6 +230,7 @@ func newLinksHistoryCmd(dbURL *string) *cobra.Command {
 // addPlanFlag adds the required --plan flag to cmd.
 func addPlanFlag(cmd *cobra.Command, path *string) {
 	cmd.Flags().StringVar(path, "plan", "", "Pay plan file (YAML)")
+	markFlag(cmd.Flags(), "plan", fileFlag)
 	_ = cmd.MarkFlagRequired("plan")
 }
 
@@ -252,8 +253,9 @@ func uuidFlag(name, value string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// readPlan reads and checks a pay plan file.
-func readPlan(path string) (*config.CompensationPlan, error) {
+// readPlan reads and checks a pay plan file. If it accepts the plan, it
+// writes the plan's warnings to warn.
+func readPlan(path string, warn io.Writer) (*config.CompensationPlan, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read the plan: %s", escaped(err.Error()))
@@ -267,16 +269,26 @@ func readPlan(path string) (*config.CompensationPlan, error) {
 		return nil, fmt.Errorf("read plan %q: %s", path, escaped(err.Error()))
 	}
 	if plan != nil {
+		for _, p := range problems {
+			if p.Severity == config.SeverityWarning {
+				_, _ = fmt.Fprintf(warn, "warning: %s\n", problemText(p))
+			}
+		}
 		return plan, nil
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "plan %q has errors:", path)
 	for _, p := range problems {
 		if p.Severity == config.SeverityError {
-			fmt.Fprintf(&b, "\n  %s: %s", escaped(orText(p.Path, "/")), escaped(p.Message))
+			fmt.Fprintf(&b, "\n  %s", problemText(p))
 		}
 	}
 	return nil, errors.New(b.String())
+}
+
+// problemText returns a plan problem as one line.
+func problemText(p config.ValidationError) string {
+	return escaped(orText(p.Path, "/")) + ": " + escaped(p.Message)
 }
 
 // escaped returns text with each character that does not print written as an

@@ -41,8 +41,9 @@ func newTreeCmdWith(open depsOpener, loader loadWriterFor, writer writerFor) *co
 		},
 	}
 
-	dbURL := treeCmd.PersistentFlags().String("db-url", "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
+	dbURL := treeCmd.PersistentFlags().String(dbURLFlag, "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
 	worker := treeCmd.PersistentFlags().String("worker", "", "Path to the network-engine-worker binary (or set "+workerPathEnv+" env var)")
+	markFlag(treeCmd.PersistentFlags(), "worker", fileFlag)
 
 	// resolve reads both flags needed to open the tree dependencies.
 	resolve := func() (dbTarget, string, error) {

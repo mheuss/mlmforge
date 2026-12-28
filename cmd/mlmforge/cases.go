@@ -31,7 +31,7 @@ func newCasesCmd() *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	dbURL := casesCmd.PersistentFlags().String("db-url", "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
+	dbURL := casesCmd.PersistentFlags().String(dbURLFlag, "", "PostgreSQL connection URL (or set DATABASE_URL env var)")
 	casesCmd.AddCommand(newCasesListCmd(dbURL), newCasesShowCmd(dbURL), newCasesWithdrawCmd(dbURL))
 	return casesCmd
 }

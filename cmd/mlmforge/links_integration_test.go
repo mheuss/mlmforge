@@ -205,3 +205,25 @@ func TestLinksCreateAndReplace_SucceedWhenTheirOutputCannotBeWritten(t *testing.
 	}
 	assert.Len(t, history(t, pool, planFirstID), 2)
 }
+
+func TestLinks_APlansWarningsLeaveStdoutUnchanged(t *testing.T) {
+	newLinksEnv(t)
+	warned := longLagPlan(t)
+	for _, tc := range []struct{ quiet, warned []string }{
+		{[]string{"links", "list", "--plan", hybridPlan}, []string{"links", "list", "--plan", warned}},
+		{linkArgs("create", nil), linkArgs("create", map[string]string{"plan-structure-id": planSecondID, "saved-id": testTreeID(3), "plan": warned})},
+	} {
+		quietOut, quietErr, err := runRoot(tc.quiet...)
+		require.NoError(t, err)
+		assert.Empty(t, quietErr)
+
+		warnedOut, warnedErr, err := runRoot(tc.warned...)
+		require.NoError(t, err)
+		assert.Equal(t, longLagWarning, warnedErr)
+		if tc.quiet[1] == "list" {
+			assert.Equal(t, quietOut, warnedOut)
+		} else {
+			assert.Equal(t, "linked plan structure "+planSecondID+` ("PowerLeg", binary) to saved structure `+testTreeID(3)+" (binary_tree)\n", warnedOut)
+		}
+	}
+}

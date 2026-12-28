@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2023 (Rust), 2883 (Go)
+**Test count:** 2023 (Rust), 2895 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -196,7 +196,9 @@
 - `restore_snapshot` refuses a board plan snapshot that has a top-level field a board plan does not have, such as `config`. The code is `INVALID_PARAMS`. A snapshot of a board plan made with a `config` used to restore and is now refused. Make that board plan again with `create_board_plan`, and seat its people with `apply_board_change`. The protocol number stays 33. (MLM-1235)
 
 ### Fixed
-- `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. This holds for every command except `__complete`, cobra's hidden command for shell completion. (`cmd/mlmforge/argguard.go`)
+- `mlmforge` no longer prints a database URL typed as an argument. It also no longer prints one typed after a mistyped flag such as `-db-url=`. (`cmd/mlmforge/argguard.go`)
+- `mlmforge` no longer prints a database URL given to the wrong flag, such as `--plan` or `--saved-id`. A command that does work refuses a flag's value that holds `://`, `@` or `=` first. The error names the flag. A command group such as `mlmforge links` only prints its help. `--db-url` and `--reason` still take such a value. A file flag takes one when the path exists. Shell completion no longer prints a URL either. (MLM-1354, `cmd/mlmforge/argguard.go`)
+- `mlmforge links create`, `links replace` and `links list` print each warning about the plan file on stderr and go on. They used to say nothing. (MLM-1358, `cmd/mlmforge/links.go`)
 - Production `unwrap()` in unilevel.rs replaced with `match` on `Option`
 - `cv_amount` validation added (rejects negative and NaN)
 - JSON Schema `search_mode` enum aligned with Rust types and ADR-008

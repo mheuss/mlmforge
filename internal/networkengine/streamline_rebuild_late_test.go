@@ -9,14 +9,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// waitForALockedRow waits until a session waits for another's transaction to end.
-func (e *streamlineEnv) waitForALockedRow(t *testing.T) {
+// waitForALockedRow waits until a session named app waits for another's
+// transaction to end. It fails when done delivers first.
+func waitForALockedRow[T any](t *testing.T, e *streamlineEnv, app string, done <-chan T) {
 	t.Helper()
-	require.Eventually(t, func() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for {
+		select {
+		case got := <-done:
+			t.Fatalf("no session was seen waiting for another transaction before the call returned %+v", got)
+		case <-time.After(10 * time.Millisecond):
+		}
 		var waiting bool
-		err := e.pool.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'transactionid')`).Scan(&waiting)
-		return err == nil && waiting
-	}, 10*time.Second, 10*time.Millisecond, "a session waiting for another transaction")
+		err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE datname = current_database() AND application_name = $1 AND wait_event = 'transactionid')`, app).Scan(&waiting)
+		require.NoError(t, err, "look for a session waiting for another transaction")
+		if waiting {
+			return
+		}
+	}
 }
 
 // rival returns an env over the same stores whose writers use another locker,
@@ -27,14 +39,14 @@ func (e *streamlineEnv) rival() *streamlineEnv {
 	return &other
 }
 
-type written struct {
-	res WriteResult
-	err error
+type outcome[R any] struct {
+	Res R
+	Err error
 }
 
 func TestStreamlineRebuild_AChangeSavedDuringItIsKept(t *testing.T) {
 	env := newLivedInStreamline(t)
-	rival, done := env.rival(), make(chan written, 1)
+	rival, done := env.rival(), make(chan outcome[WriteResult], 1)
 	// Makes the rebuild replace rows.
 	env.exec(t, `UPDATE streamline_members SET joined_at = 'epoch' WHERE left_version IS NOT NULL`)
 	env.store = watchedRebuild{StreamlineStore: env.store, step: func(version int64) error {
@@ -42,9 +54,9 @@ func TestStreamlineRebuild_AChangeSavedDuringItIsKept(t *testing.T) {
 			w := rival.writer(t)
 			go func() {
 				res, err := ask(w, streamJoin(5, 1, 60))
-				done <- written{res, err}
+				done <- outcome[WriteResult]{res, err}
 			}()
-			env.waitForALockedRow(t)
+			waitForALockedRow(t, env, "", done)
 		}
 		return nil
 	}}
@@ -53,7 +65,7 @@ func TestStreamlineRebuild_AChangeSavedDuringItIsKept(t *testing.T) {
 
 	assert.Equal(t, RebuildResult{Version: 10, Replaced: true}, res)
 	late := receiveWithin(t, done, 10*time.Second, "the rival's join")
-	requireWritten(t, late.res, late.err)
+	requireWritten(t, late.Res, late.Err)
 	again, _ := rival.rebuild(t)
 	assert.Equal(t, RebuildResult{Version: 11}, again, "a second rebuild finds nothing to change")
 	loaded, _ := rival.load(t)
@@ -62,7 +74,7 @@ func TestStreamlineRebuild_AChangeSavedDuringItIsKept(t *testing.T) {
 
 func TestStreamlineRebuild_WaitsForAProjectionUnderWay(t *testing.T) {
 	ctx := context.Background()
-	pool, _ := repeatableReadPool(t)
+	pool, app := repeatableReadPool(t)
 	env := newLivedInStreamline(t)
 	env.store = NewPostgresStreamlineStore(pool)
 	sponsor := testUserUUID(1)
@@ -74,17 +86,16 @@ func TestStreamlineRebuild_WaitsForAProjectionUnderWay(t *testing.T) {
 	_, err = projection.Exec(ctx, `UPDATE streamlines SET projected_version = 11 WHERE structure_id = $1`, historyStructure)
 	require.NoError(t, err)
 	require.NoError(t, projectSteps(ctx, projection, historyStructure, steps, 11))
-	w, done := env.writer(t), make(chan RebuildResult, 1)
+	w, done := env.writer(t), make(chan outcome[RebuildResult], 1)
 	go func() {
 		res, err := w.RebuildTables(ctx, historyStructure, func([]TableDifferences) error { return errStopped })
-		assert.NoError(t, err)
-		done <- res
+		done <- outcome[RebuildResult]{res, err}
 	}()
-	env.waitForALockedRow(t)
+	waitForALockedRow(t, env, app, done)
 
 	require.NoError(t, projection.Commit(ctx))
 
-	assert.Equal(t, RebuildResult{Version: 11}, receiveWithin(t, done, 10*time.Second, "RebuildTables"))
+	assert.Equal(t, outcome[RebuildResult]{Res: RebuildResult{Version: 11}}, receiveWithin(t, done, 10*time.Second, "RebuildTables"))
 }
 
 func TestStreamlineRebuild_AChangeStoredBeforeItsTransactionIsKept(t *testing.T) {
@@ -107,7 +118,7 @@ func TestStreamlineRebuild_AChangeStoredBeforeItsTransactionIsKept(t *testing.T)
 
 func TestStreamlineRebuild_SeesAnEventSavedWhileItWaitedForTheRow(t *testing.T) {
 	ctx := context.Background()
-	pool, _ := repeatableReadPool(t)
+	pool, app := repeatableReadPool(t)
 	env := newLivedInStreamline(t)
 	env.store = NewPostgresStreamlineStore(pool)
 	before := env.rowText(t)
@@ -121,7 +132,7 @@ func TestStreamlineRebuild_SeesAnEventSavedWhileItWaitedForTheRow(t *testing.T) 
 		_, err := w.RebuildTables(ctx, historyStructure, report)
 		done <- err
 	}()
-	env.waitForALockedRow(t)
+	waitForALockedRow(t, env, app, done)
 	env.saveStreamlineEvent(t, EventTypeStreamlineChanged, changeOf(StreamStep{Kind: StreamStepLeave, UserID: testUserUUID(4)}))
 
 	require.NoError(t, holder.Commit(ctx))
@@ -160,7 +171,7 @@ func TestStreamlineRebuild_ALateCreateLeavesTheRebuiltRows(t *testing.T) {
 			_, err := w.RebuildTables(ctx, historyStructure, func([]TableDifferences) error { return nil })
 			done <- err
 		}()
-		env.waitForALockedRow(t)
+		waitForALockedRow(t, env, "", done)
 
 		require.NoError(t, create.Commit(ctx))
 
@@ -174,7 +185,7 @@ func TestStreamlineRebuild_ALateCreateLeavesTheRebuiltRows(t *testing.T) {
 		env.store = watchedRebuild{StreamlineStore: env.store, step: func(version int64) error {
 			if version == 2 {
 				go func() { done <- late(rival) }()
-				env.waitForALockedRow(t)
+				waitForALockedRow(t, env, "", done)
 			}
 			return nil
 		}}
@@ -197,7 +208,7 @@ func TestStreamlineRebuild_RemovesARejectedChangeThatWasStoredLate(t *testing.T)
 	env.saveStreamlineEvent(t, EventTypeStreamlineEventRejected, streamlineRejectionOf(late))
 	require.NoError(t, env.store.ProjectChange(ctx, historyStructure, steps, late.Version))
 	_, err := env.writer(t).Load(ctx, historyStructure)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "has projected version 3")
 
 	res, tables := env.rebuild(t)
 

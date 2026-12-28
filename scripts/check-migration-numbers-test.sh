@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Asserts what the migration number check reports, not only that it failed, so
-# a deleted guard cannot hide behind a shared exit code. Each case but the usage
-# case runs against its own throwaway git repository.
+# a deleted guard cannot hide behind a shared exit code.
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -46,7 +45,6 @@ new_repo() {
   printf '%s\n' "$dir"
 }
 
-# Refuses any path that is not below $work/.
 in_work() {
   case $1 in
     "$work"/?*) ;;

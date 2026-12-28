@@ -67,7 +67,7 @@ for _, v := range volumes {
 	if signupsCount { // from the plan
 		personal = personal.Add(v.Own.Signup.CV.Decimal)
 	}
-	if customersCount { // from the plan
+	if customersCount { // true until a plan setting for it exists
 		personal = personal.Add(v.Customers.Store.CV.Decimal).Add(v.Customers.Autoship.CV.Decimal)
 	}
 	record(v.UserID, personal, v.Ordered())

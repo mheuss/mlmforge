@@ -700,7 +700,7 @@ Built now:
 
 Michael decided two rules on 2026-12-27. The caller of `Volume` applies them, and the store does not.
 
-- A customer's order counts toward the distributor's personal volume by default. A plan setting can say otherwise.
+- A customer's order counts toward the distributor's personal volume by default. A plan setting is meant to say otherwise. The plan schema has none yet.
 - A period ends at midnight in the company's own time zone, which is configurable. MLM-1375 tracks this.
 
 **Consequences:**

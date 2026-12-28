@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/mlmforge/mlmforge/internal/commerce"
 	"github.com/mlmforge/mlmforge/internal/testutil"
@@ -120,17 +121,29 @@ func TestLoadOrders_CountsTheOrdersOfShopsItDoesNotList(t *testing.T) {
 	assert.True(t, strings.HasSuffix(out.String(), "shop \"shop 19\": 1 order\nother shops: 3 orders\n"), out.String())
 }
 
+func TestLoadText_PrintsBothPaymentTimesOfOrdersAlreadySaved(t *testing.T) {
+	first := time.Date(2026, 12, 1, 21, 3, 0, 500_000_000, time.UTC)
+
+	text := loadText(commerce.OrderLoad{Read: 2, AlreadySaved: 2, FirstPaid: first, LastPaid: first.Add(36*time.Hour + time.Microsecond)}, false, false)
+
+	assert.Equal(t, "orders read: 2\nsaved: 0\nalready saved: 2\nrefused: 0\npaid from 2026-12-01T21:03:00.5Z to 2026-12-03T09:03:00.500001Z\n", text)
+}
+
 func TestOrdersLoad_RefusesAFileItCannotReadBeforeTheDatabase(t *testing.T) {
 	dir := t.TempDir()
 	absent := filepath.Join(dir, "absent.jsonl")
 	likeURL := filepath.Join(dir, "a=b@c")
 	require.NoError(t, os.Mkdir(likeURL, 0o700))
+	unprintable := filepath.Join(dir, "a\nb\x1b")
+	require.NoError(t, os.Mkdir(unprintable, 0o700))
 	for want, args := range map[string][]string{
-		`required flag(s) "file" not set`:                                 nil,
-		"read the orders: open " + absent + ": no such file or directory": {"--file", absent},
-		"read the orders: " + dir + " is a directory":                     {"--file", dir},
-		"read the orders: " + likeURL + " is a directory":                 {"--file", likeURL},
-		"read the orders: open : no such file or directory":               {"--file", ""},
+		`required flag(s) "file" not set`:                                   nil,
+		"read the orders: open " + absent + ": no such file or directory":   {"--file", absent},
+		"read the orders: " + dir + " is a directory":                       {"--file", dir},
+		"read the orders: " + likeURL + " is a directory":                   {"--file", likeURL},
+		"read the orders: open : no such file or directory":                 {"--file", ""},
+		"read the orders: " + dir + `/a\nb\x1b is a directory`:              {"--file", unprintable},
+		"read the orders: open " + dir + `/a\nb: no such file or directory`: {"--file", filepath.Join(dir, "a\nb")},
 	} {
 		stdout, _, err := executeRootCaptured(append([]string{"orders", "load", "--db-url", "postgres://x"}, args...)...)
 
@@ -167,4 +180,5 @@ func TestOrdersLoad_HelpStatesTheLimitOnRealOrders(t *testing.T) {
 	assert.Contains(t, stdout, "NO REAL ORDERS MAY BE LOADED until MLM-1380 is settled.")
 	assert.Contains(t, stdout, "A dry run does not compare two orders in the same file with each other.")
 	assert.Contains(t, stdout, "It also can't find a refusal that only the database makes.")
+	assert.Contains(t, stdout, fmt.Sprintf("up to the first %d.", maxListedRefusals))
 }

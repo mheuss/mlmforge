@@ -85,7 +85,7 @@ func newOrdersLoadCmd(dbURL *string) *cobra.Command {
 func openOrderFile(path string) (*os.File, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("read the orders: %w", err)
+		return nil, fmt.Errorf("read the orders: %s", escaped(err.Error()))
 	}
 	info, err := file.Stat()
 	if err == nil && info.IsDir() {
@@ -93,7 +93,7 @@ func openOrderFile(path string) (*os.File, error) {
 	}
 	if err != nil {
 		_ = file.Close()
-		return nil, fmt.Errorf("read the orders: %w", err)
+		return nil, fmt.Errorf("read the orders: %s", escaped(err.Error()))
 	}
 	return file, nil
 }

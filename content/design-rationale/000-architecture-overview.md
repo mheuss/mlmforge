@@ -210,7 +210,8 @@ There are seven commission ops, one per plan type.
 
 Two persistence models coexist on purpose. Tree topology is an event
 projection. Commission data is primary data. Completed orders are primary data
-too. ADR-031 in `DEVELOPMENT.md` covers them. The diagram leaves them out.
+too, and so are refunds and chargebacks. ADR-031 and ADR-033 in `DEVELOPMENT.md`
+cover them. The diagram leaves them out.
 
 ```mermaid
 flowchart TD

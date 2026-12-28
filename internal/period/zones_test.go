@@ -2,6 +2,7 @@ package period
 
 import (
 	"go/build"
+	"math/rand"
 	"testing"
 	"time"
 
@@ -77,6 +78,32 @@ func TestZones_TheLastRecordedChangeThatCoversADateApplies(t *testing.T) {
 	} {
 		assert.Equal(t, zone, z.Start(d).Location().String(), "%s", d)
 	}
+}
+
+func TestDateOf_TheLastEveningOfADenverMonthIsInThatMonth(t *testing.T) {
+	month, err := NewSequence("month", "2026-01-01")
+	require.NoError(t, err)
+	z := zones(t, ZoneChange{Zone: "America/Denver"})
+	evening := moment(t, "2026-10-31T20:00:00-06:00")
+
+	assert.Equal(t, "2026-10", month.Label(z.DateOf(evening)))
+	assert.Equal(t, "2026-10", month.Label(z.DateOf(evening.UTC())), "the same moment, carried in UTC")
+	start, end := month.Bounds(date(2026, 10, 31), z)
+	assert.False(t, evening.Before(start), "%s is before the start %s", evening, start)
+	assert.True(t, evening.Before(end), "%s is not before the end %s", evening, end)
+}
+
+func TestLabel_IsTheSameBeforeAndAfterAZoneChange(t *testing.T) {
+	month, err := NewSequence("month", "2026-01-01")
+	require.NoError(t, err)
+	d := date(2027, 3, 1)
+	before := zones(t, ZoneChange{Zone: "America/Denver"})
+	after, err := before.Add(ZoneChange{"Asia/Tokyo", d}, moment(t, "2027-02-01T00:00:00Z"))
+	require.NoError(t, err)
+
+	assert.NotEqual(t, before.Start(d), after.Start(d), "the change moves the date's start")
+	assert.Equal(t, "2027-03", month.Label(before.DateOf(before.Start(d))))
+	assert.Equal(t, "2027-03", month.Label(after.DateOf(after.Start(d))))
 }
 
 func TestNewZones_RefusesAHistoryItCannotUse(t *testing.T) {
@@ -173,6 +200,59 @@ func TestZonesAdd_LeavesAnEarlierResultAlone(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "Europe/Paris", paris.Start(d).Location().String())
+}
+
+func TestZones_PeriodsMeetAndEachMomentIsInOne(t *testing.T) {
+	names := []string{"Pacific/Kiritimati", "Pacific/Pago_Pago", "Pacific/Apia", "America/Santiago", "Asia/Tokyo", "America/Denver", "UTC", "Europe/Paris"}
+	var sequences []*Sequence
+	for _, length := range []string{"week", "semi_month", "month", "quarter"} {
+		s, err := NewSequence(length, "2011-01-01")
+		require.NoError(t, err)
+		sequences = append(sequences, s)
+	}
+	r := rand.New(rand.NewSource(1))
+	accepted, skippedDates := 0, 0
+	for trial := range 100 {
+		now := moment(t, []string{"2011-12-20T00:00:00Z", "2026-08-25T00:00:00Z"}[trial%2])
+		z := zones(t, ZoneChange{Zone: names[r.Intn(len(names))]})
+		var changed []Date
+		for range 8 {
+			now = now.Add(time.Duration(r.Intn(40*3600)) * time.Second)
+			c := ZoneChange{names[r.Intn(len(names))], utcDate(now).AddDays(r.Intn(6))}
+			if next, err := z.Add(c, now); err == nil {
+				z, changed = next, append(changed, c.From)
+			}
+		}
+		accepted += len(changed)
+		var moments []time.Time
+		for _, d := range changed {
+			for minutes := -180; minutes <= 180; minutes += 15 {
+				moments = append(moments, z.Start(d).Add(time.Duration(minutes)*time.Minute))
+			}
+		}
+		for range 50 {
+			moments = append(moments, now.Add(time.Duration(r.Intn(60*24*3600)-30*24*3600)*time.Second))
+		}
+		for d := utcDate(now).AddDays(-40); d.Compare(utcDate(now).AddDays(40)) < 0; d = d.AddDays(1) {
+			next := d.AddDays(1)
+			require.False(t, z.Start(next).Before(z.Start(d)), "trial %d: %s starts before %s", trial, next, d)
+			if z.Start(next).Equal(z.Start(d)) {
+				skippedDates++
+			}
+		}
+		for _, s := range sequences {
+			for _, m := range moments {
+				d := z.DateOf(m)
+				start, end := s.Bounds(d, z)
+				require.False(t, m.Before(start), "trial %d: %s is on %s, whose period starts at %s", trial, m, d, start)
+				require.True(t, m.Before(end), "trial %d: %s is on %s, whose period ends at %s", trial, m, d, end)
+				nextStart, _ := s.Bounds(s.advance(s.periodStart(d), 1), z)
+				require.Equal(t, end, nextStart, "trial %d: the period after %s", trial, s.Label(d))
+			}
+		}
+	}
+	assert.Greater(t, accepted, 100, "changes accepted")
+	assert.Positive(t, skippedDates, "dates that start with the next date")
 }
 
 func TestThePackageCarriesZoneData(t *testing.T) {

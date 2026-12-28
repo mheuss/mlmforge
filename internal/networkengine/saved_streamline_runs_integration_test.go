@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
+	"github.com/mlmforge/mlmforge/internal/period"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -59,7 +60,7 @@ func newLinePayer(t *testing.T) *linePayer {
 
 // pay runs the period that holds asOf. It returns the run, and each "user
 // amount" that the run saved, by plan structure.
-func (p *linePayer) pay(t *testing.T, planYAML string, asOf time.Time) (uuid.UUID, map[config.PlanStructureID][]string) {
+func (p *linePayer) pay(t *testing.T, planYAML string, asOf period.Date) (uuid.UUID, map[config.PlanStructureID][]string) {
 	t.Helper()
 	ctx := context.Background()
 	engineJSON, hash := hashPipelineOutput(t, identityPipeline(t), []byte(planYAML))
@@ -79,8 +80,8 @@ func (p *linePayer) pay(t *testing.T, planYAML string, asOf time.Time) (uuid.UUI
 	provider := NewMemoryPeriodInputProvider()
 	driver, err := NewRankDriver(p.engine, p.ranks, &plan, provider)
 	require.NoError(t, err)
-	period := driver.seq.Label(asOf)
-	provider.Set(period, inputs)
+	periodID := driver.seq.Label(asOf)
+	provider.Set(periodID, inputs)
 	ranked, err := driver.EvaluatePeriod(ctx, resolved.Linked(), asOf)
 	require.NoError(t, err)
 	snapshots := map[string]DistributorSnapshotDTO{}
@@ -90,7 +91,7 @@ func (p *linePayer) pay(t *testing.T, planYAML string, asOf time.Time) (uuid.UUI
 
 	carry, err := PlanCarry(CarryInputs{Structures: set})
 	require.NoError(t, err)
-	runID, err := p.runs.CreateRun(ctx, period, RunInputs{PlanHash: hash, Structures: set, Carry: carry})
+	runID, err := p.runs.CreateRun(ctx, periodID, RunInputs{PlanHash: hash, Structures: set, Carry: carry})
 	require.NoError(t, err)
 	onTree, err := p.engine.CalculateUnilevel(ctx, set.Resolved(), firstPlanID, CalculateUnilevelRequest{Snapshots: snapshots, Volume: volume})
 	require.NoError(t, err)
@@ -106,7 +107,7 @@ func (p *linePayer) pay(t *testing.T, planYAML string, asOf time.Time) (uuid.UUI
 	}
 	require.NoError(t, p.runs.CompleteRun(ctx, runID, nil))
 
-	saved, err := p.runs.GetLiveResults(ctx, period)
+	saved, err := p.runs.GetLiveResults(ctx, periodID)
 	require.NoError(t, err)
 	paid := map[config.PlanStructureID][]string{}
 	for _, r := range saved {
@@ -130,7 +131,7 @@ func TestSavedStreamlineRuns_ARenameKeepsThePay(t *testing.T) {
 	}
 
 	first, before := p.pay(t, string(fixture), firstWeek)
-	run, after := p.pay(t, replacedOnce(t, string(fixture), "StreamlineTree", "Fast line"), firstWeek.AddDate(0, 1, 0))
+	run, after := p.pay(t, replacedOnce(t, string(fixture), "StreamlineTree", "Fast line"), dateOf(t, "2026-02-01"))
 
 	assert.Equal(t, want, before, "pay before the rename")
 	assert.Equal(t, want, after, "pay after the rename")

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/mlmforge/mlmforge/internal/config"
 	"github.com/mlmforge/mlmforge/internal/dec"
+	"github.com/mlmforge/mlmforge/internal/period"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -119,7 +120,7 @@ type paidPeriod struct {
 
 // pay runs the period that holds asOf. from is the run whose carried volume it
 // starts with, or all zeros.
-func (p *payer) pay(t *testing.T, planYAML []byte, asOf time.Time, from uuid.UUID, choices map[config.PlanStructureID]CarryChoice, leftCV, rightCV string) (paidPeriod, error) {
+func (p *payer) pay(t *testing.T, planYAML []byte, asOf period.Date, from uuid.UUID, choices map[config.PlanStructureID]CarryChoice, leftCV, rightCV string) (paidPeriod, error) {
 	t.Helper()
 	ctx := context.Background()
 	engineJSON, hash := hashPipelineOutput(t, identityPipeline(t), planYAML)
@@ -151,8 +152,7 @@ func (p *payer) pay(t *testing.T, planYAML []byte, asOf time.Time, from uuid.UUI
 		inputs.Distributors[user] = DistributorPrimitivesDTO{PersonalVolume: dec.MustParse("100"), Status: "active", HasOrderInPeriod: true, ActiveProducts: []string{}}
 		snapshots[user] = DistributorSnapshotDTO{Rank: "Member", PersonalVolume: dec.MustParse("100"), Status: "active", HasOrderInPeriod: true}
 	}
-	period := asOf.Format("2006-01-02")
-	runID, err := p.runs.CreateRun(ctx, period, RunInputs{PlanHash: hash, Structures: set, Carry: carry})
+	runID, err := p.runs.CreateRun(ctx, asOf.String(), RunInputs{PlanHash: hash, Structures: set, Carry: carry})
 	require.NoError(t, err)
 	var carriedOut []CarriedVolume
 	for _, s := range plan.Structures {
@@ -211,8 +211,8 @@ func (p *payer) read(t *testing.T, runID uuid.UUID, rankPeriod string) paidPerio
 }
 
 var (
-	firstWeek  = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	secondWeek = firstWeek.AddDate(0, 0, 7)
+	firstWeek, _ = period.NewDate(2026, 1, 1)
+	secondWeek   = firstWeek.AddDays(7)
 )
 
 func TestPlanStructureRuns_ARenameKeepsPayVolumeAndRanks(t *testing.T) {

@@ -51,7 +51,7 @@ func TestStructureLinks_PayAndRankRequestsNameTheLinkedTree(t *testing.T) {
 	rank := &mockTransport{response: json.RawMessage(`{"ranks":{}}`)}
 	driver, err := NewRankDriver(newEngineClientWithTransport(rank), NewMemoryQualificationHistoryStore(), plan, NewMemoryPeriodInputProvider())
 	require.NoError(t, err)
-	_, err = driver.EvaluatePeriod(ctx, resolved.Linked(), writeTime)
+	_, err = driver.EvaluatePeriod(ctx, resolved.Linked(), dateOf(t, "2026-09-23"))
 	require.NoError(t, err)
 	var sent struct {
 		Structures map[string]string `json:"structures"`

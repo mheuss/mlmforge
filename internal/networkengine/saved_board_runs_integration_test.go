@@ -57,6 +57,7 @@ type boardPayer struct {
 	hash     string
 	seq      *period.Sequence
 	inputs   *MemoryPeriodInputProvider
+	zones    *period.Zones
 }
 
 // newBoardPayer links both board structures of twoBoardsPlan to one saved board plan.
@@ -77,6 +78,8 @@ func newBoardPayerFor(t *testing.T, raw []byte) *boardPayer {
 	seq, err := period.NewSequence(p.plan.Period.Length, *p.plan.Period.StartDate)
 	require.NoError(t, err)
 	p.seq = seq
+	p.zones, err = period.NewZones([]period.ZoneChange{{Zone: "UTC"}})
+	require.NoError(t, err)
 	linker := NewStructureLinker(links, env.events)
 	for _, s := range p.plan.Structures {
 		saved := boardStructure
@@ -96,7 +99,7 @@ var activeMember = DistributorPrimitivesDTO{PersonalVolume: dec.MustParse("100")
 // member records one person's facts for the period that holds asOf.
 func (p *boardPayer) member(t *testing.T, asOf time.Time, person int, facts DistributorPrimitivesDTO) {
 	t.Helper()
-	label := p.seq.Label(asOf)
+	label := p.seq.Label(p.zones.DateOf(asOf))
 	in, err := p.inputs.InputsFor(context.Background(), label)
 	require.NoError(t, err)
 	if in.Distributors == nil {
@@ -136,7 +139,7 @@ func (p *boardPayer) rank(t *testing.T, asOf time.Time) {
 	require.Equal(t, uuid.MustParse(boardStructure), linked.SavedID)
 	driver, err := NewRankDriver(p.engine, NewPostgresQualificationHistoryStore(p.env.pool), &p.plan, p.inputs)
 	require.NoError(t, err)
-	ranked, err := driver.EvaluatePeriod(ctx, resolved.Linked(), asOf)
+	ranked, err := driver.EvaluatePeriod(ctx, resolved.Linked(), p.zones.DateOf(asOf))
 	require.NoError(t, err)
 	require.Contains(t, ranked.Ranks, testUserUUID(1))
 }
@@ -145,10 +148,10 @@ func (p *boardPayer) rank(t *testing.T, asOf time.Time) {
 func (p *boardPayer) pay(t *testing.T, asOf time.Time) map[config.PlanStructureID][]string {
 	t.Helper()
 	ctx, set := context.Background(), p.structures(t)
-	start, end := p.seq.Bounds(asOf)
+	start, end := p.seq.Bounds(p.zones.DateOf(asOf), p.zones)
 	carry, err := PlanCarry(CarryInputs{Structures: set})
 	require.NoError(t, err)
-	runID, err := p.runs.CreateRun(ctx, p.seq.Label(asOf), RunInputs{PlanHash: p.hash, Structures: set, Carry: carry})
+	runID, err := p.runs.CreateRun(ctx, p.seq.Label(p.zones.DateOf(asOf)), RunInputs{PlanHash: p.hash, Structures: set, Carry: carry})
 	require.NoError(t, err)
 	_, err = p.engine.GetBoardPlan(ctx, boardStructure)
 	require.True(t, isEngineCode(err, "STRUCTURE_NOT_FOUND"), "asked the engine that pays for the board plan, and got: %v", err)
@@ -158,7 +161,7 @@ func (p *boardPayer) pay(t *testing.T, asOf time.Time) map[config.PlanStructureI
 		require.True(t, ok, "no saved structure for plan structure %s", id)
 		cycles, err := p.env.writerAt(t, end).SavedCycles(ctx, linked.SavedID.String(), start, end)
 		require.NoError(t, err)
-		inputs, err := p.inputs.InputsFor(ctx, p.seq.Label(asOf))
+		inputs, err := p.inputs.InputsFor(ctx, p.seq.Label(p.zones.DateOf(asOf)))
 		require.NoError(t, err)
 		got, err := p.engine.CalculateBoardCommissions(ctx, set.Resolved(), id,
 			CalculateBoardCommissionsRequest{CycleEvents: cycles, Distributors: inputs.Distributors})
@@ -172,7 +175,7 @@ func (p *boardPayer) pay(t *testing.T, asOf time.Time) map[config.PlanStructureI
 	}
 	require.NoError(t, p.runs.CompleteRun(ctx, runID, nil))
 
-	saved, err := p.runs.GetLiveResults(ctx, p.seq.Label(asOf))
+	saved, err := p.runs.GetLiveResults(ctx, p.seq.Label(p.zones.DateOf(asOf)))
 	require.NoError(t, err)
 	paid := map[config.PlanStructureID][]string{}
 	for _, r := range saved {
@@ -252,7 +255,7 @@ func orderRequiredPlan(t *testing.T) []byte {
 // failedRules reads back each earner's saved failed rules for the period that holds asOf, by plan structure.
 func (p *boardPayer) failedRules(t *testing.T, asOf time.Time) map[config.PlanStructureID]map[string][]EligibilityRule {
 	t.Helper()
-	saved, err := p.runs.GetLiveResults(context.Background(), p.seq.Label(asOf))
+	saved, err := p.runs.GetLiveResults(context.Background(), p.seq.Label(p.zones.DateOf(asOf)))
 	require.NoError(t, err)
 	out := map[config.PlanStructureID]map[string][]EligibilityRule{}
 	for _, r := range saved {

@@ -1,5 +1,6 @@
 // Package period turns a compensation plan's PeriodConfig into ordered,
-// lexicographically sortable period_id labels. It is pure: no clock, no I/O.
+// lexicographically sortable period_id labels, and into the moments a period
+// starts and ends in the company's time zone. It reads no clock.
 package period
 
 import (
@@ -17,11 +18,10 @@ const (
 	Quarter
 )
 
-// Sequence derives period_ids for one plan. anchor is the plan start_date,
-// reduced to a UTC calendar date.
+// Sequence derives period_ids for one plan. anchor is the plan start_date.
 type Sequence struct {
 	length Length
-	anchor time.Time
+	anchor Date
 }
 
 // NewSequence parses a plan's raw period config. startDate must be "2006-01-02".
@@ -34,59 +34,54 @@ func NewSequence(length, startDate string) (*Sequence, error) {
 	if startDate == "" {
 		return nil, fmt.Errorf("period: start_date is required")
 	}
-	anchor, err := time.ParseInLocation("2006-01-02", startDate, time.UTC)
+	anchor, err := ParseDate(startDate)
 	if err != nil {
-		return nil, fmt.Errorf("period: invalid start_date %q: %w", startDate, err)
+		return nil, fmt.Errorf("period: invalid start_date: %w", err)
 	}
 	return &Sequence{length: l, anchor: anchor}, nil
 }
 
-// dateOnly reduces t to its own calendar date at UTC midnight. The caller's
-// Y/M/D is authoritative (not the UTC-shifted date), so labels are stable
-// regardless of clock time, location, or DST.
-func dateOnly(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+// monthStart returns the first day of a month. months can be out of range, and
+// then counts on from the year's January.
+func monthStart(year int, month time.Month) Date {
+	return utcDate(time.Date(year, month, 1, 0, 0, 0, 0, time.UTC))
 }
 
-// periodStart returns the start date (UTC midnight) of the period containing t.
-func (s *Sequence) periodStart(t time.Time) time.Time {
-	d := dateOnly(t)
+// periodStart returns the first date of the period containing d.
+func (s *Sequence) periodStart(d Date) Date {
 	switch s.length {
 	case Month:
-		return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
+		return Date{d.year, d.month, 1}
 	case Quarter:
-		startMonth := time.Month((int(d.Month())-1)/3*3 + 1) // 1, 4, 7, or 10
-		return time.Date(d.Year(), startMonth, 1, 0, 0, 0, 0, time.UTC)
+		return Date{d.year, (d.month-1)/3*3 + 1, 1} // month 1, 4, 7, or 10
 	case SemiMonth:
-		if d.Day() <= 15 {
-			return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
+		if d.day <= 15 {
+			return Date{d.year, d.month, 1}
 		}
-		return time.Date(d.Year(), d.Month(), 16, 0, 0, 0, 0, time.UTC)
+		return Date{d.year, d.month, 16}
 	case Week:
-		// Whole days from the anchor in UTC. d.Sub(s.anchor) is an int64-ns
-		// Duration, so the day count stays exact only within ~292 years of the
-		// anchor. It overflows past that, which no real plan reaches.
-		days := int(d.Sub(s.anchor) / (24 * time.Hour))
+		const secondsPerDay = 24 * 60 * 60
+		days := int((utcMidnight(d).Unix() - utcMidnight(s.anchor).Unix()) / secondsPerDay)
 		bucket := days / 7
 		if days < 0 && days%7 != 0 {
 			bucket-- // floor toward negative infinity for pre-anchor dates
 		}
-		return s.anchor.AddDate(0, 0, bucket*7)
+		return s.anchor.AddDays(bucket * 7)
 	}
 	return d // unreachable: Length is validated in NewSequence
 }
 
 // advance returns the start of the period n steps from start (n may be < 0).
 // start MUST be a period start (as returned by periodStart).
-func (s *Sequence) advance(start time.Time, n int) time.Time {
+func (s *Sequence) advance(start Date, n int) Date {
 	switch s.length {
 	case Month:
-		return start.AddDate(0, n, 0)
+		return monthStart(start.year, start.month+time.Month(n))
 	case Quarter:
-		return start.AddDate(0, 3*n, 0)
+		return monthStart(start.year, start.month+time.Month(3*n))
 	case SemiMonth:
 		half := 0
-		if start.Day() == 16 {
+		if start.day == 16 {
 			half = 1
 		}
 		total := half + n
@@ -96,48 +91,47 @@ func (s *Sequence) advance(start time.Time, n int) time.Time {
 			newHalf += 2
 			monthDelta--
 		}
-		base := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, monthDelta, 0)
+		first := monthStart(start.year, start.month+time.Month(monthDelta))
 		if newHalf == 1 {
-			return time.Date(base.Year(), base.Month(), 16, 0, 0, 0, 0, time.UTC)
+			return Date{first.year, first.month, 16}
 		}
-		return base
+		return first
 	case Week:
-		return start.AddDate(0, 0, 7*n)
+		return start.AddDays(7 * n)
 	}
 	return start // unreachable
 }
 
-// Label returns the period_id for the period containing t. Length-specific,
+// Label returns the period_id for the period containing d. Length-specific,
 // zero-padded, lexicographically sortable. Output-only: never parsed back.
-func (s *Sequence) Label(t time.Time) string {
-	start := s.periodStart(t)
+func (s *Sequence) Label(d Date) string {
+	start := s.periodStart(d)
 	switch s.length {
 	case Month:
-		return start.Format("2006-01")
+		return fmt.Sprintf("%04d-%02d", start.year, start.month)
 	case Quarter:
-		q := (int(start.Month())-1)/3 + 1
-		return fmt.Sprintf("%04d-Q%d", start.Year(), q)
+		return fmt.Sprintf("%04d-Q%d", start.year, (start.month-1)/3+1)
 	case SemiMonth:
 		half := 1
-		if start.Day() == 16 {
+		if start.day == 16 {
 			half = 2
 		}
-		return fmt.Sprintf("%s-H%d", start.Format("2006-01"), half)
+		return fmt.Sprintf("%04d-%02d-H%d", start.year, start.month, half)
 	case Week:
-		isoYear, isoWeek := start.ISOWeek()
+		isoYear, isoWeek := utcMidnight(start).ISOWeek()
 		return fmt.Sprintf("%04d-W%02d", isoYear, isoWeek)
 	}
 	return "" // unreachable
 }
 
 // PriorLabels returns the labels of the n periods immediately before the period
-// containing t, most-recent-first (DESC). Returns nil when n <= 0. Pure date math:
+// containing d, most-recent-first (DESC). Returns nil when n <= 0. Pure date math:
 // labels for periods before the anchor are produced normally.
-func (s *Sequence) PriorLabels(t time.Time, n int) []string {
+func (s *Sequence) PriorLabels(d Date, n int) []string {
 	if n <= 0 {
 		return nil
 	}
-	start := s.periodStart(t)
+	start := s.periodStart(d)
 	labels := make([]string, 0, n)
 	for i := 1; i <= n; i++ {
 		labels = append(labels, s.Label(s.advance(start, -i)))
@@ -146,33 +140,33 @@ func (s *Sequence) PriorLabels(t time.Time, n int) []string {
 }
 
 // PeriodStartsInRange returns the start of each period from the one containing
-// from to the one containing to, inclusive, ascending. Returns nil when from's
-// civil date is after to's, so an inverted range within a single period is nil
-// too (not a one-element slice). Compares civil dates, not period starts, which
-// would collapse a same-period inversion and miss it.
-func (s *Sequence) PeriodStartsInRange(from, to time.Time) []time.Time {
-	if dateOnly(from).After(dateOnly(to)) {
+// from to the one containing to, inclusive, ascending. Returns nil when from is
+// after to, so an inverted range within a single period is nil too (not a
+// one-element slice).
+func (s *Sequence) PeriodStartsInRange(from, to Date) []Date {
+	// Compare the dates, not their period starts. Those are equal for an inverted
+	// range within one period.
+	if from.Compare(to) > 0 {
 		return nil
 	}
-	start := s.periodStart(from)
 	end := s.periodStart(to)
-	var starts []time.Time
-	for cur := start; !cur.After(end); cur = s.advance(cur, 1) {
+	var starts []Date
+	for cur := s.periodStart(from); cur.Compare(end) <= 0; cur = s.advance(cur, 1) {
 		starts = append(starts, cur)
 	}
 	return starts
 }
 
-// Bounds returns the start of the period that holds t's calendar date, and the
-// start of the next period. Both are at UTC midnight. The period does not hold end.
-func (s *Sequence) Bounds(t time.Time) (start, end time.Time) {
-	start = s.periodStart(t)
-	return start, s.advance(start, 1)
+// Bounds returns the moment the period that holds d starts, and the moment the
+// next period starts. The period does not hold end.
+func (s *Sequence) Bounds(d Date, z *Zones) (start, end time.Time) {
+	first := s.periodStart(d)
+	return z.Start(first), z.Start(s.advance(first, 1))
 }
 
-// IsBeforeStart reports whether t's period falls before the plan's start period.
-func (s *Sequence) IsBeforeStart(t time.Time) bool {
-	return s.periodStart(t).Before(s.periodStart(s.anchor))
+// IsBeforeStart reports whether d's period falls before the plan's start period.
+func (s *Sequence) IsBeforeStart(d Date) bool {
+	return s.periodStart(d).Compare(s.periodStart(s.anchor)) < 0
 }
 
 // ParseLength maps a config length string to a Length.

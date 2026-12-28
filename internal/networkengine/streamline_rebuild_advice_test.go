@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +13,13 @@ import (
 
 const rebuildCommand = "Run mlmforge streamline rebuild-tables --streamline-id " + historyStructure +
 	" to replace the stored rows with the rows the saved events give"
+
+// noLastEvent fails every read of a stream's last event.
+type noLastEvent struct{ platform.EventStore }
+
+func (noLastEvent) ReadLastEvent(context.Context, string) (*platform.Event, error) {
+	return nil, errStopped
+}
 
 func TestStreamlineWriter_NamesTheRebuildOnlyWhereItCanHelp(t *testing.T) {
 	refused := changeOf(StreamStep{Kind: StreamStepLeave, UserID: testUserUUID(9)})
@@ -44,6 +52,26 @@ func TestStreamlineWriter_NamesTheRebuildOnlyWhereItCanHelp(t *testing.T) {
 		"a seat in a closed stream": {func(t *testing.T, env *streamlineEnv) {
 			env.exec(t, `UPDATE streamline_streams SET closed_version = 10 WHERE stream_id = 1`)
 		}, "and no open stream has that ID", true},
+		"a seat in a closed stream and rows several events behind": {func(t *testing.T, env *streamlineEnv) {
+			env.exec(t, `UPDATE streamline_streams SET closed_version = 10 WHERE stream_id = 1`)
+			env.exec(t, `UPDATE streamlines SET projected_version = 3`)
+		}, "had projected version 3 before its load", true},
+		"a seat in a closed stream and rows ahead of the events": {func(t *testing.T, env *streamlineEnv) {
+			env.exec(t, `UPDATE streamline_streams SET closed_version = 10 WHERE stream_id = 1`)
+			env.exec(t, `UPDATE streamlines SET projected_version = 12`)
+		}, "had projected version 12 before its load", false},
+		"a seat in a closed stream and a rejection not yet applied": {func(t *testing.T, env *streamlineEnv) {
+			env.exec(t, `UPDATE streamline_streams SET closed_version = 10 WHERE stream_id = 1`)
+			env.saveStreamlineEvent(t, EventTypeStreamlineEventRejected, streamlineRejectionOf(bad(t, env)))
+		}, "Run mlmforge streamline reject-event ", false},
+		"a seat in a closed stream and an unread last event": {func(t *testing.T, env *streamlineEnv) {
+			env.exec(t, `UPDATE streamline_streams SET closed_version = 10 WHERE stream_id = 1`)
+			env.eventStore = noLastEvent{env.eventStore}
+		}, "and no open stream has that ID", false},
+		"a member with no seat and an unread last event": {func(t *testing.T, env *streamlineEnv) {
+			env.exec(t, `UPDATE streamline_seats SET left_version = 10 WHERE user_id = $1 AND left_version IS NULL`, testUserUUID(4))
+			env.eventStore = noLastEvent{env.eventStore}
+		}, "and no active seat for them", false},
 		"rows that differ and are one event behind": {func(t *testing.T, env *streamlineEnv) {
 			env.exec(t, `UPDATE streamlines SET projected_version = 9`)
 		}, "at stage membership", true},
@@ -78,7 +106,7 @@ func TestStreamlineWriter_NamesTheRebuildOnlyWhereItCanHelp(t *testing.T) {
 			for asked, err := range map[string]error{"load": loadErr, "join": joinErr} {
 				require.ErrorContains(t, err, tc.want, asked)
 				if tc.names {
-					assert.Contains(t, err.Error(), rebuildCommand, asked)
+					assert.Equal(t, 1, strings.Count(err.Error(), rebuildCommand), "%s returned %v", asked, err)
 				} else {
 					assert.NotContains(t, err.Error(), "rebuild-tables", asked)
 				}
@@ -142,4 +170,15 @@ func TestStreamlineWriter_NamesTheRebuildForARejectionUnlessTheRowsAreAhead(t *t
 			}
 		})
 	}
+}
+
+func TestStreamlineWriter_ACreateOverRowsWithNoEventsNamesNoRebuild(t *testing.T) {
+	env := newLivedInStreamline(t)
+	env.exec(t, `UPDATE streamline_streams SET closed_version = 10 WHERE stream_id = 1`)
+	env.eventStore = platform.NewMemoryEventStore()
+
+	_, err := env.writer(t).Create(context.Background(), createStreamline(streamlineSettings()))
+
+	require.ErrorContains(t, err, "and no open stream has that ID")
+	assert.NotContains(t, err.Error(), "rebuild-tables")
 }

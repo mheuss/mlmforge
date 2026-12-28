@@ -2029,7 +2029,7 @@ if result.ProjectionErr != nil {
 - A repeat does not undo a newer change. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again leaves the total at 1.
 - Use one request ID for one request. The code is `request_id_reused` when the ID already saved something else. That first change stays saved. The code is `request_rejected` when `Reject` cleared the request's event. In both cases this try saved nothing. Send the request with a new request ID if you still want it.
 - After any other refusal, the request can be sent again with the same ID. It runs again, unless another try saved it. A write that loses its lock can be refused although another try saved the change. The same request sent again then returns `AlreadySaved`.
-- `Create`, `Join`, `Remove` and `SetAllowance` always refuse a version 5 UUID as a request ID. The code is `invalid_request`. The `EventID` of a change they saved is one.
+- `Create`, `Join`, `Remove` and `SetAllowance` always refuse a version 5 UUID as a request ID. The `EventID` of a change they saved is one. The code is `invalid_request`, unless the call is refused for something else first, such as `streamline_not_found`.
 - After a `ProjectionErr` from `Reject`, call `Reject` again with the same `EventID`. Writes and loads refuse with `RejectionPendingError` until then.
 - Check for `RefusalNotRecordedError` before `RefusedError`. A `RefusalNotRecordedError` also matches `*RefusedError`.
 - `SetAllowance` sets `Unchanged` and saves nothing when the person already has that total. A repeat of it runs again.

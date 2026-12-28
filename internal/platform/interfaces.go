@@ -78,6 +78,10 @@ type EventStore interface {
 	// the stream has no events.
 	ReadLastEvent(ctx context.Context, stream string) (*Event, error)
 
+	// ReadEvent returns the event with an ID, from any stream, or nil when no
+	// event has that ID.
+	ReadEvent(ctx context.Context, id string) (*Event, error)
+
 	// ReadCategory returns events across all streams whose category matches
 	// the given prefix. Category is the part of the stream name before the
 	// first hyphen (e.g., category "order" matches streams "order-abc",

@@ -233,9 +233,9 @@ func TestReadBoardPlanChanged(t *testing.T) {
 		`cycles entry 0 has outcome ""`: func(f map[string]any) {
 			delete(f["cycles"].([]any)[0].(map[string]any), "outcome")
 		},
-		`cycles entry 0 has outcome "waiting"`:                             withOutcome("waiting"),
-		`cycle outcome is "left"; expected reentered, waiting or finished`: withOutcome("left"),
-		"joined has no sponsor_id":                                         func(f map[string]any) { delete(f["joined"].(map[string]any), "sponsor_id") },
+		`cycle outcome is "waiting"; expected reentered or finished`: withOutcome("waiting"),
+		`cycle outcome is "left"; expected reentered or finished`:    withOutcome("left"),
+		"joined has no sponsor_id":                                   func(f map[string]any) { delete(f["joined"].(map[string]any), "sponsor_id") },
 		`step 0 (dissolve) names "D", which is nil or not a canonical UUID`: func(f map[string]any) {
 			f["steps"] = []any{map[string]any{"kind": "dissolve", "board_id": numberedBoard(1), "user_ids": []any{"D"}}}
 		},

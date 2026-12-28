@@ -197,7 +197,6 @@ type CycledMemberOutcome string
 
 const (
 	CycledMemberReentered CycledMemberOutcome = "reentered"
-	CycledMemberWaiting   CycledMemberOutcome = "waiting"
 	CycledMemberFinished  CycledMemberOutcome = "finished"
 )
 
@@ -208,11 +207,11 @@ func (o *CycledMemberOutcome) UnmarshalJSON(b []byte) error {
 		return fmt.Errorf("cycle outcome: %w", err)
 	}
 	switch v := CycledMemberOutcome(s); v {
-	case CycledMemberReentered, CycledMemberWaiting, CycledMemberFinished:
+	case CycledMemberReentered, CycledMemberFinished:
 		*o = v
 		return nil
 	}
-	return fmt.Errorf("cycle outcome is %s; expected reentered, waiting or finished", b)
+	return fmt.Errorf("cycle outcome is %s; expected reentered or finished", b)
 }
 
 // EligibilityRule names one commission eligibility rule a member failed.

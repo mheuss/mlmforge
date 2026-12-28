@@ -127,6 +127,7 @@ func TestPrepareRefund_ReturnsTheStoredForm(t *testing.T) {
 func TestPrepareRefund_AcceptsValuesAtTheirLimits(t *testing.T) {
 	want := testRefund(strings.Repeat("r", 200))
 	want.Reason = strings.Repeat("é", 500)
+	want.RefundedAt = time.Date(9999, 12, 31, 23, 59, 59, 999_999_000, time.UTC)
 	want.Items[0].Quantity = math.MaxInt32
 	want.Items[1].Quantity = 0
 
@@ -189,6 +190,13 @@ func TestPrepareChargeback_ReturnsTheStoredForm(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
+
+	want = testChargeback(strings.Repeat("d", 200))
+	want.DisputeReason = strings.Repeat("é", 500)
+	want.ChargedBackAt = time.Date(9999, 12, 31, 23, 59, 59, 999_999_000, time.UTC)
+	got, err = prepareChargeback(want)
+	require.NoError(t, err, "values at their limits")
+	assert.Equal(t, want, got, "values at their limits")
 }
 
 func TestPrepareChargeback_RefusesAChargebackThatBreaksARule(t *testing.T) {

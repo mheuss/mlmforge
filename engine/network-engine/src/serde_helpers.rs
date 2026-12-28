@@ -43,7 +43,7 @@ where
 /// Deserializes a map keyed by UUID strings, refusing two keys that name one UUID.
 ///
 /// Two keys name one UUID when they repeat, `{"a…": 1, "a…": 2}`, or when they
-/// spell it differently, `"aaaaaaaa-…"` and `"AAAAAAAA-…"`. This visitor reads
+/// spell it differently, `"aaaaaaaa-…"` and `"AAAAAAAA-…"`. It reads
 /// each entry in turn and refuses the second.
 ///
 /// A JSON `null` reads as an empty map. Pair it with no `default`, so an absent
@@ -106,7 +106,7 @@ impl<'de, V: serde::Deserialize<'de>> serde::de::Visitor<'de> for UniqueKeys<V> 
     type Value = HashMap<Uuid, V>;
 
     fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("a map keyed by UUID")
+        f.write_str("null or a map keyed by UUID")
     }
 
     fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {

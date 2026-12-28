@@ -16,7 +16,7 @@ const (
 	// maxPaidAhead is how far after the clock a payment time can be.
 	maxPaidAhead   = 5 * time.Minute
 	maxFirstShops  = 20
-	maxListedShops = maxFirstShops + 20 // Only new shops take the places after the first
+	maxListedShops = maxFirstShops + 20
 	maxReasonRunes = 1000
 )
 
@@ -41,7 +41,7 @@ type OrderLoad struct {
 	FirstPaid, LastPaid time.Time
 	Shops               []ShopOrders // The first shops, then only new ones, in the order of the file
 	OtherShops          int          // Orders of the shops not listed
-	OtherUnchecked      bool         // An order in OtherShops came when the list was full, so its shop may be new
+	OtherNew            bool         // A shop in OtherShops had no order saved when the load asked
 }
 
 // ShopOrders counts one shop's orders in a load.
@@ -93,7 +93,7 @@ func (l *OrderLoader) loadOrder(ctx context.Context, order OrderCompleted, load 
 	}
 	newShop := false
 	// Asked before the save, because the save would change the answer.
-	if load.shop(order.ShopID) == nil && len(load.Shops) < maxListedShops {
+	if load.shop(order.ShopID) == nil && !load.OtherNew {
 		has, err := l.Orders.HasOrders(ctx, order.ShopID)
 		if reason := refusal(err); reason != "" {
 			return name + reason, nil
@@ -110,6 +110,9 @@ func (l *OrderLoader) loadOrder(ctx context.Context, order OrderCompleted, load 
 	if err != nil && !l.DryRun {
 		load.Read++
 		load.Unknown++
+		if newShop {
+			return "", fmt.Errorf("the order may or may not be saved, and shop %.200q had no order saved before this load: %w", order.ShopID, err)
+		}
 		return "", fmt.Errorf("the order may or may not be saved: %w", err)
 	}
 	if err != nil {
@@ -146,11 +149,11 @@ func (l *OrderLoad) count(order OrderCompleted, already, newShop bool) {
 	switch shop := l.shop(order.ShopID); {
 	case shop != nil:
 		shop.Orders++
-	case len(l.Shops) < maxFirstShops || newShop:
+	case len(l.Shops) < maxFirstShops || newShop && len(l.Shops) < maxListedShops:
 		l.Shops = append(l.Shops, ShopOrders{ShopID: order.ShopID, Orders: 1, New: newShop})
 	default:
 		l.OtherShops++
-		l.OtherUnchecked = l.OtherUnchecked || len(l.Shops) == maxListedShops
+		l.OtherNew = l.OtherNew || newShop
 	}
 }
 

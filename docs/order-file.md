@@ -100,9 +100,11 @@ Error: 2 of 120 orders refused
 Check four things.
 
 - Compare `orders read` with the number of orders your script wrote. A file that was cut off at the end of a line has no other sign.
-- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way. The first 20 shops are listed. After them, up to 20 more are listed when they have no saved orders. `other shops` counts the orders of the rest together. When the list is full, the load can't mark another shop. If it then counts an order of a shop that is not listed, the output says that not all of the other shops were checked. Refused orders are left out. A shop whose orders were all refused is not listed.
+- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way.
 - Compare the two payment times with the period you meant to load. They are in UTC.
 - Read each refused order. The first 100 are listed.
+
+The output lists the first 20 shops. After them, it lists up to 20 more that had no saved orders. `other shops` counts the orders of the rest together. The output says when one of the rest had no saved orders. Refused orders are left out. A shop whose orders were all refused is not listed.
 
 A dry run does not compare two orders in the same file with each other. It also can't find a refusal that only the database makes.
 
@@ -114,7 +116,7 @@ An order that is "already saved with other content" can't be corrected by loadin
 
 ## When a load stops early
 
-A load stops at the first database failure, at Ctrl-C and when the file can't be read. It prints the counts so far. Load the same file again. A shop that was marked in the first load can have saved orders by then. The next load then does not mark it. A second Ctrl-C ends the command at once, without the counts.
+A load stops at the first database failure, at Ctrl-C and when the file can't be read. It prints the counts so far. Load the same file again. A shop that the first load marked can have saved orders by then. The next load then does not mark it. A second Ctrl-C ends the command at once, without the counts.
 
 `result unknown: 1` means that the database failed during a save. That order may or may not be saved. Loading the file again settles it.
 

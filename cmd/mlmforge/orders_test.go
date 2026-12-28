@@ -122,16 +122,16 @@ func TestLoadOrders_CountsTheOrdersOfShopsItDoesNotList(t *testing.T) {
 	assert.True(t, strings.HasSuffix(out.String(), "shop \"shop 19\": 1 order\nother shops: 3 orders\n"), out.String())
 }
 
-func TestLoadOrders_SaysWhenNotEveryShopWasChecked(t *testing.T) {
+func TestLoadOrders_SaysWhenAShopItDoesNotListIsNew(t *testing.T) {
 	var lines strings.Builder
 	for i := range 41 {
 		lines.WriteString(goodOrder(fmt.Sprintf("shop %d", i), "1"))
 	}
 	for dryRun, want := range map[bool]string{
 		false: "shop \"shop 39\": 1 order, none saved before this load\nother shops: 1 order\n" +
-			"Not all of the other shops were checked. One of them may have had no order saved before this load.\n",
+			"At least one of the other shops had no order saved before this load.\n",
 		true: "shop \"shop 39\": 1 order, none saved yet\nother shops: 1 order\n" +
-			"Not all of the other shops were checked. One of them may have no order saved yet.\n",
+			"At least one of the other shops has no order saved yet.\n",
 	} {
 		var out bytes.Buffer
 
@@ -162,7 +162,6 @@ func TestOrdersLoad_RefusesAFileItCannotReadBeforeTheDatabase(t *testing.T) {
 		"read the orders: " + dir + " is a directory":                       {"--file", dir},
 		"read the orders: " + likeURL + " is a directory":                   {"--file", likeURL},
 		"read the orders: open : no such file or directory":                 {"--file", ""},
-		`invalid argument "b" for "--file" flag: it was given twice`:        {"--file", orderFile(t), "--file", "b"},
 		"read the orders: " + dir + `/a\nb\x1b is a directory`:              {"--file", unprintable},
 		"read the orders: open " + dir + `/a\nb: no such file or directory`: {"--file", filepath.Join(dir, "a\nb")},
 	} {
@@ -172,6 +171,24 @@ func TestOrdersLoad_RefusesAFileItCannotReadBeforeTheDatabase(t *testing.T) {
 		assert.Equal(t, 1, exitCode(err))
 		assert.Empty(t, stdout)
 	}
+}
+
+func TestOrdersLoad_RefusesASecondFileBeforeItOpensOne(t *testing.T) {
+	absent := filepath.Join(t.TempDir(), "absent.jsonl")
+	for _, second := range []string{absent, "", "date=2026/b.jsonl", "postgres://user:secret@host/db"} {
+		stdout, stderr, err := executeRootCaptured("orders", "load", "--db-url", "postgres://x", "--file", absent, "--file", second)
+
+		require.EqualError(t, err, "--file was given more than once", second)
+		assert.Equal(t, "Error: --file was given more than once\n", stderr)
+		assert.Empty(t, stdout)
+	}
+}
+
+func TestOrdersLoad_CompletesFlagsAfterTheFile(t *testing.T) {
+	stdout, stderr, err := executeRootCaptured("__complete", "orders", "load", "--file", "a", "--dry")
+
+	require.NoError(t, err, stderr)
+	assert.Contains(t, stdout, "--dry-run")
 }
 
 func TestOrdersLoad_ARefusedConnStringPrintsNoPassword(t *testing.T) {

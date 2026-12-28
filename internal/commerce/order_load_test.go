@@ -144,6 +144,15 @@ func TestOrderLoader_CountsAndNamesEachOrder(t *testing.T) {
 	}
 }
 
+func TestOrderLoader_NamesANewShopWhenItsFirstSaveFails(t *testing.T) {
+	orders := &fakeOrders{fail: map[string]error{"Save 1": errors.New("connection reset by peer")}}
+
+	load, _, err := loadFrom(t.Context(), orders, false, strings.NewReader(shopLine("Web", "1")))
+
+	require.EqualError(t, err, `line 1: the order may or may not be saved, and shop "Web" had no order saved before this load: connection reset by peer`)
+	assert.Equal(t, 1, load.Unknown)
+}
+
 func TestOrderLoader_StopsWhenASaveFails(t *testing.T) {
 	lost := errors.New("connection reset by peer")
 	orders := &fakeOrders{fail: map[string]error{"Save 2": lost}}
@@ -225,25 +234,43 @@ func TestOrderLoader_MarksANewShopAfterTheListIsFull(t *testing.T) {
 			assert.Equal(t, ShopOrders{ShopID: "shop 19", Orders: 1}, load.Shops[19])
 			assert.Equal(t, ShopOrders{ShopID: "Shop 3", Orders: 2, New: true}, load.Shops[20])
 			assert.Equal(t, 1, load.OtherShops)
-			assert.False(t, load.OtherUnchecked)
+			assert.False(t, load.OtherNew)
 		})
 	}
 }
 
-func TestOrderLoader_SaysWhenItNoLongerChecksForNewShops(t *testing.T) {
-	for shops, unchecked := range map[int]bool{40: false, 41: true} {
-		orders := &fakeOrders{}
-		file := append(shopLines(shops), shopLine("shop 0", "2"), shopLine("shop 39", "2"))
+func TestOrderLoader_SaysWhenAShopItDoesNotListIsNew(t *testing.T) {
+	known := shopLines(21)
+	full := slices.Clone(known)
+	for i := range 20 {
+		full = append(full, shopLine("new "+strconv.Itoa(i), "1"))
+	}
+	full = append(full, shopLine("shop 20", "2"))
+	for name, dryRun := range map[string]bool{"load": false, "dry run": true} {
+		t.Run(name, func(t *testing.T) {
+			for _, tc := range []struct {
+				more             []string
+				other, questions int
+				otherNew         bool
+			}{
+				{nil, 2, 42, false},
+				{[]string{shopLine("new 20", "1"), shopLine("new 21", "1")}, 4, 43, true},
+			} {
+				orders := &fakeOrders{}
+				_, _, err := loadFrom(t.Context(), orders, false, strings.NewReader(strings.Join(known, "\n")))
+				require.NoError(t, err)
+				orders.calls = nil
 
-		load, _, err := loadFrom(t.Context(), orders, false, strings.NewReader(strings.Join(file, "\n")))
+				load, _, err := loadFrom(t.Context(), orders, dryRun, strings.NewReader(strings.Join(slices.Concat(full, tc.more), "\n")))
 
-		require.NoError(t, err)
-		require.Len(t, load.Shops, 40)
-		assert.Equal(t, ShopOrders{ShopID: "shop 0", Orders: 2, New: true}, load.Shops[0])
-		assert.Equal(t, ShopOrders{ShopID: "shop 39", Orders: 2, New: true}, load.Shops[39])
-		assert.Equal(t, shops-40, load.OtherShops)
-		assert.Equal(t, unchecked, load.OtherUnchecked, "%d shops", shops)
-		assert.Equal(t, 40, strings.Count(strings.Join(orders.calls, ","), "HasOrders"), "questions about a shop")
+				require.NoError(t, err)
+				require.Len(t, load.Shops, 40)
+				assert.Equal(t, ShopOrders{ShopID: "new 19", Orders: 1, New: true}, load.Shops[39])
+				assert.Equal(t, tc.other, load.OtherShops)
+				assert.Equal(t, tc.otherNew, load.OtherNew)
+				assert.Equal(t, tc.questions, strings.Count(strings.Join(orders.calls, ","), "HasOrders"), "questions about a shop")
+			}
+		})
 	}
 }
 
@@ -261,7 +288,7 @@ func TestOrderLoader_MarksNoShopWhenAllHaveSavedOrders(t *testing.T) {
 		assert.False(t, shop.New, shop.ShopID)
 	}
 	assert.Equal(t, 25, load.OtherShops)
-	assert.False(t, load.OtherUnchecked)
+	assert.False(t, load.OtherNew)
 }
 
 func TestOrderLoader_FinishesTheOrderInHandWhenItsContextEnds(t *testing.T) {

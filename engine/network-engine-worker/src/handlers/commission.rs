@@ -9,7 +9,9 @@ use network_engine::config::{
     BinaryStructureConfig, CompensationPlan, GenerationStructureConfig, MatrixStructureConfig,
     PlanStructureId, StairstepStructureConfig, StructureConfig, UnilevelStructureConfig,
 };
-use network_engine::serde_helpers::null_as_empty;
+use network_engine::serde_helpers::{
+    null_as_empty, null_as_empty_unique_uuid_keys, optional_unique_uuid_keys,
+};
 use uuid::Uuid;
 
 use super::common::{
@@ -78,7 +80,7 @@ fn find_stairstep_structure(
 struct CalculateUnilevelParams {
     structure: String,
     plan_structure_id: PlanStructureId,
-    #[serde(deserialize_with = "null_as_empty")]
+    #[serde(deserialize_with = "null_as_empty_unique_uuid_keys")]
     snapshots: HashMap<Uuid, DistributorSnapshot>,
     #[serde(deserialize_with = "null_as_empty")]
     volume: Vec<VolumeSource>,
@@ -89,7 +91,7 @@ struct CalculateUnilevelParams {
 struct CalculateGenerationParams {
     structure: String,
     plan_structure_id: PlanStructureId,
-    #[serde(deserialize_with = "null_as_empty")]
+    #[serde(deserialize_with = "null_as_empty_unique_uuid_keys")]
     snapshots: HashMap<Uuid, DistributorSnapshot>,
     #[serde(deserialize_with = "null_as_empty")]
     volume: Vec<VolumeSource>,
@@ -100,13 +102,14 @@ struct CalculateGenerationParams {
 struct CalculateBinaryPairingParams {
     structure: String,
     plan_structure_id: PlanStructureId,
-    #[serde(deserialize_with = "null_as_empty")]
+    #[serde(deserialize_with = "null_as_empty_unique_uuid_keys")]
     snapshots: HashMap<Uuid, DistributorSnapshot>,
     #[serde(deserialize_with = "null_as_empty")]
     volume: Vec<VolumeSource>,
-    #[serde(default, deserialize_with = "null_as_empty")]
+    #[serde(default, deserialize_with = "null_as_empty_unique_uuid_keys")]
     carry_forward: HashMap<Uuid, LegVolumes>,
-    #[serde(default)]
+    // Absent and null are `None`. An empty map is `Some`. The two are not the same.
+    #[serde(default, deserialize_with = "optional_unique_uuid_keys")]
     ownership: Option<HashMap<Uuid, Uuid>>,
 }
 
@@ -115,7 +118,7 @@ struct CalculateBinaryPairingParams {
 struct CalculateMatrixParams {
     structure: String,
     plan_structure_id: PlanStructureId,
-    #[serde(deserialize_with = "null_as_empty")]
+    #[serde(deserialize_with = "null_as_empty_unique_uuid_keys")]
     snapshots: HashMap<Uuid, DistributorSnapshot>,
     #[serde(deserialize_with = "null_as_empty")]
     volume: Vec<VolumeSource>,
@@ -126,7 +129,7 @@ struct CalculateMatrixParams {
 struct CalculateStairstepParams {
     structure: String,
     plan_structure_id: PlanStructureId,
-    #[serde(deserialize_with = "null_as_empty")]
+    #[serde(deserialize_with = "null_as_empty_unique_uuid_keys")]
     snapshots: HashMap<Uuid, DistributorSnapshot>,
     #[serde(deserialize_with = "null_as_empty")]
     volume: Vec<VolumeSource>,

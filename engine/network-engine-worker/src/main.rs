@@ -466,6 +466,98 @@ mod tests {
     }
 
     #[test]
+    fn every_member_keyed_map_refuses_one_member_named_by_two_keys() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../testdata/contracts/evaluate_ranks_base_rank.json"
+        ))
+        .unwrap();
+        let load_plan = fixture["setup_raw"][0].as_str().unwrap();
+        let mut state = WorkerState::default();
+        assert_ok(&dispatch(
+            &mut state,
+            &serde_json::from_str(load_plan).unwrap(),
+        ));
+
+        let lower = "aaaaaaaa-0000-4000-8000-00000000000a";
+        let upper = "AAAAAAAA-0000-4000-8000-00000000000A";
+        let twice = |value: serde_json::Value| {
+            let mut map = serde_json::Map::new();
+            map.insert(lower.into(), value.clone());
+            map.insert(upper.into(), value);
+            serde_json::Value::Object(map)
+        };
+        let snapshot = serde_json::json!({
+            "rank": "member", "personal_volume": 100.0, "status": "active",
+            "has_order_in_period": true,
+        });
+        let facts = serde_json::json!({
+            "personal_volume": 100.0, "retail_volume": 0.0, "status": "active",
+            "has_order_in_period": true, "active_products": [],
+        });
+        let mut cases: Vec<(&str, &str, serde_json::Value)> = [
+            "calculate_unilevel",
+            "calculate_generation",
+            "calculate_binary_pairing",
+            "calculate_matrix",
+            "calculate_stairstep",
+            "calculate_streamline",
+        ]
+        .into_iter()
+        .map(|op| (op, "snapshots", twice(snapshot.clone())))
+        .collect();
+        cases.extend([
+            (
+                "calculate_binary_pairing",
+                "carry_forward",
+                twice(serde_json::json!({"left": 1.0, "right": 1.0})),
+            ),
+            (
+                "calculate_binary_pairing",
+                "ownership",
+                twice(serde_json::json!(lower)),
+            ),
+            (
+                "board_calculate_commissions",
+                "period_cycle_counts",
+                twice(serde_json::json!(1)),
+            ),
+            (
+                "board_calculate_commissions",
+                "distributors",
+                twice(facts.clone()),
+            ),
+            ("evaluate_ranks", "distributors", twice(facts)),
+            ("evaluate_ranks", "history", twice(serde_json::json!({}))),
+        ]);
+
+        for (op, field, value) in cases {
+            let mut params = if op == "evaluate_ranks" {
+                serde_json::json!({"structures": {}})
+            } else {
+                serde_json::json!({
+                    "structure": "u", "plan_structure_id": "5a000000-0000-4000-8000-000000000001",
+                })
+            };
+            params[field] = value;
+
+            let resp = dispatch(&mut state, &req(op, params));
+
+            assert_eq!(
+                code(&resp),
+                "INVALID_PARAMS",
+                "{op} {field}: {}",
+                message(&resp)
+            );
+            assert!(
+                message(&resp).starts_with(field)
+                    && message(&resp).contains(&format!("{lower} is named by two keys")),
+                "{op} {field}: {}",
+                message(&resp)
+            );
+        }
+    }
+
+    #[test]
     fn an_unusable_name_still_answers_tree_exists_and_says_why() {
         let mut state = WorkerState::default();
         let create = serde_json::json!({"structure": "t", "tree_type": "unilevel"});

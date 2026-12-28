@@ -8,7 +8,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::commission::types::VolumeSource;
-use crate::serde_helpers::null_as_empty;
+use crate::serde_helpers::{null_as_empty, null_as_empty_unique_uuid_keys};
 
 /// Inputs to a rank evaluation pass.
 ///
@@ -19,7 +19,7 @@ use crate::serde_helpers::null_as_empty;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvaluationInputs {
     /// Per-distributor facts, keyed by user_id.
-    #[serde(deserialize_with = "null_as_empty")]
+    #[serde(deserialize_with = "null_as_empty_unique_uuid_keys")]
     pub distributors: HashMap<Uuid, DistributorPrimitives>,
 
     /// Volume events for the period. Used to compute GV and leg volumes.
@@ -36,7 +36,7 @@ pub struct EvaluationInputs {
     /// Per-distributor achieved-rank ordinals keyed by period_id, for axis
     /// periods that have a persisted row. Absent key = not evaluated;
     /// Some(None) = Unranked. Both gate as "below threshold" (BR6).
-    #[serde(default, deserialize_with = "null_as_empty")]
+    #[serde(default, deserialize_with = "null_as_empty_unique_uuid_keys")]
     pub history: HashMap<Uuid, HashMap<String, Option<u16>>>,
 }
 

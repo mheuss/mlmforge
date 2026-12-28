@@ -186,8 +186,9 @@ pub(crate) fn handle_board_calculate_commissions(
         #[serde(deserialize_with = "null_as_empty")]
         cycle_events: Vec<PaidCycle>,
         // Optional *and* null-tolerant: absent and null both mean "no prior
-        // counts", which is every first period.
-        #[serde(default, deserialize_with = "null_as_empty")]
+        // counts", which is every first period. Two keys for one UUID are
+        // refused (MLM-1365).
+        #[serde(default, deserialize_with = "null_as_empty_unique_uuid_keys")]
         period_cycle_counts: HashMap<Uuid, u32>,
         // Required and null-tolerant. Two keys for one UUID, repeated or
         // respelled, are refused (MLM-1271).

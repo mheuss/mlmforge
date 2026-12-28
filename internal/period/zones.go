@@ -3,6 +3,7 @@ package period
 import (
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -56,7 +57,9 @@ func NewZones(changes []ZoneChange) (*Zones, error) {
 
 // loadZone loads UTC or an Area/Location zone.
 func loadZone(name string) (*time.Location, error) {
-	if name != "UTC" && (!strings.Contains(name, "/") || strings.HasPrefix(name, "posix/") || strings.HasPrefix(name, "right/")) {
+	// LoadLocation reads a name as a file path, so it can load America//Denver on
+	// one machine and not on another.
+	if name != "UTC" && (!strings.Contains(name, "/") || path.Clean(name) != name || strings.HasPrefix(name, "posix/") || strings.HasPrefix(name, "right/")) {
 		return nil, fmt.Errorf("time zone %q is not UTC or an Area/Location name, such as America/Denver", name)
 	}
 	location, err := time.LoadLocation(name)

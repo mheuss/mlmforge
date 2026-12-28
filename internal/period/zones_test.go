@@ -97,8 +97,8 @@ func TestZones_RefuseANameThatIsNotAPlace(t *testing.T) {
 	now := moment(t, "2026-12-28T12:00:00Z")
 	for problem, names := range map[string][]string{
 		"is not UTC or an Area/Location name, such as America/Denver": {"", "Local", "EST", "MST7MDT", "GMT+7", "utc", "posixrules", "America",
-			"posix/America/Denver", "right/America/Denver"},
-		"does not load": {"America/Dever", "America/", "/America/Denver", "../America/Denver", "America/Denver "},
+			"posix/America/Denver", "right/America/Denver", "./EST", "America//Denver", "America/./Denver", "America/"},
+		"does not load": {"America/Dever", "/America/Denver", "../America/Denver", "America/Denver "},
 	} {
 		for _, name := range names {
 			want := `time zone "` + name + `" ` + problem

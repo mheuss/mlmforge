@@ -179,6 +179,22 @@ rm -f "$obj" || die "cannot remove tree object."
 expect 1 "git cat-file could not read migrations at the base revision" \
   "unreadable base tree" "$repo" HEAD^1
 
+# The ADR-022 recovery after a same-number clash reached base.
+repo=$(base_repo clash-same 000004_a.up.sql 000004_b.up.sql) || die "setup failed: clash-same"
+in_work "$repo"
+git -C "$repo" mv migrations/000004_b.up.sql migrations/000006_b.up.sql || die "git mv failed."
+commit_all "$repo" "renumber 000004_b"
+expect 0 "1 new migration files, all numbered above 000004" \
+  "renumber after a same-number clash on base" "$repo" HEAD^1
+
+# The ADR-022 recovery after a lower-number clash reached base.
+repo=$(base_repo clash-lower 000005_a.up.sql 000004_b.up.sql) || die "setup failed: clash-lower"
+in_work "$repo"
+git -C "$repo" mv migrations/000004_b.up.sql migrations/000006_b.up.sql || die "git mv failed."
+commit_all "$repo" "renumber 000004_b"
+expect 0 "1 new migration files, all numbered above 000005" \
+  "renumber after a lower-number clash on base" "$repo" HEAD^1
+
 repo=$(base_repo malformed) || die "setup failed: malformed"
 add_migrations "$repo" 000004_Bad.up.sql
 expect 1 "migrations/000004_Bad.up.sql at the head revision" \

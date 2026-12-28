@@ -31,16 +31,16 @@ func findTimeDates(root string) (found, used []string, err error) {
 		if strings.HasPrefix(rel, periodPackageDir+"/") {
 			return nil
 		}
-		name := timeImportName(file)
+		names := timeImportNames(file)
 		ast.Inspect(file, func(n ast.Node) bool {
 			var uses bool
 			switch n := n.(type) {
 			case *ast.SelectorExpr:
 				pkg, ok := n.X.(*ast.Ident)
-				uses = ok && pkg.Name == name && n.Sel.Name == "Date"
+				uses = ok && slices.Contains(names, pkg.Name) && n.Sel.Name == "Date"
 			case *ast.ImportSpec:
 				// A dot import would hide the uses.
-				uses = name == "." && n.Name != nil && n.Name.Name == "." && importsTime(n)
+				uses = n.Name != nil && n.Name.Name == "." && importsTime(n)
 			}
 			switch {
 			case !uses:
@@ -56,18 +56,19 @@ func findTimeDates(root string) (found, used []string, err error) {
 	return found, used, err
 }
 
-// timeImportName returns the name that file gives package time, or "".
-func timeImportName(file *ast.File) string {
+// timeImportNames returns each name that file gives package time.
+func timeImportNames(file *ast.File) []string {
+	var names []string
 	for _, spec := range file.Imports {
-		if !importsTime(spec) {
-			continue
+		switch {
+		case !importsTime(spec):
+		case spec.Name != nil:
+			names = append(names, spec.Name.Name)
+		default:
+			names = append(names, "time")
 		}
-		if spec.Name != nil {
-			return spec.Name.Name
-		}
-		return "time"
 	}
-	return ""
+	return names
 }
 
 func importsTime(spec *ast.ImportSpec) bool {
@@ -89,6 +90,7 @@ func TestFindTimeDates_NamesEachUseOutsideItsFiles(t *testing.T) {
 	write("internal/networkengine/run_test.go", use)
 	write("internal/networkengine/alias.go", "package x\n\nimport clock \"time\"\n\nvar build = clock.Date\n")
 	write("internal/networkengine/dot.go", "package x\n\nimport . \"time\"\n\nvar at = Date(2026, 1, 1, 0, 0, 0, 0, UTC)\n")
+	write("internal/networkengine/twice.go", "package x\n\nimport (\n\t\"time\"\n\tclock \"time\"\n)\n\nvar now, build = time.Now, clock.Date\n")
 	write("internal/networkengine/other.go", "package x\n\nimport \"time\"\n\n// time.Date in a comment is not a use.\nvar y, m, d = time.Now().Date()\n")
 
 	found, used, err := findTimeDates(root)
@@ -97,6 +99,7 @@ func TestFindTimeDates_NamesEachUseOutsideItsFiles(t *testing.T) {
 	assert.Equal(t, []string{
 		"internal/networkengine/alias.go:5",
 		"internal/networkengine/dot.go:3",
+		"internal/networkengine/twice.go:8",
 		"internal/periodic/run.go:5",
 	}, found)
 	assert.Equal(t, timeDateFiles, used)

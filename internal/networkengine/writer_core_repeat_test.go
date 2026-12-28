@@ -20,11 +20,16 @@ func TestRequestEventID_NeverChanges(t *testing.T) {
 }
 
 func TestNewRepeatCheck_GivesEverySpellingOfARequestIDOneEventID(t *testing.T) {
-	for _, spelling := range []string{boxRequest, "ABCDEF01-2222-4333-8444-555555555555", "{abcdef01-2222-4333-8444-555555555555}"} {
+	const canonical = "abcdef01-2222-4333-8444-555555555555"
+	for _, spelling := range []string{
+		canonical, "ABCDEF01-2222-4333-8444-555555555555", "{abcdef01-2222-4333-8444-555555555555}",
+		"urn:uuid:abcdef01-2222-4333-8444-555555555555", "abcdef01222243338444555555555555",
+	} {
 		repeat, err := newRepeatCheck(spelling, nil)
 
-		require.NoError(t, err)
-		assert.Equal(t, requestEventID(uuid.MustParse(spelling)), repeat.eventID)
+		require.NoError(t, err, spelling)
+		assert.Equal(t, canonical, repeat.requestID, spelling)
+		assert.Equal(t, "8f7b598b-f549-52bb-9d0a-c8fc9e4c792b", repeat.eventID, spelling)
 	}
 }
 

@@ -39,9 +39,13 @@ func (c *writerCore[S, R]) recordRefusal(ctx context.Context, id string, record 
 	stored, readErr := c.events.ReadStream(readCtx, stream, 1, 0)
 	if readErr == nil {
 		for _, ev := range stored {
-			if sameUUID(ev.ID, event.ID) {
-				return recorded, err
+			if !sameUUID(ev.ID, event.ID) {
+				continue
 			}
+			if other := record.checkStored(ev); other != nil {
+				return nil, &RefusalNotRecordedError{Stream: stream, EventID: event.ID, Refusal: err, SaveErr: appendErr, Stored: other}
+			}
+			return recorded, err
 		}
 	}
 	return nil, &RefusalNotRecordedError{Stream: stream, EventID: event.ID, Refusal: err, SaveErr: appendErr, ReadErr: readErr}

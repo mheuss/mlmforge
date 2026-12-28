@@ -19,12 +19,13 @@ import (
 
 // Help text about a change to a streamline.
 const (
-	streamlineRequestHelp = "It prints its request ID on stderr before it opens the database. One request ID saves at most one change. " +
-		"If you do not know whether a change was saved, run the same command again with --request-id and that ID. " +
-		"If the change was saved, the command appends nothing, does not record this run's admin ID or reason, " +
+	streamlineRerunHelp = "It prints its request ID on stderr before it opens the database. One request ID saves at most one change. " +
+		"If you do not know whether a change was saved, run the same command again with --request-id and that ID. "
+	streamlineRepeatHelp = "If the change was saved, the command appends nothing, does not record this run's admin ID or reason, " +
 		"and prints the first event's ID and version. " +
 		"It refuses an ID that saved a different change, and one whose event was rejected.\n\n"
-	streamlineExitHelp = "Exits 0 when the change is saved and the store was observed current, with any warnings on stderr. " +
+	streamlineRequestHelp = streamlineRerunHelp + streamlineRepeatHelp
+	streamlineExitHelp    = "Exits 0 when the change is saved and the store was observed current, with any warnings on stderr. " +
 		"Exits 3 when the change is saved and the store was not observed current. Exits 1 on any other failure, " +
 		"and when it cannot tell whether the saved event was rejected. The cause is on stderr."
 	streamlineAdminHelp = "--admin-id names the admin who asks for the change. The event records that ID as unverified. "
@@ -177,6 +178,7 @@ func newStreamlineJoinCmd(resolve flagResolver, open streamlineOpener, writer st
 			out, warn := cmd.OutOrStdout(), cmd.ErrOrStderr()
 			return runStructureCommand(cmd, resolve, announceRequest(open, warn, actor.RequestID), func(ctx context.Context, deps *streamlineDeps) error {
 				res, err := writer(deps).Join(ctx, req)
+				err = adviseNewRequest(err)
 				reported := reportWrite(ctx, streamlineKind, out, warn, annotateWrite(res, deps.timeouts), err)
 				if err == nil && res.AlreadySaved {
 					printSavedEnrollment(ctx, out, warn, deps, res.EventID)
@@ -192,6 +194,16 @@ func newStreamlineJoinCmd(resolve flagResolver, open streamlineOpener, writer st
 	cmd.Flags().StringVar(&enrolledAt, "enrolled-at", "", "Enrollment time, RFC 3339 (default now, in UTC). A fraction of a second is dropped. Needs --reason")
 	_ = cmd.MarkFlagRequired("user-id")
 	return cmd
+}
+
+// adviseNewRequest adds what to do to an error that says the request ID already
+// has a stored refusal, and returns any other error as it is.
+func adviseNewRequest(err error) error {
+	var unrecorded *networkengine.RefusalNotRecordedError
+	if errors.As(err, &unrecorded) && unrecorded.Stored != nil {
+		return fmt.Errorf("%w. For a different join, leave out --request-id", err)
+	}
+	return err
 }
 
 // printSavedEnrollment prints the enrollment time that a saved join records.
@@ -268,7 +280,10 @@ func newStreamlineSetAllowanceCmd(resolve flagResolver, open streamlineOpener, w
 			"It freezes no stream that someone else owns, so the person can stay above --total. " +
 			"With any other freeze_on_demotion, a lower total changes nothing.\n\n" +
 			"When nothing has to change, the command appends nothing, says so and exits 0.\n\n" +
-			streamlineAdminHelp + streamlineRequestHelp + streamlineExitHelp,
+			streamlineAdminHelp + streamlineRerunHelp +
+			"Before you do, check the person with mlmforge streamline show --user-id. " +
+			"A run that had nothing to change does not save its request ID, so running it again can undo a change that was made since. " +
+			streamlineRepeatHelp + streamlineExitHelp,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {

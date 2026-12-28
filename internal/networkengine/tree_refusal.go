@@ -90,6 +90,9 @@ func (r *refusalRecord) refusalEvent(ctx context.Context, tree string, refusal s
 	return event, err
 }
 
+// checkStored accepts any event that has the request's ID.
+func (r *refusalRecord) checkStored(platform.Event) error { return nil }
+
 // placedEnrollment returns the sponsor and enrollment time of user's place in tree.
 func (w *TreeWriter) placedEnrollment(ctx context.Context, tree, user string) (string, time.Time, error) {
 	row, err := w.store.GetNode(ctx, tree, user)
@@ -125,13 +128,15 @@ func (w *TreeWriter) tankedEnrollment(ctx context.Context, tree, user string) (s
 
 // RefusalNotRecordedError reports a refusal whose record was not confirmed.
 // EventID is empty when no append was tried. ReadErr is set when the read that
-// looked for the record also failed.
+// looked for the record also failed. Stored is set when an event with that ID is
+// in the stream and was not confirmed as this refusal's record.
 type RefusalNotRecordedError struct {
 	Stream  string
 	EventID string
 	Refusal error
 	SaveErr error
 	ReadErr error
+	Stored  error
 }
 
 func (e *RefusalNotRecordedError) Error() string {
@@ -143,6 +148,8 @@ func (e *RefusalNotRecordedError) Error() string {
 	switch {
 	case e.EventID == "":
 		return fmt.Sprintf("%v; the refusal was not recorded: %v", e.Refusal, e.SaveErr)
+	case e.Stored != nil:
+		return fmt.Sprintf("%v; %v", e.Refusal, e.Stored)
 	case e.ReadErr != nil:
 		return fmt.Sprintf("%v; append of event %s to stream %s returned: %v; reading the stream to confirm it returned: %v; whether the refusal was recorded is unknown",
 			e.Refusal, e.EventID, e.Stream, e.SaveErr, e.ReadErr)
@@ -156,6 +163,9 @@ func (e *RefusalNotRecordedError) Unwrap() []error {
 	errs := []error{e.Refusal, e.SaveErr}
 	if e.ReadErr != nil {
 		errs = append(errs, e.ReadErr)
+	}
+	if e.Stored != nil {
+		errs = append(errs, e.Stored)
 	}
 	return errs
 }

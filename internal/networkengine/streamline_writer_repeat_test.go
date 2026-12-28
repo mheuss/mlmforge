@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"sync"
@@ -317,6 +318,63 @@ func TestStreamlineWriter_ARefusedRequestIsTriedAgain(t *testing.T) {
 	assert.Equal(t, saved.EventID, again.EventID)
 	assert.Len(t, streamEvents(t, env.events, saved.Stream), 4)
 	assert.Len(t, streamEvents(t, env.events, StreamlineRefusalStreamName(historyStructure)), 1)
+}
+
+func TestStreamlineWriter_AnotherRefusalWithTheRequestIDIsNotThisOnesRecord(t *testing.T) {
+	stream := StreamlineRefusalStreamName(historyStructure)
+	refusal := func(structure string) string {
+		return `{"structure_id": "` + structure + `", "user_id": "` + testUserUUID(2) + `", "sponsor_id": "` + absentSponsor + `"}`
+	}
+	other := " and records the refusal of person " + testUserUUID(2) + " with sponsor " + absentSponsor + "; this refusal was not recorded"
+	unknown := "; whether this refusal was recorded is unknown"
+	for name, tc := range map[string]struct {
+		eventType, payload string
+		user, sponsor      string
+		want               []string // nil when the stored event is this refusal's record
+	}{
+		"the same person and sponsor": {user: testUserUUID(2), sponsor: absentSponsor},
+		"another person":              {user: testUserUUID(3), sponsor: absentSponsor, want: []string{other}},
+		"another sponsor":             {user: testUserUUID(2), sponsor: testUserUUID(8), want: []string{other}},
+		"a payload that does not decode": {payload: `{"user_id": 2}`, user: testUserUUID(2), sponsor: absentSponsor,
+			want: []string{", and reading it returned: unmarshal the payload of event ", unknown}},
+		"another streamline in the payload": {payload: refusal(testUserUUID(7)), user: testUserUUID(2), sponsor: absentSponsor,
+			want: []string{" names structure_id ", unknown}},
+		"another event type": {eventType: "streamline.other", user: testUserUUID(2), sponsor: absentSponsor,
+			want: []string{" has type streamline.other, not streamline.join_refused", unknown}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newCreatedStreamline(t, streamlineSettings())
+			env.run(t, streamJoin(1, 0, 10))
+			actor := asking()
+			stored := platform.NewEvent{ID: actor.RequestID, Type: EventTypeStreamlineJoinRefused, Payload: json.RawMessage(refusal(historyStructure))}
+			if tc.eventType != "" {
+				stored.Type = tc.eventType
+			}
+			if tc.payload != "" {
+				stored.Payload = json.RawMessage(tc.payload)
+			}
+			require.NoError(t, env.events.Append(context.Background(), stream, 0, []platform.NewEvent{stored}))
+
+			res, err := env.writer(t).Join(context.Background(), StreamlineJoinRequest{StructureID: historyStructure,
+				UserID: tc.user, SponsorID: tc.sponsor, Actor: actor})
+
+			requireCode(t, err, RefusalSponsorNotInStreamline)
+			assert.Len(t, streamEvents(t, env.events, stream), 1)
+			var unrecorded *RefusalNotRecordedError
+			if tc.want == nil {
+				require.False(t, errors.As(err, &unrecorded), "%v", err)
+				assert.Equal(t, &RecordedRefusal{Stream: stream, EventID: actor.RequestID}, res.Refusal)
+				return
+			}
+			require.ErrorAs(t, err, &unrecorded)
+			assert.Nil(t, res.Refusal)
+			require.ErrorContains(t, err, "sponsor "+tc.sponsor+" is not in the streamline; event "+actor.RequestID+
+				" in stream "+stream+" already has this request's ID")
+			for _, want := range tc.want {
+				require.ErrorContains(t, err, want)
+			}
+		})
+	}
 }
 
 func TestStreamlineWriter_ARejectedRequestNeedsANewRequestID(t *testing.T) {

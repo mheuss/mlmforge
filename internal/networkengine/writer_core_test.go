@@ -202,6 +202,8 @@ func (r boxRefusal) refusalEvent(_ context.Context, id string, refusal storedRef
 	return boxEvent(r.t, "box.refused", boxPayload{BoxID: id, Code: refusal.code, Message: refusal.message}), nil
 }
 
+func (r boxRefusal) checkStored(platform.Event) error { return nil }
+
 // writeItem adds item to the box through a fresh core, after check.
 func writeItem(t *testing.T, env *boxEnv, item string, check error) (WriteResult, error) {
 	t.Helper()

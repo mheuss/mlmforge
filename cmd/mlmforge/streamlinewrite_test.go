@@ -105,6 +105,27 @@ func TestStreamlineChanges_ReportEachOutcome(t *testing.T) {
 	}
 }
 
+func TestStreamlineJoin_ARequestIDWithAnotherRefusalSaysWhatToDo(t *testing.T) {
+	taken := &networkengine.RefusalNotRecordedError{Stream: "streamline_refusal-s", EventID: "r",
+		Refusal: errors.New("no such sponsor"), SaveErr: errors.New("taken"), Stored: errors.New("event r is another refusal")}
+
+	r := (&streamlineAnswer{err: taken}).run(t, nil, changeArgs("join")...)
+
+	_, stderr := cutRequestID(t, r.stderr)
+	assert.Equal(t, 4, exitCode(r.err))
+	assert.Empty(t, r.stdout)
+	assert.Equal(t, "Error: no such sponsor; event r is another refusal. For a different join, leave out --request-id\n", stderr)
+}
+
+func TestStreamlineSetAllowance_WarnsNextToTheAdviceToRunAgain(t *testing.T) {
+	r := (&streamlineAnswer{}).run(t, nil, "set-allowance", "--help")
+
+	require.NoError(t, r.err)
+	assert.Contains(t, r.stdout, "run the same command again with --request-id and that ID. "+
+		"Before you do, check the person with mlmforge streamline show --user-id. "+
+		"A run that had nothing to change does not save its request ID, so running it again can undo a change that was made since. ")
+}
+
 func TestReportWrite_AnEndedContextDoesNotDenyASavedEvent(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

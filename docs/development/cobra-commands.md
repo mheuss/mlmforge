@@ -132,8 +132,9 @@ stored. Only a refusal whose code is one that is stored can exit 4.
 12. `streamline create`, `join`, `remove`, `set-allowance`, `show`, `load` and `reject-event` work on a saved streamline (MLM-1326).
     - `create`, `join`, `remove` and `set-allowance` exit 0 when the change is saved and the store holds it. They also exit 0 when an earlier run with the same `--request-id` saved the change and the store holds it. `set-allowance` also exits 0 when it had nothing to change. Stdout says which of the three it was.
     - Those four exit 3 when the change is saved and the store was not observed to hold it. Run `streamline load`, or the same command with the same `--request-id`.
+    - A `set-allowance` that had nothing to change saves no request ID. Running it again can undo a change that was made since. Check with `streamline show --user-id` first.
     - Those four exit 1 when they cannot tell whether the saved event was rejected.
-    - `join` can store a refusal as an event. It then exits 1, or 4 when it cannot confirm that the refusal was stored. This is the rule for `tree place` too.
+    - `join` can store a refusal as an event. It then exits 1, or 4 when it cannot confirm that the refusal was stored. This is the rule for `tree place` too. `join` also exits 4 when its `--request-id` already holds the refusal of another person or sponsor, or one it cannot read.
     - `join`, `remove` and `set-allowance` also exit 1 when the event that an earlier run saved was rejected. The change then needs a new request ID.
     - `reject-event` follows `tree reject-event`. Once a later change is saved, a second run for the same event is refused and exits 1. The refusal does not say whether the rejection was saved.
     - `load` exits 0 when the streamline loaded. That includes a load that also applied the last saved event, because the stored rows were one event behind.

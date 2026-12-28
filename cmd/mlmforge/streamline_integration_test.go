@@ -241,7 +241,29 @@ func TestStreamlineJoin_ARefusalExitsOneWhenSavedAndFourWhenNot(t *testing.T) {
 	var refusal networkengine.StreamlineJoinRefusedPayload
 	require.NoError(t, json.Unmarshal(stored[0].Payload, &refusal))
 	assert.Equal(t, []string{s.id, testUserID(2), testUserID(9)}, []string{refusal.StructureID, refusal.UserID, refusal.SponsorID})
-	assert.Equal(t, "recorded the refusal as event "+stored[0].ID+" in stream "+refusals+"\n", refused.stdout)
+	recorded := "recorded the refusal as event " + stored[0].ID + " in stream " + refusals + "\n"
+	assert.Equal(t, recorded, refused.stdout)
+
+	repeat := s.run("join", "--user-id", testUserID(2), "--sponsor-id", testUserID(9), "--request-id", requestID)
+	assert.Equal(t, 1, exitCode(repeat.err), repeat.stderr)
+	assert.Equal(t, recorded, repeat.stdout)
+	for _, other := range [][2]string{{testUserID(3), testUserID(9)}, {testUserID(2), testUserID(8)}} {
+		reused := s.run("join", "--user-id", other[0], "--sponsor-id", other[1], "--request-id", requestID)
+		assert.Equal(t, 4, exitCode(reused.err), reused.stderr)
+		assert.Empty(t, reused.stdout)
+		assert.Contains(t, reused.stderr, "sponsor "+other[1]+" is not in the streamline; event "+requestID+" in stream "+refusals+
+			" already has this request's ID and records the refusal of person "+testUserID(2)+" with sponsor "+testUserID(9)+
+			"; this refusal was not recorded. For a different join, leave out --request-id\n")
+	}
+	assert.Equal(t, stored, s.stream(t, refusals))
+
+	unreadable := uuid.NewString()
+	require.NoError(t, s.events.Append(t.Context(), refusals, -1, []platform.NewEvent{
+		{ID: unreadable, Type: networkengine.EventTypeStreamlineJoinRefused, Payload: json.RawMessage(`{"user_id": 2}`)}}))
+	unread := s.run("join", "--user-id", testUserID(2), "--sponsor-id", testUserID(9), "--request-id", unreadable)
+	assert.Equal(t, 4, exitCode(unread.err), unread.stderr)
+	assert.Empty(t, unread.stdout)
+	assert.Contains(t, unread.stderr, "; whether this refusal was recorded is unknown")
 
 	_, err := s.pool.Exec(t.Context(), `ALTER TABLE events ADD CONSTRAINT refuse_streamline_refusals CHECK (stream NOT LIKE 'streamline_refusal-%') NOT VALID`)
 	require.NoError(t, err)
@@ -257,5 +279,5 @@ func TestStreamlineJoin_ARefusalExitsOneWhenSavedAndFourWhenNot(t *testing.T) {
 	assert.Contains(t, unsaved.stderr, "sponsor "+testUserID(9)+" is not in the streamline")
 	assert.Contains(t, unsaved.stderr, "the refusal was not confirmed as recorded")
 	assert.Contains(t, unsaved.stderr, "refuse_streamline_refusals")
-	assert.Len(t, s.stream(t, refusals), 1)
+	assert.Len(t, s.stream(t, refusals), 2)
 }

@@ -641,6 +641,7 @@ func TestPostgresRefunds_SavesNoRefundWhenAnItemIsRefused(t *testing.T) {
 
 func TestPostgresRefunds_TwoRefundsAtOnce(t *testing.T) {
 	commit := func(tx pgx.Tx) error { return tx.Commit(context.Background()) }
+	rollback := func(tx pgx.Tx) error { return tx.Rollback(context.Background()) }
 	otherOrder := testRefund("R-1")
 	otherOrder.OrderID = "A-2"
 	for name, tc := range map[string]struct {
@@ -649,6 +650,9 @@ func TestPostgresRefunds_TwoRefundsAtOnce(t *testing.T) {
 		says          string // The end of the error. Empty when the second refund is saved or already saved
 		already       bool
 	}{
+		"units for one of them": {unitsOnly("R-1", 2), unitsOnly("R-2", 2), commit, "brings the units refunded on that line to 4; the order has 3", false},
+		"the first rolls back":  {unitsOnly("R-1", 2), unitsOnly("R-2", 2), rollback, "", false},
+		"money for one of them": {moneyOnly("R-1", "50"), moneyOnly("R-2", "50"), commit, "brings the refunds of the order to 100; its total is 71.42", false},
 		"one refund twice":      {moneyOnly("R-1", "50"), moneyOnly("R-1", "50"), commit, "", true},
 		"one ID for two orders": {testRefund("R-1"), otherOrder, commit, "already saved with other content in: OrderID", false},
 	} {
@@ -759,4 +763,60 @@ func TestPostgresRefunds_ALostDatabaseIsNotARefusedRefund(t *testing.T) {
 	var refused *OrderRefusedError
 	assert.False(t, errors.As(err, &refused), "SaveRefund returned a refusal: %v", err)
 	assert.NotErrorIs(t, err, ErrOrderNotFound)
+}
+
+func TestPostgresRefunds_RefusesMoreUnitsThanTheLineSold(t *testing.T) {
+	s, orders, pool := newTestRefunds(t)
+	mustRefund(t, s, unitsOnly("R-1", 1))
+	mustRefund(t, s, unitsOnly("R-2", 2))
+
+	_, _, err := s.SaveRefund(context.Background(), unitsOnly("R-3", 1))
+
+	assert.EqualError(t, err, `save refund "R-3" from shop "web": line 1 Quantity 1 brings the units refunded on that line to 4; the order has 3`)
+	var refused *OrderRefusedError
+	assert.ErrorAs(t, err, &refused)
+	refunds, items, _ := countRefundRows(t, pool)
+	assert.Equal(t, []int{2, 2}, []int{refunds, items}, "rows in order_refunds and order_refund_items")
+
+	mustSave(t, orders, testOrder("A-2"))
+	first, second := testRefund("R-4"), testRefund("R-5")
+	first.OrderID, second.OrderID = "A-2", "A-2"
+	mustRefund(t, s, first)
+	_, _, err = s.SaveRefund(context.Background(), second)
+	assert.ErrorContains(t, err, "line 2 Quantity 1 brings the units refunded on that line to 2; the order has 1")
+}
+
+func TestPostgresRefunds_CountsOnlyTheRefundsOfTheSameOrder(t *testing.T) {
+	s, orders, _ := newTestRefunds(t)
+	phone := testOrder("A-1")
+	phone.ShopID = "phone"
+	for _, o := range []OrderCompleted{phone, testOrder("A-2")} {
+		mustSave(t, orders, o)
+	}
+	for _, name := range [][2]string{{"web", "A-1"}, {"phone", "A-1"}, {"web", "A-2"}} {
+		r := testRefund("R-" + name[1])
+		r.ShopID, r.OrderID, r.RefundAmount, r.Items[0].Quantity = name[0], name[1], dec.MustParse("71.42"), 3
+		mustRefund(t, s, r)
+	}
+}
+
+func TestPostgresRefunds_RefusesMoreMoneyThanTheOrderTotal(t *testing.T) {
+	s, _, pool := newTestRefunds(t)
+	mustRefund(t, s, moneyOnly("R-1", "50"))
+	mustRefund(t, s, moneyOnly("R-2", "21.42"))
+
+	_, _, err := s.SaveRefund(context.Background(), moneyOnly("R-3", "0.01"))
+
+	assert.EqualError(t, err, `save refund "R-3" from shop "web": RefundAmount 0.01 brings the refunds of the order to 71.43; its total is 71.42`)
+	var refused *OrderRefusedError
+	assert.ErrorAs(t, err, &refused)
+	refunds, _, _ := countRefundRows(t, pool)
+	assert.Equal(t, 2, refunds, "rows in order_refunds")
+}
+
+func TestPostgresRefunds_ARefundCountsNoChargeback(t *testing.T) {
+	s, _, _ := newTestRefunds(t)
+	mustChargeBack(t, s, testChargeback("D-1"))
+
+	mustRefund(t, s, moneyOnly("R-1", "71.42"))
 }

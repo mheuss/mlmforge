@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mlmforge/mlmforge/internal/dec"
 )
 
 var _ RefundStore = (*PostgresRefunds)(nil)
@@ -33,6 +34,11 @@ ON CONFLICT (shop_id, id) DO NOTHING RETURNING saved_at`
 const insertRefundItemsSQL = `INSERT INTO order_refund_items (shop_id, refund_id, order_id, line_no, quantity, amount)
 SELECT $1, $2, $3, line_no, quantity, amount::numeric
 FROM unnest($4::int[], $5::int[], $6::text[]) AS items (line_no, quantity, amount)`
+
+const refundedUnitsSQL = `SELECT line_no, sum(quantity) FROM order_refund_items
+WHERE shop_id = $1 AND order_id = $2 GROUP BY line_no`
+
+const refundedMoneySQL = `SELECT sum(amount)::text FROM order_refunds WHERE shop_id = $1 AND order_id = $2`
 
 // One row per item, or one row with line 0 for a refund with no items.
 const selectRefundsSQL = `SELECT r.shop_id, r.id, r.order_id, o.distributor_id::text, r.amount::text, r.currency, r.reason, r.refunded_at, r.saved_at,
@@ -155,6 +161,12 @@ func saveRefund(ctx context.Context, tx pgx.Tx, refund OrderRefunded) (SavedRefu
 	if err := insertRefundItems(ctx, tx, refund); err != nil {
 		return SavedRefund{}, false, fmt.Errorf("insert the items: %w", err)
 	}
+	if err := checkUnitLimit(ctx, tx, refund, order.Order); err != nil {
+		return SavedRefund{}, false, err
+	}
+	if err := checkMoneyLimit(ctx, tx, refund, order.Order); err != nil {
+		return SavedRefund{}, false, err
+	}
 	return SavedRefund{Refund: refund, SavedAt: savedAt.UTC()}, false, nil
 }
 
@@ -183,6 +195,44 @@ func insertRefundItems(ctx context.Context, tx pgx.Tx, refund OrderRefunded) err
 	}
 	_, err := tx.Exec(ctx, insertRefundItemsSQL, refund.ShopID, refund.RefundID, refund.OrderID, lines, quantities, amounts)
 	return err
+}
+
+// checkUnitLimit refuses a refund that is in tx when the refunds of its order
+// have more units of a line than the order.
+func checkUnitLimit(ctx context.Context, tx pgx.Tx, refund OrderRefunded, order OrderCompleted) error {
+	rows, err := tx.Query(ctx, refundedUnitsSQL, refund.ShopID, refund.OrderID)
+	if err != nil {
+		return fmt.Errorf("count the units refunded: %w", err)
+	}
+	refunded := map[int]int64{}
+	var line int
+	var units int64
+	if _, err := pgx.ForEachRow(rows, []any{&line, &units}, func() error {
+		refunded[line] = units
+		return nil
+	}); err != nil {
+		return fmt.Errorf("count the units refunded: %w", err)
+	}
+	for _, item := range refund.Items {
+		if sold := order.Items[item.Line-1].Quantity; refunded[item.Line] > int64(sold) {
+			return refuse(fmt.Sprintf("line %d Quantity", item.Line), "%d brings the units refunded on that line to %d; the order has %d",
+				item.Quantity, refunded[item.Line], sold)
+		}
+	}
+	return nil
+}
+
+// checkMoneyLimit refuses a refund that is in tx when the refunds of its order
+// come to more than the order's total.
+func checkMoneyLimit(ctx context.Context, tx pgx.Tx, refund OrderRefunded, order OrderCompleted) error {
+	var refunded dec.Amount
+	if err := tx.QueryRow(ctx, refundedMoneySQL, refund.ShopID, refund.OrderID).Scan(&refunded); err != nil {
+		return fmt.Errorf("add up the money refunded: %w", err)
+	}
+	if refunded.GreaterThan(order.Total.Decimal) {
+		return refuse("RefundAmount", "%s brings the refunds of the order to %s; its total is %s", refund.RefundAmount, refunded, order.Total)
+	}
+	return nil
 }
 
 // saveChargeback stores a prepared chargeback in tx.

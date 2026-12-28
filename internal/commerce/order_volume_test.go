@@ -198,7 +198,7 @@ func dropConstraint(t *testing.T, pool *pgxpool.Pool, table, constraint string) 
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		_, err := pool.Exec(ctx, "TRUNCATE orders, order_items")
+		_, err := pool.Exec(ctx, "TRUNCATE orders, order_items CASCADE")
 		assert.NoError(t, err)
 		_, err = pool.Exec(ctx, "ALTER TABLE "+table+" ADD CONSTRAINT "+constraint+" "+definition)
 		assert.NoError(t, err)

@@ -316,6 +316,11 @@ func TestPostgresRefunds_RefusesAChargebackWhoseOrderIsNotSaved(t *testing.T) {
 	assert.EqualError(t, err, `save chargeback "D-1" from shop "web": order "A-2": order not found`)
 	mustSave(t, orders, testOrder("A-2"))
 	mustChargeBack(t, s, c)
+
+	c.OrderID = "A-3"
+	_, _, err = s.SaveChargeback(context.Background(), c)
+	var conflict *RefundConflictError
+	assert.ErrorAs(t, err, &conflict, "a saved ID sent again for an order that is not saved")
 }
 
 func TestPostgresRefunds_TwoChargebacksAtOnce(t *testing.T) {
@@ -537,6 +542,11 @@ func TestPostgresRefunds_RefusesARefundWhoseOrderIsNotSaved(t *testing.T) {
 	assert.False(t, errors.As(err, &refused), "the error is an *OrderRefusedError: %v", err)
 	mustSave(t, orders, testOrder("A-2"))
 	mustRefund(t, s, r)
+
+	r.OrderID = "A-3"
+	_, _, err = s.SaveRefund(ctx, r)
+	var conflict *RefundConflictError
+	assert.ErrorAs(t, err, &conflict, "a saved ID sent again for an order that is not saved")
 }
 
 // txWithHook runs after once, when its first Exec returns.

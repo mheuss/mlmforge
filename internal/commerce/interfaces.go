@@ -64,9 +64,9 @@ type RefundStore interface {
 	// SaveRefund stores a refund and takes the distributor and the CV from the
 	// saved order. When the refund is already saved with the same content, it
 	// changes nothing and says so. When the content differs, the error is a
-	// *RefundConflictError. When the order isn't saved, the error wraps
-	// ErrOrderNotFound. When the refund can't be saved as it is, the error wraps
-	// an *OrderRefusedError.
+	// *RefundConflictError. When the refund is new and its order isn't saved, the
+	// error wraps ErrOrderNotFound. When the refund can't be saved as it is, the
+	// error wraps an *OrderRefusedError.
 	SaveRefund(ctx context.Context, refund OrderRefunded) (saved SavedRefund, alreadySaved bool, err error)
 
 	// SaveChargeback stores a chargeback. It answers like SaveRefund.

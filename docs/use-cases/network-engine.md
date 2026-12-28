@@ -2189,7 +2189,7 @@ return savePay(result) // the caller's own step
 
 **Problem:** An operator needs to create a saved streamline, change it, look at it, and repair one that no longer loads.
 
-**Solution:** `mlmforge streamline` has seven commands. `create`, `join`, `remove` and `set-allowance` change a streamline. `show` prints what is stored. `load` rebuilds the streamline and checks it. It also applies the last saved event when the stored rows are one event behind. It refuses when that event is a rejection, and names `reject-event`. `reject-event` clears a last event that cannot be applied.
+**Solution:** `mlmforge streamline` has seven commands. `create`, `join`, `remove` and `set-allowance` change a streamline. `show` prints what is stored. `load` rebuilds the streamline and checks it. It also applies the last saved event when the stored rows are one event behind. When that event is a rejection, it refuses instead and names `reject-event`. `reject-event` clears a last event that cannot be applied.
 
 **Usage:**
 ```bash

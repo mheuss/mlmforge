@@ -89,7 +89,6 @@ func addStreamlineFlag(cmd *cobra.Command, id *string, usage string) {
 	_ = cmd.MarkFlagRequired("streamline-id")
 }
 
-// streamlineIDFlags are the ID flags that checkIDFlags checks.
 var streamlineIDFlags = []string{"streamline-id", "user-id", "admin-id", "plan-structure-id", "sponsor-id", "event-id"}
 
 // checkIDFlags refuses a value that is not a UUID in the ID flags given to cmd.

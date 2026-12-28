@@ -34,7 +34,7 @@ func newSavedStreamline(t *testing.T, number int) *savedStreamline {
 	return &savedStreamline{id: testTreeID(number), worker: worker, pool: pool, events: platform.NewPostgresEventStore(pool), ran: map[string]bool{}}
 }
 
-// run runs one command. A command that appends asks as testAdmin, for testReason.
+// run runs one command. A command that appends is given an admin ID and a reason.
 func (s *savedStreamline) run(command string, more ...string) streamlineRun {
 	s.ran[command] = true
 	args := []string{"streamline", command, "--streamline-id", s.id}

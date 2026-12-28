@@ -7,7 +7,6 @@ import (
 	"github.com/mlmforge/mlmforge/internal/networkengine"
 )
 
-// treeKind is the word for a tree.
 const treeKind structureKind = "tree"
 
 type (

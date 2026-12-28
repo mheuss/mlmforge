@@ -223,7 +223,7 @@ func TestWriterCore_ARepeatThatCannotBeCheckedIsNotCalledSaved(t *testing.T) {
 	seen := "request ID " + boxRequest + " saved event " + boxRequestEvent + " at version 3 of stream " + boxStream
 	for name, tc := range map[string]struct {
 		breakIt func(env *boxEnv, op *structureWrite[string])
-		saved   bool // whether the error is a SavedEventError
+		saved   bool // whether the error reports a saved event
 		want    string
 	}{
 		"the event after it cannot be read": {func(env *boxEnv, _ *structureWrite[string]) {

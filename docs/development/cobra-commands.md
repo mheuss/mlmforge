@@ -130,7 +130,7 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - `timezone show` exits 0 when no zone is set. Its output says so. A closed output pipe can end it too. A shell then reports 141.
     - Each one exits 1 on any other failure.
 12. `streamline create`, `join`, `remove`, `set-allowance`, `show`, `load` and `reject-event` work on a saved streamline (MLM-1326).
-    - `create`, `join`, `remove` and `set-allowance` exit 0 when the change is saved and the store holds it. A change that a run with the same `--request-id` already saved counts. So does a `set-allowance` that had nothing to change. Stdout says which of the three it was.
+    - `create`, `join`, `remove` and `set-allowance` exit 0 when the change is saved and the store holds it. They also exit 0 when an earlier run with the same `--request-id` saved the change and the store holds it. `set-allowance` also exits 0 when it had nothing to change. Stdout says which of the three it was.
     - Those four exit 3 when the change is saved and the store was not observed to hold it. Run `streamline load`, or the same command with the same `--request-id`.
     - Those four exit 1 when they cannot tell whether the saved event was rejected.
     - `join` can store a refusal as an event. It then exits 1, or 4 when it cannot confirm that the refusal was stored. This is the rule for `tree place` too.
@@ -154,6 +154,6 @@ Each `streamline` command that appends prints `request ID: <uuid>` on stderr. It
 
 ## Tree and streamline commands share their code
 
-The `structure*.go` files in `cmd/mlmforge` open the database and the worker, run a command, report a write, a load or a rejection, and choose the exit code. Both groups use them. A `structureKind` carries the words that differ (MLM-1326).
+The `structure*.go` files in `cmd/mlmforge` open the database and the worker. They run a command and choose the exit code. They also report a write, a load or a rejection. Both groups use them. A `structureKind` carries the words that differ (MLM-1326).
 
 `TestTreeCommands_PrintWhatIsPinned` compares each tree command's stdout, stderr and exit code with `testdata/tree-output.txt`. A change that alters the output of one of its runs fails it. The runs use stand-ins for the database, the worker and the writer. So the test does not cover the messages of the code that opens them, or the replay progress line. It does not show which errors the real writer returns. The test has no flag that rewrites the file. Change the file by hand when the new output is intended.

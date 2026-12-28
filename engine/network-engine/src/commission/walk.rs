@@ -1037,13 +1037,16 @@ mod tests {
 
     #[test]
     fn lowest_negative_volume_names_the_lowest_negative_user() {
-        let low: AuthoredDec = d!(-2.5);
+        // The lower ID has the smaller negative amount, so picking by volume fails.
         let volumes: [(Uuid, AuthoredDec); 3] = [
-            (test_uuid(3), d!(-1)),
+            (test_uuid(3), d!(-5)),
             (test_uuid(1), d!(0)),
-            (test_uuid(2), low),
+            (test_uuid(2), d!(-1)),
         ];
-        assert_eq!(lowest_negative_volume(volumes), Some((test_uuid(2), low)));
+        assert_eq!(
+            lowest_negative_volume(volumes),
+            Some((test_uuid(2), d!(-1)))
+        );
     }
 
     #[test]

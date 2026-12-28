@@ -1462,7 +1462,7 @@ Every load builds the tree in the engine from the tree's events, not from `tree_
 - With a usable snapshot, the load restores it and replays the events after it through the projected version. Otherwise it replays the whole stream. Replay stops at the projected version. `catchUp` keeps the stream's last event.
 - Replay skips an event when the next event is a rejection naming it. Only a rejection at or below the projected version counts. One at the projected version plus one is a pending rejection, as before.
 - Replay never calls `HandleEvent` and never writes the store. HEU-789 stays parked while only `tree_writer.go` calls `HandleEvent`. `TestHandleEventGuardHoldsOnTheModule` fails when a non-test file other than `tree_writer.go` refers to `HandleEvent` (HEU-1108).
-- A replay that runs for ten seconds or more reports its progress (MLM-1234). This holds for trees, streamlines and board plans. There is at least ten seconds between two reports. `OnReplayProgress` sets the function that gets them. A writer with none set reports nothing. The tree commands print each report on stderr. A report names the structure, the version reached and the target version.
+- A replay that runs for ten seconds or more reports its progress (MLM-1234). This holds for trees, streamlines and board plans. There is at least ten seconds between two reports. `OnReplayProgress` sets the function that gets them. A writer with none set reports nothing. The tree and streamline commands print each report on stderr. A report names the structure, the version reached and the target version.
 - Set the progress function before the writer is used (MLM-1234). Two replays at once can call it at the same time. The structure stays locked during the call. So the function must return quickly. It must not call the writer, because that call can wait for the same lock.
 - Replay reports only between two events. One slow event or one slow read delays the report until it ends. The last event can be applied after the last check. Its time is then not reported. The clock starts with the replay. So the time to restore a snapshot does not count. When a build from a snapshot fails, the full replay can report too. Its first report can show a lower version than the one before.
 - A load takes no snapshot when it ends, however long it ran (MLM-1234). A load changes no events. A snapshot would also add its cost to the load while the lock is held. A later write can take one. The snapshot rule below says when.
@@ -1485,7 +1485,7 @@ Every load builds the tree in the engine from the tree's events, not from `tree_
 A wrapper with `Unwrap() []error`, or a `fmt.Errorf` with two `%w`, exposes both errors to every `errors.As` call down the chain. A dispatch written for one error type finds it inside the wrapper too.
 
 - HEU-297 found this the hard way. A fence refusal was wrapped beside the failed build so the operator would see both. `rejectionEvidence` then found the build's preflight `TreeLoadRejectedError` inside the wrapper and counted it as evidence. `Reject` appended a rejection through the fence.
-- Before adding a wrapper that carries a second error, list every `errors.As` dispatch the chain can reach. For the load error types, today that includes `rejectionEvidence`, each kind's `cannotApply`, `snapshotFallsBack`, `dropBuilt`, `treeLoadRetryable` and `treeLoadFailureMessage`. Confirm each one handles the wrapper on purpose.
+- Before adding a wrapper that carries a second error, list every `errors.As` dispatch the chain can reach. For the load error types, today that includes `rejectionEvidence`, each kind's `cannotApply`, `snapshotFallsBack`, `dropBuilt`, `treeLoadRetryable` and `newLoadFailure`. Confirm each one handles the wrapper on purpose.
 - A wrapper that carries a build failure is never reject evidence. `rejectionEvidence` gives each such type its own early "no evidence" return, with a test. `RefusedAfterFailedBuildError` and the drop-stage `TreeReplayError` have one.
 - One replay-stage `TreeReplayError` is evidence. It is replay refusing the stream's last event with a code in `rejectionRefusalCodes`, when that event is a `node_placed` (HEU-930). The rule reads the outermost `TreeReplayError`. A drop-stage wrapper around a replay refusal is therefore never evidence. A rejection tombstones the row that placement committed. A removal is excluded, because a rejection cannot undo a removal the store applied.
 
@@ -1687,6 +1687,14 @@ Until MLM-1235 the engine had board rules of its own. Before those rules went, a
 - A lookup reports a tree that is behind. It redelivers nothing and changes nothing.
 - A tree exists when its stream has an event or the store has a version for it. A tree with no projection row reads as version 0.
 - A waiting person's sponsor is the one their tank entry records. `tree place-from-tank` passes a sponsor who has left the tree and is not in the tank. With `--skip-waiting-sponsor` it also passes one who is in the tank. So it can place them under someone else.
+
+## Looking Up One Streamline
+
+`LookUpStreamline` reads what the store holds for one streamline, with no lock and no engine (MLM-1326). `Place` on its result says where one person is. `Stream` returns one open stream, and its people with their sponsors from the top down. `mlmforge streamline show` prints all three.
+
+- It reads the stored rows first and the last event second, as `LookUpPerson` does. The order has the same reason.
+- It reports a streamline that is behind. It redelivers nothing and changes nothing.
+- A streamline exists when its stream has an event or the store has rows for it. One with events and no rows is reported as behind.
 
 ## Worker Shutdown
 

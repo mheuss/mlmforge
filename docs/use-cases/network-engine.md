@@ -62,6 +62,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-056: Saving a new kind of structure](#uc-net-056-saving-a-new-kind-of-structure)
 - [UC-NET-057: Linking plan structures from the command line](#uc-net-057-linking-plan-structures-from-the-command-line)
 - [UC-NET-058: Paying a board plan from its saved cycles](#uc-net-058-paying-a-board-plan-from-its-saved-cycles)
+- [UC-NET-059: Working on a saved streamline from the command line](#uc-net-059-working-on-a-saved-streamline-from-the-command-line)
 
 ---
 
@@ -1136,7 +1137,7 @@ if errors.As(err, &refused) {
 ### UC-NET-030: Loading a tree whose store may be one event behind its stream
 
 **Added:** Unreleased (HEU-777)
-**Files:** `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core.go`, `cmd/mlmforge/treeload.go`
+**Files:** `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core.go`, `cmd/mlmforge/treeload.go`, `cmd/mlmforge/structurereport.go`
 
 **Problem:** A write can append its event and then fail to update the store, so a load that reads only the store builds a tree one event short of its stream.
 
@@ -1168,7 +1169,7 @@ if err != nil {
 ### UC-NET-031: Recovering a tree stuck behind an event that cannot apply
 
 **Added:** Unreleased (HEU-850)
-**Files:** `internal/networkengine/tree_writer_reject.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core.go`, `internal/networkengine/writer_core_reject.go`, `internal/networkengine/tree_loader.go`, `internal/networkengine/tree_writer_errors.go`, `internal/networkengine/tree_events.go`, `internal/networkengine/tree_consumer.go`, `internal/networkengine/tree_store.go`, `internal/networkengine/tree_store_postgres.go`, `internal/networkengine/tree_store_memory.go`, `cmd/mlmforge/treereject.go`, `cmd/mlmforge/treeload.go`
+**Files:** `internal/networkengine/tree_writer_reject.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core.go`, `internal/networkengine/writer_core_reject.go`, `internal/networkengine/tree_loader.go`, `internal/networkengine/tree_writer_errors.go`, `internal/networkengine/tree_events.go`, `internal/networkengine/tree_consumer.go`, `internal/networkengine/tree_store.go`, `internal/networkengine/tree_store_postgres.go`, `internal/networkengine/tree_store_memory.go`, `cmd/mlmforge/treereject.go`, `cmd/mlmforge/treeload.go`, `cmd/mlmforge/structurereport.go`
 
 **Problem:** An event that fails every redelivery leaves its tree refusing every write. The stream is append-only, so the event cannot be dropped.
 
@@ -1626,7 +1627,7 @@ return showPlace(place.Placed)
 ### UC-NET-046: Storing a refused placement or removal
 
 **Added:** Unreleased (MLM-1312)
-**Files:** `internal/networkengine/tree_refusal.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core.go`, `internal/networkengine/writer_core_reject.go`, `internal/platform/types.go`, `cmd/mlmforge/treewrite.go`
+**Files:** `internal/networkengine/tree_refusal.go`, `internal/networkengine/tree_writer.go`, `internal/networkengine/writer_core.go`, `internal/networkengine/writer_core_reject.go`, `internal/platform/types.go`, `cmd/mlmforge/treewrite.go`, `cmd/mlmforge/structurereport.go`
 
 **Problem:** An admin has to be able to find a placement or removal that was refused, after the command that asked for it has ended.
 
@@ -2045,9 +2046,9 @@ if result.ProjectionErr != nil {
 - Enrollment times are cut to whole seconds before the change is planned.
 - `Reject` clears a last event that can never be applied. It refuses `streamline.created`.
 - Streamline events give no notices.
-- No command calls the writer yet.
+- `mlmforge streamline` calls the writer from the command line (UC-NET-059).
 - To pay a saved streamline, link a plan structure to it (UC-NET-053).
-- Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-052, UC-NET-053, UC-NET-056.
+- Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-052, UC-NET-053, UC-NET-056, UC-NET-059.
 
 ---
 
@@ -2121,7 +2122,7 @@ mlmforge links history --plan-structure-id "$STRUCTURE"
 - A replaced link changes what the first run of a period uses. A rerun that uses `ResolveRecorded` keeps the saved structure that the period's earlier run recorded (UC-NET-053). A rerun on another one is refused until the caller accepts it (UC-NET-015).
 - The binary holds the plan schema. `config.NewEmbeddedPipeline` checks a plan without a schema file. Use it in any command that takes a plan.
 - "An exit code says whether the operation asked for was performed" in `docs/development/cobra-commands.md` has the exit codes.
-- Related: UC-NET-015, UC-NET-044, UC-NET-050, UC-NET-053, UC-NET-054.
+- Related: UC-NET-015, UC-NET-044, UC-NET-050, UC-NET-053, UC-NET-054, UC-NET-059.
 
 ---
 
@@ -2178,3 +2179,41 @@ return savePay(result) // the caller's own step
 - `ResultFromBoardCycleEarning` turns an earning into a row that the run store saves.
 - Nothing pays a board plan from a command yet.
 - Related: UC-NET-050, UC-NET-053, UC-NET-056.
+
+---
+
+### UC-NET-059: Working on a saved streamline from the command line
+
+**Added:** Unreleased (MLM-1326)
+**Files:** `cmd/mlmforge/streamline.go`, `cmd/mlmforge/streamlinewrite.go`, `cmd/mlmforge/streamlineshow.go`, `cmd/mlmforge/streamlinereject.go`, `internal/networkengine/streamline_lookup.go`, `internal/config/streamline.go`
+
+**Problem:** An operator needs to create a saved streamline, change it, look at it, and repair one that no longer loads.
+
+**Solution:** `mlmforge streamline` has seven commands. `create`, `join`, `remove` and `set-allowance` change a streamline. `show` prints what is stored. `load` rebuilds the streamline and checks it. `reject-event` clears a last event that cannot be applied.
+
+**Usage:**
+```bash
+mlmforge streamline create --streamline-id "$STREAMLINE" --plan plan.yaml --plan-structure-id "$STRUCTURE" --admin-id "$ADMIN" --reason "launch"
+mlmforge streamline join --streamline-id "$STREAMLINE" --user-id "$FIRST" --admin-id "$ADMIN"
+mlmforge streamline join --streamline-id "$STREAMLINE" --user-id "$PERSON" --sponsor-id "$FIRST" --admin-id "$ADMIN" --request-id "$REQUEST"
+mlmforge streamline set-allowance --streamline-id "$STREAMLINE" --user-id "$FIRST" --total 2 --admin-id "$ADMIN" --reason "new rank"
+mlmforge streamline show --streamline-id "$STREAMLINE" --user-id "$PERSON"
+mlmforge streamline show --streamline-id "$STREAMLINE" --stream-id 1
+mlmforge streamline remove --streamline-id "$STREAMLINE" --user-id "$PERSON" --admin-id "$ADMIN" --reason "asked to leave"
+mlmforge streamline load --streamline-id "$STREAMLINE"
+mlmforge streamline reject-event --streamline-id "$STREAMLINE" --event-id "$EVENT" --admin-id "$ADMIN" --reason "cannot apply"
+```
+
+**Notes:**
+- **To run a change again after a failure, pass the first run's request ID in `--request-id`.** Each command that appends prints that ID on stderr. Without it, a second run asks for a new change.
+- A second run with the same ID saves nothing when the first one saved the change. It prints the first run's event. A `join` also prints the saved enrollment time.
+- `reject-event` takes no `--request-id`. Run it again with the same `--event-id`.
+- `create` reads the three settings from the plan structure's `streams` block. It refuses a structure with no such block. A later edit to the plan file does not change a saved streamline.
+- The first person to join names no `--sponsor-id`. Everyone after that has to name a person who is in the streamline.
+- `show` reads the stored rows and the last saved event. It starts no worker and takes no lock.
+- `show --user-id` prints one person's sponsor, the streams they sit in and the streams they own.
+- `show --stream-id` prints one open stream's people from the top down, each with their sponsor. It cannot be used with `--user-id`.
+- The admin ID is recorded as unverified. Nothing checks who runs the command.
+- To pay the streamline, link a plan structure to it with `mlmforge links create` (UC-NET-057).
+- "An exit code says whether the operation asked for was performed" in `docs/development/cobra-commands.md` has the exit codes.
+- Related: UC-NET-055, UC-NET-057.

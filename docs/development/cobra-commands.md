@@ -55,8 +55,8 @@ holds. `--reason ""` counts as given. So `--reason "$REASON"` passes that check
 when the shell variable is unset.
 
 The command has to refuse the blank value itself. `cmd.Flags().Changed` tells a
-flag given with a blank value from a flag that was left out. `checkReasonFlag`
-and `timeFlag` in `cmd/mlmforge` use it.
+flag given with a blank value from a flag that was left out. `checkReasonFlag`,
+`checkIDFlags` and `timeFlag` in `cmd/mlmforge` use it.
 
 ## How the binary holds new commands to this
 
@@ -129,7 +129,27 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - `timezone set` exits 0 even when it then fails to print the result. A closed output pipe can end it after the change was saved, as it can `cases withdraw`. Check with `timezone show`.
     - `timezone show` exits 0 when no zone is set. Its output says so. A closed output pipe can end it too. A shell then reports 141.
     - Each one exits 1 on any other failure.
+12. `streamline create`, `join`, `remove`, `set-allowance`, `show`, `load` and `reject-event` work on a saved streamline (MLM-1326).
+    - `create`, `join`, `remove` and `set-allowance` exit 0 when the change is saved and the store holds it. A change that a run with the same `--request-id` already saved counts. So does a `set-allowance` that had nothing to change. Stdout says which of the three it was.
+    - Those four exit 3 when the change is saved and the store was not observed to hold it. Run `streamline load`, or the same command with the same `--request-id`.
+    - Those four exit 1 when they cannot tell whether the saved event was rejected.
+    - `join` can store a refusal as an event. It then exits 1, or 4 when it cannot confirm that the refusal was stored. This is the rule for `tree place` too.
+    - `reject-event` follows `tree reject-event`.
+    - `show` exits 0 when it showed the streamline, even when the stored rows are behind the saved events. Its output says how the two versions differ. It exits 1 when the streamline does not exist, when `--user-id` names a person who is not in it, or when `--stream-id` names a stream it does not have open. It exits 1 when both flags are given.
+    - Each one exits 1 on any other failure.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.
 
-A tree command that rebuilds the tree can print `replaying tree <id>: reached version N, target version M` on stderr (MLM-1234). It means that replaying the tree's events has taken ten seconds or more so far. It is not a failure. It does not change the exit code. A closed stderr pipe is different. SIGPIPE can end the command when it prints the line. A shell then reports 141. The replay comes before the command appends anything. So the change asked for was not saved.
+A tree command that rebuilds the tree can print `replaying tree <id>: reached version N, target version M` on stderr (MLM-1234). A streamline command prints the same line with `streamline` for `tree`. It means that replaying the events has taken ten seconds or more so far. It is not a failure. It does not change the exit code. A closed stderr pipe is different. SIGPIPE can end the command when it prints the line. A shell then reports 141. The replay comes before the command appends anything. So the change asked for was not saved.
+
+## A command that prints a request ID prints it before it opens the database
+
+Each `streamline` command that appends prints `request ID: <uuid>` on stderr. It does so before it opens the database. An operator who loses the connection then still has the ID that a second run needs in `--request-id` (MLM-1326). `reject-event` takes no `--request-id`. A second run of it needs the same `--event-id`.
+
+`announceRequest` wraps the function that opens the dependencies. Use it for a new command that takes `--request-id`.
+
+## Tree and streamline commands share their code
+
+The `structure*.go` files in `cmd/mlmforge` hold what the two groups share. That is opening the database and the worker, reporting a write, a load or a rejection, and the exit codes. A `structureKind` carries the words that differ (MLM-1326).
+
+`TestTreeCommands_PrintWhatIsPinned` compares each tree command's stdout, stderr and exit code with `testdata/tree-output.txt`. A change to the shared code that alters what a tree command prints fails it. The test has no flag that rewrites the file. Change the file by hand when the new output is intended.

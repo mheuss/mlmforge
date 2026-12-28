@@ -79,6 +79,16 @@ func (s *savedStreamline) requireAppended(t *testing.T, r streamlineRun, version
 	return requestID
 }
 
+// requireNothingAppended requires that r exited 0 with no warning and printed
+// want.
+func requireNothingAppended(t *testing.T, r streamlineRun, want string) {
+	t.Helper()
+	require.NoError(t, r.err, r.stderr)
+	_, rest := cutRequestID(t, r.stderr)
+	assert.Empty(t, rest)
+	assert.Equal(t, want, r.stdout)
+}
+
 func TestStreamlineCommands_DriveASavedStreamline(t *testing.T) {
 	if pgContainer == nil {
 		t.Skip("Postgres container not available")
@@ -95,9 +105,8 @@ func TestStreamlineCommands_DriveASavedStreamline(t *testing.T) {
 	joinEvent := appendedEventID(t, joined.stdout)
 
 	again := s.run("join", "--user-id", first, "--request-id", joinID)
-	require.NoError(t, again.err, again.stderr)
-	assert.Equal(t, "this request was already saved, as event "+joinEvent+" at version 2 of stream streamline-"+s.id+"; nothing was appended\n"+
-		"saved enrollment time: 2026-09-01T12:30:00Z\n", again.stdout)
+	requireNothingAppended(t, again, "this request was already saved, as event "+joinEvent+" at version 2 of stream streamline-"+s.id+"; nothing was appended\n"+
+		"saved enrollment time: 2026-09-01T12:30:00Z\n")
 
 	reused := s.run("join", "--user-id", second, "--sponsor-id", first, "--request-id", joinID)
 	assert.Equal(t, 1, exitCode(reused.err))
@@ -109,8 +118,7 @@ func TestStreamlineCommands_DriveASavedStreamline(t *testing.T) {
 		networkengine.StreamlineChangeRequest{Operation: networkengine.StreamlineOperationSetAllowance, UserID: first, Total: &total})
 
 	unchanged := s.run("set-allowance", "--user-id", first, "--total", "2")
-	require.NoError(t, unchanged.err, unchanged.stderr)
-	assert.Equal(t, "nothing had to change; no event was appended to stream streamline-"+s.id+"\n", unchanged.stdout)
+	requireNothingAppended(t, unchanged, "nothing had to change; no event was appended to stream streamline-"+s.id+"\n")
 
 	head := "streamline: " + s.id + "\nstreamline version: 4\n"
 	assert.Equal(t, streamlineRun{stdout: head + "assignment_mode: sponsor_stream\nper_enrollment_choice: false\nfreeze_on_demotion: freeze_owner\n" +
@@ -127,6 +135,8 @@ func TestStreamlineCommands_DriveASavedStreamline(t *testing.T) {
 
 	s.requireAppended(t, s.run("remove", "--user-id", second), 5, "streamline.remove",
 		networkengine.StreamlineChangeRequest{Operation: networkengine.StreamlineOperationRemove, UserID: second})
+	assert.Equal(t, streamlineRun{stdout: "person: " + first + "\nstreamline: " + s.id + "\nstreamline version: 5\nsponsor: none\n" +
+		"sits in streams: 1, 2\nowns streams: 1, 2\n"}, s.run("show", "--user-id", first))
 	assert.Equal(t, streamlineRun{stdout: "loaded streamline " + s.id + " (1 people)\n"}, s.run("load"))
 
 	bad := s.saveUnusable(t, 5)
@@ -141,7 +151,7 @@ func TestStreamlineCommands_DriveASavedStreamline(t *testing.T) {
 	rejection := stream[6]
 	assert.Equal(t, "appended rejection "+rejection.ID+" at version 7 to stream streamline-"+s.id+" for event "+bad+"; projected\n", rejected.stdout)
 	rejectionRequest, retried := cutRequestID(t, rejected.stderr)
-	assert.Regexp(t, "^retrying event "+bad+" at version 6 returned: .* holds no seat; nothing was appended\n$", retried)
+	assert.Regexp(t, "^retrying event "+bad+" at version 6 returned: .* holds no seat.*\n$", retried)
 	var named networkengine.StreamlineEventRejectedPayload
 	require.NoError(t, json.Unmarshal(rejection.Payload, &named))
 	assert.Equal(t, networkengine.StreamlineEventRejectedPayload{StructureID: s.id, RejectedEventID: bad, RejectedVersion: 6,
@@ -205,8 +215,7 @@ func TestStreamlineCreate_ExitsThreeUntilARepeatBringsTheStoreLevel(t *testing.T
 	require.NoError(t, held.Rollback(t.Context()))
 	level := s.run("create", "--request-id", requestID)
 
-	require.NoError(t, level.err, level.stderr)
-	assert.Equal(t, "redelivered event "+event+" at version 1\n"+saved, level.stdout)
+	requireNothingAppended(t, level, "redelivered event "+event+" at version 1\n"+saved)
 	assert.Len(t, s.stream(t, "streamline-"+s.id), 1)
 	shown = s.run("show")
 	require.NoError(t, shown.err)

@@ -17,7 +17,7 @@ type TableDifferences struct {
 	Missing   int             // rows the events give and the table did not hold
 	Extra     int             // rows the table held and the events do not give
 	Different int             // rows in both, with another value in some column
-	Listed    []RowDifference // the first of these rows, at most maxListedDifferences
+	Listed    []RowDifference // the first of these rows, extra ones first, at most maxListedDifferences
 }
 
 // Total returns how many rows differ.
@@ -29,34 +29,39 @@ func (d *TableDifferences) list(r RowDifference) {
 	}
 }
 
-// keyedRow is one row as JSON, with its key.
+// keyedRow is one row as JSON, with its key. Keys are unique within one table's rows.
 type keyedRow struct {
 	Key string
 	Row string
 }
 
-// compareTable returns how the stored rows of table differ from the rebuilt ones.
+// compareTable returns how the stored rows of table differ from the rebuilt
+// ones. It lists the extra rows first, then the different ones, then the missing ones.
 func compareTable(table string, stored, rebuilt []keyedRow) TableDifferences {
 	d := TableDifferences{Table: table}
-	unmatched := make(map[string]string, len(stored))
-	for _, r := range stored {
+	unmatched := make(map[string]string, len(rebuilt))
+	for _, r := range rebuilt {
 		unmatched[r.Key] = r.Row
 	}
-	for _, r := range rebuilt {
+	var different []RowDifference
+	for _, r := range stored {
 		row, found := unmatched[r.Key]
 		delete(unmatched, r.Key)
 		if !found {
-			d.Missing++
-			d.list(RowDifference{Rebuilt: r.Row})
-		} else if row != r.Row {
-			d.Different++
-			d.list(RowDifference{Stored: row, Rebuilt: r.Row})
-		}
-	}
-	for _, r := range stored {
-		if _, extra := unmatched[r.Key]; extra {
 			d.Extra++
 			d.list(RowDifference{Stored: r.Row})
+		} else if row != r.Row {
+			different = append(different, RowDifference{Stored: r.Row, Rebuilt: row})
+		}
+	}
+	d.Different = len(different)
+	for _, r := range different {
+		d.list(r)
+	}
+	for _, r := range rebuilt {
+		if _, missing := unmatched[r.Key]; missing {
+			d.Missing++
+			d.list(RowDifference{Rebuilt: r.Row})
 		}
 	}
 	return d

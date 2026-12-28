@@ -75,10 +75,10 @@ func prepareOrder(o OrderCompleted) (OrderCompleted, error) {
 	switch o.OrderType {
 	case OrderTypeSignup, OrderTypeStore, OrderTypeAutoship:
 	default:
-		return OrderCompleted{}, fmt.Errorf("OrderType %q is not signup, store or autoship", o.OrderType)
+		return OrderCompleted{}, fmt.Errorf("OrderType %.200q is not signup, store or autoship", o.OrderType)
 	}
 	if _, known := currency.MinorUnits(o.Currency); !known {
-		return OrderCompleted{}, fmt.Errorf("the Currency %q is not a known ISO 4217 code", o.Currency)
+		return OrderCompleted{}, fmt.Errorf("the Currency %.200q is not a known ISO 4217 code", o.Currency)
 	}
 	if err := checkAmount("Total", o.Total); err != nil {
 		return OrderCompleted{}, err
@@ -113,7 +113,7 @@ func checkItem(item OrderItem, orderCurrency string) error {
 		return err
 	}
 	if item.Currency != orderCurrency {
-		return fmt.Errorf("the Currency %q is not the order's Currency %q", item.Currency, orderCurrency)
+		return fmt.Errorf("the Currency %.200q is not the order's Currency %q", item.Currency, orderCurrency)
 	}
 	return checkAmount("CVPoints", item.CVPoints)
 }
@@ -152,7 +152,7 @@ func storedAmount(a dec.Amount) dec.Amount {
 func storedUUID(field, id string) (string, error) {
 	canonical, ok := platform.CanonicalUUID(id)
 	if !ok {
-		return "", fmt.Errorf("%s %q is not a UUID", field, id)
+		return "", fmt.Errorf("%s %.200q is not a UUID", field, id)
 	}
 	if canonical == uuid.Nil.String() {
 		return "", fmt.Errorf("%s is all zeros", field)

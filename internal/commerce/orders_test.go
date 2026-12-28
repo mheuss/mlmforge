@@ -105,6 +105,7 @@ func brokenOrders() []brokenOrder {
 	return []brokenOrder{
 		{"no order ID", func(o *OrderCompleted) { o.OrderID = "" }, "OrderID is empty"},
 		{"long order ID", func(o *OrderCompleted) { o.OrderID = long }, "OrderID \"xxxxxxxxxxxxxxxxxxxx\"... is 201 bytes long; the limit is 200"},
+		{"order ID of 101 characters in 202 bytes", func(o *OrderCompleted) { o.OrderID = strings.Repeat("é", 101) }, "is 202 bytes long; the limit is 200"},
 		{"space before order ID", func(o *OrderCompleted) { o.OrderID = " A-1" }, `OrderID " A-1" starts or ends with a space`},
 		{"NUL in order ID", func(o *OrderCompleted) { o.OrderID = "A\x001" }, `OrderID "A\x001" holds a NUL byte`},
 		{"invalid UTF-8 in order ID", func(o *OrderCompleted) { o.OrderID = "A\xff" }, `OrderID "A\xff" is not valid UTF-8`},
@@ -114,6 +115,7 @@ func brokenOrders() []brokenOrder {
 		{"NUL in shop", func(o *OrderCompleted) { o.ShopID = "w\x00eb" }, `ShopID "w\x00eb" holds a NUL byte`},
 		{"invalid UTF-8 in shop", func(o *OrderCompleted) { o.ShopID = "web\xff" }, `ShopID "web\xff" is not valid UTF-8`},
 		{"distributor is no UUID", func(o *OrderCompleted) { o.UserID = "alice" }, `UserID "alice" is not a UUID`},
+		{"long distributor", func(o *OrderCompleted) { o.UserID = long }, `UserID "` + strings.Repeat("x", 200) + `" is not a UUID`},
 		{"no distributor", func(o *OrderCompleted) { o.UserID = "" }, `UserID "" is not a UUID`},
 		{"zero distributor", func(o *OrderCompleted) { o.UserID = zero }, "UserID is all zeros"},
 		{"customer is no UUID", func(o *OrderCompleted) { o.CustomerID = "carol" }, `CustomerID "carol" is not a UUID`},
@@ -124,6 +126,8 @@ func brokenOrders() []brokenOrder {
 		{"long market", func(o *OrderCompleted) { o.MarketID = long }, "MarketID \"xxxxxxxxxxxxxxxxxxxx\"... is 201 bytes long; the limit is 200"},
 		{"NUL in market", func(o *OrderCompleted) { o.MarketID = "u\x00s" }, `MarketID "u\x00s" holds a NUL byte`},
 		{"unknown type", func(o *OrderCompleted) { o.OrderType = "Store" }, `OrderType "Store" is not signup, store or autoship`},
+		{"long type", func(o *OrderCompleted) { o.OrderType = long }, `OrderType "` + strings.Repeat("x", 200) + `" is not signup, store or autoship`},
+		{"long currency", func(o *OrderCompleted) { o.Currency = long }, `the Currency "` + strings.Repeat("x", 200) + `" is not a known ISO 4217 code`},
 		{"unknown currency", func(o *OrderCompleted) { o.Currency = "usd" }, `the Currency "usd" is not a known ISO 4217 code`},
 		{"negative total", func(o *OrderCompleted) { o.Total = dec.MustParse("-0.01") }, "Total -0.01 is negative"},
 		{"total at the limit", func(o *OrderCompleted) { o.Total = dec.MustParse("1e15") }, "Total 1000000000000000 is not below 10^15"},
@@ -143,6 +147,7 @@ func brokenOrders() []brokenOrder {
 		{"CV at the limit", func(o *OrderCompleted) { o.Items[1].CVPoints = dec.MustParse("1e15") }, "line 2: CVPoints 1000000000000000 is not below 10^15"},
 		{"CV with 11 places", func(o *OrderCompleted) { o.Items[1].CVPoints = dec.MustParse("1.00000000001") }, "line 2: CVPoints 1.00000000001 has 11 decimal places; the limit is 10"},
 		{"negative CV", func(o *OrderCompleted) { o.Items[1].CVPoints = dec.MustParse("-1") }, "line 2: CVPoints -1 is negative"},
+		{"long line currency", func(o *OrderCompleted) { o.Items[1].Currency = long }, `line 2: the Currency "` + strings.Repeat("x", 200) + `" is not the order's Currency "USD"`},
 		{"line in another currency", func(o *OrderCompleted) { o.Items[1].Currency = "CAD" }, `line 2: the Currency "CAD" is not the order's Currency "USD"`},
 	}
 }
@@ -150,7 +155,12 @@ func brokenOrders() []brokenOrder {
 func TestPrepareOrder_ReturnsAValidOrderUnchanged(t *testing.T) {
 	customers := testOrder("A-1")
 	customers.CustomerID = carol
-	for name, want := range map[string]OrderCompleted{"customer's order": customers, "values at their limits": orderAtTheLimits()} {
+	signup, autoship, free := testOrder("A-1"), testOrder("A-1"), testOrder("A-1")
+	signup.OrderType, autoship.OrderType, free.Total = OrderTypeSignup, OrderTypeAutoship, dec.MustParse("0")
+	for name, want := range map[string]OrderCompleted{
+		"customer's order": customers, "values at their limits": orderAtTheLimits(),
+		"signup": signup, "autoship": autoship, "zero total": free,
+	} {
 		got, err := prepareOrder(want)
 		require.NoError(t, err, name)
 		assert.Equal(t, want, got, name)
@@ -190,10 +200,20 @@ func TestDifferingFields_NamesEachFieldInOrder(t *testing.T) {
 	}
 }
 
+func TestDifferingFields_NamesTheOrderIDAndTheShop(t *testing.T) {
+	saved := testOrder("A-1")
+	sent := testOrder("A-2")
+	sent.ShopID = "phone"
+
+	assert.Equal(t, []string{"OrderID", "ShopID"}, differingFields(saved, sent))
+}
+
 func TestDifferingFields_ComparesAmountsByValueAndTimesByInstant(t *testing.T) {
 	saved := testOrder("A-1")
 	sent := saved
 	sent.Total = dec.MustParse("71.420")
+	sent.Items = slices.Clone(saved.Items)
+	sent.Items[0].CVPoints, sent.Items[1].Price = dec.MustParse("10.10"), dec.MustParse("5.00")
 	sent.CompletedAt = saved.CompletedAt.In(time.FixedZone("UTC-5", -5*60*60))
 
 	assert.Empty(t, differingFields(saved, sent))

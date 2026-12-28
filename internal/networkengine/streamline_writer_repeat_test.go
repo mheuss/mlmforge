@@ -2,6 +2,7 @@ package networkengine
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -139,7 +140,7 @@ func TestStreamlineWriter_ARequestIDUsedForADifferentRequestIsRefused(t *testing
 		"join, another stream":  {join(func(r *StreamlineJoinRequest) { r.StreamID = &otherStream }), `stream_id "1" and this one has "2"`},
 		"join, no stream":       {join(func(r *StreamlineJoinRequest) { r.StreamID = nil }), `stream_id "1" and this one has ""`},
 		"join, another time": {join(func(r *StreamlineJoinRequest) { r.EnrolledAt = writeTime.Add(time.Second) }),
-			`enrolled_at "2026-09-23T12:00:00Z" and this one has "2026-09-23T12:00:01Z"`},
+			`change time "2026-09-23T12:00:00Z" and this one has "2026-09-23T12:00:01Z"`},
 		"join, another structure": {join(func(r *StreamlineJoinRequest) { r.StructureID = writerTree }),
 			"this request is for stream " + StreamlineStreamName(writerTree)},
 		"remove, another person": {sendRemove(StreamlineRemoveRequest{StructureID: historyStructure, UserID: one, Actor: left.Actor, Reason: testReason}),
@@ -194,6 +195,38 @@ func TestStreamlineWriter_ARepeatMayDifferInWhatDoesNotChangeTheRequest(t *testi
 			assert.Equal(t, WriteResult{Stream: first.Stream, EventID: first.EventID, Version: first.Version, AlreadySaved: true}, again)
 			assert.Equal(t, saved, streamEvents(t, env.events, first.Stream))
 		})
+	}
+}
+
+func TestStreamlineWriter_ARequestSavedInAnotherSchemaIsNotCompared(t *testing.T) {
+	env := newCreatedStreamline(t, streamlineSettings())
+	total := uint32(3)
+	r := StreamlineAllowanceRequest{StructureID: historyStructure, UserID: testUserUUID(1), Total: total, Actor: asking()}
+	event, err := newTreeEvent(EventTypeStreamlineChanged, StreamlineChangedPayload{Schema: streamlineSchema + 1, StructureID: historyStructure,
+		Request:   StreamlineChangeRequest{Operation: StreamlineOperationSetAllowance, UserID: r.UserID, Total: &total},
+		ChangedAt: writeTime}, nil)
+	require.NoError(t, err)
+	event.ID = requestEventID(uuid.MustParse(r.Actor.RequestID))
+	stream := StreamlineStreamName(historyStructure)
+	require.NoError(t, env.events.Append(context.Background(), stream, 1, []platform.NewEvent{event}))
+
+	res, err := sendAllowance(r)(env.writer(t))
+
+	require.ErrorContains(t, err, "has schema 2, not 1; nothing was appended")
+	var refused *RefusedError
+	assert.NotErrorAs(t, err, &refused)
+	assert.Empty(t, res.EventID)
+	assert.Len(t, streamEvents(t, env.events, stream), 2)
+}
+
+func TestStreamlineRequests_FieldCountIsPinned(t *testing.T) {
+	for _, tc := range []struct {
+		request  any
+		compared int
+	}{{StreamlineSettings{}, 3}, {StreamlineChangeRequest{}, 5}} {
+		kind := reflect.TypeOf(tc.request)
+		assert.Equal(t, tc.compared, kind.NumField(),
+			"%s has a different number of fields; check that a repeat compares each one, then change this number", kind.Name())
 	}
 }
 

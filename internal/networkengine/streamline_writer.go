@@ -341,7 +341,7 @@ func (c streamlineChange) difference(saved platform.Event) (string, error) {
 		{"total", optionalNumber(p.Request.Total), optionalNumber(c.request.Total)},
 	}
 	if c.atNamed {
-		fields = append(fields, requestField{"enrolled_at", p.ChangedAt.UTC().Format(time.RFC3339), c.at.Format(time.RFC3339)})
+		fields = append(fields, requestField{"change time", p.ChangedAt.UTC().Format(time.RFC3339), c.at.Format(time.RFC3339)})
 	}
 	return firstDifference(fields...), nil
 }
@@ -366,9 +366,9 @@ func createDifference(saved platform.Event, settings StreamlineSettings) (string
 
 // change plans a request from the loaded streamline, and appends and projects
 // the steps.
-func (w *StreamlineWriter) change(ctx context.Context, target streamlineTarget, requestID string, meta json.RawMessage,
+func (w *StreamlineWriter) change(ctx context.Context, target streamlineTarget, rawRequestID string, meta json.RawMessage,
 	c streamlineChange) (WriteResult, error) {
-	repeat, err := newRepeatCheck(requestID, c.difference)
+	repeat, err := newRepeatCheck(rawRequestID, c.difference)
 	if err != nil {
 		return WriteResult{}, err
 	}

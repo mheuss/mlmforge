@@ -58,6 +58,12 @@ The command has to refuse the blank value itself. `cmd.Flags().Changed` tells a
 flag given with a blank value from a flag that was left out. `checkReasonFlag`
 and `timeFlag` in `cmd/mlmforge` use it.
 
+## A flag's `Set` must not refuse a repeat
+
+Cobra parses the flags twice for a shell completion. A `Set` that returns an
+error the second time ends the completion with no suggestions. Count the uses in
+`Set`, and refuse the repeat in `RunE`. `orders load --file` does this.
+
 ## How the binary holds new commands to this
 
 The `cmd/mlmforge` tests walk the command tree. One walk sends an unknown

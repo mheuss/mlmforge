@@ -62,7 +62,7 @@ An event ID can be stored once, across all streams. `Append` refuses a repeated 
 
 A caller that uses its request ID as the event ID can therefore save the same request twice and store one event. It passes -1 as the expected version. So the repeat gets this error. On this error, the caller reads its own stream for the ID. If the ID is not there, another event holds it.
 
-`ReadEvent` finds an event by its ID, on any stream. A caller that works out its event ID from its request ID uses this to find an earlier try. It reads before it appends. Every caller must work out the ID in the same way, for as long as the events are kept.
+`ReadEvent` finds an event by its ID, on any stream. A caller that works out its event ID from its request ID uses this to find an earlier try. It reads before it appends. Two tries at the same moment can both find nothing. `Append` then refuses the second. The rule that makes the ID must stay the same for as long as the events are kept. ADR-029 in `DEVELOPMENT.md` has the Network Engine's rule.
 
 ### Claim Keys
 

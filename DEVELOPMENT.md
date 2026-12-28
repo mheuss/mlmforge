@@ -626,7 +626,7 @@ Amended 2026-12-27 by MLM-1326: one request ID saves at most one change. Michael
 - **The caller saves the request ID before the first try, and uses the same ID on every retry.** A retry with another ID is a new change.
 - A repeat gets the first answer. It saves nothing. If the first try's change was saved and not applied, the repeat tries to apply it. A repeat that ran at the same moment as the first try can leave that to the next write or load.
 - The same ID on a request that asks for something else is refused with `request_id_reused`. If the change was rejected with `Reject`, a repeat is refused with `request_rejected`. A new try needs a new request ID.
-- An ID that saved no change can be used again, and the request runs again. The first try was refused, or it found nothing to change.
+- An ID that saved no change can be used again, and the request runs again. The first try may have been refused, found nothing to change, or failed before it saved.
 - `StreamlineWriter` does this now. A repeated tree change still runs again. MLM-1370 has that. So does a repeated board plan change, which can cycle a second board. MLM-1369 has that.
 - The version check below is still planned.
 

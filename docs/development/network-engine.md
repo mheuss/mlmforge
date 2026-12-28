@@ -1492,7 +1492,7 @@ One request ID saves at most one change (MLM-1326). This covers `Create`, `Join`
 The check does not cover these:
 
 - A change saved before the check existed. Its event has a random ID, so a repeat runs again.
-- A request ID that saved no change. The request runs again when it is sent again. Its first try was refused, or it found nothing to change.
+- A request ID that saved no change. The request runs again when it is sent again. Its first try may have been refused, found nothing to change, or failed before it saved.
 - A join that named an enrollment time and is sent again without one. It counts as the same request. The first time stays.
 - A write that loses its lock after it looked for the event and before it plans. Another try can save the request in that gap. The first try can then be refused, for example because the person is already seated. Nothing is saved twice. The same request sent again gets the right answer.
 

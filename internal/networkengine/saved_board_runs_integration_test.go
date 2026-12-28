@@ -224,7 +224,7 @@ func TestSavedBoardRuns_ACycleOnTheLastEveningOfADenverMonthIsPaidInThatMonth(t 
 	evening := time.Date(2026, 11, 1, 2, 0, 0, 0, time.UTC)
 	midnight := time.Date(2026, 11, 1, 6, 0, 0, 0, time.UTC)
 	requests := joining(1, 2, 3, 4, 5)
-	times := []time.Time{evening, evening, evening, midnight, midnight}
+	times := []time.Time{evening, evening, midnight.Add(-time.Second), midnight, midnight}
 	for i := range requests {
 		requests[i].at = times[i].Unix()
 	}

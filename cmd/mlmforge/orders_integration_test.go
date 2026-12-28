@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -55,6 +57,25 @@ shop "web": 2 orders
 shop "Web": 1 order, none saved before this load
 `, stdout)
 	assert.Equal(t, [2]int{3, 3}, savedOrders(t, pool), "rows in orders and order_items")
+}
+
+func TestOrdersLoad_MarksAMisspelledShopAfterTheFirstTwenty(t *testing.T) {
+	newOrdersEnv(t)
+	var known []string
+	for i := range 21 {
+		known = append(known, goodOrder(fmt.Sprintf("shop %d", i), "1"))
+	}
+	_, stderr, err := runRoot("orders", "load", "--file", orderFile(t, known...))
+	require.NoError(t, err, stderr)
+	file := orderFile(t, append(known, goodOrder("Shop 3", "1"))...)
+
+	dryRun, stderr, err := runRoot("orders", "load", "--dry-run", "--file", file)
+	require.NoError(t, err, stderr)
+	load, stderr, err := runRoot("orders", "load", "--file", file)
+	require.NoError(t, err, stderr)
+
+	assert.True(t, strings.HasSuffix(dryRun, "shop \"shop 19\": 1 order\nshop \"Shop 3\": 1 order, none saved yet\nother shops: 1 order\n"), dryRun)
+	assert.True(t, strings.HasSuffix(load, "shop \"shop 19\": 1 order\nshop \"Shop 3\": 1 order, none saved before this load\nother shops: 1 order\n"), load)
 }
 
 func TestOrdersLoad_AnEmptyFileExitsZero(t *testing.T) {

@@ -40,11 +40,12 @@ func orderFile(t *testing.T, lines ...string) string {
 // stubOrders saves every order, except that it returns err for the order called failAt.
 type stubOrders struct {
 	commerce.OrderStore
-	failAt string
-	err    error
+	failAt   string
+	err      error
+	newShops bool
 }
 
-func (s stubOrders) HasOrders(context.Context, string) (bool, error) { return true, nil }
+func (s stubOrders) HasOrders(context.Context, string) (bool, error) { return !s.newShops, nil }
 
 func (s stubOrders) Check(_ context.Context, order commerce.OrderCompleted) (bool, error) {
 	return false, s.errFor(order)
@@ -121,6 +122,25 @@ func TestLoadOrders_CountsTheOrdersOfShopsItDoesNotList(t *testing.T) {
 	assert.True(t, strings.HasSuffix(out.String(), "shop \"shop 19\": 1 order\nother shops: 3 orders\n"), out.String())
 }
 
+func TestLoadOrders_SaysWhenNotEveryShopWasChecked(t *testing.T) {
+	var lines strings.Builder
+	for i := range 41 {
+		lines.WriteString(goodOrder(fmt.Sprintf("shop %d", i), "1"))
+	}
+	for dryRun, want := range map[bool]string{
+		false: "shop \"shop 39\": 1 order, none saved before this load\nother shops: 1 order\n" +
+			"Not all of the other shops were checked. One of them may have had no order saved before this load.\n",
+		true: "shop \"shop 39\": 1 order, none saved yet\nother shops: 1 order\n" +
+			"Not all of the other shops were checked. One of them may have no order saved yet.\n",
+	} {
+		var out bytes.Buffer
+
+		require.NoError(t, loadOrders(t.Context(), &out, stubOrders{newShops: true}, strings.NewReader(lines.String()), dryRun))
+
+		assert.True(t, strings.HasSuffix(out.String(), want), out.String())
+	}
+}
+
 func TestLoadText_PrintsBothPaymentTimesOfOrdersAlreadySaved(t *testing.T) {
 	first := time.Date(2026, 12, 1, 21, 3, 0, 500_000_000, time.UTC)
 
@@ -142,6 +162,7 @@ func TestOrdersLoad_RefusesAFileItCannotReadBeforeTheDatabase(t *testing.T) {
 		"read the orders: " + dir + " is a directory":                       {"--file", dir},
 		"read the orders: " + likeURL + " is a directory":                   {"--file", likeURL},
 		"read the orders: open : no such file or directory":                 {"--file", ""},
+		`invalid argument "b" for "--file" flag: it was given twice`:        {"--file", orderFile(t), "--file", "b"},
 		"read the orders: " + dir + `/a\nb\x1b is a directory`:              {"--file", unprintable},
 		"read the orders: open " + dir + `/a\nb: no such file or directory`: {"--file", filepath.Join(dir, "a\nb")},
 	} {

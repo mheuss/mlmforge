@@ -15,7 +15,8 @@ import (
 const (
 	// maxPaidAhead is how far after the clock a payment time can be.
 	maxPaidAhead   = 5 * time.Minute
-	maxListedShops = 20
+	maxFirstShops  = 20
+	maxListedShops = maxFirstShops + 20 // Only new shops take the places after the first
 	maxReasonRunes = 1000
 )
 
@@ -38,15 +39,16 @@ type OrderLoad struct {
 
 	// These cover the orders in Saved and AlreadySaved.
 	FirstPaid, LastPaid time.Time
-	Shops               []ShopOrders // The first shops, in the order of the file
+	Shops               []ShopOrders // The first shops, then only new ones, in the order of the file
 	OtherShops          int          // Orders of the shops not listed
+	OtherUnchecked      bool         // An order in OtherShops came when the list was full, so its shop may be new
 }
 
 // ShopOrders counts one shop's orders in a load.
 type ShopOrders struct {
 	ShopID string
 	Orders int
-	New    bool // No order was saved for the shop when the load first asked
+	New    bool // No order was saved for the shop when the load asked
 }
 
 // Load saves each order of a file and says what it did, also when it returns an
@@ -144,10 +146,11 @@ func (l *OrderLoad) count(order OrderCompleted, already, newShop bool) {
 	switch shop := l.shop(order.ShopID); {
 	case shop != nil:
 		shop.Orders++
-	case len(l.Shops) < maxListedShops:
+	case len(l.Shops) < maxFirstShops || newShop:
 		l.Shops = append(l.Shops, ShopOrders{ShopID: order.ShopID, Orders: 1, New: newShop})
 	default:
 		l.OtherShops++
+		l.OtherUnchecked = l.OtherUnchecked || len(l.Shops) == maxListedShops
 	}
 }
 

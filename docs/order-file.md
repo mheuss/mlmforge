@@ -55,7 +55,7 @@ Each item has these keys and no others.
 
 - Every key is required. Only `customer_id` can be `null`.
 - `distributor_id` is the UUID that MLMForge has for the distributor. A shop often has its own distributor number. Ask whoever runs MLMForge at your company for a list that matches the two. Do not make up a UUID. The order would count for nobody.
-- `customer_id` is the same UUID on every order of one customer. MLM-1383 decides who gives it out.
+- `customer_id` is the same UUID on every order of one customer. Ask whoever runs MLMForge at your company for it. MLM-1383 decides who gives it out.
 - A key that is not in the tables is refused. So is a key in other capitals and a key that appears twice.
 - An amount is a bare number, such as `71.42`. Text such as `"71.42"` is refused. An amount has at most 10 decimal places, zeros at the end included. It is not negative and is below 10^15.
 - An ID is text, also when it is a number: `"1001"`, not `1001`. It is not empty, has at most 200 bytes and does not start or end with a space.
@@ -100,7 +100,7 @@ Error: 2 of 120 orders refused
 Check four things.
 
 - Compare `orders read` with the number of orders your script wrote. A file that was cut off at the end of a line has no other sign.
-- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way. The first 20 shops are listed. `other shops` counts the orders of the rest together. Refused orders are left out. A shop whose orders were all refused is not listed.
+- Look for a shop that you expected to have saved orders and that is marked as having none. Its name may be spelled another way. The first 20 shops are listed. After them, up to 20 more are listed when they have no saved orders. `other shops` counts the orders of the rest together. When the list is full, the load can't mark another shop. If it then counts an order of a shop that is not listed, the output says that not all of the other shops were checked. Refused orders are left out. A shop whose orders were all refused is not listed.
 - Compare the two payment times with the period you meant to load. They are in UTC.
 - Read each refused order. The first 100 are listed.
 
@@ -114,7 +114,7 @@ An order that is "already saved with other content" can't be corrected by loadin
 
 ## When a load stops early
 
-A load stops at the first database failure, at Ctrl-C and when the file can't be read. It prints the counts so far. Load the same file again. A second Ctrl-C ends the command at once, without the counts.
+A load stops at the first database failure, at Ctrl-C and when the file can't be read. It prints the counts so far. Load the same file again. A shop that was marked in the first load can have saved orders by then. The next load then does not mark it. A second Ctrl-C ends the command at once, without the counts.
 
 `result unknown: 1` means that the database failed during a save. That order may or may not be saved. Loading the file again settles it.
 

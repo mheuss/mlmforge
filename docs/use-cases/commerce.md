@@ -104,7 +104,7 @@ for _, v := range volumes {
 
 **Problem:** A company has to get its shops' orders into the system.
 
-**Solution:** `mlmforge orders load` reads a file with one JSON order on each line. `OrderFile.Next` returns each order with its line number, or the reason the line holds none. `OrderLoader.Load` saves each order and goes on after a refused one. It returns the counts, the payment time range and the number of orders from each of the first 20 shops. It counts the orders of other shops together. Refused orders are left out of the time range and the shops. Any other failure stops it. It then returns the counts so far. With `DryRun` it checks each order and saves none.
+**Solution:** `mlmforge orders load` reads a file with one JSON order on each line. `OrderFile.Next` returns each order with its line number, or the reason the line holds none. `OrderLoader.Load` saves each order and goes on after a refused one. It returns the counts, the payment time range and the number of orders from each of the first 20 shops. It also lists up to 20 later shops that had no saved orders. It counts the orders of other shops together. It says when not all of those shops were checked. Refused orders are left out of the time range and the shops. Any other failure stops it. It then returns the counts so far. With `DryRun` it checks each order and saves none.
 
 **Usage:**
 ```go

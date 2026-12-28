@@ -298,7 +298,7 @@ func (f *fileValues) wholeNumber(key string, value jsontext.Value) int {
 	}
 	n, err := strconv.Atoi(string(value))
 	if errors.Is(err, strconv.ErrRange) {
-		f.fail("%s %.200s is too large", key, value)
+		f.fail("%s %.200s is out of range", key, value)
 	} else if err != nil {
 		f.fail("%s %.200s is not a whole number", key, value)
 	}

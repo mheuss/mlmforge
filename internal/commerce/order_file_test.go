@@ -233,7 +233,8 @@ func TestOrderFile_RefusesAValueOfTheWrongKind(t *testing.T) {
 		"item 1 quantity is text, not a number":                                         item(`"p"`, `"1"`, "1", "1"),
 		"item 1 quantity 1.0 is not a whole number":                                     item(`"p"`, "1.0", "1", "1"),
 		"item 1 quantity 1e2 is not a whole number":                                     item(`"p"`, "1e2", "1", "1"),
-		"item 1 quantity 99999999999999999999 is too large":                             item(`"p"`, "99999999999999999999", "1", "1"),
+		"item 1 quantity 99999999999999999999 is out of range":                          item(`"p"`, "99999999999999999999", "1", "1"),
+		"item 1 quantity -99999999999999999999 is out of range":                         item(`"p"`, "-99999999999999999999", "1", "1"),
 		"item 1 unit_price is text, not a number":                                       item(`"p"`, "1", `"1"`, "1"),
 		"item 1 unit_cv is true or false, not a number":                                 item(`"p"`, "1", "1", "false"),
 		"customer_id is empty; it has to be null when the distributor bought the order": {"customer_id": `""`},
@@ -272,7 +273,7 @@ func TestOrderFile_CutsALongValueInAReason(t *testing.T) {
 		`the line has the unknown key "` + cut + `"`:                                                    jsonObject(append(orderKeys("A-1"), jsonKey{long, "1"})),
 		`the line has the key "` + cut + `" more than once`:                                             fileLine("A-1", map[string]string{"shop_id": `{"` + long + `":1,"` + long + `":1}`}),
 		`paid_at "` + cut + `" is not a time such as 2026-12-01T14:03:00Z or 2026-12-01T14:03:00-07:00`: fileLine("A-1", map[string]string{"paid_at": strconv.Quote(long)}),
-		"item 1 quantity " + strings.Repeat("9", 200) + " is too large":                                 quantity(strings.Repeat("9", 300)),
+		"item 1 quantity " + strings.Repeat("9", 200) + " is out of range":                              quantity(strings.Repeat("9", 300)),
 		"item 1 quantity 1." + strings.Repeat("0", 198) + " is not a whole number":                      quantity("1." + strings.Repeat("0", 300)),
 	} {
 		assert.Equal(t, says, problemOf(t, line))

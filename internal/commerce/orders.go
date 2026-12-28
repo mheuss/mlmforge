@@ -50,10 +50,10 @@ func nameFields(fields []string) string {
 	return strings.Join(fields, ", ") + more
 }
 
-// OrderRefusedError reports an order that can't be saved as it is.
+// OrderRefusedError reports an order, or a part of one, that can't be saved.
 type OrderRefusedError struct {
-	Field   string // Such as "Total" or "line 2 Price". Empty when the database refused it
-	Problem string // Names no field. It follows the field's name in a sentence
+	Field   string // Such as "Total" or "line 2 Price". Empty when no field is named
+	Problem string // Follows Field in the error's text
 }
 
 func (e *OrderRefusedError) Error() string {

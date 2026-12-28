@@ -32,6 +32,8 @@ jobs:
           # A later step needing git credentials fails with an auth error
           # rather than silently inheriting one.
           persist-credentials: false
+          # Depth 2 so HEAD^1 exists.
+          fetch-depth: 2
 
       - name: Pin check behaves
         run: scripts/check-go-pins-test.sh
@@ -40,6 +42,14 @@ jobs:
         run: |
           scripts/check-go-pins.sh
           scripts/check-go-pins.sh .github/workflows/race-nightly.yml
+
+      - name: Migration number check behaves
+        run: scripts/check-migration-numbers-test.sh
+
+      # On a pull request HEAD is a merge commit and HEAD^1 is main's tip. On
+      # a push to main, HEAD^1 is main before the merge.
+      - name: New migrations are numbered above main's
+        run: scripts/check-migration-numbers.sh HEAD^1
 
       - uses: actions/setup-go@v5
         with:

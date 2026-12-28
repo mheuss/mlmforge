@@ -424,3 +424,19 @@ func (r joinRefusal) refusalEvent(_ context.Context, id string, refusal storedRe
 	event.ID = eventID
 	return event, err
 }
+
+// checkStored refuses a stored event that records the refusal of another person
+// or sponsor, or that cannot be read.
+func (r joinRefusal) checkStored(stored platform.Event) error {
+	seen := fmt.Sprintf("event %s in stream %s already has this request's ID", stored.ID, stored.Stream)
+	saved, err := readStreamlineJoinRefused(stored)
+	if err != nil {
+		return fmt.Errorf("%s, and reading it returned: %w; whether this refusal was recorded is unknown", seen, err)
+	}
+	// Comparing enrollment times here could refuse a repeat of the same join.
+	if saved.UserID != r.user || saved.SponsorID != r.sponsor {
+		return fmt.Errorf("%s and records the refusal of person %s with sponsor %s; this refusal was not recorded",
+			seen, saved.UserID, saved.SponsorID)
+	}
+	return nil
+}

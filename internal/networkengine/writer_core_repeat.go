@@ -82,13 +82,13 @@ func (c *writerCore[S, R]) savedBefore(ctx context.Context, stream string, repea
 	}
 	rejection, err := c.rejectionOf(ctx, *saved)
 	if err != nil {
-		return nil, fmt.Errorf("%s, and %w; whether that event was rejected is unknown", seen, err)
+		return nil, &SavedEventError{Err: fmt.Errorf("%s, and %w; whether that event was rejected is unknown", seen, err)}
 	}
 	if rejection == nil {
 		return saved, nil
 	}
-	return nil, refusedAs(RefusalRequestRejected, fmt.Errorf(
-		"%s, and event %s rejected it; nothing was appended. Send the request with a new request ID to try again", seen, rejection.ID))
+	return nil, &SavedEventError{Err: refusedAs(RefusalRequestRejected, fmt.Errorf(
+		"%s, and event %s rejected it; nothing was appended. Send the request with a new request ID to try again", seen, rejection.ID))}
 }
 
 // rejectionOf returns the event that rejects saved, or nil when the event after
@@ -121,6 +121,13 @@ func (c *writerCore[S, R]) reportSaved(ctx context.Context, repeat *repeatCheck,
 	return nil
 }
 
+// SavedEventError reports that a request's event was saved, and that the event
+// was rejected or may have been.
+type SavedEventError struct{ Err error }
+
+func (e *SavedEventError) Error() string { return e.Err.Error() }
+func (e *SavedEventError) Unwrap() error { return e.Err }
+
 // requireNotRejected refuses a request whose saved event was rejected.
 func (c *writerCore[S, R]) requireNotRejected(ctx context.Context, repeat *repeatCheck, saved platform.Event, projectionErr error) error {
 	readCtx, cancel := detachedRead(ctx)
@@ -136,9 +143,9 @@ func (c *writerCore[S, R]) requireNotRejected(ctx context.Context, repeat *repea
 		return nil
 	}
 	if projectionErr != nil {
-		return fmt.Errorf("%w; the error before that check was: %w", err, projectionErr)
+		err = fmt.Errorf("%w; the error before that check was: %w", err, projectionErr)
 	}
-	return err
+	return &SavedEventError{Err: err}
 }
 
 // finishRepeat fills result for a request that saved an event before, and brings

@@ -124,9 +124,9 @@ func (e *RejectionPendingError) Error() string {
 		seen = "has no projection row"
 	}
 	again := fmt.Sprintf("Reject event %s again to project it", e.RejectedEventID)
-	if e.noun == treeNoun {
-		again = fmt.Sprintf("Run mlmforge tree reject-event --tree-id %s --event-id %s --admin-id <uuid> --reason <text> again to project it",
-			e.TreeID, e.RejectedEventID)
+	if e.noun == treeNoun || e.noun == streamlineNoun {
+		again = fmt.Sprintf("Run mlmforge %[1]s reject-event --%[1]s-id %[2]s --event-id %[3]s --admin-id <uuid> --reason <text> again to project it",
+			e.noun, e.TreeID, e.RejectedEventID)
 	}
 	msg := fmt.Sprintf("stream %s ends with rejection %s at version %d of event %s, and %s %s %s; nothing was appended. %s",
 		e.noun.stream(e.TreeID), e.RejectionID, e.Version, e.RejectedEventID, e.noun, e.TreeID, seen, again)

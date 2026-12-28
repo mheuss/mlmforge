@@ -28,7 +28,7 @@ func newTreeShowPersonCmd(resolve flagResolver, open depsOpener) *cobra.Command 
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+			return runStructureCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
 				place, err := networkengine.LookUpPerson(ctx, deps.events, deps.store, treeID, userID)
 				if err != nil {
 					return err

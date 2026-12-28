@@ -55,8 +55,8 @@ holds. `--reason ""` counts as given. So `--reason "$REASON"` passes that check
 when the shell variable is unset.
 
 The command has to refuse the blank value itself. `cmd.Flags().Changed` tells a
-flag given with a blank value from a flag that was left out. `checkReasonFlag`
-and `timeFlag` in `cmd/mlmforge` use it.
+flag given with a blank value from a flag that was left out. `checkReasonFlag`,
+`checkIDFlags` and `timeFlag` in `cmd/mlmforge` use it.
 
 ## A flag's `Set` must not refuse a repeat
 
@@ -143,7 +143,32 @@ stored. Only a refusal whose code is one that is stored can exit 4.
     - It exits 1 when it could not start, such as when the file is missing or the database can't be reached.
     - During the load, the first SIGINT or SIGTERM prints a stopping notice on stderr and finishes the order in hand. The counts are then printed. A signal sent after the notice ends the process with no counts.
     - Its exit code depends only on the load, even when it then fails to print. A closed output pipe can end it after some orders are saved. A shell then reports 141.
+13. `streamline create`, `join`, `remove`, `set-allowance`, `show`, `load` and `reject-event` work on a saved streamline (MLM-1326).
+    - `create`, `join`, `remove` and `set-allowance` exit 0 when the change is saved and the store holds it. They also exit 0 when an earlier run with the same `--request-id` saved the change and the store holds it. `set-allowance` also exits 0 when it had nothing to change. Stdout says which of the three it was.
+    - Those four exit 3 when the change is saved and the store was not observed to hold it. Run `streamline load`, or the same command with the same `--request-id`.
+    - Before you run a `set-allowance` again, check the streams with `streamline show`. A run that saved no change did not use up its request ID. Running it again can undo a change that was made since. `show --user-id` does not say which streams are frozen.
+    - Those four exit 1 when they cannot tell whether the saved event was rejected.
+    - `join` can store a refusal as an event. It then exits 1, or 4 when it cannot confirm that the refusal was stored. This is the rule for `tree place` too. Suppose `join` is refused because the sponsor is not in the streamline, and a refusal is already saved under its `--request-id`. It exits 4 when that refusal is on another streamline, names another person or sponsor, or cannot be read.
+    - `join`, `remove` and `set-allowance` also exit 1 when the event that an earlier run saved was rejected. The change then needs a new request ID.
+    - `reject-event` follows `tree reject-event`. Once a later change is saved, a second run for the same event is refused and exits 1. The refusal does not say whether the rejection was saved.
+    - `load` exits 0 when the streamline loaded. That includes a load that also applied the last saved event, because the stored rows were one event behind.
+    - `show` exits 0 when it showed the streamline, even when the stored rows are behind the saved events. Its output says how the two versions differ. It exits 1 when the streamline does not exist. It exits 1 when `--user-id` names a person who is not in it. It exits 1 when `--stream-id` names a stream it does not have open. It exits 1 when both flags are given.
+    - A closed output pipe can end a command after it saved the change. A shell then reports 141. That code does not say whether the change was saved. Run the command again with the same `--request-id`. For `set-allowance`, check with `streamline show` first. For `reject-event`, use the same `--event-id`.
+    - A closed output pipe can end `show` and `load` too.
+    - Each one exits 1 on any other failure.
 
 The same rule gives 1 when a write command cannot confirm the append of the change it was asked for. The operation is not known to have been performed. That applies the rule. It is not an exception to it.
 
-A tree command that rebuilds the tree can print `replaying tree <id>: reached version N, target version M` on stderr (MLM-1234). It means that replaying the tree's events has taken ten seconds or more so far. It is not a failure. It does not change the exit code. A closed stderr pipe is different. SIGPIPE can end the command when it prints the line. A shell then reports 141. The replay comes before the command appends anything. So the change asked for was not saved.
+A tree command that rebuilds the tree can print `replaying tree <id>: reached version N, target version M` on stderr (MLM-1234). A streamline command prints the same line with `streamline` for `tree`. It means that replaying the events has taken ten seconds or more so far. It is not a failure. It does not change the exit code. A closed stderr pipe is different. SIGPIPE can end the command when it prints the line. A shell then reports 141. The replay comes before that run appends anything. So that run saved nothing. An earlier run with the same `--request-id` may have saved the change.
+
+## A command that prints a request ID prints it before it opens the database
+
+Each `streamline` command that appends prints `request ID: <uuid>` on stderr. It does so before it opens the database. An operator who loses the connection then still has the ID that a second run needs in `--request-id` (MLM-1326). `reject-event` takes no `--request-id`. A second run of it needs the same `--event-id`.
+
+`announceRequest` wraps the function that opens the dependencies. Use it for a new `streamline` command that takes `--request-id`.
+
+## Tree and streamline commands share their code
+
+The `structure*.go` files in `cmd/mlmforge` open the database and the worker. They run a command and choose the exit code. They also report a write, a load or a rejection. Both groups use them. A `structureKind` carries the words that differ (MLM-1326).
+
+`TestTreeCommands_PrintWhatIsPinned` compares each tree command's stdout, stderr and exit code with `testdata/tree-output.txt`. A change that alters the output of one of its runs fails it. The runs use stand-ins for the database, the worker and the writer. So the test does not cover the messages of the code that opens them, or the replay progress line. It does not show which errors the real writer returns. The test has no flag that rewrites the file. Change the file by hand when the new output is intended.

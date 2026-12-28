@@ -113,9 +113,12 @@ type structureKind[S, R any] interface {
 	cannotApply(ctx context.Context, id string, shape S, last platform.Event, retryErr error) (bool, error)
 }
 
-// refusalSource builds the event that records a refusal.
+// refusalSource builds the event that records a refusal, and recognizes it.
 type refusalSource interface {
 	refusalEvent(ctx context.Context, id string, refusal storedRefusal) (platform.NewEvent, error)
+	// checkStored takes a stored event with the refusal event's ID. It returns nil
+	// when that event records this refusal, and otherwise why it does not.
+	checkStored(stored platform.Event) error
 }
 
 // writerCore appends one kind of structure's events and projects them, one

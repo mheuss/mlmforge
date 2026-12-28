@@ -1,0 +1,586 @@
+=== add-root
+exit 0
+-- stdout
+appended event e2 at version 2 to stream tree-t; projected
+-- stderr
+=== place
+exit 0
+-- stdout
+appended event e2 at version 2 to stream tree-t; projected
+-- stderr
+=== place-from-tank
+exit 0
+-- stdout
+appended event e2 at version 2 to stream tree-t; projected
+-- stderr
+=== drop-from-tank
+exit 0
+-- stdout
+appended event e2 at version 2 to stream tree-t; projected
+-- stderr
+=== remove
+exit 0
+-- stdout
+appended event e2 at version 2 to stream tree-t; projected
+-- stderr
+=== move
+exit 0
+-- stdout
+appended event e2 at version 2 to stream tree-t; projected
+-- stderr
+=== a write that prints everything
+exit 0
+-- stdout
+redelivered event e1 at version 1
+appended event e2 at version 2 to stream tree-t; projected
+parent: p
+slot: 1
+-- stderr
+warning: careful
+warning: releasing the tree lock reported: lock lost
+=== a placement that was not projected
+exit 3
+-- stdout
+appended event e2 at version 2 to stream tree-t; projection returned an error
+the event records this place:
+parent: p
+slot: 1
+-- stderr
+warning: event e2 at version 2 was appended and its projection returned an error: it failed. The tree's projected version is 1. The next write or tree load of this tree redelivers it.
+Error: event e2 at version 2 was appended and the store was not observed current
+=== a write whose version was not read
+exit 3
+-- stdout
+appended event e2 at version 2 to stream tree-t; projection returned an error
+-- stderr
+warning: event e2 at version 2 was appended and its projection returned an error: it failed. The tree's projected version was not read.
+Error: event e2 at version 2 was appended and the store was not observed current
+=== a write whose version could not be read
+exit 3
+-- stdout
+appended event e2 at version 2 to stream tree-t; projection returned an error
+-- stderr
+warning: event e2 at version 2 was appended and its projection returned an error: it failed. The tree's projected version could not be read: no read.
+Error: event e2 at version 2 was appended and the store was not observed current
+=== a write with no projection row
+exit 3
+-- stdout
+appended event e2 at version 2 to stream tree-t; projection returned an error
+-- stderr
+warning: event e2 at version 2 was appended and its projection returned an error: it failed. The tree has no projection row.
+Error: event e2 at version 2 was appended and the store was not observed current
+=== a write that was projected after all
+exit 0
+-- stdout
+appended event e2 at version 2 to stream tree-t; projection returned an error
+-- stderr
+warning: event e2 at version 2 was appended and its projection returned an error: it failed. The tree's projected version is 2.
+=== a write with the store two behind
+exit 3
+-- stdout
+appended event e2 at version 2 to stream tree-t; projection returned an error
+-- stderr
+warning: event e2 at version 2 was appended and its projection returned an error: it failed. The tree's projected version is 0.
+Error: event e2 at version 2 was appended and the store was not observed current
+=== a write that was not projected and has warnings
+exit 3
+-- stdout
+appended event e2 at version 2 to stream tree-t; projection returned an error
+-- stderr
+warning: event e2 at version 2 was appended and its projection returned an error: it failed. The tree's projected version is 1. The next write or tree load of this tree redelivers it.
+warning: careful
+warning: releasing the tree lock reported: lock lost
+Error: event e2 at version 2 was appended and the store was not observed current
+=== a removal that matched too few rows
+exit 3
+-- stdout
+appended event e2 at version 2 to stream tree-t; projection returned an error
+-- stderr
+warning: event e2 at version 2 was appended and its projection returned an error: tombstoning removed users [u v] in tree t matched 1 of 2 active rows. The tree's projected version is 2.
+Error: event e2 at version 2 was appended and its removal's tombstone matched 1 of the 2 users the event removes
+=== a refused write
+exit 1
+-- stdout
+-- stderr
+Error: it failed
+=== a refused write that was recorded
+exit 1
+-- stdout
+recorded the refusal as event e9 in stream refusal-t
+-- stderr
+Error: it failed
+=== a refused write that prints everything
+exit 1
+-- stdout
+redelivered event e1 at version 1
+recorded the refusal as event e9 in stream refusal-t
+-- stderr
+warning: careful
+warning: releasing the tree lock reported: lock lost
+Error: it failed
+=== a refused write that was not recorded
+exit 4
+-- stdout
+redelivered event e1 at version 1
+-- stderr
+warning: careful
+warning: releasing the tree lock reported: lock lost
+Error: it failed; append of event e9 to stream refusal-t returned: no save; reading the stream to confirm it returned: no read; whether the refusal was recorded is unknown
+=== a write that may have been appended
+exit 1
+-- stdout
+-- stderr
+Error: append of event e2 to stream tree-t at version 2 returned: it failed; reading version 2 to confirm it returned: context canceled; whether the event was appended is unknown
+=== a write whose context ended
+exit 1
+-- stdout
+-- stderr
+Error: the command's context ended (the test ended it) and no append was confirmed: it failed
+=== a write with a pending rejection
+exit 1
+-- stdout
+-- stderr
+Error: stream tree-t ends with rejection r1 at version 3 of event e2, and tree t has projected version 1; nothing was appended. Run mlmforge tree reject-event --tree-id t --event-id e2 --admin-id <uuid> --reason <text> again to project it
+=== a write with a blank reason
+exit 1
+-- stdout
+-- stderr
+Error: --reason " " is blank
+=== a write with a bad time
+exit 1
+-- stdout
+-- stderr
+Error: --enrolled-at "noon" is not an RFC 3339 time: parsing time "noon" as "2006-01-02T15:04:05Z07:00": cannot parse "noon" as "2006"
+=== a write with a slot and no parent
+exit 1
+-- stdout
+-- stderr
+Error: --position was given with no --parent-id
+=== a write with a missing flag
+exit 1
+-- stdout
+-- stderr
+Error: required flag(s) "admin-id", "sponsor-id", "user-id" not set
+=== a failed release
+exit 0
+-- stdout
+appended event e2 at version 2 to stream tree-t; projected
+-- stderr
+warning: the run finished; releasing its worker and pool reported: still there
+=== a failed open
+exit 1
+-- stdout
+-- stderr
+Error: it failed
+=== load
+exit 0
+-- stdout
+loaded tree t (3 nodes)
+-- stderr
+=== a load of no rows
+exit 0
+-- stdout
+tree t holds no rows; nothing was loaded
+-- stderr
+=== a load that prints everything
+exit 0
+-- stdout
+redelivered event e1 at version 1
+loaded tree t (3 nodes)
+-- stderr
+warning: careful
+warning: releasing the tree lock reported: lock lost
+=== a load that left the store behind
+exit 0
+-- stdout
+redelivered event e1 at version 1; the projected version is still 0
+loaded tree t (3 nodes)
+-- stderr
+=== a load that left no projection row
+exit 0
+-- stdout
+redelivered event e1 at version 1; the tree has no projection row
+loaded tree t (3 nodes)
+-- stderr
+=== a load with a pending rejection
+exit 1
+-- stdout
+-- stderr
+Error: load stopped: stream tree-t ends with rejection r1 at version 3 of event e2, and tree t has projected version 1; nothing was appended. Run mlmforge tree reject-event --tree-id t --event-id e2 --admin-id <uuid> --reason <text> again to project it
+=== a cancelled load with a pending rejection
+exit 1
+-- stdout
+-- stderr
+Error: load stopped: stream tree-t ends with rejection r1 at version 3 of event e2, and tree t has projected version 1; nothing was appended. Run mlmforge tree reject-event --tree-id t --event-id e2 --admin-id <uuid> --reason <text> again to project it (the run was cancelled)
+=== a load refused after a failed build
+exit 1
+-- stdout
+-- stderr
+Error: load failed: stream moved; the build had also failed: build tree t at stage replay: reached version 1 of projected version 2: it failed
+=== a cancelled load refused after a failed build
+exit 1
+-- stdout
+-- stderr
+Error: load failed: stream moved; the build had also failed: build tree t at stage replay: reached version 1 of projected version 2: it failed
+context canceled (the run was cancelled)
+=== a load that could not replay
+exit 1
+-- stdout
+-- stderr
+Error: load stopped at the replay stage while building the tree from its stream: build tree t at stage replay: reached version 1 of projected version 2: it failed
+=== a load refused before the engine
+exit 1
+-- stdout
+-- stderr
+Error: load refused before any engine call (data_invalid); the engine is unchanged: tree load rejected: tree t: kind data_invalid
+=== a load that could not redeliver
+exit 1
+-- stdout
+-- stderr
+Error: load stopped at redelivery: redelivering event e1 (tree.node_placed) at version 1 in stream tree-t returned: context deadline exceeded; nothing was appended (the run exceeded its deadline)
+=== a load that was cancelled
+exit 1
+-- stdout
+-- stderr
+Error: load stopped at the replay stage while building the tree from its stream: build tree t at stage replay: reached version 1 of projected version 2: it failed (the run was cancelled)
+=== a load that failed
+exit 1
+-- stdout
+-- stderr
+Error: load failed: it failed
+=== reject-event
+exit 0
+-- stdout
+appended rejection e2 at version 2 to stream tree-t for event e1; projected
+-- stderr
+retrying event e1 at version 1 returned: it failed
+warning: careful
+warning: releasing the tree lock reported: lock lost
+=== a rejection that was pending
+exit 0
+-- stdout
+rejection e2 at version 2 for event e1 was pending; projected; nothing was appended
+-- stderr
+=== a rejection already projected
+exit 0
+-- stdout
+rejection e2 at version 2 for event e1 is already projected; nothing was appended
+-- stderr
+=== a rejection with an unknown outcome
+exit 1
+-- stdout
+-- stderr
+retrying event e1 at version 1 returned: it failed
+warning: careful
+warning: releasing the tree lock reported: lock lost
+Error: reject returned no error and outcome "other", which this command does not report
+=== a rejection whose version was not read
+exit 3
+-- stdout
+appended rejection e2 at version 2 to stream tree-t for event e1; projection returned an error
+-- stderr
+warning: rejection e2 at version 2 is in the stream and its projection returned an error: it failed. The tree's projected version was not read.
+Error: rejection e2 at version 2 is in the stream and the store was not observed current; run tree reject-event again to project it
+=== a rejection whose version could not be read
+exit 3
+-- stdout
+appended rejection e2 at version 2 to stream tree-t for event e1; projection returned an error
+-- stderr
+warning: rejection e2 at version 2 is in the stream and its projection returned an error: it failed. The tree's projected version could not be read: no read.
+Error: rejection e2 at version 2 is in the stream and the store was not observed current; run tree reject-event again to project it
+=== a rejection with no projection row
+exit 3
+-- stdout
+appended rejection e2 at version 2 to stream tree-t for event e1; projection returned an error
+-- stderr
+warning: rejection e2 at version 2 is in the stream and its projection returned an error: it failed. The tree has no projection row.
+Error: rejection e2 at version 2 is in the stream and the store was not observed current; run tree reject-event again to project it
+=== a rejection with the store behind
+exit 3
+-- stdout
+rejection e2 at version 2 for event e1 was pending; projection returned an error; nothing was appended
+-- stderr
+warning: rejection e2 at version 2 is in the stream and its projection returned an error: it failed. The tree's projected version is 1.
+Error: rejection e2 at version 2 is in the stream and the store was not observed current; run tree reject-event again to project it
+=== a rejection that was projected after all
+exit 0
+-- stdout
+appended rejection e2 at version 2 to stream tree-t for event e1; projection returned an error
+-- stderr
+warning: rejection e2 at version 2 is in the stream and its projection returned an error: it failed. The tree's projected version is 2.
+=== a rejection with the store past it
+exit 0
+-- stdout
+appended rejection e2 at version 2 to stream tree-t for event e1; projection returned an error
+-- stderr
+warning: rejection e2 at version 2 is in the stream and its projection returned an error: it failed. The tree's projected version is 3.
+=== a rejection that was not projected and has warnings
+exit 3
+-- stdout
+appended rejection e2 at version 2 to stream tree-t for event e1; projection returned an error
+-- stderr
+retrying event e1 at version 1 returned: it failed
+warning: rejection e2 at version 2 is in the stream and its projection returned an error: it failed. The tree's projected version is 1.
+warning: careful
+warning: releasing the tree lock reported: lock lost
+Error: rejection e2 at version 2 is in the stream and the store was not observed current; run tree reject-event again to project it
+=== a refused rejection
+exit 1
+-- stdout
+-- stderr
+retrying event e1 at version 1 returned: it failed
+warning: careful
+warning: releasing the tree lock reported: lock lost
+Error: not evidence
+=== a rejection whose context ended
+exit 1
+-- stdout
+-- stderr
+warning: careful
+warning: releasing the tree lock reported: lock lost
+Error: the command's context ended (the test ended it) and no append was confirmed: it failed
+=== a rejection that may have been appended
+exit 1
+-- stdout
+-- stderr
+Error: append of event e2 to stream tree-t at version 2 returned: it failed; reading version 2 to confirm it returned: context canceled; whether the event was appended is unknown
+=== show-person
+exit 0
+-- stdout
+person: 00000000-0000-0000-0000-000000000001
+tree: aaaaaaaa-aaaa-aaaa-aaaa-000000000001
+tree version: 1
+note: the stored tree is behind: it is at version 1, and its saved events end at version 2
+state: in the tree
+parent: none
+sponsor: 00000000-0000-0000-0000-000000000001
+enrolled: 2026-09-23T13:00:00Z
+directly below: 0
+-- stderr
+=== show-person for a person who is not in the tree
+exit 1
+-- stdout
+-- stderr
+Error: person 00000000-0000-0000-0000-000000000003 is not in tree aaaaaaaa-aaaa-aaaa-aaaa-000000000001: no place and no active holding-tank entry at tree version 1; the stored tree is behind: it is at version 1, and its saved events end at version 2
+=== show-person in a tree that does not exist
+exit 1
+-- stdout
+-- stderr
+Error: tree aaaaaaaa-aaaa-aaaa-aaaa-000000000002 does not exist: it has no saved events and no stored version
+=== help
+exit 0
+-- stdout
+Commands that reach the tree persistence layer.
+
+Each session in the tree commands' pool gets a statement_timeout and a lock_timeout. A value in the URL, PGOPTIONS or a service file is kept. Otherwise a non-empty MLMFORGE_TREE_STATEMENT_TIMEOUT or MLMFORGE_TREE_LOCK_TIMEOUT sets its timeout, in any form Postgres accepts. Otherwise a role, database or server setting is kept. Otherwise mlmforge applies 30s and 20s. A value of 0 turns a timeout off.
+
+Usage:
+  mlmforge tree [flags]
+  mlmforge tree [command]
+
+Available Commands:
+  add-root        Append a tree's root_added event and try to project it
+  drop-from-tank  Append a drop of a user from the holding tank and try to project it
+  load            Replay a stored tree into the engine
+  move            Append a member's move and try to project it
+  place           Append a placement and try to project it
+  place-from-tank Append a placement of a user in the holding tank and try to project it
+  reject-event    Append a rejection of a tree stream's last event and try to project it
+  remove          Append a node's removal and try to project it
+  show-person     Show where one person sits in a tree
+
+Flags:
+      --db-url string   PostgreSQL connection URL (or set DATABASE_URL env var)
+  -h, --help            help for tree
+      --worker string   Path to the network-engine-worker binary (or set MLMFORGE_WORKER_BIN env var)
+
+Use "mlmforge tree [command] --help" for more information about a command.
+-- stderr
+=== help for add-root
+exit 0
+-- stdout
+Opens a database pool, starts the engine worker, appends one tree.root_added event, tries to project it, and exits. --admin-id names the admin who asks for the change. The event records that ID as unverified. With no --enrolled-at, the event records the current time as the enrollment time. A typed --enrolled-at needs a --reason. The tree type and matrix flags shape the tree when its stream is empty. After that the stream's first event decides the shape, and a type or matrix flag that differs from it is refused. Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.
+
+Usage:
+  mlmforge tree add-root [flags]
+
+Flags:
+      --admin-id string           Admin who asks for the change (UUID). Recorded as unverified
+      --enrolled-at string        Enrollment time, RFC 3339 (default now, in UTC). Needs --reason
+  -h, --help                      help for add-root
+      --matrix-spillover string   Matrix spillover rule (matrix trees only)
+      --matrix-width int          Matrix width (matrix trees only)
+      --reason string             Why the change is made. The event records it. Required with --enrolled-at. Whitespace around the reason is removed. A blank value is refused
+      --sponsor-id string         Root user's sponsor (UUID)
+      --tree-id string            Tree to write (UUID)
+      --tree-type string          unilevel, binary or matrix
+      --user-id string            Root user (UUID)
+
+Global Flags:
+      --db-url string   PostgreSQL connection URL (or set DATABASE_URL env var)
+      --worker string   Path to the network-engine-worker binary (or set MLMFORGE_WORKER_BIN env var)
+-- stderr
+=== help for drop-from-tank
+exit 0
+-- stdout
+Opens a database pool, starts the engine worker, appends one tree.tank_entry_dropped event for a user in the tree's holding tank, tries to project it, and exits. --admin-id names the admin who asks for the change. The event records that ID as unverified. --reason is required and the event records it. The event records the current time, and no flag sets another. Projecting it closes the user's active tank entry. It changes no tree node and no other user's tank entry. A user with no active tank entry is refused with USER_NOT_IN_HOLDING_TANK. The tree must be a matrix. A dropped user can enroll again with tree place. Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.
+
+Usage:
+  mlmforge tree drop-from-tank [flags]
+
+Flags:
+      --admin-id string   Admin who asks for the change (UUID). Recorded as unverified
+  -h, --help              help for drop-from-tank
+      --reason string     Why the user is dropped. Whitespace around the reason is removed. A blank value is refused
+      --tree-id string    Tree to write (UUID)
+      --user-id string    User in the holding tank to drop (UUID)
+
+Global Flags:
+      --db-url string   PostgreSQL connection URL (or set DATABASE_URL env var)
+      --worker string   Path to the network-engine-worker binary (or set MLMFORGE_WORKER_BIN env var)
+-- stderr
+=== help for load
+exit 0
+-- stdout
+Opens a database pool, starts the engine worker, replays one stored tree, and exits. When the tree's store is one event behind its stream, it builds the tree from its event stream through the store's projected version, then redelivers the stream's last event and prints a redelivered line. When the stream ends with a rejection one or two events past the store, it refuses instead and names tree reject-event. Exits 0 when the load finished, including after a redelivery, with any warnings on stderr. Exits 1 on any other failure, including when the stream is two or more events past the store or behind it, when the tree has no projection row and its stream is past version 1, when a type or matrix flag differs from the stream's first event, or when the redelivery fails. A tree created before migration 000009 has no projection row, so it is refused once its stream passes version 1. The worker is started and stopped per invocation.
+
+Usage:
+  mlmforge tree load [flags]
+
+Flags:
+  -h, --help                      help for load
+      --matrix-spillover string   Matrix spillover rule (matrix trees only)
+      --matrix-width int          Matrix width (matrix trees only)
+      --tree-id string            Tree to load (UUID)
+      --tree-type string          unilevel, binary or matrix
+
+Global Flags:
+      --db-url string   PostgreSQL connection URL (or set DATABASE_URL env var)
+      --worker string   Path to the network-engine-worker binary (or set MLMFORGE_WORKER_BIN env var)
+-- stderr
+=== help for move
+exit 0
+-- stdout
+Opens a database pool, starts the engine worker, appends one tree.nodes_changed event that moves --user-id under --parent-id, tries to project it, and exits. --admin-id names the admin who asks for the change. The event records that ID as unverified. --reason is required and the event records it. The event records the current time, and no flag sets another. The member's downline moves with it. The member's sponsor does not change. A unilevel tree takes no --position. The member goes after the new parent's existing children. Binary and matrix trees need --position. Slots count from 0. A matrix move takes the named slot and no spillover. A move that changes neither the parent nor the slot is refused. Unilevel has no slot, so only the parent counts. The engine refuses a move of the root, a move into a taken slot, and a move under the member's own downline. Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed.
+
+Usage:
+  mlmforge tree move [flags]
+
+Flags:
+      --admin-id string    Admin who asks for the change (UUID). Recorded as unverified
+  -h, --help               help for move
+      --parent-id string   New parent (UUID)
+      --position int       Slot under the new parent (matrix and binary trees only)
+      --reason string      Why the user is moved. Whitespace around the reason is removed. A blank value is refused
+      --tree-id string     Tree to write (UUID)
+      --user-id string     User to move (UUID)
+
+Global Flags:
+      --db-url string   PostgreSQL connection URL (or set DATABASE_URL env var)
+      --worker string   Path to the network-engine-worker binary (or set MLMFORGE_WORKER_BIN env var)
+-- stderr
+=== help for place
+exit 0
+-- stdout
+Opens a database pool, starts the engine worker, appends one tree.node_placed event, tries to project it, and exits. --admin-id names the admin who asks for the change. The event records that ID as unverified. With no --enrolled-at, the event records the current time as the enrollment time. A typed --enrolled-at needs a --reason. Unilevel trees take --parent-id and no --position. Binary trees need both. A matrix tree takes both or neither. Slots count from 0. With neither, the user takes the first open slot below --sponsor-id, searched breadth-first. It prints the parent and the slot the event records. A unilevel tree has no slot. A user who is in neither the tree nor its holding tank, under a sponsor who is not in the tree, is refused with SPONSOR_NOT_IN_TREE. That refusal is recorded as a placement.refused event. Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. The exception is a placement.refused event that was not confirmed as recorded. That case exits 4. A refusal that was recorded exits 1.
+
+Usage:
+  mlmforge tree place [flags]
+
+Flags:
+      --admin-id string      Admin who asks for the change (UUID). Recorded as unverified
+      --enrolled-at string   Enrollment time, RFC 3339 (default now, in UTC). Needs --reason
+  -h, --help                 help for place
+      --parent-id string     Parent to place under (UUID). Leave out both --parent-id and --position to let a matrix tree choose the slot
+      --position int         Slot under the parent (matrix and binary trees only)
+      --reason string        Why the change is made. The event records it. Required with --enrolled-at. Whitespace around the reason is removed. A blank value is refused
+      --sponsor-id string    Sponsor (UUID)
+      --tree-id string       Tree to write (UUID)
+      --user-id string       User to place (UUID)
+
+Global Flags:
+      --db-url string   PostgreSQL connection URL (or set DATABASE_URL env var)
+      --worker string   Path to the network-engine-worker binary (or set MLMFORGE_WORKER_BIN env var)
+-- stderr
+=== help for place-from-tank
+exit 0
+-- stdout
+Opens a database pool, starts the engine worker, appends one tree.node_placed event for a user in the tree's holding tank, tries to project it, and exits. --admin-id names the admin who asks for the change. The event records that ID as unverified. The user's sponsor is the first sponsor up their recorded sponsor history who is still in the tree. When the search up that history reaches a sponsor who is waiting in the tank before one who is in the tree, it refuses with SPONSOR_IN_HOLDING_TANK and names them. Place that sponsor first, or give --skip-waiting-sponsor. --skip-waiting-sponsor skips every waiting sponsor up the line, not only the direct one. When the search runs out of recorded sponsors, it refuses with NO_SURVIVING_SPONSOR. A refused user stays in the tank. The NO_SURVIVING_SPONSOR refusal is recorded as a placement.refused event. The SPONSOR_IN_HOLDING_TANK refusal is not. The user keeps the enrollment time their tank entry holds. The tree must be a matrix. Give --parent-id and --position together, or neither. Slots count from 0. With neither, the user takes the first open slot below their new sponsor, searched breadth-first. It prints the parent and the slot the event records. Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. The exception is a placement.refused event that was not confirmed as recorded. That case exits 4. A refusal that was recorded exits 1.
+
+Usage:
+  mlmforge tree place-from-tank [flags]
+
+Flags:
+      --admin-id string        Admin who asks for the change (UUID). Recorded as unverified
+  -h, --help                   help for place-from-tank
+      --parent-id string       Parent to place under (UUID). Leave out both --parent-id and --position to let the tree choose the slot
+      --position int           Slot under the parent
+      --reason string          Why the change is made. The event records it. Whitespace around the reason is removed. A blank value is refused
+      --skip-waiting-sponsor   Skip every sponsor up the line who is in the holding tank, not only the direct one
+      --tree-id string         Tree to write (UUID)
+      --user-id string         User in the holding tank to place (UUID)
+
+Global Flags:
+      --db-url string   PostgreSQL connection URL (or set DATABASE_URL env var)
+      --worker string   Path to the network-engine-worker binary (or set MLMFORGE_WORKER_BIN env var)
+-- stderr
+=== help for reject-event
+exit 0
+-- stdout
+Opens a database pool, starts the engine worker, and appends one tree.event_rejected event naming the stream's last event, then tries to project it. A rejection undoes the event's change to the tree. A row the event left is soft-deleted. Rejecting a removal leaves the user in the tree. Rejecting a placement that took its user out of the holding tank puts them back in it. The tree type and matrix shape that version 1 records still apply after its root is rejected. --admin-id names the admin who asks for the change. The rejection records that ID as unverified. The command first tries the event once more, and refuses unless that attempt fails in a way that shows the event cannot apply. Exits 0 when the rejection was projected without error or was already projected, or when its projection returned an error and the store was then observed at or past it. Exits 3 when it appended or found a pending rejection, its projection returned an error, and the store was not then observed at or past it; run the command again to project it. On a rerun that finds a rejection already in the stream, --admin-id and --reason are required but not recorded: nothing is appended, and the rejection keeps its own admin and reason. Exits 1 on any other failure, including when it refused and appended nothing, or when it could not confirm whether its append landed. The cause is on stderr.
+
+Usage:
+  mlmforge tree reject-event [flags]
+
+Flags:
+      --admin-id string   Admin who asks for the change (UUID). Recorded as unverified
+      --event-id string   The stream's last event, to reject (UUID)
+  -h, --help              help for reject-event
+      --reason string     Why the event is rejected, recorded in the rejection. Whitespace around the reason is removed. A blank value is refused
+      --tree-id string    Tree whose stream ends with the event (UUID)
+
+Global Flags:
+      --db-url string   PostgreSQL connection URL (or set DATABASE_URL env var)
+      --worker string   Path to the network-engine-worker binary (or set MLMFORGE_WORKER_BIN env var)
+-- stderr
+=== help for remove
+exit 0
+-- stdout
+Opens a database pool, starts the engine worker, appends one tree.nodes_changed event, tries to project it, and exits. --admin-id names the admin who asks for the change. The event records that ID as unverified. --reason is required and the event records it. The event records the current time, and no flag sets another. --pruning-mode is optional. With none, or with attach, the removed member's children move to its placement parent. An attach removal from a binary or matrix tree is refused when more than one child would need the freed slot. The refusal's code is REMOVAL_DOWNLINE_DOES_NOT_FIT. That refusal is recorded as a placement.refused event. To make room, move children elsewhere with `mlmforge tree move` first. A matrix tree also takes promote_earliest or holding_tank. Any other tree refuses those. Exits 0 when the event was appended and the store was observed current, with any warnings on stderr. The exception is a removal whose tombstone matched fewer active rows than the users the event removes. That case exits 3 even when the store was observed current. Exits 3 when the event was appended and the store was not observed current. Exits 1 when no append was confirmed. The exception is a placement.refused event that was not confirmed as recorded. That case exits 4. A refusal that was recorded exits 1.
+
+Usage:
+  mlmforge tree remove [flags]
+
+Flags:
+      --admin-id string       Admin who asks for the change (UUID). Recorded as unverified
+  -h, --help                  help for remove
+      --pruning-mode string   Removal mode: attach, the default, or for a matrix tree promote_earliest or holding_tank
+      --reason string         Why the user is removed. Whitespace around the reason is removed. A blank value is refused
+      --tree-id string        Tree to write (UUID)
+      --user-id string        User to remove (UUID)
+
+Global Flags:
+      --db-url string   PostgreSQL connection URL (or set DATABASE_URL env var)
+      --worker string   Path to the network-engine-worker binary (or set MLMFORGE_WORKER_BIN env var)
+-- stderr
+=== help for show-person
+exit 0
+-- stdout
+Shows one person's parent, slot, sponsor and enrollment date, and the people directly below them. A person in the holding tank is shown as waiting, with their sponsor and the time they entered. Slots count from 0. A root and a person in a unilevel tree have none.
+
+It reads the stored tree and prints the tree version it read. When the saved events end at another version, it prints a note that says so.
+
+It writes nothing and starts no engine worker, so it needs no --worker. Exits 0 when it showed the person, including when the stored tree is behind. Exits 1 on any failure, including a tree that does not exist and a person who is not in the tree.
+
+Usage:
+  mlmforge tree show-person [flags]
+
+Flags:
+  -h, --help             help for show-person
+      --tree-id string   Tree to read (UUID)
+      --user-id string   Person to show (UUID)
+
+Global Flags:
+      --db-url string   PostgreSQL connection URL (or set DATABASE_URL env var)
+      --worker string   Path to the network-engine-worker binary (or set MLMFORGE_WORKER_BIN env var)
+-- stderr

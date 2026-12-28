@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"time"
 
 	"github.com/mlmforge/mlmforge/internal/networkengine"
@@ -44,116 +43,6 @@ func timeFlag(cmd *cobra.Command, name, value string) (time.Time, error) {
 	return t.UTC(), nil
 }
 
-// reportWrite prints a write's outcome and returns the error to report.
-func reportWrite(ctx context.Context, out, warn io.Writer, res networkengine.WriteResult, err error) error {
-	printRedelivered(out, res.CaughtUp, "")
-	var notCurrent error
-	if err == nil {
-		projected := "projected"
-		if res.ProjectionErr != nil {
-			projected = "projection returned an error"
-		}
-		_, _ = fmt.Fprintf(out, "appended event %s at version %d to stream %s; %s\n",
-			res.EventID, res.Version, res.Stream, projected)
-		printPlacement(out, res)
-		if res.ProjectionErr != nil {
-			notCurrent = warnProjection(warn, res)
-		}
-	}
-	printWarnings(warn, res.Warnings)
-	printReleaseWarning(warn, res.ReleaseErr)
-	if err == nil {
-		return notCurrent
-	}
-	var unrecorded *networkengine.RefusalNotRecordedError
-	if errors.As(err, &unrecorded) {
-		return &exitCodeError{code: exitRefusalNotRecorded, err: err}
-	}
-	if res.Refusal != nil {
-		_, _ = fmt.Fprintf(out, "recorded the refusal as event %s in stream %s\n", res.Refusal.EventID, res.Refusal.Stream)
-		return err
-	}
-	var unknown *networkengine.AppendOutcomeUnknownError
-	if errors.As(err, &unknown) || ctx.Err() == nil {
-		return err
-	}
-	return fmt.Errorf("the command's context ended (%v) and no append was confirmed: %w", context.Cause(ctx), err)
-}
-
-// printPlacement prints the place an appended event records, when it records one.
-func printPlacement(out io.Writer, res networkengine.WriteResult) {
-	if res.Placed == nil {
-		return
-	}
-	if res.ProjectionErr != nil {
-		_, _ = fmt.Fprintln(out, "the event records this place:")
-	}
-	_, _ = fmt.Fprintf(out, "parent: %s\n", res.Placed.ParentID)
-	if res.Placed.Slot != nil {
-		_, _ = fmt.Fprintf(out, "slot: %d\n", *res.Placed.Slot)
-	}
-}
-
-// warnProjection prints what a write observed after its projection returned an
-// error, and returns the error to report.
-func warnProjection(warn io.Writer, res networkengine.WriteResult) error {
-	head := fmt.Sprintf("warning: event %s at version %d was appended and its projection returned an error: %s.",
-		res.EventID, res.Version, res.ProjectionErr)
-	notCurrent := &exitCodeError{code: exitNotCurrent, err: fmt.Errorf(
-		"event %s at version %d was appended and the store was not observed current", res.EventID, res.Version)}
-	obs := res.Observed
-	switch {
-	case obs == nil:
-		_, _ = fmt.Fprintf(warn, "%s The tree's projected version was not read.\n", head)
-		return notCurrent
-	case obs.Err != nil:
-		_, _ = fmt.Fprintf(warn, "%s The tree's projected version could not be read: %s.\n", head, obs.Err)
-		return notCurrent
-	}
-	seen := fmt.Sprintf("The tree's projected version is %d.", obs.Version)
-	if !obs.Found {
-		seen = "The tree has no projection row."
-	}
-	if obs.Found && obs.Version >= res.Version {
-		_, _ = fmt.Fprintf(warn, "%s %s\n", head, seen)
-		var mismatch *networkengine.RemovalMismatchError
-		if errors.As(res.ProjectionErr, &mismatch) {
-			return &exitCodeError{code: exitNotCurrent, err: fmt.Errorf(
-				"event %s at version %d was appended and its removal's tombstone matched %d of the %d users the event removes",
-				res.EventID, res.Version, mismatch.Matched, len(mismatch.Users))}
-		}
-		return nil
-	}
-	if obs.Version == res.Version-1 {
-		seen += " The next write or tree load of this tree redelivers it."
-	}
-	_, _ = fmt.Fprintf(warn, "%s %s\n", head, seen)
-	return notCurrent
-}
-
-// printRedelivered prints the redelivered-event line, when there was one.
-func printRedelivered(out io.Writer, ev *networkengine.CaughtUpEvent, suffix string) {
-	if ev == nil {
-		return
-	}
-	_, _ = fmt.Fprintf(out, "redelivered event %s at version %d%s\n", ev.EventID, ev.Version, suffix)
-}
-
-// printReleaseWarning prints a failed lock release, when there was one.
-func printReleaseWarning(warn io.Writer, err error) {
-	if err == nil {
-		return
-	}
-	_, _ = fmt.Fprintf(warn, "warning: releasing the tree lock reported: %s\n", err)
-}
-
-// printWarnings writes each warning a result carries.
-func printWarnings(warn io.Writer, warnings []string) {
-	for _, w := range warnings {
-		_, _ = fmt.Fprintf(warn, "warning: %s\n", w)
-	}
-}
-
 func newTreeAddRootCmd(resolve flagResolver, open depsOpener, writer writerFor) *cobra.Command {
 	var treeID, userID, sponsorID, treeType, spillover, enrolledAt, adminID, reason string
 	var width int
@@ -190,9 +79,9 @@ func newTreeAddRootCmd(resolve flagResolver, open depsOpener, writer writerFor) 
 			if cmd.Flags().Changed("matrix-spillover") {
 				req.MatrixSpillover = &spillover
 			}
-			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+			return runStructureCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
 				res, err := writer(deps).AddRoot(ctx, req)
-				return reportWrite(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
+				return reportWrite(ctx, treeKind, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
 			})
 		},
 	}
@@ -252,9 +141,9 @@ func newTreePlaceCmd(resolve flagResolver, open depsOpener, writer writerFor) *c
 			if cmd.Flags().Changed("position") {
 				req.Position = &position
 			}
-			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+			return runStructureCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
 				res, err := writer(deps).Place(ctx, req)
-				return reportWrite(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
+				return reportWrite(ctx, treeKind, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
 			})
 		},
 	}
@@ -314,9 +203,9 @@ func newTreePlaceFromTankCmd(resolve flagResolver, open depsOpener, writer write
 			if cmd.Flags().Changed("position") {
 				req.Position = &position
 			}
-			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+			return runStructureCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
 				res, err := writer(deps).PlaceFromTank(ctx, req)
-				return reportWrite(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
+				return reportWrite(ctx, treeKind, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
 			})
 		},
 	}
@@ -357,9 +246,9 @@ func newTreeDropFromTankCmd(resolve flagResolver, open depsOpener, writer writer
 			}
 			req := networkengine.TankDropRequest{TreeID: treeID, UserID: userID,
 				Actor: adminActor(adminID, networkengine.PermissionTreeDropFromTank), Reason: reason}
-			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+			return runStructureCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
 				res, err := writer(deps).DropFromTank(ctx, req)
-				return reportWrite(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
+				return reportWrite(ctx, treeKind, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
 			})
 		},
 	}
@@ -402,9 +291,9 @@ func newTreeRemoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *
 			req := networkengine.RemoveRequest{TreeID: treeID, UserID: userID,
 				PruningMode: networkengine.PruningMode(pruningMode),
 				Actor:       adminActor(adminID, networkengine.PermissionTreeRemove), Reason: reason}
-			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+			return runStructureCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
 				res, err := writer(deps).Remove(ctx, req)
-				return reportWrite(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
+				return reportWrite(ctx, treeKind, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
 			})
 		},
 	}
@@ -447,9 +336,9 @@ func newTreeMoveCmd(resolve flagResolver, open depsOpener, writer writerFor) *co
 			if cmd.Flags().Changed("position") {
 				req.Position = &position
 			}
-			return runTreeCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
+			return runStructureCommand(cmd, resolve, open, func(ctx context.Context, deps *treeDeps) error {
 				res, err := writer(deps).Move(ctx, req)
-				return reportWrite(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
+				return reportWrite(ctx, treeKind, cmd.OutOrStdout(), cmd.ErrOrStderr(), annotateWrite(res, deps.timeouts), err)
 			})
 		},
 	}

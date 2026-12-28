@@ -318,7 +318,7 @@ func TestTreePlace_ExitsZeroWhenTheInsertCommitsAndReportsAnError(t *testing.T) 
 		Actor: adminActor(testAdmin, networkengine.PermissionTreePlace), Reason: testReason})
 	var stdout, stderr bytes.Buffer
 
-	cliErr := reportWrite(t.Context(), &stdout, &stderr, res, err)
+	cliErr := reportWrite(t.Context(), treeKind, &stdout, &stderr, res, err)
 
 	require.Equal(t, 0, exitCode(cliErr))
 	require.Contains(t, stderr.String(), "committedInsertStore: connection reset")

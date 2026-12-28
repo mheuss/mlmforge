@@ -2053,7 +2053,7 @@ if result.ProjectionErr != nil {
 - Enrollment times are cut to whole seconds before the change is planned.
 - `Reject` clears a last event that can never be applied. It refuses `streamline.created`.
 - Streamline events give no notices.
-- Some errors say to run `mlmforge streamline rebuild-tables`. The stored rows are then missing, differ from the events, or are more than one event behind. UC-NET-060 puts them right.
+- Some errors say to run `mlmforge streamline rebuild-tables`. The stored rows are then missing, differ from the events, or are more than one event behind. UC-NET-060 says how to put them right.
 - `mlmforge streamline` calls the writer from the command line (UC-NET-059).
 - To pay a saved streamline, link a plan structure to it (UC-NET-053).
 - Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-052, UC-NET-053, UC-NET-056, UC-NET-059, UC-NET-060.
@@ -2236,23 +2236,23 @@ mlmforge streamline reject-event --streamline-id "$STREAMLINE" --event-id "$EVEN
 **Added:** Unreleased (MLM-1326)
 **Files:** `cmd/mlmforge/streamlinerebuild.go`, `internal/networkengine/streamline_rebuild.go`, `internal/networkengine/writer_core_rebuild.go`, `internal/networkengine/streamline_store_rebuild.go`, `internal/networkengine/row_differences.go`
 
-**Problem:** A streamline's stored rows can be lost or wrong while its saved events are right. A rollback of migration 000020 drops the rows of every streamline.
+**Problem:** A streamline's stored rows can be lost or wrong while its saved events are right, such as after a rollback of migration 000020.
 
-**Solution:** `mlmforge streamline rebuild-tables` writes one streamline's rows again from all its saved events, under its lock. It checks the new rows against the worker's streamline and prints what differs from the old rows. Then it replaces them, all at once or not at all. `StreamlineWriter.RebuildTables` does the work.
+**Solution:** `mlmforge streamline rebuild-tables` writes one streamline's rows again from all its saved events, under its lock. It checks the new rows against the worker's streamline and prints what differs from the old rows. Then it replaces them, all at once or not at all.
 
 **Usage:**
 ```bash
-mlmforge streamline rebuild-tables --streamline-id "$STREAMLINE" | tee "rebuild-$STREAMLINE.txt"
+mlmforge streamline rebuild-tables --streamline-id "$STREAMLINE" | tee -a "rebuild-$STREAMLINE.txt"
 mlmforge streamline load --streamline-id "$STREAMLINE"
 ```
 
 **Notes:**
-- **Keep the output.** It is the only record of the old rows, and it lists at most 20 for each table. Back up the four tables first when more rows may differ. The command saves no event and records no admin.
+- **Keep the output of every run.** It is the only record of the old rows, and it lists at most 20 for each table. `tee -a` adds to the file, so a second run does not erase the first. Back up the four tables first when more rows may differ. The command saves no event and records no admin.
 - For each table it prints how many rows were missing, extra or different, and up to 20 of those rows as JSON. Extra rows come first, then different ones, then missing ones. The events cannot give the old values of the first two again.
 - Read the differences for people who left and streams that closed yourself. Nothing else checks those rows.
-- It exits 0 when it replaced the rows, and when nothing differed. Stdout says which.
+- It exits 0 when it replaced the rows, and when nothing differed. Stdout says which. In a pipe, the shell reports the exit code of `tee` unless `pipefail` is set.
 - It exits 1 on any failure. When the rebuild itself fails, the error says that no row was changed. A failure before that, such as a bad flag, does not. When the commit returned an error, it says that the outcome is unknown. Run the command again then.
-- It refuses when a change was saved while it ran. Run it again.
+- When it finds that a change was saved while it ran, it refuses. Run it again.
 - It cannot help when the worker refuses a saved event. The error names the event. `reject-event` clears a last event that cannot be applied, when the stored rows are level with the event before it.
 - When the rows are missing or too far behind and the last event is bad, neither command can fix the streamline.
 - `load` can fail to apply the last event because leftover rows are in the way, such as with a duplicate key error. That error names no command. A rebuild puts such rows right too.

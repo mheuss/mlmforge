@@ -104,6 +104,7 @@ func TestPrepareRefund_AcceptsValuesAtTheirLimits(t *testing.T) {
 	moneyOnly, unitsOnly := testRefund("R-1"), testRefund("R-1")
 	moneyOnly.Items = nil
 	unitsOnly.RefundAmount = dec.MustParse("0")
+	unitsOnly.Items[0].Amount, unitsOnly.Items[1].Amount = dec.MustParse("0"), dec.MustParse("0")
 
 	for name, want := range map[string]OrderRefunded{"longest and largest": want, "money and no items": moneyOnly, "units and no money": unitsOnly} {
 		got, err := prepareRefund(want)

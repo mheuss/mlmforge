@@ -1277,7 +1277,7 @@ func TestMigrations_OrdersHoldOnlyTheDesignedColumns(t *testing.T) {
 	if migrationContainer == nil {
 		t.Skip("Postgres container not available")
 	}
-	rows, err := migrationContainer.NewPool(t).Query(context.Background(), `SELECT table_name || '.' || column_name ||
+	rows, err := migrationContainer.NewPool(t).Query(context.Background(), `SELECT table_name || '.' || column_name || ' ' || data_type ||
 			CASE is_nullable WHEN 'YES' THEN ' null' ELSE '' END
 		FROM information_schema.columns
 		WHERE table_schema = 'public' AND table_name IN ('orders', 'order_items')`)
@@ -1285,13 +1285,14 @@ func TestMigrations_OrdersHoldOnlyTheDesignedColumns(t *testing.T) {
 	columns, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{
-		"orders.shop_id", "orders.id", "orders.distributor_id", "orders.customer_id null", "orders.market_id", "orders.order_type",
-		"orders.currency", "orders.total", "orders.completed_at", "orders.saved_at",
-		"order_items.shop_id", "order_items.order_id", "order_items.line_no", "order_items.product_id", "order_items.quantity",
-		"order_items.unit_price", "order_items.unit_cv",
+		"orders.shop_id text", "orders.id text", "orders.distributor_id uuid", "orders.customer_id uuid null",
+		"orders.market_id text", "orders.order_type text", "orders.currency text", "orders.total numeric",
+		"orders.completed_at timestamp with time zone", "orders.saved_at timestamp with time zone",
+		"order_items.shop_id text", "order_items.order_id text", "order_items.line_no integer", "order_items.product_id text",
+		"order_items.quantity integer", "order_items.unit_price numeric", "order_items.unit_cv numeric",
 	}, columns)
 	assert.True(t, sharedRowExists(t, `SELECT 1 FROM information_schema.columns
-		WHERE table_name = 'orders' AND column_name = 'saved_at' AND column_default = $1`, "clock_timestamp()"), "saved_at defaults to clock_timestamp()")
+		WHERE table_schema = 'public' AND table_name = 'orders' AND column_name = 'saved_at' AND column_default = $1`, "clock_timestamp()"), "saved_at defaults to clock_timestamp()")
 }
 
 func TestMigrations_OrdersRefuseBadRows(t *testing.T) {
@@ -1305,6 +1306,7 @@ func TestMigrations_OrdersRefuseBadRows(t *testing.T) {
 		one  = "'11111111-1111-4111-8111-111111111111'"
 		two  = "'22222222-2222-4222-8222-222222222222'"
 		long = "repeat('x', 201)"
+		wide = "repeat('é', 101)" // 101 characters, 202 bytes
 	)
 	_, err := pool.Exec(ctx, seedOrderSQL)
 	require.NoError(t, err)
@@ -1331,17 +1333,17 @@ func TestMigrations_OrdersRefuseBadRows(t *testing.T) {
 		table, column string
 		values        []string
 	}{
-		"orders_shop_id_length":              {"orders", "shop_id", []string{"''", long}},
-		"orders_id_length":                   {"orders", "id", []string{"''", long}},
+		"orders_shop_id_length":              {"orders", "shop_id", []string{"''", long, wide}},
+		"orders_id_length":                   {"orders", "id", []string{"''", long, wide}},
 		"orders_distributor_id_not_zero":     {"orders", "distributor_id", []string{zero}},
 		"orders_customer_id_not_zero":        {"orders", "customer_id", []string{zero}},
 		"orders_customer_is_not_distributor": {"orders", "customer_id", []string{one}},
-		"orders_market_id_length":            {"orders", "market_id", []string{"''", long}},
+		"orders_market_id_length":            {"orders", "market_id", []string{"''", long, wide}},
 		"orders_known_type":                  {"orders", "order_type", []string{"''", "'Store'"}},
 		"orders_total_in_range":              {"orders", "total", badAmounts},
-		"order_items_line_no_positive":       {"order_items", "line_no", []string{"0"}},
-		"order_items_product_id_length":      {"order_items", "product_id", []string{"''", long}},
-		"order_items_quantity_positive":      {"order_items", "quantity", []string{"0"}},
+		"order_items_line_no_positive":       {"order_items", "line_no", []string{"0", "-1"}},
+		"order_items_product_id_length":      {"order_items", "product_id", []string{"''", long, wide}},
+		"order_items_quantity_positive":      {"order_items", "quantity", []string{"0", "-1"}},
 		"order_items_unit_price_in_range":    {"order_items", "unit_price", badAmounts},
 		"order_items_unit_cv_in_range":       {"order_items", "unit_cv", badAmounts},
 	}
@@ -1354,11 +1356,14 @@ func TestMigrations_OrdersRefuseBadRows(t *testing.T) {
 	assert.ErrorContains(t, insert("order_items", map[string]string{"order_id": "'no such order'"}), "violates foreign key constraint")
 	assert.ErrorContains(t, insert("order_items", map[string]string{"shop_id": "'phone'"}), "violates foreign key constraint")
 	assert.ErrorContains(t, insert("orders", map[string]string{"id": "'A-1'"}), `"orders_pkey"`)
+	require.NoError(t, insert("order_items", map[string]string{"line_no": "1000"}))
+	assert.ErrorContains(t, insert("order_items", map[string]string{"line_no": "1000"}), `"order_items_pkey"`)
 
 	for table, rows := range map[string][]map[string]string{
-		"orders": {{}, {"id": "repeat('x', 200)"}, {"shop_id": "repeat('x', 200)"}, {"shop_id": "'phone'", "id": "'A-1'"}, {"customer_id": two}, {"order_type": "'signup'"}, {"order_type": "'autoship'"},
-			{"total": "0"}, {"total": "999999999999999.9999999999"}},
-		"order_items": {{}, {"unit_price": "0", "unit_cv": "0"}, {"unit_price": "999999999999999.9999999999", "unit_cv": "999999999999999.9999999999"}},
+		"orders": {{}, {"id": "repeat('x', 200)"}, {"shop_id": "repeat('x', 200)"}, {"shop_id": "'phone'", "id": "'A-1'"}, {"customer_id": two},
+			{"market_id": "repeat('x', 200)"}, {"order_type": "'signup'"}, {"order_type": "'autoship'"}, {"total": "0"}, {"total": "999999999999999.9999999999"}},
+		"order_items": {{}, {"product_id": "repeat('x', 200)"}, {"quantity": "2147483647"}, {"unit_price": "0", "unit_cv": "0"},
+			{"unit_price": "999999999999999.9999999999", "unit_cv": "999999999999999.9999999999"}},
 	} {
 		for _, row := range rows {
 			assert.NoError(t, insert(table, row), "%s row with %v", table, row)

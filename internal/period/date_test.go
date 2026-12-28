@@ -1,6 +1,7 @@
 package period
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -18,10 +19,11 @@ func TestParseDate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, date(2028, time.February, 29), d)
 	assert.Equal(t, "2028-02-29", d.String())
+	assert.Equal(t, "0026-02-01", date(26, time.February, 1).String())
 
 	for _, text := range []string{"", "2026-02-29", "2026-02-30", "2026-13-01", "2026-2-1", "26-02-01", "2026-02-01T00:00:00Z", " 2026-02-01"} {
 		d, err := ParseDate(text)
-		require.ErrorContains(t, err, "is not a calendar date in the form YYYY-MM-DD", text)
+		require.EqualError(t, err, fmt.Sprintf("%q is not a calendar date in the form YYYY-MM-DD", text))
 		assert.True(t, d.IsZero(), text)
 	}
 }
@@ -54,4 +56,10 @@ func TestDateCompareAndAddDays(t *testing.T) {
 	}
 	assert.Equal(t, date(2028, 2, 29), date(2028, 3, 1).AddDays(-1))
 	assert.Equal(t, date(2027, 1, 1), date(2026, 12, 30).AddDays(2))
+}
+
+func TestUTCDate(t *testing.T) {
+	evening := time.Date(2026, 12, 31, 20, 0, 0, 0, time.FixedZone("", -7*60*60))
+
+	assert.Equal(t, date(2027, 1, 1), utcDate(evening))
 }

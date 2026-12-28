@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Fails when a migration added since <base-rev> is numbered at or below the
 # highest migration at <base-rev>, or when <head-rev> holds two names for one
-# number and direction. MLM-1378 and ADR-022 say why this runs before merge.
+# number and direction.
 #
 # A new migration is a file at head that is not at base. Version numbers do not
 # decide what is new, so a second 000023 under another name is still caught.
-# A renamed old migration counts as new, and fails on purpose.
+# A renamed migration counts as new. It fails unless its new number is above
+# base's highest.
 set -uo pipefail
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then

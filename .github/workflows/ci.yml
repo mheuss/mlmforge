@@ -46,8 +46,9 @@ jobs:
       - name: Migration number check behaves
         run: scripts/check-migration-numbers-test.sh
 
-      # On a pull request HEAD is a merge commit and HEAD^1 is main's tip. On
-      # a push to main, HEAD^1 is main before the merge.
+      # On a pull request HEAD is a merge commit and HEAD^1 is main's tip. On a
+      # push to main after a merge commit or a squash merge, HEAD^1 is main
+      # before the merge.
       - name: New migrations are numbered above main's
         run: scripts/check-migration-numbers.sh HEAD^1
 

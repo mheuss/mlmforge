@@ -417,36 +417,40 @@ func requirePastStartsNeverMove(t *testing.T, seed int64, steps int, set zoneSet
 
 func TestZoneChanges_NeverMoveAStartThatHasPassed(t *testing.T) {
 	for seed := range int64(100) {
-		var zones *period.Zones
-		requirePastStartsNeverMove(t, seed, 40, func(change period.ZoneChange, now time.Time) (*period.Zones, error) {
-			var next *period.Zones
-			var err error
-			if zones == nil {
-				next, err = period.NewZones([]period.ZoneChange{change})
-			} else {
-				next, err = zones.Add(change, now)
-			}
-			if err == nil {
-				zones = next
-			}
-			return next, err
+		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
+			var zones *period.Zones
+			requirePastStartsNeverMove(t, seed, 40, func(change period.ZoneChange, now time.Time) (*period.Zones, error) {
+				var next *period.Zones
+				var err error
+				if zones == nil {
+					next, err = period.NewZones([]period.ZoneChange{change})
+				} else {
+					next, err = zones.Add(change, now)
+				}
+				if err == nil {
+					zones = next
+				}
+				return next, err
+			})
 		})
 	}
 }
 
 func TestTimeZoneStore_NeverMovesAStartThatHasPassed(t *testing.T) {
 	for seed := range int64(4) {
-		s, _ := newZoneStore(t)
-		requirePastStartsNeverMove(t, seed, 30, func(change period.ZoneChange, now time.Time) (*period.Zones, error) {
-			s.now = func() time.Time { return now }
-			result, err := s.Set(t.Context(), TimeZoneRequest{Change: change, Actor: zoneActor, Reason: "property test"})
-			if err != nil {
-				return nil, err
-			}
-			loaded, err := s.Load(t.Context())
-			require.NoError(t, err)
-			require.Equal(t, result.Zones, loaded)
-			return loaded, nil
+		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
+			s, _ := newZoneStore(t)
+			requirePastStartsNeverMove(t, seed, 30, func(change period.ZoneChange, now time.Time) (*period.Zones, error) {
+				s.now = func() time.Time { return now }
+				result, err := s.Set(t.Context(), TimeZoneRequest{Change: change, Actor: zoneActor, Reason: "property test"})
+				if err != nil {
+					return nil, err
+				}
+				loaded, err := s.Load(t.Context())
+				require.NoError(t, err)
+				require.Equal(t, result.Zones, loaded)
+				return loaded, nil
+			})
 		})
 	}
 }

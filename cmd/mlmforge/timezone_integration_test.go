@@ -60,13 +60,13 @@ func TestTimezone_SetReplaceAndShow(t *testing.T) {
 	assert.Equal(t, `set the company's time zone to Asia/Tokyo
 applies from: 2126-03-01
 2126-03-01 begins at 2126-03-01T00:00:00+09:00, which is 2126-02-28T15:00:00Z
-The first period to end on or after 2126-03-01 gets longer or shorter once, by any time difference between the zones.
+The period that includes 2126-02-28 gets longer or shorter once, by any time difference between the zones.
 `, run(timezoneArgs(map[string]string{"zone": "Asia/Tokyo", "from": "2126-03-01"})...))
 	assert.Equal(t, `set the company's time zone to Europe/Paris
 applies from: 2126-02-20
 2126-02-20 begins at 2126-02-20T00:00:00+01:00, which is 2126-02-19T23:00:00Z
 replaced before it applied: Asia/Tokyo from 2126-03-01
-The first period to end on or after 2126-02-20 gets longer or shorter once, by any time difference between the zones.
+The period that includes 2126-02-19 gets longer or shorter once, by any time difference between the zones.
 `, run(timezoneArgs(map[string]string{"zone": "Europe/Paris", "from": "2126-02-20", "admin-id": otherAdmin, "reason": "moved"})...))
 
 	records := timeZones(t, store)

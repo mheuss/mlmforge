@@ -3,8 +3,11 @@ package main
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/mlmforge/mlmforge/internal/period"
+	"github.com/mlmforge/mlmforge/internal/platform"
 	"github.com/mlmforge/mlmforge/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,6 +74,23 @@ func TestTimezoneSet_RefusesABadRequestBeforeTheDatabase(t *testing.T) {
 	require.EqualError(t, err, `required flag(s) "admin-id", "reason", "zone" not set`)
 }
 
+func TestTimeZoneSetText_SaysWhetherTheDateHasBegun(t *testing.T) {
+	date, err := period.ParseDate("2027-03-01")
+	require.NoError(t, err)
+	change := period.ZoneChange{Zone: "Asia/Tokyo", From: date}
+	zones, err := period.NewZones([]period.ZoneChange{{Zone: "America/Denver"}, change})
+	require.NoError(t, err)
+	start := zones.Start(date)
+	for checkedAt, want := range map[time.Time]string{
+		start.Add(-time.Microsecond): "2027-03-01 begins at 2027-03-01T00:00:00+09:00",
+		start:                        "2027-03-01 began at 2027-03-01T00:00:00+09:00",
+	} {
+		text := timeZoneSetText(platform.TimeZoneResult{Record: platform.TimeZoneRecord{Change: change}, Zones: zones, CheckedAt: checkedAt})
+
+		assert.Contains(t, text, want, "checked at %s", checkedAt)
+	}
+}
+
 func TestTimezoneSetHelp_StatesTheLimits(t *testing.T) {
 	stdout, _, err := executeRootCaptured("timezone", "set", "--help")
 	require.NoError(t, err)
@@ -82,6 +102,8 @@ func TestTimezoneSetHelp_StatesTheLimits(t *testing.T) {
 		"The period that is running when the zone changes gets longer or shorter once, by the time difference.",
 		"One installation serves one company, and it has one time zone.",
 		"Rolling back migration 000024 deletes the history, and past periods can then move.",
+		"To cancel it, set the zone that applies on the day before that change, from the date of that change.",
+		"A new change also replaces every other pending change that starts on or after its date.",
 	} {
 		assert.Contains(t, stdout, limit)
 	}

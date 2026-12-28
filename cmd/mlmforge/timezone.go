@@ -49,7 +49,8 @@ func newTimezoneSetCmd(dbURL *string) *cobra.Command {
 			"It must be at least two days after today's date in UTC. " +
 			"The command refuses a date that would begin in the new zone before the day before it begins.\n\n" +
 			"To replace a change that has not applied yet, set another one from the same date or an earlier one. " +
-			"To cancel it, set the zone that applies now, from the date of the change to cancel. " +
+			"To cancel it, set the zone that applies on the day before that change, from the date of that change. " +
+			"A new change also replaces every other pending change that starts on or after its date. " +
 			"Both need that date to be at least two days away.\n\n" +
 			"If the last recorded change already has this zone and date, the command saves nothing and says so.\n\n" +
 			sessionTimeoutsHelp +
@@ -146,17 +147,20 @@ func timeZoneSetText(result platform.TimeZoneResult) string {
 			"Nothing was saved. The admin ID and reason of this command were not recorded.\n", change.Zone, recordedText(result.Record))
 	}
 	fmt.Fprintln(&b, appliesText(change))
-	date, verb := change.From, "begins"
+	date := change.From
 	if date.IsZero() {
-		date, verb = result.Zones.DateOf(result.CheckedAt), "began"
+		date = result.Zones.DateOf(result.CheckedAt)
 	}
-	start := result.Zones.Start(date)
+	start, verb := result.Zones.Start(date), "began"
+	if start.After(result.CheckedAt) {
+		verb = "begins"
+	}
 	fmt.Fprintf(&b, "%s %s at %s, which is %s\n", date, verb, start.Format(time.RFC3339), start.UTC().Format(time.RFC3339))
 	for _, r := range result.Replaced {
 		fmt.Fprintf(&b, "replaced before it applied: %s from %s\n", printable(r.Change.Zone), r.Change.From)
 	}
 	if !change.From.IsZero() {
-		fmt.Fprintf(&b, "The first period to end on or after %s gets longer or shorter once, by any time difference between the zones.\n", change.From)
+		fmt.Fprintf(&b, "The period that includes %s gets longer or shorter once, by any time difference between the zones.\n", change.From.AddDays(-1))
 	}
 	return b.String()
 }

@@ -79,12 +79,12 @@ func mismatchedRefunds() []brokenRefund {
 
 func TestPrepareRefund_ReturnsTheStoredForm(t *testing.T) {
 	want := testRefund("R-1")
-	want.UserID = alice
+	want.UserID, want.Items[0].CVPoints = alice, dec.MustParse("10.1")
 	sent := want
 	sent.UserID, sent.RefundAmount = strings.ToUpper(alice), dec.MustParse("24.990")
 	sent.RefundedAt = want.RefundedAt.Add(999 * time.Nanosecond).In(time.FixedZone("UTC-5", -5*60*60))
 	sent.Items = slices.Clone(want.Items)
-	sent.Items[1].Amount = dec.MustParse("5.00")
+	sent.Items[0].CVPoints, sent.Items[1].Amount = dec.MustParse("10.10"), dec.MustParse("5.00")
 	slices.Reverse(sent.Items)
 	before := slices.Clone(sent.Items)
 
@@ -101,10 +101,16 @@ func TestPrepareRefund_AcceptsValuesAtTheirLimits(t *testing.T) {
 	want.Items[0].Quantity = math.MaxInt32
 	want.Items[1].Quantity = 0
 
-	got, err := prepareRefund(want)
+	moneyOnly, unitsOnly := testRefund("R-1"), testRefund("R-1")
+	moneyOnly.Items = nil
+	unitsOnly.RefundAmount = dec.MustParse("0")
 
-	require.NoError(t, err)
-	assert.Equal(t, want, got)
+	for name, want := range map[string]OrderRefunded{"longest and largest": want, "money and no items": moneyOnly, "units and no money": unitsOnly} {
+		got, err := prepareRefund(want)
+
+		require.NoError(t, err, name)
+		assert.Equal(t, want, got, name)
+	}
 }
 
 func TestPrepareRefund_RefusesARefundThatBreaksARule(t *testing.T) {
@@ -119,19 +125,25 @@ func TestPrepareRefund_RefusesARefundThatBreaksARule(t *testing.T) {
 }
 
 func TestMatchRefund_FillsInTheDistributorAndTheCV(t *testing.T) {
-	sent := testRefund("R-1")
-	sent.RefundedAt = testOrder("A-1").CompletedAt
+	empty, filled := testRefund("R-1"), testRefund("R-1")
+	filled.UserID, filled.Items[0].CVPoints = alice, dec.MustParse("10.1")
+	for name, sent := range map[string]OrderRefunded{"neither is sent": empty, "both are sent": filled} {
+		sent.RefundedAt = testOrder("A-1").CompletedAt
 
-	require.NoError(t, matchRefund(&sent, testOrder("A-1")))
+		require.NoError(t, matchRefund(&sent, testOrder("A-1")), name)
 
-	assert.Equal(t, alice, sent.UserID)
-	assert.Equal(t, []string{"10.1", "0"}, []string{sent.Items[0].CVPoints.String(), sent.Items[1].CVPoints.String()})
+		assert.Equal(t, alice, sent.UserID, name)
+		assert.Equal(t, []string{"10.1", "0"}, []string{sent.Items[0].CVPoints.String(), sent.Items[1].CVPoints.String()}, name)
+	}
 }
 
 func TestMatchRefund_RefusesARefundThatDoesNotFitTheOrder(t *testing.T) {
 	for _, tc := range mismatchedRefunds() {
 		r := testRefund("R-1")
 		tc.change(&r)
-		assert.EqualError(t, matchRefund(&r, testOrder("A-1")), tc.says, tc.name)
+		err := matchRefund(&r, testOrder("A-1"))
+		assert.EqualError(t, err, tc.says, tc.name)
+		var refused *OrderRefusedError
+		assert.ErrorAs(t, err, &refused, tc.name)
 	}
 }

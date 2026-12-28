@@ -543,7 +543,7 @@ mod tests {
         let request = paying(
             &[MEMBER_1],
             serde_json::json!({
-                MEMBER_1: facts(100, true), MEMBER_3: facts(-1, true), MEMBER_2: facts(-2, true)
+                MEMBER_1: facts(100, true), MEMBER_3: facts(-2, true), MEMBER_2: facts(-1, true)
             }),
         );
         assert_eq!(
@@ -551,7 +551,7 @@ mod tests {
             (
                 "CALCULATION_ERROR".to_string(),
                 format!(
-                    "distributors entry for {MEMBER_2} has personal_volume -2; it must not be negative"
+                    "distributors entry for {MEMBER_2} has personal_volume -1; it must not be negative"
                 )
             )
         );

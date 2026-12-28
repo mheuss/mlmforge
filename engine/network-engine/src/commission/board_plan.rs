@@ -463,14 +463,14 @@ mod tests {
             (
                 test_uuid(3),
                 DistributorPrimitives {
-                    personal_volume: d!(-1),
+                    personal_volume: d!(-2),
                     ..eligible()
                 },
             ),
             (
                 test_uuid(2),
                 DistributorPrimitives {
-                    personal_volume: d!(-2),
+                    personal_volume: d!(-1),
                     ..eligible()
                 },
             ),
@@ -486,12 +486,12 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             err,
-            CalculationError::NegativeDistributorVolume(test_uuid(2), d!(-2))
+            CalculationError::NegativeDistributorVolume(test_uuid(2), d!(-1))
         );
         assert_eq!(
             err.to_string(),
             format!(
-                "distributors entry for {} has personal_volume -2; it must not be negative",
+                "distributors entry for {} has personal_volume -1; it must not be negative",
                 test_uuid(2)
             )
         );

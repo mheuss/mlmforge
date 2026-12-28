@@ -34,8 +34,8 @@ func TestStreamlineRebuildTables_BringsBackAStreamlineWhoseMigrationWasRolledBac
 	first, second, third := testUserID(1), testUserID(2), testUserID(3)
 	for _, command := range [][]string{
 		{"create"},
-		{"join", "--user-id", first},
-		{"join", "--user-id", second, "--sponsor-id", first},
+		{"join", "--user-id", first, "--enrolled-at", "2026-09-01T12:30:00Z"},
+		{"join", "--user-id", second, "--sponsor-id", first, "--enrolled-at", "2026-09-02T08:15:00Z"},
 		{"set-allowance", "--user-id", second, "--total", "2"},
 		{"remove", "--user-id", second},
 	} {
@@ -59,7 +59,6 @@ func TestStreamlineRebuildTables_BringsBackAStreamlineWhoseMigrationWasRolledBac
 	migrateTo(t, dsn, 19)
 	up()
 
-	pool.Reset()
 	assert.Equal(t, []string{s.id}, withoutRows())
 	for _, stopped := range []streamlineRun{s.run("join", "--user-id", third, "--sponsor-id", first), s.run("load")} {
 		assert.Equal(t, 1, exitCode(stopped.err))
@@ -69,6 +68,9 @@ func TestStreamlineRebuildTables_BringsBackAStreamlineWhoseMigrationWasRolledBac
 	rebuilt := s.run("rebuild-tables")
 
 	require.NoError(t, rebuilt.err, rebuilt.stderr)
+	for _, lost := range []string{"streamlines: 1", "streamline_streams: 2", "streamline_seats: 3", "streamline_members: 2"} {
+		assert.Contains(t, rebuilt.stdout, lost+" missing, 0 extra, 0 different\n")
+	}
 	assert.Contains(t, rebuilt.stdout, "replaced the stored rows of streamline "+s.id+" with the rows its events through version 5 give\n")
 	assert.Equal(t, before, s.rowText(t))
 	assert.Empty(t, withoutRows())

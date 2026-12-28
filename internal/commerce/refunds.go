@@ -10,6 +10,25 @@ import (
 	"github.com/mlmforge/mlmforge/internal/platform"
 )
 
+// The kinds in a RefundConflictError.
+const (
+	kindRefund     = "refund"
+	kindChargeback = "chargeback"
+)
+
+// RefundConflictError reports a refund or chargeback whose shop and ID are saved
+// with other content.
+type RefundConflictError struct {
+	Kind   string // "refund" or "chargeback"
+	ID     string
+	ShopID string
+	Fields []string // The fields that differ, such as "RefundAmount" or "line 2 Quantity"
+}
+
+func (e *RefundConflictError) Error() string {
+	return fmt.Sprintf("%s %q from shop %q is already saved with other content in: %s", e.Kind, e.ID, e.ShopID, nameFields(e.Fields))
+}
+
 const maxReasonBytes = 1000
 
 // prepareRefund checks what can be checked without the order. It returns the
@@ -167,4 +186,55 @@ func matchOrder(userID *string, currency, timeField string, at time.Time, order 
 		return refuse(timeField, "%s is before the order's payment at %s", at, order.CompletedAt)
 	}
 	return nil
+}
+
+// differingRefundFields names the fields in which a prepared refund differs from
+// the saved one. It compares UserID and CVPoints only when they were sent.
+func differingRefundFields(saved, sent OrderRefunded) []string {
+	var fields []string
+	add := func(differs bool, field string) {
+		if differs {
+			fields = append(fields, field)
+		}
+	}
+	add(saved.OrderID != sent.OrderID, "OrderID")
+	add(sent.UserID != "" && saved.UserID != sent.UserID, "UserID")
+	add(!saved.RefundAmount.Equal(sent.RefundAmount.Decimal), "RefundAmount")
+	add(saved.Currency != sent.Currency, "Currency")
+	if !slices.EqualFunc(saved.Items, sent.Items, func(a, b RefundItem) bool { return a.Line == b.Line }) {
+		add(true, "Items")
+	} else {
+		for i, a := range saved.Items {
+			b, line := sent.Items[i], fmt.Sprintf("line %d ", a.Line)
+			add(a.ProductID != b.ProductID, line+"ProductID")
+			add(a.Quantity != b.Quantity, line+"Quantity")
+			add(!a.Amount.Equal(b.Amount.Decimal), line+"Amount")
+			add(!b.CVPoints.IsZero() && !a.CVPoints.Equal(b.CVPoints.Decimal), line+"CVPoints")
+		}
+	}
+	add(saved.Reason != sent.Reason, "Reason")
+	add(!saved.RefundedAt.Equal(sent.RefundedAt), "RefundedAt")
+	return fields
+}
+
+// differingChargebackFields names the fields in which a prepared chargeback
+// differs from the saved one. It compares UserID only when it was sent.
+func differingChargebackFields(saved, sent OrderChargedBack) []string {
+	var fields []string
+	for _, f := range []struct {
+		differs bool
+		name    string
+	}{
+		{saved.OrderID != sent.OrderID, "OrderID"},
+		{sent.UserID != "" && saved.UserID != sent.UserID, "UserID"},
+		{!saved.ChargebackAmount.Equal(sent.ChargebackAmount.Decimal), "ChargebackAmount"},
+		{saved.Currency != sent.Currency, "Currency"},
+		{saved.DisputeReason != sent.DisputeReason, "DisputeReason"},
+		{!saved.ChargedBackAt.Equal(sent.ChargedBackAt), "ChargedBackAt"},
+	} {
+		if f.differs {
+			fields = append(fields, f.name)
+		}
+	}
+	return fields
 }

@@ -25,6 +25,13 @@ func testRefund(id string) OrderRefunded {
 	}
 }
 
+// withOrderFields returns r with the distributor and the CV filled in.
+func withOrderFields(r OrderRefunded) OrderRefunded {
+	r.UserID, r.Items = alice, slices.Clone(r.Items)
+	r.Items[0].CVPoints = dec.MustParse("10.1")
+	return r
+}
+
 // testChargeback returns a valid chargeback in stored form, with no distributor.
 func testChargeback(id string) OrderChargedBack {
 	return OrderChargedBack{
@@ -208,4 +215,76 @@ func TestPrepareChargeback_RefusesAChargebackThatBreaksARule(t *testing.T) {
 		var refused *OrderRefusedError
 		assert.ErrorAs(t, err, &refused, tc.name)
 	}
+}
+
+// changedRefund is a change to a refund and the fields that then differ.
+type changedRefund struct {
+	name   string
+	change func(r *OrderRefunded)
+	fields []string
+}
+
+func changedRefunds() []changedRefund {
+	return []changedRefund{
+		{"order", func(r *OrderRefunded) { r.OrderID = "A-2" }, []string{"OrderID"}},
+		{"distributor", func(r *OrderRefunded) { r.UserID = bob }, []string{"UserID"}},
+		{"amount", func(r *OrderRefunded) { r.RefundAmount = dec.MustParse("25") }, []string{"RefundAmount"}},
+		{"currency", func(r *OrderRefunded) { r.Currency = "CAD" }, []string{"Currency"}},
+		{"item removed", func(r *OrderRefunded) { r.Items = r.Items[:1] }, []string{"Items"}},
+		{"another line", func(r *OrderRefunded) { r.Items[1].Line = 3 }, []string{"Items"}},
+		{"product", func(r *OrderRefunded) { r.Items[1].ProductID = "p3" }, []string{"line 2 ProductID"}},
+		{"quantity", func(r *OrderRefunded) { r.Items[0].Quantity = 2 }, []string{"line 1 Quantity"}},
+		{"item amount", func(r *OrderRefunded) { r.Items[1].Amount = dec.MustParse("4") }, []string{"line 2 Amount"}},
+		{"CV", func(r *OrderRefunded) { r.Items[0].CVPoints = dec.MustParse("10") }, []string{"line 1 CVPoints"}},
+		{"reason", func(r *OrderRefunded) { r.Reason = "late" }, []string{"Reason"}},
+		{"time", func(r *OrderRefunded) { r.RefundedAt = r.RefundedAt.Add(time.Microsecond) }, []string{"RefundedAt"}},
+		{"two fields", func(r *OrderRefunded) { r.Reason, r.OrderID = "late", "A-2" }, []string{"OrderID", "Reason"}},
+	}
+}
+
+// changedChargeback is a change to a chargeback and the fields that then differ.
+type changedChargeback struct {
+	name   string
+	change func(c *OrderChargedBack)
+	fields []string
+}
+
+func changedChargebacks() []changedChargeback {
+	return []changedChargeback{
+		{"order", func(c *OrderChargedBack) { c.OrderID = "A-2" }, []string{"OrderID"}},
+		{"distributor", func(c *OrderChargedBack) { c.UserID = bob }, []string{"UserID"}},
+		{"amount", func(c *OrderChargedBack) { c.ChargebackAmount = dec.MustParse("1") }, []string{"ChargebackAmount"}},
+		{"currency", func(c *OrderChargedBack) { c.Currency = "CAD" }, []string{"Currency"}},
+		{"reason", func(c *OrderChargedBack) { c.DisputeReason = "duplicate" }, []string{"DisputeReason"}},
+		{"time", func(c *OrderChargedBack) { c.ChargedBackAt = c.ChargedBackAt.Add(time.Microsecond) }, []string{"ChargedBackAt"}},
+		{"two fields", func(c *OrderChargedBack) { c.DisputeReason, c.Currency = "duplicate", "CAD" }, []string{"Currency", "DisputeReason"}},
+	}
+}
+
+func TestDifferingRefundFields_NamesEachFieldInOrder(t *testing.T) {
+	saved := withOrderFields(testRefund("R-1"))
+	for _, tc := range changedRefunds() {
+		sent := testRefund("R-1")
+		tc.change(&sent)
+		assert.Equal(t, tc.fields, differingRefundFields(saved, sent), tc.name)
+	}
+	assert.Empty(t, differingRefundFields(saved, testRefund("R-1")), "sent with no distributor and no CV")
+	assert.Empty(t, differingRefundFields(saved, saved), "sent as it was saved")
+}
+
+func TestDifferingChargebackFields_NamesEachFieldInOrder(t *testing.T) {
+	saved := testChargeback("D-1")
+	saved.UserID = alice
+	for _, tc := range changedChargebacks() {
+		sent := testChargeback("D-1")
+		tc.change(&sent)
+		assert.Equal(t, tc.fields, differingChargebackFields(saved, sent), tc.name)
+	}
+	assert.Empty(t, differingChargebackFields(saved, testChargeback("D-1")), "sent with no distributor")
+	assert.Empty(t, differingChargebackFields(saved, saved), "sent as it was saved")
+}
+
+func TestRefundConflictError_NamesTheRecordAndTheFields(t *testing.T) {
+	assert.EqualError(t, &RefundConflictError{Kind: kindRefund, ID: "R-1", ShopID: "web", Fields: []string{"OrderID", "Reason"}},
+		`refund "R-1" from shop "web" is already saved with other content in: OrderID, Reason`)
 }

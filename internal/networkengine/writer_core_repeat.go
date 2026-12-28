@@ -67,7 +67,7 @@ func (r *repeatCheck) requireSame(saved platform.Event) error {
 func (c *writerCore[S, R]) savedBefore(ctx context.Context, stream string, repeat *repeatCheck) (*platform.Event, error) {
 	saved, err := c.events.ReadEvent(ctx, repeat.eventID)
 	if err != nil {
-		return nil, fmt.Errorf("read event %s, which request %s would have saved; nothing was appended: %w",
+		return nil, fmt.Errorf("read event %s, which request %s would have saved: %w",
 			repeat.eventID, repeat.requestID, err)
 	}
 	if saved == nil {
@@ -77,16 +77,12 @@ func (c *writerCore[S, R]) savedBefore(ctx context.Context, stream string, repea
 	if saved.Stream != stream {
 		return nil, refusedAs(RefusalRequestIDReused, fmt.Errorf("%s, and this request is for stream %s; nothing was appended", seen, stream))
 	}
-	err = repeat.requireSame(*saved)
-	if isRefusal(err) {
+	if err := repeat.requireSame(*saved); err != nil {
 		return nil, err
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%w; nothing was appended", err)
 	}
 	rejection, err := c.rejectionOf(ctx, *saved)
 	if err != nil {
-		return nil, fmt.Errorf("%s, and %w; whether that event was rejected is unknown; nothing was appended", seen, err)
+		return nil, fmt.Errorf("%s, and %w; whether that event was rejected is unknown", seen, err)
 	}
 	if rejection == nil {
 		return saved, nil
@@ -140,7 +136,7 @@ func (c *writerCore[S, R]) requireNotRejected(ctx context.Context, repeat *repea
 		return nil
 	}
 	if projectionErr != nil {
-		return fmt.Errorf("%w; updating the tables for event %s returned: %w", err, saved.ID, projectionErr)
+		return fmt.Errorf("%w; the error before that check was: %w", err, projectionErr)
 	}
 	return err
 }

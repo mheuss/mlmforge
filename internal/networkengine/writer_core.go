@@ -190,8 +190,11 @@ func (c *writerCore[S, R]) write(ctx context.Context, op structureWrite[S]) (res
 	// a request that is already saved.
 	if op.repeat != nil {
 		saved, err := c.savedBefore(ctx, stream, op.repeat)
-		if err != nil {
+		if isRefusal(err) {
 			return result, err
+		}
+		if err != nil {
+			return result, fmt.Errorf("%w; nothing was appended", err)
 		}
 		if saved != nil {
 			err = c.finishRepeat(ctx, op, *saved, &result)

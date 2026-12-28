@@ -1091,7 +1091,7 @@ if res.ProjectionErr != nil {
 
 **Problem:** `EventStore.Append` returns the commit's error. A commit can land while its reply is lost. A caller that treats every error as "not appended" can report a placement that happened as one that did not. This entry narrows that to one case, a read that finds no event.
 
-**Solution:** On an append error that is neither a concurrency conflict nor a validation refusal, the writer reads the version it tried. The read runs on a context detached from the caller's. Its own event there means appended. Another event there means not appended. No event there is treated as not appended. The error states only what the read found. A failed read returns `AppendOutcomeUnknownError`, naming both errors.
+**Solution:** On an append error that is neither a concurrency conflict nor a validation refusal, the writer reads the version it tried. The read runs on a context detached from the caller's. Its own event there means appended. Another event there means not appended at that version. No event there is treated as not appended. The error states only what the read found. A failed read returns `AppendOutcomeUnknownError`, naming both errors.
 
 **Usage:**
 ```go
@@ -2028,7 +2028,7 @@ if result.ProjectionErr != nil {
 - A `ProjectionErr` does not undo the save. The next write or load tries the event again. So does the same request sent again.
 - A repeat does not undo a newer change. Suppose one request sets a total to 4 and a later one sets it to 1. Sending the first request again leaves the total at 1.
 - Use one request ID for one request. The code is `request_id_reused` when the ID already saved something else. That first change stays saved. The code is `request_rejected` when `Reject` cleared the request's event. In both cases this request's change does not stand. Send the request with a new request ID if you still want it.
-- An error can say that the event was saved, but not whether it was rejected. Send the same request again with the same request ID.
+- Some errors say that the event was saved and that whether it was rejected is unknown. Send the same request again with the same request ID.
 - A write can return no error although its event is rejected a moment later. That takes a writer that lost its lock. The same request sent again is refused with `request_rejected`.
 - After any other refusal, the request can be sent again with the same ID. It runs again, unless another try saved it. A write that loses its lock can be refused although another try saved the change. The same request sent again then returns `AlreadySaved`.
 - `Create`, `Join`, `Remove` and `SetAllowance` always refuse a version 5 UUID as a request ID. The `EventID` of a change they saved is one. The code is `invalid_request`, unless the call is refused for something else first, such as `streamline_not_found`.

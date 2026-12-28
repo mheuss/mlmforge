@@ -474,7 +474,7 @@ func TestWriterCore_AFailedReadByIDSavesNothing(t *testing.T) {
 	res, _, err := requestItem(t, env, "b")
 
 	require.ErrorIs(t, err, errStopped)
-	require.ErrorContains(t, err, "read event "+boxRequestEvent+", which request "+boxRequest+" would have saved; nothing was appended")
+	require.EqualError(t, err, "read event "+boxRequestEvent+", which request "+boxRequest+" would have saved: "+errStopped.Error()+"; nothing was appended")
 	assert.Equal(t, WriteResult{Stream: boxStream}, res)
 	assert.Len(t, streamEvents(t, env.events, boxStream), 2)
 }
@@ -559,6 +559,23 @@ func TestWriterCore_ALostReplyAtATakenVersionLooksForTheRequest(t *testing.T) {
 			require.ErrorContains(t, res.ProjectionErr, "was not seen in the store: it was at version 2; this write's append returned: ")
 		})
 	}
+}
+
+func TestWriterCore_ALostReplyWithAFailedLookupDoesNotSayNothingWasAppended(t *testing.T) {
+	env := newBoxEnv()
+	env.fill(t, "a")
+	winner := &boxEnv{events: env.events}
+	env.events = &eventReads{good: 1, EventStore: &failingAppends{EventStore: env.events,
+		answer: func(string) error { return errLostReply },
+		before: func() { winner.save(t, boxChanged, boxPayload{Item: "x"}) }}}
+
+	res, _, err := requestItem(t, env, "b")
+
+	require.ErrorIs(t, err, errLostReply)
+	require.ErrorIs(t, err, errStopped)
+	require.ErrorContains(t, err, "; whether another try of the request was saved and not rejected is unknown")
+	assert.NotContains(t, err.Error(), "nothing was appended")
+	assert.Equal(t, WriteResult{Stream: boxStream}, res)
 }
 
 func TestWriterCore_ALostRaceSaysWhyTheStoreVersionIsNotKnown(t *testing.T) {
@@ -756,7 +773,7 @@ func TestWriterCore_ARejectedWriteAlsoSaysWhyItsProjectionFailed(t *testing.T) {
 
 	requireCode(t, err, RefusalRequestRejected)
 	require.ErrorIs(t, err, errBoxFull)
-	require.ErrorContains(t, err, "; updating the tables for event "+boxRequestEvent+" returned: ")
+	require.ErrorContains(t, err, "; the error before that check was: ")
 	assert.Equal(t, WriteResult{Stream: boxStream}, res)
 }
 

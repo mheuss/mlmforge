@@ -823,7 +823,7 @@ Common patterns used in this codebase.
 
 - **Bounded Context pattern:** Each of the 8 contexts has its own package, schema, and public interface. No direct access to another context's internals.
 - **Context immutability:** Contexts are not directly mutable from outside. All mutations go through the owning context's command interface (ADR-006).
-- **EventStore interface:** Abstract interface for event persistence. Unified store for event sourcing (Network Engine) and domain events (all contexts). JSON envelope with opaque payload, category-ID stream naming, optimistic concurrency. Default implementation is PostgreSQL with pgx v5. Enterprise can swap in EventStoreDB or Kafka (ADR-016).
+- **EventStore interface:** Abstract interface for event persistence. Unified store for event sourcing (Network Engine) and domain events (all contexts). JSON envelope with opaque payload, category-ID stream naming, optimistic concurrency. Default implementation is PostgreSQL with pgx v5. Enterprise can swap in EventStoreDB or Kafka (ADR-016). The 2026-12-28 amendment to ADR-005 names one exception.
 - **Domain events for data flow:** Contexts announce facts about their domain via events. Interested consumers react. Producers don't depend on consumers (ADR-010).
 - **Event delivery:** A context that reacts to saved events registers a `platform.Subscriber`. `mlmforge events deliver` hands it the events in its categories. Each arrives at least once. Order holds within one stream key. An event it cannot handle holds back the later ones with that key (ADR-028).
 - **Configuration-as-data:** Compensation plans, rank definitions, and bonus rules are expressed as YAML/JSON data structures, not code.

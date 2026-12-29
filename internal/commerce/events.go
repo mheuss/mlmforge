@@ -42,33 +42,37 @@ type OrderItem struct {
 
 // OrderRefunded is emitted when a voluntary refund is processed.
 type OrderRefunded struct {
+	RefundID     string // The ID the shop gave the refund. Another shop can use the same one
 	OrderID      string
-	UserID       string
-	RefundAmount dec.Amount
-	Currency     string
-	Items        []RefundItem
-	Reason       string
-	RefundedAt   time.Time
+	ShopID       string       // The shop that sold the order, spelled as on the order
+	UserID       string       // The distributor on the saved order. Empty when the sender doesn't name one
+	RefundAmount dec.Amount   // 0 when units came back and no money was given back
+	Currency     string       // The order's currency
+	Items        []RefundItem // Empty when only money was given back
+	Reason       string       // Free text. Put no personal data in it
+	RefundedAt   time.Time    // When the shop made the refund
 }
 
-// RefundItem is a line item in a refund event.
+// RefundItem is a line of the order in a refund event.
 type RefundItem struct {
+	Line      int // The line's number on the order, counted from 1
 	ProductID string
-	Quantity  int
-	Amount    dec.Amount
-	CVPoints  dec.Amount
+	Quantity  int        // Units refunded. 0 when the buyer kept the product
+	Amount    dec.Amount // For all units of the line
+	CVPoints  dec.Amount // For one unit, from the saved order. 0 when the sender doesn't name it
 }
 
 // OrderChargedBack is emitted when the customer's bank initiates a dispute.
 // Distinct from refund: involuntary, may involve fees, triggers account review.
 type OrderChargedBack struct {
 	OrderID          string
-	UserID           string
-	ChargebackAmount dec.Amount
-	Currency         string
-	DisputeReason    string
-	GatewayDisputeID string
-	ChargedBackAt    time.Time
+	ShopID           string     // The shop that sold the order, spelled as on the order
+	UserID           string     // The distributor on the saved order. Empty when the sender doesn't name one
+	ChargebackAmount dec.Amount // Set by the bank. It can be more than the order's total
+	Currency         string     // The order's currency
+	DisputeReason    string     // Free text. Put no personal data in it
+	GatewayDisputeID string     // The ID the payment gateway gave the dispute. Unique within a shop
+	ChargedBackAt    time.Time  // When the dispute was opened
 }
 
 // AutoshipCreated is emitted when a new autoship subscription is set up.

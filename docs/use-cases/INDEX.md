@@ -11,7 +11,7 @@ Domain files are created when use-cases are first documented for that domain. Em
 | Domain | File | Description |
 |--------|------|-------------|
 | Network Engine | network-engine.md | Tree structures, commission calculations, rank qualification, bonus computation |
-| Commerce | commerce.md | Completed orders and their volume, product catalog, cart, checkout, autoship, fulfillment |
+| Commerce | commerce.md | Completed orders and their volume, refunds and chargebacks, product catalog, cart, checkout, autoship, fulfillment |
 | Financial | financial.md | Payment processing, billing, wallet, accounting |
 | Identity | identity.md | User management, enrollment, authentication, authorization |
 | Engagement | engagement.md | Email campaigns, events, CRM, media management |

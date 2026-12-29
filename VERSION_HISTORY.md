@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Test count:** 2064 (Rust), 3151 (Go)
+**Test count:** 2064 (Rust), 3198 (Go)
 
 ### Added
 - Project research documentation (MLM fundamentals, compensation plans, glossary, competitive landscape, legal/regulatory)
@@ -103,6 +103,7 @@
 - Commerce saves completed orders. `OrderStore.Save` stores an order and its lines once. A shop and its order ID name one order. `Save` refuses a saved order sent with other content. `Volume` totals each distributor's CV and order count between two times. It splits them by who bought and by order type. `OrderCompleted` names the shop and the customer. Decoding refuses its JSON when the shop or an amount is missing, or when it holds an unknown key. Migration 000023 adds two tables. ADR-031 records the design. No command uses `Volume` yet. (MLM-1371, `internal/commerce/orders_postgres.go`)
 - A pay period starts and ends at midnight in the company's time zone. It was midnight UTC. `mlmforge timezone set` sets the zone. `mlmforge timezone show` shows every change to it. A change after the first needs two days' notice and moves no past period. With no zone set, a period's start and end cannot be worked out. `RankDriver` takes calendar dates. Migration 000024 adds `company_time_zones`. ADR-032 records the design. (MLM-1375, `internal/period/zones.go`, `internal/platform/timezone_store.go`, `cmd/mlmforge/timezone.go`)
 - `mlmforge orders load` saves the orders of a file. The file has one JSON order on each line. `docs/order-file.md` describes it. Loading a file again counts no order twice. A bad order is refused. The load goes on. The output lists the first 100 refused orders with their lines and reasons. It counts the orders that were saved, already saved and refused. `--dry-run` checks the file and saves nothing. `Save` returns an `OrderRefusedError` for an order that breaks a rule or that Postgres refuses. `OrderStore` gains `Check` and `HasOrders`. **No real orders may be loaded until MLM-1380 is settled.** (MLM-1372, `cmd/mlmforge/orders.go`)
+- Commerce saves refunds and chargebacks. `RefundStore.SaveRefund` and `SaveChargeback` store each one once. Each points at its order by shop and order ID. A record whose order isn't saved is refused. The refunds of an order can't pass its total or its units. `Refunds` lists both kinds for each distributor between two times. No command saves them. No volume or pay changes. Migration 000025 adds three tables. ADR-033 records the design. (MLM-1373, `internal/commerce/refunds.go`)
 
 ### Changed
 - Doc block accuracy fixes in `error.rs` (panic documentation), `unilevel.rs` (get_node description, downline count terminology)

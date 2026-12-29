@@ -7,7 +7,7 @@
 ## Which orders belong in the file
 
 - Only orders whose payment succeeded. Leave out an order that is unpaid or was canceled before it was paid. Nothing in the file marks one. It would be saved as paid.
-- An order that was paid and refunded later stays in the file as it was. A refund can't be loaded yet. The order counts in full.
+- An order that was paid and refunded later stays in the file as it was. A refund can't be loaded yet. MLM-1385 covers that. The order counts in full.
 
 ## What to get right first
 

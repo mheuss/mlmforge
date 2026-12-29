@@ -56,3 +56,29 @@ type OrderStore interface {
 	// year from 1 to 9999 in UTC.
 	Volume(ctx context.Context, start, end time.Time) ([]DistributorVolume, error)
 }
+
+// RefundStore keeps refunds and chargebacks of saved orders. A shop and the ID it
+// gave a refund name one refund. A shop and a gateway's dispute ID name one
+// chargeback. Neither changes after it is saved.
+type RefundStore interface {
+	// SaveRefund stores a refund and takes the distributor and the CV from the
+	// saved order. When the refund is already saved with the same content, it
+	// changes nothing and says so. When the content differs, the error is a
+	// *RefundConflictError. When the refund is new and its order isn't saved, the
+	// error wraps ErrOrderNotFound. When the refund can't be saved as it is, the
+	// error wraps an *OrderRefusedError. A malformed refund is refused this way
+	// whether or not its ID or its order is saved. So is a new one that brings the
+	// refunds of its order past the order's total, or past the units of a line.
+	SaveRefund(ctx context.Context, refund OrderRefunded) (saved SavedRefund, alreadySaved bool, err error)
+
+	// SaveChargeback stores a chargeback. It answers like SaveRefund, but no limit
+	// applies to it.
+	SaveChargeback(ctx context.Context, chargeback OrderChargedBack) (saved SavedChargeback, alreadySaved bool, err error)
+
+	// Refunds lists what each distributor had refunded and charged back at or
+	// after start and before end. It is a report. It doesn't say in which period
+	// a refund counts for pay. It covers every shop and lists distributors by ID.
+	// Both times are cut to the microsecond first. Each has to be in a year from 1
+	// to 9999 in UTC, and the end has to be after the start.
+	Refunds(ctx context.Context, start, end time.Time) ([]DistributorRefunds, error)
+}

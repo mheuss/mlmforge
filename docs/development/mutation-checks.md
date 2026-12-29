@@ -520,6 +520,21 @@ When you add a key:
 - Mutate the earlier key away and watch that case fail on the twin that
   decides it.
 
+## A sort can pass its test without the ORDER BY
+
+MLM-1373, 2026-12-28.
+
+A query can return rows in the right order with no `ORDER BY`. An index scan or
+a join can happen to give that order. A test of the sort then passes with the
+sort taken out.
+
+`TestPostgresRefunds_ReadsTheItemsByLine` met this. It updates line 1, which
+moves that row behind line 2 in the table. It reads through a pool with index
+scans, bitmap scans, hash joins and merge joins turned off. The rows then come
+back in table order unless the query sorts them.
+
+Take the `ORDER BY` out and watch the test fail.
+
 ## Deleting a tie-break from a stable sort proves nothing
 
 Rust's `sort_by` and `sort_by_key` are stable. A comparator that ends

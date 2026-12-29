@@ -53,9 +53,8 @@ func (s *PostgresStreamlineStore) RebuildRows(ctx context.Context, r StreamlineR
 	if stored[streamlineRow.name], err = streamlineRow.read(ctx, tx, r.StructureID, "FOR UPDATE"); err != nil {
 		return false, err
 	}
-	// Must stay before every other write and the reads below. Whoever else locks
-	// the row waits from here on. The row must not be deleted and inserted, or
-	// they find no row when they go on.
+	// Must stay before every other write and the reads below, so other lockers wait.
+	// Never delete and insert the row: a waiting session would then find none.
 	if _, err := tx.Exec(ctx, startRebuildSQL, r.StructureID, r.Settings.AssignmentMode, r.Settings.EnrollmentStreamChoice,
 		r.Settings.FreezeOnDemotion, r.CreatedAt, r.Version); err != nil {
 		return false, err

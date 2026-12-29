@@ -203,7 +203,7 @@ func loadFailureMessage(kind structureKind, err error) string {
 	return fmt.Sprintf("load failed: %s", err)
 }
 
-// rebuildAdvice returns the advice in err that errors.As would otherwise drop.
+// rebuildAdvice returns the advice err carries, led by a period, or an empty string.
 func rebuildAdvice(err error) string {
 	var advised *networkengine.RebuildAdvisedError
 	if !errors.As(err, &advised) {

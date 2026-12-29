@@ -37,8 +37,7 @@ func (w *StreamlineWriter) RebuildTables(ctx context.Context, structureID string
 	return result, rebuildFailure(streamlineNoun, id.String(), err)
 }
 
-// streamlineRefill stores the rows of one streamline's events. It makes no
-// engine call.
+// streamlineRefill stores the rows of one streamline's events.
 type streamlineRefill struct {
 	streamlineReplay
 	project ProjectSteps

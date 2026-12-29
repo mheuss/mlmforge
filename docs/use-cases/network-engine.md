@@ -2254,7 +2254,8 @@ mlmforge streamline load --streamline-id "$STREAMLINE"
 ```
 
 **Notes:**
-- **Stop when `show` prints a streamline version higher than the one its saved events end at.** Its note gives both versions. With no note, the two are equal. `load` gives them in its error and names no command. When `show` itself fails, run `load`. An error that names `rebuild-tables` means that the rows are not ahead. Saved events may have been lost. A rebuild deletes what is left of those changes. Find out why first.
+- **Stop when `show` prints a streamline version higher than the one its saved events end at.** Its note gives both versions. With no note, the two are equal. `load` gives them in its error and names no command. When `show` itself fails, run `load`. An error that names `rebuild-tables` means that the version in `streamlines` is not ahead. Saved events may have been lost. A rebuild deletes what is left of those changes. Find out why first.
+- **Stop when the backup holds a version higher than the last saved event's.** Check this when `show` says that the stored streamline records no version. Its `streamlines` row is gone then, but rows of the other three tables can be left. Their `opened_version`, `closed_version`, `seated_version`, `joined_version` and `left_version` columns hold versions. After a rollback of migration 000020 no rows are left, and you can skip this.
 - **Back up the four tables before you rebuild. Check that the backup worked.** The command prints the old rows and replaces them in one run. It lists at most 20 for each table. After a rollback of migration 000020 there are no old rows. You can skip this then.
 - **Keep the output of every run.** Check first that the file can be written. The rebuild goes on when `tee` cannot open it. `tee -a` adds to the file. A second run does not erase the first.
 - The command saves no event and records no admin.
@@ -2265,6 +2266,7 @@ mlmforge streamline load --streamline-id "$STREAMLINE"
 - When it finds that a change was saved while it ran, it refuses. Run it again.
 - It cannot help when the worker refuses a saved event. The error names the event. `reject-event` clears a last event that cannot be applied, when the stored rows match the events before it.
 - When the rows are missing, wrong or too far behind and the last event is bad, neither command can fix the streamline. **Do not delete the event.** Keep both errors and give them to a developer.
+- An error can name `reject-event` for a rejection that is already saved. `reject-event` cannot help when the stored version is one below the rejection's. It then reports each time that the rejection was not projected. Run `rebuild-tables` instead. MLM-1377 has how that happens.
 - `load` can fail to apply the last event because leftover rows are in the way. A duplicate key error is one sign of this. That error names no command. A rebuild puts such rows right too.
 - **Run it when the streamline is quiet.** Another change to that streamline waits up to 30 seconds. Then it fails and changes nothing. A long rebuild can take longer than that. On 2026-12-28 a rebuild from empty tables took about 20 seconds for 100,000 joins. It took about 36 seconds when 50,000 of those people had then left.
 - After a rollback of migration 000020, apply it again. ADR-021 in `DEVELOPMENT.md` has a query that lists the streamlines with no rows. Run the command once for each.

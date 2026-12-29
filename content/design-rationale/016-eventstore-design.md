@@ -128,6 +128,8 @@ Each test of behavior both stores share is one body that runs against both. The 
 
 **EventStoreDB or Kafka.** Purpose-built event stores. Adds operational complexity that is not justified at this stage. The `EventStore` interface is the abstraction point. Enterprise deployments can swap in a specialized store without changing any consumer.
 
+Amended 2026-12-28 by MLM-1326: `mlmforge streamline rebuild-tables` needs the events and the streamline tables in one Postgres database. Another event store needs that command changed first.
+
 **Separate streams table.** A `streams` table tracking current version per stream, avoiding `MAX(version)` queries. Adds a second table to maintain atomically. PostgreSQL's `COALESCE(MAX(version), 0)` is efficient with the unique constraint index. The extra table is premature optimization.
 
 **Snapshot support.** Periodic snapshots to avoid replaying the full event history. Deferred until the commission engine is implemented. The interface does not preclude adding snapshots later.

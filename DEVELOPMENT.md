@@ -76,6 +76,8 @@ Significant technical decisions with context and rationale.
 
 **Decision:** PostgreSQL for all contexts. Event store implemented as partitioned tables with JSONB payloads. Enterprise deployments can swap in EventStoreDB or Kafka for the event store via the `EventStore` interface.
 
+Amended 2026-12-28 by MLM-1326: `mlmforge streamline rebuild-tables` needs the events and the streamline tables in one Postgres database. Another event store needs that command changed first.
+
 **Consequences:**
 - Single database technology simplifies operations for small deployments
 - PostgreSQL handles event store patterns well (append-only, partitioned, JSONB)

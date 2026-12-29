@@ -67,7 +67,7 @@ func TestStreamlineRebuild_AChangeSavedDuringItIsKept(t *testing.T) {
 	late := receiveWithin(t, done, 10*time.Second, "the rival's join")
 	requireWritten(t, late.Res, late.Err)
 	again, _ := rival.rebuild(t)
-	assert.Equal(t, RebuildResult{Version: 11}, again, "a second rebuild finds nothing to change")
+	assert.Equal(t, RebuildResult{Version: 11}, again, "the result of a second rebuild")
 	loaded, _ := rival.load(t)
 	assert.Equal(t, LoadResult{TreeID: historyStructure, Nodes: 5}, loaded)
 }

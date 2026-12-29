@@ -95,7 +95,7 @@ Each context below provides its own interfaces. Portals is a pure consumer with 
 | Identity | UserReader, AddressReader, StatusTransition, AuthProvider |
 | Network Engine | TreeNavigator, VolumeRecorder, CommissionResult, CommissionAdmin, StructurePlacer, PlanConfiguration, EngineTransport |
 | Financial | PaymentProcessor, WalletManager, InvoiceProvider |
-| Commerce | ProductCatalog, AutoshipManager, OrderStore |
+| Commerce | ProductCatalog, AutoshipManager, OrderStore, RefundStore |
 | Engagement | MessageSender |
 | Operations | TicketManager, CaseManager, ReportRunner, ContentManager |
 

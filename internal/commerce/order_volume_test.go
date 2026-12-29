@@ -143,6 +143,7 @@ func TestPostgresOrders_VolumeRefusesTimesThatMakeNoRange(t *testing.T) {
 	} {
 		volumes, err := s.Volume(context.Background(), tc.start, tc.end)
 		assert.ErrorContains(t, err, tc.says, name)
+		assert.ErrorContains(t, err, "total volume: the ", name)
 		assert.Nil(t, volumes, name)
 	}
 	_, err := s.Volume(context.Background(), time.Date(1, 1, 1, 0, 0, 0, 1000, time.UTC), time.Date(9999, 12, 31, 23, 59, 59, 999_999_000, time.UTC))
@@ -187,7 +188,7 @@ func TestPostgresOrders_VolumeSendsOneStatementThatCanUseTheIndex(t *testing.T) 
 }
 
 // dropConstraint drops a constraint. When the test ends, it empties the order
-// tables and puts the constraint back.
+// tables and every table that references them. Then it puts the constraint back.
 func dropConstraint(t *testing.T, pool *pgxpool.Pool, table, constraint string) {
 	t.Helper()
 	ctx := context.Background()
@@ -198,7 +199,7 @@ func dropConstraint(t *testing.T, pool *pgxpool.Pool, table, constraint string) 
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		_, err := pool.Exec(ctx, "TRUNCATE orders, order_items")
+		_, err := pool.Exec(ctx, "TRUNCATE orders, order_items CASCADE")
 		assert.NoError(t, err)
 		_, err = pool.Exec(ctx, "ALTER TABLE "+table+" ADD CONSTRAINT "+constraint+" "+definition)
 		assert.NoError(t, err)

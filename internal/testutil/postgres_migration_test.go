@@ -1403,3 +1403,206 @@ func TestPostgresContainer_NewPool_TruncatesCompanyTimeZones(t *testing.T) {
 	require.NoError(t, freshPool.QueryRow(context.Background(), "SELECT count(*) FROM company_time_zones").Scan(&count))
 	assert.Equal(t, 0, count, "company_time_zones rows after NewPool")
 }
+
+const (
+	seedRefundSQL = `INSERT INTO order_refunds (shop_id, id, order_id, amount, currency, reason, refunded_at)
+		VALUES ('web', 'R-1', 'A-1', 10, 'USD', '', now())`
+	seedRefundItemSQL = `INSERT INTO order_refund_items (shop_id, refund_id, order_id, line_no, quantity, amount)
+		VALUES ('web', 'R-1', 'A-1', 1, 1, 10)`
+	seedChargebackSQL = `INSERT INTO order_chargebacks (shop_id, gateway_dispute_id, order_id, amount, currency, reason, charged_back_at)
+		VALUES ('web', 'D-1', 'A-1', 10, 'USD', '', now())`
+)
+
+var refundTables = []string{"order_refunds", "order_refund_items", "order_chargebacks"}
+
+func TestMigrations_OrderRefundsDownUpWithRowsInEveryTable(t *testing.T) {
+	m := migrateShared(t)
+	ctx := context.Background()
+	pool := migrationContainer.NewPool(t)
+	for _, sql := range []string{seedOrderSQL, seedOrderItemSQL, seedRefundSQL, seedRefundItemSQL, seedChargebackSQL} {
+		_, err := pool.Exec(ctx, sql)
+		require.NoError(t, err)
+	}
+	tables := func() []string {
+		rows, err := pool.Query(ctx, `SELECT table_name::text FROM information_schema.tables
+			WHERE table_schema = 'public' AND table_name = ANY($1)`, refundTables)
+		require.NoError(t, err)
+		present, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		require.NoError(t, err)
+		return present
+	}
+
+	require.ElementsMatch(t, refundTables, tables(), "tables present at head")
+	require.NoError(t, m.Migrate(24), "migrate down to version 24 (drops 000025)")
+	require.Empty(t, tables(), "tables present after migrating down to 24")
+	for _, table := range []string{"orders", "order_items"} {
+		assert.True(t, sharedRowExists(t, "SELECT 1 FROM "+table), "found no row in %s after migrating down to 24", table)
+	}
+	require.NoError(t, m.Migrate(25), "migrate back up to version 25")
+	require.ElementsMatch(t, refundTables, tables(), "tables present after migrating up to 25")
+}
+
+func TestPostgresContainer_NewPool_TruncatesOrderRefunds(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	seedPool := migrationContainer.NewPool(t)
+	for _, sql := range []string{seedOrderSQL, seedOrderItemSQL, seedRefundSQL, seedRefundItemSQL, seedChargebackSQL} {
+		_, err := seedPool.Exec(ctx, sql)
+		require.NoError(t, err)
+	}
+
+	freshPool := migrationContainer.NewPool(t)
+
+	for _, table := range refundTables {
+		var count int
+		require.NoError(t, freshPool.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count))
+		assert.Equal(t, 0, count, "%s rows after NewPool", table)
+	}
+}
+
+func TestMigrations_OrderRefundsHoldOnlyTheDesignedColumnsAndIndexes(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := migrationContainer.NewPool(t)
+	list := func(sql string) []string {
+		rows, err := pool.Query(ctx, sql, refundTables)
+		require.NoError(t, err)
+		found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		require.NoError(t, err)
+		return found
+	}
+
+	assert.ElementsMatch(t, []string{
+		"order_refunds.shop_id text", "order_refunds.id text", "order_refunds.order_id text", "order_refunds.amount numeric",
+		"order_refunds.currency text", "order_refunds.reason text", "order_refunds.refunded_at timestamp with time zone",
+		"order_refunds.saved_at timestamp with time zone clock_timestamp()",
+		"order_refund_items.shop_id text", "order_refund_items.refund_id text", "order_refund_items.order_id text",
+		"order_refund_items.line_no integer", "order_refund_items.quantity integer", "order_refund_items.amount numeric",
+		"order_chargebacks.shop_id text", "order_chargebacks.gateway_dispute_id text", "order_chargebacks.order_id text",
+		"order_chargebacks.amount numeric", "order_chargebacks.currency text", "order_chargebacks.reason text",
+		"order_chargebacks.charged_back_at timestamp with time zone", "order_chargebacks.saved_at timestamp with time zone clock_timestamp()",
+	}, list(`SELECT table_name || '.' || column_name || ' ' || data_type || CASE is_nullable WHEN 'YES' THEN ' null' ELSE '' END ||
+			COALESCE(' ' || column_default, '')
+		FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ANY($1)`), "columns")
+	assert.ElementsMatch(t, []string{
+		"order_refunds_pkey unique btree (shop_id, id)",
+		"order_refunds_order_key unique btree (shop_id, order_id, id)",
+		"order_refunds_refunded_at_idx btree (refunded_at)",
+		"order_refund_items_pkey unique btree (shop_id, refund_id, line_no)",
+		"order_refund_items_line_idx btree (shop_id, order_id, line_no)",
+		"order_chargebacks_pkey unique btree (shop_id, gateway_dispute_id)",
+		"order_chargebacks_charged_back_at_idx btree (charged_back_at)",
+	}, list(`SELECT indexname || CASE WHEN indexdef LIKE 'CREATE UNIQUE %' THEN ' unique ' ELSE ' ' END || substring(indexdef FROM 'USING (.*)')
+		FROM pg_indexes WHERE schemaname = 'public' AND tablename = ANY($1)`), "indexes")
+	assert.ElementsMatch(t, []string{
+		"order_refunds_order_fkey FOREIGN KEY (shop_id, order_id) REFERENCES orders(shop_id, id)",
+		"order_refund_items_refund_fkey FOREIGN KEY (shop_id, order_id, refund_id) REFERENCES order_refunds(shop_id, order_id, id)",
+		"order_refund_items_line_fkey FOREIGN KEY (shop_id, order_id, line_no) REFERENCES order_items(shop_id, order_id, line_no)",
+		"order_chargebacks_order_fkey FOREIGN KEY (shop_id, order_id) REFERENCES orders(shop_id, id)",
+	}, list(`SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint
+		WHERE contype = 'f' AND conrelid::regclass::text = ANY($1)`), "foreign keys")
+}
+
+func TestMigrations_OrderRefundsRefuseBadRows(t *testing.T) {
+	if migrationContainer == nil {
+		t.Skip("Postgres container not available")
+	}
+	ctx := context.Background()
+	pool := migrationContainer.NewPool(t)
+	const (
+		long = "repeat('x', 201)"
+		wide = "repeat('é', 101)" // 101 characters, 202 bytes
+	)
+	for _, sql := range []string{
+		seedOrderSQL, seedOrderItemSQL, seedRefundSQL,
+		strings.Replace(seedOrderSQL, "'A-1'", "'A-2'", 1),
+		strings.Replace(strings.Replace(seedOrderItemSQL, "'A-1', 1", "'A-2', 2", 1), "'p1'", "'p2'", 1),
+	} {
+		_, err := pool.Exec(ctx, sql)
+		require.NoError(t, err)
+	}
+	next := 0
+	insert := func(table string, changes map[string]string) error {
+		next++
+		id := fmt.Sprintf("'B-%d'", next)
+		row := map[string]map[string]string{
+			"order_refunds":      {"shop_id": "'web'", "id": id, "order_id": "'A-1'", "amount": "10", "currency": "'USD'", "reason": "''", "refunded_at": "now()"},
+			"order_refund_items": {"shop_id": "'web'", "refund_id": "'R-1'", "order_id": "'A-1'", "line_no": "1", "quantity": "1", "amount": "10"},
+			"order_chargebacks": {"shop_id": "'web'", "gateway_dispute_id": id, "order_id": "'A-1'", "amount": "10", "currency": "'USD'", "reason": "''",
+				"charged_back_at": "now()"},
+		}[table]
+		maps.Copy(row, changes)
+		names := slices.Sorted(maps.Keys(row))
+		values := make([]string, len(names))
+		for i, name := range names {
+			values[i] = row[name]
+		}
+		tx, err := pool.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback(ctx) }()
+		_, err = tx.Exec(ctx, "INSERT INTO "+table+" ("+strings.Join(names, ", ")+") VALUES ("+strings.Join(values, ", ")+")")
+		return err
+	}
+	badAmounts := []string{"-0.01", "1000000000000000", "0.00000000001", "'NaN'", "'Infinity'", "'-Infinity'"}
+	refused := map[string]struct {
+		table, column string
+		values        []string
+	}{
+		"order_refunds_id_length":                  {"order_refunds", "id", []string{"''", long, wide}},
+		"order_refunds_amount_in_range":            {"order_refunds", "amount", badAmounts},
+		"order_refunds_reason_length":              {"order_refunds", "reason", []string{"repeat('x', 1001)", "repeat('é', 501)"}},
+		"order_refund_items_quantity_not_negative": {"order_refund_items", "quantity", []string{"-1"}},
+		"order_refund_items_amount_in_range":       {"order_refund_items", "amount", badAmounts},
+		"order_refund_items_not_empty":             {"order_refund_items", "amount", []string{"0"}},
+		"order_chargebacks_dispute_id_length":      {"order_chargebacks", "gateway_dispute_id", []string{"''", long, wide}},
+		"order_chargebacks_amount_in_range":        {"order_chargebacks", "amount", append([]string{"0"}, badAmounts...)},
+		"order_chargebacks_reason_length":          {"order_chargebacks", "reason", []string{"repeat('x', 1001)", "repeat('é', 501)"}},
+	}
+	for constraint, tc := range refused {
+		for _, value := range tc.values {
+			changes := map[string]string{tc.column: value}
+			if constraint == "order_refund_items_not_empty" {
+				changes["quantity"] = "0"
+			}
+			assert.ErrorContains(t, insert(tc.table, changes), `violates check constraint "`+constraint+`"`, "%s row with %v", tc.table, changes)
+		}
+	}
+	for _, tc := range []struct {
+		table      string
+		changes    map[string]string
+		constraint string
+	}{
+		{"order_refunds", map[string]string{"order_id": "'no such order'"}, "order_refunds_order_fkey"},
+		{"order_refunds", map[string]string{"shop_id": "'phone'"}, "order_refunds_order_fkey"},
+		{"order_refunds", map[string]string{"id": "'R-1'"}, "order_refunds_pkey"},
+		{"order_refund_items", map[string]string{"line_no": "2"}, "order_refund_items_line_fkey"},
+		{"order_refund_items", map[string]string{"refund_id": "'no such refund'"}, "order_refund_items_refund_fkey"},
+		// The line exists, but on another order than the refund's.
+		{"order_refund_items", map[string]string{"order_id": "'A-2'", "line_no": "2"}, "order_refund_items_refund_fkey"},
+		{"order_chargebacks", map[string]string{"order_id": "'no such order'"}, "order_chargebacks_order_fkey"},
+		{"order_chargebacks", map[string]string{"shop_id": "'phone'"}, "order_chargebacks_order_fkey"},
+	} {
+		assert.ErrorContains(t, insert(tc.table, tc.changes), `constraint "`+tc.constraint+`"`, "%s row with %v", tc.table, tc.changes)
+	}
+
+	for table, rows := range map[string][]map[string]string{
+		"order_refunds":      {{}, {"id": "repeat('x', 200)"}, {"amount": "0"}, {"amount": "999999999999999.9999999999"}, {"reason": "repeat('é', 500)"}},
+		"order_refund_items": {{}, {"quantity": "0"}, {"amount": "0"}, {"quantity": "2147483647", "amount": "999999999999999.9999999999"}},
+		"order_chargebacks": {{}, {"gateway_dispute_id": "repeat('x', 200)"}, {"amount": "0.0000000001"}, {"amount": "999999999999999.9999999999"},
+			{"reason": "repeat('é', 500)"}},
+	} {
+		for _, row := range rows {
+			assert.NoError(t, insert(table, row), "%s row with %v", table, row)
+		}
+	}
+
+	rows, err := pool.Query(ctx, `SELECT conname::text FROM pg_constraint WHERE contype = 'c' AND conrelid::regclass::text = ANY($1)`, refundTables)
+	require.NoError(t, err)
+	checks, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	assert.ElementsMatch(t, checks, slices.Collect(maps.Keys(refused)), "the CHECK constraints of the refund tables, and those this test covers")
+}

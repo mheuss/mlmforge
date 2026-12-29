@@ -735,13 +735,13 @@ Michael decided two rules on 2026-12-27. The caller of `Volume` applies them. Th
 **Consequences:**
 - Nothing saves an `OrderCompleted` event yet. ADR-010 still calls for one. This is a delay. MLM-1376 tracks it. `EventStore.Append` opens its own transaction. Saving an order and its event together needs a change there first.
 - An order saved after its period was read is not in the earlier total. `saved_at` records when each order was saved. It is set before the order can be read. An order that a read missed can therefore have an earlier `saved_at` than that read. MLM-592 decides how a period closes.
-- A refunded order counts in full until MLM-1373 and MLM-950 are done.
+- A refunded order counts in full until MLM-950 is done. ADR-033 covers refunds and chargebacks.
 - `mlmforge orders load` saves the orders of a file (MLM-1372). [`docs/order-file.md`](docs/order-file.md) describes the file.
 - **No real orders may be loaded until MLM-1380 is settled.** No command can correct or remove one saved order. No code enforces this limit.
 - Nothing records who ran a load or from which file. MLM-1381 covers that.
 - Nothing defines who issues a customer's UUID. MLM-1383 covers that.
 - Nothing in the code can detect a shop that was renamed or spelled another way. `orders load` marks a shop that had no saved orders, as a hint. It lists the first 20 shops that have an order it did not refuse. After them it lists up to 20 more that had no saved orders. The output says when one of the other shops had no saved orders.
-- Other Go types still name an order by its ID alone. MLM-1373 adds the shop to refunds and chargebacks. MLM-1379 covers the rest.
+- Some Go types still name an order by its ID alone. MLM-1379 covers them.
 - `Save` does not check that the distributor, customer, market or products exist. It does not check that the total matches the lines. An order with the wrong `UserID` gives its volume to that ID.
 - **Rolling back migration 000023 deletes every saved order.**
 
@@ -769,6 +769,39 @@ Michael decided two rules on 2026-12-27. The caller of `Volume` applies them. Th
 - A government can change its clock rules. Newer zone data can then move the computed end of an old period. MLM-592 covers saving the start and end that a run used.
 - `mlmforge timezone` sets the zone and shows its history.
 - **Rolling back migration 000024 deletes the history.** Past periods can then move.
+
+### ADR-033: Refunds and Chargebacks Are Records of Their Own
+
+**Status:** Accepted
+
+**Context:** A refunded order looked the same as one that was kept. Nothing saved a refund or a chargeback (MLM-1373).
+
+**Decision:** Commerce keeps them in `order_refunds`, `order_refund_items` and `order_chargebacks`. Each one points at its order. A refund or a chargeback doesn't change after it is saved. The order never changes.
+
+- A shop and the ID it gave a refund name one refund. A shop and the gateway's dispute ID name one chargeback. The same record saved again changes nothing. Other content under a saved ID is refused.
+- A chargeback names one order. A dispute can cover payments for several orders. Only the order it names shows the chargeback.
+- The distributor and the CV come from the saved order. An order never changes. So they aren't copied. A record whose order isn't saved is refused.
+- An item of a refund names the order's line number and the product on it. One order can sell a product on two lines with different CV.
+- The refunds of one order can't add up to more than its total. Michael decided this on 2026-12-28. A larger amount is usually a script error. Cents sent as dollars is one example. Nothing can correct a saved refund. The refunds also can't return more units of a line than the order has.
+- `SaveRefund` locks the order's row. Two refunds of one order saved at the same time can't both be saved when only one fits the limits.
+- A chargeback has no limit. The bank sets its amount.
+- `RefundStore.Refunds` returns records and no totals. A total would settle a question that MLM-950 holds.
+- Commerce records that an order was refunded or charged back. Financial owns the payment: the refund through the gateway, the dispute case and the fees. The two are not linked yet.
+
+**Consequences:**
+- No volume, rank or pay changes. A refunded order counts in full until MLM-950 is done.
+- **Refunds and chargebacks of one order can together pass the order's total.** MLM-950 has to limit what it takes back.
+- **`RefundStore.Refunds` is a report. It doesn't say in which period a refund counts for pay.** It picks a record by when the refund or chargeback happened. A late one is listed in a period that was already paid.
+- **A refund counts in the period it arrives in. Past periods never move.** Michael ruled this. MLM-950 decides which stored time says when a refund arrived. A search on `saved_at` alone can miss one. A refund that a read missed can have an earlier `saved_at` than that read.
+- A shop that refunds more than the order's total can't save that refund.
+- Nothing loads refunds yet. MLM-1385 covers a file of them.
+- Nothing can correct a saved refund or chargeback. A dispute sent again with a new amount is refused. The first version stays. MLM-1380 covers corrections.
+- The kind of refusal can depend on timing. A record with the wrong currency or distributor is always refused. If its ID is new, it breaks a rule. If a correct record is already saved under that ID, it is a conflict.
+- Saved refunds and chargebacks depend on their order. Their distributor is read from it. So is a refund's CV. The limits are checked only when a refund is saved. Postgres refuses to delete an order that has a refund or a chargeback. If MLM-1380 lets an order be corrected or removed, it has to decide what happens to its refunds and chargebacks.
+- Nothing records that a chargeback was won or withdrawn. MLM-1384 covers that.
+- Nothing saves an event for a refund or a chargeback.
+- The reasons are free text. Code can't tell whether one holds personal data.
+- **Rolling back migration 000025 deletes every saved refund and chargeback.** The orders stay.
 
 ---
 

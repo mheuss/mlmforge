@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `mlmforge timezone set` and `mlmforge timezone show`. They set the company's time zone and show every change to it. A pay period starts and ends at midnight in that zone. It was midnight UTC.
 - `mlmforge orders load` saves completed orders from a file. Loading a file twice counts no order twice. The first 100 refused orders are listed with their lines and reasons. A dry run checks a file and saves nothing. Load no real orders yet. A saved order can't be corrected.
 - `mlmforge streamline` saves and changes streamlines. `create`, `join`, `remove` and `set-allowance` change one. `show` prints its stored rows. `load` checks those rows against its saved events. `reject-event` clears a last event that cannot be applied. `rebuild-tables` writes the stored rows again from the saved events. Run it after a rollback has emptied the tables.
+- Commerce saves refunds and chargebacks in Postgres. Each points at its original order. The order never changes. One sent twice is saved once. The refunds of an order can't add up to more than its total. Commerce can list them for each distributor between two times. No volume or pay changes yet. No command loads refunds or chargebacks.
 
 ### Changed
 - `PairingConfig.weekly_cap` renamed to `cap_per_period`

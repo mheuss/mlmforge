@@ -50,7 +50,8 @@ func nameFields(fields []string) string {
 	return strings.Join(fields, ", ") + more
 }
 
-// OrderRefusedError reports an order, or a part of one, that can't be saved.
+// OrderRefusedError reports an order, a refund or a chargeback, or a part of
+// one, that can't be saved.
 type OrderRefusedError struct {
 	Field   string // Such as "Total" or "line 2 Price". Empty when no field is named
 	Problem string // Follows Field in the error's text
@@ -123,12 +124,8 @@ func prepareOrder(o OrderCompleted) (OrderCompleted, error) {
 		}
 		item.Price, item.CVPoints = storedAmount(item.Price), storedAmount(item.CVPoints)
 	}
-	o.CompletedAt = o.CompletedAt.Truncate(time.Microsecond).UTC()
-	if o.CompletedAt.IsZero() {
-		return OrderCompleted{}, refuse("CompletedAt", "is not set")
-	}
-	if problem := yearProblem(o.CompletedAt); problem != "" {
-		return OrderCompleted{}, refuse("CompletedAt", "%s", problem)
+	if o.CompletedAt, err = storedTime("CompletedAt", o.CompletedAt); err != nil {
+		return OrderCompleted{}, err
 	}
 	return o, nil
 }
@@ -189,6 +186,18 @@ func yearProblem(at time.Time) string {
 		return fmt.Sprintf("is in the year %d in UTC; the year has to be from 1 to 9999", year)
 	}
 	return ""
+}
+
+// storedTime returns at in UTC, cut to the microsecond.
+func storedTime(field string, at time.Time) (time.Time, error) {
+	at = at.Truncate(time.Microsecond).UTC()
+	if at.IsZero() {
+		return time.Time{}, refuse(field, "is not set")
+	}
+	if problem := yearProblem(at); problem != "" {
+		return time.Time{}, refuse(field, "%s", problem)
+	}
+	return at, nil
 }
 
 // storedAmount returns a without trailing zeros after the point.

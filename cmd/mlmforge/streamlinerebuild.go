@@ -22,7 +22,7 @@ func newStreamlineRebuildTablesCmd(resolve flagResolver, open streamlineOpener, 
 			"Extra rows come first, then different ones, then missing ones. The events cannot give the old values of the first two again.\n\n" +
 			"Use it when streamline load says that the stored rows differ from the events, are missing, or are more than one event behind. " +
 			"Do not use it before you know why when the stored rows are ahead of the saved events. Events may have been lost, and this deletes what is left of those changes. " +
-			"Back up the four streamline tables first. Keep the output. It is the only record of the old rows, and it lists at most 20 for each table. " +
+			"Back up the four streamline tables first. Keep the output too. No other command lists what differed, and it shows at most 20 rows for each table. " +
 			"The worker holds only the people and streams there are now, so it cannot check the rows of people who left or streams that closed. Read those differences yourself.\n\n" +
 			"All rows are replaced or none are. The command appends nothing and records no admin. " +
 			"Other changes to the streamline wait while it runs, and fail when they have waited too long. Run it when the streamline is quiet. " +

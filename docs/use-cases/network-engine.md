@@ -2240,12 +2240,15 @@ mlmforge streamline reject-event --streamline-id "$STREAMLINE" --event-id "$EVEN
 
 **Solution:** `mlmforge streamline rebuild-tables` writes one streamline's rows again from all its saved events, under its lock. It checks the new rows against the worker's streamline and prints what differs from the old rows. Then it replaces them, all at once or not at all.
 
-**Usage:**
+**Usage:** Look at the versions and make a backup first.
+```bash
+mlmforge streamline show --streamline-id "$STREAMLINE"
+pg_dump --data-only -t streamlines -t streamline_streams -t streamline_seats -t streamline_members "$DATABASE_URL" > "streamline-rows-$(date +%s).sql"
+```
+
+Go on only when the backup worked and the streamline version is not higher than the one its saved events end at.
 ```bash
 set -o pipefail
-mlmforge streamline show --streamline-id "$STREAMLINE"
-# Stop here when the version is higher than the one the saved events end at.
-pg_dump --data-only -t streamlines -t streamline_streams -t streamline_seats -t streamline_members "$DATABASE_URL" > "streamline-rows-$(date +%s).sql"
 mlmforge streamline rebuild-tables --streamline-id "$STREAMLINE" 2>&1 | tee -a "rebuild-$STREAMLINE.txt"
 mlmforge streamline load --streamline-id "$STREAMLINE"
 ```

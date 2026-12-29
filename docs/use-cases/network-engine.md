@@ -2218,7 +2218,7 @@ mlmforge streamline reject-event --streamline-id "$STREAMLINE" --event-id "$EVEN
 - **Before you run `set-allowance` again, check the person's streams with `show`.** A run that saved no change did not use up its request ID. Running it again can undo a change that was made since. `show --user-id` does not say which streams are frozen.
 - Use one request ID for one join. A join whose sponsor is not in the streamline is refused, and the refusal is saved under that ID. A join on another streamline, or one that names another person or sponsor, can be refused for the same reason with that ID. It then exits 4, and its refusal is not saved. Leave out `--request-id` for a different join.
 - `reject-event` takes no `--request-id`. Run it again with the same `--event-id`. Once a later change is saved, that run is refused.
-- Run `rebuild-tables` when an error names it. `load` cannot put those rows right.
+- Run `rebuild-tables` when an error names it. `load` cannot put those rows right. Follow the steps in UC-NET-060. They start with a backup.
 - `create` reads the three settings from the plan structure's `streams` block. It refuses a structure with no such block. A later edit to the plan file does not change a saved streamline.
 - A person who joins an empty streamline names no `--sponsor-id`. Anyone else has to name a person who is in the streamline.
 - `show` reads the stored rows and the last saved event. It starts no worker and takes no lock.
@@ -2254,7 +2254,7 @@ mlmforge streamline load --streamline-id "$STREAMLINE"
 ```
 
 **Notes:**
-- **Stop when `show` prints a streamline version higher than the one its saved events end at.** Its note gives both versions. `load` gives them in its error and names no command. Saved events may have been lost. A rebuild deletes what is left of those changes. Find out why first.
+- **Stop when `show` prints a streamline version higher than the one its saved events end at.** Its note gives both versions. With no note, the two are equal. `load` gives them in its error and names no command. Saved events may have been lost. A rebuild deletes what is left of those changes. Find out why first.
 - **Back up the four tables before you rebuild, and check that the backup worked.** The command prints the old rows and replaces them in one run, and it lists at most 20 for each table. After a rollback of migration 000020 there are no old rows, so you can skip this.
 - **Keep the output of every run.** Check first that the file can be written, because the rebuild goes on when `tee` cannot open it. `tee -a` adds to the file, so a second run does not erase the first.
 - The command saves no event and records no admin.

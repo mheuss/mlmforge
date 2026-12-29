@@ -128,6 +128,8 @@ Each test of behavior both stores share is one body that runs against both. The 
 
 **EventStoreDB or Kafka.** Purpose-built event stores. Adds operational complexity that is not justified at this stage. The `EventStore` interface is the abstraction point. Enterprise deployments can swap in a specialized store without changing any consumer.
 
+Amended 2026-12-28 by MLM-1326: `mlmforge streamline rebuild-tables` needs the events and the streamline tables in one Postgres database. Another event store needs that command changed first.
+
 **Separate streams table.** A `streams` table tracking current version per stream, avoiding `MAX(version)` queries. Adds a second table to maintain atomically. PostgreSQL's `COALESCE(MAX(version), 0)` is efficient with the unique constraint index. The extra table is premature optimization.
 
 **Snapshot support.** Periodic snapshots to avoid replaying the full event history. Deferred until the commission engine is implemented. The interface does not preclude adding snapshots later.
@@ -139,4 +141,4 @@ Each test of behavior both stores share is one body that runs against both. The 
 - **Event sourcing for tree topology.** Tree mutations are stored as events, and both the adjacency table and the in-memory Rust engine are rebuilt by replaying them. Commission runs, results, and qualification history are not event sourced. They are primary relational data, and `commission_runs` is a mutable row with a `status` and a `superseded_by`. Decision [027](027-provenance-as-primary-data.md) explains why that is deliberate.
 - **Domain event persistence.** `OrderCompleted`, `AutoshipProcessed`, and other cross-context events survive process crashes. Consumers can replay from a position to catch up after failures.
 - **Audit trail.** Every event is immutable and timestamped. The global position provides a total ordering across all streams.
-- **Clean extraction path.** The `EventStore` interface can be backed by PostgreSQL, EventStoreDB, or a message broker. Consumer code does not change.
+- **Clean extraction path.** The `EventStore` interface can be backed by PostgreSQL, EventStoreDB, or a message broker. Consumer code does not change. The 2026-12-28 amendment above names one exception.

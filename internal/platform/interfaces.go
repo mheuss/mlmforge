@@ -49,11 +49,9 @@ type SessionManager interface {
 // Serves two purposes: event sourcing for the Network Engine (commission
 // state rebuilt from event replay) and domain event persistence for all
 // bounded contexts (cross-context communication via ADR-010).
-//
-// The default implementation uses PostgreSQL with JSONB payloads (ADR-005).
-// Enterprise deployments can swap in EventStoreDB or Kafka without code
-// changes — this interface is the abstraction boundary.
 type EventStore interface {
+	StreamReader
+
 	// Append writes one or more events to a stream atomically.
 	// The expectedVersion parameter enforces optimistic concurrency:
 	// if the stream's current version doesn't match, Append returns
@@ -68,16 +66,6 @@ type EventStore interface {
 	// Append checks it is reported first.
 	Append(ctx context.Context, stream string, expectedVersion int64, events []NewEvent) error
 
-	// ReadStream returns events from a single stream, ordered by version,
-	// starting at fromVersion (inclusive). Returns an empty slice if the
-	// stream doesn't exist or has no events at or after fromVersion.
-	// Pass limit=0 to read all matching events.
-	ReadStream(ctx context.Context, stream string, fromVersion int64, limit int64) ([]Event, error)
-
-	// ReadLastEvent returns the highest-versioned event in a stream, or nil when
-	// the stream has no events.
-	ReadLastEvent(ctx context.Context, stream string) (*Event, error)
-
 	// ReadEvent returns the event with an ID, from any stream, or nil when no
 	// event has that ID. An ID that is not a UUID is an error.
 	ReadEvent(ctx context.Context, id string) (*Event, error)
@@ -90,6 +78,19 @@ type EventStore interface {
 	// Use afterPosition=0 to read from the beginning.
 	// Pass limit=0 to read all matching events.
 	ReadCategory(ctx context.Context, category string, afterPosition int64, limit int64) ([]Event, error)
+}
+
+// StreamReader reads the events of one stream at a time.
+type StreamReader interface {
+	// ReadStream returns events from a single stream, ordered by version,
+	// starting at fromVersion (inclusive). Returns an empty slice if the
+	// stream doesn't exist or has no events at or after fromVersion.
+	// Pass limit=0 to read all matching events.
+	ReadStream(ctx context.Context, stream string, fromVersion int64, limit int64) ([]Event, error)
+
+	// ReadLastEvent returns the highest-versioned event in a stream, or nil when
+	// the stream has no events.
+	ReadLastEvent(ctx context.Context, stream string) (*Event, error)
 }
 
 // DeliverySource reads saved events by their global position.

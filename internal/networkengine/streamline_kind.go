@@ -23,6 +23,7 @@ var streamlineFacts = kindFacts{
 	rejectable:     map[string]bool{EventTypeStreamlineChanged: true},
 	refusalToStore: streamlineRefusalToStore,
 	refusalStream:  StreamlineRefusalStreamName,
+	rebuildCommand: "mlmforge streamline rebuild-tables --streamline-id",
 }
 
 // streamlineRefusalToStore returns the refusal err carries when it is one that is stored.

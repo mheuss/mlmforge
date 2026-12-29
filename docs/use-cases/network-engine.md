@@ -63,6 +63,7 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-057: Linking plan structures from the command line](#uc-net-057-linking-plan-structures-from-the-command-line)
 - [UC-NET-058: Paying a board plan from its saved cycles](#uc-net-058-paying-a-board-plan-from-its-saved-cycles)
 - [UC-NET-059: Working on a saved streamline from the command line](#uc-net-059-working-on-a-saved-streamline-from-the-command-line)
+- [UC-NET-060: Rebuilding a streamline's stored rows](#uc-net-060-rebuilding-a-streamlines-stored-rows)
 
 ---
 
@@ -2052,9 +2053,10 @@ if result.ProjectionErr != nil {
 - Enrollment times are cut to whole seconds before the change is planned.
 - `Reject` clears a last event that can never be applied. It refuses `streamline.created`.
 - Streamline events give no notices.
+- Some errors say to run `mlmforge streamline rebuild-tables`. The stored rows are then missing, differ from the events, or are more than one event behind. UC-NET-060 says how to put them right.
 - `mlmforge streamline` calls the writer from the command line (UC-NET-059).
 - To pay a saved streamline, link a plan structure to it (UC-NET-053).
-- Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-052, UC-NET-053, UC-NET-056, UC-NET-059.
+- Related: UC-NET-027, UC-NET-044, UC-NET-051, UC-NET-052, UC-NET-053, UC-NET-056, UC-NET-059, UC-NET-060.
 
 ---
 
@@ -2195,7 +2197,7 @@ return savePay(result) // the caller's own step
 
 **Problem:** An operator needs to create a saved streamline, change it, look at it, and repair one that no longer loads.
 
-**Solution:** `mlmforge streamline` has seven commands. `create`, `join`, `remove` and `set-allowance` change a streamline. `show` prints what is stored. `load` rebuilds the streamline and checks it. It also applies the last saved event when the stored rows are one event behind. When that event is a rejection, it refuses instead and names `reject-event`. `reject-event` clears a last event that cannot be applied.
+**Solution:** `mlmforge streamline` has eight commands. `create`, `join`, `remove` and `set-allowance` change a streamline. `show` prints what is stored. `load` rebuilds the streamline and checks it. It also applies the last saved event when the stored rows are one event behind. When that event is a rejection, it refuses instead and names `reject-event`. `reject-event` clears a last event that cannot be applied. `rebuild-tables` replaces the stored rows (UC-NET-060).
 
 **Usage:**
 ```bash
@@ -2216,6 +2218,7 @@ mlmforge streamline reject-event --streamline-id "$STREAMLINE" --event-id "$EVEN
 - **Before you run `set-allowance` again, check the person's streams with `show`.** A run that saved no change did not use up its request ID. Running it again can undo a change that was made since. `show --user-id` does not say which streams are frozen.
 - Use one request ID for one join. A join whose sponsor is not in the streamline is refused, and the refusal is saved under that ID. A join on another streamline, or one that names another person or sponsor, can be refused for the same reason with that ID. It then exits 4, and its refusal is not saved. Leave out `--request-id` for a different join.
 - `reject-event` takes no `--request-id`. Run it again with the same `--event-id`. Once a later change is saved, that run is refused.
+- Run `rebuild-tables` when an error names it. `load` cannot put those rows right. Follow the steps in UC-NET-060. They start with a backup.
 - `create` reads the three settings from the plan structure's `streams` block. It refuses a structure with no such block. A later edit to the plan file does not change a saved streamline.
 - A person who joins an empty streamline names no `--sponsor-id`. Anyone else has to name a person who is in the streamline.
 - `show` reads the stored rows and the last saved event. It starts no worker and takes no lock.
@@ -2224,4 +2227,48 @@ mlmforge streamline reject-event --streamline-id "$STREAMLINE" --event-id "$EVEN
 - The admin ID is recorded as unverified. Nothing checks who runs the command.
 - To pay the streamline, link a plan structure to it with `mlmforge links create` (UC-NET-057).
 - "An exit code says whether the operation asked for was performed" in `docs/development/cobra-commands.md` has the exit codes.
-- Related: UC-NET-055, UC-NET-057.
+- Related: UC-NET-055, UC-NET-057, UC-NET-060.
+
+---
+
+### UC-NET-060: Rebuilding a streamline's stored rows
+
+**Added:** Unreleased (MLM-1326)
+**Files:** `cmd/mlmforge/streamlinerebuild.go`, `internal/networkengine/streamline_rebuild.go`, `internal/networkengine/writer_core_rebuild.go`, `internal/networkengine/streamline_store_rebuild.go`, `internal/networkengine/row_differences.go`
+
+**Problem:** A streamline's stored rows can be lost or wrong while its saved events are right. A rollback of migration 000020 is one cause.
+
+**Solution:** `mlmforge streamline rebuild-tables` writes one streamline's rows again from all its saved events, under its lock. It checks the new rows against the worker's streamline and prints what differs from the old rows. Then it replaces them, all at once or not at all.
+
+**Usage:** Look at the versions and make a backup first.
+```bash
+mlmforge streamline show --streamline-id "$STREAMLINE"
+pg_dump --data-only -t streamlines -t streamline_streams -t streamline_seats -t streamline_members "$DATABASE_URL" > "streamline-rows-$(date +%s).sql"
+```
+
+Go on only when the backup worked and the streamline version is not higher than the one its saved events end at.
+```bash
+set -o pipefail
+mlmforge streamline rebuild-tables --streamline-id "$STREAMLINE" 2>&1 | tee -a "rebuild-$STREAMLINE.txt"
+mlmforge streamline load --streamline-id "$STREAMLINE"
+```
+
+**Notes:**
+- **Stop when `show` prints a streamline version higher than the one its saved events end at.** Its note gives both versions. With no note, the two are equal. `load` gives them in its error and names no command. When `show` itself fails, run `load`. An error that names `rebuild-tables` means that the version in `streamlines` is not ahead. Saved events may have been lost. A rebuild deletes what is left of those changes. Find out why first.
+- **Stop when the backup holds a version higher than the last saved event's.** Check this when `show` says that the stored streamline records no version. Its `streamlines` row is gone then. Rows of the other three tables can be left. Their `opened_version`, `closed_version`, `seated_version`, `joined_version` and `left_version` columns hold versions. After a rollback of migration 000020 no rows are left. You can skip this then.
+- **Back up the four tables before you rebuild. Check that the backup worked.** The command prints the old rows and replaces them in one run. It lists at most 20 for each table. After a rollback of migration 000020 there are no old rows. You can skip this then.
+- **Keep the output of every run.** Check first that the file can be written. The rebuild goes on when `tee` cannot open it. `tee -a` adds to the file. A second run does not erase the first.
+- The command saves no event and records no admin.
+- For each table it prints how many rows were missing, extra or different. It also prints up to 20 of those rows as JSON. Extra rows come first, then different ones, then missing ones. The events cannot give the old values of the first two again.
+- Read the differences for people who left and streams that closed yourself. Nothing else checks those rows.
+- It exits 0 when it replaced the rows, and when nothing differed. Stdout says which. Without `pipefail`, the shell reports the exit code of `tee`.
+- It exits 1 on any failure. When the rebuild itself fails, the error says that no row was changed. An error from before that does not say so. A bad flag is one example. When the commit returned an error, it says that the outcome is unknown. Run the command again then. When the second run says that nothing differed, the rows match the events. The first run has the list of old rows.
+- When it finds that a change was saved while it ran, it refuses. Run it again.
+- It cannot help when the worker refuses a saved event. The error names the event. `reject-event` clears a last event that cannot be applied, when the stored rows match the events before it.
+- When the rows are missing, wrong or too far behind and the last event is bad, neither command can fix the streamline. **Do not delete the event.** Keep both errors and give them to a developer.
+- An error can name `reject-event` for a rejection that is already saved. `reject-event` cannot help when the stored version is one below the rejection's. It then reports each time that the rejection was not projected. Run `rebuild-tables` instead. MLM-1377 has how that happens.
+- `load` can fail to apply the last event because leftover rows are in the way. A duplicate key error is one sign of this. That error names no command. A rebuild puts such rows right too.
+- **Run it when the streamline is quiet.** Another change to that streamline waits up to 30 seconds. Then it fails and changes nothing. A long rebuild can take longer than that. On 2026-12-28 a rebuild from empty tables took about 20 seconds for 100,000 joins. It took about 36 seconds when 50,000 of those people had then left.
+- After a rollback of migration 000020, apply it again. ADR-021 in `DEVELOPMENT.md` has a query that lists the streamlines with no rows. Run the command once for each.
+- Board plans have no such command. MLM-1364 is the ticket for one.
+- Related: UC-NET-055, UC-NET-059.

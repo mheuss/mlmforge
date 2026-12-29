@@ -290,6 +290,7 @@ func TestStreamlineWriter_ARepeatOnEmptyTables(t *testing.T) {
 		require.NoError(t, err)
 		var missing *ProjectionMissingError
 		require.ErrorAs(t, again.ProjectionErr, &missing)
+		require.ErrorContains(t, again.ProjectionErr, rebuildCommand)
 		assert.Equal(t, first.EventID, again.EventID)
 		assert.Equal(t, int64(1), again.Version)
 		assert.True(t, again.AlreadySaved)

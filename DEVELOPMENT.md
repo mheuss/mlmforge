@@ -76,6 +76,8 @@ Significant technical decisions with context and rationale.
 
 **Decision:** PostgreSQL for all contexts. Event store implemented as partitioned tables with JSONB payloads. Enterprise deployments can swap in EventStoreDB or Kafka for the event store via the `EventStore` interface.
 
+Amended 2026-12-28 by MLM-1326: `mlmforge streamline rebuild-tables` needs the events and the streamline tables in one Postgres database. Another event store needs that command changed first.
+
 **Consequences:**
 - Single database technology simplifies operations for small deployments
 - PostgreSQL handles event store patterns well (append-only, partitioned, JSONB)
@@ -344,11 +346,21 @@ Amended 2026-10-14 by HEU-297: startup no longer bulk-loads the adjacency table.
 
 Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events are the source of truth. The `streamlines`, `streamline_streams`, `streamline_seats` and `streamline_members` tables (migration 000020) and the engine are projections of them. A streamline's writer calls the engine itself. It has no consumer.
 
-**Rolling back migration 000020 makes every changed streamline unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed streamline back. Its writer then refuses to load it, change it or reject its last event.
+**Rolling back migration 000020 makes every changed streamline unusable until its rows are rebuilt. Applying it again creates empty tables.** The rollback keeps the events. The writer of a changed streamline then refuses to load it, change it or reject its last event.
+
+Amended 2026-12-28 by MLM-1326: `mlmforge streamline rebuild-tables` writes one streamline's rows again from its events. After the migration is applied again, run it once for each streamline that has no rows. Read UC-NET-060 in `docs/use-cases/network-engine.md` first. It has the steps and the limits. This query lists those streamlines:
+
+```sql
+SELECT substr(e.stream, 12) AS streamline_id
+  FROM events e
+ WHERE e.stream LIKE 'streamline-%'
+   AND e.version = 1
+   AND NOT EXISTS (SELECT 1 FROM streamlines s WHERE 'streamline-' || s.structure_id = e.stream);
+```
 
 Amended 2026-12-26 by MLM-1235: a board plan is saved the same way. Its events are the source of truth. The engine and five tables are projections of them. The tables are `board_plans`, `boards`, `board_seats`, `board_members` and `board_cycles`. Migration 000021 adds them. A board plan's writer calls the engine itself. It has no consumer.
 
-**Rolling back migration 000021 makes every changed board plan unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed board plan back. Its writer then refuses to load it, change it or reject its last event.
+**Rolling back migration 000021 makes every changed board plan unusable. Applying it again does not fix that.** The rollback keeps the events. Nothing puts the table rows of a changed board plan back. Its writer then refuses to load it, change it or reject its last event. MLM-1364 is the ticket for a rebuild command.
 
 Amended 2026-12-26 by MLM-1346: one ID belongs to one tree, streamline or board plan. The first event of each claims its ID in the `event_claims` table. The claim commits with the event. The database refuses a second claim. So the rule holds even when a writer has lost its lock. A create of another kind that loses answers `structure_id_in_use` and saves nothing. When both creates are the same kind, the second save gets the concurrency error and stores nothing. That has not changed.
 
@@ -811,7 +823,7 @@ Common patterns used in this codebase.
 
 - **Bounded Context pattern:** Each of the 8 contexts has its own package, schema, and public interface. No direct access to another context's internals.
 - **Context immutability:** Contexts are not directly mutable from outside. All mutations go through the owning context's command interface (ADR-006).
-- **EventStore interface:** Abstract interface for event persistence. Unified store for event sourcing (Network Engine) and domain events (all contexts). JSON envelope with opaque payload, category-ID stream naming, optimistic concurrency. Default implementation is PostgreSQL with pgx v5. Enterprise can swap in EventStoreDB or Kafka (ADR-016).
+- **EventStore interface:** Abstract interface for event persistence. Unified store for event sourcing (Network Engine) and domain events (all contexts). JSON envelope with opaque payload, category-ID stream naming, optimistic concurrency. Default implementation is PostgreSQL with pgx v5. Enterprise can swap in EventStoreDB or Kafka (ADR-016). The 2026-12-28 amendment to ADR-005 names one exception.
 - **Domain events for data flow:** Contexts announce facts about their domain via events. Interested consumers react. Producers don't depend on consumers (ADR-010).
 - **Event delivery:** A context that reacts to saved events registers a `platform.Subscriber`. `mlmforge events deliver` hands it the events in its categories. Each arrives at least once. Order holds within one stream key. An event it cannot handle holds back the later ones with that key (ADR-028).
 - **Configuration-as-data:** Compensation plans, rank definitions, and bonus rules are expressed as YAML/JSON data structures, not code.

@@ -105,6 +105,39 @@ func (e *streamlineEnv) load(t *testing.T) (LoadResult, *StreamlineState) {
 	return res, requireStreamline(t, w.engine)
 }
 
+// rowText returns every row of the streamline tables as text, by table.
+func (e *streamlineEnv) rowText(t *testing.T) map[string]string {
+	t.Helper()
+	rows := map[string]string{}
+	for _, table := range []string{"streamlines", "streamline_streams", "streamline_seats", "streamline_members"} {
+		var text string
+		require.NoError(t, e.pool.QueryRow(context.Background(),
+			`SELECT coalesce(string_agg(r::text, E'\n' ORDER BY r::text), '') FROM `+table+` r`).Scan(&text))
+		rows[table] = text
+	}
+	return rows
+}
+
+// noReport fails the test when a rebuild reports differences.
+func noReport(t *testing.T) func([]TableDifferences) error {
+	return func(tables []TableDifferences) error {
+		t.Errorf("the rebuild reported %+v", tables)
+		return nil
+	}
+}
+
+// rebuild rebuilds the streamline's rows, and returns how each table differed.
+func (e *streamlineEnv) rebuild(t *testing.T) (RebuildResult, []TableDifferences) {
+	t.Helper()
+	var differences []TableDifferences
+	res, err := e.writer(t).RebuildTables(context.Background(), historyStructure, func(tables []TableDifferences) error {
+		differences = tables
+		return nil
+	})
+	require.NoError(t, errors.Join(err, res.ReleaseErr))
+	return res, differences
+}
+
 // takeSnapshot stores a snapshot of the streamline as it is now.
 func (e *streamlineEnv) takeSnapshot(t *testing.T) {
 	t.Helper()

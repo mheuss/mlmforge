@@ -56,6 +56,9 @@ type kindFacts struct {
 	refusalToStore func(err error) (refusal storedRefusal, ok bool)
 	// refusalStream names the stream a structure's refusals are stored on.
 	refusalStream func(id string) string
+	// rebuildCommand is the command that rebuilds a structure's stored rows, up
+	// to the structure's ID. It is empty for a kind that has none.
+	rebuildCommand string
 }
 
 // storedRefusal is what a stored refusal says about why a write was refused.
@@ -370,29 +373,44 @@ func (c *writerCore[S, R]) prepare(ctx context.Context, id string, shape S) (pre
 	stream := noun.stream(id)
 	loaded, found, rows, err := c.kind.storedRows(ctx, id)
 	if err != nil {
-		return prep, &storeReadError{
+		readErr := &storeReadError{
 			what: fmt.Sprintf("read the projected version and active rows of %s %s; nothing was appended", noun, id), err: err,
 		}
-	}
-	if buildErr := c.build(ctx, id, shape, loaded, rows, &prep); buildErr != nil {
-		// Read only to name a stream the store cannot be brought level with. A
-		// failed read leaves the build error as the report.
-		if last, readErr := c.events.ReadLastEvent(ctx, stream); readErr == nil {
-			if err := c.checkStream(ctx, id, last, loaded, found, buildErr); err != nil {
-				return prep, err
+		var wrong *storedRowsError
+		if errors.As(err, &wrong) {
+			// loaded is not usable after an error, so the version is read again.
+			if loaded, found, err = c.versions.ProjectedVersion(ctx, id); err == nil {
+				return prep, c.failedBuild(ctx, id, loaded, found, readErr)
 			}
 		}
-		return prep, buildErr
+		return prep, readErr
+	}
+	if buildErr := c.build(ctx, id, shape, loaded, rows, &prep); buildErr != nil {
+		return prep, c.failedBuild(ctx, id, loaded, found, buildErr)
 	}
 	last, err := c.events.ReadLastEvent(ctx, stream)
 	if err != nil {
 		return prep, fmt.Errorf("read the last event of stream %s; nothing was appended: %w", stream, err)
 	}
 	if err := c.checkStream(ctx, id, last, loaded, found, nil); err != nil {
-		return prep, err
+		return prep, c.adviseRebuild(id, err)
 	}
 	prep.loaded, prep.found, prep.last, prep.nodes = loaded, found, last, c.kind.size(rows)
 	return prep, nil
+}
+
+// failedBuild returns the report of wrong stored rows or a failed build.
+func (c *writerCore[S, R]) failedBuild(ctx context.Context, id string, loaded int64, found bool, buildErr error) error {
+	last, err := c.events.ReadLastEvent(ctx, c.kind.facts().noun.stream(id))
+	if err != nil {
+		// Without the last event, rows ahead of the stream look like any wrong
+		// rows, so the report names no rebuild.
+		return buildErr
+	}
+	if err := c.checkStream(ctx, id, last, loaded, found, buildErr); err != nil {
+		return c.adviseRebuild(id, err)
+	}
+	return c.adviseRebuild(id, buildErr)
 }
 
 // checkStream refuses a stream whose last event the store cannot be brought

@@ -177,7 +177,8 @@ type streamlineCase struct {
 	line     measuredLine
 	later    int            // how many events follow the snapshot
 	noSnap   bool           // replay every event
-	request  historyRequest // the write to time; a load when it names no operation
+	rebuild  bool           // empty the tables, then time their rebuild
+	request  historyRequest // the write to time; without one, a load, unless rebuild is set
 	expected int            // how many people the streamline then has
 }
 
@@ -196,6 +197,8 @@ func streamlineCases(n int) []streamlineCase {
 		{name: "rebuild from a snapshot and later removals", limit: 10 * time.Second, line: topped, later: later, expected: n - later},
 		{name: "replay every join", limit: time.Minute, line: line, noSnap: true, expected: n},
 		{name: "replay the square case", limit: time.Minute, line: square, noSnap: true, expected: n - n/2},
+		{name: "rebuild the tables", line: line, noSnap: true, rebuild: true, expected: n},
+		{name: "rebuild the tables after removals", line: square, noSnap: true, rebuild: true, expected: n - n/2},
 	}
 }
 
@@ -205,7 +208,7 @@ type measured struct {
 	stored              bool // whether the command stored a snapshot
 }
 
-// run seeds the case, times its command in a fresh worker, and then times the
+// run prepares the case, times its command in a fresh worker, and then times the
 // comparison that command made on its own.
 func (c streamlineCase) run(t *testing.T, worker string) measured {
 	t.Helper()
@@ -219,16 +222,32 @@ func (c streamlineCase) run(t *testing.T, worker string) measured {
 		snapshotAt = 0
 	}
 	c.line.seed(t, env, snapshotAt)
+	if c.rebuild {
+		env.emptyTables(t)
+	}
 
 	var command time.Duration
 	start := time.Now()
 	w := env.writer(t)
-	if c.request.op == "" {
+	switch {
+	case c.rebuild:
+		var tables []TableDifferences
+		rebuilt, err := w.RebuildTables(ctx, historyStructure, func(found []TableDifferences) error {
+			tables = found
+			return nil
+		})
+		command = time.Since(start)
+		require.NoError(t, err)
+		require.Equal(t, RebuildResult{Version: c.line.version(), Replaced: true}, rebuilt)
+		people := [3]int{c.line.people, 0, 0}
+		require.Equal(t, map[string][3]int{"streamlines": {1, 0, 0}, "streamline_streams": {1, 0, 0},
+			"streamline_seats": people, "streamline_members": people}, counts(tables))
+	case c.request.op == "":
 		loaded, err := w.Load(ctx, historyStructure)
 		command = time.Since(start)
 		require.NoError(t, err)
 		require.Equal(t, LoadResult{TreeID: historyStructure, Nodes: c.expected}, loaded)
-	} else {
+	default:
 		res, err := ask(w, c.request)
 		command = time.Since(start)
 		requireWritten(t, res, err)
@@ -403,15 +422,6 @@ func TestStreamlineMeasurements_HoldTheHistoryTheySayTheyDo(t *testing.T) {
 
 func TestStreamlineMeasurements_SeedTheRowsTheirEventsWrite(t *testing.T) {
 	ctx := context.Background()
-	rowsOf := func(env *streamlineEnv) map[string]string {
-		rows := map[string]string{}
-		for _, table := range []string{"streamlines", "streamline_streams", "streamline_seats", "streamline_members"} {
-			var text string
-			require.NoError(t, env.pool.QueryRow(ctx, `SELECT coalesce(string_agg(r::text, E'\n' ORDER BY r::text), '') FROM `+table+` r`).Scan(&text))
-			rows[table] = text
-		}
-		return rows
-	}
 	for name, line := range map[string]measuredLine{
 		"a sponsor of many": {people: 12, fan: 5},
 		"people who left":   {people: 12, fan: 1, removed: 5},
@@ -425,12 +435,12 @@ func TestStreamlineMeasurements_SeedTheRowsTheirEventsWrite(t *testing.T) {
 				require.NoError(t, env.events.Append(ctx, stream, v-1, []platform.NewEvent{line.event(t, v)}))
 				require.NoError(t, kind.project(ctx, streamlineSettings(), lastEvent(t, env.events, stream)))
 			}
-			projected := rowsOf(env)
+			projected := env.rowText(t)
 
 			env = newCreatedStreamline(t, streamlineSettings())
 			line.seed(t, env, 0)
 
-			assert.Equal(t, projected, rowsOf(env))
+			assert.Equal(t, projected, env.rowText(t))
 		})
 	}
 }
@@ -453,7 +463,7 @@ func durablePostgres(t *testing.T) {
 	require.Equal(t, []string{"on", "on"}, []string{fsync, commit}, "fsync and synchronous_commit")
 }
 
-// TestMeasureStreamline times joins, removals, loads and engine calls on a long streamline.
+// TestMeasureStreamline times joins, removals, loads, rebuilds and engine calls on a long streamline.
 func TestMeasureStreamline(t *testing.T) {
 	setting := os.Getenv("MLMFORGE_MEASURE_STREAMLINE")
 	if setting == "" {

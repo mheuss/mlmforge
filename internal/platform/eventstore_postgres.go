@@ -47,12 +47,13 @@ var _ DeliverySource = (*PostgresEventStore)(nil)
 // PostgresEventStore is an EventStore backed by PostgreSQL.
 // Events are stored in a single table with JSONB payloads.
 type PostgresEventStore struct {
+	postgresStreamReader
 	pool *pgxpool.Pool
 }
 
 // NewPostgresEventStore creates a PostgreSQL-backed event store.
 func NewPostgresEventStore(pool *pgxpool.Pool) *PostgresEventStore {
-	return &PostgresEventStore{pool: pool}
+	return &PostgresEventStore{postgresStreamReader: postgresStreamReader{db: pool}, pool: pool}
 }
 
 // uniqueViolation is the SQLSTATE of a duplicate value in a unique index.
@@ -193,9 +194,24 @@ func (s *PostgresEventStore) versionConflict(ctx context.Context, stream string,
 	return &ConcurrencyError{Stream: stream, ExpectedVersion: expectedVersion, ActualVersion: actual}
 }
 
+// rowQuerier runs one query.
+type rowQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// postgresStreamReader reads streams through db.
+type postgresStreamReader struct {
+	db rowQuerier
+}
+
+// NewTxStreamReader returns a reader that reads streams inside tx.
+func NewTxStreamReader(tx pgx.Tx) StreamReader {
+	return postgresStreamReader{db: tx}
+}
+
 // ReadStream returns events from a single stream starting at fromVersion.
 // Pass limit=0 to read all matching events.
-func (s *PostgresEventStore) ReadStream(ctx context.Context, stream string, fromVersion int64, limit int64) ([]Event, error) {
+func (r postgresStreamReader) ReadStream(ctx context.Context, stream string, fromVersion int64, limit int64) ([]Event, error) {
 	if err := ValidateStreamName(stream); err != nil {
 		return nil, err
 	}
@@ -209,9 +225,9 @@ func (s *PostgresEventStore) ReadStream(ctx context.Context, stream string, from
 		err  error
 	)
 	if limit > 0 {
-		rows, err = s.pool.Query(ctx, readStreamLimitSQL, stream, fromVersion, limit)
+		rows, err = r.db.Query(ctx, readStreamLimitSQL, stream, fromVersion, limit)
 	} else {
-		rows, err = s.pool.Query(ctx, readStreamSQL, stream, fromVersion)
+		rows, err = r.db.Query(ctx, readStreamSQL, stream, fromVersion)
 	}
 	if err != nil {
 		return nil, err
@@ -222,12 +238,12 @@ func (s *PostgresEventStore) ReadStream(ctx context.Context, stream string, from
 }
 
 // ReadLastEvent returns the stream's last event, or nil for an empty stream.
-func (s *PostgresEventStore) ReadLastEvent(ctx context.Context, stream string) (*Event, error) {
+func (r postgresStreamReader) ReadLastEvent(ctx context.Context, stream string) (*Event, error) {
 	if err := ValidateStreamName(stream); err != nil {
 		return nil, err
 	}
 
-	rows, err := s.pool.Query(ctx, readLastEventSQL, stream)
+	rows, err := r.db.Query(ctx, readLastEventSQL, stream)
 	if err != nil {
 		return nil, err
 	}

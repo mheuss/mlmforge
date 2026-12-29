@@ -60,6 +60,7 @@ type StreamlineRejectRequest struct {
 // at a time.
 type StreamlineWriter struct {
 	*writerCore[StreamlineSettings, *StreamlineRows]
+	store  StreamlineStore
 	engine StreamlineEngine
 	now    func() time.Time
 }
@@ -83,6 +84,7 @@ func NewStreamlineWriter(events platform.EventStore, store StreamlineStore, snap
 			lockWait:  defaultTreeLockWait,
 			kind:      streamlineKind{events: events, store: store, engine: engine},
 		},
+		store:  store,
 		engine: engine,
 		now:    time.Now,
 	}
@@ -281,36 +283,53 @@ func (w *StreamlineWriter) target(ctx context.Context, structureID, userID strin
 // existing parses a requested streamline ID and reads the settings its stream
 // records. It refuses a streamline that has no events.
 func (w *StreamlineWriter) existing(ctx context.Context, structureID string) (uuid.UUID, StreamlineSettings, error) {
-	id, err := nonNilRequestID("structure_id", structureID)
+	id, created, err := w.creation(ctx, structureID)
 	if err != nil {
 		return id, StreamlineSettings{}, err
 	}
-	settings, found, err := readStreamlineSettings(ctx, w.events, id.String())
+	return id, created.settings(), nil
+}
+
+// creation reads the event that created the streamline, and refuses one that
+// has no events.
+func (w *StreamlineWriter) creation(ctx context.Context, structureID string) (uuid.UUID, StreamlineCreatedPayload, error) {
+	id, err := nonNilRequestID("structure_id", structureID)
+	if err != nil {
+		return id, StreamlineCreatedPayload{}, err
+	}
+	created, found, err := readStreamlineCreation(ctx, w.events, id.String())
 	if err == nil && !found {
 		err = refusedAs(RefusalStreamlineNotFound, fmt.Errorf("streamline %s: stream %s has no events", id, StreamlineStreamName(id.String())))
 	}
-	return id, settings, err
+	return id, created, err
 }
 
 // readStreamlineSettings reads the settings version 1 of a streamline's stream
 // records. found is false for an empty stream.
 func readStreamlineSettings(ctx context.Context, events platform.EventStore, id string) (settings StreamlineSettings, found bool, err error) {
-	stream := StreamlineStreamName(id)
-	first, err := events.ReadStream(ctx, stream, 1, 1)
-	if err != nil {
-		return StreamlineSettings{}, false, fmt.Errorf("read version 1 of stream %s: %w", stream, err)
-	}
-	if len(first) == 0 {
-		return StreamlineSettings{}, false, nil
-	}
-	if first[0].Type != EventTypeStreamlineCreated {
-		return StreamlineSettings{}, false, fmt.Errorf("stream %s holds %q at version 1, not %s", stream, first[0].Type, EventTypeStreamlineCreated)
-	}
-	created, err := readStreamlineCreated(first[0])
-	if err != nil {
+	created, found, err := readStreamlineCreation(ctx, events, id)
+	if err != nil || !found {
 		return StreamlineSettings{}, false, err
 	}
 	return created.settings(), true, nil
+}
+
+// readStreamlineCreation reads version 1 of a streamline's stream. found is
+// false for an empty stream.
+func readStreamlineCreation(ctx context.Context, events platform.EventStore, id string) (created StreamlineCreatedPayload, found bool, err error) {
+	stream := StreamlineStreamName(id)
+	first, err := events.ReadStream(ctx, stream, 1, 1)
+	if err != nil {
+		return created, false, fmt.Errorf("read version 1 of stream %s: %w", stream, err)
+	}
+	if len(first) == 0 {
+		return created, false, nil
+	}
+	if first[0].Type != EventTypeStreamlineCreated {
+		return created, false, fmt.Errorf("stream %s holds %q at version 1, not %s", stream, first[0].Type, EventTypeStreamlineCreated)
+	}
+	created, err = readStreamlineCreated(first[0])
+	return created, err == nil, err
 }
 
 // streamlineChange is one request, ready to plan.

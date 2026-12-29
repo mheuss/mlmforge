@@ -30,6 +30,8 @@ type streamlineAnswer struct {
 	write    networkengine.WriteResult
 	load     networkengine.LoadResult
 	reject   networkengine.RejectResult
+	rebuilt  networkengine.RebuildResult
+	tables   []networkengine.TableDifferences // what a rebuild reports; nil for no report
 	err      error
 	timeouts *timeoutRecord
 	asked    []any
@@ -73,6 +75,16 @@ func (a *streamlineAnswer) Reject(_ context.Context, r networkengine.StreamlineR
 	return a.reject, a.err
 }
 
+func (a *streamlineAnswer) RebuildTables(_ context.Context, id string, report func([]networkengine.TableDifferences) error) (networkengine.RebuildResult, error) {
+	a.record(id)
+	if a.tables != nil {
+		if err := report(a.tables); err != nil {
+			return networkengine.RebuildResult{}, err
+		}
+	}
+	return a.rebuilt, a.err
+}
+
 // streamlineRun is what one streamline command printed and returned.
 type streamlineRun struct {
 	stdout, stderr string
@@ -96,17 +108,20 @@ func (a *streamlineAnswer) run(t *testing.T, events platform.EventStore, args ..
 
 // streamlineCommands is a complete command line for each streamline command.
 var streamlineCommands = map[string][]string{
-	"show":          {"--streamline-id", testTreeID(1)},
-	"load":          {"--streamline-id", testTreeID(1)},
-	"create":        {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--plan", streamlinePlan, "--plan-structure-id", planSecondID},
-	"join":          {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2)},
-	"remove":        {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2), "--reason", testReason},
-	"set-allowance": {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2), "--total", "3"},
-	"reject-event":  {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--event-id", testEventID, "--reason", testReason},
+	"show":           {"--streamline-id", testTreeID(1)},
+	"load":           {"--streamline-id", testTreeID(1)},
+	"create":         {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--plan", streamlinePlan, "--plan-structure-id", planSecondID},
+	"join":           {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2)},
+	"remove":         {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2), "--reason", testReason},
+	"set-allowance":  {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--user-id", testUserID(2), "--total", "3"},
+	"reject-event":   {"--streamline-id", testTreeID(1), "--admin-id", testAdmin, "--event-id", testEventID, "--reason", testReason},
+	"rebuild-tables": {"--streamline-id", testTreeID(1)},
 }
 
 // appends reports whether a streamline command appends an event.
-func appends(name string) bool { return name != "show" && name != "load" }
+func appends(name string) bool {
+	return name != "show" && name != "load" && name != "rebuild-tables"
+}
 
 // cutRequestID checks that stderr starts with a request ID, and returns the ID
 // and the rest of stderr.
@@ -191,6 +206,7 @@ type storedStreamline struct {
 	networkengine.StreamlineStore
 	version int64
 	rows    *networkengine.StreamlineRows
+	events  platform.EventStore // what a rebuild refills the rows from
 	err     error
 }
 
@@ -200,6 +216,14 @@ func (s storedStreamline) ProjectedVersion(context.Context, string) (int64, bool
 
 func (s storedStreamline) ProjectedRows(context.Context, string) (int64, *networkengine.StreamlineRows, error) {
 	return s.version, s.rows, s.err
+}
+
+// RebuildRows refills and checks the rows, and stores nothing.
+func (s storedStreamline) RebuildRows(ctx context.Context, r networkengine.StreamlineRebuild) (bool, error) {
+	if err := r.Refill(ctx, s.events, func(context.Context, []networkengine.StreamStep, int64) error { return nil }); err != nil {
+		return false, err
+	}
+	return false, r.Check(s.rows)
 }
 
 // streamlineEventStore holds a streamline stream that starts with a created
@@ -390,6 +414,9 @@ func TestStreamlineLoad_ReportsWhatTheLoadDid(t *testing.T) {
 			"redelivered event e4 at version 4; the streamline has no projection row\n", "", "load failed: no count"},
 		"a failed build": {streamlineAnswer{err: &networkengine.TreeReplayError{TreeID: id, Stage: networkengine.TreeReplayStageCreate, Err: errors.New("no engine")}},
 			"", "", "load stopped at the create stage while building the streamline from its stream: "},
+		"rows a rebuild can fix": {streamlineAnswer{err: &networkengine.RebuildAdvisedError{Advice: "Run the rebuild",
+			Err: &networkengine.TreeReplayError{TreeID: id, Stage: networkengine.TreeReplayStageMembership, Mismatch: "one stream too many"}}},
+			"", "", "; one stream too many. Run the rebuild"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := tc.answer.run(t, nil, "load", "--streamline-id", id)
@@ -418,28 +445,42 @@ func (emptyStreamlineEngine) GetStreamline(context.Context, string) (*networkeng
 	return nil, errors.New("no streamline today")
 }
 
-func TestStreamlineLoad_PrintsTheProgressOfALongReplay(t *testing.T) {
+func TestStreamlineCommands_PrintTheProgressOfALongReplay(t *testing.T) {
 	// The process's first signal registration must happen outside a synctest bubble.
 	_, stop := signal.NotifyContext(t.Context(), os.Interrupt)
 	defer stop()
 
 	id, worker := testTreeID(862), workerStub(t)
-	synctest.Test(t, func(t *testing.T) {
-		rows := &networkengine.StreamlineRows{NextStreamID: 1, Settings: twoStreams().Settings}
-		cmd := newStreamlineCmdWith(func(context.Context, string, string) (*streamlineDeps, error) {
-			return &streamlineDeps{events: slowReadEvents{streamlineEventStore(t, id, 1)}, store: storedStreamline{version: 1, rows: rows},
-				snapshots: networkengine.NewMemorySnapshotStore(), engine: emptyStreamlineEngine{},
-				locker: networkengine.NewMemoryTreeLocker(), release: func() error { return nil }}, nil
-		}, newStreamlineWriter)
-		var stderr bytes.Buffer
-		cmd.SetOut(io.Discard)
-		cmd.SetErr(&stderr)
-		cmd.SilenceErrors = true
-		cmd.SetArgs([]string{"load", "--streamline-id", id, "--db-url", "postgres://x", "--worker", worker})
+	line := " streamline " + id + ": reached version 0, target version 1\n"
+	for command, want := range map[string]string{
+		"load":           "replaying" + line,
+		"rebuild-tables": "replaying" + line + "storing the rows of" + line,
+	} {
+		t.Run(command, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { requireProgress(t, id, worker, command, want) })
+		})
+	}
+}
 
-		err := cmd.ExecuteContext(t.Context())
+// requireProgress runs command on a streamline whose events are slow to read,
+// and requires that stderr is want.
+func requireProgress(t *testing.T, id, worker, command, want string) {
+	t.Helper()
+	rows := &networkengine.StreamlineRows{NextStreamID: 1, Settings: twoStreams().Settings}
+	events := slowReadEvents{streamlineEventStore(t, id, 1)}
+	cmd := newStreamlineCmdWith(func(context.Context, string, string) (*streamlineDeps, error) {
+		return &streamlineDeps{events: events, store: storedStreamline{version: 1, rows: rows, events: events},
+			snapshots: networkengine.NewMemorySnapshotStore(), engine: emptyStreamlineEngine{},
+			locker: networkengine.NewMemoryTreeLocker(), release: func() error { return nil }}, nil
+	}, newStreamlineWriter)
+	var stderr bytes.Buffer
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(&stderr)
+	cmd.SilenceErrors = true
+	cmd.SetArgs([]string{command, "--streamline-id", id, "--db-url", "postgres://x", "--worker", worker})
 
-		require.ErrorContains(t, err, "no streamline today")
-		require.Equal(t, "replaying streamline "+id+": reached version 0, target version 1\n", stderr.String())
-	})
+	err := cmd.ExecuteContext(t.Context())
+
+	require.ErrorContains(t, err, "no streamline today")
+	require.Equal(t, want, stderr.String())
 }

@@ -49,10 +49,6 @@ type SessionManager interface {
 // Serves two purposes: event sourcing for the Network Engine (commission
 // state rebuilt from event replay) and domain event persistence for all
 // bounded contexts (cross-context communication via ADR-010).
-//
-// The default implementation uses PostgreSQL with JSONB payloads (ADR-005).
-// Enterprise deployments can swap in EventStoreDB or Kafka without code
-// changes — this interface is the abstraction boundary.
 type EventStore interface {
 	StreamReader
 

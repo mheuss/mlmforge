@@ -2254,7 +2254,7 @@ mlmforge streamline load --streamline-id "$STREAMLINE"
 ```
 
 **Notes:**
-- **Stop when `show` prints a streamline version higher than the one its saved events end at.** Its note gives both versions. With no note, the two are equal. `load` gives them in its error and names no command. Saved events may have been lost. A rebuild deletes what is left of those changes. Find out why first.
+- **Stop when `show` prints a streamline version higher than the one its saved events end at.** Its note gives both versions. With no note, the two are equal. `load` gives them in its error and names no command. When `show` itself fails, run `load`. An error that names `rebuild-tables` means that the rows are not ahead. Saved events may have been lost. A rebuild deletes what is left of those changes. Find out why first.
 - **Back up the four tables before you rebuild, and check that the backup worked.** The command prints the old rows and replaces them in one run, and it lists at most 20 for each table. After a rollback of migration 000020 there are no old rows, so you can skip this.
 - **Keep the output of every run.** Check first that the file can be written, because the rebuild goes on when `tee` cannot open it. `tee -a` adds to the file, so a second run does not erase the first.
 - The command saves no event and records no admin.

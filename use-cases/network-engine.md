@@ -64,6 +64,8 @@ Use-cases for the Network Engine bounded context.
 - [UC-NET-058: Paying a board plan from its saved cycles](#uc-net-058-paying-a-board-plan-from-its-saved-cycles)
 - [UC-NET-059: Working on a saved streamline from the command line](#uc-net-059-working-on-a-saved-streamline-from-the-command-line)
 - [UC-NET-060: Rebuilding a streamline's stored rows](#uc-net-060-rebuilding-a-streamlines-stored-rows)
+- [UC-NET-061: Separate worker signals from replies](#uc-net-061-separate-worker-signals-from-replies)
+- [UC-NET-062: Limit walk records and steps before decoding a commission result](#uc-net-062-limit-walk-records-and-steps-before-decoding-a-commission-result)
 
 ---
 
@@ -2272,3 +2274,53 @@ mlmforge streamline load --streamline-id "$STREAMLINE"
 - After a rollback of migration 000020, apply it again. ADR-021 in `DEVELOPMENT.md` has a query that lists the streamlines with no rows. Run the command once for each.
 - Board plans have no such command. MLM-1364 is the ticket for one.
 - Related: UC-NET-055, UC-NET-059.
+
+---
+
+### UC-NET-061: Separate worker signals from replies
+
+**Added:** Unreleased
+**Files:** `internal/networkengine/transport_stdio.go`, `internal/networkengine/signal.go`
+
+**Problem:** The worker can write telemetry before a reply on the same stdout pipe. Reading one line per request can give a caller a log event as its result.
+
+**Solution:** Let `StdioTransport.readLoop` own stdout. For each request, `Call` forwards signal frames to the optional handler and keeps reading for the response.
+
+**Usage:**
+```go
+transport, err := networkengine.NewStdioTransport(binary,
+	networkengine.WithSignalHandler(onSignal))
+if err != nil {
+	return err
+}
+defer transport.Close()
+reply, err := transport.Call(ctx, op, params)
+if err != nil {
+	return err
+}
+return consume(reply)
+```
+
+**Notes:** The handler runs synchronously, so keep it short. If cancellation interrupts the wait for a reply, replace the transport. It marks itself closed to keep a late response from reaching the next caller.
+
+---
+
+### UC-NET-062: Limit walk records and steps before decoding a commission result
+
+**Added:** Unreleased
+**Files:** `internal/networkengine/commission_walk_limits.go`, `internal/networkengine/commission_walk_limits_test.go`
+
+**Problem:** A result can exceed the step budget even when each individual commission walk is small.
+
+**Solution:** Decode into `CommissionCalculationResultDTO`. Its `UnmarshalJSON` uses `checkWalkLimits` to count records and total steps across the result before building the full walks.
+
+**Usage:**
+```go
+var result networkengine.CommissionCalculationResultDTO
+if err := json.Unmarshal(reply, &result); err != nil {
+	return fmt.Errorf("decode commission result: %w", err)
+}
+return publish(result)
+```
+
+**Notes:** Discard the result on any error. A failed count can leave an earlier value in a reused destination. The check limits walk counts, so callers still need to consider the size of the raw response.

@@ -6,18 +6,15 @@ Prevent code duplication by documenting existing solutions organized by business
 
 ## Domains
 
-Domain files are created when use-cases are first documented for that domain. Empty domains below are planned but not yet populated.
+| Domain | Problems covered | Primary code |
+|--------|------------------|--------------|
+| [Commerce](commerce.md) | Order imports, duplicate orders, volume, refunds and chargebacks | `internal/commerce/` |
+| [Configuration](configuration.md) | Plan validation, currency precision and replay identity | `internal/config/` |
+| [Network Engine](network-engine.md) | Tree changes, ranks, commissions, worker communication and recovery | `internal/networkengine/`, `engine/network-engine/src/` |
+| [Operations](operations.md) | Tracking people waiting for placement | `internal/operations/` |
+| [Platform](platform.md) | PostgreSQL, event delivery, company time zones and migrations | `internal/platform/` |
 
-| Domain | File | Description |
-|--------|------|-------------|
-| Network Engine | network-engine.md | Tree structures, commission calculations, rank qualification, bonus computation |
-| Commerce | commerce.md | Completed orders and their volume, refunds and chargebacks, product catalog, cart, checkout, autoship, fulfillment |
-| Financial | financial.md | Payment processing, billing, wallet, accounting |
-| Identity | identity.md | User management, enrollment, authentication, authorization |
-| Engagement | engagement.md | Email campaigns, events, CRM, media management |
-| Operations | operations.md | Cases of people waiting for a place in a tree, reporting, customer service, CMS, configuration, i18n |
-| Portals | portals.md | Admin API routes, distributor back office API routes |
-| Platform | platform.md | Runtime, job scheduling, multi-tenant management, company time zone |
+Financial, Identity, Engagement and Portals have no catalog entries yet.
 
 ## How to Use
 

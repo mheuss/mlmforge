@@ -183,7 +183,7 @@ where
 /// entirely, so both routes parse the same JSON.
 ///
 /// See `config/mod.rs` on `StructureConfig` for why the buffer gets used, and
-/// UC-NET-007 in `docs/use-cases/network-engine.md`.
+/// UC-NET-007 in `use-cases/network-engine.md`.
 pub(crate) fn u8_keyed_map<'de, D>(deserializer: D) -> Result<BTreeMap<u8, AuthoredDec>, D::Error>
 where
     D: serde::Deserializer<'de>,

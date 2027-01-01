@@ -348,7 +348,7 @@ Amended 2026-12-25 by MLM-1234: a streamline is saved the same way. Its events a
 
 **Rolling back migration 000020 makes every changed streamline unusable until its rows are rebuilt. Applying it again creates empty tables.** The rollback keeps the events. The writer of a changed streamline then refuses to load it, change it or reject its last event.
 
-Amended 2026-12-28 by MLM-1326: `mlmforge streamline rebuild-tables` writes one streamline's rows again from its events. After the migration is applied again, run it once for each streamline that has no rows. Read UC-NET-060 in `docs/use-cases/network-engine.md` first. It has the steps and the limits. This query lists those streamlines:
+Amended 2026-12-28 by MLM-1326: `mlmforge streamline rebuild-tables` writes one streamline's rows again from its events. After the migration is applied again, run it once for each streamline that has no rows. Read UC-NET-060 in `use-cases/network-engine.md` first. It has the steps and the limits. This query lists those streamlines:
 
 ```sql
 SELECT substr(e.stream, 12) AS streamline_id

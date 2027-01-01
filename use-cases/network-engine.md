@@ -152,7 +152,7 @@ for &(rank_name, ordinal) in &unique_ranks {
 }
 ```
 
-**Notes:** The `breakaway_set` name is a semantic mismatch documented in design-rationale 024. If a third consumer appears (HEU-288 infinity commission mode), extract a shared interface with a cleaner name. The project's three-case abstraction threshold applies. Update: a third consumer arrived in HEU-428 — `walk_multi_tier_overrides` in `commission/stairstep.rs` uses `count_generations_upward` with `|_| true` for boundary detection. The abstraction trigger is technically met but the semantic-mismatch payoff is muted for this consumer (its boundary set IS the breakaway set). Defer the rename until HEU-288 or a future consumer makes the rename pay. The `(rank_name, ordinal)` dedup key relies on rank ordinals being unique across the rank ladder. Go and the engine both refuse a plan whose rank ordinals repeat or do not ascend.
+**Notes:** The `breakaway_set` name is a semantic mismatch documented in design-rationale 024. If a third consumer appears (HEU-288 infinity commission mode), extract a shared interface with a cleaner name. The project's three-case abstraction threshold applies. Update: a third consumer arrived in HEU-428 — `walk_multi_tier_overrides` in `engine/network-engine/src/commission/stairstep.rs` uses `count_generations_upward` with `|_| true` for boundary detection. The abstraction trigger is technically met but the semantic-mismatch payoff is muted for this consumer (its boundary set IS the breakaway set). Defer the rename until HEU-288 or a future consumer makes the rename pay. The `(rank_name, ordinal)` dedup key relies on rank ordinals being unique across the rank ladder. Go and the engine both refuse a plan whose rank ordinals repeat or do not ascend.
 
 ---
 
@@ -236,7 +236,7 @@ result, err := client.EvaluateRanks(ctx, structures, networkengine.EvaluateRanks
 
 **Notes:** The ladder-ascent semantics inside `evaluate_distributor` start at the lowest rank without evaluating it. They then iterate every higher rank in ascending ordinal and pick the highest passing one. A failed rank does NOT short-circuit. Higher ranks may still pass and be selected. This handles ladder gaps where a distributor satisfies rank N+1 but not rank N (e.g., missing a required product unique to N). The plan schema refuses an empty `min_rank` with `schema_violation`. For callers that skip the schema, `validateDistributorCountFields` in `rules.go` refuses it. The engine's `load_plan` refuses it too. That leaves `UnknownMinRank` on an empty `min_rank` as defense in depth.
 
-The worker handler registers tree navigators only for structures that a rank above the lowest names in its `qualification.structures`. A distributor in none of those trees is not evaluated and holds the lowest rank. [Design rationale 026](../../content/design-rationale/026-bottom-up-rank-evaluation.md) covers a distributor in some of them and not others. The network-engine development note "Rank Evaluation: Empty `qualification.structures`" covers what that means for tests.
+The worker handler registers tree navigators only for structures that a rank above the lowest names in its `qualification.structures`. A distributor in none of those trees is not evaluated and holds the lowest rank. [Design rationale 026](../content/design-rationale/026-bottom-up-rank-evaluation.md) covers a distributor in some of them and not others. The network-engine development note "Rank Evaluation: Empty `qualification.structures`" covers what that means for tests.
 
 Every member of those trees must have an entry in `distributors`. `evaluate_ranks` refuses a request that leaves one out. The error names the lowest missing user ID (HEU-965). `structures_above_lowest_rank` gives the set of structures. The worker handler and `evaluate_ranks` both use it.
 
@@ -288,7 +288,7 @@ Both tagging modes reach it:
 | Internal (`#[serde(tag = "type")]`) | Always |
 | Adjacent (`#[serde(tag = "type", content = "config")]`) | Whenever the content key arrives **before** the tag |
 
-Adjacent tagging was originally chosen to dodge this (`config/mod.rs`,
+Adjacent tagging was originally chosen to dodge this (`engine/network-engine/src/config/mod.rs`,
 `StructureConfig`) and it does help, because type-first input skips the buffer.
 It is not a fix. Any sorted-key JSON emitter puts `config` before `type`
 alphabetically, including `serde_json::Value`, and the buffer comes back.
@@ -338,7 +338,7 @@ gap was load-bearing: a `serde_json/preserve_order` dev-feature held key order
 across the whole workspace so the buffer was never hit under `cargo test`. The
 shipped binary never had that feature, so the test build and the shipped build
 disagreed. Eight call sites now carry a helper, the feature is gone, and the
-private copy of the helper that lived in `config/stairstep.rs` was folded into
+private copy of the helper that lived in `engine/network-engine/src/config/stairstep.rs` was folded into
 `serde_helpers.rs`. The `deserialize_with` precedent in
 `engine/network-engine/src/config/bonus.rs` is `null_as_empty`, a different
 serde edge covered by UC-NET-017.
@@ -623,7 +623,7 @@ volume: Vec<VolumeSource>,
 history_window: Vec<String>,
 ```
 
-**Notes:** The reason this is catalogued rather than left in the dev guide: the repo grew **two** independently written copies of this helper before anyone noticed — `deserialize_null_default` in `config/`, then `null_as_default` added to `handlers/board_plan.rs` by HEU-603, which did the identical job. One helper, one name, one place.
+**Notes:** The reason this is catalogued rather than left in the dev guide: the repo grew **two** independently written copies of this helper before anyone noticed — `deserialize_null_default` in `engine/network-engine/src/config/`, then `null_as_default` added to `engine/network-engine-worker/src/handlers/board_plan.rs` by HEU-603, which did the identical job. One helper, one name, one place.
 
 The `T: Default` widening is the caveat. On a collection, `default` reads as "empty", which is what it is for. On a numeric field it would silently produce `0` — the name is chosen so that misuse reads wrong at the call site.
 
@@ -736,7 +736,7 @@ for earning in &result.earnings {
 }
 ```
 
-**Notes:** Two things about a `Walk` read the opposite way round from the obvious one, and both are normative in the hub contract `contracts/ndjson-engine-protocol.md`, promise 12.
+**Notes:** Two things about a `Walk` read the opposite way round from the obvious one.
 
 `stopped_at` names the node the walk did not visit. It is the ancestor the traversal was about to process when it stopped, so it never appears in `steps`. A reader joining the two finds nothing, and that is the correct result rather than a gap.
 

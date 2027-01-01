@@ -185,7 +185,7 @@ Prevent code duplication by documenting existing solutions organized by business
 
 ### Location
 
-`docs/use-cases/`
+`use-cases/`
 
 ### Structure
 
@@ -193,7 +193,7 @@ Prevent code duplication by documenting existing solutions organized by business
 - **FORMAT.md** — Defines how to document use-cases (entry format, when to document, maintenance guidelines)
 - **{domain}.md** — One file per domain containing all use-cases for that area
 
-See `docs/use-cases/FORMAT.md` for entry format and documentation guidelines.
+See `use-cases/FORMAT.md` for entry format and documentation guidelines.
 
 ---
 

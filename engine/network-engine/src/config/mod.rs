@@ -137,7 +137,7 @@ pub struct CompensationPlan {
 /// emits type-first on purpose (`internal/config/translate.go`). What makes
 /// the maps safe on the *other* path is the `deserialize_with` helpers in
 /// `crate::serde_helpers`, which read integer keys as strings either way.
-/// HEU-648 added them. See UC-NET-007 in `docs/use-cases/network-engine.md`.
+/// HEU-648 added them. See UC-NET-007 in `use-cases/network-engine.md`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "config", rename_all = "snake_case")]
 pub enum StructureConfig {

@@ -97,7 +97,7 @@ Use-cases for the {domain} bounded context.
 ## Numbering
 
 - Use sequential numbers per domain: `UC-NET-001`, `UC-COM-001`, `UC-FIN-001`, etc.
-- Domain prefixes: NET (Network Engine), COM (Commerce), FIN (Financial), IDN (Identity), ENG (Engagement), OPS (Operations), PTL (Portals), PLATFORM (Platform)
+- Domain prefixes: NET (Network Engine), COM (Commerce), CFG (Configuration), FIN (Financial), IDN (Identity), ENG (Engagement), OPS (Operations), PTL (Portals), PLATFORM (Platform)
 
 ## Maintenance
 

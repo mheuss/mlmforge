@@ -12,6 +12,8 @@ Use-cases for the Platform bounded context.
 - [UC-PLATFORM-006: Read saved events without missing one that commits late](#uc-platform-006-read-saved-events-without-missing-one-that-commits-late)
 - [UC-PLATFORM-007: Let only one stream own a key](#uc-platform-007-let-only-one-stream-own-a-key)
 - [UC-PLATFORM-008: Read the company's time zone](#uc-platform-008-read-the-companys-time-zone)
+- [UC-PLATFORM-009: Keep concurrent migration runs from interleaving](#uc-platform-009-keep-concurrent-migration-runs-from-interleaving)
+- [UC-PLATFORM-010: Tell whether a cancelled migration finished](#uc-platform-010-tell-whether-a-cancelled-migration-finished)
 
 ---
 
@@ -264,3 +266,52 @@ start, end := periods.Bounds(today, zones) // periods is the plan's *period.Sequ
 - Related: UC-NET-010, UC-NET-058, UC-COM-002. ADR-032 has the rules for a change.
 
 ---
+
+### UC-PLATFORM-009: Keep concurrent migration runs from interleaving
+
+**Added:** Unreleased
+**Files:** `internal/platform/migrate_session.go`, `internal/platform/migrate.go`, `internal/platform/migrate_stop.go`
+
+**Problem:** Two deployment processes can start together. A lock released after each file would let them alternate migrations.
+
+**Solution:** Call `MigrateUp` once for the directory. It acquires the application advisory lock and holds the migration driver lock across steps on the same PostgreSQL session. Supply a `LockWait` callback to explain the wait.
+
+**Usage:**
+```go
+return platform.MigrateUp(ctx, dbURL, directory, func(pid int) {
+	if pid == 0 {
+		log.Print("waiting for the migration lock")
+		return
+	}
+	log.Printf("waiting for migration backend %d", pid)
+})
+```
+
+**Notes:** A zero PID means the holder could not be identified. The callback reports contention. The caller can cancel the context to stop waiting.
+
+---
+
+### UC-PLATFORM-010: Tell whether a cancelled migration finished
+
+**Added:** Unreleased
+**Files:** `internal/platform/migrate.go`, `internal/platform/migrate_stop.go`, `internal/platform/migrate_errors.go`
+
+**Problem:** A stop request during the last file can arrive just before the database records success.
+
+**Solution:** `MigrateUp` checks cancellation between files and reads the version record after a stop. Use `SplitRelease` to report cleanup failures separately and inspect the remaining error for a `StoppedError`.
+
+**Usage:**
+```go
+err := platform.MigrateUp(ctx, dbURL, directory, nil)
+releases, outcome := platform.SplitRelease(err)
+for _, failure := range releases {
+	log.Printf("migration cleanup: %v", failure)
+}
+var stopped *platform.StoppedError
+if errors.As(outcome, &stopped) {
+	reportProgress(stopped.Before, stopped.After)
+}
+return err
+```
+
+**Notes:** If the last file finished and the record is clean and current, the migration succeeded. Check `After.Err` before trusting the recorded version. An interrupted connection or lock wait can return `InterruptedError` instead. Preserve the original error so cleanup failures reach the caller.

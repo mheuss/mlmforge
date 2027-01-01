@@ -113,7 +113,6 @@ credentials.json
 docs/*
 !docs/development/
 !docs/standards/
-!docs/use-cases/
 !docs/order-file.md
 
 # Git worktrees

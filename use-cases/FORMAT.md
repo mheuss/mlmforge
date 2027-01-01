@@ -61,6 +61,25 @@ reads as current, which is what makes it dangerous.
 An entry may have no Usage block at all. That is better than a block that
 restates what **Solution:** already says.
 
+## Public-Safe Content
+
+The catalog is public. An entry names code, behavior and tracked docs only.
+
+Leave these out:
+- Local data, such as row IDs, counts from a local database or recordings
+- Machine paths, emails and account IDs
+- Details of an unfixed security hole
+
+## Links and Paths
+
+Every link and repo path in an entry must name something git tracks. Write a
+path in full from the repo root. A Markdown link resolves from the entry's own
+folder.
+
+Most of `docs/` is ignored, so check a `docs/` path with `git ls-files` before
+you cite it. If the file isn't tracked, cite code or a tracked doc, or drop the
+link.
+
 ## Domain File Structure
 
 Each domain file (`{domain}.md`) starts with:
